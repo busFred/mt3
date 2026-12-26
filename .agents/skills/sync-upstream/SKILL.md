@@ -313,9 +313,13 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as
 the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, search and the
 bottom panel. No name in the middle, no "New session", "New project" or clock there. Groups side by side each
 have their tabs over themselves; a lower group keeps its row. Some of the bar always stays free to drag the
-window by, and the session list never moves a tab. Expect one line and a passing test:
+window by, and the session list never moves a tab. The group's menu is a down arrow, "All tabs and layout",
+as Firefox has it: it always lists the group's tabs first, also when all fit, with a field to find one from
+the ninth tab on; ×, a middle click or Delete closes a tab there and leaves the menu open. Expect three lines
+and a passing test:
 
 ```bash
+git grep -nE 'TAB_FILTER_THRESHOLD = 8|label=\{gt`All tabs and layout`\}' -- apps/web/src/components/ChatPaneHost.tsx
 git grep -n 'createPortal(tabBar, titleBar)' -- apps/web/src/components/ChatPaneHost.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```

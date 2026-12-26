@@ -1,9 +1,11 @@
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
+import { foldSearchText } from "@t3tools/shared/path";
 import {
   type AnyRouter,
   type NavigateOptions,
@@ -14,7 +16,7 @@ import {
 import { msg, useGT, useMessages } from "gt-react";
 import {
   BotIcon,
-  EllipsisIcon,
+  ChevronDownIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
   PanelBottomIcon,
@@ -212,6 +214,8 @@ import {
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuSearchInput,
   MenuSeparator,
   MenuTrigger,
 } from "./ui/menu";
@@ -833,39 +837,111 @@ function OtherPaneTab({ pane, tab }: { pane: ChatPane; tab: PaneTab }) {
   );
 }
 
-/** The group's tabs as menu rows, for a strip that cannot show them all. */
-function HiddenTabsMenu({ pane }: { pane: ChatPane }) {
+/** With more tabs than this, the group's menu has a field to find one. */
+const TAB_FILTER_THRESHOLD = 8;
+
+/** The group's tabs as menu rows, then its other entries. */
+function GroupMenuItems({
+  pane,
+  filterable,
+  children,
+}: {
+  pane: ChatPane;
+  filterable: boolean;
+  children: ReactNode;
+}) {
   const gt = useGT();
-  const router = useRouter();
+  const [query, setQuery] = useState("");
+  const items = (
+    <>
+      {pane.tabs.length === 0 ? null : (
+        <MenuGroup>
+          <MenuGroupLabel>{gt`Open tabs`}</MenuGroupLabel>
+          <MenuRadioGroup value={pane.activeTabKey}>
+            {pane.tabs.map((tab) => (
+              <GroupMenuTab key={chatTabKey(tab)} pane={pane} tab={tab} query={query} />
+            ))}
+            <p className="hidden px-2 py-1 text-sm text-muted-foreground only:block">
+              {gt`No matching tabs`}
+            </p>
+          </MenuRadioGroup>
+        </MenuGroup>
+      )}
+      {query.trim() === "" ? (
+        <>
+          {pane.tabs.length === 0 ? null : <MenuSeparator />}
+          {children}
+        </>
+      ) : null}
+    </>
+  );
+  if (!filterable) return items;
   return (
     <>
-      <MenuGroup>
-        <MenuGroupLabel>{gt`Open tabs`}</MenuGroupLabel>
-        <MenuRadioGroup value={pane.activeTabKey}>
-          {pane.tabs.map((tab) => (
-            <MenuRadioItem
-              key={chatTabKey(tab)}
-              value={chatTabKey(tab)}
-              closeOnClick
-              onClick={() => void showPaneTab(router, tab, { windowId: paneWindowId(pane.id) })}
-            >
-              <HiddenTabLabel tab={tab} />
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuGroup>
-      <MenuSeparator />
+      <MenuSearchInput
+        autoFocus
+        render={<MenuPrimitive.Input />}
+        value={query}
+        onChange={(event) => setQuery(event.currentTarget.value)}
+        placeholder={gt`Search tabs`}
+        aria-label={gt`Search tabs`}
+      />
+      <MenuPrimitive.List>{items}</MenuPrimitive.List>
     </>
   );
 }
 
-function HiddenTabLabel({ tab }: { tab: PaneTab }) {
+function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; query: string }) {
+  const gt = useGT();
+  const router = useRouter();
   const title = usePaneTabTitle(tab);
+  const row = useRef<HTMLDivElement>(null);
+  const needle = foldSearchText(query.trim());
+  if (needle !== "" && !foldSearchText(title).includes(needle)) return null;
+  const close = () => {
+    // The menu hears no key once the entry with the focus is gone. It counts its entries, so the
+    // focus goes to one before this.
+    if (row.current?.contains(row.current.ownerDocument.activeElement)) {
+      const before = row.current.previousElementSibling?.querySelector<HTMLElement>("[role]");
+      (before ?? row.current.closest<HTMLElement>('[role="menu"]'))?.focus();
+    }
+    closePaneTabByUser(router, pane, tab);
+  };
   return (
-    <span className="flex min-w-0 max-w-72 items-center gap-2">
-      <PaneTabIcon tab={tab} />
-      <MenuItemLabel>{title}</MenuItemLabel>
-    </span>
+    <div
+      ref={row}
+      className="group/menu-tab relative"
+      onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
+      onAuxClick={(event) => {
+        if (event.button === 1) close();
+      }}
+    >
+      <MenuRadioItem
+        value={chatTabKey(tab)}
+        closeOnClick
+        onClick={() => void showPaneTab(router, tab, { windowId: paneWindowId(pane.id) })}
+        onKeyDown={(event) => {
+          if (event.key === "Delete") close();
+        }}
+      >
+        <span className="flex min-w-0 max-w-72 items-center gap-2 pe-6">
+          <PaneTabIcon tab={tab} />
+          <MenuItemLabel>{title}</MenuItemLabel>
+          <MenuRadioItemIndicator />
+        </span>
+      </MenuRadioItem>
+      <span className="absolute end-1.5 top-1/2 flex -translate-y-1/2 pointer-fine:opacity-0 group-hover/menu-tab:opacity-100">
+        <Button
+          size="icon-micro"
+          variant="ghost-muted"
+          tabIndex={-1}
+          aria-label={gt`Close ${{ title }}`}
+          onClick={close}
+        >
+          <XIcon />
+        </Button>
+      </span>
+    </div>
   );
 }
 
@@ -970,77 +1046,82 @@ function PaneGroup({
     "rightPanel.new",
     { context: { rightPanelOpen: true, terminalFocus: false } },
   );
-  const tabStrip = useRef<HTMLDivElement>(null);
-  const attachTabStrip = (strip: HTMLDivElement | null) => {
-    tabStrip.current = strip;
-    return strip ? scrollStripByWheel(strip) : undefined;
-  };
+  const attachTabStrip = (strip: HTMLDivElement | null) =>
+    strip ? scrollStripByWheel(strip) : undefined;
   const place = panes.indexOf(pane);
   const withoutRoom = singleGroup && !maximized && focused;
-  const [tabsHidden, setTabsHidden] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
-  const actions = (
-    <Menu
-      open={actionsOpen}
-      onOpenChange={(open) => {
-        setActionsOpen(open);
-        const strip = tabStrip.current;
-        if (open && strip) setTabsHidden(strip.scrollWidth > strip.clientWidth + 1);
-      }}
-    >
+  // An open menu keeps its field: closing a tab in it can pass the threshold.
+  const hasManyTabs = pane.tabs.length > TAB_FILTER_THRESHOLD;
+  const [tabsFilterable, setTabsFilterable] = useState(hasManyTabs);
+  if (!actionsOpen && tabsFilterable !== hasManyTabs) setTabsFilterable(hasManyTabs);
+  const menu = (
+    <Menu open={actionsOpen} onOpenChange={setActionsOpen}>
       <SharedTooltipTrigger
         render={
           <MenuTrigger
-            render={<Button variant="ghost" size="icon-xs" aria-label={gt`Chat pane actions`} />}
+            render={<Button variant="ghost" size="icon-xs" aria-label={gt`All tabs and layout`} />}
           />
         }
-        label={gt`Chat pane actions`}
+        label={gt`All tabs and layout`}
         side="bottom"
         disabled={actionsOpen}
       >
-        <EllipsisIcon />
+        <ChevronDownIcon />
       </SharedTooltipTrigger>
       <MenuPopup align="end">
-        {tabsHidden ? <HiddenTabsMenu pane={pane} /> : null}
-        <MenuItem
-          disabled={!canSplit.right}
-          onClick={() => splitEmptyPane(router, pane.id, "right")}
-        >
-          {gt`Split right`}
-        </MenuItem>
-        <MenuItem disabled={!canSplit.down} onClick={() => splitEmptyPane(router, pane.id, "down")}>
-          {gt`Split down`}
-        </MenuItem>
-        <MenuItem
-          disabled={!canSplit.right || chatPaneProject(active) === null}
-          onClick={() => openDraftToSide(router, pane)}
-        >
-          {gt`Open to the side`}
-        </MenuItem>
-        {panes.length > 1 ? (
+        <GroupMenuItems pane={pane} filterable={tabsFilterable}>
           <MenuItem
-            disabled={singleGroup && !maximized}
-            onClick={() => {
-              if (!focused) void focusPane(router, pane.id);
-              updateChatPaneLayout(
-                (current) => ({ ...current, maximized: !focused || !current.maximized }),
-                paneWindowId(pane.id),
-              );
-            }}
+            disabled={!canSplit.right}
+            onClick={() => splitEmptyPane(router, pane.id, "right")}
           >
-            {maximized ? gt`Restore chat panes` : gt`Maximize chat pane`}
+            {gt`Split right`}
           </MenuItem>
-        ) : null}
-        <MenuItem onClick={() => void closeChatPane(router, pane)}>{gt`Close chat pane`}</MenuItem>
-        {singleGroup
-          ? panes
-              .filter((other) => other.id !== pane.id)
-              .map((other) => (
-                <OtherPaneItem key={other.id} pane={other} tab={activeChatTab(other)} />
-              ))
-          : null}
+          <MenuItem
+            disabled={!canSplit.down}
+            onClick={() => splitEmptyPane(router, pane.id, "down")}
+          >
+            {gt`Split down`}
+          </MenuItem>
+          <MenuItem
+            disabled={!canSplit.right || chatPaneProject(active) === null}
+            onClick={() => openDraftToSide(router, pane)}
+          >
+            {gt`Open to the side`}
+          </MenuItem>
+          {panes.length > 1 ? (
+            <MenuItem
+              disabled={singleGroup && !maximized}
+              onClick={() => {
+                if (!focused) void focusPane(router, pane.id);
+                updateChatPaneLayout(
+                  (current) => ({ ...current, maximized: !focused || !current.maximized }),
+                  paneWindowId(pane.id),
+                );
+              }}
+            >
+              {maximized ? gt`Restore chat panes` : gt`Maximize chat pane`}
+            </MenuItem>
+          ) : null}
+          <MenuItem
+            onClick={() => void closeChatPane(router, pane)}
+          >{gt`Close chat pane`}</MenuItem>
+          {singleGroup
+            ? panes
+                .filter((other) => other.id !== pane.id)
+                .map((other) => (
+                  <OtherPaneItem key={other.id} pane={other} tab={activeChatTab(other)} />
+                ))
+            : null}
+        </GroupMenuItems>
       </MenuPopup>
     </Menu>
+  );
+  // A searchable menu needs its own filter scope.
+  const actions = tabsFilterable ? (
+    <MenuPrimitive.FilterProvider filter={null}>{menu}</MenuPrimitive.FilterProvider>
+  ) : (
+    menu
   );
   const titleBar = use(ChatPaneTabsSlot);
   const inTitleBar = titleBar !== null && titleBarStyle !== null;

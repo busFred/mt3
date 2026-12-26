@@ -1765,7 +1765,7 @@ it("opens tools as tabs beside the chat", async () => {
   await using _app = app;
 
   // An empty group lists what it can open, by letter too.
-  await userEvent.click(page.getByRole("button", { name: "Chat pane actions" }));
+  await userEvent.click(page.getByRole("button", { name: "All tabs and layout" }));
   await userEvent.click(page.getByRole("menuitem", { name: "Split right" }));
   await vi.waitFor(() => expect(group(1).contains(document.activeElement)).toBe(true));
   await userEvent.keyboard("f");
@@ -1796,7 +1796,7 @@ it("keeps the tabs and the composer of a 360px group in reach", async () => {
   // A double-click on a tab leaves the other groups their smallest width.
   await userEvent.dblClick(page.getByRole("tab", { name: TABS_CHAT }));
   await vi.waitFor(() => expect(width(1)).toBe(360));
-  await userEvent.click(page.getByRole("button", { name: "Chat pane actions" }).last());
+  await userEvent.click(page.getByRole("button", { name: "All tabs and layout" }).last());
   await userEvent.click(page.getByRole("menuitemradio", { name: "Diff" }));
   await vi.waitFor(() =>
     expect(shownGroups()[1]).toBe("*[Diff] a-component-with-a-long-name.ts another-component.ts"),
