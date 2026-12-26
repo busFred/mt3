@@ -3049,7 +3049,18 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
 
 it("keeps a page whole in one column and running, wherever the seam between two crosses it", async () => {
   pageUrls.set("running.html", `data:text/html,${encodeURIComponent("<button>count</button>")}`);
-  using _pages = { [Symbol.dispose]: () => pageUrls.clear() };
+  let loads = 0;
+  const countLoad = (event: Event) => {
+    if (event.target instanceof HTMLIFrameElement && event.target.title === "running.html")
+      loads += 1;
+  };
+  document.addEventListener("load", countLoad, true);
+  using _pages = {
+    [Symbol.dispose]: () => {
+      document.removeEventListener("load", countLoad, true);
+      pageUrls.clear();
+    },
+  };
   const text = Array.from({ length: 12 }, (_, line) => `Line ${line}`).join("\n\n");
   const pageEntry = (attachmentId: string): Entry => ({
     id: attachmentId,
@@ -3123,7 +3134,6 @@ it("keeps a page whole in one column and running, wherever the seam between two 
   const inLeadingColumn = (frame: HTMLIFrameElement) =>
     frame.closest("[data-timeline-column]") !== null;
 
-  let loads = 0;
   const frameAt = async (offset: number, leading: boolean) => {
     await cutAtSeam("running.html", offset);
     await vi.waitFor(() => expect(frames("running.html").map(inLeadingColumn)).toEqual([leading]));
@@ -3140,9 +3150,7 @@ it("keeps a page whole in one column and running, wherever the seam between two 
     return frame!;
   };
   const running = await frameAt(-60, false);
-  running.addEventListener("load", () => {
-    loads += 1;
-  });
+  await vi.waitFor(() => expect(loads).toBe(1));
   expect(await frameAt(80, true)).toBe(running);
   await expect
     .element(screen.getByRole("button", { name: "Page: running.html is in the previous column" }))
@@ -3150,7 +3158,7 @@ it("keeps a page whole in one column and running, wherever the seam between two 
   expect(await frameAt(-80, false)).toBe(running);
   // Leaving over the top of the first column, it keeps running while its row is mounted.
   expect(await frameAt(200, true)).toBe(running);
-  expect(loads).toBe(0);
+  expect(loads).toBe(1);
 
   const appColumns = () =>
     [...screen.container.querySelectorAll('[data-timeline-row-id="app"] [data-timeline-whole]')]
