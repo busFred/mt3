@@ -116,7 +116,7 @@ it.each(cases)(
   },
 );
 
-it("keeps Stop from moving under the pointer until it leaves the place of Submit", async () => {
+it("keeps Stop where it is until the pointer that sent leaves the row", async () => {
   layout.mode = "vscode";
   using _layout = { [Symbol.dispose]: () => void (layout.mode = "native") };
   const log: string[] = [];
@@ -129,9 +129,19 @@ it("keeps Stop from moving under the pointer until it leaves the place of Submit
   await expect.element(screen.getByRole("button", { name: "Steer message" })).toBeVisible();
   expect(stop().getBoundingClientRect().left).toBe(before);
   await userEvent.hover(stop());
-  await expect.poll(() => stop().getBoundingClientRect().left).toBeGreaterThan(before);
+  expect(stop().getBoundingClientRect().left).toBe(before);
   await userEvent.click(stop());
   expect(log).toEqual(["answer", "stop"]);
+  await userEvent.hover(document.body, { position: { x: 5, y: 300 } });
+  await expect
+    .poll(
+      () =>
+        screen
+          .getByRole("button", { name: "Stopping", exact: true })
+          .element()
+          .getBoundingClientRect().left,
+    )
+    .toBeGreaterThan(before);
 });
 
 it("does nothing on Stop for a key that is held or began on another button", async () => {

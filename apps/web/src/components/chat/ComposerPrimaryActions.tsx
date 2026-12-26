@@ -182,7 +182,7 @@ function useStopPhase(input: {
 
 /**
  * The place of the button that sends. It keeps the width it was clicked at until the pointer
- * leaves, so Stop beside it never moves under a pointer that just sent.
+ * leaves the row, so Stop beside it never moves under a pointer that just sent.
  */
 function SendPlace({
   heldWidth,
@@ -199,7 +199,8 @@ function SendPlace({
     const view = place.current?.ownerDocument.defaultView;
     if (heldWidth === null || !view) return;
     const release = (event: PointerEvent) => {
-      if (!place.current?.contains(event.target as Node)) onHoldWidth(null);
+      // Stop stands in the same row and must not move while the pointer is on its way there.
+      if (!place.current?.parentElement?.contains(event.target as Node)) onHoldWidth(null);
     };
     view.addEventListener("pointermove", release, true);
     view.addEventListener("pointerdown", release, true);
