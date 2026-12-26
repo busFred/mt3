@@ -100,7 +100,7 @@ export function SecondClickHint({
   if (!second.asks) return null;
   return (
     <>
-      <span role="status" className="sr-only">
+      <span role="status" className="sr-only start-0">
         {second.armed ? children : ""}
       </span>
       <Tooltip open={second.armed} disableHoverablePopup>

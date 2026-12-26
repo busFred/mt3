@@ -62,6 +62,8 @@ it("keeps the first click on one list row when another row takes its place", asy
   const remove = (index: number) =>
     page.getByRole("button", { name: "Delete stashed prompt" }).nth(index);
   const question = "Not deleted. Click again to delete this prompt.";
+  const list = document.querySelector("[data-slot=scroll-area-viewport]")!;
+  expect(list.scrollWidth).toBe(list.clientWidth);
   await userEvent.click(remove(0));
   expect(asks()).toEqual([question, "", ""]);
   await screen.rerender(<Stash {...props} ids={["second", "third"]} />);
