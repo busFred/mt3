@@ -96,6 +96,11 @@ export function useActiveRowReveal(
       mountRevealOwed.current = false;
       // Keyboard activation can come from a focused row scrolled out of view.
       row.scrollIntoView({ block: "nearest" });
+      // Rows that this brings near get their real height only now: a title above can take a second line.
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        if (row.isConnected) row.scrollIntoView({ block: "nearest" });
+      });
     };
     // Defer out of React's commit phase so layout runs once before paint rather than forcing
     // a synchronous reflow mid-commit, while still revealing content-visibility:auto rows.
