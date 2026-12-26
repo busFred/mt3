@@ -1598,6 +1598,16 @@ export function PaneWindow({
       for (const stop of stops) stop();
     };
   }, [m, popups, router, view]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window that comes to the front with the keyboard nowhere, as after a start, gives it to its tool
+  useEffect(() => {
+    const giveKeyboard = () => {
+      const { activeElement, body } = view.document;
+      if (activeElement === null || activeElement === body) requestPaneFocus(windowId);
+    };
+    if (view.document.hasFocus()) giveKeyboard();
+    view.addEventListener("focus", giveKeyboard);
+    return () => view.removeEventListener("focus", giveKeyboard);
+  }, [view, windowId]);
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null);
   const stored = useChatPaneStore((state) => windowPaneLayout(state, windowId));
   const workspaceId = useChatPaneStore((state) => paneWindowSpace(state, windowId));
