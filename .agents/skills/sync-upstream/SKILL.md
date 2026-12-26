@@ -659,11 +659,13 @@ vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t 'k
 ```
 
 **A picture or diagram shows larger while the pointer rests on it** (0.7 s): in the chat, question cards,
-queued messages and the message box, only if it is shown smaller or cut. It never grows above its real
-size, fades or moves the chat, and nothing opens on touch or over a page, whose button to open it large
-is always visible. Expect every file that shows such a picture:
+queued messages and the message box, small ones too: those grow above their real size, up to 3 times and
+480 px on the longer side. Only when that shows nothing larger does nothing open. It never fades or moves
+the chat, and nothing opens on touch or over a page, whose button to open it large is always visible.
+Expect two lines, then every file that shows such a picture:
 
 ```bash
+git grep -nE '^const MAX_GROW(TH|N_PX) =' -- apps/web/src/components/media/hoverPreview.ts
 git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/components/chat
 ```
 

@@ -5,6 +5,9 @@ const REST_MS = 700;
 /** The pointer rests while it stays this near. */
 const REST_PX = 6;
 const WINDOW_MARGIN_PX = 24;
+/** A small picture grows above its real size, up to both of these. */
+const MAX_GROWTH = 3;
+const MAX_GROWN_PX = 480;
 /** Below this the larger one would show nothing more. */
 const MIN_GAIN = 1.1;
 
@@ -93,7 +96,7 @@ async function open(at: Hover) {
   }
   const { view } = at;
   const scale = Math.min(
-    1,
+    Math.max(1, Math.min(MAX_GROWTH, MAX_GROWN_PX / Math.max(source.width, source.height))),
     (view.innerWidth - 2 * WINDOW_MARGIN_PX) / source.width,
     (view.innerHeight - 2 * WINDOW_MARGIN_PX) / source.height,
   );
