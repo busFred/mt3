@@ -1057,6 +1057,18 @@ vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx
 vp test run apps/server/stories/DelegatedTasks.story.ts -t 'alone'
 ```
 
+**Stop and remove need a second click** in the VS Code-like layout (setting `stopNeedsSecondClick`, on at
+first): Stop in the message box and in the waiting bar, and ✕ of a queued message. At rest they are red;
+the first click turns them solid red and says at once that nothing happened yet, for four seconds, until
+Escape or a click elsewhere. A double click does it, but never one that began on another button. "Force
+stop" and "Take the answer back" are one click: nothing is lost there unasked. A later harmful button uses
+`useSecondClick` too. Expect a passing test and three files besides `SecondClick.tsx`:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx -t 'click'
+grep -rl 'useSecondClick(' apps/web/src/components
+```
+
 **An answer that can wait goes the way messages go:** with "queue" set, an answer to a card the agent
 does not wait for stands in the queue as "Question: answer" until the turn ends (`afterTurn` on
 `runtime-request.respond`). There it can be sent now, opened or taken back, not edited; taken back, its

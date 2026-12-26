@@ -713,6 +713,7 @@ export const ClientSettingsFields = Schema.Struct({
 
   composerRichTextEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   composerFormattingButtons: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  stopNeedsSecondClick: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   composerListAssist: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sendShortcut: Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("enter")),

@@ -66,6 +66,8 @@ const buttonVariants = cva(
           "[--control-icon-color:currentColor] border-transparent text-muted-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-foreground",
         "ghost-destructive":
           "[--control-icon-color:currentColor] border-transparent text-muted-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-destructive",
+        harm: "[--control-icon-color:currentColor] border-transparent text-destructive-foreground [:hover,[data-pressed]]:bg-accent",
+        "harm-armed": "[--control-icon-color:currentColor] border-transparent bg-harm text-white",
         "ghost-warning":
           "[--control-icon-color:currentColor] border-transparent text-warning-foreground/64 [:hover,[data-pressed]]:bg-warning/24 [:hover,[data-pressed]]:text-warning-foreground",
         glass:
@@ -127,6 +129,10 @@ const inlineButtonVariants = cva(
         default: "text-foreground",
         muted: "text-muted-foreground hover:text-foreground",
         destructive: "text-destructive/80 hover:text-destructive",
+        harm: "text-destructive-foreground",
+        // The shadow gives the word room without moving it.
+        "harm-armed":
+          "rounded-none bg-harm text-white shadow-[0_0_0_4px_var(--harm)] hover:no-underline",
         picker:
           "gap-1 text-foreground decoration-from-font underline-offset-4 data-popup-open:underline",
       },

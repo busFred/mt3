@@ -951,6 +951,7 @@ const shareableClientSettings = Struct.pick(ClientSettingsFields.fields, [
   "sidebarRowLayout",
   "sidebarWorkingShelfEnabled",
   "sideThreadOpenTarget",
+  "stopNeedsSecondClick",
   "threadDetailsItems",
   "threadDetailsOrder",
   "threadDetailsUsageEnabled",

@@ -55,6 +55,7 @@ export default function SessionsSendingMessages() {
         <SwitchRow id="composer-formatting-buttons" setting="composerFormattingButtons" />
         <SwitchRow id="composer-list-assist" setting="composerListAssist" />
         <SwitchRow id="skills-in-slash-menu" setting="showSkillsInSlashMenu" />
+        <SwitchRow id="stop-second-click" setting="stopNeedsSecondClick" />
         <EverywhereRow id="resize-image-attachments" />
       </Section>
       <Section id="messages-answers">

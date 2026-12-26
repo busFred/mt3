@@ -74,6 +74,7 @@ import { buildExpandedImagePreview, type ExpandedImagePreview } from "./Expanded
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ComposerBanner } from "./ComposerBanner";
+import { SecondClickHint, useSecondClick } from "./SecondClick";
 import { markdownPlainText } from "./timelineMinimapItems";
 import { hoverPreviewProps } from "../media/hoverPreview";
 
@@ -472,31 +473,35 @@ export function QueuedRunsControl({
     <>
       {sendNowButton(item)}
       {item.answered === null ? editButton(item) : openAnswerButton(item.answered)}
-      <SharedTooltipTrigger
-        render={
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={
-              item.answered === null ? gt`Remove queued message` : gt`Take the answer back`
-            }
-            disabled={item.runId === null || busyRunId !== null}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => {
-              if (item.runId !== null) void remove(item.runId, item.answered);
-            }}
-          />
-        }
-        label={
-          item.answered === null ? (
-            <T>Remove from queue</T>
-          ) : (
-            <T>Take the answer back and open the question</T>
-          )
-        }
-      >
-        <XIcon />
-      </SharedTooltipTrigger>
+      {item.answered === null ? (
+        <RemoveQueuedButton
+          key={item.key}
+          itemKey={item.key}
+          disabled={item.runId === null || busyRunId !== null}
+          onRemove={() => {
+            if (item.runId !== null) void remove(item.runId, null);
+          }}
+        />
+      ) : (
+        // One click: the answer comes back whole, or the user is asked first.
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`Take the answer back`}
+              disabled={item.runId === null || busyRunId !== null}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (item.runId !== null) void remove(item.runId, item.answered);
+              }}
+            />
+          }
+          label={<T>Take the answer back and open the question</T>}
+        >
+          <XIcon />
+        </SharedTooltipTrigger>
+      )}
     </>
   );
 
@@ -679,6 +684,38 @@ export function QueuedRunsControl({
     <div className="chat-content-lane pb-4">{card}</div>
   ) : (
     <ComposerBanner.Attachment>{card}</ComposerBanner.Attachment>
+  );
+}
+
+function RemoveQueuedButton(props: {
+  readonly itemKey: string;
+  readonly disabled: boolean;
+  readonly onRemove: () => void;
+}) {
+  const gt = useGT();
+  const second = useSecondClick(props.itemKey, props.onRemove);
+  return (
+    <>
+      <SharedTooltipTrigger
+        disabled={second.armed || undefined}
+        render={
+          <Button
+            size="icon-xs"
+            variant={second.armed ? "harm-armed" : second.asks ? "harm" : "ghost-muted"}
+            aria-label={gt`Remove queued message`}
+            disabled={props.disabled}
+            onPointerDown={(event) => event.preventDefault()}
+            {...second.buttonProps}
+          />
+        }
+        label={<T>Remove from queue</T>}
+      >
+        <XIcon />
+      </SharedTooltipTrigger>
+      <SecondClickHint second={second}>
+        {gt`Not removed. Click again to remove this message.`}
+      </SecondClickHint>
+    </>
   );
 }
 

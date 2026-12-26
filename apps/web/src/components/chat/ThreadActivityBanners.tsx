@@ -20,7 +20,7 @@ import {
 import { childThreadInputsTitle } from "@t3tools/client-runtime/state/threads";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import * as DateTime from "effect/DateTime";
-import { mSource, msg, T, Var } from "gt-react";
+import { mSource, msg, T, useGT, Var } from "gt-react";
 import {
   CircleDashedIcon,
   CircleStopIcon,
@@ -31,7 +31,7 @@ import {
   TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { isMacPlatform } from "~/lib/utils";
@@ -40,6 +40,7 @@ import {
   BackgroundWorkDetailsTrigger,
   BackgroundWorkList,
 } from "./BackgroundWorkDetails";
+import { SecondClickHint, useSecondClick } from "./SecondClick";
 import { UserExclamationIcon } from "../UserExclamationIcon";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -322,7 +323,12 @@ function backgroundWorkNowItem(
       <span ref={tickLiveDuration(startedAtMs, resolve, input.locale)} className="tabular-nums" />
     );
   const stop = input.showStop ? (
-    <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
+    <StopWorkButton
+      threadId={input.threadId}
+      disabled={input.stopDisabled}
+      one={rows.length === 1}
+      onStop={() => void input.onStop()}
+    >
       {input.stopping ? (
         <T>Stopping...</T>
       ) : input.afterStop ? (
@@ -334,7 +340,7 @@ function backgroundWorkNowItem(
       ) : (
         <T context="verb, stops background work">Stop</T>
       )}
-    </InlineButton>
+    </StopWorkButton>
   ) : null;
   const details = {
     environmentId: input.environmentId,
@@ -410,6 +416,33 @@ function backgroundWorkNowItem(
       list: <BackgroundWorkList {...details} onOpenThread={onOpenThread} inBar />,
     },
   };
+}
+
+function StopWorkButton(props: {
+  readonly threadId: ThreadId;
+  readonly disabled: boolean;
+  readonly one: boolean;
+  readonly onStop: () => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const second = useSecondClick(props.threadId, props.onStop);
+  return (
+    <>
+      <InlineButton
+        {...second.buttonProps}
+        tone={second.armed ? "harm-armed" : second.asks ? "harm" : "default"}
+        disabled={props.disabled}
+      >
+        {props.children}
+      </InlineButton>
+      <SecondClickHint second={second}>
+        {props.one
+          ? gt`Still running. Click again to stop it.`
+          : gt`Still running. Click again to stop them.`}
+      </SecondClickHint>
+    </>
+  );
 }
 
 /** The local checkout moved off the branch this thread last ran on. */

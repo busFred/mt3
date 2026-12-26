@@ -5,12 +5,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 
-const layout = vi.hoisted(() => ({ mode: "native" }));
+const layout = vi.hoisted(() => ({ mode: "native", asks: false }));
 
 vi.mock("~/hooks/useSettings", () => ({
   useLayoutMode: () => layout.mode,
   useEnvironmentIdentificationMode: () => "none",
-  useClientSettings: () => false,
+  useClientSettings: () => layout.asks,
 }));
 vi.mock("../SidebarStageBackdrop", () => ({
   StageBackdropButtonArt: () => null,
@@ -41,6 +41,11 @@ function setup() {
     onResume: vi.fn(),
     onSubmitMessage: vi.fn(),
   } satisfies ComponentProps<typeof ComposerPrimaryActions>;
+}
+
+function setLayout(mode: string, asks: boolean) {
+  Object.assign(layout, { mode, asks });
+  return { [Symbol.dispose]: () => void Object.assign(layout, { mode: "native", asks: false }) };
 }
 
 const question = {
@@ -90,7 +95,7 @@ function Chat({
   );
 }
 
-const cases = ["native", "vscode"].flatMap((mode) =>
+const cases = ["native", "vscode", "vscode, Stop asks"].flatMap((mode) =>
   (["question", "two questions", "message"] as const).flatMap((start) =>
     [true, false].map((running) => ({ mode, start, running })),
   ),
@@ -99,8 +104,7 @@ const cases = ["native", "vscode"].flatMap((mode) =>
 it.each(cases)(
   "a double click sends once and never stops ($mode, $start, running: $running)",
   async ({ mode, start, running }) => {
-    layout.mode = mode;
-    using _layout = { [Symbol.dispose]: () => void (layout.mode = "native") };
+    using _layout = setLayout(mode === "native" ? mode : "vscode", mode.endsWith("asks"));
     for (const x of [3, 0.5, -3]) {
       const log: string[] = [];
       await using screen = await render(<Chat start={start} running={running} log={log} />);
@@ -112,6 +116,7 @@ it.each(cases)(
         position: { x: x === 0.5 ? width / 2 : x < 0 ? width + x : x, y: 12 },
       });
       expect(log).toEqual([start === "message" ? "send" : "answer"]);
+      expect(page.getByText("Click again", { exact: false }).elements()).toEqual([]);
     }
   },
 );
@@ -323,3 +328,48 @@ it.each(["nothing to send", "a follow-up", "a question"])(
     }
   },
 );
+
+it("asks at the first click on Stop, and stops at the second one within four seconds", async () => {
+  using _layout = setLayout("vscode", true);
+  const props = setup();
+  await using screen = await render(<ComposerPrimaryActions {...props} runId="run" />);
+  const button = screen.getByRole("button", { name: "Stop generation" });
+  const asks = () => screen.getByRole("status").element().textContent;
+  const width = (button.element() as HTMLElement).offsetWidth;
+  await userEvent.click(button);
+  expect(asks()).toBe("Still running. Click again to stop the agent.");
+  await expect
+    .element(page.getByText("Click again to stop", { exact: false }).last())
+    .toBeVisible();
+  expect((button.element() as HTMLElement).offsetWidth).toBe(width);
+  await userEvent.keyboard("{Escape}");
+  expect(asks()).toBe("");
+  await userEvent.click(button);
+  await userEvent.click(document.body, { position: { x: 5, y: 300 } });
+  expect(asks()).toBe("");
+  {
+    using _timers = fakeTimers();
+    await act(() => (button.element() as HTMLElement).click());
+    expect(asks()).not.toBe("");
+    await act(() => vi.advanceTimersByTime(4_000));
+    expect(asks()).toBe("");
+  }
+  await act(() => (button.element() as HTMLElement).focus());
+  await userEvent.keyboard("{Enter}");
+  expect(asks()).not.toBe("");
+  // Another turn began under the button, so this press asks again.
+  await screen.rerender(<ComposerPrimaryActions {...props} runId="next" />);
+  expect(asks()).toBe("");
+  expect(props.onInterrupt).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard("{Enter}");
+  expect(props.onInterrupt).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])("stops once for a double click on Stop (asks: %s)", async (asks) => {
+  using _layout = setLayout("vscode", asks);
+  const props = setup();
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  await userEvent.dblClick(screen.getByRole("button", { name: "Stop generation" }));
+  expect(props.onInterrupt).toHaveBeenCalledTimes(1);
+});

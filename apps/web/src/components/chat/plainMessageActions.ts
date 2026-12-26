@@ -4,7 +4,12 @@ import { useLayoutMode } from "~/hooks/useSettings";
 export const PLAIN_SEND_COLORS =
   "bg-foreground text-(--chat-composer-glass-surface) enabled:hover:bg-foreground/85 disabled:bg-foreground/12 disabled:text-muted-foreground";
 export const PLAIN_SEND_CLASS = `flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none [&_svg]:pointer-events-none ${PLAIN_SEND_COLORS}`;
-export const PLAIN_STOP_CLASS =
-  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-foreground/25 bg-foreground/12 text-foreground outline-none hover:bg-foreground/20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 [&_svg]:pointer-events-none";
+const PLAIN_STOP_COLORS =
+  "border-foreground/25 bg-foreground/12 text-destructive-foreground hover:bg-foreground/20";
+const PLAIN_STOP_ARMED_COLORS = "border-harm bg-harm text-white";
+export const plainStopClass = (armed: boolean) =>
+  `${armed ? PLAIN_STOP_ARMED_COLORS : PLAIN_STOP_COLORS} ${PLAIN_STOP_SHAPE}`;
+const PLAIN_STOP_SHAPE =
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 [&_svg]:pointer-events-none";
 
 export const usePlainMessageActions = (): boolean => useLayoutMode() === "vscode";

@@ -32,9 +32,10 @@ import {
 import {
   PLAIN_SEND_CLASS,
   PLAIN_SEND_COLORS,
-  PLAIN_STOP_CLASS,
+  plainStopClass,
   usePlainMessageActions,
 } from "./plainMessageActions";
+import { SecondClickHint, useSecondClick } from "./SecondClick";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
 import { Button } from "../ui/button";
@@ -235,6 +236,7 @@ function SendPlace({
 }
 
 function StopGenerationButton({
+  runId,
   stopPhase,
   escapePressed,
   canOperateThread,
@@ -242,6 +244,7 @@ function StopGenerationButton({
   stopShortcutLabel,
   onStop,
 }: {
+  runId: string | null;
   stopPhase: StopPhase;
   escapePressed: boolean;
   canOperateThread: boolean;
@@ -252,40 +255,25 @@ function StopGenerationButton({
   const gt = useGT();
   const isStopDisabled = stopPhase === "pending";
   const plain = usePlainMessageActions();
-  // A key that went down on another button comes up, or repeats, here after the focus moved.
-  const keyBeganHere = useRef(false);
+  const second = useSecondClick(runId, onStop);
   return (
     <span className="relative inline-flex shrink-0">
       <SharedTooltipTrigger
+        disabled={second.armed || undefined}
         render={
           <button
             type="button"
             className={
               plain
-                ? PLAIN_STOP_CLASS
+                ? plainStopClass(second.armed)
                 : cn(
                     "flex shrink-0 cursor-pointer items-center justify-center rounded-circle bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-control-highlight transition-colors duration-150 hover:bg-destructive active:inset-shadow-control-pressed active:shadow-none disabled:cursor-default disabled:opacity-64 disabled:hover:bg-destructive/90 [&_svg]:pointer-events-none",
                     insidePendingAction ? "size-8 sm:size-7" : "size-8 sm:h-8 sm:w-8",
                   )
             }
             onPointerDown={preventPointerFocus}
-            onKeyDown={(event) => {
-              if (event.repeat && !keyBeganHere.current) event.preventDefault();
-              else keyBeganHere.current = true;
-              preventRepeatedEnter(event);
-            }}
-            onKeyUp={(event) => {
-              if (!keyBeganHere.current) event.preventDefault();
-              keyBeganHere.current = false;
-            }}
-            onBlur={() => {
-              keyBeganHere.current = false;
-            }}
+            {...second.buttonProps}
             disabled={!canOperateThread || isStopDisabled}
-            onClick={(event) => {
-              // The second click of a double click was meant for what stood here before.
-              if (event.detail <= 1) onStop();
-            }}
             aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
           />
         }
@@ -301,6 +289,9 @@ function StopGenerationButton({
           <rect x="2" y="2" width="8" height="8" rx="1.5" />
         </svg>
       </SharedTooltipTrigger>
+      <SecondClickHint second={second}>
+        {gt`Still running. Click again to stop the agent.`}
+      </SecondClickHint>
       {escapePressed ? (
         // Not a tooltip: an open one takes the second Escape for itself.
         <span
@@ -348,6 +339,7 @@ export function CollapsedComposerStopAction({
     >
       {canInterrupt || stopPhase !== null ? (
         <StopGenerationButton
+          runId={runId}
           stopPhase={stopPhase}
           escapePressed={escapePressed}
           canOperateThread={canOperateThread}
@@ -457,6 +449,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
 
   const stopButton = isStoppable ? (
     <StopGenerationButton
+      runId={runId}
       stopPhase={stopPhase}
       escapePressed={escapePressed}
       canOperateThread={canOperateThread}
