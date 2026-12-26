@@ -70,6 +70,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { resolveSidebarStatusDot, SidebarRowEnd, SidebarRowTitle } from "./SidebarStatusDot";
 import { ThreadTitleInput } from "../ThreadTitleInput";
+import { useSessionChoice } from "./openSessions";
 import { ThreadSectionsContext } from "./threadSectionsContext";
 import {
   RelativeTimeLabel,
@@ -228,12 +229,11 @@ export type SidebarSessionChildrenProps = {
   familyMounted: boolean;
   providerEntries: ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>;
   onNavigate: (event: MouseEvent, ref: ScopedThreadRef) => void;
-  collapsedGroups: ReadonlySet<string>;
+  isGroupOpen: (group: string) => boolean;
   onToggleGroup: (group: string) => void;
   place: SessionRowPlace;
   sectionThreadCount: number;
-  /** The section that lists the open thread, and that thread. */
-  sectionReveal: string | null;
+  /** The open thread, while one of the sections lists it. */
   sectionRevealKey: string | null;
 };
 
@@ -244,14 +244,12 @@ export function SidebarSessionFamily({ sessionKey }: { sessionKey: string | null
 
 export type SidebarSessionControlsProps = Omit<
   SidebarSessionChildrenProps,
-  "browserTabs" | "servers" | "taskSteps" | "collapsedGroups" | "onToggleGroup"
+  "browserTabs" | "servers" | "taskSteps" | "isGroupOpen" | "onToggleGroup"
 > & {
   /** The environment whose servers the sidebar follows: the open session's. */
   serverEnvironmentId: EnvironmentId | null;
   /** Set on the open session's row, whose detail the chat already loaded. */
   tasksLoaded: boolean;
-  /** Whether a session with threads in sections starts open. */
-  startsOpen: boolean;
 };
 
 export function SidebarSessionControls(props: SidebarSessionControlsProps) {
@@ -272,25 +270,12 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
     browserTabs.length +
     servers.length +
     taskSteps.length;
-  // Nested chats open only from the chevron; opening the session itself leaves them as they were.
-  // Threads in sections are listed nowhere else, so a session that has some starts open.
-  const [expandedChoice, setChatsExpanded] = useState<boolean | null>(null);
-  const chatsExpanded = expandedChoice ?? (props.startsOpen && props.sectionThreadCount > 0);
-  const [collapsedChildGroups, setCollapsedChildGroups] = useState<ReadonlySet<string>>(
-    new Set(["side-chats", "subagents", "browser", "servers", "tasks", "automations"]),
-  );
-  const { sectionReveal, sectionRevealKey } = props;
-  const [revealedKey, setRevealedKey] = useState<string | null>(null);
-  if (revealedKey !== sectionRevealKey) {
-    setRevealedKey(sectionRevealKey);
-    if (sectionReveal !== null) {
-      setChatsExpanded(true);
-      setCollapsedChildGroups(
-        (previous) =>
-          new Set([...previous].filter((id) => id !== labelledSectionId(sectionReveal))),
-      );
-    }
-  }
+  // Only the user opens a session: a chat that is shown or asks for something never does.
+  const choice = useSessionChoice(props.sessionKey);
+  const chatsExpanded = choice.open;
+  const isGroupOpen = (group: string) =>
+    choice.groups[group] ??
+    (group.startsWith(LABELLED_SECTION_PREFIX) && !group.endsWith(SETTLED_SUFFIX));
   const chatsLabel = chatsExpanded
     ? gt`Hide items (${{ count: nestedCount }})`
     : gt`Show items (${{ count: nestedCount }})`;
@@ -306,7 +291,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
-              setChatsExpanded(!chatsExpanded);
+              choice.setOpen(!chatsExpanded);
             }}
             className={cn(
               "z-10 flex cursor-pointer items-start justify-end pt-1.75 text-secondary-label outline-none [grid-area:1/1] hover:bg-sidebar-foreground/15 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -327,15 +312,8 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
           browserTabs={browserTabs}
           servers={servers}
           taskSteps={taskSteps}
-          collapsedGroups={collapsedChildGroups}
-          onToggleGroup={(group) =>
-            setCollapsedChildGroups((previous) => {
-              const next = new Set(previous);
-              if (next.has(group)) next.delete(group);
-              else next.add(group);
-              return next;
-            })
-          }
+          isGroupOpen={isGroupOpen}
+          onToggleGroup={(group) => choice.setGroupOpen(group, !isGroupOpen(group))}
         />
       ) : null}
     </>
@@ -344,7 +322,9 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
 
 const PAGE_SIZE = 50;
 
-const labelledSectionId = (name: string) => `section:${name}`;
+const LABELLED_SECTION_PREFIX = "section:";
+const SETTLED_SUFFIX = ":settled";
+const labelledSectionId = (name: string) => `${LABELLED_SECTION_PREFIX}${name}`;
 
 const threadRowKey = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
@@ -454,6 +434,8 @@ function LabelledSections(props: {
     sectionKey: string;
     expanded: boolean;
     onToggle: () => void;
+    settledOpen: boolean;
+    onToggleSettled: () => void;
   };
 }) {
   const { sectionsOf, renderThread } = use(ThreadSectionsContext);
@@ -648,6 +630,8 @@ function SessionSection<A>(props: {
   badgeClassName?: string | undefined;
   expanded: boolean;
   onToggle: () => void;
+  settledOpen: boolean;
+  onToggleSettled: () => void;
   /** Its rows are session rows, which bring their line and separator along. */
   drawsOwnLine?: boolean | undefined;
   revealKey?: string | null | undefined;
@@ -655,14 +639,7 @@ function SessionSection<A>(props: {
   renderItem: (item: A, parentKey: string) => ReactNode;
 }) {
   const { icon: Icon, sectionKey, items, settledItems = NO_ITEMS, expanded } = props;
-  const { revealKey = null } = props;
-  const [settledOpen, setSettledOpen] = useState(false);
-  const [revealedKey, setRevealedKey] = useState<string | null>(null);
-  if (revealedKey !== revealKey) {
-    setRevealedKey(revealKey);
-    if (revealKey !== null && settledItems.some((item) => props.itemKey(item) === revealKey))
-      setSettledOpen(true);
-  }
+  const { revealKey = null, settledOpen } = props;
   if (items.length + settledItems.length === 0) return null;
   const settledKey = `${sectionKey}:settled`;
   const count = props.badge ?? (items.length > 0 ? items.length : null);
@@ -706,7 +683,7 @@ function SessionSection<A>(props: {
                 data-sidebar-parent={sectionKey}
                 aria-expanded={settledOpen}
                 onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => setSettledOpen(!settledOpen)}
+                onClick={props.onToggleSettled}
                 className={cn(CHILD_ROW_CLASS, "text-sidebar-muted-foreground")}
               >
                 <ChevronRightIcon
@@ -811,8 +788,10 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
   const sectionProps = (id: string) => ({
     sessionKey: props.sessionKey,
     sectionKey: `${props.sessionKey}:group:${id}`,
-    expanded: !props.collapsedGroups.has(id),
+    expanded: props.isGroupOpen(id),
     onToggle: () => props.onToggleGroup(id),
+    settledOpen: props.isGroupOpen(id + SETTLED_SUFFIX),
+    onToggleSettled: () => props.onToggleGroup(id + SETTLED_SUFFIX),
   });
   const { sideChats, subagents } = groupSessionThreads(props.threads);
   const doneSteps = props.taskSteps.filter((step) => step.status === "completed").length;

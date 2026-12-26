@@ -453,6 +453,18 @@ vp test run apps/web/src/components/chat/ComposerPendingUserInputPanel.navigatio
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'after Choose'
 ```
 
+**A session opens only by its arrow,** never because a chat inside is shown or a session moves in the
+list. Every session starts closed; what the user opened is kept on this computer over a restart, for
+the main window and each workspace's window on its own, the sections inside too. A closed session that
+holds the open chat carries a quiet mark. A project filter opens nothing, as it can stay on for days.
+Expect passing tests and no line from the last command:
+
+```bash
+vp test run apps/web/src/components/sidebar/openSessions.test.ts
+vp test run apps/web/src/components/Sidebar.browser.test.tsx -t 'only by its arrow'
+git grep -nE 'startsOpen|sectionReveal\b' -- apps/web/src
+```
+
 **Fewer wake-ups:** an idle thread gets its subagents' results, and other agents' ordinary messages,
 together in one turn, after 5 minutes at the latest. Only `urgent` starts it at once. Nothing held may
 get lost: not at a restart, a settle, a usage limit or behind a person's paused queue. Expect two

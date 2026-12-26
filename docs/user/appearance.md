@@ -30,6 +30,8 @@ Press a pinned session and drag it to change its place; on a touch screen, hold 
 
 A session can have more sections beside **Side chats** and **Subagents**, such as "Area leads". Ask an agent to put a thread in a section under another session. The thread can be in another project or on another connected machine, and shows only in that section. Right-click it and choose **Show in project list** to take it out. When the session above it is settled, snoozed, archived, deleted, or hidden by a filter, its threads return to their own places in the list. Settling that session does not settle them. The native layout and mobile keep listing these threads in their projects.
 
+Every session starts closed. Only its arrow opens or closes it, and T3 Code remembers that and the sections you opened on this computer, for the main window and for each workspace's window on its own. A lightly marked session holds the chat you have open in one of its sections.
+
 Click a chat to preview it. The next preview replaces the italic tab. Double-click the row or tab, or send a message, to keep it. Double-click a tab you already keep to give its group most of the window; double-click again to share the space evenly. Ctrl-click (Command-click on macOS) or middle-click to open a tab and keep it immediately.
 
 The tabs are in the title bar, over the session list too. Groups side by side each have theirs over themselves, and a group below another one keeps its own row. Drag the window by the free room beside the tabs; a double-click there maximizes it.

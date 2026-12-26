@@ -4713,8 +4713,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         !!children?.length ||
                         !!tasks?.length ||
                         sessionItemKeys?.has(threadKey) === true;
-                      const revealsSection =
-                        routeHome?.owner === threadKey ? routeHome.section : null;
+                      const holdsRouteThread = routeHome?.owner === threadKey;
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}
@@ -4803,8 +4802,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ) ?? 0
                           }
                           sectionNeedsUser={sections?.some(({ needsUser }) => needsUser) ?? false}
-                          sectionReveal={revealsSection}
-                          sectionRevealKey={revealsSection === null ? null : routeRowThreadKey}
+                          sectionRevealKey={holdsRouteThread ? routeRowThreadKey : null}
                           SessionControls={
                             hasSessionItems ? layout?.SidebarSessionControls : undefined
                           }
@@ -4814,7 +4812,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           sessionServerEnvironmentId={
                             hasSessionItems ? sessionServerEnvironmentId : null
                           }
-                          revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
+                          revealRef={active || holdsRouteThread ? revealActiveRow : undefined}
                           isRouteThread={routeThreadKey === threadKey}
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}

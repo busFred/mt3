@@ -401,6 +401,71 @@ describe("sidebar render isolation", () => {
     expect(rows).toHaveBeenCalledTimes(6);
   });
 
+  it("opens a session with sections only by its arrow, wherever its row stands", async () => {
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    stack.defer(() => localStorage.clear());
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
+    await loadVscodeLayout();
+    const item = project("first");
+    const tagged = (index: number, tag: string, waits = false) => {
+      const shell = threadShell(item.id, index);
+      return {
+        ...shell,
+        source: {
+          ...shell.source,
+          tags: [tag],
+          ...(waits ? { pendingRequestKind: "user_input" as const } : {}),
+        },
+        ...(waits ? { hasPendingUserInput: true } : {}),
+      } as EnvironmentThreadShell;
+    };
+    const threads = (waits: boolean) => [
+      tagged(0, "section:area", waits),
+      tagged(1, "section:area/Area leads"),
+    ];
+    const lead = scopeThreadRef(item.environmentId, ThreadId.make("thread-1"));
+    vi.mocked(useProjects).mockReturnValue([item]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads(false));
+    vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: lead });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: item.environmentId, projectId: item.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const list = (key: string) => (
+      <SidebarProvider key={key}>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    await using screen = await render(list("first"));
+    const row = screen.getByRole("button", { name: /^Thread 0/ });
+    // The chat on screen is inside: the closed session says so and stays closed.
+    await expect.element(row).toHaveAccessibleName(/The open chat is in its sections/);
+    await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: /^Show items/ }).click();
+    await expect.element(screen.getByText("Thread 1")).toBeVisible();
+    await expect.element(row).not.toHaveAccessibleName(/The open chat is in its sections/);
+
+    for (const waits of [true, false]) {
+      vi.mocked(useQuietThreadShells).mockReturnValue(threads(waits));
+      await screen.rerender(list(`waits ${waits}`));
+      await expect.element(screen.getByText("Thread 1")).toBeVisible();
+    }
+    await screen.getByRole("button", { name: /^Hide items/ }).click();
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads(true));
+    await screen.rerender(list("closed and waits"));
+    await expect.element(row).toBeVisible();
+    await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+  });
+
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {
     using stack = new DisposableStack();

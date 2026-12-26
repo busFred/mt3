@@ -193,6 +193,7 @@ import type {
   SidebarSessionChildrenProps,
   SidebarSessionControlsProps,
 } from "./SidebarSessionChildren";
+import { useSessionOpen } from "./openSessions";
 import { needsYouSurfaceClassName } from "./needsYouSurface";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -990,7 +991,6 @@ type SidebarThreadRowProps = {
   /** One of them waits for the user, which the session's dot shows as it does for a side chat. */
   sectionNeedsUser?: boolean | undefined;
   /** The section that lists the open thread, and that thread. */
-  sectionReveal?: string | null | undefined;
   sectionRevealKey?: string | null | undefined;
   /** Set while the session has items to list. Separate props, as an object would be new each render. */
   SessionControls?: typeof SidebarSessionControls | undefined;
@@ -1152,9 +1152,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // A preview row draws from its thread alone: its sample checkouts and links don't exist.
   const leaseLiveStatus = leased && !props.preview;
-  const { revealRef } = props;
+  const { sectionRevealKey = null } = props;
+  // The open chat is in one of its sections, and the user keeps the session closed.
+  const hidesOpenChat = !useSessionOpen(threadKey) && sectionRevealKey !== null;
+  const revealKey = hidesOpenChat ? sectionRevealKey : threadKey;
+  // While the session is open, the chat's own row is the one to scroll to.
+  const revealRef = sectionRevealKey === null || hidesOpenChat ? props.revealRef : undefined;
   const rowRef = (row: HTMLElement | null) => {
-    const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
+    const stopReveal = row === null ? undefined : revealRef?.(row, revealKey);
     const releaseLease = leaseRowRef(row);
     // The browser asks before it scrolls only if such a listener was there as the finger came down.
     if (onMovePin) row?.addEventListener("touchmove", noop, { passive: false });
@@ -1261,6 +1266,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     },
   )}`;
   const sectionLabel = props.sectionNeedsUser ? gt`A thread in its sections needs you` : null;
+  const openChatLabel = hidesOpenChat ? gt`The open chat is in its sections` : null;
   const { needsYou } = props;
   const pinnedRow = props.sessionRow === true && props.section === "pinned" && !needsYou;
   const waitLabel = needsYou ? needsYouLabel(gt, needsYou) : null;
@@ -1464,9 +1470,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 groupTint ? groupedDraftSurfaceClassName : draftSurfaceClassName,
                 "text-sidebar-foreground",
               )
-            : shouldRecede
-              ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-              : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+            : hidesOpenChat
+              ? "bg-sidebar-row-selected/50 text-sidebar-foreground hover:bg-sidebar-row-selected/70"
+              : shouldRecede
+                ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+    hidesOpenChat &&
+      "ring-1 ring-inset ring-sidebar-border forced-colors:outline-1 forced-colors:outline-dashed forced-colors:-outline-offset-1",
     shouldRecede &&
       !props.sessionRow &&
       (status === "preparing" || status === "working") &&
@@ -1522,6 +1532,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           pinnedRow ? gt`Pinned` : null,
           runningSubagents > 0 ? subagentsLabel : null,
           sectionLabel,
+          openChatLabel,
         ]
       : [],
     isActive: props.isActive,
@@ -2106,12 +2117,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       tasksLoaded={props.sessionTasksLoaded === true}
       activeChildKey={props.sessionActiveChildKey ?? null}
       sectionThreadCount={props.sectionThreadCount ?? 0}
-      sectionReveal={props.sectionReveal ?? null}
       sectionRevealKey={props.sectionRevealKey ?? null}
       familyMounted={props.isActive}
       place={rowPlace}
-      // The top of the list stays short, and opens only what holds the thread that asks.
-      startsOpen={needsYou === undefined || props.sectionNeedsUser === true}
       providerEntries={props.sessionProviderEntries ?? NO_PROVIDER_ENTRIES}
       onNavigate={props.onThreadClick}
     />
