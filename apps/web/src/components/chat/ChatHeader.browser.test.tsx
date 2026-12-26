@@ -175,7 +175,7 @@ it("keeps the title readable in a narrow group and everything else in one menu",
       .elements()
       .map((row) => row.textContent);
   await more.click();
-  const always = ["Open in VS CodeCtrl+O", "Open in…", "Find in threadCtrl+F", "Rename…"];
+  const always = ["Open with", "Find in threadCtrl+F", "Rename…"];
   await vi.waitFor(() => expect(rowsOf()).toEqual(always));
   await page.getByRole("menuitem", { name: "Rename…" }).click();
   // The menu gives its focus back to its button first, which would have ended the rename.

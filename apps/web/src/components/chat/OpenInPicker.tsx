@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { buildRemoteOpenUrl, EditorId } from "@t3tools/contracts/editor";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { memo, use, useRef } from "react";
 import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 import { announce } from "~/lib/announce";
@@ -154,6 +154,10 @@ export const OpenInPicker = memo(function OpenInPicker({
   const backgroundThread = use(BackgroundThreadContext);
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
+  const listedOptions =
+    inMenu && primaryOption
+      ? [primaryOption, ...options.filter((option) => option !== primaryOption)]
+      : options;
   const primaryLabel =
     displayMode !== "toolbar"
       ? primaryOption
@@ -183,7 +187,7 @@ export const OpenInPicker = memo(function OpenInPicker({
               <T>No installed editors found</T>
             </MenuItem>
           )}
-          {options.map(({ label, Icon, value, kind }) => (
+          {listedOptions.map(({ label, Icon, value, kind }) => (
             <MenuItem
               disabled={!openInCwd || !canOpenEditor || (inMenu && isEditorUnavailable(value))}
               key={value}
@@ -214,41 +218,18 @@ export const OpenInPicker = memo(function OpenInPicker({
       )}
     </>
   );
-  // The header's menu goes on with the thread's own entries, which have no icons.
-  const inThreadMenu = displayMode === "header";
   if (inMenu) {
     return (
-      <>
-        {primaryOption && (
-          <MenuItem
-            disabled={!openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)}
-            onClick={() => openInEditor(preferredEditor)}
-          >
-            {inThreadMenu ? null : (
-              <primaryOption.Icon
-                className={cn("size-4", getOpenInIconClass(primaryOption.kind))}
-              />
-            )}
-            <MenuItemLabel>
-              <T>
-                Open in <Var>{primaryOption.label}</Var>
-              </T>
-            </MenuItemLabel>
-            {openFavoriteEditorShortcutLabel && (
-              <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
-            )}
-          </MenuItem>
-        )}
-        <MenuSub>
-          <MenuSubTrigger disabled={isHostEditorDenied}>
-            {inThreadMenu ? null : <SquareArrowOutUpRightIcon className="size-4" />}
-            <MenuItemLabel>
-              <T>Open in…</T>
-            </MenuItemLabel>
-          </MenuSubTrigger>
-          <MenuSubPopup>{editorItems}</MenuSubPopup>
-        </MenuSub>
-      </>
+      <MenuSub>
+        <MenuSubTrigger disabled={isHostEditorDenied}>
+          {/* The header's menu goes on with the thread's own entries, which have no icons. */}
+          {displayMode === "header" ? null : <SquareArrowOutUpRightIcon className="size-4" />}
+          <MenuItemLabel>
+            <T>Open with</T>
+          </MenuItemLabel>
+        </MenuSubTrigger>
+        <MenuSubPopup>{editorItems}</MenuSubPopup>
+      </MenuSub>
     );
   }
 

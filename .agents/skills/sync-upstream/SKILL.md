@@ -295,13 +295,15 @@ git grep -nE 'pingdotgg/t3code|t3\.codes/download' -- apps/web/src apps/desktop/
 **VS Code-like layout:** pin, snooze and settle only in the right-click menu of session rows; status
 only as a dot at the end of the row, right before the time; the arrow of a session's items on the left, before the title, as a strip over the whole height of the entry that never opens the session or starts a drag; the same step to the right for every level, project, session, heading and row, with each line under its arrow (numbers in `sessionRowStart.ts`); no agent icon and no machine names in the list; tools as tabs, not a side panel;
 separate windows with tabs; message columns; a tight chat header with the folder beside its branch and one ⋯
-button (no VS Code button); one shared menu for rows, tabs, ⋯ and side chats; Cite and Ask in side chat
+button (no VS Code button), whose menu has one **Open with** entry for all editors, the preferred one
+first with the shortcut, and no "Open in <editor>" above it; one shared menu for rows, tabs, ⋯ and side chats; Cite and Ask in side chat
 only in the right-click menu, never a floating bar. Expect `!props.sessionRow &&` under both constants, a
 `null` for session rows, passing tests, and the look confirmed in step 6:
 
 ```bash
 F=apps/web/src/components/sidebar/SidebarThreadRow.tsx
 grep -nE -A1 'const (showPin|hoverControlRenders) =$' $F
+grep -c 'Open with' apps/web/src/components/chat/OpenInPicker.tsx
 grep -nE 'props.sessionRow \? null : (outline|hostPressureIcon)|dot=\{' $F
 vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/toolTabBridge.test.ts apps/web/src/components/chat/canvasStore.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat|gives a window its own tabs'
