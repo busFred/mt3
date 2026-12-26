@@ -1,3 +1,4 @@
+import type { AnsweredCard } from "@t3tools/shared/agentText";
 import "../../composer-markdown-math";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import {
@@ -29,6 +30,7 @@ const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
 type ComposerPromptHistoryMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly id: string;
   readonly context?: OrchestrationMessageContext | undefined;
+  readonly answeredCard?: AnsweredCard | undefined;
 };
 
 /** Thread and machine mentions; the draft holds these records, so recall can restore their chips. */
@@ -218,7 +220,18 @@ export function buildComposerPromptHistoryEntries(
     if (message.role !== "user") continue;
     // Automations and other agents send user-role messages; recall only what the user typed.
     if (resolveUserMessagePresentation(message).attribution !== null) continue;
-    const { prompt, mentions } = recallComposerMessage(message);
+    // Of an answer to a question card, only what the user typed.
+    const { prompt, mentions } = recallComposerMessage(
+      message.answeredCard
+        ? {
+            ...message,
+            text: message.answeredCard.questions
+              .map(({ words }) => words)
+              .filter(Boolean)
+              .join("\n\n"),
+          }
+        : message,
+    );
     if (prompt.length === 0) continue;
     const entry = { id: message.id, prompt, mentions };
     const previous = entries[entries.length - 1];

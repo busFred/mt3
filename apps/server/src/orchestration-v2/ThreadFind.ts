@@ -22,7 +22,16 @@ import * as Option from "effect/Option";
 import * as RcRef from "effect/RcRef";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { answerMessageId, carriedMessages } from "@t3tools/shared/agentText";
+import {
+  type AnsweredQuestion,
+  answeredCard,
+  answeredCardOfMessage,
+  answeredCardWithQuestions,
+  answeredQuestionText,
+  answerMessageId,
+  carriedMessages,
+  isAnswerMessageId,
+} from "@t3tools/shared/agentText";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -113,9 +122,31 @@ function textKey(
 
 type FindPart = { readonly plain: string } | { readonly markdown: string };
 
-/** The parts the timeline shows of a message that carries others to the agent; null for the rest. */
-function carriedParts(item: OrchestrationV2TurnItem): ReadonlyArray<FindPart> | null {
-  if (item.type !== "user_message") return null;
+type QuestionCard = Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>;
+
+/** A question and its answer as the button of an answered card shows them. */
+const questionSegments = (
+  question: AnsweredQuestion,
+  answer: string | undefined,
+): ReadonlyArray<string> => [question.question, answer].filter((text) => text !== undefined);
+
+/** The parts the timeline shows of a message worded for the agent; null for the rest. */
+function readableParts(
+  item: OrchestrationV2TurnItem,
+  cardByAnswerId: ReadonlyMap<string, QuestionCard>,
+  input: OrchestrationV2SearchThreadInput,
+): ReadonlyArray<FindPart> | null {
+  if (item.type !== "user_message" || input.agentText === undefined) return null;
+  const card = answeredCardOfMessage(
+    { id: item.messageId, text: item.text },
+    cardByAnswerId.get(item.messageId),
+  );
+  if (card !== null)
+    return input.agentText === "readable"
+      ? [{ markdown: answeredCardWithQuestions(card) }]
+      : card.questions.flatMap((question) =>
+          questionSegments(question, answerSegment(question, input)).map((plain) => ({ plain })),
+        );
   return (
     carriedMessages(item)?.flatMap(
       ({ text, tasks }): Array<FindPart> =>
@@ -126,6 +157,11 @@ function carriedParts(item: OrchestrationV2TurnItem): ReadonlyArray<FindPart> | 
     ) ?? null
   );
 }
+
+const answerSegment = (question: AnsweredQuestion, input: OrchestrationV2SearchThreadInput) =>
+  question.noneSelected
+    ? (input.noneSelectedLabel ?? "None selected")
+    : answeredQuestionText(question);
 
 type ThreadFindTextModule = typeof import("@t3tools/shared/threadFindText");
 
@@ -342,6 +378,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         skills: OrchestrationV2SearchThreadInput.fields.skills,
         theme: OrchestrationV2SearchThreadInput.fields.theme,
         noneSelectedLabel: OrchestrationV2SearchThreadInput.fields.noneSelectedLabel,
+        agentText: OrchestrationV2SearchThreadInput.fields.agentText,
       }),
     ),
   );
@@ -426,7 +463,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       scans: CompletedScans,
       renderedSnapshot: RenderedSnapshot,
     ) {
-      const { threadId, theme, noneSelectedLabel } = input;
+      const { threadId, theme, noneSelectedLabel, agentText } = input;
       // The newest event of the thread and its fork sources identifies the snapshot. Reading it with
       // the thread answers a cached search in one round trip.
       const active = yield* sql<{ cwd: string | null; sequence: number }>`
@@ -459,6 +496,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         skills: input.skills ?? [],
         ...(theme === undefined ? {} : { theme }),
         ...(noneSelectedLabel === undefined ? {} : { noneSelectedLabel }),
+        ...(agentText === undefined ? {} : { agentText }),
       });
       // Completed scans keep counts only; a snippet's hit is found in the rendered text.
       const cached = input.start?.near ? undefined : scans.get(cacheKey);
@@ -474,6 +512,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         skills: input.skills ?? [],
         ...(theme === undefined ? {} : { theme }),
         ...(noneSelectedLabel === undefined ? {} : { noneSelectedLabel }),
+        ...(agentText === undefined ? {} : { agentText }),
       });
       const rendered = renderedSnapshot.current;
       if (rendered?.key === documentKey && rendered.sequence === sequence)
@@ -582,16 +621,30 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
               (cause) => new ProjectionStoreReadError({ threadId: input.threadId, cause }),
             ),
           );
+        const isFromAgent = Effect.fnUntraced(function* (row: FindPayload) {
+          const { item } = yield* decode(row);
+          return item.type === "user_message" && item.createdBy === "agent";
+        });
         // An answered question card shows its questions and answers, including an answer sent
         // during the same run, which must not match again as its own message.
         const foldedAnswerRunIds = new Map<string, OrchestrationV2TurnItem["runId"]>();
         const answeredCards = new Map<number, RenderedDocument>();
+        const cardByAnswerId = new Map<string, QuestionCard>();
+        const answerRowById = new Map(
+          payloads.flatMap((row) =>
+            row.type === "user_message" && isAnswerMessageId(row.entryId)
+              ? [[row.entryId, row] as const]
+              : [],
+          ),
+        );
         for (const payload of payloads) {
           if (payload.type !== "user_input_request") continue;
           const decoded = yield* decode(payload);
           const { item } = decoded;
           if (item.type !== "user_input_request" || !item.questionAnswer) continue;
-          foldedAnswerRunIds.set(answerMessageId(item)!, item.runId);
+          const answerId = answerMessageId(item)!;
+          foldedAnswerRunIds.set(answerId, item.runId);
+          cardByAnswerId.set(answerId, item);
           // The timeline replaces an answered Claude resume prompt with its run's compaction.
           if (
             item.runId !== null &&
@@ -602,25 +655,41 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           // The web card shows only the stored question text, and its translated label for an
           // empty optional choice, which older clients do not send.
           const questionTextById = item.questionAnswer.questionTextById;
-          const segments = questionAnswerEntries(item.questionAnswer, item.questions).flatMap(
-            (entry) =>
-              [
-                questionTextById?.[entry.id],
-                entry.noneSelected ? (input.noneSelectedLabel ?? "None selected") : entry.text,
-              ].filter((text): text is string => Boolean(text)),
-          );
+          const answerRow = answerRowById.get(answerId);
+          // The answer's own message shows it then, further down.
+          const answeredElsewhere =
+            answerRow !== undefined &&
+            (answerRow.runId !== item.runId ||
+              (item.answeredBy === undefined && (yield* isFromAgent(answerRow))));
+          const segments =
+            input.agentText === "buttons"
+              ? (answeredCard(item)?.questions ?? []).flatMap((question) =>
+                  questionSegments(
+                    question,
+                    answeredElsewhere ? undefined : answerSegment(question, input),
+                  ),
+                )
+              : questionAnswerEntries(item.questionAnswer, item.questions).flatMap((entry) =>
+                  [
+                    questionTextById?.[entry.id],
+                    entry.noneSelected ? (input.noneSelectedLabel ?? "None selected") : entry.text,
+                  ].filter((text): text is string => Boolean(text)),
+                );
           answeredCards.set(payload.position, {
             ...documentFor(decoded, 0),
             segments,
             sourceLength: segments.reduce((sum, text) => sum + text.length, 0),
           });
         }
-        // An agent's answer keeps its own message, as the timeline shows it.
-        for (const payload of payloads) {
-          if (payload.type !== "user_message" || !foldedAnswerRunIds.has(payload.entryId)) continue;
-          const { item } = yield* decode(payload);
-          if (item.type === "user_message" && item.createdBy === "agent")
-            foldedAnswerRunIds.delete(payload.entryId);
+        // An agent's answer keeps its own message, as the timeline shows it, unless its card names it.
+        for (const [answerId, row] of answerRowById) {
+          if (
+            foldedAnswerRunIds.has(answerId) &&
+            (input.agentText === undefined ||
+              cardByAnswerId.get(answerId)?.answeredBy === undefined) &&
+            (yield* isFromAgent(row))
+          )
+            foldedAnswerRunIds.delete(answerId);
         }
         // The timeline hides an empty reply's fallback when its run shows an HTML render or MCP app.
         const embeddedResultRunIds = new Set<OrchestrationV2TurnItem["runId"]>();
@@ -701,7 +770,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             const key = textKey(decoded.item, cwd, input.skills ?? [], input.theme);
             const segmentsOf = (key: TextKey) =>
               key.text.length <= 32_768 ? Cache.get(textCache.text, key) : largeSegments(key);
-            const parts = carriedParts(decoded.item);
+            const parts = readableParts(decoded.item, cardByAnswerId, input);
             const segments =
               decoded.item.type === "assistant_message" &&
               row.emptyText &&

@@ -25,8 +25,10 @@ import type { LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
+import type { QuestionItem } from "@t3tools/client-runtime/work-log/user-input";
+import type { AnsweredCard } from "@t3tools/shared/agentText";
 import type { PendingApproval } from "../../session-logic";
-import type { ChatFileAttachment } from "../../types";
+import type { ChatFileAttachment, ChatMessage } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import type { AssistantCitationTarget } from "./AssistantCitationSource";
 import type { TimelineColumnsController } from "./timelineColumnsController";
@@ -46,6 +48,16 @@ export interface TurnItemSource {
     readonly threadId: ThreadId;
     readonly itemId: TurnItemId;
   }) => Atom.Atom<AsyncResult.AsyncResult<CommandOutputView, unknown>>;
+}
+
+export interface QuestionCardTarget {
+  /** The card, as the chat has it. */
+  readonly item: QuestionItem | undefined;
+  /** Null for a card that got no answer. */
+  readonly answered: AnsweredCard | null;
+  /** The time and files of the answer's message, for a card that is gone. */
+  readonly message?: ChatMessage | undefined;
+  readonly answeredElsewhere: boolean;
 }
 
 export interface TimelineRowSharedState {
@@ -113,6 +125,10 @@ export interface TimelineRowSharedState {
   onCancelWorktreeSetup: (() => void) | null;
   retryableWorkspacePreparationRunIds: ReadonlySet<RunId>;
   onRetryWorkspacePreparation: ((runId: RunId) => void) | null;
+  /** Opens a question card to read, answered or not. */
+  onOpenQuestionCard: (target: QuestionCardTarget) => void;
+  /** Brings a message or a turn item into view, and loads it first when it is further up. */
+  onGoToEntry: (entryId: string, runId?: RunId | null) => void;
   /** Null where a question that closed unanswered cannot be opened again. */
   onReopenUserInput: ((requestId: RuntimeRequestId) => Promise<unknown>) | null;
   onWorktreeSetupWorkLocally: (() => void) | null;

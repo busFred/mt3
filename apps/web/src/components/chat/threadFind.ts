@@ -15,6 +15,7 @@ export function buildThreadFindInput({
   serverSkills,
   providerInstanceId,
   noneSelectedLabel,
+  agentText,
 }: {
   readonly threadId: ThreadId;
   readonly query: string;
@@ -28,12 +29,14 @@ export function buildThreadFindInput({
   readonly serverSkills: boolean;
   readonly providerInstanceId?: ProviderInstanceId | null | undefined;
   readonly noneSelectedLabel: string;
+  readonly agentText: NonNullable<OrchestrationV2SearchThreadInput["agentText"]>;
 }): OrchestrationV2SearchThreadInput {
   return {
     threadId,
     query,
     theme,
     noneSelectedLabel,
+    agentText,
     ...(start ? { start } : {}),
     ...(offset !== 0 ? { offset } : {}),
     ...(serverSkills

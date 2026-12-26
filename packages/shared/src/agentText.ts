@@ -1,7 +1,13 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { UserInputAttachmentAnswerPayload } from "@t3tools/contracts/providerPolicy";
 import type * as DateTime from "effect/DateTime";
-import { questionAnswerEntries, splitAnswerWithWords } from "./questionAnswers.ts";
+import { composerContextProviderTextForDisplay } from "./composerContextReferences.ts";
+import {
+  questionAnswerEntries,
+  readQuestionAnswer,
+  splitOptionNotes,
+  wordsWithOptionNotes,
+} from "./questionAnswers.ts";
 
 /**
  * Messages that T3 Code words for the agent, as a person reads them. Each function takes the
@@ -19,6 +25,8 @@ export interface AnsweredOption {
   /** Known only from the card. */
   readonly description?: string;
   readonly picked: boolean;
+  /** What the user wrote beside it, picked or not. */
+  readonly note?: string;
 }
 
 /** One question of a card, and what the user answered. */
@@ -75,31 +83,24 @@ export function answeredCard(card: QuestionCard): AnsweredCard | null {
     answeredAt: card.completedAt,
     questions: questionAnswerEntries(answer, card.questions).map((entry) => {
       const asked = card.questions.find((question) => question.id === entry.id);
-      const value = answer.answers[entry.id];
-      const values =
-        typeof value === "string"
-          ? [splitAnswerWithWords(asked?.options ?? [], value)?.optionValue ?? value]
-          : Array.isArray(value)
-            ? value
-            : [];
-      const options = (asked?.options ?? []).map((option) => ({
-        label: option.label,
-        description: option.description,
-        picked: values.includes(option.value ?? option.label),
-      }));
-      // The answer reads as the picked labels in the order they were sent, then the words.
-      const picked = values
-        .flatMap(
-          (each) =>
-            asked?.options.find((option) => (option.value ?? option.label) === each)?.label ?? [],
-        )
-        .join(", ");
+      const offered = asked?.options ?? [];
+      const { picked, notes, words } = readQuestionAnswer(offered, entry.value);
       return {
         id: entry.id,
         ...(asked === undefined ? {} : { header: asked.header }),
         ...splitAssumption(entry.question ?? ""),
-        options,
-        words: picked === "" ? entry.text : entry.text.slice(picked.length).trim(),
+        options: offered.map((option) => {
+          const value = option.value ?? option.label;
+          const note = notes.find(({ optionValue }) => optionValue === value)?.text;
+          return {
+            label: option.label,
+            description: option.description,
+            picked: picked.includes(value),
+            ...(note === undefined ? {} : { note }),
+          };
+        }),
+        // Words that hold chips are stored in the form for the agent.
+        words: composerContextProviderTextForDisplay(words),
         noneSelected: entry.noneSelected,
         attachments: entry.attachments,
       };
@@ -137,11 +138,18 @@ function answeredCardFromText(messageId: string, text: string): AnsweredCard | n
     const [first = "", ...rest] = answer.split("\n\n");
     const named = labels.includes(first) ? [first] : first.split(", ");
     const picked = named.every((label) => labels.includes(label)) ? named : [];
+    const { notes, words } = splitOptionNotes(
+      labels.map((label) => ({ label })),
+      picked.length > 0 ? rest.join("\n\n") : answer,
+    );
     questions.push({
       id: String(questions.length),
       ...splitAssumption(at === -1 ? asked : asked.slice(0, at)),
-      options: labels.map((label) => ({ label, picked: picked.includes(label) })),
-      words: picked.length > 0 ? rest.join("\n\n") : answer,
+      options: labels.map((label) => {
+        const note = notes.find(({ optionValue }) => optionValue === label)?.text;
+        return { label, picked: picked.includes(label), ...(note === undefined ? {} : { note }) };
+      }),
+      words,
       noneSelected: false,
       attachments: [],
     });
@@ -168,23 +176,43 @@ export function answeredCardOfMessage(
     : answeredCardFromText(message.id, message.text);
 }
 
-/** What the user answered, without the questions: to copy, to edit and to preview. */
-export function answeredCardText({ questions }: Pick<AnsweredCard, "questions">): string {
-  return questions
-    .map(({ options, words }) =>
-      [
-        options
-          .filter(({ picked }) => picked)
-          .map(({ label }) => label)
-          .join(", "),
-        words,
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-    )
+/** What the user answered to one question: the picked labels, then the notes and words below. */
+export const answeredQuestionText = ({
+  options,
+  words,
+}: Pick<AnsweredQuestion, "options" | "words">): string =>
+  [
+    options
+      .filter(({ picked }) => picked)
+      .map(({ label }) => label)
+      .join(", "),
+    wordsWithOptionNotes(
+      options.flatMap(({ label, picked, note }, index) =>
+        note === undefined ? [] : [{ label, number: index + 1, chosen: picked, text: note }],
+      ),
+      words,
+    ),
+  ]
     .filter(Boolean)
     .join("\n\n");
-}
+
+/** What the user answered, without the questions: to edit. */
+export const answeredCardText = ({ questions }: Pick<AnsweredCard, "questions">): string =>
+  questions.map(answeredQuestionText).filter(Boolean).join("\n\n");
+
+/** Each question with its answer below it: to copy and to preview. */
+export const answeredCardWithQuestions = ({ questions }: Pick<AnsweredCard, "questions">): string =>
+  questions
+    .map((question) =>
+      [
+        question.question,
+        answeredQuestionText(question),
+        question.attachments.map(({ name }) => name).join(", "),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    )
+    .join("\n\n");
 
 /**
  * The message for the agent after the user edited their answer to a single question; undefined

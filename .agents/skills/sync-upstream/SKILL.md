@@ -768,11 +768,14 @@ vp test run apps/web/src/components/chat/canvasStore.test.ts
 ```
 
 **Text for the agent never stands in the chat:** no `[T3 Code: …]` header, task or item id where a person
-reads. Messages sent together show each sender with its words. Expect the shared reader in the chat and in
-find, and its tests passing:
+reads. Messages sent together show each sender with its words. An answered question card, by an option or
+own words, is one button where it was answered and opens the card frozen, with all options, notes and
+words; where it was asked before stands the way to the answer, and "Not answered" for a closed one. Expect
+the shared reader in the chat and in find, the button in both places, and passing tests:
 
 ```bash
 git grep -l '@t3tools/shared/agentText' -- apps/web/src/session-logic.ts apps/server/src/orchestration-v2/ThreadFind.ts
+git grep -l '<AnsweredCardButton' -- apps/web/src/components/chat
 vp test run packages/shared/src/agentText.test.ts
 ```
 

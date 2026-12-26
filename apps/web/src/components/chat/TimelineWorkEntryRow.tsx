@@ -102,6 +102,9 @@ import {
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
 import { useTimelineRowState } from "./timelineRowState";
 import { hoverPreviewProps } from "../media/hoverPreview";
+import { answeredCard } from "@t3tools/shared/agentText";
+import { useLayoutMode } from "../../hooks/useSettings";
+import { AnsweredCardButton, AskedCardButton } from "./AnsweredCard";
 import { ClosedQuestionRow } from "./ClosedQuestionRow";
 
 const NO_TARGET = Atom.make(null);
@@ -458,6 +461,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     setExpanded(next);
     syncLayout();
   };
+  const vscodeLayout = useLayoutMode() === "vscode";
   const isReasoning = workEntry.itemType === "reasoning";
   const questionHeading = workEntry.questionAnswer
     ? getQuestionTextPreview(workEntry.questionAnswer)
@@ -507,6 +511,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         onReopen={ctx.onReopenUserInput}
       />
     );
+  }
+  if (item?.type === "user_input_request" && vscodeLayout) {
+    const card = answeredCard(item);
+    if (card !== null)
+      return workEntry.answerMessageId === undefined ? (
+        <AnsweredCardButton card={card} item={item} />
+      ) : (
+        <AskedCardButton item={item} answerMessageId={workEntry.answerMessageId} />
+      );
   }
   const notice = workEntry.structuredPayload;
   // The sign-in that finishes a server an agent added for the user; other notices stay rows.

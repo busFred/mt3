@@ -53,7 +53,7 @@ import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard"
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { useClientSettings } from "~/hooks/useSettings";
+import { useClientSettings, useLayoutMode } from "~/hooks/useSettings";
 import { linkPastedSecretReferences } from "@t3tools/client-runtime/secret-request";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -91,6 +91,7 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
+import { AnsweredCardButton } from "./AnsweredCard";
 import { CarriedMessages } from "./CarriedMessages";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
@@ -396,8 +397,24 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  const vscodeLayout = useLayoutMode() === "vscode";
+  const { answeredCard, questionItem } = row.message;
   const specialRow =
-    ctx.workflowOpening?.messageId === row.message.id ? (
+    vscodeLayout && answeredCard ? (
+      <>
+        <UserMessageDeliveryMarker row={row} />
+        <AnsweredCardButton
+          card={answeredCard}
+          item={questionItem}
+          message={row.message}
+          actions={
+            typeof row.revertTurnCount === "number" ? (
+              <RevertUserMessageButton turnCount={row.revertTurnCount} messageId={row.message.id} />
+            ) : null
+          }
+        />
+      </>
+    ) : ctx.workflowOpening?.messageId === row.message.id ? (
       <WorkflowOpeningBlock
         opening={ctx.workflowOpening}
         environmentId={ctx.activeThreadEnvironmentId}

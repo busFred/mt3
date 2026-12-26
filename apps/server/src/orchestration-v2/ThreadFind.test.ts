@@ -522,6 +522,12 @@ describe("V2 thread find", () => {
     Effect.gen(function* () {
       const projection = yield* setup;
       yield* putItems([
+        item(
+          "async-answer:gone",
+          1,
+          "zorblatt\n\n> Which quixmorn?\n>\n> Until you answer: flarnish.\n>\n> Options: flarnish · other\n>\n> Asked in item turn-item:flarnish",
+          "user_message",
+        ),
         {
           ...item(
             "late",
@@ -533,14 +539,20 @@ describe("V2 thread find", () => {
         } as OrchestrationV2TurnItem,
       ]);
       for (const [query, matches] of [
-        ["zorblatt", 1],
+        ["zorblatt", 2],
+        ["quixmorn", 1],
         ["flarnish", 0],
       ] as const)
         assert.equal(
-          (yield* projection.searchThread({ threadId, query })).totalMatches,
+          (yield* projection.searchThread({ threadId, query, agentText: "buttons" })).totalMatches,
           matches,
           query,
         );
+      // Clients that draw the stored text find all of it.
+      assert.equal(
+        (yield* projection.searchThread({ threadId, query: "flarnish" })).totalMatches,
+        4,
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

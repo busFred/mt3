@@ -1515,7 +1515,11 @@ function deriveTurnFolds(input: {
       ) {
         continue;
       }
-      if (entry.kind === "work" && entry.entry.questionAnswer !== undefined) continue;
+      if (
+        entry.kind === "work" &&
+        (entry.entry.questionAnswer !== undefined || isClosedQuestion(entry.entry))
+      )
+        continue;
       hiddenEntryIds.add(entry.id);
     }
     if (hiddenEntryIds.size === 0) {

@@ -87,6 +87,20 @@ describe("answeredCardOfMessage", () => {
     expect(answeredCardText(read)).toBe("Red, dark, Blue\n\nand gray\n\ntonight");
   });
 
+  it("puts notes at their options, picked or not", () => {
+    const text = `Not now\n\nNote on "Yes, today (Recommended)" (not chosen): on Monday\nNote on "Not now": sorry\n\nask again\n\n${QUOTE}${FOOT}`;
+    const read = answeredCardOfMessage({ id, text })!;
+    expect(read.questions[0]).toMatchObject({
+      options: [
+        { picked: false, note: "on Monday" },
+        { picked: true, note: "sorry" },
+      ],
+      words: "ask again",
+    });
+    // Editing and copying give the answer as it was sent.
+    expect(`${answeredCardText(read)}\n\n${QUOTE}${FOOT}`).toBe(text);
+  });
+
   it("leaves a text alone that a person typed", () => {
     expect(answeredCardOfMessage({ id: "message:1", text: `ok\n\n${QUOTE}${FOOT}` })).toBeNull();
     expect(answeredCardOfMessage({ id, text: `ok\n\n${QUOTE}` })).toBeNull();

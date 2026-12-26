@@ -255,6 +255,8 @@ export function questionAnswerEntries(
     return {
       id,
       question: answer.questionTextById?.[id] || question?.question,
+      /** As it was sent, without the paths of its files. */
+      value,
       text: getQuestionAnswerText(value, question),
       // Shown as translated copy, not as the answer's own text.
       noneSelected: Boolean(

@@ -1,3 +1,4 @@
+import { useLayoutMode } from "../../hooks/useSettings";
 import type { InlineSkill } from "@t3tools/shared/inlineSkills";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2SearchThreadResult } from "@t3tools/contracts/orchestrationV2";
@@ -339,6 +340,7 @@ function useServerResults(
   theme: ThemeAppearance,
 ) {
   const answerLabel = noneSelectedLabel(useMessages());
+  const agentText = useLayoutMode() === "vscode" ? "buttons" : "readable";
   const skillLabels = serverSkills
     ? null
     : skills.map(({ name, displayName }) => ({ name, displayName }));
@@ -360,6 +362,7 @@ function useServerResults(
             serverSkills,
             providerInstanceId,
             noneSelectedLabel: answerLabel,
+            agentText,
           }),
         }
       : null;

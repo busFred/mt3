@@ -5455,6 +5455,12 @@ export const OrchestrationV2SearchThreadInput = Schema.Struct({
   query: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   /** The client's translation of an answered card's "None selected" label; English when omitted. */
   noneSelectedLabel: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  /**
+   * What the client draws of messages worded for the agent: "readable" shows a person's words
+   * instead, "buttons" also draws each answered card where it was answered. The stored text when
+   * omitted, as older clients draw it.
+   */
+  agentText: Schema.optionalKey(Schema.Literals(["readable", "buttons"])),
   index: Schema.optionalKey(NonNegativeInt),
   offset: Schema.optionalKey(Schema.Int),
   start: Schema.optionalKey(

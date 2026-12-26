@@ -99,7 +99,14 @@ and the tabs in their place with portals, so drag, focus and contexts see one tr
 Some messages are worded by T3 Code for the agent: an answer to a question card, queued messages sent
 together, a late message. [`agentText.ts`](../../packages/shared/src/agentText.ts) turns them back into
 what a person reads, by the message's id or record and never by its text alone. A change of the wording
-on the server needs the same change there; find on the server counts what the timeline draws.
+on the server needs the same change there; find on the server counts what the timeline draws, as the
+client asks with `agentText`.
+
+An answered question card is a button where it was answered
+([`AnsweredCard.tsx`](../../apps/web/src/components/chat/AnsweredCard.tsx)). An answer in the turn that
+asked shows on the card's own item; one that started a later turn is a message, and the card then points to
+it. The chat gets a closed card without its texts and pictures, so opening it loads the item. It opens in
+`QuestionCardDialog` with `frozen`, the same window as an open card.
 
 ## Timeline columns
 

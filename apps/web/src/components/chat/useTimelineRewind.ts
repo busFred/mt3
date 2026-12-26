@@ -1,3 +1,4 @@
+import { answeredCardText } from "@t3tools/shared/agentText";
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -103,8 +104,11 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
     )
       return;
-    const message = timelineMessages.find((message) => message.id === messageId);
-    if (!message || message.role !== "user") return;
+    const sent = timelineMessages.find((message) => message.id === messageId);
+    if (!sent || sent.role !== "user") return;
+    const message = sent.answeredCard
+      ? { ...sent, text: answeredCardText(sent.answeredCard) }
+      : sent;
 
     if (!supportsConversationRollback) {
       setThreadError(

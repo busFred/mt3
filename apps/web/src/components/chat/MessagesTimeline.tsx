@@ -108,6 +108,9 @@ import {
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
+import { FrozenQuestionCard } from "./AnsweredCard";
+import type { QuestionCardTarget } from "./timelineRowContext";
+import { useTimelineJump } from "./useTimelineJump";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   resolveTimelineIsAtEnd,
@@ -1576,7 +1579,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const movingPlaces =
     leadingColumns > 0 ? { controller: timelineColumns, movables: timelineMovables } : null;
+  const [openQuestionCard, setOpenQuestionCard] = useState<QuestionCardTarget | null>(null);
+  const goToEntry = useTimelineJump({
+    rows,
+    historyControls,
+    onReach: (index) => {
+      navigateTimeline();
+      void listRef.current?.scrollToIndex({
+        index,
+        animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+    },
+  });
   const sharedState: TimelineRowSharedState = {
+    onOpenQuestionCard: setOpenQuestionCard,
+    onGoToEntry: goToEntry,
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
     canOperateThread,
@@ -2130,6 +2148,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 />
               ) : null}
             </TooltipScrollDismissArea>
+            {/* Here and not in its row, which goes away when it scrolls out of the chat. */}
+            {openQuestionCard ? (
+              <TimelineRowCtx value={sharedState}>
+                <FrozenQuestionCard
+                  target={openQuestionCard}
+                  onClose={() => setOpenQuestionCard(null)}
+                />
+              </TimelineRowCtx>
+            ) : null}
           </TimelineRowStateCtx>
         </TimelineRowActivityCtx>
       </MarkdownFindContext>

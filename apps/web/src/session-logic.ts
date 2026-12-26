@@ -17,8 +17,10 @@ import type {
   ToolActivityIcon,
   ToolActivitySource,
 } from "@t3tools/contracts/providerRuntime";
+import type { QuestionItem } from "@t3tools/client-runtime/work-log/user-input";
 import {
   answeredCardOfMessage,
+  answeredCardWithQuestions,
   answerMessageId,
   carriedMessages,
   carriedMessagesText,
@@ -77,6 +79,8 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
+  /** The message that carries this question card's answer, when that stands elsewhere in the chat. */
+  readonly answerMessageId?: string;
   readonly questionAnswer?: import("@t3tools/contracts/providerPolicy").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
@@ -567,8 +571,32 @@ export interface TimelineEntriesProjection {
 }
 
 type UserMessageItem = Extract<OrchestrationV2TurnItem, { type: "user_message" }>;
-type QuestionCardItem = Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>;
-type ReadableMessage = Partial<Pick<ChatMessage, "text" | "answeredCard" | "carried">>;
+type QuestionCardItem = QuestionItem;
+type ReadableMessage = Partial<
+  Pick<ChatMessage, "text" | "answeredCard" | "questionItem" | "carried">
+>;
+
+/**
+ * An answer that came in the turn that asked shows on the card itself; one that started a later turn
+ * stands there. A card that doesn't say that an agent answered leaves that to the agent's message.
+ */
+const answerStandsOnCard = (message: UserMessageItem, card: QuestionCardItem | undefined) =>
+  card !== undefined &&
+  card.runId === message.runId &&
+  (message.createdBy !== "agent" || card.answeredBy !== undefined);
+
+const entriesWithAnswer = new WeakMap<WorkLogEntry, WorkLogEntry>();
+
+/** The same entry for the same answer, or its row would render on each update. */
+function withAnswerMessage(entry: WorkLogEntry, answerMessageId: string | undefined): WorkLogEntry {
+  if (entry.answerMessageId === answerMessageId) return entry;
+  const known = entriesWithAnswer.get(entry);
+  if (known !== undefined && known.answerMessageId === answerMessageId) return known;
+  const { answerMessageId: _before, ...rest } = entry;
+  const next = answerMessageId === undefined ? rest : { ...rest, answerMessageId };
+  entriesWithAnswer.set(entry, next);
+  return next;
+}
 
 const readableMessages = new WeakMap<
   UserMessageItem,
@@ -586,7 +614,11 @@ function readableUserMessage(
   const carried = answered === null ? carriedMessages(item) : null;
   const readable: ReadableMessage =
     answered !== null
-      ? { answeredCard: answered }
+      ? {
+          answeredCard: answered,
+          text: answeredCardWithQuestions(answered),
+          ...(card === undefined ? {} : { questionItem: card }),
+        }
       : carried !== null
         ? { carried, text: carriedMessagesText(carried) }
         : {};
@@ -631,6 +663,14 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         : [];
     }),
   );
+  const answersElsewhere = new Map(
+    input.visibleTurnItems.flatMap(({ item }) => {
+      const card = item.type === "user_message" ? cardByAnswerId.get(item.messageId) : undefined;
+      return item.type === "user_message" && card && !answerStandsOnCard(item, card)
+        ? [[card.id, item.messageId] as const]
+        : [];
+    }),
+  );
   for (const row of input.visibleTurnItems) {
     const { item } = row;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
@@ -644,10 +684,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     if (
       item.type === "user_message" &&
-      // The question card doesn't say who answered, so an agent's answer keeps its message.
-      item.createdBy !== "agent" &&
-      // An answer that started a later run stays a normal message at that run's position.
-      cardByAnswerId.get(item.messageId)?.runId === item.runId
+      answerStandsOnCard(item, cardByAnswerId.get(item.messageId))
     )
       continue;
     const createdAt = projectedItemCreatedAt(row);
@@ -812,9 +849,11 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       id: item.id,
       kind: "work",
       createdAt,
-      entry:
+      entry: withAnswerMessage(
         reusableWorkEntries?.get(row) ??
-        projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
+          projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
+        answersElsewhere.get(item.id),
+      ),
       ...attemptMetadata,
     });
 
