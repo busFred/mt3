@@ -9,10 +9,7 @@ import {
   type SessionShelfPreferences,
   SessionShelfBar,
 } from "../components/sidebar/SidebarSessionShelves";
-import {
-  SIDEBAR_BAND_CLASS_NAME,
-  SIDEBAR_BAND_TINT_START_CLASS_NAME,
-} from "../components/sidebar/SidebarSectionLine";
+import { SIDEBAR_BAND_CLASS_NAME } from "../components/sidebar/SidebarSectionLine";
 import { SESSION_ROW_START } from "../components/sidebar/sessionRowStart";
 import { cn } from "~/lib/utils";
 import { editWorkspace } from "./data";
@@ -83,10 +80,7 @@ export function UnreachableProjects({
       <div className="relative flex h-7.25 items-center gap-1.5 border-b border-sidebar-border ps-6 pe-1.5 text-sm font-semibold text-sidebar-muted-foreground">
         <span
           aria-hidden
-          className={cn(
-            "pointer-events-none absolute inset-y-0 end-0 bg-sidebar-muted-foreground/12",
-            SIDEBAR_BAND_TINT_START_CLASS_NAME,
-          )}
+          className="pointer-events-none absolute inset-0 bg-sidebar-muted-foreground/12"
         />
         <AwayProjectIcon name={project.name} />
         <span className="min-w-0 flex-1 truncate" dir="auto">

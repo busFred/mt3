@@ -457,8 +457,18 @@ groups alone. In a narrow list the room beside the words goes, not the words. Ex
 grep -rn 'sidebar-divider-ground' apps/web/src/index.css apps/web/src/components/sidebar/SidebarProjectsHeading.tsx apps/web/src/workspaces/WorkspaceList.tsx
 ```
 
-**The headings in the list are bands without gaps:** Workspaces goes from edge to edge, a project's band
-starts at its icon and leaves its arrow on the list's color, and they stand right under each other, with
+**The open session's row is VS Code's blue with white text,** in every theme, and starts at the line it
+hangs on: the project's, or its section's inside another session, so the color shows the depth. An
+unfolded session has a line under it like any other row. Expect three lines:
+
+```bash
+grep -n 'sidebar-row-open: #3b61ba' apps/web/src/index.css
+grep -n 'SIDEBAR_ROW_OPEN_CLASS_NAME =' apps/web/src/components/sidebar/SidebarSectionLine.tsx
+grep -n '"pointer-events-none z-10 self-end border-b' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
+```
+
+**The headings in the list are bands without gaps:** Workspaces and a project's band, with its arrow, go
+from edge to edge, and they stand right under each other, with
 one line of 1 px between them and between a band and its rows, also in workspace windows. "No project" is a band like the others, without a dashed frame. Inside a project
 the lines between rows start at its vertical line, and in a thread group at the group's; the strip left of
 it stays plain. The line after a project's last row goes the whole width. A row's color always reaches

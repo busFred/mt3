@@ -40,7 +40,7 @@ import {
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
-import { sidebarRowLineClassName } from "./SidebarSectionLine";
+import { SIDEBAR_ROW_OPEN_CLASS_NAME, sidebarRowLineClassName } from "./SidebarSectionLine";
 
 /**
  * As tall as a thread card with something for every item on the layout, but never shorter than the
@@ -233,7 +233,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isActive
             ? cn(
-                props.sessionRow ? "bg-sidebar-row-selected" : "bg-sidebar-row-active",
+                props.sessionRow ? SIDEBAR_ROW_OPEN_CLASS_NAME : "bg-sidebar-row-active",
                 "forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
               )
             : draftSurfaceClassName,

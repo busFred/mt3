@@ -360,6 +360,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-sidebar-row-hover: var(--contrast-sidebar-row-hover);
   --color-sidebar-row-active: var(--contrast-sidebar-row-active);
   --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
+  --color-sidebar-row-open: #3b61ba;
   --color-sidebar-border: var(--contrast-sidebar-border);
   /* --roundness is 1, or 0 in the VS Code-like layout, where every box is a rectangle. A corner
      with a length of its own multiplies it in. */
@@ -3594,6 +3595,28 @@ code {
     --contrast-sidebar-muted-foreground: var(--divider-ink);
     --contrast-muted-foreground: var(--divider-ink);
     --sidebar-icon-color: var(--divider-ink);
+  }
+}
+
+/* The open session's row, blue in every theme. */
+@utility sidebar-row-open-ink {
+  --contrast-foreground: #fff;
+  --contrast-muted-foreground: #fff;
+  --contrast-secondary-label: #fff;
+  --contrast-sidebar-foreground: #fff;
+  --contrast-sidebar-muted-foreground: #fff;
+  --info-foreground: #fff;
+  --warning-foreground: #fff;
+  --ring: #fff;
+
+  /* A blue or green dot needs a light edge here, and the waiting ring stays dark on white. */
+  & [data-status-dot] {
+    --sidebar: #fff;
+    --contrast-sidebar-foreground: #141414;
+    border-color: #fff;
+  }
+  & [data-status-dot="waiting"] {
+    border-color: #141414;
   }
 }
 

@@ -180,6 +180,7 @@ import {
   SidebarSectionLine,
   SidebarProjectLine,
   SIDEBAR_ROW_COLOR_START,
+  SIDEBAR_ROW_OPEN_CLASS_NAME,
   sidebarRowLineClassName,
 } from "./SidebarSectionLine";
 import { type NeedsYouKind, needsYouTone } from "./needsYouKind";
@@ -1453,6 +1454,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variant === "outline" && props.dragInGroup == null ? props.groupTint : undefined;
   // The lines around a session row close it.
   const ownRing = !props.sessionRow && "light:ring-1 light:ring-inset light:ring-sidebar-border/70";
+  // Its white text would vanish in the rename field and on a dragged row's surface.
+  const onOpenRow =
+    props.sessionRow === true &&
+    props.isActive &&
+    !needsYou &&
+    !isRenaming &&
+    !props.sortable?.isDragging;
   const rowSurfaceClassName = cn(
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
@@ -1465,7 +1473,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       : props.isActive
         ? cn(
             "text-sidebar-foreground",
-            props.sessionRow ? "bg-sidebar-row-selected" : cn("bg-sidebar-row-active", ownRing),
+            onOpenRow
+              ? SIDEBAR_ROW_OPEN_CLASS_NAME
+              : props.sessionRow
+                ? "bg-sidebar-row-selected"
+                : cn("bg-sidebar-row-active", ownRing),
           )
         : isSelected || props.sweepAction !== null
           ? cn("bg-sidebar-row-selected text-sidebar-foreground", ownRing)
@@ -2123,6 +2135,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       sectionThreadCount={props.sectionThreadCount ?? 0}
       sectionRevealKey={props.sectionRevealKey ?? null}
       familyMounted={props.isActive}
+      onOpenRow={onOpenRow}
+      itemsLineClassName={
+        variant === "outline"
+          ? "ms-0.25"
+          : inSection
+            ? "ms-3"
+            : inProjectFolder
+              ? "ms-3.25"
+              : "ms-0"
+      }
       place={rowPlace}
       providerEntries={props.sessionProviderEntries ?? NO_PROVIDER_ENTRIES}
       onNavigate={props.onThreadClick}

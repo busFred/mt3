@@ -62,6 +62,7 @@ import { SESSION_ROW_START, type SessionRowPlace } from "./sessionRowStart";
 import {
   SECTION_SEPARATOR_CLASS_NAME,
   SIDEBAR_ROW_COLOR_START,
+  SIDEBAR_ROW_OPEN_CLASS_NAME,
   SidebarSectionLine,
 } from "./SidebarSectionLine";
 import { threadRelationshipStatusLabel } from "../chat/ThreadRelationshipIcon";
@@ -254,6 +255,10 @@ export type SidebarSessionControlsProps = Omit<
   serverEnvironmentId: EnvironmentId | null;
   /** Set on the open session's row, whose detail the chat already loaded. */
   tasksLoaded: boolean;
+  /** The arrow stands on the open session's blue. */
+  onOpenRow: boolean;
+  /** Where the line between the session's row and its items starts, level with the row's color. */
+  itemsLineClassName: string;
 };
 
 export function SidebarSessionControls(props: SidebarSessionControlsProps) {
@@ -300,6 +305,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
             className={cn(
               "z-10 flex cursor-pointer items-start justify-end pt-1.75 text-secondary-label outline-none [grid-area:1/1] hover:bg-sidebar-foreground/15 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               SESSION_ROW_START[props.place].arrow,
+              props.onOpenRow && "sidebar-row-open-ink",
             )}
           />
         }
@@ -311,14 +317,23 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
         />
       </SharedTooltipTrigger>
       {chatsExpanded ? (
-        <SidebarSessionChildren
-          {...props}
-          browserTabs={browserTabs}
-          servers={servers}
-          taskSteps={taskSteps}
-          isGroupOpen={isGroupOpen}
-          onToggleGroup={(group) => choice.setGroupOpen(group, !isGroupOpen(group))}
-        />
+        <>
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none z-10 self-end border-b border-sidebar-border [grid-area:1/1]",
+              props.itemsLineClassName,
+            )}
+          />
+          <SidebarSessionChildren
+            {...props}
+            browserTabs={browserTabs}
+            servers={servers}
+            taskSteps={taskSteps}
+            isGroupOpen={isGroupOpen}
+            onToggleGroup={(group) => choice.setGroupOpen(group, !isGroupOpen(group))}
+          />
+        </>
       ) : null}
     </>
   );
@@ -546,7 +561,7 @@ function SessionThreadRow(props: {
             props.onContextMenu?.(ref, event, { onStartRename: () => setRenaming(true) })
           }
           onKeyDown={props.onContextMenu ? openContextMenuFromKeyboard : undefined}
-          className={cn(CHILD_ROW_CLASS, props.active && "bg-sidebar-row-selected")}
+          className={cn(CHILD_ROW_CLASS, props.active && SIDEBAR_ROW_OPEN_CLASS_NAME)}
         />
       }
     >
