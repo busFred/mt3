@@ -11,6 +11,8 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { ArrowDownIcon, ChevronRightIcon } from "lucide-react";
 import { type ReactNode, use, useState } from "react";
 
+import { useAssetUrls } from "../../assets/assetUrls";
+import { hoverPreviewProps } from "../media/hoverPreview";
 import { useTurnItemDetail } from "../../state/queries";
 import { useThreadTitle } from "../../state/threadTitles";
 import type { PendingUserInput } from "~/session-logic";
@@ -43,7 +45,9 @@ function useAnswerLine() {
         ? gt`${{ picked }}, and “${{ words }}”`
         : picked || words;
     const notes = question.options.flatMap(({ note }) => (note === undefined ? [] : oneLine(note)));
-    return [answer, ...notes, ...files.map(({ name }) => name)].filter(Boolean).join(" · ");
+    // A file's chip in the words names it already.
+    const others = files.map(({ name }) => name).filter((name) => !words.includes(name));
+    return [answer, ...notes, ...others].filter(Boolean).join(" · ");
   };
 }
 
@@ -142,7 +146,8 @@ export function AskedCardButton(props: {
       : gt`${{ count: card.questions.length }} questions`;
   return (
     <CardRow
-      className="border-dashed"
+      // Without room for both, the button stands below the text and not in its place.
+      className="flex-wrap border-dashed [&>:nth-child(3)]:basis-52 [&>:nth-child(4)]:ms-auto"
       label={gt`Open the answered question`}
       onOpen={() => ctx.onOpenQuestionCard({ item, answered: card, answeredElsewhere: false })}
       trailing={
@@ -293,6 +298,44 @@ const promptFromItem = (item: QuestionItem): PendingUserInput => ({
   ...(item.replies === undefined ? {} : { replies: item.replies }),
 });
 
+/** The files of an answer: pictures as such, larger under the pointer, and the rest by name. */
+function AnswerFiles({
+  files,
+}: {
+  readonly files: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly type: string;
+  }>;
+}) {
+  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const urls = useAssetUrls(
+    activeThreadEnvironmentId,
+    files.map(({ id }) => ({ _tag: "attachment" as const, attachmentId: id })),
+  );
+  if (files.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      {files.map(({ id, name, type }, index) => {
+        const url = urls[index];
+        return type === "image" && url ? (
+          <img
+            key={id}
+            {...hoverPreviewProps(url)}
+            src={url}
+            alt={name}
+            className="h-20 max-w-full border border-border object-contain"
+          />
+        ) : (
+          <span key={id} className="text-muted-foreground wrap-anywhere">
+            {name}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 const nothing = () => {};
 
 /** A question card as it was answered. It is the same window as an open one, and only to read. */
@@ -309,7 +352,7 @@ export function FrozenQuestionCard(props: {
   const { threadRef } = ctx;
   const itemId = target.item?.id ?? target.answered?.itemId;
   // A closed card comes to the chat without its texts and pictures, and an old one not at all.
-  const loaded = useTurnItemDetail(
+  const detail = useTurnItemDetail(
     itemId === undefined || threadRef === null
       ? null
       : {
@@ -319,7 +362,8 @@ export function FrozenQuestionCard(props: {
           revision: "closed",
         },
     ctx.turnItemSource?.detail,
-  ).data?.item;
+  );
+  const loaded = detail.data?.item;
   const item = loaded?.type === "user_input_request" ? loaded : target.item;
   const card = (item === undefined ? null : answeredCard(item)) ?? target.answered;
   const answeredBy = useAnsweredBy(item, target.message);
@@ -418,14 +462,12 @@ export function FrozenQuestionCard(props: {
                     {answer.words}
                   </p>
                 )}
-                {files.map((file) => (
-                  <p key={file.id} className="text-muted-foreground">
-                    {file.name}
-                  </p>
-                ))}
+                <AnswerFiles files={files} />
               </div>
             </div>
           ),
+        showsContext:
+          detail.isPending || Boolean(prompt.context?.length || question.context?.length),
         onGoToQuestion:
           target.answeredElsewhere && card !== null
             ? () => {

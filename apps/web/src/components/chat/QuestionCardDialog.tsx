@@ -30,6 +30,8 @@ export interface FrozenCard {
   readonly answered: ReactNode;
   /** The user's own words and files for the shown question. */
   readonly words: ReactNode;
+  /** Whether there is, or may still come, something to show beside this question. */
+  readonly showsContext: boolean;
   /** Set when the card was asked elsewhere in the chat. */
   readonly onGoToQuestion: (() => void) | undefined;
 }
@@ -220,33 +222,37 @@ export function QuestionCardDialog({
           )}
         </div>
         <div className={cn("flex min-h-0 flex-1", frame.sideBySide ? "flex-row" : "flex-col")}>
-          <QuestionContextScroll
-            question={question}
-            places={places}
-            radius="none"
-            className="min-h-0 min-w-0 flex-1"
-          >
-            <div className="px-5 py-4">
-              {citable(
-                <QuestionContext
-                  prompt={prompt}
-                  question={question}
-                  questionIndex={questionIndex}
-                  cwd={cwd}
-                  threadRef={threadRef}
-                />,
-              )}
-            </div>
-          </QuestionContextScroll>
+          {frozen?.showsContext === false ? null : (
+            <QuestionContextScroll
+              question={question}
+              places={places}
+              radius="none"
+              className="min-h-0 min-w-0 flex-1"
+            >
+              <div className="px-5 py-4">
+                {citable(
+                  <QuestionContext
+                    prompt={prompt}
+                    question={question}
+                    questionIndex={questionIndex}
+                    cwd={cwd}
+                    threadRef={threadRef}
+                  />,
+                )}
+              </div>
+            </QuestionContextScroll>
+          )}
           {/* Its submit goes on to the composer's form, which this is a portal of. */}
           <form
-            style={frame.answersStyle}
+            style={frozen?.showsContext === false ? undefined : frame.answersStyle}
             className={cn(
-              "relative flex min-h-0 shrink-0 flex-col border-border bg-muted/40",
-              frame.sideBySide ? "w-104 border-s" : "max-h-3/5 border-t",
+              "relative flex min-h-0 flex-col border-border bg-muted/40",
+              frozen?.showsContext === false
+                ? "min-w-0 flex-1"
+                : ["shrink-0", frame.sideBySide ? "w-104 border-s" : "max-h-3/5 border-t"],
             )}
           >
-            {frame.line}
+            {frozen?.showsContext === false ? null : frame.line}
             <ScrollArea key={question.id} radius="none" className="min-h-0 flex-1" observeContent>
               <div className="flex flex-col gap-2 px-4 py-4">
                 <ChatMarkdown
