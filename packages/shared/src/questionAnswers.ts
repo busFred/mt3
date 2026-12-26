@@ -29,6 +29,123 @@ export function splitAnswerWithWords(
   return optionValue === undefined || words.trim() === "" ? undefined : { optionValue, words };
 }
 
+/** What the user wrote beside one option, whether or not it is picked. */
+export interface OptionNote {
+  readonly label: string;
+  /** Its place in the question, from 1. */
+  readonly number: number;
+  /** Another option has the same label, so the note names the place too. */
+  readonly repeated?: boolean | undefined;
+  readonly text: string;
+}
+
+const optionValueOf = (option: AnswerOption) => option.value ?? option.label;
+
+/** Null when nothing is left of the text, or no such option is offered. */
+export function noteOnOption(
+  options: ReadonlyArray<AnswerOption>,
+  optionValue: string,
+  text: string,
+): OptionNote | null {
+  const index = options.findIndex((option) => optionValueOf(option) === optionValue);
+  const option = options[index];
+  if (option === undefined || text.trim() === "") return null;
+  const repeated = options.filter(({ label }) => label === option.label).length > 1;
+  return { label: option.label, number: index + 1, text, ...(repeated ? { repeated } : {}) };
+}
+
+const NOTE_LINE =
+  /^Note on ("(?:[^"\\]|\\.)*")(?: \((?:option (\d+))?(?:, )?(not chosen)?\))?: (.*)$/;
+const NOTE_INDENT = "  ";
+
+/**
+ * The user's words for a question with the notes on its options before them, one line each such as
+ * `Note on "Skills page": only after the test`. Read them back with `splitOptionNotes`. A note's
+ * further lines are indented, so they never look like the words or another note.
+ */
+export function wordsWithOptionNotes(
+  notes: ReadonlyArray<OptionNote & { readonly chosen: boolean }>,
+  words: string,
+): string {
+  const lines = [...notes]
+    .sort((left, right) => left.number - right.number)
+    .filter(({ text }) => text.trim() !== "")
+    .map(({ label, number, repeated, chosen, text }) => {
+      const about = [...(repeated ? [`option ${number}`] : []), ...(chosen ? [] : ["not chosen"])];
+      return `Note on ${JSON.stringify(label)}${about.length > 0 ? ` (${about.join(", ")})` : ""}: ${text
+        .trim()
+        .replace(/\r?\n/g, `\n${NOTE_INDENT}`)}`;
+    })
+    .join("\n");
+  return [lines, words].filter((part) => part !== "").join(WORDS_SEPARATOR);
+}
+
+/** Takes `wordsWithOptionNotes` apart. Text that only looks like it stays in `words`. */
+export function splitOptionNotes(options: ReadonlyArray<AnswerOption>, text: string) {
+  const notes: Array<{ optionValue: string; chosen: boolean; text: string }> = [];
+  const lines = text.split("\n");
+  let index = 0;
+  while (index < lines.length) {
+    const match = NOTE_LINE.exec(lines[index]!);
+    if (match === null) break;
+    let label: unknown;
+    try {
+      label = JSON.parse(match[1]!);
+    } catch {
+      break;
+    }
+    const named = match[2] === undefined ? undefined : options[Number(match[2]) - 1];
+    const option = match[2] === undefined ? options.find((entry) => entry.label === label) : named;
+    if (option === undefined || option.label !== label) break;
+    const note = [match[4]!];
+    for (index += 1; lines[index]?.startsWith(NOTE_INDENT); index += 1) {
+      note.push(lines[index]!.slice(NOTE_INDENT.length));
+    }
+    notes.push({
+      optionValue: optionValueOf(option),
+      chosen: match[3] === undefined,
+      text: note.join("\n"),
+    });
+  }
+  if (index === lines.length) return { notes, words: "" };
+  return notes.length > 0 && lines[index] === ""
+    ? { notes, words: lines.slice(index + 1).join("\n") }
+    : { notes: [], words: text };
+}
+
+/** The parts of a sent answer: the values of the picked options, the notes on options, the words. */
+export function readQuestionAnswer(
+  options: ReadonlyArray<AnswerOption>,
+  value: unknown,
+): {
+  readonly picked: ReadonlyArray<string>;
+  readonly notes: ReturnType<typeof splitOptionNotes>["notes"];
+  readonly words: string;
+} {
+  if (typeof value !== "string" && !Array.isArray(value)) {
+    const nested = record(value);
+    return nested === undefined
+      ? { picked: [], notes: [], words: "" }
+      : readQuestionAnswer(options, nested.answers);
+  }
+  const both = typeof value === "string" ? splitAnswerWithWords(options, value) : undefined;
+  const entries: ReadonlyArray<unknown> =
+    both !== undefined
+      ? [both.optionValue, both.words]
+      : typeof value === "string"
+        ? [value]
+        : value;
+  const isOption = (entry: unknown) => options.some((option) => optionValueOf(option) === entry);
+  const texts = entries.filter((entry): entry is string => typeof entry === "string");
+  return {
+    picked: texts.filter(isOption),
+    ...splitOptionNotes(
+      options,
+      texts.filter((entry) => entry !== "" && !isOption(entry)).join(WORDS_SEPARATOR),
+    ),
+  };
+}
+
 /** An answer as a person reads it: the labels of the picked options, then the words below them. */
 export function readableAnswer(
   options: ReadonlyArray<AnswerOption>,

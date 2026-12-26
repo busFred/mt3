@@ -41,6 +41,7 @@ import {
   buildQuestionAnswers,
   derivePendingUserInputProgress,
   namePicturesInAnswer,
+  noteQuestionOption,
   pickQuestionOption,
   projectPendingUserInputAnswer,
   typeQuestionAnswer,
@@ -623,31 +624,34 @@ export function usePendingThreadRequests(input: {
     setActivePendingUserInputQuestionIndex,
   );
 
-  const onSelectActivePendingUserInputOption = (questionId: string, optionValue: string) => {
-    if (!activePendingUserInput) {
-      return;
-    }
-    setPendingUserInputAnswersByRequestId((existing) => {
-      const question = activePendingUserInput.questions.find((entry) => entry.id === questionId);
-      if (!question) {
-        return existing;
-      }
-
-      return {
-        ...existing,
-        [activePendingRequestKey]: {
-          ...existing[activePendingRequestKey],
-          [questionId]: pickQuestionOption(
-            question,
-            existing[activePendingRequestKey]?.[questionId],
-            optionValue,
-          ),
-        },
-      };
-    });
+  const changeActiveAnswer = (
+    questionId: string,
+    change: (
+      question: PendingUserInput["questions"][number],
+      draft: PendingUserInputDraftAnswer | undefined,
+    ) => PendingUserInputDraftAnswer,
+  ) => {
+    const question = activePendingUserInput?.questions.find((entry) => entry.id === questionId);
+    if (!question) return;
+    setPendingUserInputAnswersByRequestId((existing) => ({
+      ...existing,
+      [activePendingRequestKey]: {
+        ...existing[activePendingRequestKey],
+        [questionId]: change(question, existing[activePendingRequestKey]?.[questionId]),
+      },
+    }));
   };
   const onSelectActivePendingUserInputOptionStable = useStableCallback(
-    onSelectActivePendingUserInputOption,
+    (questionId: string, optionValue: string) =>
+      changeActiveAnswer(questionId, (question, draft) =>
+        pickQuestionOption(question, draft, optionValue),
+      ),
+  );
+  const onNoteActivePendingUserInputOptionStable = useStableCallback(
+    (questionId: string, optionValue: string, text: string) =>
+      changeActiveAnswer(questionId, (question, draft) =>
+        noteQuestionOption(question, draft, optionValue, text),
+      ),
   );
 
   const writePrompt = useStableCallback((prompt: string) => {
@@ -728,6 +732,7 @@ export function usePendingThreadRequests(input: {
     onToggleUserInput: onToggleUserInputStable,
     onShowActivePendingUserInputQuestion: onShowActivePendingUserInputQuestionStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,
+    onNoteActivePendingUserInputOption: onNoteActivePendingUserInputOptionStable,
     onChangeActivePendingUserInputCustomAnswer,
     onAdvanceActivePendingUserInput,
     onAdvanceActivePendingUserInputStable,

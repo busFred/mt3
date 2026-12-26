@@ -54,6 +54,23 @@ it("still has a typed answer after the page is loaded again, until the answer is
   expect((await openPage()).usePendingUserInputAnswers.getState()).toEqual({});
 });
 
+it("keeps notes on options over a restart, and both when two pages wrote some", async () => {
+  const note = (number: number, text: string) => ({ label: `Option ${number}`, number, text });
+  const first = await openPage();
+  const second = await openPage();
+  first.usePendingUserInputAnswers.setState({
+    [KEY]: { q: { optionNotes: { a: note(1, "early"), b: note(2, "only here") } } },
+  });
+  vi.advanceTimersByTime(1000);
+  second.usePendingUserInputAnswers.setState({
+    [KEY]: { q: { optionNotes: { a: note(1, "late") }, selectedOptionValues: ["a"] } },
+  });
+  expect((await openPage()).usePendingUserInputAnswers.getState()[KEY]?.q).toEqual({
+    optionNotes: { a: note(1, "late\nearly"), b: note(2, "only here") },
+    selectedOptionValues: ["a"],
+  });
+});
+
 it("counts an answer as unsaved only while storage refuses it", async () => {
   const { usePendingUserInputAnswers } = await openPage();
   const { holdsUnsentText } = await import("./workSavers");

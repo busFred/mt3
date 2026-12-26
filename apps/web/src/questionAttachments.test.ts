@@ -345,6 +345,23 @@ const answered = (
       ...(answerUploadIds === undefined ? {} : { answerUploadIds }),
     },
   ]);
+
+it("moves a note on an option to the message box when another device answered first", () => {
+  const request = RuntimeRequestId.make("noted");
+  trackPendingUserInputRequest(environmentId, threadId, request, [
+    { id: "first", question: "Which parts?" },
+  ]);
+  usePendingUserInputAnswers.setState({
+    [questionDraftKey(environmentId, threadId, request)]: {
+      first: { optionNotes: { list: { label: "The list", number: 1, text: "after the test" } } },
+    },
+  });
+  answered(request, { first: "Red" });
+  expect(
+    useComposerDraftStore.getState().getComposerDraft({ environmentId, threadId })?.prompt,
+  ).toBe('> Which parts?\n\nNote on "The list" (not chosen): after the test');
+  expect(usePendingUserInputAnswers.getState()).toEqual({});
+});
 const boxFiles = () =>
   useComposerDraftStore
     .getState()

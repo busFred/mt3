@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { typedAnswerText } from "../../pendingUserInput";
 import { questionDraftKey, usePendingUserInputAnswers } from "../../questionAnswers";
 
 type QuestionItem = Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }>;
@@ -23,7 +24,7 @@ export function ClosedQuestionRow({
   const [opening, setOpening] = useState(false);
   const draftKey = questionDraftKey(environmentId, item.threadId, item.requestId);
   const keepsReply = usePendingUserInputAnswers((answers) =>
-    Object.values(answers[draftKey] ?? {}).some(({ customAnswer }) => customAnswer?.trim()),
+    Object.values(answers[draftKey] ?? {}).some((draft) => typedAnswerText(draft) !== ""),
   );
   const hint =
     item.responseMode === "message"

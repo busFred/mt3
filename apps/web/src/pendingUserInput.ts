@@ -11,7 +11,11 @@ import {
   replaceComposerContextReferences,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
-import { answerWithWords } from "@t3tools/shared/questionAnswers";
+import {
+  answerWithWords,
+  noteOnOption,
+  wordsWithOptionNotes,
+} from "@t3tools/shared/questionAnswers";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import {
   normalizeSelectedOptionValues,
@@ -155,6 +159,7 @@ export function pickQuestionOption(
   const before = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
   const text = draft?.customAnswer ?? question.initialAnswer;
   return {
+    ...(draft?.optionNotes === undefined ? {} : { optionNotes: draft.optionNotes }),
     ...(text === undefined ? {} : { customAnswer: text }),
     selectedOptionValues: before.includes(picked)
       ? before.filter((value) => value !== picked)
@@ -164,6 +169,39 @@ export function pickQuestionOption(
   };
 }
 
+/** Whether its options can have notes. An answer that must be an exact value takes none. */
+export const takesOptionNotes = (question: PendingUserInputQuestion): boolean =>
+  question.options.length > 0 &&
+  question.allowCustomAnswer !== false &&
+  question.initialAnswer === undefined;
+
+/** Sets the note on an option; picks and words stay. An empty one is gone. */
+export function noteQuestionOption(
+  question: PendingUserInputQuestion,
+  draft: PendingUserInputDraftAnswer | undefined,
+  optionValue: string,
+  text: string,
+): PendingUserInputDraftAnswer {
+  if (!takesOptionNotes(question)) return draft ?? {};
+  const { [optionValue]: _before, ...others } = draft?.optionNotes ?? {};
+  const note = noteOnOption(question.options, optionValue, text);
+  const optionNotes = note === null ? others : { ...others, [optionValue]: note };
+  const { optionNotes: _notes, ...rest } = draft ?? {};
+  return Object.keys(optionNotes).length === 0 ? rest : { ...rest, optionNotes };
+}
+
+/** All a person wrote for a question, as it is sent: the notes on its options, then the words. */
+export function typedAnswerText(draft: PendingUserInputDraftAnswer | undefined): string {
+  const picked = draft?.selectedOptionValues ?? [];
+  return wordsWithOptionNotes(
+    Object.entries(draft?.optionNotes ?? {}).map(([value, note]) => ({
+      ...note,
+      chosen: picked.includes(value),
+    })),
+    draft?.customAnswer?.trim() ?? "",
+  );
+}
+
 /** The answer to submit for one question: the picked options, then the words. Null while open. */
 function resolveQuestionAnswer(
   question: PendingUserInputQuestion,
@@ -171,9 +209,17 @@ function resolveQuestionAnswer(
 ): PendingUserInputAnswer | null {
   const picks = resolvePendingUserInputAnswer(question, { ...draft, customAnswer: "" });
   const picked = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
-  const typed = question.allowCustomAnswer === false ? "" : (draft?.customAnswer ?? "");
+  const typed =
+    question.allowCustomAnswer === false
+      ? ""
+      : takesOptionNotes(question)
+        ? typedAnswerText(draft)
+        : (draft?.customAnswer ?? "");
   if (picked.length === 0 || typed.trim() === "") {
-    return resolvePendingUserInputAnswer(question, draft);
+    return resolvePendingUserInputAnswer(
+      question,
+      typed.trim() === "" ? draft : { ...draft, customAnswer: typed },
+    );
   }
   if (picks === null) return null;
   const words = question.initialAnswer === undefined ? typed.trim() : typed;

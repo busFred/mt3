@@ -29,6 +29,7 @@ import { releaseDraftAttachments } from "./lib/attachmentUploadQueue";
 import {
   appendAnswerToPrompt,
   threadContextsReferencedByAnswer,
+  typedAnswerText,
   typeQuestionAnswer,
 } from "./pendingUserInput";
 import { hasActiveVoiceInputMatching } from "./speech/voiceInputSession";
@@ -84,7 +85,7 @@ export function trackSentAnswer(
   const typed = Object.fromEntries(
     Object.entries(usePendingUserInputAnswers.getState()[key] ?? {}).map(([id, draft]) => [
       id,
-      draft.customAnswer?.trim() ?? "",
+      typedAnswerText(draft),
     ]),
   );
   const sent = { answers, typed, uploads };
@@ -444,7 +445,7 @@ function moveAnswersToThreadDraft(
       }
       store.removeMovedAttachments(key, new Set(sent.map(({ id }) => id)));
     }
-    const typed = answers[questionId]?.customAnswer?.trim() ?? "";
+    const typed = typedAnswerText(answers[questionId]);
     const customAnswer = accepted.text(questionId, typed) ? "" : typed;
     const attachments = countDraftAttachments(key);
     const fits = countDraftAttachments(target) + attachments <= PROVIDER_SEND_TURN_MAX_ATTACHMENTS;

@@ -11,6 +11,7 @@ import {
   answerContextRecords,
   buildQuestionAnswers,
   namePicturesInAnswer,
+  noteQuestionOption,
   pickQuestionOption,
   typeQuestionAnswer,
   appendAnswerToPrompt,
@@ -223,6 +224,24 @@ describe("an option and own words in one answer", () => {
   const several = { ...single, id: "several", multiSelect: true, minSelections: 2 };
   const answerOf = (question: typeof single, draft: PendingUserInputDraftAnswer) =>
     buildQuestionAnswers([question], { [question.id]: draft })?.[question.id];
+
+  it("sends notes before the words, and keeps them through picks and typing", () => {
+    let draft = noteQuestionOption(several, undefined, "1", "only slow ones");
+    expect(answerOf({ ...several, minSelections: 1 } as typeof single, draft)).toBe(
+      'Note on "Add tests" (not chosen): only slow ones',
+    );
+    draft = pickQuestionOption(several, draft, "1");
+    draft = pickQuestionOption(several, draft, "2");
+    draft = typeQuestionAnswer(several, draft, "soon");
+    expect(answerOf(several, draft)).toEqual([
+      "1",
+      "2",
+      'Note on "Add tests": only slow ones\n\nsoon',
+    ]);
+    expect(noteQuestionOption(several, draft, "1", " ").optionNotes).toBeUndefined();
+    const exact = { ...single, allowCustomAnswer: false };
+    expect(noteQuestionOption(exact, {}, "1", "no")).toEqual({});
+  });
 
   it("sends the option first and then the words", () => {
     const picked = pickQuestionOption(single, { customAnswer: " only for 1) \n" }, "2");

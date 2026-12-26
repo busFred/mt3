@@ -3,6 +3,7 @@ import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { firstRequestId } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import { create } from "zustand";
 
 import {
@@ -49,6 +50,17 @@ const SavedAnswers = Schema.Struct({
     Schema.String,
     Schema.Struct({
       customAnswer: Schema.optionalKey(Schema.String),
+      optionNotes: Schema.optionalKey(
+        Schema.Record(
+          Schema.String,
+          Schema.Struct({
+            label: Schema.String,
+            number: Schema.Int,
+            repeated: Schema.optionalKey(Schema.Boolean),
+            text: Schema.String,
+          }),
+        ),
+      ),
       selectedOptionValues: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
   ),
@@ -77,6 +89,20 @@ function mergeSaved(newer: SavedAnswers, older: SavedAnswers): SavedAnswers {
       ...newer.answers[id],
       customAnswer: own === "" || other.includes(own) ? other : `${own}\n\n${other}`,
     };
+  }
+  for (const [id, { optionNotes }] of Object.entries(older.answers)) {
+    const own = newer.answers[id]?.optionNotes;
+    if (optionNotes === undefined) continue;
+    const merged = { ...optionNotes, ...own };
+    for (const [value, { text }] of Object.entries(optionNotes)) {
+      const note = own?.[value];
+      if (note === undefined || note.text.includes(text)) continue;
+      merged[value] = {
+        ...note,
+        text: text.includes(note.text) ? text : `${note.text}\n${text}`,
+      };
+    }
+    answers[id] = { ...answers[id], optionNotes: merged };
   }
   const sent = newer.sent ?? older.sent;
   return {
@@ -196,12 +222,9 @@ function save(key: string): void {
           questionIndex: usePendingUserInputQuestionIndex.getState()[key] ?? 0,
           questionTexts: questionTextsOf(key),
           answers: Object.fromEntries(
-            Object.entries(answers ?? {}).map(([id, { customAnswer, selectedOptionValues }]) => [
+            Object.entries(answers ?? {}).map(([id, answer]) => [
               id,
-              {
-                ...(customAnswer === undefined ? {} : { customAnswer }),
-                ...(selectedOptionValues === undefined ? {} : { selectedOptionValues }),
-              },
+              Struct.pick(answer, ["customAnswer", "optionNotes", "selectedOptionValues"]),
             ]),
           ),
           ...(sent === undefined ? {} : { sent }),
