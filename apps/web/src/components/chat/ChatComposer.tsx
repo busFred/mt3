@@ -3520,7 +3520,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       cancelHeldSend();
       return true;
     }
-    return composerCommandKeyHandler({
+    const handled = composerCommandKeyHandler({
       keybindings,
       getShortcutContext,
       sendShortcut: settings.sendShortcut,
@@ -3568,6 +3568,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       promptSuggestion: offeredPromptSuggestion,
       dismissPromptSuggestion,
     })(key, event, isTaskItem);
+    // The large window takes Escape for itself. Without a card the key goes on to Stop.
+    if (
+      !handled &&
+      key === "Escape" &&
+      answerSlot === null &&
+      !event.repeat &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    )
+      return composerRef.current?.closeQuestion() === true;
+    return handled;
   };
 
   const {
