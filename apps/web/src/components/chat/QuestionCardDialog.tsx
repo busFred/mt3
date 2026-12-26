@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, Var } from "gt-react";
-import { CircleHelpIcon, Minimize2Icon } from "lucide-react";
+import { ArrowUpIcon, CircleHelpIcon, Minimize2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "~/lib/utils";
 import type { PendingUserInput } from "~/session-logic";
@@ -25,6 +25,15 @@ import { takesOptionNotes } from "~/pendingUserInput";
 import { useQuestionWindow } from "./useQuestionWindow";
 import { DoneIcon } from "~/components/ui/done-icon";
 
+export interface FrozenCard {
+  /** When and by whom it was answered. */
+  readonly answered: ReactNode;
+  /** The user's own words and files for the shown question. */
+  readonly words: ReactNode;
+  /** Set when the card was asked elsewhere in the chat. */
+  readonly onGoToQuestion: (() => void) | undefined;
+}
+
 /** A question card with room for big tables and drawings. It has no state of its own to answer with. */
 export function QuestionCardDialog({
   prompt,
@@ -45,6 +54,7 @@ export function QuestionCardDialog({
   onDismiss,
   onBack,
   onClose,
+  frozen,
 }: {
   readonly prompt: PendingUserInput;
   readonly question: PendingUserInput["questions"][number];
@@ -66,6 +76,8 @@ export function QuestionCardDialog({
   /** Gives the message box back to the message, which closes this window too. */
   readonly onBack: () => void;
   readonly onClose: () => void;
+  /** An answered card, to read. The callbacks for an answer are not called then. */
+  readonly frozen?: FrozenCard | undefined;
 }) {
   const gt = useGT();
   const popup = useRef<HTMLDivElement>(null);
@@ -73,11 +85,20 @@ export function QuestionCardDialog({
 
   const frame = useQuestionWindow();
   const takesNotes = takesOptionNotes(question);
-  const takesWords = question.allowCustomAnswer !== false;
+  const takesWords = frozen === undefined && question.allowCustomAnswer !== false;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the keyboard to the window for a question without a box; the composer moves it to its box for the others
   useEffect(() => {
     if (!takesWords) popup.current?.focus();
   }, [takesWords]);
+  // An answered card has no answer to cite into; its text is there to mark and copy.
+  const citable = (text: ReactNode) =>
+    frozen ? (
+      <div className="select-text">{text}</div>
+    ) : (
+      <CitableCardText prompt={prompt} threadRef={threadRef} onCite={onCite}>
+        {text}
+      </CitableCardText>
+    );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup
@@ -85,7 +106,7 @@ export function QuestionCardDialog({
         showCloseButton={false}
         // The message box, which moves in a moment later, takes the focus itself.
         initialFocus={takesWords ? false : popup}
-        data-question-card=""
+        data-question-card={frozen ? undefined : ""}
         // As a sheet it leaves the window's own buttons free.
         className="h-[min(48rem,100%)] max-w-none"
         style={frame.popupStyle}
@@ -93,7 +114,11 @@ export function QuestionCardDialog({
         // The message box takes its own pastes, which do not come by here: React sees it in the
         // composer. A picture or text pasted anywhere else in this window goes there too.
         onPaste={(event) => {
-          if (event.defaultPrevented || !onPasteOutside(event.clipboardData, event.isTrusted))
+          if (
+            frozen !== undefined ||
+            event.defaultPrevented ||
+            !onPasteOutside(event.clipboardData, event.isTrusted)
+          )
             return;
           event.preventDefault();
           event.stopPropagation();
@@ -148,8 +173,8 @@ export function QuestionCardDialog({
                 frame.popupStyle && !frame.sideBySide && "hidden",
               )}
             >
-              <QuestionAskedAt createdAt={prompt.createdAt} />
-              {askedBy === null ? null : (
+              {frozen ? frozen.answered : <QuestionAskedAt createdAt={prompt.createdAt} />}
+              {askedBy === null || frozen ? null : (
                 <>
                   {" "}
                   <T>
@@ -159,23 +184,39 @@ export function QuestionCardDialog({
               )}
             </span>
           </div>
-          <SharedTooltipTrigger
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt`Back to the card`}
-                onClick={onClose}
-              />
-            }
-            label={gt`Back to the card`}
-            side="bottom"
-          >
-            <Minimize2Icon />
-          </SharedTooltipTrigger>
-          <BackToMessageButton onBack={onBack} />
-          {onDismiss === undefined ? null : (
-            <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
+          {frozen ? (
+            <>
+              {frozen.onGoToQuestion ? (
+                <Button size="xs" variant="outline" onClick={frozen.onGoToQuestion}>
+                  <T>Go to the question</T>
+                  <ArrowUpIcon />
+                </Button>
+              ) : null}
+              <Button size="xs" variant="outline" onClick={onClose}>
+                <T>Close</T>
+              </Button>
+            </>
+          ) : (
+            <>
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt`Back to the card`}
+                    onClick={onClose}
+                  />
+                }
+                label={gt`Back to the card`}
+                side="bottom"
+              >
+                <Minimize2Icon />
+              </SharedTooltipTrigger>
+              <BackToMessageButton onBack={onBack} />
+              {onDismiss === undefined ? null : (
+                <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
+              )}
+            </>
           )}
         </div>
         <div className={cn("flex min-h-0 flex-1", frame.sideBySide ? "flex-row" : "flex-col")}>
@@ -186,15 +227,15 @@ export function QuestionCardDialog({
             className="min-h-0 min-w-0 flex-1"
           >
             <div className="px-5 py-4">
-              <CitableCardText prompt={prompt} threadRef={threadRef} onCite={onCite}>
+              {citable(
                 <QuestionContext
                   prompt={prompt}
                   question={question}
                   questionIndex={questionIndex}
                   cwd={cwd}
                   threadRef={threadRef}
-                />
-              </CitableCardText>
+                />,
+              )}
             </div>
           </QuestionContextScroll>
           {/* Its submit goes on to the composer's form, which this is a portal of. */}
@@ -223,30 +264,31 @@ export function QuestionCardDialog({
                 >
                   {options}
                 </div>
+                {frozen?.words}
                 {prompt.replies?.length ? (
                   <div className="flex flex-col gap-3 border-t border-border pt-3">
-                    <CitableCardText prompt={prompt} threadRef={threadRef} onCite={onCite}>
-                      <QuestionReplies prompt={prompt} cwd={cwd} threadRef={threadRef} />
-                    </CitableCardText>
+                    {citable(<QuestionReplies prompt={prompt} cwd={cwd} threadRef={threadRef} />)}
                   </div>
                 ) : null}
               </div>
             </ScrollArea>
-            {takesNotes ? (
+            {takesNotes && !frozen ? (
               <p className="shrink-0 px-4 pt-2 text-xs text-muted-foreground">
                 <T>Words for the whole question</T>
               </p>
             ) : null}
             {/* The message box itself, so an answer can hold whatever a message can. */}
-            <div
-              ref={onAnswerSlot}
-              data-slot="composer-answer-slot"
-              className={cn(
-                composerColorsClassName,
-                !takesNotes && "border-t border-border",
-                "@container/composer-surface shrink-0 p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",
-              )}
-            />
+            {frozen ? null : (
+              <div
+                ref={onAnswerSlot}
+                data-slot="composer-answer-slot"
+                className={cn(
+                  composerColorsClassName,
+                  !takesNotes && "border-t border-border",
+                  "@container/composer-surface shrink-0 p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",
+                )}
+              />
+            )}
           </form>
         </div>
       </DialogPopup>

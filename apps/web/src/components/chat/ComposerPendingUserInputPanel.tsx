@@ -502,11 +502,12 @@ const holdsAnswer = ({
   resolvedAnswer !== null && (resolvedAnswer.length > 0 || (activeDraft?.attachmentCount ?? 0) > 0);
 
 /** The answers to pick from, the same on the card and in its large view. */
-function QuestionOptions({
+export function QuestionOptions({
   question,
   selected,
   align,
   disabled,
+  readOnly = false,
   shortcutPrefix,
   cwd,
   threadRef,
@@ -519,11 +520,13 @@ function QuestionOptions({
   selected: ReadonlyArray<boolean>;
   align: string;
   disabled: boolean;
+  /** To read: options and notes are text, and nothing takes a click. */
+  readOnly?: boolean;
   shortcutPrefix: string;
   cwd: string | undefined;
   threadRef: ScopedThreadRef;
   /** Null for a question whose options take none. */
-  notes: Readonly<Record<string, OptionNote>> | null;
+  notes: Readonly<Record<string, Pick<OptionNote, "text">>> | null;
   onSelect: (questionId: string, optionValue: string) => void;
   onNote: (questionId: string, optionValue: string, text: string) => void;
   /** Picked with the mouse: what is typed next belongs in the message box. */
@@ -537,24 +540,34 @@ function QuestionOptions({
     const key = `${question.id}:${optionValue}`;
     const note = notes?.[optionValue]?.text ?? "";
     const showsNote = notes !== null && (note !== "" || writing === key);
+    const Option = readOnly ? "div" : "button";
     // The preview sits outside the button: it can hold links.
     return (
       <div key={key}>
         <div className="flex items-start gap-1">
-          <button
-            type="button"
-            aria-pressed={isSelected}
-            disabled={disabled}
-            onClick={(event) => {
-              onSelect(question.id, optionValue);
-              // The keyboard and a finger pick on: the one keeps its place, the other its screen.
-              if (event.detail > 0 && !matchesCoarsePointer(event.currentTarget)) onPicked();
-            }}
+          <Option
+            {...(readOnly
+              ? {}
+              : {
+                  type: "button" as const,
+                  "aria-pressed": isSelected,
+                  disabled,
+                  onClick: (event: React.MouseEvent<HTMLElement>) => {
+                    onSelect(question.id, optionValue);
+                    // The keyboard and a finger pick on: the one keeps its place, the other its screen.
+                    if (event.detail > 0 && !matchesCoarsePointer(event.currentTarget)) onPicked();
+                  },
+                })}
             className={cn(
               align,
               "group flex min-w-0 flex-1 items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-              isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
-              disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+              isSelected ? "text-foreground" : "text-foreground/70",
+              readOnly
+                ? "select-text"
+                : [
+                    !isSelected && "hover:bg-muted/30",
+                    disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+                  ],
             )}
           >
             {/* The h-5 slots match the label's line box, so the indicator and shortcut stay on its first line. */}
@@ -567,6 +580,11 @@ function QuestionOptions({
             </span>
             <div className="min-w-0 flex-1 flex flex-col gap-0.5">
               <span className="text-sm font-medium" dir={textDirection(option.label)}>
+                {readOnly && isSelected ? (
+                  <span className="sr-only">
+                    <T context="before an option that the user picked">Picked:</T>{" "}
+                  </span>
+                ) : null}
                 {option.label}
               </span>
               {option.description && option.description !== option.label ? (
@@ -578,13 +596,13 @@ function QuestionOptions({
                 </span>
               ) : null}
             </div>
-            {index < 9 ? (
+            {index < 9 && !readOnly ? (
               <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6 @max-[16rem]/composer-surface:hidden">
                 <Kbd>{`${shortcutPrefix}${index + 1}`}</Kbd>
               </span>
             ) : null}
-          </button>
-          {notes === null || showsNote ? null : (
+          </Option>
+          {notes === null || showsNote || readOnly ? null : (
             <button
               type="button"
               disabled={disabled}
@@ -605,7 +623,11 @@ function QuestionOptions({
             className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
           />
         ) : null}
-        {showsNote ? (
+        {showsNote && readOnly ? (
+          <p className="ms-9 mb-1.5 border border-border bg-background px-2 py-1 text-sm whitespace-pre-wrap wrap-anywhere select-text sm:ms-8">
+            {note}
+          </p>
+        ) : showsNote ? (
           <OptionNoteField
             option={option.label}
             text={note}
