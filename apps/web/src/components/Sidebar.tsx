@@ -3136,15 +3136,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     topSlot !== null,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
+  const listHasRows = sidebarListItems.length + draftIds.length > 0;
+  const listHadRowsRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
-    for (const guard of shiftGuardsRef.current) guard.update();
+    const filling = listHasRows && !listHadRowsRef.current;
+    listHadRowsRef.current = listHasRows;
+    for (const guard of shiftGuardsRef.current) guard.update({ filling });
     // Expanding a shelf or hiding the empty state shifts offsets even for stationary rows.
     const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
     for (const motion of listMotionsRef.current)
       motion.update(listMotionPass.animate && shelvesUnchanged);
-  }, [listMotionPass, shelfLayoutKey]);
+  }, [listHasRows, listMotionPass, shelfLayoutKey]);
   const [flashNeedsYou] = useState(createNeedsYouFlash);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the browser animation on a row that just began to wait
   useLayoutEffect(() => {

@@ -34,7 +34,8 @@ function mountList(container: HTMLElement, names: readonly string[]) {
 // Fake timers would not do: the browser runner advances them with real time while a userEvent
 // command runs, so a slow click could outlast the guard's window before its press lands.
 function manualClock() {
-  let now = 0;
+  // Late enough that a list mounted before it has long filled.
+  let now = 1e9;
   const spy = vi.spyOn(performance, "now").mockImplementation(() => now);
   return {
     advance: (ms: number) => void (now += ms),
@@ -69,6 +70,45 @@ describe("sidebar shift guard", () => {
     await userEvent.click(list.button("A"));
     await userEvent.click(list.button("B"));
     expect(list.pressed).toEqual(["A", "B"]);
+  });
+
+  it("takes a press right after the rows of a new list got their height", async () => {
+    await using screen = await render(null);
+    using clock = manualClock();
+    using list = mountList(screen.container, ["A", "B", "C"]);
+    const grow = () => {
+      const row = list.button("A").closest("li")!;
+      row.style.height = `${row.offsetHeight + 40}px`;
+      list.guard.update();
+    };
+
+    clock.advance(200);
+    grow();
+    clock.advance(200);
+    await userEvent.click(list.button("B"));
+    expect(list.pressed).toEqual(["B"]);
+
+    clock.advance(1000);
+    grow();
+    clock.advance(200);
+    await userEvent.click(list.button("B"));
+    expect(list.pressed).toEqual(["B"]);
+  });
+
+  it("takes a press on the first rows that replace the note of an empty list", async () => {
+    await using screen = await render(null);
+    using list = mountList(screen.container, ["No projects yet"]);
+    using clock = manualClock();
+    list.remove("No projects yet");
+    list.add("A");
+    list.add("B");
+    list.guard.update({ filling: true });
+    clock.advance(100);
+    list.button("A").closest("li")!.style.height = "80px";
+    list.guard.update();
+    clock.advance(100);
+    await userEvent.click(list.button("B"));
+    expect(list.pressed).toEqual(["B"]);
   });
 
   it("lets the user act on the row their own press moved", async () => {

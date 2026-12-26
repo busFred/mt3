@@ -7,6 +7,9 @@ const MOVED_ROW_PRESS_DELAY_MS = 500;
 // row sliding up after Settle. Same window as Cumulative Layout Shift's
 // hadRecentInput.
 const OWN_INPUT_WINDOW_MS = 500;
+// Rows of a new list first stand empty and get their height a moment later. Nobody can have aimed
+// at one of them before that.
+const FILL_WINDOW_MS = 500;
 
 const PRESS_FOLLOW_UPS = ["click", "auxclick", "dblclick", "contextmenu"] as const;
 
@@ -44,6 +47,7 @@ function readTops(list: HTMLElement) {
 export function createSidebarShiftGuard(list: HTMLElement) {
   const view = list.ownerDocument.defaultView;
   let tops = readTops(list);
+  let filledAt = performance.now();
   const movedAt = new WeakMap<Element, number>();
   let lastInputAt = Number.NEGATIVE_INFINITY;
   // Pointers still down on a dropped press. Only their own release or cancel ends the drop, so
@@ -114,11 +118,12 @@ export function createSidebarShiftGuard(list: HTMLElement) {
   }
 
   return {
-    update() {
+    /** `filling` when the sidebar just got its first rows; the list can hold a note until then. */
+    update({ filling = false }: { readonly filling?: boolean } = {}) {
       const next = readTops(list);
       const now = performance.now();
-      // A list filling from empty slid nothing under the pointer.
-      const ownMove = tops.size === 0 || now - lastInputAt < OWN_INPUT_WINDOW_MS;
+      if (filling || tops.size === 0) filledAt = now;
+      const ownMove = now - filledAt < FILL_WINDOW_MS || now - lastInputAt < OWN_INPUT_WINDOW_MS;
       for (const [row, top] of next) {
         const previous = tops.get(row);
         if (previous === top) continue;
