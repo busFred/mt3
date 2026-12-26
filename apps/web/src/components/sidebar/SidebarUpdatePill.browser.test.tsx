@@ -7,13 +7,14 @@ import "~/index.css";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { render, stubGlobal } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { loadVscodeLayout } from "../../vscodeLayout";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { Sidebar, SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
+import { requestUpdateChoice } from "./updateChoiceRequest";
 import type { UpdateEverythingRow, UpdateChoice } from "./updateEverything.logic";
 
 const mocks = vi.hoisted(() => {
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => {
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
+    machines: [] as ReadonlyArray<object>,
     providerMachines: null as
       | Parameters<
           typeof import("./updateEverything.logic").planUpdateEverything
@@ -91,7 +93,7 @@ vi.mock("./useUpdateEverything", async () => {
         summary: "Update everything",
         version: null,
         rows: mocks.rows,
-        machines: [],
+        machines: mocks.machines,
         restarts: [],
         kinds: [],
         offersApp: false,
@@ -137,6 +139,7 @@ function setup(
   mocks.update = update;
   mocks.hasUpdates = hasUpdates;
   mocks.rows = rows;
+  mocks.machines = [];
   mocks.providerMachines = null;
 }
 
@@ -153,7 +156,7 @@ describe("SidebarUpdatePill update everything", () => {
     await using screen = await render(<SidebarUpdatePill />);
     await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
 
-    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
     expect(checkForUpdate).toHaveBeenCalledOnce();
   });
 
@@ -175,7 +178,30 @@ describe("SidebarUpdatePill update everything", () => {
 
     await expect.element(page.getByText("Nothing to update")).toBeVisible();
     await expect.element(page.getByText("needs a manual update")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Update", exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it("answers the settings window when there is nothing to update", async () => {
+    const upToDate: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "up-to-date",
+      availableVersion: null,
+    };
+    const check = Promise.withResolvers<{ checked: boolean; state: DesktopUpdateState }>();
+    using _bridge = stubGlobal("desktopBridge", { checkForUpdate: () => check.promise });
+    setup(upToDate);
+    await using _screen = await render(<SidebarUpdatePill />);
+    requestUpdateChoice();
+    await expect.element(page.getByText("Checking for updates…")).toBeVisible();
+    check.resolve({ checked: true, state: upToDate });
+    await expect.element(page.getByText("Everything is up to date")).toBeVisible();
+
+    mocks.machines = [{ label: "Laptop", connected: false, hostedByThisApp: false }];
+    act(() => mocks.notify());
+    await expect.element(page.getByText("Nothing to update")).toBeVisible();
+    await expect.element(page.getByText("Not connected, so not checked: Laptop")).toBeVisible();
   });
 
   it("updates only what the user leaves ticked", async () => {
@@ -221,7 +247,7 @@ describe("SidebarUpdatePill update everything", () => {
     await expect.element(button).toBeVisible();
     await userEvent.click(button);
 
-    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
     expect(checkForUpdate).not.toHaveBeenCalled();
   });
 });

@@ -134,6 +134,7 @@ function UpdateEverythingDialogContent({
     choice === null
       ? offered.length
       : offered.filter((row) => updateTickState(choice, rows, { row }) !== "off").length;
+  const offersNothing = title === undefined && offered.length === 0;
   const hasBody = notes.length > 0 || rows.length > 0 || releaseNotes !== null;
 
   return (
@@ -145,9 +146,9 @@ function UpdateEverythingDialogContent({
               ? gt`Update machines`
               : checking
                 ? gt`Checking for updates…`
-                : rows.length > 0
+                : hasBody
                   ? gt`Nothing to update`
-                  : gt`Up to date`)}
+                  : gt`Everything is up to date`)}
         </AlertDialogTitle>
         {title !== undefined || offered.length > 0 ? (
           <AlertDialogDescription>
@@ -167,7 +168,11 @@ function UpdateEverythingDialogContent({
             {version !== null && checking ? " · " : null}
             {checking ? gt`Checking for more…` : null}
           </AlertDialogDescription>
-        ) : null}
+        ) : checking ? null : (
+          <AlertDialogDescription>
+            T3 Code <span className="font-mono text-xs">{APP_VERSION}</span>
+          </AlertDialogDescription>
+        )}
       </AlertDialogHeader>
       {hasBody ? (
         <ScrollArea scrollFade>
@@ -236,17 +241,19 @@ function UpdateEverythingDialogContent({
           </p>
         ) : null}
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>
-          <T>Cancel</T>
+          {offersNothing ? <T context="verb, closes the window">Close</T> : <T>Cancel</T>}
         </AlertDialogClose>
-        <Button
-          disabled={disabledReason !== null || busy || (title === undefined && updating === 0)}
-          onClick={onConfirm}
-        >
-          {confirmLabel ??
-            (updating === 0
-              ? gt({ context: "verb, confirms the update" })`Update`
-              : gt`Update ${{ count: updating }}`)}
-        </Button>
+        {offersNothing ? null : (
+          <Button
+            disabled={disabledReason !== null || busy || (title === undefined && updating === 0)}
+            onClick={onConfirm}
+          >
+            {confirmLabel ??
+              (updating === 0
+                ? gt({ context: "verb, confirms the update" })`Update`
+                : gt`Update ${{ count: updating }}`)}
+          </Button>
+        )}
       </AlertDialogFooter>
     </>
   );

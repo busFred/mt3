@@ -68,7 +68,9 @@ import {
   NO_UPDATE_CHOICE,
   type UpdateEverythingRun,
   type UpdateRunLocalState,
+  isWithinReach,
   type UpdateChoice,
+  updateKindsOf,
   withNewUpdates,
 } from "./updateEverything.logic";
 import { environmentIdsKey } from "~/state/environmentAtomList";
@@ -427,26 +429,29 @@ function SidebarUpdateControl() {
     setReleaseNotesOpen(showReleaseNotesPopover && releaseNotesTriggerFocusVisible);
   }
 
+  const openUpdateWindow = () => {
+    const bridge = window.desktopBridge;
+    setUpdateChoice(NO_UPDATE_CHOICE);
+    // A screen reader's press can move focus to the dialog without Base UI closing the popover.
+    setReleaseNotesOpen(false);
+    setIsConfirmingEverything(true);
+    refreshMachineAppReports(everything.machines);
+    // Machines that still cache an older latest version add their rows while the dialog is open.
+    setProviderCheck("dialog");
+    // With no app update on offer, a newer build found now adds this app's row too.
+    const appCheck =
+      bridge && action === "none" && canCheckForUpdate(state) ? bridge.checkForUpdate() : undefined;
+    void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
+      setProviderCheck(null),
+    );
+  };
+
   const handleAction = async () => {
     const bridge = window.desktopBridge;
     if (isInteractionDisabled) return;
 
     if (confirmsEverything) {
-      setUpdateChoice(NO_UPDATE_CHOICE);
-      // A screen reader's press can move focus to the dialog without Base UI closing the popover.
-      setReleaseNotesOpen(false);
-      setIsConfirmingEverything(true);
-      refreshMachineAppReports(everything.machines);
-      // Machines that still cache an older latest version add their rows while the dialog is open.
-      setProviderCheck("dialog");
-      // With no app update on offer, a newer build found now adds this app's row too.
-      const appCheck =
-        bridge && action === "none" && canCheckForUpdate(state)
-          ? bridge.checkForUpdate()
-          : undefined;
-      void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
-        setProviderCheck(null),
-      );
+      openUpdateWindow();
       return;
     }
 
@@ -499,7 +504,18 @@ function SidebarUpdateControl() {
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
   };
 
-  const chooseUpdates = useEffectEvent(() => void handleAction());
+  // Unlike the button, this always answers: with the window, also when there is nothing to update.
+  const chooseUpdates = useEffectEvent(() => {
+    if (isRunningEverything || isDownloading) {
+      toastManager.add({
+        type: "info",
+        title: isRunningEverything ? gt`An update is running` : tooltip,
+        description: gt`The update button in the sidebar shows how far it is.`,
+      });
+      return;
+    }
+    openUpdateWindow();
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the settings window's "Choose what to update" arrives from another window
   useEffect(() => onUpdateChoiceRequested(() => chooseUpdates()), []);
 
@@ -548,6 +564,32 @@ function SidebarUpdateControl() {
 
   const manualVersion =
     state?.status === "manual" && !updatesDenial ? state.availableVersion : null;
+  /** What "up to date" cannot speak for. */
+  const uncheckedNotes = () => {
+    const appProblem =
+      getDesktopUpdateDisabledReason(state, updatesDenial, messages) ??
+      (state?.status === "error" ? (state.message ?? gt`Update check failed.`) : null);
+    const names = (machines: typeof everything.machines) =>
+      machines.map(({ label }) => label).join(", ");
+    const away = everything.machines.filter((machine) => !isWithinReach(machine));
+    const unasked = everything.machines.filter(
+      (machine) =>
+        isWithinReach(machine) &&
+        machine.serverConfig?.settings.enableProviderUpdateChecks === false,
+    );
+    return [
+      ...(appProblem === null ? [] : [gt`This app was not checked: ${{ reason: appProblem }}`]),
+      ...(away.length === 0
+        ? []
+        : [gt`Not connected, so not checked: ${{ machines: names(away) }}`]),
+      ...(unasked.length === 0
+        ? []
+        : [gt`Looking for agent updates is off: ${{ machines: names(unasked) }}`]),
+      ...(providerCheckFailed ? [gt`Some agents could not be checked.`] : []),
+    ];
+  };
+  const offersNothing = everything.rows.every((row) => updateKindsOf(row).length === 0);
+  const isChecking = providerCheck !== null || updateStatus === "checking";
   const confirmDialog = (
     <UpdateEverythingDialog
       open={isConfirmingEverything}
@@ -558,7 +600,9 @@ function SidebarUpdateControl() {
       notes={
         manualVersion
           ? [gt`Update T3 Code to ${{ version: manualVersion }} manually on this machine.`]
-          : []
+          : offersNothing && !isChecking
+            ? uncheckedNotes()
+            : []
       }
       releaseNotes={
         localUpdateVersion !== null && state && state.releaseNotes.length > 0 ? (
@@ -566,7 +610,7 @@ function SidebarUpdateControl() {
         ) : null
       }
       restarts={everything.restarts}
-      checking={providerCheck === "dialog"}
+      checking={isChecking}
       kinds={everything.kinds}
       choice={updateChoice}
       onChoiceChange={setUpdateChoice}
