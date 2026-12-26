@@ -1224,7 +1224,7 @@ function PaneGroup({
         ) : null}
       </Menu>
       {/* However many tabs there are, some of the bar stays free to drag the window by. */}
-      <span aria-hidden className={cn("flex-1 self-stretch", inTitleBar && "min-w-8")} />
+      <span aria-hidden className={cn("flex-1 self-stretch", inTitleBar && "min-w-[32px]")} />
       <div className="shrink-0 [-webkit-app-region:no-drag]">{actions}</div>
     </div>
   );
