@@ -1,6 +1,7 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { PreviewError } from "@t3tools/contracts/preview";
 import { type BrowserLinkTarget, DEFAULT_BROWSER_LINK_TARGET } from "@t3tools/contracts/settings";
+import { MACHINE_TERMINALS_THREAD_ID } from "@t3tools/contracts/terminal";
 import {
   CLIENT_SETTINGS_FILE_NAME,
   decodeClientSettingsJson,
@@ -47,6 +48,8 @@ const make = Effect.gen(function* () {
       : Effect.succeed<BrowserLinkTarget>("app");
 
   const open: ThreadBrowser["Service"]["open"] = Effect.fn("ThreadBrowser.open")(function* (input) {
+    // A terminal without a thread has nowhere to show a tab.
+    if (input.threadId === MACHINE_TERMINALS_THREAD_ID) return "system";
     const target = yield* linkTarget;
     if (target === "system") return target;
     // A server tab with no automation owner: every client can show it, and no agent holds it.

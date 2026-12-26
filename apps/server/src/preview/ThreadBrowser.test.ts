@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MACHINE_TERMINALS_THREAD_ID } from "@t3tools/contracts/terminal";
 import { CLIENT_SETTINGS_FILE_NAME } from "@t3tools/shared/clientSettingsFile";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -28,6 +29,13 @@ const layerFor = (mode: ServerConfig.RuntimeMode) =>
 
 it.effect.each([
   { label: "a standalone server", mode: "web", settings: undefined, target: "app" },
+  {
+    label: "no thread, whose tab nobody would see",
+    mode: "web",
+    settings: undefined,
+    target: "system",
+    threadId: MACHINE_TERMINALS_THREAD_ID,
+  },
   { label: "the desktop app by default", mode: "desktop", settings: undefined, target: "system" },
   {
     label: "the desktop app set to open links in the app",
@@ -35,28 +43,30 @@ it.effect.each([
     settings: { settings: { browserLinkTarget: "app" } },
     target: "app",
   },
-] as const)("opens a shown server tab no agent controls for $label", ({ mode, settings, target }) =>
-  Effect.gen(function* () {
-    const threadBrowser = yield* ThreadBrowser.ThreadBrowser;
-    const previews = yield* PreviewManager.PreviewManager;
-    const config = yield* ServerConfig.ServerConfig;
-    const url = "https://github.com/login/device";
-    if (settings !== undefined) {
-      yield* FileSystem.FileSystem.use((fs) =>
-        fs.writeFileString(
-          `${config.stateDir}/${CLIENT_SETTINGS_FILE_NAME}`,
-          JSON.stringify(settings),
-        ),
-      );
-    }
+] as const)(
+  "opens a shown server tab no agent controls for $label",
+  ({ mode, settings, target, threadId = ThreadId.make("thread-1") }) =>
+    Effect.gen(function* () {
+      const threadBrowser = yield* ThreadBrowser.ThreadBrowser;
+      const previews = yield* PreviewManager.PreviewManager;
+      const config = yield* ServerConfig.ServerConfig;
+      const url = "https://github.com/login/device";
+      if (settings !== undefined) {
+        yield* FileSystem.FileSystem.use((fs) =>
+          fs.writeFileString(
+            `${config.stateDir}/${CLIENT_SETTINGS_FILE_NAME}`,
+            JSON.stringify(settings),
+          ),
+        );
+      }
 
-    expect(yield* threadBrowser.open({ threadId: ThreadId.make("thread-1"), url })).toBe(target);
-    const { sessions } = yield* previews.list({ threadId: ThreadId.make("thread-1") });
-    if (target === "system") return expect(sessions).toEqual([]);
-    expect(sessions).toHaveLength(1);
-    // An automation owner would show the tab as held by an agent and isolate its cookies.
-    expect(sessions[0]).not.toHaveProperty("automationOwner");
-    expect(sessions[0]).toMatchObject({ runtime: "server", reveal: true });
-    expect(sessions[0]?.navStatus).toMatchObject({ _tag: "Loading", url });
-  }).pipe(Effect.provide(layerFor(mode))),
+      expect(yield* threadBrowser.open({ threadId, url })).toBe(target);
+      const { sessions } = yield* previews.list({ threadId });
+      if (target === "system") return expect(sessions).toEqual([]);
+      expect(sessions).toHaveLength(1);
+      // An automation owner would show the tab as held by an agent and isolate its cookies.
+      expect(sessions[0]).not.toHaveProperty("automationOwner");
+      expect(sessions[0]).toMatchObject({ runtime: "server", reveal: true });
+      expect(sessions[0]?.navStatus).toMatchObject({ _tag: "Loading", url });
+    }).pipe(Effect.provide(layerFor(mode))),
 );

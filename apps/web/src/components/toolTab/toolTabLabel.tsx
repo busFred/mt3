@@ -2,6 +2,7 @@ import { getTerminalLabel, resolveTerminalSessionLabel } from "@t3tools/shared/t
 import { useGT, useMessages } from "gt-react";
 
 import type { ToolTab } from "../../chatPaneLayout.logic";
+import { isMachineTerminals } from "../../machineTerminals";
 import { useTheme } from "../../hooks/useTheme";
 import { useThreadPreviewState } from "../../previewStateStore";
 import {
@@ -9,6 +10,7 @@ import {
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "../../rightPanelStore";
+import { useEnvironmentLabel } from "../../state/environments";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
 import {
   previewFaviconOf,
@@ -58,15 +60,20 @@ export function useTerminalTabLabels(tab: ToolTab | null): ReadonlyMap<string, s
   );
 }
 
-/** The tab's name, empty when `tab` is null. */
+/** The tab's name, empty when `tab` is null. A terminal without a chat says whose machine it is on. */
 export function useToolTabTitle(tab: ToolTab | null): string {
   const gt = useGT();
   const m = useMessages();
   const surface = useToolSurface(tab);
   const previews = useThreadPreviewState(tab?.threadRef ?? null);
   const labels = useTerminalTabLabels(tab);
+  const machine = useEnvironmentLabel(
+    tab !== null && isMachineTerminals(tab.threadRef) ? tab.threadRef.environmentId : null,
+  );
   if (tab === null) return "";
-  return surface ? surfaceTitle(surface, previews.sessions, labels, m) : gt`Closed tool`;
+  if (!surface) return gt`Closed tool`;
+  const title = surfaceTitle(surface, previews.sessions, labels, m);
+  return machine === null ? title : `${title} · ${machine}`;
 }
 
 export function ToolTabIcon({ tab }: { tab: ToolTab }) {

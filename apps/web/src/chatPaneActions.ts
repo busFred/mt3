@@ -1,7 +1,9 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { getMessages, msg } from "gt-react";
 import {
   activeChatTab,
@@ -61,9 +63,11 @@ import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
 import { getClientSettings } from "./hooks/useSettings";
 import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
-import { focusTerminal } from "./lib/terminalFocus";
+import { focusActiveDrawerTerminal, focusTerminal } from "./lib/terminalFocus";
 import { requestWorkspaceFocus } from "./lib/workspaceFocus";
 import { readLocalApi } from "./localApi";
+import { isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
+import { randomUUID } from "./lib/utils";
 import { readThreadPreviewState } from "./previewStateStore";
 import {
   type RightPanelSurface,
@@ -73,7 +77,9 @@ import {
 import { mSource as m } from "gt-react";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readThreadShell } from "./state/entities";
+import { knownTerminalSessionsAtom } from "./state/terminalSessions";
 import { environmentThreadShells } from "./state/threads";
+import { useTerminalUiStateStore } from "./terminalUiStateStore";
 import {
   paneWindowInUse,
   paneWindowView,
@@ -111,7 +117,11 @@ function chatPaneRoute(target: ThreadRouteTarget) {
       };
 }
 
+const isMachineTab = (tab: PaneTab) => tab.kind === "tool" && isMachineTerminals(tab.threadRef);
+
+/** The thread a tab belongs to. Null for a terminal without a chat. */
 export function paneTabThreadRef(tab: PaneTab): ScopedThreadRef | null {
+  if (isMachineTab(tab)) return null;
   if (tab.kind !== "draft") return tab.threadRef;
   const drafts = useComposerDraftStore.getState();
   const draft = drafts.getDraftSession(tab.draftId);
@@ -148,17 +158,22 @@ export function chatPaneOwner(
   /** Stands in while the window has no chat open: the main window's route, else its last tool. */
   fallback: PaneTab | null,
 ): ScopedThreadRef | null {
-  const tab = activeChatTab(pane) ?? lastFocusedChatTab(layout) ?? fallback;
-  return tab && paneTabThreadRef(tab);
+  const tab = [activeChatTab(pane), lastFocusedChatTab(layout), fallback].find(
+    (candidate) => candidate && !isMachineTab(candidate),
+  );
+  return tab ? paneTabThreadRef(tab) : null;
 }
 
-function paneTabLocation(tab: PaneTab) {
-  return isChatTab(tab)
-    ? { ...chatPaneRoute(tab), state: {} }
-    : {
-        ...chatPaneRoute(threadChatTarget(tab.threadRef)),
-        state: { chatPaneFocus: chatTabKey(tab) },
-      };
+/**
+ * The main window's URL for a tab. A URL names a chat, so a terminal without one keeps the chat
+ * last used beside it. Null when there is none.
+ */
+function paneTabLocation(tab: PaneTab, layout: ChatPaneLayout = currentChatPaneLayout()) {
+  if (isChatTab(tab)) return { ...chatPaneRoute(tab), state: {} };
+  const chat = isMachineTab(tab)
+    ? (lastFocusedChatTab(layout) ?? (mainRouter ? routeTargetOf(mainRouter) : null))
+    : threadChatTarget(tab.threadRef);
+  return chat && { ...chatPaneRoute(chat), state: { chatPaneFocus: chatTabKey(tab) } };
 }
 
 function routeTargetOf(router: AnyRouter) {
@@ -182,9 +197,10 @@ export function takesSavedLayout() {
 export function resumeSavedTab(router: AnyRouter): boolean {
   const pane = focusedChatPane(currentChatPaneLayout());
   const tab = pane && activeChatTab(pane);
-  if (!restoresSavedLayout || resumedSavedTab || !tab) return false;
+  const location = tab && paneTabLocation(tab);
+  if (!restoresSavedLayout || resumedSavedTab || !location) return false;
   resumedSavedTab = true;
-  void router.navigate({ ...paneTabLocation(tab), replace: true });
+  void router.navigate({ ...location, replace: true });
   return true;
 }
 
@@ -198,9 +214,10 @@ export function followPaneFocus(
   const pane = focusedChatPane(currentChatPaneLayout());
   if (!route || !pane) return Promise.resolve();
   const tab = activeChatTab(pane);
-  const destination = tab
-    ? paneTabLocation(tab)
-    : { ...chatPaneRoute(route), state: { chatPaneFocus: `group:${pane.id}` } };
+  const destination = (tab && paneTabLocation(tab)) ?? {
+    ...chatPaneRoute(route),
+    state: { chatPaneFocus: tab ? chatTabKey(tab) : `group:${pane.id}` },
+  };
   const { href, state } = router.history.location;
   const focus = "chatPaneFocus" in destination.state ? destination.state.chatPaneFocus : undefined;
   if (href === router.buildLocation(destination).publicHref && state.chatPaneFocus === focus) {
@@ -276,7 +293,7 @@ export function showPaneTab(
       ? Promise.resolve()
       : routeTargetOf(router)
         ? followPaneFocus(router)
-        : router.navigate(paneTabLocation(tab));
+        : router.navigate(paneTabLocation(tab) ?? { to: "/" });
   revealPaneWindow(windowId, takeFocus);
   if (takeFocus) focusShownTab(windowId);
   else if (moveKeyboard) requestPaneFocus(windowId);
@@ -349,6 +366,59 @@ export function openInPane(
   const running = run();
   if (running) void Promise.resolve(running).then(done, done);
   else done();
+}
+
+/** The group an action goes to that names none: the focused one of the window in use. */
+export const paneIdInUse = () =>
+  focusedChatPane(currentChatPaneLayout(paneWindowInUse()))?.id ?? null;
+
+/**
+ * Opens a terminal without a chat on a machine, in `paneId` or else the group in use. Its viewport
+ * starts the shell, as it does again when the machine's server has restarted. `terminalId` brings
+ * back one that still runs there.
+ */
+export function openMachineTerminal(
+  environmentId: EnvironmentId,
+  { cwd, terminalId: running }: { readonly cwd: string; readonly terminalId?: string },
+  paneId = paneIdInUse(),
+) {
+  if (paneId === null) return;
+  const threadRef = machineTerminalsRef(environmentId);
+  // Several apps use one machine, so the number is only a name and the rest keeps shells apart.
+  const known = appAtomRegistry.get(knownTerminalSessionsAtom(environmentId, threadRef.threadId));
+  const terminalId =
+    running ??
+    nextTerminalId(
+      [...(known ?? []).map(({ target }) => target.terminalId), ...openTerminalIds(threadRef)],
+      randomUUID(),
+    );
+  openInPane(paneId, threadRef, () =>
+    useRightPanelStore.getState().openTerminal(threadRef, terminalId, cwd),
+  );
+  focusTerminal(threadRef, terminalId);
+  const tab: ToolTab = { kind: "tool", threadRef, surfaceId: `terminal:${terminalId}` };
+  // Another page of the main window can be on screen, which hides the groups.
+  if (mainRouter) void showPaneTab(mainRouter, tab, { windowId: paneWindowId(paneId) });
+}
+
+/** The terminals a thread has in its tabs. */
+export const openTerminalIds = (threadRef: ScopedThreadRef): ReadonlyArray<string> =>
+  selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    threadRef,
+  ).surfaces.flatMap((surface) => (surface.kind === "terminal" ? surface.terminalIds : []));
+
+/** Opens the drawer below a thread's chat and goes to that chat, or closes the drawer. */
+export function setThreadDrawerOpen(
+  router: AnyRouter,
+  threadRef: ScopedThreadRef,
+  windowId: number,
+  open: boolean,
+) {
+  useTerminalUiStateStore.getState().setTerminalOpen(threadRef, open);
+  if (!open) return;
+  void showThreadChat(router, threadRef, windowId);
+  focusActiveDrawerTerminal(threadRef);
 }
 
 interface ToolTabCloser {
@@ -483,7 +553,7 @@ export function restoreClosedTab(
       );
     });
   }
-  if (windowId === MAIN_PANE_WINDOW) return paneTabLocation(tab).state;
+  if (windowId === MAIN_PANE_WINDOW) return paneTabLocation(tab)?.state ?? {};
   void showPaneTab(router, tab, { windowId });
   return null;
 }
@@ -948,8 +1018,9 @@ async function navigateAfterClose(
 ) {
   const focused = focusedChatPane(next);
   const active = focused && activeChatTab(focused);
-  if (active && !isChatTab(active)) {
-    await router.navigate({ ...paneTabLocation(active), replace: true });
+  const place = active && !isChatTab(active) && paneTabLocation(active, next);
+  if (place) {
+    await router.navigate({ ...place, replace: true });
     return router.history.location.state.chatPaneFocus === chatTabKey(active);
   }
   if (stay && focused && !active) return true;

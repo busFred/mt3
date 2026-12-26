@@ -146,6 +146,23 @@ turns store changes into tabs, and writes the tabs on screen back as each thread
 - Each surface follows into the window that has its tab, so a panel change is applied once per
   window, and each window takes only the surfaces that are its own. Pages belong to the main window.
 
+## Terminals without a chat
+
+A server keeps terminals by thread id and never asks whether the thread exists. A terminal on a machine
+that no chat owns uses that: its owner is the reserved id `MACHINE_TERMINALS_THREAD_ID` on that machine
+([`machineTerminals.ts`](../../apps/web/src/machineTerminals.ts)). So it also works on older servers, and each
+call is checked for `terminal:operate` on the machine it runs on. The traps:
+
+- No thread is behind the id. Code that takes a tool tab's `threadRef` for a chat has to ask
+  `isMachineTerminals` first: loading it, waiting for it, or closing tabs whose thread is missing.
+  `paneTabThreadRef` answers null for such a tab.
+- The URL names a chat, so such a tab keeps the last chat's URL and only sets `chatPaneFocus`.
+- No project says where it started. The folder is saved in the surface (`cwd`), and its viewport opens a new
+  shell there when the server has restarted.
+- Several apps share the id on one machine, so terminal ids end in a random part.
+- Agents cannot open terminals, on any machine: not supported for any provider. They run commands in their
+  own session, under its permission mode; a terminal on another machine would pass that by.
+
 ## Corners
 
 Every box in the VS Code-like layout is a rectangle: `--roundness` in `index.css` is 0 there and 1

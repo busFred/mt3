@@ -7,6 +7,7 @@ import { isWebUrl, resolveBrowserLinkTargetPreference } from "~/browser/browserL
 import type { OpenPreviewMutation } from "~/browser/openFileInPreview";
 import { isPreviewAvailableFor, previewRuntimeFor } from "~/browser/previewRuntime";
 import { recordVisitForThread } from "~/browserHistoryStore";
+import { isMachineTerminals } from "~/machineTerminals";
 import { applyPreviewServerSnapshot } from "~/previewStateStore";
 import { startPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 
@@ -43,6 +44,7 @@ export async function openTerminalLinkInPreview<E>(
     isWebUrl(input.url) &&
     isPreviewAvailableFor(input.threadRef.environmentId) &&
     input.threadRef.threadId.length > 0 &&
+    !isMachineTerminals(input.threadRef) &&
     (await resolveBrowserLinkTargetPreference()) === "app";
 
   if (!supportsPreview) {

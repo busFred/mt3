@@ -74,7 +74,12 @@ import {
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { createMemoryHistory } from "@tanstack/react-router";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
+import {
+  MACHINE_TERMINALS_THREAD_ID,
+  type TerminalAttachInput,
+  type TerminalCloseInput,
+  type TerminalMetadataStreamEvent,
+} from "@t3tools/contracts/terminal";
 import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
 import { AppRoot } from "~/AppRoot";
 import "~/components/DiffPanel";
@@ -177,6 +182,40 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
+
+/** Connects a second machine, which serves the same projects, until disposed. */
+async function connectMachine(environmentId: EnvironmentId, label: string) {
+  const connectionId = `bearer:${environmentId}`;
+  await runAtomCommand(
+    appAtomRegistry,
+    environmentCatalog.register,
+    new BearerConnectionRegistration({
+      target: new BearerConnectionTarget({ environmentId, label, connectionId }),
+      profile: new BearerConnectionProfile({
+        connectionId,
+        environmentId,
+        label,
+        httpBaseUrl: "http://other.test",
+        wsBaseUrl: "ws://other.test",
+      }),
+      credential: new BearerConnectionCredential({ token: "token" }),
+    }),
+  );
+  return {
+    [Symbol.asyncDispose]: async () => {
+      await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId);
+    },
+  };
+}
+
+const REPOSITORY_IDENTITY = {
+  canonicalKey: "github.com/render/render",
+  locator: {
+    source: "git-remote",
+    remoteName: "origin",
+    remoteUrl: "https://github.com/render/render",
+  },
+} as const;
 
 // Null runs the real compression; a test sets it to hold an image in preparation.
 const compression = vi.hoisted(() => ({ gate: null as Promise<void> | null }));
@@ -320,14 +359,7 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
   const other = EnvironmentId.make("environment-render-other");
   using _environment = installFakeEnvironment([], {
     extraProjects: [{ id: ProjectId.make("project-docs"), title: "docs" }],
-    repositoryIdentity: {
-      canonicalKey: "github.com/render/render",
-      locator: {
-        source: "git-remote",
-        remoteName: "origin",
-        remoteUrl: "https://github.com/render/render",
-      },
-    },
+    repositoryIdentity: REPOSITORY_IDENTITY,
   });
   let busy = other;
   let reading: Promise<unknown> = Promise.resolve();
@@ -356,31 +388,13 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
       workspaceExplicit: true,
     });
   await using cleanup = new AsyncDisposableStack();
-  cleanup.defer(async () => {
-    await runAtomCommand(appAtomRegistry, environmentCatalog.remove, other);
-  });
   await using app = await openApp(`/draft/${draftId}`);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     loadBalancingEnabled: true,
   });
-  const connectionId = "bearer:other";
-  await runAtomCommand(
-    appAtomRegistry,
-    environmentCatalog.register,
-    new BearerConnectionRegistration({
-      target: new BearerConnectionTarget({ environmentId: other, label: "Other", connectionId }),
-      profile: new BearerConnectionProfile({
-        connectionId,
-        environmentId: other,
-        label: "Other",
-        httpBaseUrl: "http://other.test",
-        wsBaseUrl: "ws://other.test",
-      }),
-      credential: new BearerConnectionCredential({ token: "token" }),
-    }),
-  );
+  cleanup.use(await connectMachine(other, "Other"));
   const draft = () => useComposerDraftStore.getState().getDraftSession(draftId);
   await vi.waitFor(() => expect(draft()?.loadBalancedEnvironmentId).toBe(ENVIRONMENT_ID));
   const editor = page.getByTestId("composer-editor");
@@ -1541,7 +1555,11 @@ async function openAppWithTools(
   const counts = { diffReads: 0, previewLists: 0, terminalReconciles: 0 };
 
   stack.use(
-    installFakeEnvironment([thread, ...others], { serverBrowser: true, acceptCommands: true }),
+    installFakeEnvironment([thread, ...others], {
+      serverBrowser: true,
+      acceptCommands: true,
+      repositoryIdentity: REPOSITORY_IDENTITY,
+    }),
   );
   stack.use(
     answerRpc(WS_METHODS.projectsReadFile, (input: { readonly relativePath: string }) => {
@@ -1825,6 +1843,57 @@ it("keeps the tabs and the composer of a 360px group in reach", async () => {
     const model = footer.querySelector("[data-chat-provider-model-picker-label]")!;
     expect(model.scrollWidth).toBeLessThanOrEqual(model.clientWidth);
   });
+});
+
+it("keeps a terminal on another machine, which belongs to no chat, as a tab until it is closed", async () => {
+  const other = EnvironmentId.make("environment-render-other");
+  const { app, editor, path } = await openChatWithFileLink();
+  await using _app = app;
+  await using _other = await connectMachine(other, "Other");
+  const attached: Array<TerminalAttachInput & { readonly on: EnvironmentId }> = [];
+  using _attach = answerRpc(
+    WS_METHODS.terminalAttach,
+    (input: TerminalAttachInput, on: EnvironmentId) => {
+      attached.push({ ...input, on });
+      return Stream.never;
+    },
+  );
+  const closed: TerminalCloseInput[] = [];
+  using _close = answerRpc(WS_METHODS.terminalClose, (input: TerminalCloseInput) =>
+    Effect.sync(() => void closed.push(input)),
+  );
+
+  await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
+  await userEvent.hover(page.getByRole("menuitem", { name: /^Terminal/ }));
+  const elsewhere = page.getByRole("menuitem", { name: /same project$/ });
+  await vi.waitFor(() => expect(elsewhere.query()).not.toBeNull(), FIRST_DRAW);
+  await userEvent.click(elsewhere);
+  // Both machines answer with the fixture's name.
+  const terminalTab = "Terminal 1 · Render scenarios";
+  const withTerminal = [`*${TABS_CHAT} [${terminalTab}]`];
+  await vi.waitFor(() => expect(shownGroups()).toEqual(withTerminal));
+  await vi.waitFor(() => expect(attached).toHaveLength(1), FIRST_DRAW);
+  const { terminalId } = attached[0]!;
+  expect(attached[0]).toMatchObject({
+    on: other,
+    threadId: MACHINE_TERMINALS_THREAD_ID,
+    cwd: "/workspace/render",
+  });
+  // The URL keeps naming the chat: no page is at the terminal's own owner.
+  const { state } = editor.router.history.location;
+  expect(editor.router.state.location.pathname).toBe(path);
+
+  await editor[Symbol.asyncDispose]();
+  await using _reloaded = await openEditorWindow(path, state);
+  await vi.waitFor(() => expect(shownGroups()).toEqual(withTerminal), FIRST_DRAW);
+  await vi.waitFor(() => expect(attached.at(-1)).toMatchObject({ terminalId, on: other }));
+
+  await userEvent.click(page.getByRole("button", { name: `Close ${terminalTab}` }));
+  await userEvent.click(page.getByRole("alertdialog").getByRole("button").last());
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  expect(closed).toEqual([
+    { threadId: MACHINE_TERMINALS_THREAD_ID, terminalId, deleteHistory: true },
+  ]);
 });
 
 it("gives a terminal tab dragged to an edge its own group", async () => {

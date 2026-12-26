@@ -287,9 +287,11 @@ export interface PersistentThreadTerminalPanelProps {
   visible: boolean;
   threadRef: ScopedThreadRef;
   surface: Extract<RightPanelSurface, { kind: "terminal" }>;
+  /** Also starts a terminal without a chat, which has no project to start in. */
   launchContext: PersistentTerminalLaunchContext | null;
   keybindings: ResolvedKeybindingsConfig;
-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  /** Absent where there is no chat to add to. */
+  onAddTerminalContext?: ((selection: TerminalContextSelection) => void) | undefined;
   onSplitTerminal: () => void;
   onSplitTerminalVertical: () => void;
   onNewTerminal: () => void;
@@ -376,7 +378,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
     });
   }
 
-  if (!project || !cwd) return null;
+  if ((!project && launchContext === null) || !cwd) return null;
 
   return (
     <Suspense fallback={null}>

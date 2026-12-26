@@ -8,20 +8,35 @@ import {
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
-import { MessageSquareIcon, MessagesSquareIcon } from "lucide-react";
+import {
+  MessageSquareIcon,
+  MessagesSquareIcon,
+  PanelBottomIcon,
+  TerminalSquareIcon,
+} from "lucide-react";
 import type { KeyboardEvent } from "react";
 
 import { useBrowserDefaults } from "../../browser/browserDefaults";
 import { isPreviewSupportedInRuntime } from "../../previewStateStore";
-import { openDraftInPane, openInPane, openSideChatInPane } from "../../chatPaneActions";
-import { chatTabKey, paneTabWindows, type ToolTab } from "../../chatPaneLayout.logic";
+import {
+  openDraftInPane,
+  openInPane,
+  openMachineTerminal,
+  openSideChatInPane,
+  openTerminalIds,
+  setThreadDrawerOpen,
+} from "../../chatPaneActions";
+import { chatTabKey, paneTabWindows, paneWindowId, type ToolTab } from "../../chatPaneLayout.logic";
 import { useChatPaneStore } from "../../chatPaneStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useDiffPanelStore } from "../../diffPanelStore";
+import { shortcutLabelForCommand } from "../../keybindings";
 import { focusTerminal } from "../../lib/terminalFocus";
+import { machineTerminalsRef } from "../../machineTerminals";
 import {
   type RightPanelSurface,
   selectThreadRightPanelState,
@@ -36,13 +51,17 @@ import {
   useThreadHasSubagents,
 } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
+import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import { useKnownTerminalSessions } from "../../state/terminalSessions";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../../state/vcs";
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { textDirection } from "../../textDirection";
 import { openDeviceSetupDialog } from "../chat/ChatOverlayHosts";
 import { needsDeviceSetup } from "../chat/useRightPanelActions";
 import { useSideChat } from "../chat/useSideChat";
 import { recallCheckoutIsRepo } from "../ChatView.logic";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { threadPullRequestPanelTarget } from "../pullRequest/pullRequestDetail.logic";
 import {
   RightPanelEmptyState,
@@ -53,9 +72,18 @@ import {
   SurfaceMenuItem,
   surfaceShortcutActionForKey,
 } from "../RightPanelTabs";
+import {
+  canStartTerminal,
+  type TerminalMachine,
+  useTerminalMachines,
+  useTerminalStartLabel,
+} from "../terminal/terminalMachines";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import {
+  MenuCheckboxItem,
   MenuItem,
+  MenuItemDetail,
+  MenuItemLabel,
   MenuPopup,
   MenuSeparator,
   MenuShortcut,
@@ -89,6 +117,11 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
   const serverConfig = useEnvironment(environmentId)?.serverConfig ?? null;
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const machines = useTerminalMachines(owner && { environmentId, project });
+  const ownMachine = machines.find(
+    (machine) =>
+      canStartTerminal(machine) && (owner === null || machine.environmentId === environmentId),
+  );
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
   const addBrowser = useAddBrowserTab(threadRef);
@@ -153,20 +186,27 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
 
   const panels = () => useRightPanelStore.getState();
   const here = (run: () => void | PromiseLike<unknown>) => () => openInPane(paneId, threadRef, run);
+  const openHere = here(() => {
+    const launched = terminalActions.launchTerminal({
+      place: (terminalId) => panels().openTerminal(threadRef, terminalId),
+    });
+    if (!launched) return;
+    focusTerminal(threadRef, launched.terminalId);
+    void launched.result;
+  });
+  const openTerminalOn = ({ environmentId, start, cwd }: TerminalMachine) => {
+    if (start === "chat") openHere();
+    else if (cwd !== null) openMachineTerminal(environmentId, { cwd }, paneId);
+  };
   const launcher: SurfaceLauncherProps = {
     open: true,
     browserProfiles: useBrowserDefaults().profiles,
     onAddBrowser: here(() => addBrowser()),
     onAddBrowserInProfile: (profileId) =>
       openInPane(paneId, threadRef, () => addBrowser({ profileId })),
-    onAddTerminal: here(() => {
-      const launched = terminalActions.launchTerminal({
-        place: (terminalId) => panels().openTerminal(threadRef, terminalId),
-      });
-      if (!launched) return;
-      focusTerminal(threadRef, launched.terminalId);
-      void launched.result;
-    }),
+    onAddTerminal: () => {
+      if (ownMachine) openTerminalOn(ownMachine);
+    },
     onAddDiff: here(() => {
       useDiffPanelStore.getState().selectDefaultScope(threadRef);
       panels().open(threadRef, "diff");
@@ -191,7 +231,7 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
     },
     browserAvailable:
       owner !== null && canOperatePreview && (isPreviewSupportedInRuntime() || serverBrowser),
-    terminalAvailable: project !== null && canOperateTerminal,
+    terminalAvailable: ownMachine !== undefined,
     filesAvailable: project !== null,
     diffAvailable:
       project !== null &&
@@ -220,7 +260,13 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
     .toSorted(
       (left, right) => MENU_ORDER.indexOf(left.shortcut) - MENU_ORDER.indexOf(right.shortcut),
     ) as ReadonlyArray<SurfaceAction>;
-  return { launcher, actions };
+  return {
+    launcher,
+    actions,
+    machines,
+    openTerminalOn,
+    drawerOwner: project !== null && canOperateTerminal ? owner : null,
+  };
 }
 
 /** An empty group's body: the same list its `+` menu has. */
@@ -251,7 +297,10 @@ export function ToolLauncherMenu({
   onClose: () => void;
 }) {
   const m = useMessages();
-  const { launcher, actions } = useToolLauncher(paneId, owner);
+  const { launcher, actions, machines, openTerminalOn, drawerOwner } = useToolLauncher(
+    paneId,
+    owner,
+  );
   const surfaces = useRightPanelStore((state) =>
     owner ? selectThreadRightPanelState(state.byThreadKey, owner).surfaces : NO_SURFACES,
   );
@@ -312,6 +361,40 @@ export function ToolLauncherMenu({
             </MenuSub>
           );
         }
+        if (action.shortcut === "T" && machines.length > 0) {
+          return (
+            <MenuSub key={action.shortcut}>
+              <MenuSubTrigger
+                className="[&>svg:last-child]:ms-0"
+                aria-keyshortcuts={action.shortcut}
+                onClick={(event) => {
+                  const pointerType =
+                    "pointerType" in event.nativeEvent &&
+                    typeof event.nativeEvent.pointerType === "string"
+                      ? event.nativeEvent.pointerType
+                      : undefined;
+                  if (
+                    !action.available ||
+                    !shouldOpenDefaultBrowserProfileFromMenuClick(pointerType)
+                  )
+                    return;
+                  onClose();
+                  action.onClick();
+                }}
+              >
+                <Icon />
+                {m(action.label)}
+                <MenuShortcut>{action.shortcut}</MenuShortcut>
+              </MenuSubTrigger>
+              <TerminalPlaces
+                paneId={paneId}
+                machines={machines}
+                onOpen={openTerminalOn}
+                drawerOwner={drawerOwner}
+              />
+            </MenuSub>
+          );
+        }
         return (
           <div key={action.shortcut}>
             {separator}
@@ -333,6 +416,104 @@ export function ToolLauncherMenu({
         <PutAwayTool key={chatTabKey(tab)} tab={tab} paneId={paneId} />
       ))}
     </MenuPopup>
+  );
+}
+
+/** Where a new terminal can be: a machine, one that still runs there, or the drawer. */
+function TerminalPlaces({
+  paneId,
+  machines,
+  onOpen,
+  drawerOwner,
+}: {
+  paneId: number;
+  machines: ReadonlyArray<TerminalMachine>;
+  onOpen: (machine: TerminalMachine) => void;
+  /** The chat whose drawer the last entry opens. */
+  drawerOwner: ScopedThreadRef | null;
+}) {
+  const gt = useGT();
+  const router = useRouter();
+  const startLabel = useTerminalStartLabel();
+  const drawerShortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "terminal.toggle",
+  );
+  const drawerOpen = useTerminalUiStateStore(
+    (state) =>
+      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, drawerOwner).terminalOpen,
+  );
+  return (
+    <MenuSubPopup className="max-w-md">
+      {machines.map((machine) => (
+        <MenuItem
+          key={machine.environmentId}
+          disabled={!canStartTerminal(machine)}
+          onClick={() => onOpen(machine)}
+        >
+          <EnvironmentMachineIcon aria-hidden kind={machine.kind} />
+          <MenuItemLabel dir="auto">
+            {machine.start === "chat" ? <b>{machine.label}</b> : machine.label}
+          </MenuItemLabel>
+          <MenuItemDetail>{startLabel(machine)}</MenuItemDetail>
+        </MenuItem>
+      ))}
+      {machines.filter(canStartTerminal).map((machine) => (
+        <RunningMachineTerminals key={machine.environmentId} machine={machine} paneId={paneId} />
+      ))}
+      <MenuSeparator />
+      <MenuCheckboxItem
+        indicatorPlacement="end"
+        checked={drawerOpen}
+        disabled={drawerOwner === null}
+        closeOnClick
+        onCheckedChange={(open) => {
+          if (drawerOwner) setThreadDrawerOpen(router, drawerOwner, paneWindowId(paneId), open);
+        }}
+      >
+        <span className="flex w-full min-w-0 items-center gap-2">
+          <PanelBottomIcon className="-mx-0.5 size-4 text-muted-foreground" />
+          <MenuItemLabel>{gt`Drawer below the chat`}</MenuItemLabel>
+          {drawerShortcut ? <MenuShortcut>{drawerShortcut}</MenuShortcut> : null}
+        </span>
+      </MenuCheckboxItem>
+    </MenuSubPopup>
+  );
+}
+
+/**
+ * Terminals without a chat that run on a machine and have no tab in this app: closed while the
+ * machine was away, or open in the app on another computer.
+ */
+function RunningMachineTerminals({
+  machine,
+  paneId,
+}: {
+  machine: TerminalMachine;
+  paneId: number;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const threadRef = machineTerminalsRef(machine.environmentId);
+  const sessions = useKnownTerminalSessions(threadRef) ?? [];
+  const open = new Set(openTerminalIds(threadRef));
+  return sessions.flatMap(({ target: { terminalId }, state: { summary } }) =>
+    summary === null || summary.status !== "running" || open.has(terminalId) ? (
+      []
+    ) : (
+      <MenuItem
+        key={terminalId}
+        onClick={() =>
+          openMachineTerminal(machine.environmentId, { cwd: summary.cwd, terminalId }, paneId)
+        }
+      >
+        <TerminalSquareIcon />
+        <MenuItemLabel dir="auto">
+          {`${resolveTerminalSessionLabel(terminalId, summary, m)} · ${machine.label}`}
+        </MenuItemLabel>
+        <MenuItemDetail>{gt`still running`}</MenuItemDetail>
+      </MenuItem>
+    ),
   );
 }
 

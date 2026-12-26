@@ -325,6 +325,16 @@ git grep -nE 'createPortal\(tabBar, titleBar\)|icon=\{<SearchIcon />\}' -- apps/
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```
 
+**A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
+chat: the chat's machine first, then the others with the folder each starts in, those not connected listed
+but off, and last the drawer. A click on Terminal, or T, still opens one in the chat's folder. The tab names
+the machine. No thread is made for it, on any server. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/terminal/terminalMachines.test.ts
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
+```
+
 **Tabs in the VS Code-like layout** take their colors from the imported VS Code theme, also in what the
 theme leaves to VS Code. The tab of a chat that waits for the owner has the color and edge of its row in
 the list, by the same rule, in every window; one scrolled out of sight leaves a mark at the strip's end.

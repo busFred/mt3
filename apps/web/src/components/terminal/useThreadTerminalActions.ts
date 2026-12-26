@@ -91,7 +91,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     readonly stopOnSettle?: boolean;
     readonly size?: { readonly cols: number; readonly rows: number };
   }) => {
-    if (!threadRef || !canWrite() || !project) return null;
+    if (!threadRef || !canWrite()) return null;
     const location = input.location ?? defaultLaunchLocation();
     if (!location) return null;
     const terminalId = input.terminalId ?? allocateTerminalId();
@@ -103,11 +103,15 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         terminalId,
         cwd: location.cwd,
         ...(location.worktreePath !== null ? { worktreePath: location.worktreePath } : {}),
-        env: projectScriptRuntimeEnv({
-          project: { cwd: project.workspaceRoot },
-          worktreePath: location.worktreePath,
-          ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
-        }),
+        ...(project
+          ? {
+              env: projectScriptRuntimeEnv({
+                project: { cwd: project.workspaceRoot },
+                worktreePath: location.worktreePath,
+                ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
+              }),
+            }
+          : {}),
         ...input.size,
         ...(input.stopOnSettle !== undefined ? { stopOnSettle: input.stopOnSettle } : {}),
       },

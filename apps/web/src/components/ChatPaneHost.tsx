@@ -60,6 +60,7 @@ import {
   readToolSurface,
   registerToolTabCloser,
   requestPaneFocus,
+  setThreadDrawerOpen,
   showPaneTab,
   showTabInOtherWindow,
   showThreadChat,
@@ -113,6 +114,7 @@ import { useResizeDrag } from "../hooks/useResizeDrag";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { isMachineTerminals } from "../machineTerminals";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
@@ -126,11 +128,7 @@ import { BrowserSurfacePlaceContext } from "../browser/browserSurfaceStore";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import { shortcutLabelForCommand } from "../keybindings";
 import { isTerminalCloseConfirmPending } from "../lib/terminalCloseConfirm";
-import {
-  focusActiveDrawerTerminal,
-  getTerminalFocusOwner,
-  preserveFocusOnPanePointer,
-} from "../lib/terminalFocus";
+import { getTerminalFocusOwner, preserveFocusOnPanePointer } from "../lib/terminalFocus";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readThreadPreviewState, useThreadPreviewState } from "../previewStateStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
@@ -150,7 +148,6 @@ import { readEnvironmentScope } from "../state/session";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
-import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { revealPaneWindow } from "../threadPopoutStore";
 import {
   isThreadRouteSnapshotAuthoritative,
@@ -616,9 +613,11 @@ function PaneTabFrame({
 }
 
 /** Where a tool tab belongs, when that is not the chat the user last used. */
-function ToolTabOwner({ threadRef }: { threadRef: ScopedThreadRef }) {
+function ToolTabOwner({ tab }: { tab: ToolTab }) {
   const gt = useGT();
-  const { shell, project } = useToolThread(threadRef);
+  const { shell, project } = useToolThread(tab.threadRef);
+  const surface = useToolSurface(tab);
+  if (surface?.kind === "terminal" && surface.cwd !== undefined) return <>{surface.cwd}</>;
   const chat = shell?.title ?? gt`New thread`;
   return <>{project ? `${project.title} · ${chat}` : chat}</>;
 }
@@ -719,7 +718,7 @@ function ToolPaneTab({
             <span>{surface?.kind === "file" ? surface.relativePath : title}</span>
             {scopedThreadKey(threadRef) === lastChatThreadKey ? null : (
               <span className="text-muted-foreground">
-                <ToolTabOwner threadRef={threadRef} />
+                <ToolTabOwner tab={tab} />
               </span>
             )}
           </div>
@@ -1285,11 +1284,7 @@ function PaneGroup({
 function HiddenChatDrawerKey({ owner, windowId }: { owner: ScopedThreadRef; windowId: number }) {
   const router = useRouter();
   const view = useOwnerWindow();
-  const openDrawer = useStableCallback(() => {
-    useTerminalUiStateStore.getState().setTerminalOpen(owner, true);
-    void showThreadChat(router, owner, windowId);
-    focusActiveDrawerTerminal(owner);
-  });
+  const openDrawer = useStableCallback(() => setThreadDrawerOpen(router, owner, windowId, true));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the drawer shortcut while no mounted chat does
   useEffect(
     () =>
@@ -1502,7 +1497,7 @@ export function ChatPaneHost({
     if (
       resumes &&
       pane &&
-      (active
+      (active && paneTabThreadRef(active)
         ? activeRef && routeRef && scopedThreadKey(activeRef) === scopedThreadKey(routeRef)
         : leftForModal.current)
     ) {
@@ -1765,7 +1760,7 @@ function PaneGrid({
   const isLive = (pane: ChatPane) => pane.activeTabKey !== null && liveKeys.has(pane.activeTabKey);
   const tabOwners = new Map<string, { threadRef: ScopedThreadRef; hasTools: boolean }>();
   for (const tab of panes.flatMap((pane) => pane.tabs)) {
-    if (tab.kind === "draft") continue;
+    if (tab.kind === "draft" || isMachineTerminals(tab.threadRef)) continue;
     const key = scopedThreadKey(tab.threadRef);
     const hasTools = tab.kind === "tool" || tabOwners.get(key)?.hasTools === true;
     tabOwners.set(key, { threadRef: tab.threadRef, hasTools });

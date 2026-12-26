@@ -284,6 +284,7 @@ import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
 } from "./CommandPaletteThreadItems";
+import { useCommandPaletteTerminalItem } from "./CommandPaletteTerminalItems";
 import { useCommandPaletteSettingsItems } from "./CommandPaletteSettingsItems";
 import { useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
 import {
@@ -720,6 +721,19 @@ function OpenCommandPaletteDialog(props: {
     query: deferredQuery,
   });
   const projectScriptItem = useCommandPaletteProjectScriptItem(activeThread ?? null);
+  const terminalOwner = activeThread
+    ? { threadId: activeThread.id, ...activeThread }
+    : paletteRouteTarget?.kind === "draft"
+      ? activeDraftThread
+      : null;
+  const terminalItem = useCommandPaletteTerminalItem(
+    terminalOwner?.projectId
+      ? {
+          threadRef: scopeThreadRef(terminalOwner.environmentId, terminalOwner.threadId),
+          projectId: terminalOwner.projectId,
+        }
+      : null,
+  );
   const currentView = viewStack.at(-1)?.view ?? null;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
   const [previousThreadSearchQuery, setPreviousThreadSearchQuery] = useState(threadSearchQuery);
@@ -1883,6 +1897,7 @@ function OpenCommandPaletteDialog(props: {
 
   if (portForwardItem) actionItems.push(portForwardItem);
   if (projectScriptItem) actionItems.push(projectScriptItem);
+  if (terminalItem) actionItems.push(terminalItem);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"

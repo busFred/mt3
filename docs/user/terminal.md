@@ -2,6 +2,17 @@
 
 T3 Code includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
 
+## Open one on any of your machines
+
+In the VS Code-like layout, **Terminal** in a group's **+** menu opens a terminal in the chat's folder, as a tab. Rest on it to pick another place:
+
+- **One of your machines.** The chat's machine is first. On another machine the terminal starts in the same project if that machine has it, otherwise in your home folder. Machines that are not connected are listed but off. The tab names the machine.
+- **Drawer below the chat**, which has a tick while it is open.
+
+**New terminal…** in the command palette lists the same places. It works without a chat too.
+
+A terminal on another machine belongs to no chat, so settling or deleting a chat leaves it alone. Closing its tab ends it. If the connection drops, it keeps running and comes back with the connection. If T3 Code restarts on that machine, the tab opens a new shell in the same folder, below the old text. One whose tab was closed while the machine was away is listed as **still running**; click it to get it back.
+
 ## Choose a shell
 
 Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.
@@ -20,6 +31,7 @@ When a command in a terminal on a Linux host opens a web page, such as `gh auth 
 
 - **Desktop app on that host**: the page follows **Open links in** (**Settings → Agents → Browser**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
 - **Other hosts**, such as a server started with `t3` on a headless or remote machine: the page opens as a new tab in the thread's built-in browser, so you see it on web and mobile.
+- **A terminal without a chat**: the page opens in that machine's own browser, and the terminal prints its address.
 
 Pages that aren't `http` or `https`, such as local files, open in the host's default browser. T3 Code also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
 

@@ -39,6 +39,7 @@ import {
   focusTerminal,
   getTerminalFocusOwner,
 } from "../../lib/terminalFocus";
+import { isMachineTerminals } from "../../machineTerminals";
 import {
   type FileTabMode,
   type RightPanelSurface,
@@ -115,7 +116,10 @@ export function useToolThread(threadRef: ScopedThreadRef) {
   const draftId = useComposerDraftStore((store) => store.getDraftIdByRef(threadRef));
   const shellReady = isThreadRouteSnapshotAuthoritative(useEnvironmentShellStatus(environmentId));
   // The shell leaves older settled threads out until something holds them open.
-  useOpenThreadFamily(threadRef, shellReady && shell === null && draft === null);
+  useOpenThreadFamily(
+    threadRef,
+    shellReady && shell === null && draft === null && !isMachineTerminals(threadRef),
+  );
   const projectId = shell?.projectId ?? draft?.projectId ?? null;
   const project = useProject(projectId === null ? null : scopeProjectRef(environmentId, projectId));
   const worktreePath = shell === null ? (draft?.worktreePath ?? null) : shell.worktreePath;
@@ -178,7 +182,9 @@ function ToolSurface({
   const hasSubagents = useThreadHasSubagents(isLinkedThread ? thread.serverThreadRef : null);
 
   const sideThreadKind = sideThreadKindOf(shell);
+  const hasChat = !isMachineTerminals(threadRef);
   const takesMessages =
+    hasChat &&
     canOperateThread &&
     (sideThreadKind === null || sideThreadComposer(sideThreadKind) === "composer");
   const composerDraftTarget = chat?.draftTarget ?? thread.draftTarget;
@@ -245,6 +251,7 @@ function ToolSurface({
     onOpenInMainView: openInMainView,
     terminal: {
       ...terminal,
+      onAddTerminalContext: hasChat ? terminal.onAddTerminalContext : undefined,
       keybindings,
       splitShortcutLabel: terminalShortcutLabel("terminal.split"),
       splitVerticalShortcutLabel: terminalShortcutLabel("terminal.splitVertical"),
@@ -313,7 +320,7 @@ function ToolSurface({
         {ownsUpkeep ? (
           <>
             <RightPanelTerminalReconciler threadRef={threadRef} />
-            {canOperatePreview && serverBrowser ? (
+            {hasChat && canOperatePreview && serverBrowser ? (
               <PreviewSessionSync threadRef={threadRef} />
             ) : null}
             {thread.settledProject && project === null ? (
@@ -381,9 +388,11 @@ function useToolTerminal(
 ) {
   const actions = useThreadTerminalActions(threadRef);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
-  const [launchContext] = useTerminalLaunchContext(threadRef);
+  const [chatLaunchContext] = useTerminalLaunchContext(threadRef);
+  const ownCwd = surface.kind === "terminal" ? surface.cwd : undefined;
+  const location = ownCwd === undefined ? null : { cwd: ownCwd, worktreePath: null };
   const launch = (place: (terminalId: string) => void) => {
-    const launched = actions.launchTerminal({ place });
+    const launched = actions.launchTerminal({ place, location });
     if (!launched) return;
     focusTerminal(threadRef, launched.terminalId);
     void launched.result;
@@ -396,12 +405,14 @@ function useToolTerminal(
     );
   };
   return {
-    launchContext,
+    launchContext: location ?? chatLaunchContext,
     onAddTerminalContext: useStableCallback(addTerminalContext),
     onSplitTerminal: useStableCallback(() => split("horizontal")),
     onSplitTerminalVertical: useStableCallback(() => split("vertical")),
     onNewTerminal: useStableCallback(() =>
-      launch((terminalId) => useRightPanelStore.getState().openTerminal(threadRef, terminalId)),
+      launch((terminalId) =>
+        useRightPanelStore.getState().openTerminal(threadRef, terminalId, ownCwd),
+      ),
     ),
     onActiveTerminalChange: useStableCallback((terminalId: string) => {
       useRightPanelStore.getState().activateTerminal(threadRef, surface.id, terminalId);
