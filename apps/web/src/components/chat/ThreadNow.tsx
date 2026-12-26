@@ -43,6 +43,12 @@ export interface ThreadNowItem {
   readonly description?: ReactNode;
   readonly actions?: ReactNode;
   readonly details?: ReactNode;
+  /** Its parts where it is a bar on the message box instead of a line. */
+  readonly bar?: {
+    readonly elapsed: ReactNode;
+    readonly stop: ReactNode;
+    readonly list: ReactNode;
+  };
 }
 
 /** Matches ThreadStatusLine, so every line at the end of the timeline reads as one family. */

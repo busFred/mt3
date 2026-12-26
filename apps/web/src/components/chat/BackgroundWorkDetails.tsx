@@ -11,6 +11,7 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react";
+import { TerminalIcon } from "lucide-react";
 import { useId, useState, type ComponentProps } from "react";
 
 import { cn } from "~/lib/utils";
@@ -20,8 +21,10 @@ import { useChildThreadInputs, useQuietThreadShell } from "../../state/entities"
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { InlineButton } from "../ui/button";
+import { SidebarDot } from "../sidebar/SidebarStatusDot";
 import { BackgroundWorkStatus } from "./AgentElapsed";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
+import { ComposerBanner } from "./ComposerBanner";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useThreadNowDisclosure } from "./ThreadNow";
@@ -112,11 +115,22 @@ function buildBackgroundSections(
 
 function BackgroundWorkBranchRow({
   isLast,
+  mark,
   children,
 }: {
   readonly isLast: boolean;
+  /** Stands before the row in the bar on the message box, where no branch leads to it. */
+  readonly mark: React.ReactNode;
   readonly children: React.ReactNode;
 }) {
+  if (mark) {
+    return (
+      <div className="flex items-start gap-1">
+        <ComposerBanner.Icon className="h-5.5 pointer-coarse:h-8">{mark}</ComposerBanner.Icon>
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
+    );
+  }
   return (
     <div className="relative ps-6">
       {/* One opacity group so the spine and rounded branch never double-darken where they meet. */}
@@ -224,9 +238,7 @@ export function BackgroundWorkDetailsTrigger(props: BackgroundWorkCommonProps) {
   );
 }
 
-function BackgroundWorkDetailsContent(
-  props: BackgroundWorkDetailsProps & { readonly panelId: string },
-) {
+export function BackgroundWorkList(props: BackgroundWorkDetailsProps & { readonly inBar?: true }) {
   const gt = useGT();
   const subagentsId = useId();
   const streamsOutput = useCommandOutputStreaming(props.environmentId);
@@ -259,129 +271,141 @@ function BackgroundWorkDetailsContent(
     .sort((a, b) => Number(!!b.action) - Number(!!a.action));
   const other = sections.filter((row) => row.task.kind !== "subagent");
   const showSubagentsHeading = other.length > 0 || watches.length > 0;
+  const { inBar } = props;
+  return (
+    <>
+      {agents.length > 0 ? (
+        <section aria-labelledby={subagentsId}>
+          <h3
+            id={subagentsId}
+            className={cn(
+              "flex min-h-5 items-center ps-6 text-xs font-medium text-muted-foreground/75",
+              (inBar || !showSubagentsHeading) && "sr-only",
+            )}
+          >
+            {gt`Subagents`}
+          </h3>
+          {agents.map(({ task, agent, title, childThreadId, action }, index) => {
+            const isLast =
+              index === agents.length - 1 && other.length === 0 && watches.length === 0;
+            const row = !agent ? (
+              <PendingSubagentRow
+                environmentId={props.environmentId}
+                childThreadId={childThreadId}
+                title={title}
+                action={action}
+                onOpenThread={props.onOpenThread}
+              />
+            ) : (
+              <SubagentTurnItemLink
+                parentRef={parentRef}
+                item={agent}
+                onOpenThread={props.onOpenThread}
+                background={{
+                  action,
+                  fallbackTitle: title,
+                  childThreadId,
+                }}
+              />
+            );
+            return (
+              <BackgroundWorkBranchRow
+                key={task.taskId}
+                isLast={isLast}
+                mark={inBar && <SidebarDot dot={action ? "attention" : "working"} />}
+              >
+                {row}
+              </BackgroundWorkBranchRow>
+            );
+          })}
+        </section>
+      ) : null}
+      {other.length > 0 ? (
+        <section
+          aria-label={other.every((row) => row.task.kind === "command") ? gt`Commands` : gt`Tasks`}
+        >
+          {other.map(({ task, title, command, commandAsTitle, outputItemId, item }, index) => {
+            const isLast = index === other.length - 1 && watches.length === 0;
+            const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
+            const status = (
+              <BackgroundWorkStatus
+                label={
+                  waiting
+                    ? gt({ context: "status of background work" })`Waiting`
+                    : gt({ context: "status of background work" })`Running`
+                }
+                timing={
+                  item?.startedAt
+                    ? {
+                        status: waiting && item.status === "running" ? "waiting" : item.status,
+                        startedAt: DateTime.formatIso(item.startedAt),
+                        completedAt: null,
+                      }
+                    : null
+                }
+              />
+            );
+            return (
+              <BackgroundWorkBranchRow
+                key={task.taskId}
+                isLast={isLast}
+                mark={inBar && <TerminalIcon />}
+              >
+                <div className="space-y-1 px-1.5 py-0.5 text-xs">
+                  {!commandAsTitle ? (
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-medium text-muted-foreground wrap-anywhere">
+                        {title}
+                      </span>
+                      {status}
+                    </div>
+                  ) : null}
+                  {command || outputItemId ? (
+                    <ShellCommandBlock
+                      command={command && commandDisplayText(command)}
+                      status={commandAsTitle ? status : null}
+                    >
+                      {outputItemId ? (
+                        <CommandOutputPanel
+                          environmentId={props.environmentId}
+                          threadId={task.sourceThreadId ?? item?.threadId ?? props.threadId}
+                          itemId={outputItemId}
+                          resizable={props.tasks.length > 1 ? "compact" : "full"}
+                        />
+                      ) : null}
+                    </ShellCommandBlock>
+                  ) : null}
+                </div>
+              </BackgroundWorkBranchRow>
+            );
+          })}
+        </section>
+      ) : null}
+      {watches.length > 0 ? (
+        <div className={inBar ? "ps-4" : "ps-6"}>
+          <WatchedPullRequests threadRef={parentRef} tasks={watches} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function BackgroundWorkDetailsPanel(props: BackgroundWorkDetailsProps) {
+  const gt = useGT();
+  const { open, panelId } = useThreadNowDisclosure();
+  if (!open) return null;
   return (
     <div
-      id={props.panelId}
+      id={panelId}
       role="region"
       aria-label={gt`Background work`}
       className="grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none"
     >
       <div className="min-h-0 overflow-hidden">
-        <div className="relative mb-1.5 max-h-96 overflow-y-auto pe-0.5 [&>section:not(:first-child)]:pt-1">
-          {agents.length > 0 ? (
-            <section aria-labelledby={subagentsId}>
-              <h3
-                id={subagentsId}
-                className={cn(
-                  "flex min-h-5 items-center ps-6 text-xs font-medium text-muted-foreground/75",
-                  !showSubagentsHeading && "sr-only",
-                )}
-              >
-                {gt`Subagents`}
-              </h3>
-              {agents.map(({ task, agent, title, childThreadId, action }, index) => {
-                const isLast =
-                  index === agents.length - 1 && other.length === 0 && watches.length === 0;
-                const row = !agent ? (
-                  <PendingSubagentRow
-                    environmentId={props.environmentId}
-                    childThreadId={childThreadId}
-                    title={title}
-                    action={action}
-                    onOpenThread={props.onOpenThread}
-                  />
-                ) : (
-                  <SubagentTurnItemLink
-                    parentRef={parentRef}
-                    item={agent}
-                    onOpenThread={props.onOpenThread}
-                    background={{
-                      action,
-                      fallbackTitle: title,
-                      childThreadId,
-                    }}
-                  />
-                );
-                return (
-                  <BackgroundWorkBranchRow key={task.taskId} isLast={isLast}>
-                    {row}
-                  </BackgroundWorkBranchRow>
-                );
-              })}
-            </section>
-          ) : null}
-          {other.length > 0 ? (
-            <section
-              aria-label={
-                other.every((row) => row.task.kind === "command") ? gt`Commands` : gt`Tasks`
-              }
-            >
-              {other.map(({ task, title, command, commandAsTitle, outputItemId, item }, index) => {
-                const isLast = index === other.length - 1 && watches.length === 0;
-                const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
-                const status = (
-                  <BackgroundWorkStatus
-                    label={
-                      waiting
-                        ? gt({ context: "status of background work" })`Waiting`
-                        : gt({ context: "status of background work" })`Running`
-                    }
-                    timing={
-                      item?.startedAt
-                        ? {
-                            status: waiting && item.status === "running" ? "waiting" : item.status,
-                            startedAt: DateTime.formatIso(item.startedAt),
-                            completedAt: null,
-                          }
-                        : null
-                    }
-                  />
-                );
-                return (
-                  <BackgroundWorkBranchRow key={task.taskId} isLast={isLast}>
-                    <div className="space-y-1 px-1.5 py-0.5 text-xs">
-                      {!commandAsTitle ? (
-                        <div className="flex items-baseline gap-2">
-                          <span className="font-medium text-muted-foreground wrap-anywhere">
-                            {title}
-                          </span>
-                          {status}
-                        </div>
-                      ) : null}
-                      {command || outputItemId ? (
-                        <ShellCommandBlock
-                          command={command && commandDisplayText(command)}
-                          status={commandAsTitle ? status : null}
-                        >
-                          {outputItemId ? (
-                            <CommandOutputPanel
-                              environmentId={props.environmentId}
-                              threadId={task.sourceThreadId ?? item?.threadId ?? props.threadId}
-                              itemId={outputItemId}
-                              resizable={props.tasks.length > 1 ? "compact" : "full"}
-                            />
-                          ) : null}
-                        </ShellCommandBlock>
-                      ) : null}
-                    </div>
-                  </BackgroundWorkBranchRow>
-                );
-              })}
-            </section>
-          ) : null}
-          {watches.length > 0 ? (
-            <div className="ps-6">
-              <WatchedPullRequests threadRef={parentRef} tasks={watches} />
-            </div>
-          ) : null}
+        <div className="relative mb-1.5 max-h-96 overflow-y-auto overscroll-contain pe-0.5 [&>section:not(:first-child)]:pt-1">
+          <BackgroundWorkList {...props} />
         </div>
       </div>
     </div>
   );
-}
-
-export function BackgroundWorkDetailsPanel(props: BackgroundWorkDetailsProps) {
-  const { open, panelId } = useThreadNowDisclosure();
-  if (!open) return null;
-  return <BackgroundWorkDetailsContent {...props} panelId={panelId} />;
 }

@@ -641,6 +641,7 @@ function SubagentTimelineLink(props: {
         >
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span
+              data-subagent-title=""
               className={cn(
                 "truncate text-xs font-normal text-muted-foreground transition-colors group-hover/subagent:text-foreground",
                 showDetail && "sm:max-w-3/5 sm:shrink-0",
@@ -652,6 +653,7 @@ function SubagentTimelineLink(props: {
             {showDetail ? (
               <span
                 dir="auto"
+                data-subagent-detail=""
                 className="truncate text-xs font-normal text-muted-foreground/60 max-sm:hidden"
               >
                 {detail}

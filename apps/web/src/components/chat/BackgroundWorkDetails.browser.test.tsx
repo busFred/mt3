@@ -32,6 +32,7 @@ vi.mock(import("../../state/orchestration"), async (importOriginal) => {
 });
 
 import { render } from "../../../test/render";
+import { BackgroundWorkBar } from "./BackgroundWorkBar";
 import { backgroundWorkNowItems } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
 
@@ -275,4 +276,41 @@ it("keeps the ticking timer out of the alert that says a task waits on you", asy
   await expect.element(timer).toBeVisible();
   // Every tick inside an alert is announced again.
   expect(timer.element().closest("[aria-live], [role]")?.getAttribute("role")).not.toBe("alert");
+});
+
+it("opens the bar on the message box with a click anywhere, and offers Stop only there", async () => {
+  const onStop = vi.fn(async () => undefined);
+  await using screen = await render(
+    <div style={{ width: 400 }}>
+      <BackgroundWorkBar
+        item={
+          backgroundWorkNowItems({
+            environmentId: EnvironmentId.make("test"),
+            threadId: ThreadId.make("parent"),
+            locale: undefined,
+            tasks: Array.from({ length: 40 }, (_, index) => ({
+              taskId: `task-${index}`,
+              kind: "subagent" as const,
+              description: `Check part ${index + 1}`,
+            })),
+            turnItems: [],
+            stopDisabled: false,
+            stopping: false,
+            onStop,
+            onOpenThread: () => undefined,
+          }).background!
+        }
+      />
+    </div>,
+  );
+  const bar = screen.getByRole("region", { name: "Background work" });
+  const stop = bar.getByRole("button", { name: "Stop", exact: true });
+  await expect.element(bar.getByText("Check part 1, ", { exact: false })).toBeVisible();
+  await expect.element(stop).not.toBeInTheDocument();
+  await bar.click({ position: { x: 380, y: 12 } });
+  await expect.element(bar.getByText("Check part 1", { exact: true })).toBeVisible();
+  expect(bar.element().getBoundingClientRect().height).toBeLessThan(400);
+  await stop.click();
+  expect(onStop).toHaveBeenCalledTimes(1);
+  await expect.element(stop).toBeVisible();
 });

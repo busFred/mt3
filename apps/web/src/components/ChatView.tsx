@@ -473,6 +473,7 @@ import {
   isThreadErrorBannerDismissedForSession,
   shouldShowThreadErrorBanner,
 } from "./chat/ThreadErrorBanner";
+import { BackgroundWorkBar } from "./chat/BackgroundWorkBar";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
 import { useProactivePanels } from "../hooks/useProactivePanels";
@@ -4048,7 +4049,9 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
-  const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
+  const workBar = vscodeLayout && composerMounted && workNow?.bar ? workNow : null;
+  const workLine = workBar === null ? workNow : null;
+  const hasThreadNow = attentionNow !== null || workLine !== null || goalNow !== null;
   // The queue control mounts only while it shows something, by its own rule: an optimistic
   // message stops counting once the server has it.
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
@@ -4142,7 +4145,7 @@ export default function ChatView(props: ChatViewProps) {
             <PendingMergeBackRow />
           </div>
         ) : null}
-        <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
+        <ThreadNow key={routeThreadKey} attention={attentionNow} work={workLine} goal={goalNow} />
         {threadStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (
           <GuestPendingMessages
@@ -4838,7 +4841,14 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
-                                queuedRuns={queuedRunsControl}
+                                queuedRuns={
+                                  <>
+                                    {workBar ? (
+                                      <BackgroundWorkBar key={routeThreadKey} item={workBar} />
+                                    ) : null}
+                                    {queuedRunsControl}
+                                  </>
+                                }
                                 bannerItems={
                                   isDraftHeroState || composerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS

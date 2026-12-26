@@ -35,7 +35,11 @@ import { Fragment } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { isMacPlatform } from "~/lib/utils";
-import { BackgroundWorkDetailsPanel, BackgroundWorkDetailsTrigger } from "./BackgroundWorkDetails";
+import {
+  BackgroundWorkDetailsPanel,
+  BackgroundWorkDetailsTrigger,
+  BackgroundWorkList,
+} from "./BackgroundWorkDetails";
 import { UserExclamationIcon } from "../UserExclamationIcon";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -313,6 +317,32 @@ function backgroundWorkNowItem(
   const isCommand = (row: (typeof rows)[number]) => row.task.kind !== "subagent";
   const leftHelpers = input.afterStop === true && !rows.some(isCommand);
   const startedAtMs = only?.startedAtMs ?? null;
+  const elapsed =
+    startedAtMs === null ? null : (
+      <span ref={tickLiveDuration(startedAtMs, resolve, input.locale)} className="tabular-nums" />
+    );
+  const stop = input.showStop ? (
+    <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
+      {input.stopping ? (
+        <T>Stopping...</T>
+      ) : input.afterStop ? (
+        rows.length === 1 ? (
+          <T context="verb, stops background work">Stop it too</T>
+        ) : (
+          <T context="verb, stops background work">Stop them too</T>
+        )
+      ) : (
+        <T context="verb, stops background work">Stop</T>
+      )}
+    </InlineButton>
+  ) : null;
+  const details = {
+    environmentId: input.environmentId,
+    threadId: input.threadId,
+    tasks: input.tasks,
+    turnItems: input.turnItems,
+    lineLabel: forUser ? undefined : only?.task.label,
+  };
   return {
     id: `${forUser ? "user-action" : "background-work"}:${input.threadId}`,
     icon: forUser ? (
@@ -368,46 +398,17 @@ function backgroundWorkNowItem(
     ),
     actions: (
       <>
-        {startedAtMs === null ? null : (
-          <span
-            ref={tickLiveDuration(startedAtMs, resolve, input.locale)}
-            className="tabular-nums"
-          />
-        )}
-        <BackgroundWorkDetailsTrigger
-          environmentId={input.environmentId}
-          threadId={input.threadId}
-          tasks={input.tasks}
-          turnItems={input.turnItems}
-          lineLabel={forUser ? undefined : only?.task.label}
-        />
-        {input.showStop ? (
-          <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
-            {input.stopping ? (
-              <T>Stopping...</T>
-            ) : input.afterStop ? (
-              rows.length === 1 ? (
-                <T context="verb, stops background work">Stop it too</T>
-              ) : (
-                <T context="verb, stops background work">Stop them too</T>
-              )
-            ) : (
-              <T context="verb, stops background work">Stop</T>
-            )}
-          </InlineButton>
-        ) : null}
+        {elapsed}
+        <BackgroundWorkDetailsTrigger {...details} />
+        {stop}
       </>
     ),
-    details: (
-      <BackgroundWorkDetailsPanel
-        environmentId={input.environmentId}
-        threadId={input.threadId}
-        tasks={input.tasks}
-        turnItems={input.turnItems}
-        onOpenThread={onOpenThread}
-        lineLabel={forUser ? undefined : only?.task.label}
-      />
-    ),
+    details: <BackgroundWorkDetailsPanel {...details} onOpenThread={onOpenThread} />,
+    bar: {
+      elapsed,
+      stop,
+      list: <BackgroundWorkList {...details} onOpenThread={onOpenThread} inBar />,
+    },
   };
 }
 

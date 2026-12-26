@@ -748,6 +748,16 @@ grep -A5 '^\[data-app-sidebar\],' apps/web/src/index.css | grep -c 'user-select:
 grep -c 'data-window-fullscreen' apps/web/src/index.css
 ```
 
+**What the agent waits for is a bar on the message box**, above the queued messages, in the VS Code-like
+layout. A click anywhere opens it; **Stop** is there only while it is open. Its list has the height limit of
+the queue and never scrolls the chat. "Waiting on you", a helper's question, the goal and "Stopping" stay
+lines in the chat, and so does this one where there is no message box. Expect a passing test and two lines:
+
+```bash
+vp test run apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx -t 'bar on the message box'
+grep -nE 'const workBar|<BackgroundWorkBar' apps/web/src/components/ChatView.tsx
+```
+
 **Queued messages** always show Send now, Edit and Remove as icons, also in the folded card: nothing
 appears or moves on hover, and shortcuts are only in the hints. Expect `0`:
 

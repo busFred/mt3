@@ -156,6 +156,10 @@ On mobile, **Background playback** allows speech to continue while the app is in
 
 Dictate into the composer with the microphone button or `mod+shift+d` (web and desktop). Audio stays on-device or goes only to an environment/provider you explicitly choose in **Settings → Voice and capture → Dictation**. See [Voice input](./voice-input.md) for setup, mobile dictation, and microphone priority.
 
+## Work in the background
+
+In the VS Code-like layout, a bar on the message box shows the subagents and background commands the agent waits for. Click it to see the list, open a subagent, read a command's output, or choose **Stop**.
+
 ## Queued messages
 
 Queued messages appear at the end of the thread (web/desktop) or above the composer (mobile). From a queued message you can:
