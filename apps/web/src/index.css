@@ -3190,6 +3190,17 @@ code {
 }
 
 /* The editor-style workspace uses flat, edge-to-edge chrome. */
+/* Darkens what is behind a window instead of whitening it: status colors keep their strength. */
+:root[data-layout-mode="vscode"] .dialog-backdrop {
+  background: rgb(0 0 0 / 16%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+
+  @variant dark {
+    background: rgb(0 0 0 / 45%);
+  }
+}
+
 :root[data-layout-mode="vscode"] {
   --roundness: 0;
 

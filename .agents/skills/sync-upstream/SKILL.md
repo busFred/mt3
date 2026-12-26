@@ -346,9 +346,16 @@ vp test run apps/web/src/appearanceFonts.test.ts apps/web/src/settingsWindow/eve
 **Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside
 an edge that resized the window. Since Electron 42 that edge lies outside the page. Expect no line:
 
-```bash
+````bash
 git grep -n 'right-resize-inset' -- apps/web/src
 ```
+
+**Nothing behind an open window goes pale.** In the VS Code-like layout the layer behind dialogs darkens a
+little and does not whiten or blur, so status colors stay strong. Expect one line:
+
+```bash
+git grep -n '"vscode"\] .dialog-backdrop' -- apps/web/src/index.css
+````
 
 **No rounded corners in the VS Code-like layout,** in any window, menu or dialog. Only circles by meaning
 stay: status dots, switches and knobs, radio buttons, spinners, avatars, the send button. New upstream
