@@ -143,7 +143,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Commands with special behavior
 
-- `thread.stop` (`Escape`): Interrupts the running turn when no dialog, menu, Find bar, or text input (except an empty composer) has focus.
+- `thread.stop` (`Escape`): Stops the agent's own turn when no dialog, menu, Find bar, or text input (except an empty composer) has focus. `Escape` first closes what is open, such as a picture, a menu or a question card. After that, the first press shows "Press Escape again to stop" for two seconds, and only a second press in that time stops. Any other key you set stops at once.
 - `thread.popout` (desktop only) opens the thread in its own window or returns it to the main window. Assign a shortcut to use it. It works in the VS Code-like layout.
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open thread, like the minimap arrows.

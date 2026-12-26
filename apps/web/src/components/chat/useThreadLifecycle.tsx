@@ -715,6 +715,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           turnItems,
           locale,
           // Interrupt stops the active run first, not this work; the composer owns that Stop.
+          afterStop: activeLatestRun?.status === "interrupted",
           stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
           stopping: isStoppingBackgroundWork,
           onStop: handleStopBackgroundWorkStable,

@@ -502,7 +502,10 @@ export interface ChatComposerHandle {
   isModelPickerOpen: () => boolean;
   isVoiceInputActive: () => boolean;
   /** Stops the running turn through the visible Stop button; false when none is mounted. */
-  requestStop: () => boolean;
+  /** Puts an open question back above the message. False when none is open. */
+  closeQuestion: () => boolean;
+  /** `confirm` asks for a second press first. False when there is no Stop button. */
+  requestStop: (options?: { readonly confirm: boolean }) => boolean;
   isCaretAtStart: () => boolean;
   compactContext: () => void;
   readSnapshot: () => {
@@ -5017,9 +5020,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       compactContext: compactThreadContextStable,
       isModelPickerOpen: () => isComposerModelPickerOpen,
       isVoiceInputActive: () => voiceInputActive,
-      requestStop: () => {
+      closeQuestion: () => {
+        if (activePendingUserInput === null) return false;
+        toggleQuestion(activePendingUserInput.requestId);
+        return true;
+      },
+      requestStop: (options) => {
         const stop = (isComposerCollapsedMobile ? collapsedStopRef : footerStopRef).current;
-        stop?.requestStop();
+        if (options?.confirm) stop?.requestEscapeStop();
+        else stop?.requestStop();
         return stop !== null;
       },
       isCaretAtStart: () => {
@@ -5358,8 +5367,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 canInterrupt={canInterrupt}
                 stopShortcutLabel={stopShortcutLabel}
                 runId={activeThread?.runtime?.activeRunId ?? null}
-                hasSendableContent={hasMessageToSend}
-                isEditingQueuedMessage={isEditingQueuedMessage}
                 onInterrupt={handleInterruptPrimaryActionStable}
                 stopRef={collapsedStopRef}
               >

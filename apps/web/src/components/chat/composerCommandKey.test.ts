@@ -126,6 +126,15 @@ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText
   });
 });
 
+it("neither sends nor adds a line for an Enter still held after it sent", () => {
+  const { onKey, submitComposer } = setup("My message", false);
+  expect(onKey("Enter", { ...keyEvent("Enter", false), repeat: true })).toBe(true);
+  expect(submitComposer).not.toHaveBeenCalled();
+  expect(onKey("Enter", { ...keyEvent("Enter", true), repeat: true })).toBe(false);
+  expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+  expect(submitComposer).toHaveBeenCalledTimes(1);
+});
+
 describe.each([false, true])("composer list keys (rich text: %s)", (richText) => {
   it.each([{ prompt: "1. item", key: "Enter", shift: true }])(
     "edits lists only in rich text for $key on $prompt",

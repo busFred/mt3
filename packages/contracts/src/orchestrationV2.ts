@@ -3736,6 +3736,11 @@ export const OrchestrationV2Command = Schema.Union([
      * do under their caller's dispatch limit. Otherwise Stop also stops every task under the thread.
      */
     stopDelegatedTasks: Schema.optional(Schema.Boolean),
+    /**
+     * Ends only the thread's own turn. Its delegated tasks and work of other provider threads go on,
+     * and their results reach the thread as usual. Absent, Stop ends them too.
+     */
+    keepHelpers: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),

@@ -552,7 +552,12 @@ export function QuestionOptions({
                   type: "button" as const,
                   "aria-pressed": isSelected,
                   disabled,
+                  onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+                    if (event.repeat && event.key === "Enter") event.preventDefault();
+                  },
                   onClick: (event: React.MouseEvent<HTMLElement>) => {
+                    // The second click of a double click would take the choice back.
+                    if (event.detail > 1) return;
                     onSelect(question.id, optionValue);
                     // The keyboard and a finger pick on: the one keeps its place, the other its screen.
                     if (event.detail > 0 && !matchesCoarsePointer(event.currentTarget)) onPicked();

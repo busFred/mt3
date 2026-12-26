@@ -2308,7 +2308,7 @@ export default function ChatView(props: ChatViewProps) {
       return;
     const result = await interruptThreadTurn({
       environmentId,
-      input: { threadId: activeThread.id },
+      input: { threadId: activeThread.id, keepHelpers: true },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
@@ -3598,17 +3598,23 @@ export default function ChatView(props: ChatViewProps) {
         composerRef.current?.isCaretAtStart() === true &&
         queuedRunsControlRef.current?.editLatest(event.repeat) === true,
       "thread.stop": ({ event }) => {
-        if (!canInterruptRunningThread) return false;
+        const escape = event.key === "Escape";
+        if (!canInterruptRunningThread && !escape) return false;
         // Leave Escape to dictation while it runs.
         if (
-          event.key === "Escape" &&
+          escape &&
           (composerRef.current?.isVoiceInputActive() ||
             hasPresentedActiveVoiceInput() ||
             backgroundVoiceInput())
         ) {
           return false;
         }
-        if (!event.repeat && composerRef.current?.requestStop() !== true) void onInterruptStable();
+        if (escape && !event.repeat && composerRef.current?.closeQuestion() === true) return;
+        if (!canInterruptRunningThread) return false;
+        if (event.repeat) return;
+        // Escape also closes things, so one press too many must not stop the agent.
+        if (escape) return composerRef.current?.requestStop({ confirm: true });
+        if (composerRef.current?.requestStop() !== true) void onInterruptStable();
       },
     },
     fallback: (command) => {

@@ -259,6 +259,8 @@ interface BackgroundWorkNowInput {
   readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
   readonly turnItems: ThreadStructure["turnItems"];
   readonly locale: string | undefined;
+  /** Stop ended the agent's own turn and left this work. */
+  readonly afterStop?: boolean;
   readonly stopDisabled: boolean;
   readonly stopping: boolean;
   readonly onStop: () => Promise<void>;
@@ -309,6 +311,7 @@ function backgroundWorkNowItem(
     .filter((row) => row.activity)
     .toSorted((left, right) => right.updatedAtMs - left.updatedAtMs)[0];
   const isCommand = (row: (typeof rows)[number]) => row.task.kind !== "subagent";
+  const leftHelpers = input.afterStop === true && !rows.some(isCommand);
   const startedAtMs = only?.startedAtMs ?? null;
   return {
     id: `${forUser ? "user-action" : "background-work"}:${input.threadId}`,
@@ -321,6 +324,12 @@ function backgroundWorkNowItem(
     ),
     title: forUser ? (
       <T>Waiting on you</T>
+    ) : leftHelpers ? (
+      resolve(
+        rows.length === 1
+          ? msg`1 helper is still running`
+          : msg`${{ count: rows.length }} helpers are still running`,
+      )
     ) : only && typeof only.label !== "string" && only.task.label !== only.task.kind ? (
       <>
         {presentation.waiting ? (
@@ -343,7 +352,7 @@ function backgroundWorkNowItem(
           {row.label}
         </Fragment>
       ))
-    ) : only ? (
+    ) : only && !leftHelpers ? (
       only.activity
     ) : newest ? (
       <>
@@ -376,6 +385,12 @@ function backgroundWorkNowItem(
           <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
             {input.stopping ? (
               <T>Stopping...</T>
+            ) : input.afterStop ? (
+              rows.length === 1 ? (
+                <T context="verb, stops background work">Stop it too</T>
+              ) : (
+                <T context="verb, stops background work">Stop them too</T>
+              )
             ) : (
               <T context="verb, stops background work">Stop</T>
             )}

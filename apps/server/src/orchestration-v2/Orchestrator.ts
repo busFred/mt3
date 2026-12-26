@@ -17505,6 +17505,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
     readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
     readonly cohortRunIds: ReadonlyArray<RunId>;
+    /** Results of delegated tasks still wake the thread, except those the stopped turn carried. */
+    readonly keepHelpers: boolean;
+    readonly stoppedWakes?: ReadonlyArray<{
+      readonly parentRunId: RunId;
+      readonly taskIds: ReadonlyArray<NodeId>;
+    }>;
     readonly now: DateTime.Utc;
   }) {
     const emitEvent = emit(input.events, input.command);
@@ -17605,7 +17611,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const pullRequests = thread.pullRequests ?? [];
-    if (pullRequests.some((link) => link.watch !== undefined)) {
+    if (!input.keepHelpers && pullRequests.some((link) => link.watch !== undefined)) {
       const stoppedAt = DateTime.formatIso(input.now);
       yield* emitEvent({
         type: "thread.pull-request-synced",
@@ -17621,6 +17627,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         },
       });
+    }
+    if (input.keepHelpers) {
+      for (const wake of input.stoppedWakes ?? []) {
+        yield* disposeStoppedCompletionCohort({
+          command: input.command,
+          events: input.events,
+          projection: input.projection,
+          parentRunId: wake.parentRunId,
+          interruptedWakeTaskIds: wake.taskIds,
+          now: input.now,
+        });
+      }
+      yield* closePendingLinkRequests({ ...input, threadId: thread.id });
+      return;
     }
     const cohortRunIds = new Set(input.cohortRunIds);
     for (const run of runs) {
@@ -17979,6 +17999,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: RunInterruptCommand,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    keepHelpers = false,
   ) {
     const { turnItems } = yield* loadProjectionForCommand(command, ["turnItems"], {
       turnItemTypes: [
@@ -18067,6 +18088,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             events,
             projection,
             cohortRunIds: wakes.length === 0 ? [run.id] : wakes.map((wake) => wake.parentRunId),
+            keepHelpers,
+            stoppedWakes: wakes,
             now,
           })
         : Effect.gen(function* () {
@@ -18124,10 +18147,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     };
 
     // Stop and Force stop end the thread's work; a plain interrupt ends only the turn.
-    const keepDelegatedTasks = command.holdQueue !== true && command.allowAlreadySettled !== true;
+    const keepDelegatedTasks =
+      keepHelpers || (command.holdQueue !== true && command.allowAlreadySettled !== true);
     const interruptScope = keepDelegatedTasks ? { keepDelegatedTasks: true as const } : {};
     const otherProviderInterrupts: Array<PendingOrchestrationEffectV2> = [];
-    if (hasBackgroundWork || command.holdQueue === true) {
+    if (!keepHelpers && (hasBackgroundWork || command.holdQueue === true)) {
       const runOrdinals = new Map(
         projection.runs.map((candidate) => [candidate.id, candidate.ordinal]),
       );
@@ -18718,6 +18742,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const projection = { ...records, turnItems };
     if (projection.thread.deletedAt !== null) return undefined;
+    const keepHelpers = command.keepHelpers === true;
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
       command.stopDelegatedTasks === false ||
@@ -18736,7 +18761,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (run) =>
           run.status === "preparing" || run.status === "starting" || run.status === "running",
       ) ??
-      (derivePendingBackgroundWork({
+      (!keepHelpers &&
+      derivePendingBackgroundWork({
         latestRun,
         providerThreads: projection.providerThreads,
         turnItems: projection.turnItems,
@@ -18761,6 +18787,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
           interruptEvents,
           interruptEffects,
+          keepHelpers,
         ),
       );
       // A failed interrupt may have written part of its events, so they are kept apart.
@@ -18769,6 +18796,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const enqueued = yield* Ref.get(interruptEffects);
         yield* Ref.update(events, (existing) => [...existing, ...written]);
         yield* Ref.update(effects, (existing) => [...existing, ...enqueued]);
+        if (keepHelpers) return interrupted.value;
         yield* cancelIdleOrphans({ command, events, projection });
         yield* stopDelegatedTasks;
         return interrupted.value;
@@ -18834,7 +18862,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now,
       });
     }
-    yield* holdStoppedThread({ command, events, projection, cohortRunIds: [], now });
+    yield* holdStoppedThread({
+      command,
+      events,
+      projection,
+      cohortRunIds: [],
+      keepHelpers,
+      now,
+    });
+    if (keepHelpers) return undefined;
     yield* cancelIdleOrphans({ command, events, projection });
     yield* stopDelegatedTasks;
     return undefined;

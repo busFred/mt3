@@ -991,10 +991,22 @@ box's color as its arrow, stop is quiet gray with a dark block and a thin border
 both are there, stop at the left; with nothing to send, send is faded gray. Queue, steer, resume, loading
 and answers look the same, and no button in the message box, on its cards or in its small windows is
 filled with the accent color. Other layouts
-keep upstream's round ones. Expect a passing test:
+keep upstream's round ones, in the same places. Expect a passing test:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx -t 'VS Code-like layout'
+```
+
+**Nothing stops the agent by accident:** the button that sends has the right place in every layout, and
+Stop stands left of it, never where a pointer just sent. A second click of a double click and a held
+Enter or Space do nothing. Escape closes what is open first, a question card too, and then stops only on
+a second press within two seconds, with a hint at Stop. Stop in the chat ends the agent's own turn
+(`keepHelpers` on `thread.stop`); its helpers go on, with "Stop them too" in the line above the message
+box. Without that field Stop ends the helpers too, as the phone apps expect. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
+vp test run apps/server/stories/DelegatedTasks.story.ts -t 'alone'
 ```
 
 When the owner decides something new like this, add it here in the same commit.

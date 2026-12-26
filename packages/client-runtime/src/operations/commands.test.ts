@@ -1165,6 +1165,7 @@ describe("V2 environment commands", () => {
       const result = yield* interruptThreadTurn({
         commandId: CommandId.make("stop-outside-history-window"),
         threadId: v2ThreadId,
+        keepHelpers: true,
       }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
 
       expect(result).toEqual({ sequence: 1 });
@@ -1174,6 +1175,7 @@ describe("V2 environment commands", () => {
           type: "thread.stop",
           commandId: "stop-outside-history-window",
           threadId: v2ThreadId,
+          keepHelpers: true,
         },
       ]);
     }).pipe(Effect.provide(layerTestRandom)),

@@ -480,14 +480,24 @@ it("runs bare Escape stop only after inner Escape dismissals decline it", async 
   await userEvent.keyboard("{Escape}");
   expect(stops).toEqual([]);
 
-  await screen.rerender(
-    <>
-      <Chat {...props} />
-      <div data-composer-stash-drawer="true" />
-    </>,
-  );
-  await userEvent.keyboard("{Escape}");
-  expect(stops).toEqual([]);
+  // Each of these closes itself on Escape: a picture, a window, a menu, a hover card.
+  for (const layer of [
+    { "data-composer-stash-drawer": "true" },
+    { "data-slot": "media-dialog-popup", "data-open": "" },
+    { "data-slot": "dialog-popup", "data-ending-style": "" },
+    { "data-slot": "menu-popup", "data-open": "" },
+    { "data-slot": "popover-popup", "data-open": "" },
+    { "data-slot": "preview-card-popup", "data-open": "" },
+  ]) {
+    await screen.rerender(
+      <>
+        <Chat {...props} />
+        <div {...layer} />
+      </>,
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(stops).toEqual([]);
+  }
 
   await screen.rerender(<Chat {...props} findCloses={findCloses} />);
   await userEvent.keyboard("{Escape}");

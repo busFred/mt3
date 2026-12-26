@@ -240,17 +240,19 @@ export function composerCommandKeyHandler(input: {
   };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem = false) => {
-    const submissionIntent = composerSubmissionIntentForKey({
-      event,
-      keybindings,
-      context: () => getShortcutContext(event.target),
-      isSoftwareKeyboardOpen,
-      hasSoftwareKeyboard,
-      isDraftThread: routeKind === "draft",
-      isRunning: phase === "running" || phase === "connecting",
-      sendShortcut,
-      prompt: promptRef.current,
-    });
+    const intentFor = (pressed: Parameters<typeof composerSubmissionIntentForKey>[0]["event"]) =>
+      composerSubmissionIntentForKey({
+        event: pressed,
+        keybindings,
+        context: () => getShortcutContext(event.target),
+        isSoftwareKeyboardOpen,
+        hasSoftwareKeyboard,
+        isDraftThread: routeKind === "draft",
+        isRunning: phase === "running" || phase === "connecting",
+        sendShortcut,
+        prompt: promptRef.current,
+      });
+    const submissionIntent = intentFor(event);
     if (
       key === "Tab" &&
       submissionIntent === null &&
@@ -336,6 +338,12 @@ export function composerCommandKeyHandler(input: {
         submissionIntent,
       );
       return true;
+    }
+    // Enter still held after it sent or answered must not add empty lines to what comes next.
+    if (key === "Enter" && event.repeat) {
+      const { code, shiftKey, ctrlKey, metaKey, altKey, isComposing, keyCode } = event;
+      const pressed = { key, code, shiftKey, ctrlKey, metaKey, altKey, isComposing, keyCode };
+      if (intentFor(pressed) !== null) return true;
     }
     if (key === "Enter" && (isTaskItem || !composerListAssist)) return false;
     if (key === "Enter" || (key === "Tab" && !event.shiftKey)) {

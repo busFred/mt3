@@ -102,6 +102,46 @@ it("offers to open a subagent running in a linked environment", async () => {
   await expect.element(details).not.toBeInTheDocument();
 });
 
+it("names the helpers a Stop left running and offers to stop them", async () => {
+  const onStop = vi.fn(async () => undefined);
+  const view = (count: number) => (
+    <ThreadNow
+      attention={null}
+      goal={null}
+      work={
+        backgroundWorkNowItems({
+          environmentId: EnvironmentId.make("test"),
+          threadId: ThreadId.make("parent"),
+          locale: undefined,
+          tasks: Array.from({ length: count }, (_, index) => ({
+            taskId: `task-${index}`,
+            kind: "subagent" as const,
+            description: `Check part ${index + 1}`,
+          })),
+          turnItems: [],
+          afterStop: true,
+          stopDisabled: false,
+          stopping: false,
+          onStop,
+          onOpenThread: () => undefined,
+        }).background
+      }
+    />
+  );
+  await using screen = await render(view(5));
+  await expect
+    .element(page.getByText("5 helpers are still running", { exact: false }).first())
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Stop them too", exact: true }).click();
+  expect(onStop).toHaveBeenCalledTimes(1);
+  await screen.rerender(view(1));
+  await expect
+    .element(page.getByText("1 helper is still running", { exact: false }).first())
+    .toBeVisible();
+  await expect.element(page.getByText("Check part 1", { exact: false }).first()).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Stop it too" })).toBeVisible();
+});
+
 it("offers Details for a task the line already shows only when the line is cut off", async () => {
   const view = (width: number) => (
     <div style={{ width }}>

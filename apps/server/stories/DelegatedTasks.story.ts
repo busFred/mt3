@@ -805,6 +805,82 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     },
   );
 
+  it.effect(
+    "Stop can end the thread's own turn alone, and its helper's result still wakes it",
+    () => {
+      const parent = Thread.ref("keep-helpers-parent");
+      const child = Thread.ref("keep-helpers-child");
+      return Story.make({ name: "stop-keeps-helpers" })(
+        Story.runningTurn(parent, "Delegate work"),
+        Story.when(Thread.delegate(parent, "Run checks", { as: child })),
+        Story.turnStarts(child, /Run checks/),
+        Story.when(Thread.queue(parent, "Then this")),
+        Story.when(Thread.stop(parent, { keepHelpers: true })),
+        Story.turnInterrupts(parent),
+        Story.runs(parent, ["interrupted", "queued:held"]),
+        Story.runs(child, ["running"]),
+        Story.projection(parent, (p) => assert.equal(p.subagents[0]?.status, "running")),
+
+        Story.emit(Provider.assistantMessage(child, "CHECKS_PASSED")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /CHECKS_PASSED/),
+        Story.emit(Provider.turnCompleted(parent)),
+      );
+    },
+  );
+
+  it.effect("a thread stopped alone answers a message while its helper runs", () => {
+    const parent = Thread.ref("keep-helpers-message-parent");
+    const child = Thread.ref("keep-helpers-message-child");
+    return Story.make({ name: "stop-keeps-helpers-message" })(
+      Story.runningTurn(parent, "Delegate work"),
+      Story.when(Thread.delegate(parent, "Run checks", { as: child })),
+      Story.turnStarts(child, /Run checks/),
+      Story.when(Thread.stop(parent, { keepHelpers: true })),
+      Story.turnInterrupts(parent),
+      Story.when(Thread.send(parent, "What is left?")),
+      Story.turnStarts(parent, /What is left/),
+      Story.emit(Provider.turnCompleted(parent)),
+
+      // The full stop still reaches the helper of the idle thread.
+      Story.when(Thread.stop(parent)),
+      Story.call(Provider.interruptTurn, { threadId: parent }),
+      Story.succeed(Provider.interruptTurn),
+      Story.turnInterrupts(child),
+      Story.runs(child, ["interrupted"]),
+    );
+  });
+
+  it.effect(
+    "a wake stopped alone does not deliver its result again, the other helper's still comes",
+    () => {
+      const parent = Thread.ref("keep-helpers-wake-parent");
+      const first = Thread.ref("keep-helpers-wake-first");
+      const second = Thread.ref("keep-helpers-wake-second");
+      return Story.make({
+        name: "stop-keeps-helpers-wake",
+        settings: { subagentResultHoldMinutes: 0 },
+      })(
+        Story.runningTurn(parent, "Delegate work"),
+        Story.when(Thread.delegate(parent, "Run checks", { as: first, completionWake: "always" })),
+        Story.turnStarts(first, /Run checks/),
+        Story.when(Thread.delegate(parent, "Review", { as: second, completionWake: "always" })),
+        Story.turnStarts(second, /Review/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.emit(Provider.assistantMessage(first, "CHECKS_PASSED")),
+        Story.emit(Provider.turnCompleted(first)),
+        Story.turnStarts(parent, /CHECKS_PASSED/),
+        Story.when(Thread.stop(parent, { keepHelpers: true })),
+        Story.turnInterrupts(parent),
+        Story.runs(parent, ["completed", "interrupted"]),
+        Story.emit(Provider.assistantMessage(second, "REVIEW_DONE")),
+        Story.emit(Provider.turnCompleted(second)),
+        Story.turnStarts(parent, /^(?![\s\S]*CHECKS_PASSED)[\s\S]*REVIEW_DONE/),
+        Story.emit(Provider.turnCompleted(parent)),
+      );
+    },
+  );
+
   it.effect("stopping a delegated child keeps the question it does not wait on", () => {
     const parent = Thread.ref("stopped-question-parent");
     const child = Thread.ref("stopped-question-child");
