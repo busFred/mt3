@@ -101,6 +101,21 @@ describe("answeredCardOfMessage", () => {
     expect(`${answeredCardText(read)}\n\n${QUOTE}${FOOT}`).toBe(text);
   });
 
+  it("shows a picture in the words by its name alone, and typed words as typed", () => {
+    const asked = card({ "1": 'like a.png (attached image 2: "a.png") (attached image: "b.png")' });
+    const read = answeredCardOfMessage(
+      { id, text: "" },
+      {
+        ...asked,
+        questionAnswer: {
+          ...asked.questionAnswer!,
+          attachmentsByQuestionId: { "1": [{ name: "a.png" } as never] },
+        },
+      },
+    )!;
+    expect(read.questions[0]?.words).toBe('like a.png (attached image: "b.png")');
+  });
+
   it("leaves a text alone that a person typed", () => {
     expect(answeredCardOfMessage({ id: "message:1", text: `ok\n\n${QUOTE}${FOOT}` })).toBeNull();
     expect(answeredCardOfMessage({ id, text: `ok\n\n${QUOTE}` })).toBeNull();

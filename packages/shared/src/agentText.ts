@@ -73,6 +73,14 @@ function splitAssumption(text: string): Pick<AnsweredQuestion, "question" | "ass
     : { question: text.slice(0, at), assumption: text.slice(at + UNTIL_ANSWERED.length) };
 }
 
+const PICTURE_NOTE = / \(attached image(?: \d+)?: ("(?:[^"\\]|\\.)*")\)/g;
+
+/** Takes off what a client adds to a picture's chip for the agent, for the answer's own pictures. */
+const withoutPictureNotes = (words: string, names: ReadonlyArray<string>): string =>
+  words.replace(PICTURE_NOTE, (note: string, name: string) =>
+    names.some((each) => JSON.stringify(each) === name) ? "" : note,
+  );
+
 /** An answered card's questions and answers; null while it has no answer. */
 export function answeredCard(card: QuestionCard): AnsweredCard | null {
   const answer = card.questionAnswer;
@@ -100,7 +108,10 @@ export function answeredCard(card: QuestionCard): AnsweredCard | null {
           };
         }),
         // Words that hold chips are stored in the form for the agent.
-        words: composerContextProviderTextForDisplay(words),
+        words: withoutPictureNotes(
+          composerContextProviderTextForDisplay(words),
+          entry.attachments.map(({ name }) => name),
+        ),
         noneSelected: entry.noneSelected,
         attachments: entry.attachments,
       };
