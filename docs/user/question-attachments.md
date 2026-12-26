@@ -19,6 +19,10 @@ A card can carry what you need to decide: tables, pictures, equations and pages,
 
 On web and desktop, one answer can be an option and your own words. Pick an option and type: the agent gets the option first, then the words. Nothing you type is taken away when you pick, and a pick stays when you type. Click the picked option again to take it back and send only the words. A few questions take nothing but one of their options; their message box says so.
 
+**+ note** beside an option adds your words on that option alone, whether you pick it or not. `Enter` goes on to the message box, `Shift+Enter` starts a new line, and an empty note is gone. The agent reads each note with its option's name, before your words for the whole question. A question that takes only one of its options has no notes.
+
+The large view is a window inside the app. Drag its edges and corners, its top row to move it, and the line between the text and the answers. A double-click on the top row or on that line brings back the standard size. This computer remembers all three.
+
 In the large view you can type at once, also after **Next** or a click on an option. `Alt+1` to `Alt+9` (`⌥` on a Mac) pick an option from anywhere on the card. A digit alone picks one only while the message box is empty and you are not in it.
 
 ## Files in answers

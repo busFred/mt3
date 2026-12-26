@@ -679,6 +679,11 @@ export interface ChatComposerProps {
   onResume: () => void;
   onInterrupt: () => void;
   onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => void;
+  onNoteActivePendingUserInputOption: (
+    questionId: string,
+    optionValue: string,
+    text: string,
+  ) => void;
   onDismissActivePendingUserInput: (requestId: RuntimeRequestId) => void;
   onTogglePendingUserInput: (requestId: RuntimeRequestId) => void;
   onPreviousActivePendingUserInputQuestion: () => void;
@@ -857,6 +862,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onResume,
     onInterrupt,
     onSelectActivePendingUserInputOption,
+    onNoteActivePendingUserInputOption,
     onDismissActivePendingUserInput,
     onTogglePendingUserInput,
     onPreviousActivePendingUserInputQuestion,
@@ -5870,6 +5876,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 answers={activePendingDraftAnswers}
                 questionIndex={activePendingQuestionIndex}
                 onToggleOption={onSelectActivePendingUserInputOption}
+                onNoteOption={onNoteActivePendingUserInputOption}
                 onDismiss={onDismissActivePendingUserInput}
                 onToggle={toggleQuestion}
                 onCite={citeAssistantTextStable}

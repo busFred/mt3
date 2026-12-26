@@ -3522,6 +3522,22 @@ code {
   }
 }
 
+[data-option-note] {
+  resize: none;
+}
+
+/* What the user picks and writes on a question card is as plain as the message box. */
+:root[data-layout-mode="vscode"] [data-question-options] {
+  --primary: var(--contrast-foreground);
+  --primary-foreground: var(--background);
+
+  [data-slot="textarea-control"] {
+    background-color: var(--workbench-composer-background, var(--background));
+    color: var(--workbench-composer-foreground, var(--contrast-foreground));
+    box-shadow: none;
+  }
+}
+
 [data-composer-format-bar] {
   border-color: var(--chat-composer-contrast-outline);
   background-color: color-mix(in srgb, var(--foreground) 5%, transparent);

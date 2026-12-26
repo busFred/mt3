@@ -628,6 +628,26 @@ vp test run packages/client-runtime/src/work-log/userInput.test.ts packages/prov
 git grep -n 'typed text was set aside\|togglePendingUserInputOptionSelection\|setPendingUserInputCustomAnswer' -- apps/web/src
 ```
 
+**Each option can have a note,** picked or not, in the card and in the large view, but not where only an exact
+value counts. Notes stay through picks, **Next**, **Back to my message** and a restart, and go to the message
+box with the other words when the question is lost. They are sent inside the words, one line each before the
+words for the whole question, such as `Note on "Skills page" (not chosen): not yet`, so no server or agent
+needs a new field. `questionAnswers.ts` alone writes and reads them. Expect passing tests and one file:
+
+```bash
+vp test run packages/shared/src/questionAnswers.test.ts apps/web/src/questionAnswers.test.ts apps/web/src/questionAttachments.test.ts
+git grep -l 'Note on \$' -- apps/*/src packages/*/src ':!*.test.*' ':!apps/web/src/components'
+```
+
+**The large question window stays inside the app and is resized** by its edges, corners and the line between
+text and answers, and moved by its top row. A double-click brings the standard size back. Each computer
+remembers it. It is never over the system's buttons, and fits itself into a smaller app window without
+losing the size. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/questionWindow.logic.test.ts apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
+```
+
 **A question never takes the box away from a message being written.** With a draft or a file in the box, or
 just after typing, it comes in as a yellow band with a plain **Answer** button, and no timer or send opens it.
 **Back to my message** and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the

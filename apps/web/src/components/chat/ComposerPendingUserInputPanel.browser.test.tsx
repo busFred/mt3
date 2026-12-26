@@ -1,11 +1,12 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ComponentProps, ReactNode } from "react";
-import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { type ComponentProps, type ReactNode, useState } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import { render } from "../../../test/render";
+import { noteQuestionOption, pickQuestionOption, typedAnswerText } from "../../pendingUserInput";
 import type { PendingUserInput } from "../../session-logic";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -33,6 +34,7 @@ function panel(
   onToggleOption: (questionId: string, optionValue: string) => void,
   answers: ComponentProps<typeof ComposerPendingUserInputPanel>["answers"] = {},
   activeRequestId: RuntimeRequestId | null = prompt.requestId,
+  onNoteOption: ComponentProps<typeof ComposerPendingUserInputPanel>["onNoteOption"] = () => {},
 ) {
   return (
     <ComposerPendingUserInputPanel
@@ -45,6 +47,7 @@ function panel(
       answers={answers}
       questionIndex={0}
       onToggleOption={onToggleOption}
+      onNoteOption={onNoteOption}
       onDismiss={vi.fn()}
       onCite={vi.fn(() => true)}
       onPasteOutside={vi.fn(() => false)}
@@ -230,7 +233,7 @@ it("types on the card into the message box, digits too once it has text", async 
       onToggleOption={onToggleOption}
     />,
   );
-  const option = screen.getByRole("button", { name: /Incremental/ });
+  const option = screen.getByRole("button", { name: /^Incremental/ });
   await expect.element(option).toHaveAttribute("aria-pressed", "true");
 
   option.element().focus();
@@ -266,6 +269,7 @@ it("shows the next question from the top after the previous one was scrolled", a
         answers={{}}
         questionIndex={questionIndex}
         onToggleOption={vi.fn()}
+        onNoteOption={vi.fn()}
         onDismiss={vi.fn()}
         onCite={vi.fn(() => true)}
         onPasteOutside={vi.fn(() => false)}
@@ -287,4 +291,123 @@ it("shows the next question from the top after the previous one was scrolled", a
 
   const current = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   expect(current.scrollTop).toBe(0);
+});
+
+describe("the large window and notes", () => {
+  const asked: PendingUserInput = {
+    ...prompt,
+    questions: [
+      {
+        ...prompt.questions[0]!,
+        context: [{ type: "markdown", markdown: "What the parts are." }],
+        options: [
+          { label: "The list", description: "" },
+          { label: "The icons", description: "" },
+        ],
+      },
+    ],
+  };
+  function Card() {
+    const [drafts, setDrafts] = useState<
+      ComponentProps<typeof ComposerPendingUserInputPanel>["answers"]
+    >({});
+    const change = (
+      update: (
+        question: PendingUserInput["questions"][number],
+        draft: (typeof drafts)[string] | undefined,
+      ) => (typeof drafts)[string],
+    ) => setDrafts((before) => ({ question: update(asked.questions[0]!, before.question) }));
+    return (
+      <>
+        <ComposerPendingUserInputPanel
+          pendingUserInputs={[asked]}
+          activeRequestId={asked.requestId}
+          onToggle={() => {}}
+          cwd={undefined}
+          threadRef={threadRef}
+          respondingRequestIds={[]}
+          answers={drafts}
+          questionIndex={0}
+          onToggleOption={(_, value) =>
+            change((question, draft) => pickQuestionOption(question, draft, value))
+          }
+          onNoteOption={(_, value, text) =>
+            change((question, draft) => noteQuestionOption(question, draft, value, text))
+          }
+          onDismiss={vi.fn()}
+          onCite={vi.fn(() => true)}
+          onPasteOutside={vi.fn(() => false)}
+          onShowQuestion={vi.fn()}
+          onAnswerSlot={vi.fn()}
+          onFocusAnswer={vi.fn()}
+        />
+        <output>{typedAnswerText(drafts.question)}</output>
+      </>
+    );
+  }
+  const sent = () => expect.poll(() => document.querySelector("output")!.textContent);
+
+  it("keeps a note through picks, takes digits as text and closes when it is empty", async () => {
+    await using _view = await render(<Card />);
+    await page.getByRole("button", { name: "Add a note to The icons" }).click();
+    const note = page.getByRole("textbox", { name: "Note on The icons" });
+    await userEvent.keyboard("2 more{Shift>}{Enter}{/Shift}first");
+    await sent().toBe('Note on "The icons" (not chosen): 2 more\n  first');
+    await page.getByRole("button", { name: "The icons", exact: false }).first().click();
+    await sent().toBe('Note on "The icons": 2 more\n  first');
+    await note.fill("");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(note).not.toBeInTheDocument();
+    await sent().toBe("");
+  });
+
+  it("is resized by its edges, corner and middle line, and remembers it", async () => {
+    await page.viewport(1200, 800);
+    localStorage.removeItem("t3code:question-window:v1");
+    await using _view = await render(<Card />);
+    const open = () => page.getByRole("button", { name: "Open the question large" }).click();
+    await open();
+    const box = () => {
+      const { x, y, width, height } = document
+        .querySelector('[data-slot="dialog-popup"]')!
+        .getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    };
+    await expect.poll(box).toEqual([24, 16, 1152, 768]);
+    const drag = (selector: string, dx: number, dy: number) => {
+      const target = document.querySelector<HTMLElement>(selector)!;
+      target.setPointerCapture = () => {};
+      const { x, y } = target.getBoundingClientRect();
+      const send = (type: string, clientX: number, clientY: number) =>
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            clientX,
+            clientY,
+          }),
+        );
+      send("pointerdown", x, y);
+      send("pointermove", x + dx, y + dy);
+      send("pointerup", x + dx, y + dy);
+    };
+    drag('[data-window-edge="nw"]', 100, 50);
+    await expect.poll(box).toEqual([124, 66, 1052, 718]);
+    const answers = () =>
+      Math.round(
+        document.querySelector("[data-window-line]")!.parentElement!.getBoundingClientRect().width,
+      );
+    const before = answers();
+    drag("[data-window-line]", -100, 0);
+    await expect.poll(answers).toBe(before + 100);
+    await page.getByRole("button", { name: "Back to the card" }).click();
+    await page.viewport(1000, 600);
+    await open();
+    await expect.poll(box).toEqual([8, 8, 984, 584]);
+    await page.viewport(1200, 800);
+    await expect.poll(box).toEqual([124, 66, 1052, 718]);
+    await userEvent.dblClick(page.getByText("asked", { exact: false }).last());
+    await expect.poll(box).toEqual([24, 16, 1152, 768]);
+  });
 });

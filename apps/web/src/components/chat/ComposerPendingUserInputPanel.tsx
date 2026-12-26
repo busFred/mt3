@@ -1,4 +1,5 @@
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { OptionNote } from "@t3tools/shared/questionAnswers";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
 import { T, useGT, Var } from "gt-react";
@@ -20,10 +21,11 @@ import { isInSideChatPane } from "~/lib/sideChatPane";
 import { CircleHelpIcon, Maximize2Icon } from "lucide-react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { PendingUserInput } from "../../session-logic";
-import { derivePendingUserInputProgress } from "../../pendingUserInput";
+import { derivePendingUserInputProgress, takesOptionNotes } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { Textarea } from "../ui/textarea";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
 import { answerBoxShortcutDigit } from "./answerBoxShortcutDigit";
@@ -52,6 +54,7 @@ interface PendingUserInputPanelProps {
   questionIndex: number;
   /** False when the option could not be taken; the panel then does not select it. */
   onToggleOption: (questionId: string, optionValue: string) => void;
+  onNoteOption: (questionId: string, optionValue: string, text: string) => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
   /** Closes the active question, or opens another in its place. */
   onToggle: (requestId: RuntimeRequestId) => void;
@@ -79,6 +82,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   answers,
   questionIndex,
   onToggleOption,
+  onNoteOption,
   onDismiss,
   onToggle,
   onCite,
@@ -120,6 +124,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
               answers={answers}
               questionIndex={questionIndex}
               onToggleOption={onToggleOption}
+              onNoteOption={onNoteOption}
               onDismiss={onDismiss}
               onToggle={onToggle}
               onCite={onCite}
@@ -218,6 +223,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   answers,
   questionIndex,
   onToggleOption,
+  onNoteOption,
   onDismiss,
   onToggle,
   onCite,
@@ -234,6 +240,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
   onToggleOption: (questionId: string, optionValue: string) => void;
+  onNoteOption: (questionId: string, optionValue: string, text: string) => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
   onToggle: (requestId: RuntimeRequestId) => void;
   onCite: CiteText;
@@ -296,7 +303,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       // In the box, and once it has text, a bare digit is text. With Alt it picks everywhere.
       let digit = answerBoxShortcutDigit(event);
       if (!isComposerEditorElement(target)) {
-        if (isEditableFocused(target)) return;
+        // A digit in a note is text there too.
+        if (isEditableFocused(target) && !isOptionNote(target)) return;
         const layer =
           target instanceof Element
             ? target.closest(
@@ -304,7 +312,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               )
             : null;
         if (layer !== null && !layer.matches(QUESTION_CARD_SELECTOR)) return;
-        const isBare = !event.metaKey && !event.ctrlKey && !event.altKey;
+        const isBare = !isOptionNote(target) && !event.metaKey && !event.ctrlKey && !event.altKey;
         if (isBare && !boxHasText) digit = Number.parseInt(event.key, 10);
       }
       if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
@@ -332,6 +340,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     ]),
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
+  const takesNotes = takesOptionNotes(activeQuestion);
   const showsContext = hasQuestionContext(prompt, activeQuestion);
   const options = {
     question: activeQuestion,
@@ -340,7 +349,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     disabled: disabled || isResponding,
     cwd,
     threadRef,
+    notes: takesNotes ? (progress.activeDraft?.optionNotes ?? NO_NOTES) : null,
     onSelect: handleOptionSelection,
+    onNote: onNoteOption,
     onPicked: onFocusAnswer,
   };
 
@@ -443,12 +454,18 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             ref={optionsRef}
             role="group"
             aria-labelledby={questionTextId}
+            data-question-options=""
             className="-ms-2 mt-1.5 sm:-ms-1.5"
           >
             <QuestionOptions {...options} shortcutPrefix={shortcutBadgePrefix} />
           </div>
         </ComposerBanner.Body>
       </ComposerBanner.Scroll>
+      {takesNotes ? (
+        <p className="ps-6 pe-4 pt-1 pb-1.5 text-xs text-muted-foreground sm:ps-5.5 @max-[24rem]/composer-surface:px-3 @max-[16rem]/composer-surface:px-2">
+          <T>Words for the whole question</T>
+        </p>
+      ) : null}
       {large ? (
         <QuestionCardDialog
           prompt={prompt}
@@ -493,7 +510,9 @@ function QuestionOptions({
   shortcutPrefix,
   cwd,
   threadRef,
+  notes,
   onSelect,
+  onNote,
   onPicked,
 }: {
   question: PendingUserInput["questions"][number];
@@ -503,59 +522,80 @@ function QuestionOptions({
   shortcutPrefix: string;
   cwd: string | undefined;
   threadRef: ScopedThreadRef;
+  /** Null for a question whose options take none. */
+  notes: Readonly<Record<string, OptionNote>> | null;
   onSelect: (questionId: string, optionValue: string) => void;
+  onNote: (questionId: string, optionValue: string, text: string) => void;
   /** Picked with the mouse: what is typed next belongs in the message box. */
   onPicked: () => void;
 }) {
+  const gt = useGT();
+  const [writing, setWriting] = useState<string | null>(null);
   return question.options.map((option, index) => {
     const optionValue = option.value ?? option.label;
     const isSelected = selected[index] === true;
+    const key = `${question.id}:${optionValue}`;
+    const note = notes?.[optionValue]?.text ?? "";
+    const showsNote = notes !== null && (note !== "" || writing === key);
     // The preview sits outside the button: it can hold links.
     return (
-      <div key={`${question.id}:${optionValue}`}>
-        <button
-          type="button"
-          aria-pressed={isSelected}
-          disabled={disabled}
-          onClick={(event) => {
-            onSelect(question.id, optionValue);
-            // The keyboard and a finger pick on: the one keeps its place, the other its screen.
-            if (event.detail > 0 && !matchesCoarsePointer(event.currentTarget)) onPicked();
-          }}
-          className={cn(
-            align,
-            "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-            isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
-            disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
-          )}
-        >
-          {/* The h-5 slots match the label's line box, so the indicator and shortcut stay on its first line. */}
-          <span className="pointer-events-none flex h-5 shrink-0 items-center">
-            {question.multiSelect ? (
-              <CheckboxMark checked={isSelected} variant="contrast" />
-            ) : (
-              <OptionRadio checked={isSelected} />
+      <div key={key}>
+        <div className="flex items-start gap-1">
+          <button
+            type="button"
+            aria-pressed={isSelected}
+            disabled={disabled}
+            onClick={(event) => {
+              onSelect(question.id, optionValue);
+              // The keyboard and a finger pick on: the one keeps its place, the other its screen.
+              if (event.detail > 0 && !matchesCoarsePointer(event.currentTarget)) onPicked();
+            }}
+            className={cn(
+              align,
+              "group flex min-w-0 flex-1 items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+              isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+              disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
             )}
-          </span>
-          <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-            <span className="text-sm font-medium" dir={textDirection(option.label)}>
-              {option.label}
+          >
+            {/* The h-5 slots match the label's line box, so the indicator and shortcut stay on its first line. */}
+            <span className="pointer-events-none flex h-5 shrink-0 items-center">
+              {question.multiSelect ? (
+                <CheckboxMark checked={isSelected} variant="contrast" />
+              ) : (
+                <OptionRadio checked={isSelected} />
+              )}
             </span>
-            {option.description && option.description !== option.label ? (
-              <span
-                className="text-secondary-label text-2xs"
-                dir={textDirection(option.description)}
-              >
-                {option.description}
+            <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+              <span className="text-sm font-medium" dir={textDirection(option.label)}>
+                {option.label}
+              </span>
+              {option.description && option.description !== option.label ? (
+                <span
+                  className="text-secondary-label text-2xs"
+                  dir={textDirection(option.description)}
+                >
+                  {option.description}
+                </span>
+              ) : null}
+            </div>
+            {index < 9 ? (
+              <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6 @max-[16rem]/composer-surface:hidden">
+                <Kbd>{`${shortcutPrefix}${index + 1}`}</Kbd>
               </span>
             ) : null}
-          </div>
-          {index < 9 ? (
-            <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6 @max-[16rem]/composer-surface:hidden">
-              <Kbd>{`${shortcutPrefix}${index + 1}`}</Kbd>
-            </span>
-          ) : null}
-        </button>
+          </button>
+          {notes === null || showsNote ? null : (
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={gt`Add a note to ${{ option: option.label }}`}
+              className="my-1.5 flex h-5 shrink-0 cursor-pointer items-center border-b border-dotted border-foreground/45 px-0.5 text-xs text-foreground/75 outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-8"
+              onClick={() => setWriting(key)}
+            >
+              <T context="button, add a note to an option">+ note</T>
+            </button>
+          )}
+        </div>
         {option.preview ? (
           <ChatMarkdown
             text={option.preview}
@@ -565,10 +605,78 @@ function QuestionOptions({
             className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
           />
         ) : null}
+        {showsNote ? (
+          <OptionNoteField
+            option={option.label}
+            text={note}
+            focus={writing === key}
+            disabled={disabled}
+            onChange={(text) => {
+              setWriting(key);
+              onNote(question.id, optionValue, text);
+            }}
+            onLeave={() => setWriting(null)}
+            onDone={onPicked}
+          />
+        ) : null}
       </div>
     );
   });
 }
+
+/** The user's words on one option. Empty again and left, it is gone. */
+function OptionNoteField({
+  option,
+  text,
+  focus,
+  disabled,
+  onChange,
+  onLeave,
+  onDone,
+}: {
+  option: string;
+  text: string;
+  focus: boolean;
+  disabled: boolean;
+  onChange: (text: string) => void;
+  onLeave: () => void;
+  onDone: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Textarea
+      rows={1}
+      size="sm"
+      autoFocus={focus}
+      disabled={disabled}
+      value={text}
+      data-option-note=""
+      aria-label={gt`Note on ${{ option }}`}
+      className="mb-1.5 ms-9 w-[calc(100%---spacing(9))] sm:ms-8 sm:w-[calc(100%---spacing(8))]"
+      onChange={(event) => onChange(event.currentTarget.value)}
+      onBlur={onLeave}
+      // Text goes into the note. A picture or a file goes on, into the answer.
+      onPaste={(event) => {
+        if (event.clipboardData.files.length === 0) event.stopPropagation();
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        const isDone = event.key === "Enter" && !event.shiftKey;
+        if (!isDone && (event.key !== "Escape" || text !== "")) return;
+        event.preventDefault();
+        // The card is in the message box's form, and Escape would close the large window.
+        event.stopPropagation();
+        onLeave();
+        onDone();
+      }}
+    />
+  );
+}
+
+const isOptionNote = (target: EventTarget | null) =>
+  target instanceof Element && target.matches("[data-option-note]");
+
+const NO_NOTES: Readonly<Record<string, OptionNote>> = {};
 
 // Drawn with ui/radio-group's look instead of using its Radio: Radio only checks inside a
 // RadioGroup, whose arrow keys would select options while the user moves focus.

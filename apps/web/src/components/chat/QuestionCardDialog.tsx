@@ -21,6 +21,8 @@ import {
   type CiteText,
 } from "./QuestionCardContext";
 import { BackToMessageButton, DismissQuestionButton } from "./QuestionButtons";
+import { takesOptionNotes } from "~/pendingUserInput";
+import { useQuestionWindow } from "./useQuestionWindow";
 import { DoneIcon } from "~/components/ui/done-icon";
 
 /** A question card with room for big tables and drawings. It has no state of its own to answer with. */
@@ -69,6 +71,8 @@ export function QuestionCardDialog({
   const popup = useRef<HTMLDivElement>(null);
   const askedBy = useQuietThreadShellSelector(threadRef, (shell) => shell?.title ?? null);
 
+  const frame = useQuestionWindow();
+  const takesNotes = takesOptionNotes(question);
   const takesWords = question.allowCustomAnswer !== false;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the keyboard to the window for a question without a box; the composer moves it to its box for the others
   useEffect(() => {
@@ -82,8 +86,9 @@ export function QuestionCardDialog({
         // The message box, which moves in a moment later, takes the focus itself.
         initialFocus={takesWords ? false : popup}
         data-question-card=""
-        // Wide and high enough to reach under the window's own buttons, so it starts below them.
-        className="h-[min(48rem,calc(100%-var(--below-title-bar,0px)))] max-w-6xl sm:mt-(--below-title-bar) sm:[--below-title-bar:max(0px,calc(var(--native-titlebar-height,0px)-0.5rem))]"
+        // As a sheet it leaves the window's own buttons free.
+        className="h-[min(48rem,100%)] max-w-none"
+        style={frame.popupStyle}
         dir={dir}
         // The message box takes its own pastes, which do not come by here: React sees it in the
         // composer. A picture or text pasted anywhere else in this window goes there too.
@@ -94,7 +99,14 @@ export function QuestionCardDialog({
           event.stopPropagation();
         }}
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-border py-1.5 ps-4 pe-2">
+        {frame.edges}
+        <div
+          {...frame.topRowProps}
+          className={cn(
+            "flex shrink-0 items-center gap-2 border-b border-border py-1.5 ps-4 pe-2",
+            frame.popupStyle && "cursor-move touch-none select-none",
+          )}
+        >
           <CircleHelpIcon aria-hidden className="size-4 shrink-0 text-primary" />
           {prompt.questions.length > 1 ? (
             <div className="-my-1.5 flex min-w-0 shrink self-stretch overflow-x-auto">
@@ -130,7 +142,12 @@ export function QuestionCardDialog({
                 {question.header}
               </span>
             </DialogTitle>
-            <span className="min-w-0 truncate text-xs text-muted-foreground">
+            <span
+              className={cn(
+                "min-w-0 truncate text-xs text-muted-foreground",
+                frame.popupStyle && !frame.sideBySide && "hidden",
+              )}
+            >
               <QuestionAskedAt createdAt={prompt.createdAt} />
               {askedBy === null ? null : (
                 <>
@@ -161,12 +178,12 @@ export function QuestionCardDialog({
             <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
           )}
         </div>
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div className={cn("flex min-h-0 flex-1", frame.sideBySide ? "flex-row" : "flex-col")}>
           <QuestionContextScroll
             question={question}
             places={places}
             radius="none"
-            className="min-h-0 flex-1"
+            className="min-h-0 min-w-0 flex-1"
           >
             <div className="px-5 py-4">
               <CitableCardText prompt={prompt} threadRef={threadRef} onCite={onCite}>
@@ -181,7 +198,14 @@ export function QuestionCardDialog({
             </div>
           </QuestionContextScroll>
           {/* Its submit goes on to the composer's form, which this is a portal of. */}
-          <form className="flex min-h-0 flex-col border-border bg-muted/40 max-md:max-h-3/5 max-md:border-t md:w-104 md:border-s">
+          <form
+            style={frame.answersStyle}
+            className={cn(
+              "relative flex min-h-0 shrink-0 flex-col border-border bg-muted/40",
+              frame.sideBySide ? "w-104 border-s" : "max-h-3/5 border-t",
+            )}
+          >
+            {frame.line}
             <ScrollArea key={question.id} radius="none" className="min-h-0 flex-1" observeContent>
               <div className="flex flex-col gap-2 px-4 py-4">
                 <ChatMarkdown
@@ -191,7 +215,12 @@ export function QuestionCardDialog({
                   lineBreaks
                   className={cn("font-medium", align)}
                 />
-                <div role="group" aria-label={question.question} className="-ms-1.5">
+                <div
+                  role="group"
+                  aria-label={question.question}
+                  data-question-options=""
+                  className="-ms-1.5"
+                >
                   {options}
                 </div>
                 {prompt.replies?.length ? (
@@ -203,13 +232,19 @@ export function QuestionCardDialog({
                 ) : null}
               </div>
             </ScrollArea>
+            {takesNotes ? (
+              <p className="shrink-0 px-4 pt-2 text-xs text-muted-foreground">
+                <T>Words for the whole question</T>
+              </p>
+            ) : null}
             {/* The message box itself, so an answer can hold whatever a message can. */}
             <div
               ref={onAnswerSlot}
               data-slot="composer-answer-slot"
               className={cn(
                 composerColorsClassName,
-                "@container/composer-surface shrink-0 border-t border-border p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",
+                !takesNotes && "border-t border-border",
+                "@container/composer-surface shrink-0 p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",
               )}
             />
           </form>

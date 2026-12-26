@@ -1736,6 +1736,7 @@ export default function ChatView(props: ChatViewProps) {
     onReopenUserInput: onReopenUserInputStable,
     onToggleUserInput: onToggleUserInputStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,
+    onNoteActivePendingUserInputOption,
     onChangeActivePendingUserInputCustomAnswer,
     onAdvanceActivePendingUserInput,
     onPreviousActivePendingUserInputQuestion: onPreviousActivePendingUserInputQuestionStable,
@@ -4898,6 +4899,9 @@ export default function ChatView(props: ChatViewProps) {
                                 captureDetachedSend={captureDetachedSend}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
+                                onNoteActivePendingUserInputOption={
+                                  onNoteActivePendingUserInputOption
+                                }
                                 onSelectActivePendingUserInputOption={
                                   onSelectActivePendingUserInputOptionStable
                                 }
