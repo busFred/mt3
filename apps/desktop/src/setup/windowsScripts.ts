@@ -100,6 +100,8 @@ function Read-For([string]$kind, $rules) { $all = @{}; if ($rules.Count -gt 0) {
 # Whether a rule is about T3 Code's port, for all of the home network.
 function Test-Reaches($rule) {
   $id = $rule.InstanceID
+  # Tailscale's rule lets everything in, but only on its own address; a rule for WSL, on its own network card.
+  if ("$($rule.Action)" -eq 'Allow' -and ($rule.Owner -or "$($addresses[$id].LocalAddress)" -ne 'Any' -or "$($cards[$id].InterfaceAlias)" -ne 'Any')) { return $false }
   if ("$($ports[$id].Protocol)" -notin @('Any', 'TCP', '6')) { return $false }
   if (-not (@($addresses[$id].RemoteAddress) | Where-Object { "$_" -in @('Any', 'LocalSubnet', 'LocalSubnet4') })) { return $false }
   foreach ($port in @($ports[$id].LocalPort)) {
@@ -121,12 +123,13 @@ try {
   }
   $zone = Get-NetFirewallProfile -Name Private -PolicyStore $store -ErrorAction Stop
   $programs = Read-All 'Application'; $services = Read-All 'Service'
+  # A Store app's rule says "Any" program and names its app only beside it.
   $near = @($rules | Where-Object {
     $program = $programs[$_.InstanceID]
-    "$($_.Profile)" -match 'Any|Private' -and $_.Name -ne '${FIREWALL_RULE}' -and -not $program.Package -and
+    "$($_.Profile)" -match 'Any|Private' -and $_.Name -ne '${FIREWALL_RULE}' -and -not $_.PackageFamilyName -and -not $program.Package -and
     [Environment]::ExpandEnvironmentVariables("$($program.Program)") -in @('Any', $in.program) -and "$($services[$_.InstanceID].Service)" -in @('', 'Any')
   })
-  $ports = Read-For 'Port' $near; $addresses = Read-For 'Address' $near
+  $ports = Read-For 'Port' $near; $addresses = Read-For 'Address' $near; $cards = Read-For 'Interface' $near
   $about = @($near | Where-Object { Test-Reaches $_ })
   $isShut = "$($zone.AllowInboundRules)" -eq 'False' -or @($about | Where-Object { "$($_.Action)" -eq 'Block' }).Count -gt 0
   $isOff = "$($zone.Enabled)" -eq 'False'
