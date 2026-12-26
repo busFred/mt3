@@ -3557,6 +3557,10 @@ code {
     var(--contrast-foreground) 16%
   );
 
+  [data-slot="composer-banner-separator"] {
+    color: inherit;
+  }
+
   [data-slot="composer-banner-actions"] {
     align-self: stretch;
   }

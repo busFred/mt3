@@ -390,7 +390,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             {activeQuestion.header}
           </span>
           {showsContext ? (
-            <span className="min-w-0 shrink-0 text-muted-foreground @max-[36rem]:hidden">
+            <span className="flex min-w-0 shrink-0 items-center gap-1 text-muted-foreground *:data-[slot=composer-banner-separator]:mx-0 @max-[36rem]:hidden">
+              {plain ? <ComposerBanner.Separator /> : null}
               <QuestionAskedAt createdAt={prompt.createdAt} />
             </span>
           ) : null}
