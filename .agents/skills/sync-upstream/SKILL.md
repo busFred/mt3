@@ -703,6 +703,18 @@ grep -n 'await updateApp(app, true)' apps/web/src/components/sidebar/useUpdateEv
 grep -n 'yield\* saveWork.saveAll' apps/desktop/src/updates/unattendedInstall.ts
 ```
 
+**The update window is a table of ticks:** machine by T3 Code and each agent program, one tick per cell, per
+machine, per column and for all. T3 Code starts unticked where threads run, never disabled, and so does a
+Codex from a package manager where a Codex chat runs. Threads that come later change no tick. New rows
+and columns go to the end, so nothing moves under the pointer. A machine that is not connected is not shown
+or counted at all; one with another reason stays, gray. The T3 Code cell says only "Server", "Server, app" or
+"App". Upstream has a yes/no window. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/sidebar/updateEverything.logic.test.ts -t planUpdateEverything
+vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'leaves ticked'
+```
+
 **Project colors:** no two projects share a color until all 17 are used, and only the icon shows it
 unless the user picks the rows too. Without that, project rows have a plain gray band, because colored
 neighbors clash. Expect passing tests, `"icon" as const` as the default and one line for the band:

@@ -3380,6 +3380,11 @@ code {
   box-shadow: none;
 }
 
+:root[data-layout-mode="vscode"] [data-plain-buttons] [data-slot="checkbox"] {
+  --primary: var(--contrast-foreground);
+  --primary-foreground: var(--background);
+}
+
 :root[data-layout-mode="vscode"]
   :is([data-picture-label], [data-plain-buttons])
   [data-slot="input-control"] {

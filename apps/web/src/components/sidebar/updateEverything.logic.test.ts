@@ -14,7 +14,13 @@ import {
   resolveUpdateRunMachineStatus,
   resolveFleetTargetVersion,
   resolveRestoredRetry,
+  inUpdateOrder,
+  type MachineWork,
+  NO_UPDATE_CHOICE,
   runUpdateEverything,
+  tickUpdates,
+  updateTickState,
+  withNewUpdates,
   type UpdateChoice,
   type UpdateEverythingMachine,
   type UpdateRunMachine,
@@ -148,7 +154,9 @@ describe("planUpdateEverything", () => {
         machine("this-app", "0.0.49", "desktop-managed", { hostedByThisApp: true }),
         machine("box", "0.0.48", "boot-service"),
         machine("current", "0.0.49", "boot-service"),
+        machine("manual", "0.0.48", undefined),
         machine("offline", "0.0.48", "boot-service", { connected: false }),
+        machine("turned-off", "0.0.48", "boot-service", { connected: false, turnedOff: true }),
       ],
       appVersion: "0.0.49",
       localUpdateVersion: "0.0.50",
@@ -159,46 +167,96 @@ describe("planUpdateEverything", () => {
       ],
       choice,
     });
-  const choose = (kinds: string[], leftOut: EnvironmentId[] = []) =>
-    plan({ kinds: new Set(kinds), leftOut: new Set(leftOut) });
-
-  it("updates only the kinds and machines the user left ticked", () => {
-    const all = plan(null);
-    expect(all.kinds.map((kind) => kind.id)).toEqual(["t3-code", "codex", "muse"]);
-    expect(choose(["t3-code", "codex", "muse"])).toEqual(all);
-
-    const providersOnly = choose(["codex"]);
-    expect(providersOnly).toMatchObject({ localVersion: null, servers: [], restarts: [] });
-    expect(providersOnly.skipped).toEqual([]);
-    expect(providersOnly.providerMachines.map(({ candidates }) => candidates)).toEqual([
-      [codex],
-      [codex],
-    ]);
-
-    const serversOnly = choose(["t3-code"], [box]);
-    expect(serversOnly.providerMachines).toEqual([]);
-    expect(serversOnly.localVersion).toBe("0.0.50");
-    expect(serversOnly.servers.map((server) => server.serverLabel)).toEqual(["current"]);
-    expect(serversOnly.rows.find((row) => row.environmentId === box)).toMatchObject({
-      app: "server",
-      leftOut: true,
+  const { rows, kinds } = plan(null);
+  const rowOf = (id: string) => rows.find((row) => row.label === id)!;
+  const idle = { running: 0, drivers: new Set<string>() };
+  const start = (work: Record<string, MachineWork> = {}) =>
+    withNewUpdates(NO_UPDATE_CHOICE, rows, (id) => (id && id in work ? work[id]! : idle));
+  const flip = (choice: UpdateChoice, row: string | undefined, kind?: string) =>
+    tickUpdates(choice, rows, {
+      ...(row ? { row: rowOf(row) } : {}),
+      ...(kind ? { kind } : {}),
     });
-    expect(serversOnly.hasUpdates).toBe(true);
+
+  it("lists each machine it can reach, with the reason when nothing can be updated there", () => {
+    expect(kinds.map((kind) => kind.id)).toEqual(["t3-code", "codex", "muse"]);
+    expect(rows.map((row) => [row.label, row.skipped])).toEqual([
+      ["box", null],
+      ["current", null],
+      ["this-app", null],
+      ["manual", "needs a manual update"],
+    ]);
   });
 
-  it("still updates every other machine when this app is left out", () => {
-    const { localVersion, servers, restarts, rows } = choose(["t3-code"], [thisApp]);
-    expect(localVersion).toBeNull();
-    expect(servers.map((server) => [server.serverLabel, server.targetVersion])).toEqual([
-      ["box", "0.0.50"],
-      ["current", "0.0.50"],
+  it("updates exactly the ticked cells", () => {
+    expect(plan(start())).toEqual(plan(null));
+
+    const onlyCodexOnBox = plan(flip(flip(start(), undefined), "box", "codex"));
+    expect(onlyCodexOnBox).toMatchObject({ localVersion: null, servers: [], restarts: [], rows });
+    expect(onlyCodexOnBox.providerMachines).toMatchObject([
+      { environmentId: box, candidates: [codex] },
     ]);
-    expect(restarts.map((restart) => restart.environmentId)).not.toContain(thisApp);
-    expect(rows.filter((row) => row.app !== null).map((row) => row.leftOut === true)).toEqual([
-      true,
-      false,
-      false,
+
+    // The others still go where this app could go.
+    const withoutThisApp = plan(flip(start(), "this-app", "t3-code"));
+    expect(withoutThisApp.localVersion).toBeNull();
+    expect(withoutThisApp.servers.map((server) => server.targetVersion)).toEqual([
+      "0.0.50",
+      "0.0.50",
     ]);
+    expect(withoutThisApp.restarts.map((restart) => restart.environmentId)).not.toContain(thisApp);
+  });
+
+  it("starts without T3 Code where threads run, and keeps the ticks when threads come and go", () => {
+    const working = { running: 2, drivers: new Set(["claudeAgent"]) };
+    const choice = start({ box: working, "this-app": working });
+    expect(updateTickState(choice, rows, { kind: "t3-code" })).toBe("some");
+    expect(updateTickState(choice, rows, { kind: "codex" })).toBe("on");
+    expect(updateTickState(choice, rows, { row: rowOf("box") })).toBe("some");
+    expect(plan(choice).restarts.map(({ environmentId }) => environmentId)).toEqual(["current"]);
+
+    expect(withNewUpdates(choice, rows, () => idle)).toBe(choice);
+    expect(plan(flip(choice, undefined)).servers).toHaveLength(2);
+  });
+
+  it("decides about T3 Code once a machine has said whether threads run", () => {
+    const early = start({ box: null });
+    expect(updateTickState(early, rows, { row: rowOf("box"), kind: "t3-code" })).toBe("off");
+    const later = withNewUpdates(early, rows, () => idle);
+    expect(updateTickState(later, rows, { row: rowOf("box"), kind: "t3-code" })).toBe("on");
+  });
+
+  it("leaves out only a Codex that its own running chats keep from updating", () => {
+    const packaged = { ...codex, versionAdvisory: { updateCommand: "npm install -g codex" } };
+    const managed = { ...codex, versionAdvisory: { updateCommand: null } };
+    const codexTick = (candidate: typeof packaged | typeof managed, drivers: string[]) => {
+      const plan = planUpdateEverything({
+        machines: [machine("box", "0.0.49", "boot-service")],
+        appVersion: "0.0.49",
+        localUpdateVersion: null,
+        registryVersion: null,
+        providerMachines: [{ environmentId: box, label: "box", candidates: [candidate] }],
+        choice: null,
+      });
+      const choice = withNewUpdates(NO_UPDATE_CHOICE, plan.rows, () => ({
+        running: 1,
+        drivers: new Set(drivers),
+      }));
+      return updateTickState(choice, plan.rows, { kind: "codex" });
+    };
+    expect(codexTick(packaged, ["codex"])).toBe("off");
+    expect(codexTick(packaged, ["claudeAgent"])).toBe("on");
+    expect(codexTick(managed, ["codex"])).toBe("on");
+  });
+
+  it("puts what turns up later at the end, unticked where its row or column was taken out", () => {
+    const late = rowOf("this-app");
+    const others = rows.filter((row) => row !== late);
+    const early = withNewUpdates(NO_UPDATE_CHOICE, others, () => idle);
+    const all = withNewUpdates(tickUpdates(early, others, { kind: "codex" }), rows, () => idle);
+    expect(inUpdateOrder(all, rows, kinds).rows.at(-1)).toBe(late);
+    expect(updateTickState(all, rows, { row: late, kind: "codex" })).toBe("off");
+    expect(updateTickState(all, rows, { row: late, kind: "muse" })).toBe("on");
   });
 });
 
@@ -264,18 +322,19 @@ describe("desktop apps of other machines", () => {
     ]);
   });
 
-  it("leaves apps alone with their machine, and with T3 Code", () => {
+  it("leaves an app alone with the T3 Code of its machine", () => {
     const machines = [app("one", "0.0.50", behind), app("two", "0.0.50", behind)];
-    const leftOut = plan(machines, {
-      kinds: new Set(["t3-code"]),
-      leftOut: new Set([EnvironmentId.make("one")]),
-    });
-    expect(leftOut.apps.map(({ label }) => label)).toEqual(["two"]);
-    expect(leftOut.rows.map((row) => [row.label, row.leftOut === true])).toEqual([
-      ["one", true],
-      ["two", false],
-    ]);
-    expect(plan(machines, { kinds: new Set(), leftOut: new Set() }).apps).toEqual([]);
+    const { rows } = plan(machines);
+    const idle = { running: 0, drivers: new Set<string>() };
+    const choice = tickUpdates(
+      withNewUpdates(NO_UPDATE_CHOICE, rows, () => idle),
+      rows,
+      {
+        row: rows[0]!,
+        kind: "t3-code",
+      },
+    );
+    expect(plan(machines, choice).apps.map(({ label }) => label)).toEqual(["two"]);
   });
 });
 

@@ -29,6 +29,7 @@ import {
   collectUpdateEverythingResult,
   describeUpdateEverything,
   finishMachineProviders,
+  isWithinReach,
   machineProviderFailure,
   planUpdateEverything,
   runUpdateEverything,
@@ -69,7 +70,7 @@ const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
  * `channelSwitch` makes the run move the fleet to that release's track instead of updating it.
  * `lookUpNewest` asks the registry for the newest release while the confirm dialog is open, so
  * servers get the build this app's download will resolve, not the one its last check found.
- * `choice` narrows what is listed and run; `hasUpdates`, `summary`, and `kinds` stay about all of it.
+ * `choice` narrows what is run and restarted; what is listed stays about all of it.
  */
 export function useUpdateEverything(
   localUpdateVersion: string | null,
@@ -113,7 +114,11 @@ export function useUpdateEverything(
   });
 
   const planChannelSwitch = (release: ChannelSwitchRelease) => {
-    const { targets: servers, skipped } = collectChannelSwitchTargets(machines, release, resolve);
+    const { targets: servers, skipped } = collectChannelSwitchTargets(
+      machines.filter(isWithinReach),
+      release,
+      resolve,
+    );
     // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
     const moving = servers.filter((server) => server.trackOnly !== true);
     const plan = {
@@ -131,6 +136,7 @@ export function useUpdateEverything(
       servers,
       restarts: collectRestartingMachines(machines, moving, localUpdateVersion !== null),
       kinds: [],
+      offersApp: localUpdateVersion !== null,
       hasUpdates: servers.length > 0,
     };
   };
@@ -153,9 +159,6 @@ export function useUpdateEverything(
   return {
     machines,
     ...view,
-    /** Whether this app itself updates in the run. */
-    updatesApp: localVersion !== null,
-    updatesServers: servers.length > 0,
     run: async ({
       downloadLocal: downloadApp,
       resolveInstallVersion,

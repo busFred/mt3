@@ -63,11 +63,17 @@ import {
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
-import type {
-  UpdateEverythingRun,
-  UpdateRunLocalState,
-  UpdateChoice,
+import { machineWorkAtom } from "./machineWork";
+import {
+  NO_UPDATE_CHOICE,
+  type UpdateEverythingRun,
+  type UpdateRunLocalState,
+  type UpdateChoice,
+  withNewUpdates,
 } from "./updateEverything.logic";
+import { environmentIdsKey } from "~/state/environmentAtomList";
+
+const NO_WORK = { running: 0, drivers: new Set<string>() };
 import {
   clearSavedUpdateEverythingResult,
   saveUpdateEverythingResult,
@@ -350,6 +356,19 @@ function SidebarUpdateControl() {
     isConfirmingEverything && action === "download",
     updateChoice,
   );
+  const work = useAtomValue(
+    machineWorkAtom(
+      isConfirmingEverything
+        ? environmentIdsKey(everything.rows.flatMap(({ environmentId }) => environmentId ?? []))
+        : "",
+    ),
+  );
+  if (isConfirmingEverything && updateChoice !== null) {
+    const next = withNewUpdates(updateChoice, everything.rows, (environmentId) =>
+      environmentId === null ? NO_WORK : (work.get(environmentId) ?? null),
+    );
+    if (next !== updateChoice) setUpdateChoice(next);
+  }
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerUpdates = useProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
@@ -413,7 +432,7 @@ function SidebarUpdateControl() {
     if (isInteractionDisabled) return;
 
     if (confirmsEverything) {
-      setUpdateChoice(null);
+      setUpdateChoice(NO_UPDATE_CHOICE);
       // A screen reader's press can move focus to the dialog without Base UI closing the popover.
       setReleaseNotesOpen(false);
       setIsConfirmingEverything(true);
@@ -534,8 +553,7 @@ function SidebarUpdateControl() {
       open={isConfirmingEverything}
       onOpenChange={setIsConfirmingEverything}
       version={everything.version}
-      serversOnly={!everything.updatesApp && everything.updatesServers}
-      providerCount={everything.providerCount}
+      serversOnly={!everything.offersApp}
       rows={everything.rows}
       notes={
         manualVersion

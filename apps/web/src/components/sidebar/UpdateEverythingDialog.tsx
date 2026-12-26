@@ -1,13 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import * as Atom from "effect/reactivity/Atom";
-import { ChevronRightIcon } from "lucide-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, T, useGT, useMessages, plural, part, Var } from "gt-react";
-import { Fragment, type ReactNode, type RefObject, useRef } from "react";
-import { environmentThreadShells } from "~/state/threads";
+import { type ReactNode, type RefObject, useRef } from "react";
 import { APP_VERSION } from "~/branding";
-import { isRunningThread } from "~/hostedServers";
 import { cn } from "~/lib/utils";
+import { environmentIdsKey } from "~/state/environmentAtomList";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -18,32 +15,22 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Checkbox } from "../ui/checkbox";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { machineWorkAtom } from "./machineWork";
 import {
+  inUpdateOrder,
+  NO_UPDATE_CHOICE,
   type RestartingMachine,
-  type UpdateEverythingRow,
-  toggled,
+  T3_CODE_UPDATE,
+  tickUpdates,
   type UpdateChoice,
+  type UpdateEverythingRow,
+  updateKindsOf,
+  updateTickState,
 } from "./updateEverything.logic";
-import { Checkbox } from "../ui/checkbox";
-
-const runningThreadCountAtom = Atom.family((environmentIds: string) =>
-  Atom.make((get) =>
-    environmentIds
-      .split("\n")
-      .filter((id) => id !== "")
-      .reduce(
-        (count, id) =>
-          count +
-          get(environmentThreadShells.environmentThreadsAtom(EnvironmentId.make(id))).filter(
-            isRunningThread,
-          ).length,
-        0,
-      ),
-  ).pipe(Atom.withLabel(`update-everything-running-threads:${environmentIds}`)),
-);
 
 interface UpdateEverythingDialogProps {
   readonly open: boolean;
@@ -51,11 +38,10 @@ interface UpdateEverythingDialogProps {
   readonly version: string | null;
   /** `version` is where servers move to; this app has no update in this run. */
   readonly serversOnly?: boolean;
-  readonly providerCount: number;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
   readonly onConfirm: () => void;
-  /** Overrides the "Update N machines?" title, for an update-track switch. */
+  /** Overrides the "Update machines" title, for an update-track switch. */
   readonly title?: string;
   readonly confirmLabel?: string;
   readonly notes?: ReadonlyArray<string>;
@@ -66,9 +52,9 @@ interface UpdateEverythingDialogProps {
   readonly busy?: boolean;
   /** Machines are still looking for provider updates, so more rows can appear. */
   readonly checking?: boolean;
-  /** What can be ticked once the user chooses: T3 Code, and each provider with an update. */
+  /** The columns: T3 Code, and each agent program with an update. */
   readonly kinds?: ReadonlyArray<{ readonly id: string; readonly label: string }>;
-  /** Null updates everything. */
+  /** Without it there are no ticks: a track switch moves all of the machines. */
   readonly choice?: UpdateChoice | null;
   readonly onChoiceChange?: (choice: UpdateChoice) => void;
 }
@@ -90,7 +76,9 @@ export function UpdateEverythingDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <AlertDialogPopup
-        className="sm:max-w-xl"
+        // Starts at a fixed height, so a machine that turns up does not move the others.
+        className="sm:row-start-1 sm:row-end-4 sm:mt-[12vh] sm:max-h-[calc(100%-12vh)] sm:max-w-3xl sm:self-start"
+        data-plain-buttons=""
         initialFocus={cancelRef}
         finalFocus={(closeType) => closeType === "keyboard"}
       >
@@ -101,21 +89,21 @@ export function UpdateEverythingDialog({
 }
 
 const APP_LABELS = {
-  "this-app": msg("This app"),
   server: msg("Server"),
-  "desktop-app": msg("Desktop app"),
-  "server-and-app": msg("Server and app"),
+  "desktop-app": msg("Server, app"),
+  "server-and-app": msg("Server, app"),
   app: msg("App"),
 } as const;
 
-/** The button that opened the choice is gone by then. */
-const focusFirstCheckbox = (group: HTMLElement | null) =>
-  group?.querySelector<HTMLElement>("[role=checkbox]")?.focus();
+const cellClass =
+  "h-9 border-b border-border pe-6 py-1.5 text-start align-middle font-normal whitespace-nowrap";
+/** One height for ticks and words, so that they stand on one line. */
+const lineClass = "flex h-5 items-center gap-2";
+const machineCellClass = cn(cellClass, "sticky start-0 z-1 bg-background");
 
 function UpdateEverythingDialogContent({
   version,
   serversOnly = false,
-  providerCount,
   rows,
   restarts,
   onConfirm,
@@ -132,60 +120,36 @@ function UpdateEverythingDialogContent({
   onChoiceChange,
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
-  const m = useMessages();
-  const stopped = useAtomValue(
-    runningThreadCountAtom(
-      restarts
-        .filter((machine) => !machine.continuesThreads)
-        .map((machine) => machine.environmentId)
-        .join("\n"),
-    ),
+  const work = useAtomValue(
+    machineWorkAtom(environmentIdsKey(rows.flatMap(({ environmentId }) => environmentId ?? []))),
   );
-  const continuing = useAtomValue(
-    runningThreadCountAtom(
-      restarts
-        .filter((machine) => machine.continuesThreads)
-        .map((machine) => machine.environmentId)
-        .join("\n"),
-    ),
-  );
+  const runningOn = (environmentId: EnvironmentId) => work.get(environmentId)?.running ?? 0;
+  const sum = (machines: ReadonlyArray<RestartingMachine>) =>
+    machines.reduce((count, { environmentId }) => count + runningOn(environmentId), 0);
+  const stopped = sum(restarts.filter((machine) => !machine.continuesThreads));
+  const continuing = sum(restarts.filter((machine) => machine.continuesThreads));
   const running = stopped + continuing;
-  const restarting = new Set(restarts.map((machine) => machine.environmentId));
-  const listed = rows.filter((row) => row.app !== null || row.providers.length > 0);
-  const updating = listed.filter((row) => row.leftOut !== true);
-  const canChoose =
-    onChoiceChange !== undefined && choice === null && (kinds.length > 1 || listed.length > 1);
-  const skipped = rows.filter((row) => row.skipped !== null);
-  const hasNothingToUpdate = title === undefined && updating.length === 0;
-  const hasBody =
-    notes.length > 0 ||
-    listed.length > 0 ||
-    skipped.length > 0 ||
-    choice !== null ||
-    releaseNotes !== null;
+  const offered = rows.filter((row) => updateKindsOf(row).length > 0);
+  const updating =
+    choice === null
+      ? offered.length
+      : offered.filter((row) => updateTickState(choice, rows, { row }) !== "off").length;
+  const hasBody = notes.length > 0 || rows.length > 0 || releaseNotes !== null;
 
   return (
     <>
       <AlertDialogHeader className="shrink-0">
         <AlertDialogTitle>
           {title ??
-            (updating.length === 0
-              ? choice !== null
-                ? gt`Nothing chosen`
-                : checking
-                  ? gt`Checking for updates…`
-                  : skipped.length > 0
-                    ? gt`Nothing to update`
-                    : gt`Up to date`
-              : gt`${plural(
-                  { count: updating.length },
-                  {
-                    one: part`Update ${{ count: updating.length }} machine?`,
-                    other: part`Update ${{ count: updating.length }} machines?`,
-                  },
-                )}`)}
+            (offered.length > 0
+              ? gt`Update machines`
+              : checking
+                ? gt`Checking for updates…`
+                : rows.length > 0
+                  ? gt`Nothing to update`
+                  : gt`Up to date`)}
         </AlertDialogTitle>
-        {!hasNothingToUpdate ? (
+        {title !== undefined || offered.length > 0 ? (
           <AlertDialogDescription>
             {version === null ? null : serversOnly ? (
               // Servers move to this app's version, which is not always the newest release.
@@ -200,19 +164,8 @@ function UpdateEverythingDialogContent({
                 T3 Code <span className="font-mono text-xs">{version}</span>
               </>
             )}
-            {version !== null && providerCount > 0 ? " · " : null}
-            {providerCount > 0
-              ? gt`${plural(
-                  { count: providerCount },
-                  {
-                    one: part`${{ count: providerCount }} provider update`,
-                    other: part`${{ count: providerCount }} provider updates`,
-                  },
-                )}`
-              : null}
-            {checking
-              ? `${version !== null || providerCount > 0 ? " · " : ""}${gt`Checking for more…`}`
-              : null}
+            {version !== null && checking ? " · " : null}
+            {checking ? gt`Checking for more…` : null}
           </AlertDialogDescription>
         ) : null}
       </AlertDialogHeader>
@@ -224,140 +177,13 @@ function UpdateEverythingDialogContent({
                 {note}
               </p>
             ))}
-            {choice !== null ? (
-              <div
-                ref={focusFirstCheckbox}
-                role="group"
-                aria-label={gt`What to update`}
-                className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm"
-              >
-                {kinds.map((kind) => (
-                  <label key={kind.id} className="flex cursor-pointer items-center gap-2">
-                    <Checkbox
-                      checked={choice.kinds.has(kind.id)}
-                      onCheckedChange={() =>
-                        onChoiceChange?.({ ...choice, kinds: toggled(choice.kinds, kind.id) })
-                      }
-                    />
-                    {kind.label}
-                  </label>
-                ))}
-              </div>
-            ) : null}
-            {/* Machine names truncate first. Provider lists wrap between names, never inside one. */}
-            {listed.length > 0 ? (
-              <div
-                role="table"
-                className="grid grid-cols-[minmax(4rem,max-content)_max-content_minmax(min-content,1fr)_max-content] gap-x-4 text-sm"
-              >
-                <div
-                  role="row"
-                  className="col-span-full grid grid-cols-subgrid border-b pb-1.5 text-muted-foreground text-xs"
-                >
-                  <span role="columnheader">
-                    <T>Machine</T>
-                  </span>
-                  <span role="columnheader">T3 Code</span>
-                  <span role="columnheader">
-                    <T>Providers</T>
-                  </span>
-                  <span role="columnheader" />
-                </div>
-                {listed.map((row) => (
-                  <div
-                    key={row.environmentId ?? "this-app"}
-                    role="row"
-                    className={cn(
-                      "col-span-full grid grid-cols-subgrid border-b border-border/50 py-1.5 last:border-b-0",
-                      row.leftOut && "text-muted-foreground",
-                    )}
-                  >
-                    <span role="cell" className="flex min-w-0 items-center gap-2 self-start">
-                      {choice !== null ? (
-                        <Checkbox
-                          aria-label={row.label}
-                          checked={row.leftOut !== true}
-                          onCheckedChange={() =>
-                            onChoiceChange?.({
-                              ...choice,
-                              leftOut: toggled(choice.leftOut, row.environmentId),
-                            })
-                          }
-                        />
-                      ) : null}
-                      <span className="max-w-32 min-w-0">
-                        <span className="sr-only">{row.label}</span>
-                        <MiddleTruncate value={row.label} aria-hidden />
-                      </span>
-                    </span>
-                    <span role="cell">
-                      {row.app !== null ? m(APP_LABELS[row.app]) : null}
-                      {row.app === null && row.skipped !== null ? (
-                        <span className="text-muted-foreground">
-                          <T>Skipped</T>
-                        </span>
-                      ) : null}
-                      {row.appNote ? (
-                        <span className="block max-w-44 whitespace-normal text-muted-foreground text-xs">
-                          <T>
-                            its app <Var>{row.appNote}</Var>
-                          </T>
-                        </span>
-                      ) : null}
-                      {row.app === "this-app" ? (
-                        <span className="block text-muted-foreground text-xs">
-                          {row.leftOut ? (
-                            <T>
-                              stays on <Var>{APP_VERSION}</Var>
-                            </T>
-                          ) : (
-                            <T>restarts last</T>
-                          )}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span role="cell">
-                      {row.providers.map((provider, index) => (
-                        <Fragment key={provider}>
-                          <span className="whitespace-nowrap">{provider}</span>
-                          {index < row.providers.length - 1 ? ", " : null}
-                        </Fragment>
-                      ))}
-                    </span>
-                    <span role="cell" className="text-right">
-                      {row.environmentId !== null && restarting.has(row.environmentId) ? (
-                        <RunningThreads environmentId={row.environmentId} />
-                      ) : null}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {skipped.length > 0 ? (
-              <Collapsible>
-                <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground data-panel-open:[&_svg]:rotate-90">
-                  <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
-                  {gt`${plural(
-                    { count: skipped.length },
-                    {
-                      one: part`${{ count: skipped.length }} skipped`,
-                      other: part`${{ count: skipped.length }} skipped`,
-                    },
-                  )}`}
-                </CollapsibleTrigger>
-                <CollapsiblePanel>
-                  <div className="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-3 gap-y-0.5 pt-1.5 ps-4.5 text-muted-foreground text-xs">
-                    {skipped.map((row) => (
-                      <Fragment key={row.environmentId ?? "this-app"}>
-                        <span className="max-w-32 min-w-0">
-                          <MiddleTruncate value={row.label} />
-                        </span>
-                        <span className="wrap-anywhere">{row.skipped}</span>
-                      </Fragment>
-                    ))}
-                  </div>
-                </CollapsiblePanel>
-              </Collapsible>
+            {rows.length > 0 ? (
+              <UpdateTable
+                {...inUpdateOrder(choice ?? NO_UPDATE_CHOICE, rows, kinds)}
+                runningOn={runningOn}
+                choice={choice}
+                onChoiceChange={onChoiceChange}
+              />
             ) : null}
             {releaseNotes !== null ? (
               <section aria-label={gt`Update release notes`} className="border-t pt-3">
@@ -404,43 +230,239 @@ function UpdateEverythingDialogContent({
                     },
                   )}`}`}
           </p>
+        ) : updating > 0 ? (
+          <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
+            <T>Nothing running will be interrupted.</T>
+          </p>
         ) : null}
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>
           <T>Cancel</T>
         </AlertDialogClose>
-        {canChoose ? (
-          <Button
-            variant="outline"
-            onClick={() =>
-              onChoiceChange({ kinds: new Set(kinds.map((kind) => kind.id)), leftOut: new Set() })
-            }
-          >
-            <T>Choose…</T>
-          </Button>
-        ) : null}
         <Button
-          disabled={disabledReason !== null || busy || hasNothingToUpdate}
+          disabled={disabledReason !== null || busy || (title === undefined && updating === 0)}
           onClick={onConfirm}
         >
-          {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}
+          {confirmLabel ??
+            (updating === 0
+              ? gt({ context: "verb, confirms the update" })`Update`
+              : gt`Update ${{ count: updating }}`)}
         </Button>
       </AlertDialogFooter>
     </>
   );
 }
 
-function RunningThreads({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const count = useAtomValue(runningThreadCountAtom(environmentId));
+function UpdateTable({
+  rows,
+  kinds,
+  runningOn,
+  choice,
+  onChoiceChange,
+}: {
+  readonly rows: ReadonlyArray<UpdateEverythingRow>;
+  readonly kinds: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+  readonly runningOn: (environmentId: EnvironmentId) => number;
+  readonly choice: UpdateChoice | null;
+  readonly onChoiceChange: ((choice: UpdateChoice) => void) | undefined;
+}) {
   const gt = useGT();
-  return count > 0 ? (
-    <span className="whitespace-nowrap text-warning">
-      {gt`${plural(
-        { count: count },
-        {
-          one: part`${{ count }} running`,
-          other: part`${{ count }} running`,
-        },
-      )}`}
-    </span>
-  ) : null;
+  const providers = kinds.filter(({ id }) => id !== T3_CODE_UPDATE);
+
+  const tick = (part: { row?: UpdateEverythingRow; kind?: string }, name: string) => {
+    if (choice === null) return null;
+    const isOffered = (part.row ? [part.row] : rows).some((row) =>
+      updateKindsOf(row).some((kind) => part.kind === undefined || part.kind === kind),
+    );
+    const state = updateTickState(choice, rows, part);
+    return (
+      <Checkbox
+        aria-label={name}
+        variant="contrast"
+        disabled={!isOffered}
+        checked={state === "on"}
+        indeterminate={state === "some"}
+        onCheckedChange={() => onChoiceChange?.(tickUpdates(choice, rows, part))}
+      />
+    );
+  };
+  // A native label also ticks from the words beside the box.
+  const labelClass = cn(lineClass, choice !== null && "cursor-pointer");
+
+  return (
+    <div className="overflow-x-auto pb-1">
+      <table className="w-full border-separate border-spacing-0 text-sm">
+        <thead className="text-muted-foreground">
+          <tr>
+            <th scope="col" className={machineCellClass}>
+              <label className={labelClass}>
+                {tick({}, gt`Everything`)}
+                <T>Machine</T>
+              </label>
+            </th>
+            <th scope="col" className={cellClass}>
+              <label className={labelClass}>
+                {tick({ kind: T3_CODE_UPDATE }, gt`T3 Code on all machines`)}
+                T3 Code
+              </label>
+            </th>
+            {providers.map(({ id, label }) => (
+              <th key={id} scope="col" className={cellClass}>
+                <label className={cn(labelClass, "h-auto flex-col items-start gap-1")}>
+                  {tick({ kind: id }, gt`${{ name: label }} on all machines`)}
+                  {label}
+                </label>
+              </th>
+            ))}
+            {/* Takes the width that is left, so the other columns are as wide as their content. */}
+            <th scope="col" className={cn(cellClass, "w-full pe-0")}>
+              <span className="sr-only">
+                <T>Running threads</T>
+              </span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const isSkipped = updateKindsOf(row).length === 0;
+            const running = row.environmentId === null ? 0 : runningOn(row.environmentId);
+            return (
+              <tr key={row.environmentId ?? "this-app"}>
+                <th scope="row" className={machineCellClass}>
+                  <label className={labelClass}>
+                    {tick({ row }, gt`Everything on ${{ machine: row.label }}`)}
+                    <span className={cn("max-w-24 min-w-0 sm:max-w-40", isSkipped && "opacity-64")}>
+                      <span className="sr-only">{row.label}</span>
+                      <MiddleTruncate value={row.label} aria-hidden />
+                    </span>
+                  </label>
+                </th>
+                {isSkipped ? (
+                  <td
+                    className={cn(cellClass, "max-w-0 whitespace-normal")}
+                    colSpan={providers.length + 1}
+                  >
+                    <span className="opacity-64">{row.skipped}</span>
+                  </td>
+                ) : (
+                  <>
+                    <td className={cellClass}>
+                      <T3CodeCell
+                        row={row}
+                        stays={
+                          choice !== null &&
+                          updateTickState(choice, rows, { row, kind: T3_CODE_UPDATE }) === "off"
+                        }
+                        labelClass={labelClass}
+                      >
+                        {tick(
+                          { row, kind: T3_CODE_UPDATE },
+                          gt`T3 Code on ${{ machine: row.label }}`,
+                        )}
+                      </T3CodeCell>
+                    </td>
+                    {providers.map(({ id, label }) => {
+                      const provider = row.providers.find(({ kind }) => kind === id);
+                      const name = gt`${{ name: label }} on ${{ machine: row.label }}`;
+                      return (
+                        <td key={id} className={cellClass}>
+                          {provider === undefined ? (
+                            <span className={cn(lineClass, "text-muted-foreground")}>–</span>
+                          ) : provider.needsIdle ? (
+                            <Tooltip>
+                              <TooltipTrigger render={<span className={cn(lineClass, "w-fit")} />}>
+                                {tick({ row, kind: id }, name) ?? label}
+                              </TooltipTrigger>
+                              <TooltipPopup>
+                                <T>
+                                  This update needs the <Var>{label}</Var> chats there to end first.
+                                </T>
+                              </TooltipPopup>
+                            </Tooltip>
+                          ) : (
+                            <span className={lineClass}>
+                              {tick({ row, kind: id }, name) ?? label}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </>
+                )}
+                <td className={cn(cellClass, "pe-0 text-end")}>
+                  {running > 0 ? (
+                    <span
+                      className={cn(lineClass, "justify-end font-semibold text-warning-foreground")}
+                    >
+                      {gt`${plural(
+                        { count: running },
+                        {
+                          one: part`${{ count: running }} running`,
+                          other: part`${{ count: running }} running`,
+                        },
+                      )}`}
+                    </span>
+                  ) : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Which parts of T3 Code move on a machine. What else is worth knowing is in its hint. */
+function T3CodeCell({
+  row,
+  stays,
+  labelClass,
+  children,
+}: {
+  readonly row: UpdateEverythingRow;
+  readonly stays: boolean;
+  readonly labelClass: string;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  if (row.app === null && row.skipped === null) {
+    return <span className={cn(lineClass, "text-muted-foreground")}>–</span>;
+  }
+  const parts =
+    row.app === "this-app"
+      ? // Its server, when it runs one, moves with it.
+        row.environmentId === null
+        ? "app"
+        : "server-and-app"
+      : row.app;
+  const hint =
+    row.app === null
+      ? row.skipped
+      : row.app === "this-app"
+        ? stays
+          ? gt`This app stays on ${{ version: APP_VERSION }}.`
+          : gt`This app restarts last.`
+        : row.appNote
+          ? gt`Its app ${{ reason: row.appNote }}.`
+          : null;
+  const content =
+    parts === null ? (
+      <span className={cn(lineClass, "text-muted-foreground")}>
+        <T>Skipped</T>
+      </span>
+    ) : (
+      <label className={labelClass}>
+        {children}
+        {m(APP_LABELS[parts])}
+      </label>
+    );
+  return hint === null ? (
+    content
+  ) : (
+    <Tooltip>
+      <TooltipTrigger render={<span className="flex w-fit" />}>{content}</TooltipTrigger>
+      <TooltipPopup>{hint}</TooltipPopup>
+    </Tooltip>
+  );
 }

@@ -909,6 +909,7 @@ export interface UpdateEverythingPlan {
     readonly candidates: ReadonlyArray<{
       readonly driver: ProviderDriverKind;
       readonly displayName?: string | undefined;
+      readonly versionAdvisory?: { readonly updateCommand?: string | null };
     }>;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
@@ -923,9 +924,14 @@ export interface UpdateEverythingRow {
   /** Why its desktop app stays behind while the rest of the row updates. */
   readonly appNote?: string;
   readonly skipped: string | null;
-  readonly providers: ReadonlyArray<string>;
-  /** The user left this machine out; the row shows what it could update. */
-  readonly leftOut?: boolean;
+  /** The agent programs with an update, as column ids. */
+  readonly providers: ReadonlyArray<UpdateRowProvider>;
+}
+
+export interface UpdateRowProvider {
+  readonly kind: string;
+  /** Its update waits for its own chats to end, and gives up when they do not. */
+  readonly needsIdle?: boolean;
 }
 
 interface UpdateCounts {
@@ -1141,23 +1147,161 @@ const providerUpdateKind = (candidate: Parameters<typeof providerUpdateName>[0])
     : candidate.driver;
 
 /** The kind of update that moves this app and the servers, which stay on one version. */
-const T3_CODE_UPDATE = "t3-code";
+export const T3_CODE_UPDATE = "t3-code";
 
-/** What the user picked in the confirm dialog, instead of everything. */
+/**
+ * Codex loads helpers from its installation while it runs, so a package manager cannot replace it
+ * then. The Codex that T3 Code installs itself, which has no command, lands beside the old one.
+ */
+const updatesOnlyWhenIdle = (
+  candidate: UpdateEverythingPlan["providerMachines"][number]["candidates"][number],
+) => candidate.driver === "codex" && typeof candidate.versionAdvisory?.updateCommand === "string";
+
+/** What works on a machine right now; null while it has not said. */
+export type MachineWork = {
+  readonly running: number;
+  readonly drivers: ReadonlySet<string>;
+} | null;
+
+/** The ticks of the update window. */
 export interface UpdateChoice {
-  /** Kinds found after the user started to choose are not in here, so they start unticked. */
-  readonly kinds: ReadonlySet<string>;
-  /** Null stands for this app when it runs no server. */
-  readonly leftOut: ReadonlySet<EnvironmentId | null>;
+  /** By `updateCell`; one that is not in here is not ticked. */
+  readonly ticks: ReadonlyMap<string, boolean>;
+  /** Machines and kinds whose own tick was taken away: what turns up there later stays out. */
+  readonly off: ReadonlySet<string>;
+  /** Machines and kinds as they turned up, so that a new one never moves the others. */
+  readonly seen: ReadonlyArray<string>;
 }
 
-export const toggled = <Value>(values: ReadonlySet<Value>, value: Value): ReadonlySet<Value> => {
-  const next = new Set(values);
-  if (!next.delete(value)) next.add(value);
-  return next;
-};
+export const NO_UPDATE_CHOICE: UpdateChoice = { ticks: new Map(), off: new Set(), seen: [] };
 
-/** What an update run does, narrowed to `choice` when the user made one. */
+const THIS_APP = "this-app";
+const rowId = (environmentId: EnvironmentId | null) => `machine:${environmentId ?? THIS_APP}`;
+const columnId = (kind: string) => `kind:${kind}`;
+
+/** Every server this app hosts moves with the app, so their T3 Code is one tick. */
+export const updateCell = (
+  row: Pick<UpdateEverythingRow, "environmentId" | "app">,
+  kind: string,
+): string =>
+  `${kind}\n${kind === T3_CODE_UPDATE && row.app === "this-app" ? THIS_APP : (row.environmentId ?? THIS_APP)}`;
+
+/** What can be ticked on a machine. */
+export const updateKindsOf = (row: UpdateEverythingRow): ReadonlyArray<string> => [
+  ...(row.app === null ? [] : [T3_CODE_UPDATE]),
+  ...row.providers.map(({ kind }) => kind),
+];
+
+/** Ticks what turned up, unless that would interrupt work or the user took its row or column out. */
+export function withNewUpdates(
+  choice: UpdateChoice,
+  rows: ReadonlyArray<UpdateEverythingRow>,
+  workOf: (environmentId: EnvironmentId | null) => MachineWork,
+): UpdateChoice {
+  const ticks = new Map(choice.ticks);
+  const seen = new Set(choice.seen);
+  const appWorks = rows
+    .filter((row) => row.app === "this-app")
+    .map((row) => workOf(row.environmentId));
+  for (const row of rows) {
+    seen.add(rowId(row.environmentId));
+    for (const kind of updateKindsOf(row)) {
+      seen.add(columnId(kind));
+      const cell = updateCell(row, kind);
+      if (ticks.has(cell)) continue;
+      const works =
+        kind === T3_CODE_UPDATE && row.app === "this-app" ? appWorks : [workOf(row.environmentId)];
+      const needsIdle = row.providers.some(
+        (provider) => provider.kind === kind && provider.needsIdle,
+      );
+      const interrupts =
+        kind === T3_CODE_UPDATE
+          ? works.some((work) => work === null || work.running > 0)
+          : needsIdle && works.some((work) => work === null || work.drivers.has(kind));
+      // Decided once it is known whether something runs there.
+      if (interrupts && works.includes(null)) continue;
+      const isOut = choice.off.has(rowId(row.environmentId)) || choice.off.has(columnId(kind));
+      ticks.set(cell, !interrupts && !isOut);
+    }
+  }
+  return ticks.size === choice.ticks.size && seen.size === choice.seen.length
+    ? choice
+    : { ...choice, ticks, seen: [...seen] };
+}
+
+export type UpdateTickState = "on" | "off" | "some";
+
+/** The cells that the tick of a machine, of a kind, or of both unset (all) stands for. */
+function cellsOf(
+  rows: ReadonlyArray<UpdateEverythingRow>,
+  part: { readonly row?: UpdateEverythingRow; readonly kind?: string },
+): string[] {
+  return (part.row ? [part.row] : rows).flatMap((row) =>
+    updateKindsOf(row).flatMap((kind) =>
+      part.kind === undefined || part.kind === kind ? [updateCell(row, kind)] : [],
+    ),
+  );
+}
+
+export function updateTickState(
+  choice: UpdateChoice,
+  rows: ReadonlyArray<UpdateEverythingRow>,
+  part: Parameters<typeof cellsOf>[1],
+): UpdateTickState {
+  const cells = cellsOf(rows, part);
+  const ticked = cells.filter((cell) => choice.ticks.get(cell) === true).length;
+  return ticked === 0 ? "off" : ticked === cells.length ? "on" : "some";
+}
+
+export function tickUpdates(
+  choice: UpdateChoice,
+  rows: ReadonlyArray<UpdateEverythingRow>,
+  part: Parameters<typeof cellsOf>[1],
+): UpdateChoice {
+  const isOn = updateTickState(choice, rows, part) !== "on";
+  const ticks = new Map(choice.ticks);
+  for (const cell of cellsOf(rows, part)) ticks.set(cell, isOn);
+  const off = new Set(choice.off);
+  // One cell says nothing about its neighbors.
+  if (part.row === undefined || part.kind === undefined) {
+    const lines = [
+      ...(part.kind === undefined ? (part.row ? [part.row] : rows) : []).map((row) =>
+        rowId(row.environmentId),
+      ),
+      ...(part.row === undefined
+        ? part.kind === undefined
+          ? rows.flatMap(updateKindsOf)
+          : [part.kind]
+        : []
+      ).map(columnId),
+    ];
+    for (const line of lines) {
+      if (isOn) off.delete(line);
+      else off.add(line);
+    }
+  }
+  return { ...choice, ticks, off };
+}
+
+/** Machines and kinds in the order they turned up. */
+export function inUpdateOrder<Kind extends { readonly id: string }>(
+  choice: UpdateChoice,
+  rows: ReadonlyArray<UpdateEverythingRow>,
+  kinds: ReadonlyArray<Kind>,
+): { readonly rows: ReadonlyArray<UpdateEverythingRow>; readonly kinds: ReadonlyArray<Kind> } {
+  const place = (id: string) => {
+    const index = choice.seen.indexOf(id);
+    return index === -1 ? choice.seen.length : index;
+  };
+  return {
+    rows: rows.toSorted(
+      (left, right) => place(rowId(left.environmentId)) - place(rowId(right.environmentId)),
+    ),
+    kinds: kinds.toSorted((left, right) => place(columnId(left.id)) - place(columnId(right.id))),
+  };
+}
+
+/** What an update run does, narrowed to `choice`. The rows and kinds stay about all of it. */
 export function planUpdateEverything<
   Machine extends UpdateEverythingPlan["providerMachines"][number],
 >(
@@ -1179,48 +1323,41 @@ export function planUpdateEverything<
   resolve: MessageResolver = mSource,
 ) {
   const localMachines = machines.filter((machine) => machine.hostedByThisApp);
-  const isIn = (environmentId: EnvironmentId | null) => !choice?.leftOut.has(environmentId);
+  const machinesHere = machines.filter(isWithinReach);
   const planFor = (
     localVersion: string | null,
-    keeps: (environmentId: EnvironmentId | null) => boolean,
-    kinds: ReadonlySet<string> | undefined,
+    isIn: (environmentId: EnvironmentId | null, kind: string) => boolean,
   ) => {
+    const takesT3Code = ({ environmentId }: { readonly environmentId: EnvironmentId }) =>
+      isIn(environmentId, T3_CODE_UPDATE);
     // An app that is left out does not hold the servers back: they go where it could go.
-    const servers =
-      kinds?.has(T3_CODE_UPDATE) === false
-        ? { targets: [], skipped: [] }
-        : collectServerUpdateTargets(
-            machines,
-            resolveFleetTargetVersion(
-              localUpdateVersion ?? appVersion,
-              localUpdateVersion === null ? null : registryVersion,
-            ),
-            resolve,
-          );
-    const apps =
-      kinds?.has(T3_CODE_UPDATE) === false
-        ? { updates: [], byHand: [] }
-        : planMachineApps(machines, servers.targets);
+    const { targets, skipped } = collectServerUpdateTargets(
+      machinesHere,
+      resolveFleetTargetVersion(
+        localUpdateVersion ?? appVersion,
+        localUpdateVersion === null ? null : registryVersion,
+      ),
+      resolve,
+    );
+    const apps = planMachineApps(machinesHere, targets);
     const plan = {
-      apps: apps.updates.filter((app) => keeps(app.environmentId)),
-      appsByHand: apps.byHand.filter((app) => keeps(app.environmentId)),
-      localVersion: kinds?.has(T3_CODE_UPDATE) === false ? null : localVersion,
+      apps: apps.updates.filter(takesT3Code),
+      appsByHand: apps.byHand,
+      localVersion,
       localMachines,
-      servers: servers.targets.filter((server) => keeps(server.environmentId)),
-      skipped: servers.skipped.filter((machine) => keeps(machine.environmentId)),
+      servers: targets.filter(takesT3Code),
+      skipped,
       providerMachines: providerMachines.flatMap((machine) => {
-        const candidates = machine.candidates.filter(
-          (candidate) => kinds?.has(providerUpdateKind(candidate)) ?? true,
+        const candidates = machine.candidates.filter((candidate) =>
+          isIn(machine.environmentId, providerUpdateKind(candidate)),
         );
-        return candidates.length > 0 && keeps(machine.environmentId)
-          ? [{ ...machine, candidates }]
-          : [];
+        return candidates.length > 0 ? [{ ...machine, candidates }] : [];
       }),
     };
     return { ...plan, ...describeUpdateEverything(plan, resolve) };
   };
 
-  const everything = planFor(localUpdateVersion, () => true, undefined);
+  const everything = planFor(localUpdateVersion, () => true);
   const kinds = new Map<string, string>();
   if (
     everything.localVersion !== null ||
@@ -1232,28 +1369,25 @@ export function planUpdateEverything<
     for (const candidate of candidates)
       kinds.set(providerUpdateKind(candidate), providerUpdateName(candidate));
 
-  const localIds =
-    localMachines.length === 0 ? [null] : localMachines.map((machine) => machine.environmentId);
-  // The app's update restarts every server it hosts, so leaving one out keeps the app as it is.
+  const isTicked = (row: Parameters<typeof updateCell>[0], kind: string) =>
+    choice === null || choice.ticks.get(updateCell(row, kind)) === true;
   const chosen =
     choice === null
       ? everything
-      : planFor(localIds.every(isIn) ? localUpdateVersion : null, isIn, choice.kinds);
-  const rows =
-    choice === null
-      ? everything.rows
-      : planFor(localUpdateVersion, () => true, choice.kinds).rows.flatMap((row) =>
-          isIn(row.environmentId)
-            ? chosen.rows.filter((own) => own.environmentId === row.environmentId)
-            : row.app !== null || row.providers.length > 0
-              ? [{ ...row, skipped: null, leftOut: true }]
-              : [],
+      : planFor(
+          isTicked({ environmentId: null, app: "this-app" }, T3_CODE_UPDATE)
+            ? localUpdateVersion
+            : null,
+          (environmentId, kind) => isTicked({ environmentId, app: null }, kind),
         );
   return {
     ...chosen,
-    rows,
+    rows: everything.rows,
+    version: everything.version,
     restarts: collectRestartingMachines(machines, chosen.servers, chosen.localVersion !== null),
     kinds: Array.from(kinds, ([id, label]) => ({ id, label })),
+    /** Whether the window offers an update of this app, ticked or not. */
+    offersApp: everything.localVersion !== null,
     // An app that can only be updated by hand is named, but never keeps the button on.
     hasUpdates:
       everything.servers.length > 0 || everything.apps.length > 0 || providerMachines.length > 0,
@@ -1261,14 +1395,18 @@ export function planUpdateEverything<
   };
 }
 
-/** One row per machine: this app's machines first, then servers, provider-only, and skipped. */
+/** Nothing can be done about a machine that is not connected, so the window leaves it out. */
+export const isWithinReach = (
+  machine: Pick<UpdateEverythingMachine, "connected" | "hostedByThisApp">,
+): boolean => machine.connected || machine.hostedByThisApp;
+
+/** One row per machine: servers, provider-only, this app's own, which restart last, and skipped. */
 export function describeUpdateEverything(
   plan: UpdateEverythingPlan,
   resolve: MessageResolver = mSource,
 ): {
   readonly summary: string;
   readonly version: string | null;
-  readonly providerCount: number;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
 } {
   const rows = new Map<EnvironmentId | null, UpdateEverythingRow>();
@@ -1286,14 +1424,6 @@ export function describeUpdateEverything(
     };
     rows.set(environmentId, { ...row, ...change });
   };
-  if (plan.localVersion) {
-    if (plan.localMachines.length === 0) {
-      update(null, resolve(msg("This app")), { app: "this-app" });
-    }
-    for (const machine of plan.localMachines) {
-      update(machine.environmentId, machine.label, { app: "this-app" });
-    }
-  }
   for (const server of plan.servers) {
     update(server.environmentId, server.serverLabel, {
       app: server.selfUpdate === "desktop-managed" ? "desktop-app" : "server",
@@ -1308,10 +1438,19 @@ export function describeUpdateEverything(
   const drivers = new Set<string>();
   for (const machine of plan.providerMachines) {
     const providers = machine.candidates.map((candidate) => {
-      drivers.add(providerUpdateKind(candidate));
-      return providerUpdateName(candidate);
+      const kind = providerUpdateKind(candidate);
+      drivers.add(kind);
+      return { kind, ...(updatesOnlyWhenIdle(candidate) ? { needsIdle: true } : {}) };
     });
     update(machine.environmentId, machine.label, { providers });
+  }
+  if (plan.localVersion) {
+    if (plan.localMachines.length === 0) {
+      update(null, resolve(msg("This app")), { app: "this-app" });
+    }
+    for (const machine of plan.localMachines) {
+      update(machine.environmentId, machine.label, { app: "this-app" });
+    }
   }
   for (const machine of plan.skipped) {
     update(machine.environmentId, machine.label, { skipped: machine.reason });
@@ -1347,7 +1486,6 @@ export function describeUpdateEverything(
       plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
       plan.apps?.[0]?.version ??
       null,
-    providerCount,
     rows: Array.from(rows.values()),
   };
 }

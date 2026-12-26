@@ -9,11 +9,12 @@ On a machine that is always on (up about 22 hours a day for two of the last thre
 Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step. While agents update, the button shows the progress; point at it, or tap it, to see each one. A failed update stays on the button until you dismiss it.
 
 - Hover to preview what will update; click while running to view per-machine progress or retry failures.
-- **Update** in the dialog updates everything listed. **Choose…** lets you pick instead: untick **T3 Code** to update only providers, untick a provider to leave it as it is, or untick a machine to skip it. The computer you are on can be left out too; the others still get the new version. Updating only providers restarts no server.
-- A machine that runs the background service and has the desktop app updates both: **Server and app**, or **App** when only the app is behind. If the app is closed there, it is updated and stays closed. If it is open, it saves what you typed, restarts, and brings its windows back.
-- Some apps need you at that machine; the window says which and why. A Debian package needs your password once (run `t3 update` there), and on macOS you install the new version yourself. An open Windows app older than 0.1.17-rev.7 needs a restart there.
+- The window is a table: a row for each machine, a column for T3 Code and one for each agent program with an update. Tick what you want, cell by cell, or with the tick of a machine, a column or everything (upper left). The computer you are on can be left out too; the others still get the new version. Updating only agent programs restarts no server.
+- Everything starts ticked except **T3 Code** on machines where threads are running, because its restart interrupts them. Tick it if you want it anyway. A Codex you installed yourself starts unticked while a Codex chat runs there. A thread that starts later changes no tick, but the line at the bottom counts what would be interrupted.
+- A machine that runs the background service and has the desktop app updates both: **Server, app**, or **App** when only the app is behind. If the app is closed there, it is updated and stays closed. If it is open, it saves what you typed, restarts, and brings its windows back.
+- Some apps need you at that machine; rest the pointer on **Server** to see why. A Debian package needs your password once (run `t3 update` there), and on macOS you install the new version yourself. An open Windows app older than 0.1.17-rev.7 needs a restart there.
 - An app with unsaved settings or a half-written answer to a question does not restart. Finish that there, then choose **Retry**.
-- Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
+- A machine that can't be updated from here stays in the table, gray, with the reason. A machine that isn't connected isn't listed; it gets its row when it connects.
 - Choose **Later** on the desktop restart countdown to restart when ready.
 
 ## Continue threads after restarts
@@ -37,7 +38,7 @@ Each server checks npm/Homebrew/pnpm using its own local registry and proxy sett
 
 ## Update providers
 
-Open an agent in **Settings → Agents → Accounts and models** and click **Update**, or update several at once with **Settings → Updates → Choose what to update**. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (**Look for agent updates** in **Settings → Updates** must be enabled to fetch model catalog updates.)
+Open an agent in **Settings → Agents → Accounts and models** and click **Update**, or update several at once with **Settings → Updates → Choose what to update**. Running chats keep using their current CLI until they end. Only a Codex you installed yourself, for example with npm, waits: its update stops with a message while a Codex chat runs. New sessions and model catalogs refresh automatically. (**Look for agent updates** in **Settings → Updates** must be enabled to fetch model catalog updates.)
 
 Turn on **Install them automatically** in **Settings → Updates** to install compatible updates when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires **Look for agent updates**).
 

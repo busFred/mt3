@@ -83,7 +83,6 @@ vi.mock("./useUpdateEverything", async () => {
           ...plan,
           summary: "Update everything",
           machines: [],
-          updatesApp: false,
           run: async () => mocks.run(plan.providerMachines),
         };
       }
@@ -91,12 +90,11 @@ vi.mock("./useUpdateEverything", async () => {
         hasUpdates: mocks.hasUpdates,
         summary: "Update everything",
         version: null,
-        providerCount: 0,
         rows: mocks.rows,
         machines: [],
         restarts: [],
         kinds: [],
-        updatesApp: false,
+        offersApp: false,
       };
     },
   };
@@ -159,7 +157,7 @@ describe("SidebarUpdatePill update everything", () => {
     expect(checkForUpdate).toHaveBeenCalledOnce();
   });
 
-  it("avoids an empty 0-machine table and disables Update when only skipped machines remain", async () => {
+  it("names why nothing can be updated on the machines that are left", async () => {
     setup(null, {
       hasUpdates: true,
       rows: [
@@ -167,7 +165,7 @@ describe("SidebarUpdatePill update everything", () => {
           environmentId: null,
           label: "Remote box",
           app: null,
-          skipped: "not connected",
+          skipped: "needs a manual update",
           providers: [],
         },
       ],
@@ -176,13 +174,11 @@ describe("SidebarUpdatePill update everything", () => {
     await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
 
     await expect.element(page.getByText("Nothing to update")).toBeVisible();
-    await expect.element(page.getByText("1 skipped")).toBeVisible();
-    await expect.element(page.getByText("Update 0 machines?")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("table")).not.toBeInTheDocument();
+    await expect.element(page.getByText("needs a manual update")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
   });
 
-  it("updates only what the user leaves ticked after Choose", async () => {
+  it("updates only what the user leaves ticked", async () => {
     const provider = (driver: string) => ({ driver: ProviderDriverKind.make(driver) });
     const at = (label: string, ...drivers: string[]) => ({
       environmentId: EnvironmentId.make(label),
@@ -197,18 +193,14 @@ describe("SidebarUpdatePill update everything", () => {
     ];
     await using screen = await render(<SidebarUpdatePill />);
     await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
-    await userEvent.click(page.getByRole("button", { name: "Choose…" }));
-    await expect.element(page.getByRole("checkbox", { name: "Codex" })).toHaveFocus();
-    await userEvent.click(page.getByRole("checkbox", { name: "Claude" }));
-    await expect.element(page.getByText("Update 2 machines?")).toBeVisible();
-    await userEvent.click(page.getByRole("checkbox", { name: "laptop" }));
-    await expect.element(page.getByText("Update 1 machine?")).toBeVisible();
+    const tick = (name: string) => page.getByRole("checkbox", { name, exact: true });
+    await expect.element(page.getByRole("button", { name: "Update 3" })).toBeEnabled();
 
-    await userEvent.click(page.getByRole("checkbox", { name: "Codex" }));
-    const update = page.getByRole("button", { name: "Update", exact: true });
-    await expect.element(update).toBeDisabled();
-    await userEvent.click(page.getByRole("checkbox", { name: "Codex" }));
-    await userEvent.click(update);
+    await userEvent.click(tick("Claude on all machines"));
+    await userEvent.click(tick("Codex on laptop"));
+    await expect.element(tick("Codex on all machines")).toBePartiallyChecked();
+    await expect.element(tick("Everything on laptop")).not.toBeChecked();
+    await userEvent.click(page.getByRole("button", { name: "Update 1" }));
     expect(mocks.run).toHaveBeenCalledExactlyOnceWith([at("desk", "codex")]);
   });
 
