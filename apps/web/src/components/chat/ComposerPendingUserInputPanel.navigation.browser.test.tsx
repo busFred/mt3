@@ -128,9 +128,9 @@ it("retains answers, selections and question position after leaving chat, includ
   await act(() =>
     requests.onChangeActivePendingUserInputCustomAnswer("question-0", "Keep my text"),
   );
-  await act(() => requests.onAdvanceActivePendingUserInput());
+  await act(() => requests.onAdvanceActivePendingUserInput(false));
   await act(() => requests.onSelectActivePendingUserInputOption("question-1", "Incremental"));
-  await act(() => requests.onAdvanceActivePendingUserInput());
+  await act(() => requests.onAdvanceActivePendingUserInput(false));
   const expected = {
     activePendingQuestionIndex: 2,
     activePendingDraftAnswers: {
@@ -163,7 +163,7 @@ function QuestionPositionProbe(props: ProbeProps) {
       >
         Choose Incremental
       </button>
-      <button type="button" onClick={() => state.onAdvanceActivePendingUserInput()}>
+      <button type="button" onClick={() => state.onAdvanceActivePendingUserInput(false)}>
         Submit
       </button>
     </>
@@ -267,7 +267,7 @@ it("isolates drafts by environment, thread and request and discards only resolve
     await act(() =>
       requests.onChangeActivePendingUserInputCustomAnswer("question-0", `Answer ${index}`),
     );
-    await act(() => requests.onAdvanceActivePendingUserInput());
+    await act(() => requests.onAdvanceActivePendingUserInput(false));
   }
 
   // "first" was answered on another device.

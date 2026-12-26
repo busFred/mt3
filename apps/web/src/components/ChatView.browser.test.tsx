@@ -793,7 +793,7 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
   );
 });
 
-it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
+it("a second Escape in the empty composer shows Stop as Stopping, like a click", async () => {
   const history = threadWithHistory("stopping", 1);
   const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
   const thread = { ...history, runs: [runningRun] };
@@ -802,6 +802,9 @@ it("Escape in the empty composer shows Stop as Stopping, like a click", async ()
   await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
 
   await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByText("Press Escape again to stop")).toBeVisible();
+  expect(dispatchedCommands().map(({ type }) => type)).not.toContain("thread.stop");
   await userEvent.keyboard("{Escape}");
 
   await vi.waitFor(() =>
