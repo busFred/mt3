@@ -197,7 +197,8 @@ The layout has its own default font and sizes (`appearanceFonts.ts`, mirrored in
 
 A VS Code theme's tab, title bar and message box colors are in `workbench` of a theme, not in its color roles:
 an older version refuses a whole theme over one role it does not know. `index.css` uses them only
-under `[data-workbench-colors]`, so other themes keep their look. A theme imported before the message
+under `[data-workbench-colors]`, so other themes keep their look. The tabs of the session list
+(`data-sidebar-list-tab`) use the same ones. A theme imported before the message
 box had colors gets them when it is applied (`withComposerThemeColors`), so nobody imports again.
 
 ## Windows in the VS Code-like layout

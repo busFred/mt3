@@ -431,9 +431,18 @@ grep -n '<WorkspaceHeading' apps/web/src/components/Sidebar.tsx
 grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
 ```
 
-**The headings in the list are bands without gaps:** Workspaces, projects and thread groups go from edge
-to edge, right under each other, with one line of 1 px between them and between a band and its rows, also
-in workspace windows. "No project" is a band like the others, without a dashed frame. Inside a project
+**Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open
+one, flush with the left edge. The rest of their row, the Workspaces band and a workspace's name are one
+darker gray made from the list's color (`sidebar-divider-ground`); the lighter band is for projects and
+groups alone. In a narrow list the room beside the words goes, not the words. Expect four lines:
+
+```bash
+grep -rn 'sidebar-divider-ground' apps/web/src/index.css apps/web/src/components/sidebar/SidebarProjectsHeading.tsx apps/web/src/workspaces/WorkspaceList.tsx
+```
+
+**The headings in the list are bands without gaps:** Workspaces goes from edge to edge, a project's band
+starts at its icon and leaves its arrow on the list's color, and they stand right under each other, with
+one line of 1 px between them and between a band and its rows, also in workspace windows. "No project" is a band like the others, without a dashed frame. Inside a project
 the lines between rows start at its vertical line, and in a thread group at the group's; the strip left of
 it stays plain. The line after a project's last row goes the whole width. Expect one line each:
 

@@ -4884,12 +4884,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onFileDropDraft={handleFileDrop}
                       />,
                     ];
-                    const sectionGap = needsYou.length + draftIds.length + pinnedThreads.length > 0;
                     const projectsHeading = (
                       <SidebarProjectsHeading
-                        className={cn(
-                          (listsWorkspaces || sectionGap || workspace !== null) && "mt-1.5",
-                        )}
                         projectScope={projectScope}
                         onAddProject={openAddProjectCommandPalette}
                         listId={listId}

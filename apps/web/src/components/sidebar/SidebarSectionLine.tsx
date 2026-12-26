@@ -23,6 +23,8 @@ export function SidebarSectionLine() {
  */
 export const SIDEBAR_BAND_CLASS_NAME = "relative -mb-px list-none border-b border-sidebar-border";
 export const SIDEBAR_BAND_TINT_CLASS_NAME = "bg-foreground/9 forced-colors:border";
+/** A project's tint starts at its icon, so its arrow stands on the list's own color. */
+export const SIDEBAR_BAND_TINT_START_CLASS_NAME = "start-5.5";
 
 /**
  * The line under a row in the list. Inside a project it starts beside the project's line, and inside

@@ -32,10 +32,7 @@ import { workspaceThreads } from "./members";
 import type { Workspace } from "./types";
 import { openWorkspaceWindow } from "./windows";
 import { WorkspaceDialog } from "./WorkspaceDialog";
-import {
-  SIDEBAR_BAND_CLASS_NAME,
-  SIDEBAR_BAND_TINT_CLASS_NAME,
-} from "../components/sidebar/SidebarSectionLine";
+import { SIDEBAR_BAND_CLASS_NAME } from "../components/sidebar/SidebarSectionLine";
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 
@@ -66,7 +63,7 @@ export function WorkspaceSection(props: {
         data-sidebar-list-sticky=""
         className={cn(SIDEBAR_BAND_CLASS_NAME, "sticky top-0 -bottom-px z-20 bg-sidebar")}
       >
-        <div className={cn("flex", SIDEBAR_BAND_TINT_CLASS_NAME)}>
+        <div className="sidebar-divider-ground flex forced-colors:border">
           <button
             type="button"
             data-sidebar-row={SECTION_ROW_ID}
@@ -224,7 +221,7 @@ export function WorkspaceHeading({
   return (
     <div
       data-workspace-heading=""
-      className="flex h-7.25 shrink-0 items-center gap-2 border-b border-sidebar-border bg-foreground/9 ps-2 pe-1 text-sm text-sidebar-foreground forced-colors:border"
+      className="flex h-7.25 shrink-0 items-center gap-2 border-b border-sidebar-border sidebar-divider-ground ps-2 pe-1 text-sm text-sidebar-foreground forced-colors:border"
       onContextMenu={(event) => {
         event.preventDefault();
         void showMenu(event, { x: event.clientX, y: event.clientY }, false);

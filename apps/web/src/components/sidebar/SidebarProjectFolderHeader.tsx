@@ -27,7 +27,11 @@ import {
   resolveSidebarStatusDot,
   SidebarDottedIcon,
 } from "./SidebarStatusDot";
-import { SIDEBAR_BAND_CLASS_NAME, SIDEBAR_BAND_TINT_CLASS_NAME } from "./SidebarSectionLine";
+import {
+  SIDEBAR_BAND_CLASS_NAME,
+  SIDEBAR_BAND_TINT_CLASS_NAME,
+  SIDEBAR_BAND_TINT_START_CLASS_NAME,
+} from "./SidebarSectionLine";
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
@@ -174,8 +178,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-0",
-          !sessions && "rounded-(--control-radius)",
+          "pointer-events-none absolute inset-y-0 end-0",
+          sessions ? SIDEBAR_BAND_TINT_START_CLASS_NAME : "start-0 rounded-(--control-radius)",
           group.isScratch && !sessions
             ? "border border-dashed border-sidebar-muted-foreground/50"
             : rowColors && !group.isScratch

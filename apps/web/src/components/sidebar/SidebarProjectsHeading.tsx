@@ -31,7 +31,6 @@ export function SidebarProjectsHeading(props: {
   /** The workspace this window belongs to. */
   workspace: Workspace | null;
   onOpenTaskEditor: (open: OpenTaskEditor) => void;
-  className?: string | undefined;
 }) {
   const gt = useGT();
   const { tabs, listId } = props;
@@ -64,29 +63,31 @@ export function SidebarProjectsHeading(props: {
         }
         tabIndex={selected ? 0 : -1}
         onClick={() => tabs?.onOpen(name)}
+        data-sidebar-list-tab=""
         className={cn(
-          "flex h-full shrink-0 cursor-pointer items-center border-b-2 px-0.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          // In a list narrow for its font the room beside the words goes, not the words.
+          "flex h-full min-w-0 px-3.5 @max-[13.8rem]/list-tabs:px-1.5 @max-[11.7rem]/list-tabs:px-0.5 cursor-pointer items-center border-e border-t-2 border-e-sidebar-border text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           selected
-            ? "border-primary font-semibold text-sidebar-foreground"
-            : "border-transparent font-medium forced-colors:border-b-0 forced-colors:pb-0.5 text-sidebar-muted-foreground hover:text-sidebar-foreground",
+            ? "border-t-primary bg-(--surface-raised) font-semibold text-sidebar-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+            : "border-t-transparent font-medium text-sidebar-muted-foreground hover:bg-(--surface-raised) forced-colors:border-t-0",
         )}
       >
-        {content}
+        <span className="min-w-0 truncate">{content}</span>
       </button>
     );
   };
   return (
     <li
       className={cn(
-        "isolate -mb-px flex h-8 shrink-0 list-none items-center gap-1 ps-1.5",
-        props.className,
+        "@container/list-tabs sidebar-divider-ground isolate -mb-px flex h-8 shrink-0 list-none items-center border-b border-sidebar-border",
+        !tabs && "ps-1.5",
       )}
     >
       {tabs ? (
         <div
           role="tablist"
           aria-label={gt`What the list shows`}
-          className="flex h-full min-w-0 flex-1 gap-3"
+          className="flex h-full min-w-0 flex-1"
           onKeyDown={moveByKey}
         >
           {tab("projects", <T context="heading of the project folders">Projects</T>)}
@@ -97,7 +98,7 @@ export function SidebarProjectsHeading(props: {
           <T context="heading of the project folders">Projects</T>
         </h2>
       )}
-      <div className="flex shrink-0 items-center">
+      <div className="flex shrink-0 items-center pe-1 @max-[11.7rem]/list-tabs:pe-0">
         {tabs?.open === "tasks" ? (
           <NewTaskButton workspace={props.workspace} onOpenEditor={props.onOpenTaskEditor} />
         ) : (
