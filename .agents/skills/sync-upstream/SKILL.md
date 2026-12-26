@@ -365,6 +365,15 @@ grep -n 'max-h-\[calc(50%' apps/web/src/components/sidebar/SidebarListParts.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
 ```
 
+**A workspace's name is no part of the title bar:** it stands above the list of its window with "⋯" for Edit
+and Delete, and in the hint of the button that opens a closed list. A suggested name has at most two
+projects, then "a + 3 more". Expect one line each:
+
+```bash
+grep -n '<WorkspaceHeading' apps/web/src/components/Sidebar.tsx
+grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
+```
+
 **The headings in the list are bands without gaps:** Workspaces, projects and thread groups go from edge
 to edge, right under each other, with one line of 1 px between them and between a band and its rows, also
 in workspace windows. "No project" is a band like the others, without a dashed frame. Inside a project

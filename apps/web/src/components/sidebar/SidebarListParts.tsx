@@ -11,6 +11,8 @@ export function SidebarListParts(props: {
   readonly label: string;
   readonly frameRef: Ref<HTMLDivElement>;
   readonly before: ReactNode;
+  /** The workspace whose window this is. */
+  readonly heading: ReactNode;
   readonly hasWorkspaces: boolean;
   readonly topRef: Ref<HTMLUListElement>;
   readonly tabsRef: Ref<HTMLUListElement>;
@@ -26,12 +28,13 @@ export function SidebarListParts(props: {
       className="relative flex min-h-0 flex-1 flex-col overflow-clip [&>:last-child]:min-h-22.5"
     >
       <div className="shrink-0 empty:hidden">{props.before}</div>
+      {props.heading}
       <div
         data-slot="scroll-area-viewport"
         data-sidebar-list-top=""
         className={cn(
           "min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]",
-          "max-h-[calc(50%---spacing(9.5))]",
+          props.heading ? "max-h-[calc(50%---spacing(16.75))]" : "max-h-[calc(50%---spacing(9.5))]",
           props.hasWorkspaces && "min-h-7.25",
         )}
       >

@@ -354,7 +354,7 @@ import {
 } from "./sidebar/SidebarProjectsHeading";
 import { SidebarTaskList, type OpenTaskEditor, SidebarTaskEditor } from "./sidebar/SidebarTaskList";
 import { SidebarProjectLine, sidebarRowLineClassName } from "./sidebar/SidebarSectionLine";
-import { WorkspaceSection } from "../workspaces/WorkspaceList";
+import { WorkspaceHeading, WorkspaceSection } from "../workspaces/WorkspaceList";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -4455,6 +4455,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       />
                     ) : null
                   }
+                  heading={
+                    workspace === null ? null : (
+                      <WorkspaceHeading
+                        workspace={workspace}
+                        onEdit={() => setEditingWorkspace(true)}
+                      />
+                    )
+                  }
                   hasWorkspaces={listsWorkspaces}
                   topRef={attachTopRef}
                   tabsRef={attachTabsRef}
@@ -4881,7 +4889,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const sectionGap = needsYou.length + draftIds.length + pinnedThreads.length > 0;
                     const projectsHeading = (
                       <SidebarProjectsHeading
-                        className={cn((listsWorkspaces || sectionGap) && "mt-1.5")}
+                        className={cn(
+                          (listsWorkspaces || sectionGap || workspace !== null) && "mt-1.5",
+                        )}
                         projectScope={projectScope}
                         onAddProject={openAddProjectCommandPalette}
                         listId={listId}

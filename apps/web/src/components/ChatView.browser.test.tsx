@@ -2263,10 +2263,13 @@ it("shows one thread in the main window and in a workspace, each with its own li
     }, FIRST_DRAW);
   };
   const view = await openWindow();
-  // The tabs of the list stay while its projects scroll.
-  for (const part of ['[role="tab"][aria-controls]:not([data-chat-pane-title-bar] *)']) {
+  // The name of the workspace and the tabs of the list stay while its projects scroll.
+  for (const part of [
+    "[data-workspace-heading]",
+    '[role="tab"][aria-controls]:not([data-chat-pane-title-bar] *)',
+  ]) {
     const stays = view.document.querySelector(`[data-app-sidebar] ${part}`)!;
-    expect(stays.textContent).toMatch(/^Projects$/);
+    expect(stays.textContent).toMatch(/^(Tabs|Projects)$/);
     expect(stays.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   }
   const clickRow = (doc: Document, thread: FakeThread) =>

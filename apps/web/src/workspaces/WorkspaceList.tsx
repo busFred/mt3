@@ -10,8 +10,9 @@ import type {
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
 import {
@@ -188,7 +189,29 @@ function workspaceDot(
   );
 }
 
-function WorkspaceRow({
+function useWorkspaceMenu(workspace: Workspace, onEdit: () => void) {
+  const gt = useGT();
+  const m = useMessages();
+  return async (event: MouseEvent, at: { x: number; y: number }, offersOpen: boolean) => {
+    const clicked = await readLocalApi()?.contextMenu.show(
+      [
+        ...(offersOpen
+          ? [{ id: "open" as const, label: gt({ context: "verb, open the workspace" })`Open` }]
+          : []),
+        { id: "edit", label: gt`Edit` },
+        { id: "delete", label: gt`Delete workspace`, separatorBefore: true, destructive: true },
+      ],
+      at,
+      contextMenuSourceOf(event),
+    );
+    if (clicked === "open") openWorkspaceWindow(workspace.id);
+    else if (clicked === "edit") onEdit();
+    else if (clicked === "delete") deleteWithUndo(workspace, m);
+  };
+}
+
+/** Which workspace a window belongs to, above its list. */
+export function WorkspaceHeading({
   workspace,
   onEdit,
 }: {
@@ -196,6 +219,60 @@ function WorkspaceRow({
   readonly onEdit: () => void;
 }) {
   const gt = useGT();
+  const showMenu = useWorkspaceMenu(workspace, onEdit);
+  const [cutOffName, setCutOffName] = useState<string | null>(null);
+  return (
+    <div
+      data-workspace-heading=""
+      className="flex h-7.25 shrink-0 items-center gap-2 border-b border-sidebar-border bg-foreground/9 ps-2 pe-1 text-sm text-sidebar-foreground forced-colors:border"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        void showMenu(event, { x: event.clientX, y: event.clientY }, false);
+      }}
+    >
+      <LayoutGridIcon aria-hidden className="size-4 shrink-0" />
+      <SharedTooltipTrigger
+        label={workspace.name}
+        disabled={cutOffName !== workspace.name}
+        align="start"
+        render={
+          <h2
+            ref={(name) => {
+              if (name === null) return;
+              return observeResize(name, () =>
+                setCutOffName(name.scrollWidth > name.clientWidth ? workspace.name : null),
+              );
+            }}
+            className="min-w-0 flex-1 truncate font-semibold"
+            dir="auto"
+          />
+        }
+      >
+        {workspace.name}
+      </SharedTooltipTrigger>
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-haspopup="menu"
+        aria-label={gt`Workspace actions`}
+        onClick={(event) => {
+          const { left, bottom } = event.currentTarget.getBoundingClientRect();
+          void showMenu(event, { x: left, y: bottom }, false);
+        }}
+      >
+        <EllipsisIcon aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
+function WorkspaceRow({
+  workspace,
+  onEdit,
+}: {
+  readonly workspace: Workspace;
+  readonly onEdit: () => void;
+}) {
   const m = useMessages();
   const dot = workspaceDot(
     workspace,
@@ -203,21 +280,7 @@ function WorkspaceRow({
     useProjects(),
     useUiStateStore((state) => state.threadLastVisitedAtById),
   );
-  const onContextMenu = async (event: MouseEvent) => {
-    event.preventDefault();
-    const clicked = await readLocalApi()?.contextMenu.show(
-      [
-        { id: "open", label: gt({ context: "verb, open the workspace" })`Open` },
-        { id: "edit", label: gt`Edit` },
-        { id: "delete", label: gt`Delete workspace`, separatorBefore: true, destructive: true },
-      ],
-      { x: event.clientX, y: event.clientY },
-      contextMenuSourceOf(event),
-    );
-    if (clicked === "open") openWorkspaceWindow(workspace.id);
-    else if (clicked === "edit") onEdit();
-    else if (clicked === "delete") deleteWithUndo(workspace, m);
-  };
+  const showMenu = useWorkspaceMenu(workspace, onEdit);
   return (
     <li className="border-b border-sidebar-border">
       <button
@@ -227,7 +290,10 @@ function WorkspaceRow({
         data-sidebar-row={`workspace:${workspace.id}`}
         className="flex w-full cursor-pointer items-center gap-2 py-1.25 ps-2 pe-2.5 text-start text-sm leading-4.5 font-medium text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={() => openWorkspaceWindow(workspace.id)}
-        onContextMenu={(event) => void onContextMenu(event)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          void showMenu(event, { x: event.clientX, y: event.clientY }, true);
+        }}
       >
         <SidebarDottedIcon dot={dot}>
           <LayoutGridIcon aria-hidden className="size-4" />

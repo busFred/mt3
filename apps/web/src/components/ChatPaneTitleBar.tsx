@@ -9,7 +9,7 @@ import { cn } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { SidebarTrigger } from "./ui/sidebar";
+import { SidebarTrigger, useSidebar } from "./ui/sidebar";
 import { observeResize } from "../lib/observeResize";
 
 export const EMPTY_CHAT_PANE_ATOM = Atom.make(null);
@@ -42,6 +42,33 @@ export function titleBarStripStyle(
   };
 }
 
+function SidebarToggle({ name }: { name: string | undefined }) {
+  const gt = useGT();
+  const { open } = useSidebar();
+  const shortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "sidebar.toggle",
+  );
+  return (
+    <SharedTooltipTrigger
+      render={
+        <SidebarTrigger variant="ghost" className="me-1.5" aria-label={gt`Toggle main sidebar`} />
+      }
+      label={
+        <>
+          {name === undefined || open ? null : (
+            <span className="block font-medium" dir="auto">
+              {name}
+            </span>
+          )}
+          {shortcut ? gt`Toggle main sidebar (${{ shortcut }})` : gt`Toggle main sidebar`}
+        </>
+      }
+      side="bottom"
+    />
+  );
+}
+
 /** The top row of a window: its buttons at both ends, and the tabs between them. */
 export function ChatPaneTitleBar({
   controlsRef,
@@ -55,13 +82,12 @@ export function ChatPaneTitleBar({
   settingsOpen?: boolean;
   /** A window without the session list has neither its button nor the search. */
   hasSidebar?: boolean;
-  /** Stands before the tabs, where one could not tell the window otherwise. */
+  /** What the list is about, which its button tells while the list is closed. */
   name?: string | undefined;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "commandPalette.toggle");
-  const sidebarShortcut = shortcutLabelForCommand(keybindings, "sidebar.toggle");
   const bar = useRef<HTMLElement>(null);
   const left = useRef<HTMLDivElement>(null);
   const right = useRef<HTMLDivElement>(null);
@@ -99,29 +125,10 @@ export function ChatPaneTitleBar({
         {hasSidebar ? (
           <>
             <span className="w-(--workspace-controls-left) shrink-0" />
-            <SharedTooltipTrigger
-              render={
-                <SidebarTrigger
-                  variant="ghost"
-                  className="me-1.5"
-                  aria-label={gt`Toggle main sidebar`}
-                />
-              }
-              label={
-                sidebarShortcut
-                  ? gt`Toggle main sidebar (${{ shortcut: sidebarShortcut }})`
-                  : gt`Toggle main sidebar`
-              }
-              side="bottom"
-            />
+            <SidebarToggle name={name} />
           </>
         ) : (
           <span className="shrink-0 [[data-popout-window-buttons]_&]:w-[var(--desktop-window-controls-inset,90px)]" />
-        )}
-        {name === undefined ? null : (
-          <span className="max-w-40 truncate ps-1 pe-3 text-sm font-semibold" dir="auto">
-            {name}
-          </span>
         )}
       </div>
       <div
