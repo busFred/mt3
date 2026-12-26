@@ -780,6 +780,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* The pictures of a message fade where more are cut off; the scrollbar below them does not. */
+@utility sent-pictures-row {
+  --cut-start: 0px;
+  --cut-end: 0px;
+
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 50%, transparent) transparent;
+
+  mask:
+    linear-gradient(
+        to right,
+        transparent,
+        black var(--cut-start),
+        black calc(100% - var(--cut-end)),
+        transparent
+      )
+      top / 100% 5rem no-repeat,
+    linear-gradient(black, black) bottom / 100% calc(100% - 5rem) no-repeat;
+
+  &[data-cut-start] {
+    --cut-start: 2rem;
+  }
+
+  &[data-cut-end] {
+    --cut-end: 2rem;
+  }
+}
+
 @utility live-activity-focus {
   --live-activity-focus-width: 4.5rem;
 

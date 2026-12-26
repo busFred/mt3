@@ -70,6 +70,7 @@ import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { hoverPreviewProps } from "../media/hoverPreview";
+import { PictureNumber } from "../media/PictureNumber";
 
 function ComposerAttachmentUploadProgress({
   id,
@@ -192,6 +193,7 @@ function SnapShotAttachmentFrame({
 export function ComposerAttachmentMediaRow({
   images,
   expandedImages,
+  pictureNumbers,
   preparingImages,
   videos,
   pendingSnapShotAnimations,
@@ -213,6 +215,7 @@ export function ComposerAttachmentMediaRow({
 }: {
   readonly images: ReadonlyArray<ComposerImageAttachment>;
   readonly expandedImages: ReadonlyArray<ComposerImageAttachment>;
+  readonly pictureNumbers: ReadonlyMap<string, number>;
   readonly preparingImages: ReadonlyArray<PreparingComposerImage>;
   readonly videos: ReadonlyArray<ComposerFileAttachment>;
   readonly pendingSnapShotAnimations: ReadonlyArray<PendingSnapShotAnimation>;
@@ -263,6 +266,7 @@ export function ComposerAttachmentMediaRow({
           const upload =
             ready && supportsAttachmentUploads ? uploadsByImageId[image.id] : undefined;
           const source = ready?.source;
+          const pictureNumber = pictureNumbers.get(image.id);
           const snapShotAnimationPending =
             source?.kind === "snap-shot" && pendingSnapShotIdSet.has(image.id);
           const snapShotArrival =
@@ -335,13 +339,22 @@ export function ComposerAttachmentMediaRow({
                   )}
                 />
               ) : null}
+              {pictureNumber === undefined ? null : (
+                <PictureNumber
+                  value={pictureNumber}
+                  className="pointer-events-none absolute start-0 top-0"
+                />
+              )}
               {nonPersistedImageIdSet.has(image.id) && (
                 <SharedTooltipTrigger
                   render={
                     <span
                       role="img"
                       aria-label={gt`Draft attachment may not persist`}
-                      className="absolute left-1 top-1 inline-flex items-center justify-center rounded bg-background/85 p-0.5 text-warning-foreground"
+                      className={cn(
+                        "absolute left-1 inline-flex items-center justify-center rounded bg-background/85 p-0.5 text-warning-foreground",
+                        pictureNumber === undefined ? "top-1" : "top-5",
+                      )}
                     >
                       <CircleAlertIcon className="size-3" />
                     </span>

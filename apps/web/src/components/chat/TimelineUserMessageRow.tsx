@@ -53,6 +53,7 @@ import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard"
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { useClientSettings } from "~/hooks/useSettings";
 import { linkPastedSecretReferences } from "@t3tools/client-runtime/secret-request";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -105,6 +106,8 @@ import {
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
 import { SavedSecretChip } from "./SavedSecretChip";
+import { SentPictures } from "./SentPictures";
+import { numberedPictures, pictureNumbers } from "./sentPictures.logic";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
   LONE_IMAGE_MIN_SIDE_PX,
@@ -672,6 +675,7 @@ function UserTimelineRow({
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
   const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const inEditorLayout = useClientSettings((settings) => settings.layoutMode === "vscode");
   const sender = messageSenderReference(row.message);
   const senderRef =
     sender === null ? null : threadReferenceRef(sender, ctx.activeThreadEnvironmentId);
@@ -754,6 +758,12 @@ function UserTimelineRow({
     attachmentReferences.map((reference) => reference.attachmentId),
   );
   const regularImages = userImages.filter((image) => !isAnnotationScreenshot(image));
+  // The VS Code-like layout shows several pictures small, whole and numbered.
+  const numbered = numberedPictures(
+    inEditorLayout ? regularImages : [],
+    attachmentReferences.map((reference) => reference.attachmentId),
+  );
+  const numbers = pictureNumbers(numbered);
   const unchippedFiles = otherUserFiles.filter((file) => !chippedAttachmentIds.has(file.id));
   // Images or videos sent without words show as media, not as a bubble around them.
   const mediaOnly =
@@ -946,8 +956,10 @@ function UserTimelineRow({
           record={record}
           annotationImage={annotationImage}
           attachment={attachment}
+          pictureNumber={attachment ? numbers.get(attachment.id) : undefined}
           onExpandImage={(image) => {
-            const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot);
+            const gallery = numbers.has(image.id) ? numbered : userImages;
+            const preview = buildExpandedImagePreview(gallery, image.id, copySnapshot);
             if (preview) onImageExpand(preview);
           }}
           onOpenFile={onFileOpen}
@@ -961,7 +973,23 @@ function UserTimelineRow({
   };
 
   const mediaBlock =
-    regularImages.length > 0 || userVideos.length > 0 ? (
+    numbered.length > 0 ? (
+      <div className={cn("flex min-w-0 max-w-full", !standaloneMedia && "mb-2")}>
+        <SentPictures
+          pictures={numbered}
+          onOpen={(image) => {
+            const preview = buildExpandedImagePreview(numbered, image.id, copySnapshot);
+            if (preview) onImageExpand(preview);
+          }}
+        >
+          {userVideos.map((file) => (
+            <div key={file.id} className="h-20 w-[6.625rem] shrink-0 overflow-hidden">
+              <UserVideoAttachment file={file} />
+            </div>
+          ))}
+        </SentPictures>
+      </div>
+    ) : regularImages.length > 0 || userVideos.length > 0 ? (
       <div
         className={cn(
           "grid",

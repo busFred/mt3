@@ -367,6 +367,7 @@ interface UserMessageContextRenderContext {
   reference: ChatMarkdownContextReference;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
+  pictureNumber: number | undefined;
   copyMarkdown: string;
   onExpandImage: (image: ChatImageAttachment) => void;
   onExpandVideo: (file: ChatFileAttachment) => void;
@@ -466,6 +467,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           <ImageChipButton
             name={record.name}
             size={formatAttachmentSize(record.sizeBytes, context.m, context.locale)}
+            number={context.pictureNumber}
             data-markdown-copy={context.copyMarkdown}
             onClick={() => context.onExpandImage(attachment)}
           />
@@ -636,6 +638,8 @@ export function UserMessageContextReferenceChip(props: {
   record: KnownComposerContextRecord | undefined;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
+  /** Its number among the message's pictures, when they have some. */
+  pictureNumber?: number | undefined;
   onExpandImage: (image: ChatImageAttachment) => void;
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
@@ -651,6 +655,7 @@ export function UserMessageContextReferenceChip(props: {
     reference: props.reference,
     annotationImage: props.annotationImage,
     attachment: props.attachment,
+    pictureNumber: props.pictureNumber,
     copyMarkdown,
     onExpandImage: props.onExpandImage,
     onExpandVideo: props.onExpandVideo,

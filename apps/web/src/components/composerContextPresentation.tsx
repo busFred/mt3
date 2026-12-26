@@ -270,6 +270,7 @@ function ImageContextChip(props: {
           name={props.record.name}
           size={formatAttachmentSize(props.record.sizeBytes, messages, locale)}
           suffix={suffix}
+          number={actions.pictureNumbers?.get(props.record.id)}
           onClick={() => actions.expandImage(props.record.id)}
         />
       }

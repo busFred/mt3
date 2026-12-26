@@ -6,6 +6,8 @@ export interface ComposerContextActions {
   cwd?: string | undefined;
   projectId?: ProjectId | undefined;
   expandImage: (imageId: string) => void;
+  /** The numbers of the draft's pictures, when they have some. */
+  pictureNumbers?: ReadonlyMap<string, number>;
   expandVideo: (fileId: string) => void;
   openFile: (fileId: string) => void;
   retryFileUpload?: (fileId: string) => void;

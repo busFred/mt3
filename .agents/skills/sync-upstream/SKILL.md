@@ -675,6 +675,18 @@ git grep -nE '^const MAX_GROW(TH|N_PX) =' -- apps/web/src/components/media/hover
 git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/components/chat
 ```
 
+**Several pictures of a sent message stand small, whole and numbered in one row** (VS Code-like layout):
+frames of 106×80 px with a clear border, right-aligned, starting at picture 1; the row scrolls sideways when
+they don't fit, fades where it is cut, and a plain wheel still scrolls the chat. The order is that of the
+text, the same number stands on the picture's name in the text and in the message box, and a line below
+says "5 pictures". One picture alone and snapshots look as before. Upstream's cropped collage stays only in
+its own layout. Expect passing tests and one line:
+
+```bash
+vp test run apps/web/src/components/chat/sentPictures.logic.test.ts
+git grep -n '<SentPictures$' -- apps/web/src/components/chat/TimelineUserMessageRow.tsx
+```
+
 **The message box stays in order in a narrow group,** measured by its own width, not the window's.
 When there is no room, names go first and icons stay, then the context figure goes, then the rest moves
 to a second line. Attach, the microphone and Send, Submit or Stop are always there, and nothing overlaps.

@@ -209,6 +209,8 @@ When a preview asks for a file password, enter it and select **Unlock**. T3 Code
 
 Select an image or video attachment or link to preview it.
 
+In the VS Code-like layout, several images in a sent message stand in one numbered row, and each image's name in the text has the same number. Scroll the row with a trackpad, with `Shift` and the mouse wheel, or by its scrollbar; the arrow keys move from one image to the next.
+
 - **Web and desktop**: Right-click media to save it or copy its path/URL.
 - **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to T3 Code if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
