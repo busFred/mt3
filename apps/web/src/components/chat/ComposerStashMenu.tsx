@@ -304,15 +304,15 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
         onPointerDown={(event) => event.preventDefault()}
         onClick={onClose}
       >
-        <ComposerBanner.Icon>
-          <BookmarkIcon />
-        </ComposerBanner.Icon>
+        <ComposerBanner.LeadingToggle expanded />
         <ComposerBanner.Content className="text-muted-foreground">
+          <ComposerBanner.LeadingIcon>
+            <BookmarkIcon />
+          </ComposerBanner.LeadingIcon>
           {gt({ context: "noun, saved prompts set aside for later" })`Stash`}
         </ComposerBanner.Content>
         <ComposerBanner.Actions>
           <ComposerBanner.Count>{entries.length}</ComposerBanner.Count>
-          <ComposerBanner.ToggleIcon expanded />
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       <ComposerBanner.Scroll className="flex flex-col">

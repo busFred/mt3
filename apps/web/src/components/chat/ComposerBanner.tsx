@@ -1,6 +1,6 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, XIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -295,20 +295,6 @@ function Dot({ className, ...props }: ComponentProps<"span">) {
   );
 }
 
-function ToggleIcon({ expanded }: { expanded: boolean }) {
-  return (
-    <Button
-      render={<span aria-hidden />}
-      size="icon-xs"
-      variant="ghost"
-      tabIndex={-1}
-      className="pointer-events-none"
-    >
-      <ChevronDownIcon className={cn("size-3.5", !expanded && "rotate-180")} />
-    </Button>
-  );
-}
-
 /** The arrow of a bar that opens on a click: at the start as in the lists, away from the bar's buttons. */
 function LeadingToggle({ expanded }: { expanded: boolean }) {
   return (
@@ -351,7 +337,6 @@ export const ComposerBanner = {
   Count,
   Body,
   Dot,
-  ToggleIcon,
   LeadingToggle,
   LeadingIcon,
   Dismiss,
