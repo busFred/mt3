@@ -1274,13 +1274,14 @@ it.layer(NodeServices.layer)("t3 update of an installed t3 command", (it) => {
                 fs.open(file === "/opt/t3code/resources/app.asar" ? asar : file, options),
               exists: (file) => {
                 if (file === "/opt/t3code/t3code") return Effect.succeed(true);
-                if (file.startsWith("/proc/sys/kernel/apparmor_")) return Effect.succeed(false);
                 return fs.exists(file);
               },
               readFileString: (file) =>
                 file === "/usr/share/applications/t3code.desktop"
                   ? Effect.succeed("[Desktop Entry]\nExec=/opt/t3code/t3code %U\nIcon=t3code\n")
-                  : fs.readFileString(file),
+                  : file.startsWith("/proc/sys/kernel/apparmor_")
+                    ? Effect.succeed("0\n")
+                    : fs.readFileString(file),
               copyFile: (from, to) =>
                 fs.copyFile(from.startsWith("/usr/share/icons/") ? asar : from, to),
             }),

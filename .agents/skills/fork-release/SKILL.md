@@ -49,7 +49,7 @@ gh run list -R busFred/myt3code --workflow release.yml --limit 1   # watch this 
 Use the file names: `gh` cannot find a disabled workflow by its display name.
 Watch the run with a background `until` loop on `gh run view <id> --json status,conclusion`
 (about 20–25 minutes). Read a failed job with
-`gh api --allow-escape-sequences repos/busFred/myt3code/actions/jobs/<job>/logs`.
+`gh api repos/busFred/myt3code/actions/jobs/<job>/logs`.
 
 **A run that fails before publishing:** fix the cause on `fork-dev`, fast-forward both
 branches, `gh run cancel <id>`, then move the tag:
