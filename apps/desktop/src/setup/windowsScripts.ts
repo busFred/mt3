@@ -95,10 +95,11 @@ exit 0`;
 const STATE = `${PRELUDE}$firewall = 'unknown'
 $made = ''
 function Read-All([string]$kind) { $all = @{}; & "Get-NetFirewall\${kind}Filter" -PolicyStore $store -ErrorAction Stop | ForEach-Object { $all[$_.InstanceID] = $_ }; $all }
+# Without administrator rights, Windows gives ports and addresses only rule by rule.
+function Read-For([string]$kind, $rules) { $all = @{}; if ($rules.Count -gt 0) { $rules | & "Get-NetFirewall\${kind}Filter" -ErrorAction Stop | ForEach-Object { $all[$_.InstanceID] = $_ } }; $all }
 # Whether a rule is about T3 Code's port, for all of the home network.
 function Test-Reaches($rule) {
   $id = $rule.InstanceID
-  if ("$($services[$id].Service)" -notin @('', 'Any')) { return $false }
   if ("$($ports[$id].Protocol)" -notin @('Any', 'TCP', '6')) { return $false }
   if (-not (@($addresses[$id].RemoteAddress) | Where-Object { "$_" -in @('Any', 'LocalSubnet', 'LocalSubnet4') })) { return $false }
   foreach ($port in @($ports[$id].LocalPort)) {
@@ -119,12 +120,14 @@ try {
     $rules = @(Get-NetFirewallRule -PolicyStore $store -Direction Inbound -Enabled True -ErrorAction Stop)
   }
   $zone = Get-NetFirewallProfile -Name Private -PolicyStore $store -ErrorAction Stop
-  $programs = Read-All 'Application'; $ports = Read-All 'Port'; $addresses = Read-All 'Address'; $services = Read-All 'Service'
-  $about = @($rules | Where-Object {
+  $programs = Read-All 'Application'; $services = Read-All 'Service'
+  $near = @($rules | Where-Object {
     $program = $programs[$_.InstanceID]
     "$($_.Profile)" -match 'Any|Private' -and $_.Name -ne '${FIREWALL_RULE}' -and -not $program.Package -and
-    [Environment]::ExpandEnvironmentVariables("$($program.Program)") -in @('Any', $in.program) -and (Test-Reaches $_)
+    [Environment]::ExpandEnvironmentVariables("$($program.Program)") -in @('Any', $in.program) -and "$($services[$_.InstanceID].Service)" -in @('', 'Any')
   })
+  $ports = Read-For 'Port' $near; $addresses = Read-For 'Address' $near
+  $about = @($near | Where-Object { Test-Reaches $_ })
   $isShut = "$($zone.AllowInboundRules)" -eq 'False' -or @($about | Where-Object { "$($_.Action)" -eq 'Block' }).Count -gt 0
   $isOff = "$($zone.Enabled)" -eq 'False'
   if ($own) {
