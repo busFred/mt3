@@ -81,6 +81,7 @@ function Mark({ end }: { readonly end: boolean }) {
           render={
             <button
               type="button"
+              data-waiting-tab-mark={end ? "end" : "start"}
               aria-label={gt`Show the tab that waits for you`}
               className={cn(
                 "absolute inset-y-0 w-2.5 cursor-pointer border-y-0 border-attention-edge bg-attention outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",

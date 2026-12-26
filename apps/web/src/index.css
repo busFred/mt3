@@ -3662,6 +3662,32 @@ code {
   }
 }
 
+/* Some of the strip's ground, or the mark would touch the X of the tab it stands over. */
+[data-chat-pane-tab-bar] {
+  --tab-strip-ground: var(--workbench-tabs-background, var(--background));
+}
+
+[data-chat-pane-title-bar] [data-chat-pane-tab-bar] {
+  --tab-strip-ground: var(--workbench-title-bar-background, var(--app-chrome-background));
+}
+
+[data-waiting-tab-mark]::before {
+  position: absolute;
+  inset-block: 0;
+  width: 6px;
+  background-color: var(--tab-strip-ground);
+  content: "";
+  pointer-events: none;
+}
+
+[data-waiting-tab-mark="start"]::before {
+  inset-inline-start: 100%;
+}
+
+[data-waiting-tab-mark="end"]::before {
+  inset-inline-end: 100%;
+}
+
 /* Lists, tabs and headers: a drag there moves something or is a slip, and never selects text. */
 [data-app-sidebar],
 [data-chat-header],
