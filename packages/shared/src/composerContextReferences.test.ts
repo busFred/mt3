@@ -9,6 +9,7 @@ import {
   formatComposerContextHref,
   isImageReferencesOnly,
   parseComposerContextHref,
+  attachmentsInPictureOrder,
   projectComposerContextForProvider,
   restoreAttachmentOnlyBootstrapPrompt,
   sanitizeComposerContextLabel,
@@ -171,6 +172,41 @@ describe("provider projection", () => {
     expect(projected).toContain("  selector: #pay");
     expect(projected).toContain("  source: Pay.tsx:3");
     expect(projected).toContain("- font-size: 12px → 20px");
+  });
+
+  it("tells the agent a picture's words and number, and sends the pictures in that order", () => {
+    const picture = (id: string, name: string): ComposerContextRecord => ({
+      version: 1,
+      kind: "image",
+      contextId: ctx(`image_${id}`),
+      label: name,
+      attachmentId: `file-${id}`,
+      name,
+      mimeType: "image/png",
+      sizeBytes: 1,
+    });
+    const records = [picture("a", "a.png"), picture("b", "b.png"), picture("c", "c.png")];
+    const text =
+      "The ![close button](t3-context://v1/image/image_c) is not like ![a.png](t3-context://v1/image/image_a)";
+    const projected = projectComposerContextForProvider({ text, records });
+    expect(projected).toContain("The [Image: close button; ref=image_c] is");
+    expect(projected).toContain('id="image_c">\npicture: 1\nname: c.png');
+    expect(projected).toContain('id="image_a">\npicture: 2\nname: a.png');
+    const attachments = [
+      { id: "file-a", type: "image" },
+      { id: "notes", type: "file" },
+      { id: "file-b", type: "image" },
+      { id: "file-c", type: "image" },
+    ];
+    expect(attachmentsInPictureOrder(attachments, text, records).map(({ id }) => id)).toEqual([
+      "file-c",
+      "notes",
+      "file-a",
+      "file-b",
+    ]);
+    expect(
+      projectComposerContextForProvider({ text: text.split(" is ")[0]!, records: [records[2]!] }),
+    ).not.toContain("picture:");
   });
 
   it("expands assistant citations with and without context references", () => {

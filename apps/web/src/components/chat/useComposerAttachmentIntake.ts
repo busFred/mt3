@@ -606,10 +606,11 @@ export function useComposerAttachmentIntake(input: {
       if (!storedImageIds.has(image.id)) URL.revokeObjectURL(image.previewUrl);
     }
     if (storedImages.length > 0 && imageAttachmentsGetChips && !movedThread) {
+      const earlier = composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
       insertedAny =
         joinPreparedImagesToDraft(() =>
           insertAttachmentReferences(
-            storedImages.map(imageContextReference),
+            storedImages.map((image, index) => imageContextReference(image, earlier + index + 1)),
             undefined,
             pendingInsertion,
             options?.focus,

@@ -5,7 +5,10 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { AssistantCitationCommentAuthor } from "@t3tools/shared/assistantCitations";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import {
+  attachmentsInPictureOrder,
+  projectComposerContextForProvider,
+} from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
@@ -73,7 +76,9 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
           : text;
       })
       .join("\n\n");
-    const promptAttachments = promptMessages.flatMap((part) => part.attachments);
+    const promptAttachments = promptMessages.flatMap((part) =>
+      attachmentsInPictureOrder(part.attachments, part.text, part.context?.records ?? []),
+    );
     return {
       promptText,
       promptAttachments,

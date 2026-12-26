@@ -539,13 +539,29 @@ export function previewAnnotationContextRecord(
   };
 }
 
-export function imageContextReference(image: ComposerImageAttachment): ComposerContextReference {
+export function imageContextReference(
+  image: ComposerImageAttachment,
+  number = 1,
+): ComposerContextReference {
   return {
     kind: "image",
     contextId: toKindScopedComposerContextId("image", image.id),
-    label: image.name,
+    label: pictureName(image.name, number),
   };
 }
+
+const NAMELESS_PICTURE =
+  /^(?:(?:pasted )?image(?:[ _-]?\(?\d+\)?)?|\{?[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}\}?|[0-9a-f]{16,})(?:\.\w+)?$/i;
+
+/** A screenshot tool names its files by an id, which says nothing. */
+function pictureName(fileName: string, number: number): string {
+  return NAMELESS_PICTURE.test(fileName.trim()) ? mSource(msg`Picture ${{ number }}`) : fileName;
+}
+
+/** Whether a picture's label is a name it got, not words of the user. */
+export const isPictureName = (label: string, fileName: string): boolean =>
+  label === sanitizeComposerContextLabel(fileName, "image") ||
+  (NAMELESS_PICTURE.test(fileName.trim()) && /^Picture \d+$/.test(label));
 
 export function fileContextReference(file: ComposerFileAttachment): ComposerContextReference {
   return {

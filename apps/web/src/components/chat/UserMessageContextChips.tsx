@@ -464,12 +464,17 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         }
         const attachment = context.attachment;
         return (
-          <ImageChipButton
-            name={record.name}
-            size={formatAttachmentSize(record.sizeBytes, context.m, context.locale)}
-            number={context.pictureNumber}
-            data-markdown-copy={context.copyMarkdown}
-            onClick={() => context.onExpandImage(attachment)}
+          <SharedTooltipTrigger
+            render={
+              <ImageChipButton
+                name={context.reference.label || record.name}
+                size={formatAttachmentSize(record.sizeBytes, context.m, context.locale)}
+                number={context.pictureNumber}
+                data-markdown-copy={context.copyMarkdown}
+                onClick={() => context.onExpandImage(attachment)}
+              />
+            }
+            label={record.name}
           />
         );
       },

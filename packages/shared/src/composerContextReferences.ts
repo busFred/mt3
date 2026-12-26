@@ -526,14 +526,59 @@ function formatEnvelopeEntry(
   kind: ComposerContextKind,
   contextId: ComposerContextId,
   record: ComposerContextRecord | undefined,
+  pictureNumber: number | undefined,
 ): string {
   const open = `<${CONTEXT_ENTRY_TAG} kind="${escapeAttribute(kind)}" id="${escapeAttribute(contextId)}"`;
   if (!record) return `${open} unavailable="true"/>`;
   const body =
     "payload" in record
       ? JSON.stringify(record.payload)
-      : formatComposerContextProviderPayload(record);
+      : [
+          ...(pictureNumber === undefined ? [] : [`picture: ${pictureNumber}`]),
+          formatComposerContextProviderPayload(record),
+        ].join("\n");
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
+}
+
+/** The pictures of a message, as the text names them, then the others. */
+function pictureContextIds(
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord>,
+): ReadonlyArray<ComposerContextId> {
+  const images = new Set(
+    records.flatMap((record) => (record.kind === "image" ? [record.contextId] : [])),
+  );
+  const named = collectComposerContextReferences(text).map(({ contextId }) => contextId);
+  return [...new Set([...named.filter((id) => images.has(id)), ...images])];
+}
+
+/** The same attachments with the images in the order of the numbers the agent reads. */
+export function attachmentsInPictureOrder<
+  Attachment extends { readonly id: string; readonly type: string },
+>(
+  attachments: ReadonlyArray<Attachment>,
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord>,
+): ReadonlyArray<Attachment> {
+  const attachmentIds = new Map(
+    records.flatMap((record) =>
+      record.kind === "image" && "attachmentId" in record
+        ? [[record.contextId, record.attachmentId] as const]
+        : [],
+    ),
+  );
+  const order = pictureContextIds(text, records).map((id) => attachmentIds.get(id));
+  const place = ({ id }: Attachment) => {
+    const index = order.indexOf(id);
+    return index < 0 ? order.length : index;
+  };
+  const images = attachments
+    .filter(({ type }) => type === "image")
+    .sort((left, right) => place(left) - place(right));
+  let next = 0;
+  return attachments.map((attachment) =>
+    attachment.type === "image" ? images[next++]! : attachment,
+  );
 }
 
 export function projectComposerContextForProvider(input: {
@@ -564,6 +609,7 @@ export function projectComposerContextForProvider(input: {
     ),
     input.citationCommentAuthor,
   );
+  const pictures = pictureContextIds(input.text, input.records);
   const seen = new Set<ComposerContextId>();
   const entries: string[] = [];
   for (const occurrence of occurrences) {
@@ -574,6 +620,9 @@ export function projectComposerContextForProvider(input: {
       record?.kind ?? occurrence.kind,
       occurrence.contextId,
       record,
+      pictures.length > 1 && pictures.includes(occurrence.contextId)
+        ? pictures.indexOf(occurrence.contextId) + 1
+        : undefined,
     );
     entries.push(entry);
   }

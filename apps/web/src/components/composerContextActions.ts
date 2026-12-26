@@ -8,6 +8,10 @@ export interface ComposerContextActions {
   expandImage: (imageId: string) => void;
   /** The numbers of the draft's pictures, when they have some. */
   pictureNumbers?: ReadonlyMap<string, number>;
+  /** Puts a new picture where the marked label is; its words stay. */
+  replacePicture?: (file: File) => void;
+  /** Drops a picture whose label is gone. Undo brings both back. */
+  retirePicture?: (contextId: string) => void;
   expandVideo: (fileId: string) => void;
   openFile: (fileId: string) => void;
   retryFileUpload?: (fileId: string) => void;

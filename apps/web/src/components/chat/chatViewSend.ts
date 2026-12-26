@@ -30,7 +30,10 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  collectComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -61,7 +64,10 @@ import {
 } from "../../lib/composerContextRecords";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
-import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
+  type ComposerContextReference,
+  formatInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -291,7 +297,7 @@ export async function rewindToMessage(input: {
     });
     const images: ComposerImageAttachment[] = [];
     const restoredFiles: ComposerFileAttachment[] = [];
-    const chipsByAttachmentId = new Map<string, string>();
+    const chipsByAttachmentId = new Map<string, ComposerContextReference>();
     files.forEach((file, index) => {
       const attachment = {
         // An annotation finds its screenshot by sharing its id.
@@ -316,9 +322,15 @@ export async function rewindToMessage(input: {
         restoredFiles.push(restoredFile);
         reference = fileContextReference(restoredFile);
       }
-      if (original) chipsByAttachmentId.set(original.id, formatInlineContextReference(reference));
+      if (original) chipsByAttachmentId.set(original.id, reference);
     });
     // The sent text names attachments by their old chip ids; point those chips at the copies.
+    const sentLabels = new Map(
+      collectComposerContextReferences(message.text).map(({ contextId, label }) => [
+        contextId,
+        label,
+      ]),
+    );
     const attachmentChips = new Map([
       ...annotationChips,
       ...records.flatMap((record) => {
@@ -326,7 +338,9 @@ export async function rewindToMessage(input: {
           (record.kind === "image" || record.kind === "file") && "attachmentId" in record
             ? chipsByAttachmentId.get(record.attachmentId)
             : undefined;
-        return chip === undefined ? [] : [[record.contextId, chip] as const];
+        if (chip === undefined) return [];
+        const label = sentLabels.get(record.contextId) ?? chip.label;
+        return [[record.contextId, formatInlineContextReference({ ...chip, label })] as const];
       }),
     ]);
     // Terminal excerpts go back as drafts; one the draft already holds keeps its chip.

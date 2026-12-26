@@ -853,4 +853,16 @@ tests:
 vp test run apps/web/src/components/chat/composerFormatFit.test.ts apps/web/src/components/chat/composerBlockFormat.test.ts apps/web/src/components/chat/ComposerFormatBar.browser.test.tsx
 ```
 
+**A picture keeps the words it was put on:** marked words become the label of a pasted, dropped or
+attached picture (of the first, when there are several), before and after sending. Its click opens a small
+window with the picture, Description, Replace picture…, Remove and Save, without explaining text. A
+picture put over a marked label takes over the words, and one undo brings the old picture back. A file
+name that is only an id reads "Picture 1". The agent reads the words and the picture's number, and gets the
+pictures in that order. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx apps/web/src/components/chat/composerContextUndo.test.ts
+vp test run packages/shared/src/composerContextReferences.test.ts -t 'words and number'
+```
+
 When the owner decides something new like this, add it here in the same commit.

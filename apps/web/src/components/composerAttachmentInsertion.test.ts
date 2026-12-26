@@ -85,14 +85,14 @@ it.each<{
     content: [{ type: "paragraph", content: [{ type: "text", text: "Draft" }] }],
     select: (editor: Editor) => editor.commands.selectAll(),
     chip: true,
-    prompt: `${formatInlineContextReference(image)} `,
+    prompt: `${formatInlineContextReference({ ...image, label: "Draft" })} `,
   },
   {
     name: "text in a code block",
     content: [{ type: "codeBlock", content: [{ type: "text", text: "code" }] }],
     select: (editor: Editor) => editor.commands.setTextSelection({ from: 1, to: 5 }),
     chip: false,
-    prompt: `\`\`\`\n${formatInlineContextReference(image)} `,
+    prompt: `\`\`\`\n${formatInlineContextReference({ ...image, label: "code" })} `,
   },
   {
     name: "the caret after a plain-text closing fence",

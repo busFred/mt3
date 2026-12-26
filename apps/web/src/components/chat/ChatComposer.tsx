@@ -198,7 +198,11 @@ import {
   replaceTextRange,
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
-import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
+import {
+  cloneComposerImageForRetry,
+  deriveComposerSendState,
+  getAntigravitySendBlockReason,
+} from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
   dataTransferHasComposerMention,
@@ -235,6 +239,7 @@ import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type QueuedAttachmentContextBinding,
   reconcileAttachmentContextReferences,
+  retireReplacedPictures,
   useRetainedContextPayloads,
 } from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
@@ -1904,11 +1909,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
   const expandImageStable = useStableCallback(expandComposerImage);
   const pictureNumbers = useComposerPictureNumbers(attachmentDraftTarget, standaloneComposerImages);
-  const composerContextActions = {
-    ...composerContextActionsBase,
-    expandImage: expandImageStable,
-    pictureNumbers,
-  };
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
   const {
     loadThreadTranscript,
@@ -2293,6 +2293,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       previewAnnotations: composerPreviewAnnotations,
       retained: retainedContextPayloads,
     });
+    for (const imageId of attachmentChanges.imagesToRemove) removeComposerImageFromDraft(imageId);
+    if (attachmentChanges.imagesToRestore.length > 0) {
+      addComposerDraftImages(
+        attachmentDraftTarget,
+        attachmentChanges.imagesToRestore.map(cloneComposerImageForRetry),
+        { allowDuplicates: true },
+      );
+    }
     for (const annotationId of attachmentChanges.annotationIdsToRemove) {
       removeComposerDraftPreviewAnnotation(composerDraftTarget, annotationId);
     }
@@ -3823,6 +3831,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
 
+  const retirePictures = (
+    replaced: ReadonlyArray<string>,
+    added: ReadonlyArray<ComposerContextReference>,
+  ) => {
+    const { images, queuedIds } = retireReplacedPictures({
+      replaced,
+      added,
+      prompt: promptRef.current,
+      images: composerImagesRef.current,
+      queued: activeEditingQueuedAttachments ?? [],
+      swapped: retainedContextPayloads.swappedImages,
+    });
+    images.forEach(removeComposerImageFromDraft);
+    queuedIds.forEach((id) => onRemoveEditingQueuedAttachment(id));
+  };
   const insertAttachmentReferences = (
     references: ReadonlyArray<ComposerContextReference>,
     selection?: { start: number; end: number },
@@ -3838,7 +3861,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       liveAttachmentTargetKey: attachmentTargetKeyRef.current,
       references,
       insertReferences: () => {
-        if (pendingInsertion?.insert(references)) return true;
+        if (pendingInsertion?.insert(references)) {
+          retirePictures(pendingInsertion.replacedPictures(), references);
+          return true;
+        }
         if (selection) {
           const edit = inlineContextReferenceReplacement(promptRef.current, selection, references);
           return applyPromptReplacementStable(edit.start, edit.end, edit.text, {
@@ -4037,6 +4063,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
+  const retirePictureStable = useStableCallback((contextId: string) =>
+    retirePictures([contextId], []),
+  );
+  const replacePictureStable = useStableCallback(
+    (file: File) => void addComposerAttachments([file]),
+  );
+  const composerContextActions = {
+    ...composerContextActionsBase,
+    expandImage: expandImageStable,
+    pictureNumbers,
+    replacePicture: replacePictureStable,
+    retirePicture: retirePictureStable,
+  };
   const addComposerAttachmentsAndFocus = (files: File[]) => {
     if (speechInput.freezesEditor) return;
     const draftKey = attachmentTargetKeyRef.current;

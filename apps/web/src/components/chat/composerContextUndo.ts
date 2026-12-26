@@ -8,7 +8,12 @@ import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { useEffect, useState } from "react";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
-import { fileContextReference, previewAnnotationContextId } from "../../lib/composerContextRecords";
+import {
+  fileContextReference,
+  imageContextReference,
+  previewAnnotationContextId,
+} from "../../lib/composerContextRecords";
+import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import {
@@ -30,6 +35,8 @@ export interface QueuedAttachmentContextBinding {
 export interface RetainedAttachmentContextPayloads {
   files: Map<string, ComposerFileAttachment>;
   previewAnnotations: Map<string, RetainedPreviewAnnotation>;
+  /** Pictures that took the place of another, and those they replaced. Undo swaps them back. */
+  swappedImages: Map<string, ComposerImageAttachment | null>;
   /** Queued images brought back because their chip reappeared. */
   restoredQueuedImageIds: Set<string>;
 }
@@ -49,6 +56,7 @@ function createRetainedContextPayloads(): RetainedContextPayloads {
     environments: new Map(),
     files: new Map(),
     previewAnnotations: new Map(),
+    swappedImages: new Map(),
     restoredQueuedImageIds: new Set(),
   };
 }
@@ -100,7 +108,23 @@ export function reconcileAttachmentContextReferences(input: {
   queuedAttachmentsToRestore: ChatAttachment[];
   annotationIdsToRemove: string[];
   annotationsToRestore: RetainedPreviewAnnotation[];
+  imagesToRemove: string[];
+  imagesToRestore: ComposerImageAttachment[];
 } {
+  const { swappedImages } = input.retained;
+  const liveImages = new Map(
+    input.images.map((image) => [imageContextReference(image).contextId, image]),
+  );
+  const imagesToRemove = [...liveImages].flatMap(([contextId, image]) => {
+    if (!input.fromHistory || !swappedImages.has(contextId)) return [];
+    if (input.referencedContextIds.has(contextId)) return [];
+    swappedImages.set(contextId, image);
+    return [image.id];
+  });
+  const imagesToRestore = [...input.referencedContextIds].flatMap((contextId) => {
+    const image = liveImages.has(contextId) ? null : swappedImages.get(contextId);
+    return image ? [image] : [];
+  });
   const liveFileContextIds = new Set<string>(
     input.files.map((file) => fileContextReference(file).contextId),
   );
@@ -161,5 +185,35 @@ export function reconcileAttachmentContextReferences(input: {
     queuedAttachmentsToRestore,
     annotationIdsToRemove,
     annotationsToRestore,
+    imagesToRemove,
+    imagesToRestore,
   };
+}
+
+/** Which pictures leave the draft with their label, noted so that undo can swap them back. */
+export function retireReplacedPictures(input: {
+  replaced: ReadonlyArray<string>;
+  added: ReadonlyArray<{ readonly contextId: string }>;
+  prompt: string;
+  images: ReadonlyArray<ComposerImageAttachment>;
+  queued: ReadonlyArray<{
+    readonly attachment: ChatAttachment;
+    readonly contextIds?: ReadonlyArray<ComposerContextId> | undefined;
+  }>;
+  swapped: RetainedAttachmentContextPayloads["swappedImages"];
+}): { images: string[]; queuedIds: string[] } {
+  if (input.replaced.length === 0) return { images: [], queuedIds: [] };
+  const named = new Set(collectInlineContextIds(input.prompt));
+  const gone = new Set(input.replaced.filter((contextId) => !named.has(contextId)));
+  const images = input.images.filter((image) => gone.has(imageContextReference(image).contextId));
+  for (const image of images) input.swapped.set(imageContextReference(image).contextId, image);
+  for (const { contextId } of input.added) input.swapped.set(contextId, null);
+  const queuedIds = input.queued.flatMap(({ attachment, contextIds }) =>
+    attachment.type === "image" &&
+    contextIds?.length &&
+    contextIds.every((contextId) => gone.has(contextId))
+      ? [attachment.id]
+      : [],
+  );
+  return { images: images.map((image) => image.id), queuedIds };
 }

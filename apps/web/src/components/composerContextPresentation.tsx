@@ -65,12 +65,11 @@ import {
   ContextChipPopover,
   ContextChipShell,
   FileChip,
-  ImageChipButton,
   PULL_REQUEST_CHIP_KINDS,
   PullRequestChip,
   UnresolvedChip,
 } from "./contextChipParts";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { type ComposerLabelEdits, ComposerPictureChip } from "./chat/ComposerPictureChip";
 
 export interface ComposerImageContextAttachment extends Omit<ComposerImageAttachment, "file"> {
   readonly file: File | null;
@@ -258,24 +257,23 @@ function attachmentTooltip(
 function ImageContextChip(props: {
   record: ComposerImageContextAttachment;
   upload: AttachmentUploadState | undefined;
+  label: string;
+  edits: ComposerLabelEdits | undefined;
 }) {
   const actions = use(ComposerContextActionsContext);
   const messages = useMessages();
   const locale = useFormattingLocale();
   const suffix = useUploadStatusSuffix(props.record.id, props.upload);
   return (
-    <SharedTooltipTrigger
-      render={
-        <ImageChipButton
-          name={props.record.name}
-          size={formatAttachmentSize(props.record.sizeBytes, messages, locale)}
-          suffix={suffix}
-          number={actions.pictureNumbers?.get(props.record.id)}
-          onClick={() => actions.expandImage(props.record.id)}
-        />
-      }
-      label={attachmentTooltip(props.record, props.upload, messages, locale)}
-      className="whitespace-pre-wrap"
+    <ComposerPictureChip
+      imageId={props.record.id}
+      label={props.label || props.record.name}
+      previewUrl={props.record.previewUrl || null}
+      edits={props.edits}
+      size={formatAttachmentSize(props.record.sizeBytes, messages, locale)}
+      suffix={suffix}
+      number={actions.pictureNumbers?.get(props.record.id)}
+      tooltip={attachmentTooltip(props.record, props.upload, messages, locale)}
     />
   );
 }
@@ -590,6 +588,7 @@ function UnresolvedContextChip(props: { label: string }) {
 interface ComposerContextRenderContext {
   label: string;
   onRemove: (() => void) | undefined;
+  edits?: ComposerLabelEdits | undefined;
 }
 
 const composerContextPresentationRegistry = createContextPresentationRegistry<
@@ -625,7 +624,12 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       canRender: (entry) => entry.kind === "image",
       render: (entry, context) =>
         entry.kind === "image" ? (
-          <ImageContextChip record={entry.record} upload={entry.upload} />
+          <ImageContextChip
+            record={entry.record}
+            upload={entry.upload}
+            label={context.label}
+            edits={context.edits}
+          />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),
@@ -711,6 +715,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
 
 export function ComposerContextReferenceChip(props: {
   onRemove?: () => void;
+  edits?: ComposerLabelEdits | undefined;
   kind: string;
   contextId: string;
   label: string;
@@ -719,5 +724,6 @@ export function ComposerContextReferenceChip(props: {
   return composerContextPresentationRegistry.render(props.kind, records.get(props.contextId), {
     label: props.label,
     onRemove: props.onRemove,
+    edits: props.edits,
   });
 }

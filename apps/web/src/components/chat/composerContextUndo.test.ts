@@ -6,6 +6,7 @@ import { buildMessageContext, previewAnnotationContextId } from "../../lib/compo
 import {
   reconcileAttachmentContextReferences,
   type RetainedAttachmentContextPayloads,
+  retireReplacedPictures,
 } from "./composerContextUndo";
 
 const binary = new File(["binary"], "context.png", { type: "image/png" });
@@ -37,10 +38,47 @@ const annotation = {
 } satisfies PreviewAnnotationPayload;
 
 function retention(): RetainedAttachmentContextPayloads {
-  return { files: new Map(), previewAnnotations: new Map(), restoredQueuedImageIds: new Set() };
+  return {
+    files: new Map(),
+    previewAnnotations: new Map(),
+    swappedImages: new Map(),
+    restoredQueuedImageIds: new Set(),
+  };
 }
 
 describe("reconcileAttachmentContextReferences", () => {
+  it("swaps a replaced picture back with undo, and again with redo", () => {
+    const retained = retention();
+    const [older, newer] = ["older", "newer"].map((id) => ({ ...image, id }));
+    const oldId = "image_older";
+    const newId = "image_newer";
+    const retire = (prompt: string) =>
+      retireReplacedPictures({
+        replaced: [oldId],
+        added: [{ contextId: newId }],
+        prompt,
+        images: [older!],
+        queued: [],
+        swapped: retained.swappedImages,
+      });
+    expect(retire(`[words](t3-context://v1/image/${oldId})`).images).toEqual([]);
+    expect(retire(`[words](t3-context://v1/image/${newId})`).images).toEqual(["older"]);
+
+    const change = (named: string, images: ComposerImageAttachment[]) =>
+      reconcileAttachmentContextReferences({
+        referencedContextIds: new Set([named]),
+        files: [],
+        images,
+        previewAnnotations: [],
+        fromHistory: true,
+        retained,
+      });
+    const undone = change(oldId, [newer!]);
+    expect([undone.imagesToRemove, undone.imagesToRestore]).toEqual([["newer"], [older]]);
+    const redone = change(newId, [older!]);
+    expect([redone.imagesToRemove, redone.imagesToRestore]).toEqual([["older"], [newer]]);
+  });
+
   it("restores an annotation and its screenshot attachment after undo", () => {
     const retained = retention();
     const removed = reconcileAttachmentContextReferences({

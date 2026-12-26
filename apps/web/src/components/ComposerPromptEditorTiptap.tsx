@@ -139,7 +139,14 @@ import {
   markAsClipboardEdit,
   markAsCompositionReplace,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
-import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
+  collectInlineContextIds,
+  type ComposerContextReference,
+  formatInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { sanitizeComposerContextLabel } from "@t3tools/shared/composerContextReferences";
+import type { ComposerLabelEdits } from "./chat/ComposerPictureChip";
+import { isPictureName } from "~/lib/composerContextRecords";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { isRichTextFormattingShortcut } from "~/keybindings";
@@ -814,7 +821,51 @@ const ComposerContextReferenceExtension = Node.create({
   },
 });
 
-function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: NodeViewProps) {
+function ComposerContextReferenceNodeView({
+  node,
+  editor,
+  getPos,
+  deleteNode,
+  updateAttributes,
+}: NodeViewProps) {
+  const { retirePicture } = use(ComposerContextActionsContext);
+  const records = use(ComposerContextRecordsContext);
+  const attrs = node.attrs as ComposerContextReference;
+  const edits: ComposerLabelEdits = {
+    editable: () => editor.isEditable,
+    rename: (words) => {
+      const label = sanitizeComposerContextLabel(words, attrs.kind);
+      updateAttributes({ label, source: formatInlineContextReference({ ...attrs, label }) });
+    },
+    select: () => {
+      const pos = getPos();
+      if (pos !== undefined) {
+        editor.commands.setTextSelection({ from: pos, to: pos + node.nodeSize });
+      }
+    },
+    remove: () => {
+      const record = records.get(attrs.contextId);
+      const pos = getPos();
+      // Words the user wrote are part of the sentence and stay.
+      if (
+        pos !== undefined &&
+        record?.kind === "image" &&
+        !isPictureName(attrs.label, record.record.name)
+      ) {
+        editor.view.dispatch(
+          editor.state.tr.replaceWith(
+            pos,
+            pos + node.nodeSize,
+            editor.schema.text(attrs.label, node.marks),
+          ),
+        );
+      } else {
+        deleteNode();
+      }
+      retirePicture?.(attrs.contextId);
+    },
+    focusText: () => editor.view.focus(),
+  };
   return (
     <NodeViewWrapper
       as="span"
@@ -837,6 +888,7 @@ function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: 
     >
       <ComposerContextReferenceChip
         onRemove={deleteNode}
+        edits={edits}
         kind={(node.attrs.kind as string) ?? ""}
         contextId={(node.attrs.contextId as string) ?? ""}
         label={(node.attrs.label as string) ?? ""}
@@ -2173,6 +2225,7 @@ function ComposerPromptEditorTiptapInner(
   );
 
   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
+    if (isInPictureWindow(event.target)) return;
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,
@@ -2721,7 +2774,7 @@ function ComposerPromptEditorTiptapInner(
 
   const handleCopyCut = (event: React.ClipboardEvent, cut: boolean) => {
     const build = buildContextClipboardFragment;
-    if (!editor || (cut && !editor.isEditable)) return;
+    if (!editor || (cut && !editor.isEditable) || isInPictureWindow(event.target)) return;
     const clipboardData = event.clipboardData;
     const { from, to } = editor.state.selection;
     if (from === to) return;
@@ -2794,6 +2847,10 @@ function ComposerPromptEditorTiptapInner(
     </RichComposerSkillsContext>
   );
 }
+
+/** React hands events of a label's window to the text the label is in. */
+const isInPictureWindow = (target: EventTarget) =>
+  isElementOfAnyWindow(target) && target.closest("[data-picture-label]") !== null;
 
 /** Split newlines into paragraphs; trailing hard breaks render no visible line. */
 function insertMarkdownParagraphs(

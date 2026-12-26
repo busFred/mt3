@@ -1,4 +1,7 @@
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import {
+  attachmentsInPictureOrder,
+  projectComposerContextForProvider,
+} from "@t3tools/shared/composerContextReferences";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
   MessageId,
@@ -456,7 +459,11 @@ export const layer: Layer.Layer<
                     records: message.context?.records ?? [],
                   }),
                 ),
-                attachments: message.attachments,
+                attachments: attachmentsInPictureOrder(
+                  message.attachments,
+                  message.text,
+                  message.context?.records ?? [],
+                ),
                 createdBy: message.createdBy,
                 creationSource: message.creationSource,
                 ...(message.delegatedCompletion === undefined
