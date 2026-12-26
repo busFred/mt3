@@ -168,7 +168,7 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
 
-In the VS Code-like layout, **Stop**, the **×** of a queued message and other buttons that stop, remove, delete or clear at once (a stashed prompt, a goal, a pasted key, pending review comments, devices, a failed clone, browser cookies) need a second click within four seconds; the first one only asks. To act with one click, turn off **Settings → Sessions → Sending messages → Stop and remove need a second click**.
+In the VS Code-like layout, **Stop**, the **×** of a queued message and other buttons that stop, remove, delete or clear at once (a stashed prompt, a goal, a pasted key, pending review comments, devices, powering off an open device, a failed clone, browser cookies) need a second click within four seconds; the first one only asks. To act with one click, turn off **Settings → Sessions → Sending messages → Stop and remove need a second click**.
 
 Stop ends only the agent's own turn. Subagents and other work it still waits for go on, and the line above the composer says how many, with **Stop them too**; their results still reach the thread. Claude ends its own subagents with its turn.
 

@@ -10,6 +10,7 @@ import {
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { Button, InlineButton } from "../ui/button";
+import { MenuItem } from "../ui/menu";
 import { Tooltip, TooltipPopup } from "../ui/tooltip";
 import { usePlainMessageActions } from "./plainMessageActions";
 
@@ -164,6 +165,41 @@ export function HarmInlineButton({
         {...props}
         {...(second.asks ? second.buttonProps : { onClick: onConfirm })}
         tone={second.armed ? "harm-armed" : second.asks ? "harm" : tone}
+      />
+      <SecondClickHint second={second} align={hintAlign}>
+        {hint}
+      </SecondClickHint>
+    </>
+  );
+}
+
+/** `HarmButton` for a row of a menu, which stays open for the second click. */
+export function HarmMenuItem({
+  target,
+  hint,
+  onConfirm,
+  hintAlign,
+  variant = "default",
+  ...props
+}: Omit<ComponentProps<typeof MenuItem>, "onClick" | "closeOnClick"> & HarmProps) {
+  const second = useSecondClick(target, onConfirm);
+  const { onKeyDown } = second.buttonProps;
+  return (
+    <>
+      <MenuItem
+        {...props}
+        closeOnClick={!second.asks || second.armed}
+        variant={second.armed ? "harm-armed" : second.asks ? "harm" : variant}
+        {...(second.asks
+          ? {
+              ...second.buttonProps,
+              onKeyDown: (event: KeyboardEvent) => {
+                onKeyDown(event);
+                // A menu row acts when Space goes down, so a held Space would be the second click.
+                if (event.repeat && event.key === " ") event.preventDefault();
+              },
+            }
+          : { onClick: onConfirm })}
       />
       <SecondClickHint second={second} align={hintAlign}>
         {hint}

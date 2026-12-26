@@ -32,6 +32,7 @@ import {
   MenuRadioItemIndicator,
 } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { HarmMenuItem } from "../chat/SecondClick";
 import { preloadThreadPreviewMiniPlayer } from "../preview/ThreadPreviewMiniPlayerHost";
 import type { DeviceStreamHandle, DeviceViewControls } from "./DeviceStreamView";
 import type { DeviceControls } from "./useDeviceControls";
@@ -239,10 +240,19 @@ export function DeviceControlsRail(props: {
               <T>Close device panel</T>
             </MenuItem>
             <MenuSeparator />
-            <MenuItem variant="destructive" onClick={props.onPowerOff}>
+            <HarmMenuItem
+              target="device"
+              hint={
+                props.hostKind === "simlock"
+                  ? gt`Not returned. Click again to return this device.`
+                  : gt`Still running. Click again to power it off.`
+              }
+              variant="destructive"
+              onConfirm={props.onPowerOff}
+            >
               <Power />
               {props.hostKind === "simlock" ? gt`Return device to the pool` : gt`Power off device`}
-            </MenuItem>
+            </HarmMenuItem>
           </MenuPopup>
         </Menu>
         <RailDivider />

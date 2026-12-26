@@ -3,7 +3,7 @@ import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { SecondClickHint, useSecondClick } from "~/components/chat/SecondClick";
+import { HarmMenuItem } from "~/components/chat/SecondClick";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -198,42 +198,18 @@ export function PreviewMoreMenu({
               </span>
             </MenuGroupLabel>
           ) : null}
-          <ClearCookiesItem onClear={actions.clearCookies} />
+          <HarmMenuItem
+            target="cookies"
+            hint={gt`Not cleared. Click again to clear the cookies.`}
+            onConfirm={actions.clearCookies}
+          >
+            <T>Clear cookies</T>
+          </HarmMenuItem>
           <MenuItem onClick={actions.clearCache}>
             <T>Clear cache</T>
           </MenuItem>
         </MenuGroup>
       </MenuPopup>
     </Menu>
-  );
-}
-
-/** Mounted only while the menu is open, so a closed menu forgets the first click. */
-function ClearCookiesItem({ onClear }: { readonly onClear: () => void }) {
-  const gt = useGT();
-  const second = useSecondClick("cookies", onClear);
-  const { onKeyDown } = second.buttonProps;
-  return (
-    <>
-      <MenuItem
-        closeOnClick={!second.asks || second.armed}
-        variant={second.armed ? "harm-armed" : second.asks ? "harm" : "default"}
-        {...(second.asks
-          ? {
-              ...second.buttonProps,
-              onKeyDown: (event: React.KeyboardEvent) => {
-                onKeyDown(event);
-                // A menu row acts when Space goes down, so a held Space would be the second click.
-                if (event.repeat && event.key === " ") event.preventDefault();
-              },
-            }
-          : { onClick: onClear })}
-      >
-        <T>Clear cookies</T>
-      </MenuItem>
-      <SecondClickHint second={second}>
-        {gt`Not cleared. Click again to clear the cookies.`}
-      </SecondClickHint>
-    </>
   );
 }

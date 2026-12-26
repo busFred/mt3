@@ -1069,16 +1069,16 @@ vp test run apps/server/stories/DelegatedTasks.story.ts -t 'alone'
 **Stop and remove need a second click** in the VS Code-like layout (setting `stopNeedsSecondClick`, on at
 first): Stop in the message box and in the waiting bar, ✕ of a queued message and of a stashed prompt,
 "Clear" of a goal, "Remove" of a pasted key, "Remove project" of a failed clone, the trash of pending review
-comments, stopping one or all devices, and "Clear cookies" (its menu stays open). At rest they are red;
+comments, stopping one or all devices, and "Power off device" and "Clear cookies" (their menus stay open). At rest they are red;
 the first click turns them solid red and says at once that nothing happened yet, for four seconds, until
 Escape or a click elsewhere. A double click does it, but never one that began on another button. "Force
 stop" and "Take the answer back" are one click: nothing is lost there unasked. In a list the question
-belongs to one row. A later harmful button uses `HarmButton` or `useSecondClick` too. Expect passing tests
-and nine files besides `SecondClick.tsx`:
+belongs to one row. A later harmful button uses `HarmButton`, `HarmMenuItem` or `useSecondClick` too. Expect passing tests
+and ten files besides `SecondClick.tsx`:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx apps/web/src/components/chat/SecondClick.browser.test.tsx -t 'click'
-grep -rlE 'useSecondClick\(|<Harm(Inline)?Button' apps/web/src/components
+grep -rlE 'useSecondClick\(|<Harm(InlineButton|Button|MenuItem)' apps/web/src/components
 ```
 
 **An answer that can wait goes the way messages go:** with "queue" set, an answer to a card the agent
