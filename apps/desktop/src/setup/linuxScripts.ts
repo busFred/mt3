@@ -34,8 +34,17 @@ const GVFS = `${PRELUDE}add gvfs-backends`;
 // Each package is given with its names on older and newer systems; the first one offered is taken.
 const AGENT_BROWSER = `${PRELUDE}profile=${APPARMOR_PROFILE_PATH}
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
-  [ -f "$profile" ] || printf '%s' "$1" > "$profile"
-  apparmor_parser -r "$profile"
+  if [ -f "$profile" ]; then
+    apparmor_parser -r "$profile"
+  else
+    tmp=$(mktemp /etc/apparmor.d/.t3code-XXXXXX)
+    trap 'rm -f "$tmp"' EXIT
+    trap 'exit 1' INT TERM HUP
+    printf '%s' "$1" > "$tmp"
+    chmod 644 "$tmp"
+    apparmor_parser -r "$tmp"
+    mv "$tmp" "$profile"
+  fi
 fi
 shift
 [ -x /usr/bin/apt-get ] || exit ${EXIT_INSTALL_FAILED}

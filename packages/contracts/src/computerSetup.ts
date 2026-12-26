@@ -1,8 +1,20 @@
 import * as Schema from "effect/Schema";
 
-/** `linger` lets the user's programs on Linux go on after they signed out. */
-export const BackgroundPartSchema = Schema.Literals(["linger", "service"]);
-export type BackgroundPart = typeof BackgroundPartSchema.Type;
+/**
+ * What the page added here, so that turning a row off takes back only that. `linger` lets the
+ * user's programs on Linux go on after they signed out; the names in capitals are entries of the
+ * service's `service.env`, and stand for the app's own network settings.
+ */
+export const ComputerSetupPartSchema = Schema.Literals([
+  "linger",
+  "service",
+  "sandbox",
+  "T3CODE_LAN",
+  "T3CODE_PORT",
+  "T3CODE_TAILSCALE_SERVE",
+  "T3CODE_TAILSCALE_SERVE_PORT",
+]);
+export type ComputerSetupPart = typeof ComputerSetupPartSchema.Type;
 
 /** On or off, or `unknown` where the system did not say. Null where the row makes no sense. */
 const RowState = Schema.NullOr(Schema.Union([Schema.Boolean, Schema.Literal("unknown")]));
@@ -16,17 +28,32 @@ export const DesktopComputerSetupSchema = Schema.Struct({
   canAsk: Schema.Boolean,
   /** Whether T3 Code goes on without its window, on Linux also after the user signed out. */
   background: RowState,
-  /** What T3 Code added for that. Turning it off takes back only this. */
-  backgroundAdded: Schema.Array(BackgroundPartSchema),
+  /** What the page added; the rest was there before. */
+  added: Schema.Array(ComputerSetupPartSchema),
   /** Whether the background service is there and starts by itself. */
   service: RowState,
+  /** The server the app uses now: its own, the background service, or another one of this user. */
+  server: Schema.Literals(["app", "service", "other"]),
+  /** Whether the service, once it runs, lets the network in. Null: as the app does now. */
+  serviceNetwork: Schema.NullOr(Schema.Boolean),
   /**
    * T3 Code's rule in Windows' firewall. `overruled` and `public`: it is there and lets nobody in,
-   * as another rule or a policy wins, or as Windows does not call the network private. `before`:
-   * Windows lets T3 Code through without it.
+   * as another rule or a policy wins, or as Windows does not call the network private. `for-…`: it
+   * is for a program that is not the one running now. `before`: Windows lets T3 Code through
+   * without it.
    */
   firewall: Schema.NullOr(
-    Schema.Literals(["off", "on", "overruled", "public", "before", "unknown"]),
+    Schema.Literals([
+      "off",
+      "on",
+      "overruled",
+      "public",
+      "for-app",
+      "for-service",
+      "for-other",
+      "before",
+      "unknown",
+    ]),
   ),
   /** `not-yet`: the browser comes at its first use, and only then shows what it lacks. */
   agentBrowser: Schema.NullOr(

@@ -61,6 +61,24 @@ function ThisComputer() {
   );
 }
 
+/** The program our firewall rule is for, or null without one. */
+const firewallRuleFor = ({ firewall, server }: DesktopComputerSetup) => {
+  switch (firewall) {
+    case "on":
+    case "overruled":
+    case "public":
+      return server;
+    case "for-app":
+      return "app";
+    case "for-service":
+      return "service";
+    case "for-other":
+      return "other";
+    default:
+      return null;
+  }
+};
+
 type Step = DesktopComputerSetupChange["step"];
 
 function useSetupChange(
@@ -132,22 +150,34 @@ function Rows({
     );
   };
   const isLinux = setup.system === "linux";
-  const adds = setup.backgroundAdded;
+  const adds = setup.added;
+  const hasNetwork = network.state?.mode === "network-accessible";
   // The app's own server ends before the background service takes over, and the other way round.
   const switchBackground = async (on: boolean) => {
-    const restarts = on ? setup.service === false : adds.includes("service");
-    if (
-      restarts &&
-      (await requestConfirmDialog(
-        on
-          ? gt`Keep T3 Code running in the background?
+    const restarts = on
+      ? setup.service === false
+      : adds.includes("service") && setup.server === "service";
+    if (!restarts) return void (await change({ step: "background", on }));
+    const lines = [
+      on
+        ? gt`Keep T3 Code running in the background?
 T3 Code downloads its background service and restarts. Sessions that are working are interrupted.`
-          : gt`Stop running T3 Code in the background?
+        : gt`Stop running T3 Code in the background?
 T3 Code restarts. Sessions that are working are interrupted.`,
-      )) !== true
-    )
-      return;
-    await change({ step: "background", on });
+    ];
+    if (on && setup.serviceNetwork !== null && setup.serviceNetwork !== hasNetwork)
+      lines.push(
+        setup.serviceNetwork
+          ? gt`The service has settings of its own, and with them other devices in your network can connect. Look under Network afterwards.`
+          : gt`The service has settings of its own, and with them other devices in your network can no longer connect. Look under Network afterwards.`,
+      );
+    const madeFor = firewallRuleFor(setup);
+    if (madeFor !== null && madeFor !== (on ? "service" : "app"))
+      lines.push(
+        gt`Windows' firewall lets in one program only. Afterwards, turn "Let phones and other devices in my network connect" off and on again here.`,
+      );
+    if ((await requestConfirmDialog(lines.join("\n"))) === true)
+      await change({ step: "background", on });
   };
   const unknown = gt`T3 Code could not read what is there. Restart it and look here again.`;
   const firewallNote = (state: DesktopComputerSetup["firewall"]) =>
@@ -155,13 +185,22 @@ T3 Code restarts. Sessions that are working are interrupted.`,
       ? gt`Another rule or a policy on this computer still keeps other devices out. Turn this off and on again; if that does not help, look in Windows' firewall settings.`
       : state === "public"
         ? gt`Windows does not call this network private, so other devices stay out. Change that in Windows Settings, Network & internet.`
-        : undefined;
+        : state === "for-app"
+          ? gt`This rule is for the app itself, not for the background service that runs now. Turn it off and on again.`
+          : state === "for-service"
+            ? gt`This rule is for the background service, not for the app's own server that runs now. Turn it off and on again.`
+            : state === "for-other"
+              ? gt`This rule is for a program that does not run now, such as an older copy of T3 Code. Turn it off and on again.`
+              : undefined;
   // Off is of interest only while the network may connect; a rule that is there always shows.
   const hasFirewall =
     setup.firewall !== null &&
-    (network.state?.mode === "network-accessible" ||
-      !["off", "before", "unknown"].includes(setup.firewall));
-  const wasThere = setup.background === true && adds.length === 0;
+    (hasNetwork || !["off", "before", "unknown"].includes(setup.firewall));
+  const wasThere =
+    setup.background === true && !adds.includes("service") && !adds.includes("linger");
+  // Set up, and the app runs without it, as after "Use the app's own server this time".
+  const isUnused = setup.background === true && setup.server !== "service";
+  const hadSandbox = setup.sandbox === true && !adds.includes("sandbox");
 
   return (
     <>
@@ -208,16 +247,22 @@ T3 Code restarts. Sessions that are working are interrupted.`,
           help={
             setup.background === "unknown"
               ? unknown
-              : wasThere
-                ? gt`It was set up before, so T3 Code leaves it as it is.`
-                : isLinux
-                  ? gt`Also starts it when the computer starts.`
-                  : gt`Agents go on when you close the window.`
+              : isUnused
+                ? setup.server === "app"
+                  ? gt`It is set up but not in use: T3 Code runs its own server this time. Restart T3 Code to use it.`
+                  : gt`It is set up but not in use: T3 Code is connected to another server.`
+                : wasThere
+                  ? gt`It was set up before, so T3 Code leaves it as it is.`
+                  : isLinux
+                    ? gt`Also starts it when the computer starts.`
+                    : gt`Agents go on when you close the window.`
           }
           note={note("background")}
           control={
             setup.background === "unknown" ? undefined : wasThere ? (
-              <Ready />
+              isUnused ? undefined : (
+                <Ready />
+              )
             ) : (
               <>
                 {waits("background")}
@@ -300,6 +345,8 @@ T3 Code restarts. Sessions that are working are interrupted.`,
           help={
             setup.sandbox === "unknown" ? (
               unknown
+            ) : hadSandbox ? (
+              gt`It was set up before, so T3 Code leaves it as it is.`
             ) : (
               <SetupHelp canAsk={setup.canAsk}>
                 {gt`Lets the app use the system's own protection. Counts from the next start.`}
@@ -308,7 +355,9 @@ T3 Code restarts. Sessions that are working are interrupted.`,
           }
           note={note("sandbox")}
           control={
-            setup.sandbox === "unknown" ? undefined : (
+            setup.sandbox === "unknown" ? undefined : hadSandbox ? (
+              <Ready />
+            ) : (
               <>
                 {waits("sandbox")}
                 <SwitchControl

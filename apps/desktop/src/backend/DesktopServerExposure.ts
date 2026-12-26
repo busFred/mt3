@@ -24,10 +24,8 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as NodeUtil from "node:util";
 import * as FileSystem from "effect/FileSystem";
 import * as Config from "effect/Config";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Schedule from "effect/Schedule";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -37,6 +35,7 @@ import { resolveTailscaleAdvertisedEndpoints } from "./tailscaleEndpointProvider
 import type { HomeOwner } from "./DesktopHomeOwner.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { parseServiceEnv, readServiceEnv, updateServiceEnv } from "./DesktopServiceEnv.ts";
 import { DesktopServiceConnectionError, runBundledCli } from "./DesktopServiceConnection.ts";
 
 const TAILSCALE_STATUS_CACHE_TTL = Duration.seconds(60);
@@ -73,7 +72,7 @@ const DESKTOP_MANUAL_ENDPOINT_PROVIDER: AdvertisedEndpointProvider = {
   isAddon: false,
 };
 
-const serviceExposureMode = (owner: HomeOwner): DesktopServerExposureMode => {
+export const serviceExposureMode = (owner: Pick<HomeOwner, "host">): DesktopServerExposureMode => {
   const host = owner.host?.trim().toLowerCase();
   return !host ||
     host === "localhost" ||
@@ -485,11 +484,12 @@ const requiresBackendRelaunch = (previous: RuntimeState, next: RuntimeState): bo
 /** @public */
 export const make = Effect.gen(function* () {
   const config = yield* DesktopConfig.DesktopConfig;
-  const fs = yield* FileSystem.FileSystem;
-  const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const { localBackendAttachment } = yield* DesktopState.DesktopState;
   const cliContext = yield* Effect.context<
     DesktopEnvironment.DesktopEnvironment | ChildProcessSpawner.ChildProcessSpawner
+  >();
+  const envContext = yield* Effect.context<
+    DesktopEnvironment.DesktopEnvironment | FileSystem.FileSystem
   >();
   const networkInterfaces = yield* DesktopNetworkInterfaces.DesktopNetworkInterfaces;
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -528,27 +528,41 @@ export const make = Effect.gen(function* () {
   const serviceAttachment = Ref.get(localBackendAttachment).pipe(
     Effect.map(Option.filter((attachment) => attachment.owner.serviceManaged === true)),
   );
-  const readServiceTailscale = Effect.fn("desktop.serverExposure.readServiceTailscale")(
-    function* () {
-      const contents = yield* fs
-        .readFileString(environment.path.join(environment.baseDir, "service.env"))
-        .pipe(Effect.orElseSucceed(() => ""));
-      const provider = ConfigProvider.fromEnv({
-        env: Object.fromEntries(
-          Object.entries(NodeUtil.parseEnv(contents)).flatMap(([key, value]) =>
-            value === undefined ? [] : [[key, value]],
+  // The page "Set up this computer" gave the service the app's own choices. While the app runs its
+  // own server they go on standing for the service too, or one turned off would come back with it.
+  const passToService = Effect.fn("desktop.serverExposure.passToService")(
+    function* (
+      entries: { readonly T3CODE_LAN: string } | { readonly T3CODE_TAILSCALE_SERVE: string },
+    ) {
+      const { computerSetupAdded } = yield* desktopSettings.get;
+      yield* updateServiceEnv(
+        Object.fromEntries(
+          Object.entries(entries).filter(([key]) =>
+            computerSetupAdded.some((part) => part === key),
           ),
         ),
-      });
+      );
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not pass a network choice to the background service.", { cause }),
+    ),
+    Effect.provide(envContext),
+  );
+  const readServiceTailscale = Effect.fn("desktop.serverExposure.readServiceTailscale")(
+    function* () {
+      const env = yield* readServiceEnv().pipe(
+        Effect.provide(envContext),
+        Effect.orElseSucceed(() => ({})),
+      );
       return {
-        enabled: yield* Config.Boolean("T3CODE_TAILSCALE_SERVE")
-          .pipe(Config.withDefault(false))
-          .parse(provider)
-          .pipe(Effect.orElseSucceed(() => false)),
-        port: yield* Config.Int("T3CODE_TAILSCALE_SERVE_PORT")
-          .pipe(Config.withDefault(443))
-          .parse(provider)
-          .pipe(Effect.orElseSucceed(() => 443)),
+        enabled: yield* parseServiceEnv(
+          env,
+          Config.Boolean("T3CODE_TAILSCALE_SERVE").pipe(Config.withDefault(false)),
+        ).pipe(Effect.orElseSucceed(() => false)),
+        port: yield* parseServiceEnv(
+          env,
+          Config.Int("T3CODE_TAILSCALE_SERVE_PORT").pipe(Config.withDefault(443)),
+        ).pipe(Effect.orElseSucceed(() => 443)),
       };
     },
   );
@@ -684,6 +698,7 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+    yield* passToService({ T3CODE_LAN: String(mode === "network-accessible") });
     yield* Ref.set(stateRef, resolved.state);
     return {
       state: toContractState(resolved.state),
@@ -725,6 +740,19 @@ export const make = Effect.gen(function* () {
             cause:
               "The background service did not apply Tailscale HTTPS. Check t3 service status and try again.",
           });
+        // As for network access: the app's own server keeps the choice when it takes over again.
+        yield* desktopSettings
+          .setTailscaleServe({ enabled: input.enabled, port: Option.fromNullishOr(input.port) })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new DesktopTailscaleServePersistenceError({
+                  enabled: input.enabled,
+                  port: input.port ?? null,
+                  cause,
+                }),
+            ),
+          );
         return { state, requiresRelaunch: false };
       }
       const result = yield* desktopSettings
@@ -743,6 +771,7 @@ export const make = Effect.gen(function* () {
           ),
         );
 
+      yield* passToService({ T3CODE_TAILSCALE_SERVE: String(input.enabled) });
       const nextState = yield* Ref.updateAndGet(stateRef, (current) => ({
         ...current,
         tailscaleServeEnabled: withinPolicy(result.settings).tailscaleServeEnabled,

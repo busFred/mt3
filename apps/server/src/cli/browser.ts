@@ -5,7 +5,11 @@ import type { BrowserLinkTarget } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
-import { BrowserHostCheck, FONT_PACKAGES } from "@t3tools/shared/linuxBrowserHost";
+import {
+  APPARMOR_PROFILE_NAME,
+  BrowserHostCheck,
+  FONT_PACKAGES,
+} from "@t3tools/shared/linuxBrowserHost";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -149,6 +153,26 @@ const fontAvailable = Effect.gen(function* () {
   return font.trim() !== "";
 }).pipe(Effect.withSpan("browserSetup.fontAvailable"));
 
+/**
+ * Any user may ask to run a program under a profile, which fails when the kernel does not have it.
+ * Without `aa-exec` nothing says so, and the file counts.
+ */
+const profileLoaded = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const code = yield* spawner.exitCode(
+    ChildProcess.make("aa-exec", ["-p", APPARMOR_PROFILE_NAME, "--", "/bin/true"], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    }),
+  );
+  return code === 0;
+}).pipe(
+  Effect.timeout("5 seconds"),
+  Effect.orElseSucceed(() => true),
+  Effect.withSpan("browserSetup.profileLoaded"),
+);
+
 const encodeBrowserHostCheck = Schema.encodeEffect(BrowserHostCheck);
 
 const browserSetupCommand = Command.make("setup", {
@@ -200,7 +224,7 @@ const browserSetupCommand = Command.make("setup", {
         return yield* Console.log(
           yield* encodeBrowserHostCheck({
             browser: Option.isNone(browser),
-            profile: needsProfile,
+            profile: needsProfile || (restricted && !(yield* profileLoaded)),
             libraries: missing.length > 0,
             fonts: needsFonts,
           }),

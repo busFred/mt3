@@ -93,6 +93,7 @@ exit 0`;
 
 /** Reads what is there, without administrator rights. Prints one line of JSON. */
 const STATE = `${PRELUDE}$firewall = 'unknown'
+$made = ''
 function Read-All([string]$kind) { $all = @{}; & "Get-NetFirewall\${kind}Filter" -PolicyStore $store -ErrorAction Stop | ForEach-Object { $all[$_.InstanceID] = $_ }; $all }
 # Whether a rule is about T3 Code's port, for all of the home network.
 function Test-Reaches($rule) {
@@ -108,7 +109,8 @@ function Test-Reaches($rule) {
 }
 try {
   $own = Get-NetFirewallRule -PolicyStore PersistentStore -Direction Inbound -ErrorAction Stop | Where-Object { $_.Name -eq '${FIREWALL_RULE}' -and "$($_.Enabled)" -eq 'True' }
-  if ($own -and "$(($own | Get-NetFirewallApplicationFilter -ErrorAction Stop).Program)" -ne $in.program) { $own = $null }
+  if ($own) { $made = "$(($own | Get-NetFirewallApplicationFilter -ErrorAction Stop).Program)" }
+  if ($own -and $made -ne $in.program) { $firewall = 'moved' } else {
   # This store has the policy of an organization in it. Where none is set, the computer's own rules are all.
   $store = 'ActiveStore'
   try { $rules = @(Get-NetFirewallRule -PolicyStore $store -Direction Inbound -Enabled True -ErrorAction Stop) } catch {
@@ -132,11 +134,12 @@ try {
       elseif ($networks.Count -gt 0 -and -not ($networks | Where-Object { "$($_.NetworkCategory)" -eq 'Private' })) { 'public' }
       else { 'on' }
   } elseif ($isOff -or (-not $isShut -and ($about | Where-Object { "$($_.Action)" -eq 'Allow' }))) { $firewall = 'before' } else { $firewall = 'off' }
+  }
 } catch { $firewall = 'unknown' }
 $system = ''
 try { $system = "$((Get-CimInstance Win32_OperatingSystem).Caption)" } catch { }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-@{ systemName = $system; firewall = $firewall } | ConvertTo-Json -Compress`;
+@{ systemName = $system; firewall = $firewall; madeFor = $made } | ConvertTo-Json -Compress`;
 
 /** The text with its values, which stand in it only as base64 of JSON: letters, digits, `+/=`. */
 const withInput = (text: string, input: unknown) =>

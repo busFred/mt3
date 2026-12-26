@@ -134,7 +134,14 @@ rights, so its shape is a security boundary:
 - The elevated PowerShell sets `PSModulePath` before any command, even `Join-Path`. Otherwise a module in the
   user's folder runs elevated. It runs in the global scope, or the firewall commands ignore the error setting.
 - **An undo takes back only what the switch changed.** Rules of Windows that were turned off are noted in
-  `HKLM\SOFTWARE\T3Code\ComputerSetup`, lingering and the service in `backgroundAdded` of the desktop settings.
+  `HKLM\SOFTWARE\T3Code\ComputerSetup`, the rest in `computerSetupAdded` of the desktop settings. What was
+  there before the page has no switch.
+- **The service takes over how the network reaches the app now**: before a first install the page writes what
+  `service.env` does not name yet. `t3 service install` alone would shut the network out. While the app runs
+  its own server, a change of the network goes into those entries too, or the service would undo it.
+- **Rows follow the server that runs now**, which after "Use the app's own server this time" is not the
+  installed service. The firewall rule names one program, so after a change of server it is shown as made for
+  the other one. It is not moved at the start of the app, as that would ask for administrator rights.
 - **What cannot be read is `unknown`, never off**, and has no switch. A read-back after each change decides
   what the page shows, not the exit code.
 - **Our firewall rule can be there and not count.** A blocking rule wins over it, and so does a policy that

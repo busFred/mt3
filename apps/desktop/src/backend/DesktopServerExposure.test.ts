@@ -368,8 +368,10 @@ describe("DesktopServerExposure", () => {
               const change = Result.getOrThrow(result);
               assert.equal(change.requiresRelaunch, false);
               assert.equal(change.state.tailscaleServeEnabled, enabled);
-              assert.isFalse(
+              // The app's own server keeps the choice for when it takes over again.
+              assert.equal(
                 (yield* (yield* DesktopAppSettings.DesktopAppSettings).get).tailscaleServeEnabled,
+                enabled,
               );
             }
           }
@@ -469,6 +471,18 @@ describe("DesktopServerExposure", () => {
 
         const persisted = yield* settings.get;
         assert.equal(persisted.serverExposureMode, "network-accessible");
+
+        // A background service that waits for the next start must not bring the network back.
+        const fs = yield* FileSystem.FileSystem;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const env = `${environment.baseDir}/service.env`;
+        yield* fs.writeFileString(env, "MINE=1\nT3CODE_LAN=true\n");
+        yield* serverExposure.setMode("local-only");
+        assert.equal(yield* fs.readFileString(env), "MINE=1\nT3CODE_LAN=true\n");
+        yield* serverExposure.setMode("network-accessible");
+        yield* settings.setComputerSetupAdded(["service", "T3CODE_LAN"]);
+        yield* serverExposure.setMode("local-only");
+        assert.equal(yield* fs.readFileString(env), "MINE=1\nT3CODE_LAN=false\n");
       }),
     ),
   );

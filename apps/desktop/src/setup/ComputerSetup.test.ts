@@ -6,20 +6,24 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type {
-  BackgroundPart,
-  DesktopComputerSetup,
+  ComputerSetupPart,
   DesktopComputerSetupChange,
 } from "@t3tools/contracts/computerSetup";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopState from "../app/DesktopState.ts";
+import type { HomeOwner } from "../backend/DesktopHomeOwner.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
+import type { Attachment } from "../backend/DesktopServiceConnection.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import { changeComputerSetup } from "./ComputerSetup.ts";
 import { LINUX_ELEVATED } from "./linuxScripts.ts";
@@ -43,7 +47,7 @@ interface Computer {
   /** What the administrator prompt ends with; 0 does what was asked. */
   readonly prompt?: number;
   /** What Windows says about the firewall before and after the prompt; null says nothing. */
-  readonly firewall?: readonly [DesktopComputerSetup["firewall"], DesktopComputerSetup["firewall"]];
+  readonly firewall?: readonly [string | null, string | null];
   /** Null: `loginctl` fails when asked. */
   linger?: boolean | null;
   /** Null: the service's state cannot be read. */
@@ -52,8 +56,21 @@ interface Computer {
   readonly installFails?: boolean;
   /** `loginctl` refuses to turn lingering on, or off again. */
   readonly lingerRefuses?: "on" | "off";
-  readonly added?: ReadonlyArray<BackgroundPart>;
+  readonly added?: ReadonlyArray<ComputerSetupPart>;
   readonly browser?: string;
+  /** The text of `service.env`. */
+  readonly env?: string;
+  /** The server the app is connected to; without one it runs its own. */
+  readonly attached?: Pick<HomeOwner, "port" | "host" | "serviceManaged">;
+  /** Whether the app's own server lets the network in, and its port. */
+  readonly network?: boolean;
+  readonly port?: number;
+  /** What the program is for that our firewall rule names. */
+  readonly madeFor?: string;
+  /** The state of the service cannot be read from this question on. */
+  readonly silentAfter?: number;
+  /** The app runs as an AppImage where AppArmor blocks its sandbox; true: with a profile. */
+  readonly appImage?: boolean;
 }
 
 /** A computer of stand-ins. */
@@ -63,9 +80,30 @@ const change = Effect.fn("change")(
     const path = yield* Path.Path;
     const home = yield* real.makeTempDirectoryScoped({ prefix: "t3-setup-" });
     const elevated: string[][] = [];
+    const envFile = path.join(home, "service.env");
+    if (computer.env !== undefined) yield* real.writeFileString(envFile, computer.env);
+    const readEnv = () =>
+      NodeFS.existsSync(envFile) ? NodeFS.readFileSync(envFile, "utf8") : null;
+    let envAtInstall = null as string | null;
+    let questions = 0;
+    let asked: unknown = null;
+    const image = path.join(home, "T3-Code.AppImage");
+    yield* real.writeFileString(image, "");
+    let hasProfile = computer.appImage === true;
+    const profile = `abi <abi/4.0>,
+include <tunables/global>
+profile "t3code-appimage-1000" "${yield* real.realPath(image)}" flags=(unconfined) {
+  userns,
+}`;
     const system = ["/run/systemd/system", "/usr/bin/pkexec"];
     const fileSystem = FileSystem.FileSystem.of({
       ...real,
+      readFileString: (name, ...rest) =>
+        name === "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+          ? Effect.succeed(computer.appImage === undefined ? "0" : "1")
+          : name === "/etc/apparmor.d/t3code-appimage-1000" && hasProfile
+            ? Effect.succeed(profile)
+            : real.readFileString(name, ...rest),
       exists: (name) => (system.includes(name) ? Effect.succeed(true) : real.exists(name)),
     });
     const answer = (command: string, args: readonly string[], env: NodeJS.ProcessEnv) => {
@@ -82,6 +120,9 @@ const change = Effect.fn("change")(
       }
       if (args.includes("service")) {
         if (computer.service === null) return { code: 1, out: "" };
+        if (args.includes("status") && questions++ === computer.silentAfter)
+          return { code: 1, out: "" };
+        if (args.includes("install")) envAtInstall = readEnv();
         if (args.includes("install") && computer.installFails) return { code: 1, out: "" };
         if (args.includes("install")) computer.service = true;
         if (args.includes("uninstall")) computer.service = false;
@@ -93,6 +134,8 @@ const change = Effect.fn("change")(
       if (args.includes("browser")) return { code: 0, out: computer.browser ?? "" };
       if (command === "/usr/bin/pkexec") {
         elevated.push(args.slice(1));
+        if (computer.appImage !== undefined && prompt === 0)
+          hasProfile = args.some((arg) => arg.includes('t3code-appimage-1000" "'));
         return { code: prompt, out: "" };
       }
       if (args.join(" ") === WINDOWS_ASK_ARGUMENTS.join(" ")) {
@@ -106,10 +149,15 @@ const change = Effect.fn("change")(
       }
       if (command.endsWith("powershell.exe")) {
         const firewall = computer.firewall?.[elevated.length === 0 ? 0 : 1] ?? null;
+        const text = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+        asked = JSON.parse(
+          Buffer.from(/FromBase64String\('([^']*)'\)/.exec(text)![1]!, "base64").toString("utf8"),
+        );
+        const madeFor = computer.madeFor ?? "";
         const systemName = "Microsoft Windows 11 Pro";
         return firewall === null
           ? { code: 1, out: "" }
-          : { code: 0, out: JSON.stringify({ systemName, firewall }) };
+          : { code: 0, out: JSON.stringify({ systemName, firewall, madeFor }) };
       }
       return { code: 1, out: "" };
     };
@@ -136,16 +184,27 @@ const change = Effect.fn("change")(
         });
       }),
     );
+    const localBackendAttachment = yield* Ref.make(
+      Option.fromNullishOr(computer.attached).pipe(
+        Option.map((attached) => {
+          const owner = { pid: 1, ...attached };
+          return { owner, readOwner: Effect.succeedSome(owner) } as Attachment;
+        }),
+      ),
+    );
     const { result, handsOver, added } = yield* Effect.gen(function* () {
       const changed = yield* changeComputerSetup(input);
       const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
-      return { ...changed, added: settings.backgroundAdded };
+      return { ...changed, added: settings.computerSetupAdded };
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(HostProcess.Platform, computer.platform),
       Effect.provideService(HostProcess.HomeDirectory, home),
-      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(
+        HostProcess.Environment,
+        computer.appImage === undefined ? {} : { APPIMAGE: image },
+      ),
       Effect.provideService(HostProcess.ExecutablePath, "C:\\T3 Code.exe"),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
         path,
@@ -153,18 +212,30 @@ const change = Effect.fn("change")(
         baseDir: home,
       } as DesktopEnvironment.DesktopEnvironment["Service"]),
       Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
-        backendConfig: Effect.succeed({ port: 3773 }),
+        // As in the app: its own state has no port while it is connected to another server.
+        backendConfig: Effect.succeed({ port: computer.attached ? 0 : (computer.port ?? 3773) }),
+        getState: Effect.succeed({
+          mode: computer.network === true ? "network-accessible" : "local-only",
+          tailscaleServeEnabled: false,
+          tailscaleServePort: 443,
+        }),
       } as DesktopServerExposure.DesktopServerExposure["Service"]),
+      Effect.provideService(DesktopState.DesktopState, {
+        localBackendAttachment,
+      } as DesktopState.DesktopState["Service"]),
       Effect.provideService(HostProcess.UserId, 1000),
       Effect.provide(
         DesktopAppSettings.layerTest({
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-          backgroundAdded: computer.added ?? [],
+          computerSetupAdded: computer.added ?? [],
         }),
       ),
     );
     const { outcome, setup } = result;
     return {
+      asked,
+      env: { atInstall: envAtInstall, after: readEnv() },
+      added,
       outcome,
       setup,
       elevated,
@@ -180,7 +251,11 @@ describe("keeping T3 Code running", () => {
   const off = { step: "background", on: false } as const;
   const computer = { platform: "linux" } as const;
   const background = (...args: Parameters<typeof change>) =>
-    Effect.map(change(...args), ({ outcome, background: now }) => ({ outcome, ...now }));
+    Effect.map(change(...args), ({ outcome, background: now }) => ({
+      outcome,
+      ...now,
+      added: now.added.filter((part) => !part.startsWith("T3CODE_")),
+    }));
 
   it.effect("takes back only what it added", () =>
     Effect.gen(function* () {
@@ -193,7 +268,8 @@ describe("keeping T3 Code running", () => {
       });
       const lingered = yield* background({ ...computer, linger: true }, on);
       assert.deepInclude(lingered, { outcome: "done", added: ["service"], linger: true });
-      const service = { ...computer, linger: true, service: true };
+      const attached = { port: 3773, host: "127.0.0.1", serviceManaged: true };
+      const service = { ...computer, linger: true, service: true, attached };
       assert.deepStrictEqual(yield* background({ ...service, added: ["service"] }, off), {
         outcome: "done",
         on: false,
@@ -227,7 +303,7 @@ describe("keeping T3 Code running", () => {
       assert.deepInclude(yield* background({ ...kept, added }, off), {
         outcome: "failed",
         on: true,
-        added,
+        added: [...added],
         handsOver: false,
       });
     }),
@@ -250,6 +326,130 @@ describe("keeping T3 Code running", () => {
     }),
   );
 });
+
+describe("the network of the background service", () => {
+  const on = { step: "background", on: true } as const;
+  const off = { step: "background", on: false } as const;
+  const linux = { platform: "linux", linger: true } as const;
+
+  it.effect("is the app's own, and gone again with the service", () =>
+    Effect.gen(function* () {
+      const open = yield* change({ ...linux, network: true, port: 3774, env: "MINE=1\n" }, on);
+      const text = "MINE=1\nT3CODE_LAN=true\nT3CODE_PORT=3774\nT3CODE_TAILSCALE_SERVE=false\n";
+      assert.strictEqual(open.outcome, "done");
+      assert.deepStrictEqual(open.env, { atInstall: text, after: text });
+      const attached = { port: 3774, host: "0.0.0.0", serviceManaged: true };
+      const closed = yield* change(
+        { ...linux, service: true, attached, env: text, added: open.added },
+        off,
+      );
+      assert.deepInclude(closed, { outcome: "done", added: [] });
+      assert.strictEqual(closed.env.after, "MINE=1\n");
+      const failed = yield* change({ ...linux, network: true, installFails: true }, on);
+      assert.deepInclude(failed, { outcome: "failed", added: [] });
+      assert.strictEqual(failed.env.after, "");
+    }),
+  );
+
+  it.effect("stays as the user wrote it, and the page says what that means", () =>
+    Effect.gen(function* () {
+      const env = "T3CODE_HOST=127.0.0.1\nT3CODE_PORT=4000\nT3CODE_TAILSCALE_SERVE=true\n";
+      const result = yield* change({ ...linux, network: true, port: 3774, env }, on);
+      assert.strictEqual(result.outcome, "done");
+      assert.deepStrictEqual(result.env, { atInstall: env, after: env });
+      assert.strictEqual(result.setup.serviceNetwork, false);
+    }),
+  );
+
+  it.effect("installs nothing when the second look at the service gives no answer", () =>
+    Effect.gen(function* () {
+      const result = yield* change({ platform: "linux", network: true, silentAfter: 1 }, on);
+      assert.deepInclude(result, { outcome: "failed", added: [] });
+      assert.deepStrictEqual(result.env, { atInstall: null, after: null });
+      assert.strictEqual(result.background.handsOver, false);
+    }),
+  );
+});
+
+describe("the server that runs now", () => {
+  const off = { step: "background", on: false } as const;
+  const rule = { step: "firewall", on: true } as const;
+  const windows = { platform: "win32", service: true, firewall: ["off", "on"] } as const;
+
+  it.effect("gives the firewall its program and its port", () =>
+    Effect.gen(function* () {
+      const service = yield* change(
+        { ...windows, attached: { port: 3774, host: "0.0.0.0", serviceManaged: true } },
+        rule,
+      );
+      assert.strictEqual(service.setup.server, "service");
+      assert.match(JSON.stringify(service.asked), /current.*t3\.exe","port":3774/);
+      assert.match(service.elevated[0]![0]!, /current.*t3\.exe/);
+      // The service is set up, and the user chose the app's own server this time.
+      const own = yield* change({ ...windows, port: 3775 }, rule);
+      assert.deepInclude(own.setup, { service: true, server: "app" });
+      assert.deepStrictEqual(own.asked, { program: "C:\\T3 Code.exe", port: 3775 });
+      assert.include(own.elevated[0]![0]!, "T3 Code.exe");
+    }),
+  );
+
+  it.effect("is not a program to open up when T3 Code did not start it", () =>
+    Effect.gen(function* () {
+      const result = yield* change({ ...windows, attached: { port: 3773, host: "0.0.0.0" } }, rule);
+      assert.deepInclude(result, { outcome: "failed", elevated: [] });
+      assert.isNull(result.setup.firewall);
+    }),
+  );
+
+  it.effect("goes on when a service it does not use is taken away", () =>
+    Effect.gen(function* () {
+      const result = yield* change({ ...windows, added: ["service"] }, off);
+      assert.deepInclude(result.background, { on: false, added: [], handsOver: false });
+    }),
+  );
+
+  it.effect("tells whose rule is there after a change, and can take it away", () =>
+    Effect.gen(function* () {
+      const moved = (madeFor: string, after: string, on: boolean) =>
+        Effect.map(
+          change({ ...windows, madeFor, firewall: ["moved", after] }, { step: "firewall", on }),
+          ({ outcome, setup, elevated }) => [outcome, setup.firewall, elevated.length],
+        );
+      const app = "c:\\t3 code.EXE";
+      assert.deepStrictEqual(yield* moved(app, "moved", true), ["failed", "for-app", 1]);
+      assert.deepStrictEqual(yield* moved("D:\\old.exe", "off", false), ["done", "off", 1]);
+      assert.deepStrictEqual(yield* moved("D:\\old.exe", "moved", false), [
+        "failed",
+        "for-other",
+        1,
+      ]);
+    }),
+  );
+});
+
+it.effect("takes away only a sandbox profile that this page added", () =>
+  Effect.gen(function* () {
+    const sandbox = (computer: Partial<Computer>, on: boolean) =>
+      Effect.map(
+        change({ platform: "linux", ...computer }, { step: "sandbox", on }),
+        ({ outcome, setup, added, elevated }) => [outcome, setup.sandbox, added, elevated.length],
+      );
+    assert.deepStrictEqual(yield* sandbox({ appImage: false }, true), [
+      "done",
+      true,
+      ["sandbox"],
+      1,
+    ]);
+    assert.deepStrictEqual(yield* sandbox({ appImage: true }, false), ["failed", true, [], 0]);
+    const added = ["sandbox"] as const;
+    assert.deepStrictEqual(yield* sandbox({ appImage: true, added }, false), [
+      "done",
+      false,
+      [],
+      1,
+    ]);
+  }),
+);
 
 it.effect("calls the agents' browser ready only when it says so", () =>
   Effect.gen(function* () {

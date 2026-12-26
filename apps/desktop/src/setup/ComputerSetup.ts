@@ -1,17 +1,21 @@
 import {
+  type ComputerSetupPart,
+  ComputerSetupPartSchema,
   type DesktopComputerSetup,
   type DesktopComputerSetupChange,
   type DesktopComputerSetupResult,
-  DesktopComputerSetupSchema,
 } from "@t3tools/contracts/computerSetup";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { appImageSandbox, appImageSandboxCommand } from "@t3tools/shared/linuxAppImage";
 import { BrowserHostCheck } from "@t3tools/shared/linuxBrowserHost";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -19,8 +23,10 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopServiceConnection from "../backend/DesktopServiceConnection.ts";
+import { parseServiceEnv, readServiceEnv, updateServiceEnv } from "../backend/DesktopServiceEnv.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import { probeRemoteFileManager } from "../shell/RemoteFolder.ts";
 import { EXIT_INSTALL_FAILED, LINUX_ELEVATED } from "./linuxScripts.ts";
@@ -183,10 +189,48 @@ const readLinger = Effect.fn("ComputerSetup.readLinger")(function* () {
   return linger === "yes" ? true : linger === "no" ? false : "unknown";
 });
 
-const readBackgroundAdded = Effect.gen(function* () {
+const readAdded = Effect.gen(function* () {
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
-  return (yield* settings.get).backgroundAdded;
+  return (yield* settings.get).computerSetupAdded;
 });
+
+/** The server the app uses now. After "Use the app's own server this time" that is not the service. */
+const readRunning = Effect.gen(function* () {
+  const exposure = yield* DesktopServerExposure.DesktopServerExposure;
+  const { localBackendAttachment } = yield* DesktopState.DesktopState;
+  const attachment = Option.getOrNull(yield* Ref.get(localBackendAttachment));
+  const { mode, ...tailscale } = yield* exposure.getState;
+  if (attachment === null)
+    return {
+      ...tailscale,
+      server: "app" as const,
+      mode,
+      port: (yield* exposure.backendConfig).port,
+    };
+  const owner = Option.getOrElse(yield* attachment.readOwner, () => attachment.owner);
+  return {
+    ...tailscale,
+    server: owner.serviceManaged === true ? ("service" as const) : ("other" as const),
+    mode: DesktopServerExposure.serviceExposureMode(owner),
+    port: owner.port,
+  };
+});
+
+/** Whether the service's own settings let the network in. Null where they do not say. */
+const readServiceNetwork = Effect.fn("ComputerSetup.readServiceNetwork")(
+  function* (service: ServiceState) {
+    const env = yield* readServiceEnv();
+    if (env.T3CODE_HOST !== undefined)
+      return (
+        DesktopServerExposure.serviceExposureMode({ host: env.T3CODE_HOST }) ===
+        "network-accessible"
+      );
+    const lan = yield* parseServiceEnv(env, Config.Boolean("T3CODE_LAN").pipe(Config.option));
+    // One that is there and names nothing listens, as before the setting existed.
+    return Option.getOrElse(lan, () => (service === "absent" ? null : true));
+  },
+  Effect.orElseSucceed(() => null),
+);
 
 const readSandbox = Effect.fn("ComputerSetup.readSandbox")(function* () {
   const image = (yield* HostProcess.Environment).APPIMAGE;
@@ -203,6 +247,7 @@ const readLinux = Effect.fn("ComputerSetup.readLinux")(function* () {
     agentBrowser: readAgentBrowser,
     sandbox: readSandbox(),
     canAsk: has(PKEXEC),
+    running: readRunning,
     release: fs.readFileString("/etc/os-release").pipe(Effect.orElseSucceed(() => "")),
   };
   const found = yield* Effect.all(read, { concurrency: "unbounded" });
@@ -218,8 +263,10 @@ const readLinux = Effect.fn("ComputerSetup.readLinux")(function* () {
         : service === false && found.linger === "unknown"
           ? "unknown"
           : service,
-    backgroundAdded: yield* readBackgroundAdded,
+    added: yield* readAdded,
     service,
+    server: found.running.server,
+    serviceNetwork: yield* readServiceNetwork(found.service),
     firewall: null,
     agentBrowser: found.agentBrowser,
     sandbox: found.sandbox,
@@ -229,42 +276,60 @@ const readLinux = Effect.fn("ComputerSetup.readLinux")(function* () {
 const WindowsState = Schema.fromJsonString(
   Schema.Struct({
     systemName: Schema.String,
-    firewall: DesktopComputerSetupSchema.fields.firewall,
+    // `moved`: our rule is there, and for the program in `madeFor`.
+    firewall: Schema.Literals(["off", "on", "overruled", "public", "before", "moved", "unknown"]),
+    madeFor: Schema.String,
   }),
 );
 const decodeWindowsState = Schema.decodeEffect(WindowsState);
 
-/** The program other devices reach: the background service's own, or this app. */
-const networkProgram = Effect.fn("ComputerSetup.networkProgram")(function* (service: boolean) {
+/** The programs other devices can reach. One that T3 Code did not start is not ours to open up. */
+const networkPrograms = Effect.gen(function* () {
   const path = yield* Path.Path;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  return service
-    ? path.join(environment.baseDir, "runtime", "current", "t3.exe")
-    : yield* HostProcess.ExecutablePath;
+  return {
+    service: path.join(environment.baseDir, "runtime", "current", "t3.exe"),
+    app: yield* HostProcess.ExecutablePath,
+    other: "",
+  };
 });
 
+const isSameProgram = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+
 const readWindows = Effect.fn("ComputerSetup.readWindows")(function* () {
-  const exposure = yield* DesktopServerExposure.DesktopServerExposure;
-  const service = serviceRow(yield* readService);
+  const running = yield* readRunning;
+  const found = yield* readService;
+  const service = serviceRow(found);
+  const programs = yield* networkPrograms;
   const state = yield* outputOf(
     windowsPowerShellPath(yield* HostProcess.Environment),
     windowsStateArguments({
-      program: yield* networkProgram(service === true),
-      port: (yield* exposure.backendConfig).port,
+      program: programs[running.server],
+      port: running.port,
     }),
   ).pipe(
     Effect.flatMap((json) => decodeWindowsState(json ?? "")),
-    Effect.orElseSucceed(() => ({ systemName: "", firewall: "unknown" as const })),
+    Effect.orElseSucceed(() => ({ systemName: "", firewall: "unknown" as const, madeFor: "" })),
   );
   return {
     system: "windows",
     systemName: state.systemName.replace(/^Microsoft /, "").slice(0, 60) || "Windows",
     canAsk: true,
     background: service,
-    backgroundAdded: yield* readBackgroundAdded,
+    added: yield* readAdded,
     service,
-    // The rule names a program, and without an answer about the service that may be the wrong one.
-    firewall: service === "unknown" ? "unknown" : state.firewall,
+    server: running.server,
+    serviceNetwork: yield* readServiceNetwork(found),
+    firewall:
+      state.firewall !== "moved"
+        ? running.server === "other"
+          ? null
+          : state.firewall
+        : isSameProgram(state.madeFor, programs.app)
+          ? "for-app"
+          : isSameProgram(state.madeFor, programs.service)
+            ? "for-service"
+            : "for-other",
     agentBrowser: null,
     sandbox: null,
   } satisfies DesktopComputerSetup;
@@ -278,14 +343,17 @@ export const readComputerSetup = Effect.fn("ComputerSetup.read")(function* () {
     case "linux":
       return yield* readLinux();
     default: {
-      const service = serviceRow(yield* readService);
+      const found = yield* readService;
+      const service = serviceRow(found);
       return {
         system: "mac",
         systemName: "macOS",
         canAsk: false,
         background: service,
-        backgroundAdded: yield* readBackgroundAdded,
+        added: yield* readAdded,
         service,
+        server: (yield* readRunning).server,
+        serviceNetwork: yield* readServiceNetwork(found),
         firewall: null,
         agentBrowser: null,
         sandbox: null,
@@ -307,14 +375,53 @@ const setLinger = Effect.fn("ComputerSetup.setLinger")(function* (on: boolean) {
   return (yield* exitCodeOf("loginctl", [on ? "enable-linger" : "disable-linger", user])) === 0;
 });
 
+/** The port the service takes where nothing names one, as the app does. */
+const DEFAULT_PORT = 3773;
+
+/**
+ * How the network reaches the app now, for a service that has no settings of its own yet: paired
+ * devices find it as before. What `service.env` names already is the user's and stays.
+ */
+const networkForService = Effect.fn("ComputerSetup.networkForService")(function* (
+  added: ReadonlySet<ComputerSetupPart>,
+) {
+  const env = yield* readServiceEnv();
+  const now = yield* readRunning;
+  const isNew = (key: ComputerSetupPart | "T3CODE_HOST") =>
+    env[key] === undefined || (key !== "T3CODE_HOST" && added.has(key));
+  return {
+    ...(isNew("T3CODE_LAN") && isNew("T3CODE_HOST")
+      ? { T3CODE_LAN: String(now.mode === "network-accessible") }
+      : {}),
+    ...(isNew("T3CODE_PORT") && now.port > 0 && now.port !== DEFAULT_PORT
+      ? { T3CODE_PORT: String(now.port) }
+      : {}),
+    ...(isNew("T3CODE_TAILSCALE_SERVE")
+      ? {
+          T3CODE_TAILSCALE_SERVE: String(now.tailscaleServeEnabled),
+          ...(isNew("T3CODE_TAILSCALE_SERVE_PORT") && now.tailscaleServeEnabled
+            ? { T3CODE_TAILSCALE_SERVE_PORT: String(now.tailscaleServePort) }
+            : {}),
+        }
+      : {}),
+  } satisfies Partial<Record<ComputerSetupPart, string>>;
+});
+
 /** Adds what is missing, or takes back what it added. What was there before is not its own. */
 const changeBackground = Effect.fn("ComputerSetup.changeBackground")(function* (
   before: DesktopComputerSetup,
   on: boolean,
 ) {
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
-  const added = new Set(before.backgroundAdded);
-  const note = () => settings.setBackgroundAdded([...added]);
+  const added = new Set(before.added);
+  const note = () => settings.setComputerSetupAdded([...added]);
+  const forgetNetwork = Effect.gen(function* () {
+    const names = [...added].filter((part) => part.startsWith("T3CODE_"));
+    if (names.length === 0) return;
+    yield* updateServiceEnv(Object.fromEntries(names.map((name) => [name, undefined])));
+    for (const name of names) added.delete(name);
+    yield* note();
+  });
   if (!on) {
     // First, as the app starts again without the service, and nothing said here would be seen.
     if (added.has("linger")) {
@@ -324,12 +431,16 @@ const changeBackground = Effect.fn("ComputerSetup.changeBackground")(function* (
     }
     if (added.has("service")) {
       yield* DesktopServiceConnection.runBundledCli("update", ["service", "uninstall"]);
+      yield* settings.setStartsServiceOnce(false);
       added.delete("service");
       yield* note();
+      yield* forgetNetwork;
     }
     return "done" satisfies Outcome;
   }
   const service = yield* readService;
+  // It was read a moment ago. Without an answer now, nothing says what an install would change.
+  if (service === "unknown" || service === "elsewhere") return "failed" satisfies Outcome;
   const addsLinger = before.system === "linux" && (yield* readLinger()) === false;
   if (addsLinger) {
     // `loginctl` shows the system's own prompt itself, where one is needed. Its exit code does not
@@ -339,7 +450,16 @@ const changeBackground = Effect.fn("ComputerSetup.changeBackground")(function* (
     yield* note();
   }
   if (service === "ready") return "done" satisfies Outcome;
-  const installed = yield* installService.pipe(
+  const installed = yield* Effect.gen(function* () {
+    if (service === "absent") {
+      const network = yield* networkForService(added);
+      for (const { literal } of ComputerSetupPartSchema.members)
+        if (literal in network) added.add(literal);
+      yield* note();
+      yield* updateServiceEnv(network);
+    }
+    yield* installService;
+  }).pipe(
     Effect.as(true),
     Effect.catch((cause) =>
       Effect.logWarning("Could not install the background service.", { cause }).pipe(
@@ -353,6 +473,7 @@ const changeBackground = Effect.fn("ComputerSetup.changeBackground")(function* (
     yield* note();
     return "done" satisfies Outcome;
   }
+  if (service === "absent") yield* forgetNetwork;
   if (!addsLinger) return "failed" satisfies Outcome;
   if (!(yield* setLinger(false))) return "linger-left-on" satisfies Outcome;
   added.delete("linger");
@@ -377,15 +498,23 @@ const run = Effect.fn("ComputerSetup.run")(function* (
     case "sandbox": {
       const image = (yield* HostProcess.Environment).APPIMAGE;
       if (!isLinux || !image || typeof before.sandbox !== "boolean") return "failed";
-      return yield* runWithPkexec(yield* appImageSandboxCommand(image, change.on));
+      // One that was there before is not this page's to remove.
+      if (!change.on && !before.added.includes("sandbox")) return "failed";
+      if (change.on && before.sandbox) return "done";
+      const outcome = yield* runWithPkexec(yield* appImageSandboxCommand(image, change.on));
+      if (outcome !== "done") return outcome;
+      const settings = yield* DesktopAppSettings.DesktopAppSettings;
+      const rest = before.added.filter((part) => part !== "sandbox");
+      yield* settings.setComputerSetupAdded(change.on ? [...rest, "sandbox"] : rest);
+      return outcome;
     }
     case "firewall":
-      return before.system === "windows" && before.firewall !== "unknown"
-        ? yield* runWithUac({
-            on: change.on,
-            program: yield* networkProgram(before.service === true),
-          })
-        : "failed";
+      if (before.system !== "windows" || before.firewall === "unknown") return "failed";
+      if (change.on && before.server === "other") return "failed";
+      return yield* runWithUac({
+        on: change.on,
+        program: (yield* networkPrograms)[before.server],
+      });
     case "background":
       return typeof before.background !== "boolean"
         ? "failed"
@@ -403,8 +532,9 @@ const isAsAsked = (change: DesktopComputerSetupChange, setup: DesktopComputerSet
     case "firewall": {
       const { firewall } = setup;
       if (firewall === "unknown") return null;
-      // The rule is there. The page says it when that does not help.
-      return ["on", "overruled", "public"].includes(firewall ?? "") === change.on;
+      // A rule can be there and not help. The page says that.
+      if (change.on) return ["on", "overruled", "public"].includes(firewall ?? "");
+      return firewall === null || firewall === "off" || firewall === "before";
     }
     default:
       return setup[change.step] === "unknown" ? null : setup[change.step] === change.on;
@@ -433,6 +563,8 @@ export const changeComputerSetup = Effect.fn("ComputerSetup.change")(function* (
   const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
   const handsOver =
     change.step === "background" &&
-    (settings.startsServiceOnce || (before.service === true && setup.service === false));
+    (settings.startsServiceOnce ||
+      // The app's own server goes on when a service it does not use now is taken away.
+      (before.server === "service" && before.service === true && setup.service === false));
   return { result, handsOver };
 }, oneAtATime.withPermits(1));
