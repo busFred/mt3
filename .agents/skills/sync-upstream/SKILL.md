@@ -198,11 +198,13 @@ git grep -nE 'yield\* settingsWindow.prepare;|data-boot-window="settings"\]:not'
 ```
 
 **Usage → Tokens and Cost are one low page** (`UsageOverview.tsx`): a line of totals, a chart half as
-high, thin bars by type, and providers with their models in one table, over the full width. Upstream's
-changes to its larger page in `UsagePage.tsx` go in there; no figure may get lost. Expect one line:
+high, thin bars by type, and providers with their models in one table. Limits has the same width and place,
+at most 1080 px in the middle, so nothing moves sideways between the three. Upstream's changes to its larger
+page in `UsagePage.tsx` go in there; no figure may get lost. Expect one line each:
 
 ```bash
 git grep -n '<UsageOverview$' -- apps/web/src/components/usage/UsagePage.tsx
+git grep -n '<WorkspacePageContainer width="table">' -- apps/web/src/components/usage/UsagePage.tsx
 ```
 
 **Usage limits are one table,** one line per account: no chart, no pace, no pooled total. Usage → Limits

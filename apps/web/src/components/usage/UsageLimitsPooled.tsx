@@ -145,7 +145,7 @@ export function UsageLimitsPooled({
     (link) => !groups.some((group) => group.driver === link.driver),
   );
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="flex w-full flex-col gap-6">
       {groups.length === 0 && externalLinks.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           <T>No provider on the selected environments reports subscription limits.</T>

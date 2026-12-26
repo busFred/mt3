@@ -490,10 +490,8 @@ export function UsagePage() {
         </header>
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer
-            width="wide"
-            className={showingLimits ? undefined : "max-w-none gap-2.5 px-3.5 pt-2 pb-2 sm:px-3.5"}
-          >
+          {/* One place for all three, so nothing moves sideways between them. */}
+          <WorkspacePageContainer width="table">
             {accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : selectedEnvironments.length === 0 ? (
