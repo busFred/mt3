@@ -890,7 +890,7 @@ to a second line. Attach (in the row of formatting buttons, at worst in its "…
 Expect one line each:
 
 ```bash
-grep -n '<div className={COMPOSER_TOOLS_CLASS}>' apps/web/src/components/chat/ChatComposer.tsx
+grep -n 'EDITOR_COMPOSER_TOOLS_CLASS : COMPOSER_TOOLS_CLASS' apps/web/src/components/chat/ChatComposer.tsx
 grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.tsx
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
