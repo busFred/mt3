@@ -19,6 +19,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     }),
     sendShortcut: "enter",
     composerRichTextEnabled,
+    composerListAssist: true,
     routeKind: "draft",
     phase: "ready",
     canSteer: true,
@@ -35,6 +36,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     composerEditorRef: {
       current: {
         focus: vi.fn(),
+        format: vi.fn(),
         focusAt: vi.fn(),
         focusAtEnd: vi.fn(),
         pasteAtCodeBlockEnd: () => false,

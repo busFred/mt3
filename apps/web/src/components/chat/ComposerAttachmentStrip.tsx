@@ -19,7 +19,8 @@ import {
   PlayIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, type ReactElement, type Ref, useLayoutEffect, useRef } from "react";
+import { Toolbar } from "@base-ui/react/toolbar";
 import { cn } from "~/lib/utils";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
@@ -873,24 +874,60 @@ export function ComposerAttachInput({
   );
 }
 
-export function ComposerAttachButton({
-  onOpenPicker,
-  onPickFolder,
-  onAddSecret,
-}: {
+export type ComposerAttachActions = {
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
   /** Present when the environment can keep a key out of chat; the button then opens a menu. */
   readonly onAddSecret?: (() => void) | undefined;
+};
+
+export function ComposerAttachMenuItems({
+  onOpenPicker,
+  onPickFolder,
+  onAddSecret,
+}: ComposerAttachActions) {
+  return (
+    <>
+      <MenuItem onClick={onOpenPicker}>
+        <FileIcon />
+        <T context="attach menu item, opens a file picker">Files…</T>
+      </MenuItem>
+      {onPickFolder ? (
+        <MenuItem onClick={onPickFolder}>
+          <FolderIcon />
+          <T context="attach menu item, opens a folder picker">Folder…</T>
+        </MenuItem>
+      ) : null}
+      {onAddSecret ? (
+        <MenuItem onClick={onAddSecret}>
+          <KeyRoundIcon />
+          <T context="attach menu item, opens a dialog to add an API key or password to the message">
+            Secret…
+          </T>
+        </MenuItem>
+      ) : null}
+    </>
+  );
+}
+
+export function ComposerAttachButton({
+  inToolbar = false,
+  ...actions
+}: ComposerAttachActions & {
+  /** Arrow keys reach it with the other buttons of a toolbar. */
+  readonly inToolbar?: boolean;
 }) {
+  const { onOpenPicker, onPickFolder, onAddSecret } = actions;
   const gt = useGT();
+  const asItem = (button: ReactElement) =>
+    inToolbar ? <Toolbar.Button render={button} /> : button;
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
   if (onPickFolder === undefined && onAddSecret === undefined) {
     return (
       <SharedTooltipTrigger
-        render={
+        render={asItem(
           <Button
             type="button"
             variant="ghost"
@@ -898,8 +935,8 @@ export function ComposerAttachButton({
             onPointerDown={(event) => event.preventDefault()}
             onClick={onOpenPicker}
             aria-label={gt`Attach files`}
-          />
-        }
+          />,
+        )}
         label={
           <>
             <T>Attach files</T>
@@ -919,34 +956,17 @@ export function ComposerAttachButton({
   return (
     <Menu>
       <SharedTooltipTrigger
-        render={
+        render={asItem(
           <MenuTrigger
             render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
-          />
-        }
+          />,
+        )}
         label={label}
       >
         {icon}
       </SharedTooltipTrigger>
       <MenuPopup align="start" {...composerFloatingLayerProps}>
-        <MenuItem onClick={onOpenPicker}>
-          <FileIcon />
-          <T context="attach menu item, opens a file picker">Files…</T>
-        </MenuItem>
-        {onPickFolder ? (
-          <MenuItem onClick={onPickFolder}>
-            <FolderIcon />
-            <T context="attach menu item, opens a folder picker">Folder…</T>
-          </MenuItem>
-        ) : null}
-        {onAddSecret ? (
-          <MenuItem onClick={onAddSecret}>
-            <KeyRoundIcon />
-            <T context="attach menu item, opens a dialog to add an API key or password to the message">
-              Secret…
-            </T>
-          </MenuItem>
-        ) : null}
+        <ComposerAttachMenuItems {...actions} />
       </MenuPopup>
     </Menu>
   );

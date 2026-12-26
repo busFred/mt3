@@ -45,6 +45,7 @@ export function composerCommandKeyHandler(input: {
   readonly getShortcutContext: ChatComposerProps["getShortcutContext"];
   readonly sendShortcut: ChatComposerProps["settings"]["sendShortcut"];
   readonly composerRichTextEnabled: ChatComposerProps["settings"]["composerRichTextEnabled"];
+  readonly composerListAssist: ChatComposerProps["settings"]["composerListAssist"];
   readonly routeKind: ChatComposerProps["routeKind"];
   readonly phase: ChatComposerProps["phase"];
   readonly canSteer: boolean;
@@ -104,6 +105,7 @@ export function composerCommandKeyHandler(input: {
     getShortcutContext,
     sendShortcut,
     composerRichTextEnabled,
+    composerListAssist,
     routeKind,
     phase,
     canSteer,
@@ -335,7 +337,7 @@ export function composerCommandKeyHandler(input: {
       );
       return true;
     }
-    if (key === "Enter" && isTaskItem) return false;
+    if (key === "Enter" && (isTaskItem || !composerListAssist)) return false;
     if (key === "Enter" || (key === "Tab" && !event.shiftKey)) {
       return applyListEdit(event, key === "Enter" ? continueListForEnter : listIndentForTab);
     }

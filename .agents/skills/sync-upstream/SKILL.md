@@ -700,7 +700,7 @@ git grep -n '<SentPictures$' -- apps/web/src/components/chat/TimelineUserMessage
 
 **The message box stays in order in a narrow group,** measured by its own width, not the window's.
 When there is no room, names go first and icons stay, then the context figure goes, then the rest moves
-to a second line. Attach, the microphone and Send, Submit or Stop are always there, and nothing overlaps.
+to a second line. Attach (in the row of formatting buttons, at worst in its "…"), the microphone and Send, Submit or Stop are always there, and nothing overlaps.
 Expect one line each:
 
 ```bash
@@ -842,6 +842,15 @@ look. Expect passing tests:
 
 ```bash
 vp test run packages/shared/src/vscodeThemeImport.test.ts -t 'message box|imported earlier'
+```
+
+**The message box has a row of formatting buttons** on top in the VS Code-like layout, with the attach
+button in it. Model, context usage, microphone and send stay at the bottom right. What does not fit goes
+into one "…". Each click keeps the focus and selection in the text and is one undo step. Expect passing
+tests:
+
+```bash
+vp test run apps/web/src/components/chat/composerFormatFit.test.ts apps/web/src/components/chat/composerBlockFormat.test.ts apps/web/src/components/chat/ComposerFormatBar.browser.test.tsx
 ```
 
 When the owner decides something new like this, add it here in the same commit.

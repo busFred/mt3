@@ -132,6 +132,20 @@ export const SESSIONS_GROUP = {
               differs: "computer",
             },
             {
+              id: "composer-formatting-buttons",
+              name: msg("Formatting buttons"),
+              help: msg(
+                "A row on top of the message box. Needs the VS Code-like layout and Format as you type.",
+              ),
+              differs: "computer",
+            },
+            {
+              id: "composer-list-assist",
+              name: msg("List assist"),
+              help: msg("A new line in a list starts the next item."),
+              differs: "computer",
+            },
+            {
               id: "skills-in-slash-menu",
               name: msg("Skills in the / menu"),
               help: msg("They always show when you type $."),

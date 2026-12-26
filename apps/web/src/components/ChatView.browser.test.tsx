@@ -1806,16 +1806,21 @@ it("keeps the tabs and the composer of a 360px group in reach", async () => {
   await vi.waitFor(() => expect(width(0)).toBe(360));
   const footer = group(0).querySelector("[data-chat-composer-footer]")!;
   await vi.waitFor(() => {
-    const row = footer.getBoundingClientRect();
-    const buttons = Array.from(footer.querySelectorAll("button"))
-      .filter((button) => button.checkVisibility({ visibilityProperty: true }))
-      .map((button) => button.getBoundingClientRect())
-      .toSorted((a, b) => a.left - b.left);
-    expect(buttons.length).toBeGreaterThan(2);
-    expect(buttons[0]!.left).toBeGreaterThanOrEqual(row.left);
-    expect(buttons.at(-1)!.right).toBeLessThanOrEqual(row.right);
-    for (const [index, button] of buttons.entries()) {
-      if (index > 0) expect(button.left).toBeGreaterThanOrEqual(buttons[index - 1]!.right);
+    for (const [line, fewest] of [
+      [footer, 2],
+      [group(0).querySelector("[data-composer-format-bar]")!, 6],
+    ] as const) {
+      const row = line.getBoundingClientRect();
+      const buttons = Array.from(line.querySelectorAll("button"))
+        .filter((button) => button.checkVisibility({ visibilityProperty: true }))
+        .map((button) => button.getBoundingClientRect())
+        .toSorted((a, b) => a.left - b.left);
+      expect(buttons.length).toBeGreaterThanOrEqual(fewest);
+      expect(buttons[0]!.left).toBeGreaterThanOrEqual(row.left);
+      expect(buttons.at(-1)!.right).toBeLessThanOrEqual(row.right);
+      for (const [index, button] of buttons.entries()) {
+        if (index > 0) expect(button.left).toBeGreaterThanOrEqual(buttons[index - 1]!.right);
+      }
     }
     const model = footer.querySelector("[data-chat-provider-model-picker-label]")!;
     expect(model.scrollWidth).toBeLessThanOrEqual(model.clientWidth);

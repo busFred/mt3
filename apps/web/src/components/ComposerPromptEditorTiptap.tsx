@@ -194,6 +194,11 @@ import {
   captureComposerAttachmentInsertion,
   type ComposerAttachmentInsertion,
 } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
+import {
+  applyComposerFormat,
+  type ComposerFormat,
+  newLineOutOfList,
+} from "./chat/composerFormatCommands";
 import type { ComposerDraftContextRecords } from "./composerContextPresentation";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -204,6 +209,7 @@ export interface ComposerPromptEditorHandle {
   pasteAtCodeBlockEnd: (text: string) => boolean;
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
+  format: (format: ComposerFormat) => void;
   waitForComposition: (signal: AbortSignal) => Promise<void> | undefined;
   requestSelectionRange: (value: string, range: { start: number; end: number }) => void;
   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
@@ -223,6 +229,10 @@ export interface ComposerPromptEditorProps {
   value: string;
   cursor: number;
   richTextEnabled?: boolean;
+  /** Enter continues a list. */
+  listAssist?: boolean;
+  /** Receives the editor whose styles a row of buttons shows. */
+  onEditor?: (editor: TiptapEditor | null) => void;
   literalText?: boolean;
   contextRecords: ComposerDraftContextRecords;
   buildContextClipboardFragment?:
@@ -1368,6 +1378,8 @@ function ComposerPromptEditorTiptapInner(
     value,
     cursor,
     richTextEnabled,
+    listAssist = true,
+    onEditor,
     literalText = false,
     contextRecords,
     buildContextClipboardFragment,
@@ -1413,6 +1425,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    listAssist,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -2005,6 +2018,14 @@ function ComposerPromptEditorTiptapInner(
             if (
               (isTaskItem || isListItem) &&
               instance &&
+              !readCallbacks().listAssist &&
+              newLineOutOfList(instance)
+            ) {
+              return true;
+            }
+            if (
+              (isTaskItem || isListItem) &&
+              instance &&
               splitOrLiftListItem(instance, collapseShownMarkdownSource)
             ) {
               return true;
@@ -2167,6 +2188,12 @@ function ComposerPromptEditorTiptapInner(
   useEffect(() => {
     if (editor) return installSteadyIdleCaret(editor);
   }, [editor]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the Tiptap editor, made by this component, to the row of buttons beside it
+  useEffect(() => {
+    onEditor?.(editor);
+    return () => onEditor?.(null);
+  }, [editor, onEditor]);
 
   const resumeEditingFocusRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- preserves native selection focus across temporarily making the editor read-only for dictation
@@ -2603,6 +2630,16 @@ function ComposerPromptEditorTiptapInner(
         editor
           ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current)
           : undefined,
+      format: (format) => {
+        if (!editor) return;
+        applyComposerFormat(editor, format, (markdown) =>
+          buildDocJson(markdown, skillLabelFor, {
+            styling: true,
+            literalText: false,
+            isKnownModel,
+          }),
+        );
+      },
       waitForComposition: (signal) => {
         if (!editor || editor.isDestroyed || !editor.view.composing || signal.aborted) return;
         const { dom } = editor.view;
@@ -2679,7 +2716,7 @@ function ComposerPromptEditorTiptapInner(
           : edgeRect.bottom - caretRect.bottom < threshold;
       },
     }),
-    [editor, focusAt, literalText, readSnapshot],
+    [editor, focusAt, isKnownModel, literalText, readSnapshot, skillLabelFor],
   );
 
   const handleCopyCut = (event: React.ClipboardEvent, cut: boolean) => {

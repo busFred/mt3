@@ -219,6 +219,8 @@ export const CLIENT_SETTING_TRAVEL = {
   sharedPanelWidth: "shared",
   pullRequestLinksOpenInApp: "shared",
   composerRichTextEnabled: "shared",
+  composerFormattingButtons: "shared",
+  composerListAssist: "shared",
   sendShortcut: "shared",
   followUpBehavior: "shared",
   sideThreadOpenTarget: "shared",

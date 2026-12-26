@@ -3321,6 +3321,11 @@ code {
   --sidebar: #000;
 }
 
+[data-composer-format-bar] {
+  border-color: var(--chat-composer-contrast-outline);
+  background-color: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
 /* An imported VS Code theme colors the tabs, the bar over them and the message box itself. */
 :root[data-layout-mode="vscode"][data-workbench-colors] {
   [data-slot="composer-shell"] {
@@ -3354,6 +3359,20 @@ code {
     --contrast-placeholder: var(--composer-readable);
     --contrast-secondary-label: var(--composer-readable);
     --contrast-icon-muted: var(--composer-readable);
+    color: var(--contrast-foreground);
+  }
+
+  [data-composer-format-bar] {
+    --contrast-foreground: color-mix(
+      in oklab,
+      color-mix(
+        in oklab,
+        var(--workbench-composer-bar-foreground) var(--appearance-contrast-base),
+        var(--workbench-composer-bar-background)
+      ),
+      var(--appearance-contrast-target) var(--appearance-contrast-boost)
+    );
+    background-color: var(--workbench-composer-bar-background);
     color: var(--contrast-foreground);
   }
 

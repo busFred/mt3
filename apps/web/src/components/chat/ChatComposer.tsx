@@ -239,7 +239,9 @@ import {
 } from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
 import { ReadAloudBar } from "./ReadAloudBar";
+import type { Editor } from "@tiptap/core";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
+import { ComposerFormatBar, useShowsComposerFormatBar } from "./ComposerFormatBar";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
 import {
@@ -1511,6 +1513,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const pasteAsTextShortcutUntilRef = useRef(0);
   const composerFormRef = useRef<HTMLFormElement>(null);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
+  const showsComposerFormatBar = useShowsComposerFormatBar();
+  const [formattedEditor, setFormattedEditor] = useState<Editor | null>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   /** Where the large view of a question shows the message box, which is then its answer box. */
   const [answerSlot, setAnswerSlot] = useState<HTMLElement | null>(null);
@@ -3450,6 +3454,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       getShortcutContext,
       sendShortcut: settings.sendShortcut,
       composerRichTextEnabled: settings.composerRichTextEnabled,
+      composerListAssist: settings.composerListAssist,
       routeKind,
       phase,
       canSteer,
@@ -5129,16 +5134,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;
-  const composerAttachButton =
-    showComposerAttachAction && !speechInput.freezesEditor ? (
-      <ComposerAttachButton
-        onOpenPicker={() => composerAttachInputRef.current?.click()}
-        onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
-        onAddSecret={
-          canStorePastedSecrets && !requiresSelections ? () => openAddSecret() : undefined
+  const openAttachPicker = useStableCallback(() => composerAttachInputRef.current?.click());
+  const addSecretFromMenu = useStableCallback(() => openAddSecret());
+  const composerAttachActions =
+    showComposerAttachAction && !speechInput.freezesEditor
+      ? {
+          onOpenPicker: openAttachPicker,
+          onPickFolder: canPickLocalFolder ? pickComposerFolderStable : undefined,
+          onAddSecret: canStorePastedSecrets && !requiresSelections ? addSecretFromMenu : undefined,
         }
-      />
+      : null;
+  const showFormatBar =
+    showsComposerFormatBar && !isLiteralPendingAnswer && !isComposerCollapsedMobile;
+  const composerAttachButton =
+    composerAttachActions && !showFormatBar ? (
+      <ComposerAttachButton {...composerAttachActions} />
     ) : null;
+  const composerEditorDisabled =
+    projectSelectionRequired ||
+    isChoiceOnlyPendingQuestion ||
+    activePendingIsResponding ||
+    speechInput.freezesEditor;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -5255,6 +5271,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             </div>
           ) : null}
 
+          {showFormatBar ? (
+            <ComposerFormatBar
+              editor={formattedEditor}
+              editorRef={composerEditorRef}
+              attach={composerAttachActions}
+              disabled={composerEditorDisabled}
+            />
+          ) : null}
           <div
             ref={(node) => {
               setComposerMenuAnchor(node);
@@ -5369,6 +5393,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   }
                   editorRef={composerEditorRef}
                   richTextEnabled={settings.composerRichTextEnabled}
+                  listAssist={settings.composerListAssist}
+                  onEditor={setFormattedEditor}
                   literalText={isLiteralPendingAnswer}
                   isPathQueryActive={isPathQueryActiveStable}
                   value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
@@ -5439,12 +5465,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       </button>
                     ) : undefined
                   }
-                  disabled={
-                    projectSelectionRequired ||
-                    isChoiceOnlyPendingQuestion ||
-                    activePendingIsResponding ||
-                    speechInput.freezesEditor
-                  }
+                  disabled={composerEditorDisabled}
                   workspaceUnavailable={isChoiceOnlyPendingQuestion}
                 />
               </ComposerContextActionsContext>
