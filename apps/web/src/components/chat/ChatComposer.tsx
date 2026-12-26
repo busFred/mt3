@@ -421,6 +421,7 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import { useLayoutMode } from "../../hooks/useSettings";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -435,6 +436,13 @@ const COMPOSER_TOOLS_CLASS = cn(
   "@max-[19rem]/composer-surface:[&_:is([data-chat-provider-model-picker-label],[data-composer-control-label])]:hidden group-data-wide-actions/composer-footer:@max-[25rem]/composer-surface:[&_:is([data-chat-provider-model-picker-label],[data-composer-control-label])]:hidden",
   "@max-[19rem]/composer-surface:[&_[data-chat-provider-model-picker]]:min-w-0 group-data-wide-actions/composer-footer:@max-[25rem]/composer-surface:[&_[data-chat-provider-model-picker]]:min-w-0",
   "@max-[17rem]/composer-surface:[&_[data-context-figure]]:hidden group-data-wide-actions/composer-footer:@max-[22rem]/composer-surface:[&_[data-context-figure]]:hidden",
+);
+
+// The editor-like layout keeps one row: the context figure goes first, then the model's name is cut.
+const EDITOR_COMPOSER_TOOLS_CLASS = cn(
+  "flex min-w-0 flex-1 items-center gap-2",
+  "@max-[17rem]/composer-surface:[&_[data-context-figure]]:hidden group-data-wide-actions/composer-footer:@max-[22rem]/composer-surface:[&_[data-context-figure]]:hidden",
+  "[&_[data-chat-provider-model-picker]]:min-w-0",
 );
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
@@ -5281,11 +5289,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onAddSecret: canStorePastedSecrets ? addSecretFromMenu : undefined,
         }
       : null;
+  const editorLikeLayout = useLayoutMode() === "vscode";
   const showFormatBar =
     showsComposerFormatBar && !isLiteralPendingAnswer && !isComposerCollapsedMobile;
   const composerAttachButton =
     composerAttachActions && !showFormatBar ? (
       <ComposerAttachButton {...composerAttachActions} />
+    ) : null;
+  const secureKeysButton =
+    keys.length > 0 ? (
+      <Button
+        type="button"
+        size="xs"
+        disabled={duplicateNames || !canStorePastedSecrets || savingKeys}
+        onClick={() => secureKeysStable()}
+      >
+        {keys.length === 1 ? gt`Secure key` : gt`Secure all (${{ count: keys.length }})`}
+      </Button>
     ) : null;
   const composerEditorDisabled =
     projectSelectionRequired ||
@@ -5667,6 +5687,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }
               className={cn(
                 "group/composer-footer relative flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 overflow-visible px-2 pb-2",
+                editorLikeLayout && "not-data-wide-actions:flex-nowrap",
                 pendingUserInputs.length > 0 && "pt-2",
                 showMobilePendingAnswerActions &&
                   keys.length === 0 &&
@@ -5676,25 +5697,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             >
               {/* In a narrow box names go first, then the context figure, and at last the buttons
                   that send move to a line of their own. */}
-              <div className={COMPOSER_TOOLS_CLASS}>
+              <div
+                className={editorLikeLayout ? EDITOR_COMPOSER_TOOLS_CLASS : COMPOSER_TOOLS_CLASS}
+              >
                 {composerAttachButton}
-                {keys.length > 0 ? (
-                  <Button
-                    type="button"
-                    size="xs"
-                    disabled={duplicateNames || !canStorePastedSecrets || savingKeys}
-                    onClick={() => secureKeysStable()}
-                  >
-                    {keys.length === 1
-                      ? gt`Secure key`
-                      : gt`Secure all (${{ count: keys.length }})`}
-                  </Button>
-                ) : null}
+                {editorLikeLayout ? null : secureKeysButton}
                 <div
                   ref={attachExpandedComposerControls}
                   data-chat-composer-controls="footer"
                   data-chat-composer-footer-controls="true"
-                  className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
+                  className={cn(
+                    "relative flex min-w-0 items-center gap-0.5",
+                    // What describes the message stands at the left in the editor-like layout.
+                    editorLikeLayout ? "justify-start" : "flex-1 justify-end",
+                  )}
                 >
                   {composerControls}
                 </div>
@@ -5706,8 +5722,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 data-chat-composer-primary-actions-compact={
                   isComposerPrimaryActionsCompact ? "true" : "false"
                 }
-                className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2 has-data-previous-question:@max-[16rem]/composer-surface:contents"
+                className={cn(
+                  "ms-auto flex max-w-full flex-wrap items-center justify-end gap-2 has-data-previous-question:@max-[16rem]/composer-surface:contents",
+                  editorLikeLayout && "shrink-0",
+                )}
               >
+                {editorLikeLayout ? secureKeysButton : null}
                 <ComposerFooterPrimaryActions
                   // Stop state belongs to one thread; the composer stays mounted across threads.
                   key={`${environmentId}:${activeThreadId ?? "new"}`}

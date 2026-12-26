@@ -977,8 +977,9 @@ vp test run packages/shared/src/vscodeThemeImport.test.ts -t 'message box|import
 ```
 
 **The message box has a row of formatting buttons** on top in the VS Code-like layout, with the attach
-button in it. Model, context usage, microphone and send stay at the bottom right. What does not fit goes
-into one "…". Each click keeps the focus and selection in the text and is one undo step. Expect passing
+button in it. In its bottom row, what describes the message (model, effort, mode, context usage) stands at
+the left, in line with the text; what acts on it (microphone, stop, send, previous, next) at the right.
+What does not fit in the row on top goes into one "…". Each click keeps the focus and selection in the text and is one undo step. Expect passing
 tests:
 
 ```bash
