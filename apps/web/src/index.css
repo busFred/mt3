@@ -3201,6 +3201,15 @@ code {
   }
 }
 
+/* The green of large fills is too weak for the thin lines of an icon or text on a light ground. */
+:root[data-layout-mode="vscode"] .text-success {
+  color: var(--color-emerald-700);
+
+  @variant dark {
+    color: var(--success);
+  }
+}
+
 :root[data-layout-mode="vscode"] {
   --roundness: 0;
 
