@@ -352,11 +352,13 @@ git grep -n 'right-resize-inset' -- apps/web/src
 
 **Nothing behind an open window goes pale.** In the VS Code-like layout the layer behind dialogs darkens a
 little and does not whiten or blur, so status colors stay strong. Thin green icons and text (`text-success`)
-are a dark green there. Expect one line each:
+are a dark green there, blue and yellow ones dark too, and no status color is see-through: upstream's classes
+such as `bg-success/80` are full there. Look for new ones with a sync. Expect one line each:
 
 ```bash
 git grep -n '"vscode"\] .dialog-backdrop' -- apps/web/src/index.css
 git grep -n '"vscode"\] .text-success' -- apps/web/src/index.css
+git grep -n 'class~="bg-success/80"' -- apps/web/src/index.css
 ```
 
 **No rounded corners in the VS Code-like layout,** in any window, menu or dialog. Only circles by meaning

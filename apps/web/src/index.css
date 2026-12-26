@@ -3189,7 +3189,6 @@ code {
   --workspace-topbar-height: max(40px, env(titlebar-area-height, 40px));
 }
 
-/* The editor-style workspace uses flat, edge-to-edge chrome. */
 /* Darkens what is behind a window instead of whitening it: status colors keep their strength. */
 :root[data-layout-mode="vscode"] .dialog-backdrop {
   background: rgb(0 0 0 / 16%);
@@ -3210,6 +3209,46 @@ code {
   }
 }
 
+/* As above for the other thin marks, and a status color is never see-through. */
+:root[data-layout-mode="vscode"] {
+  @variant not-dark {
+    .text-info {
+      color: var(--info-foreground);
+    }
+
+    .text-warning,
+    .text-amber-500,
+    [class~="text-amber-600/90"] {
+      color: var(--warning-foreground);
+    }
+  }
+
+  [class~="text-destructive/80"],
+  [class~="text-destructive/90"],
+  [class~="text-error/80"] {
+    color: var(--destructive);
+  }
+
+  [class~="text-warning-foreground/64"] {
+    color: var(--warning-foreground);
+  }
+
+  [class~="bg-success/80"] {
+    background-color: var(--success);
+  }
+
+  [class~="bg-warning/80"],
+  [class~="bg-warning/90"] {
+    background-color: var(--warning);
+  }
+
+  [class~="bg-info/70"],
+  [class~="bg-info/80"] {
+    background-color: var(--info);
+  }
+}
+
+/* The editor-style workspace uses flat, edge-to-edge chrome. */
 :root[data-layout-mode="vscode"] {
   --roundness: 0;
 
