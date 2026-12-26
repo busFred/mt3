@@ -25,7 +25,7 @@ In the large view you can type at once, also after **Next** or a click on an opt
 
 When an agent asks a question that accepts a custom answer, you can attach files or paste images alongside (or instead of) a typed response.
 
-- **Web and desktop**: Click **Attach files**, or paste or drop files on the answer field. The field is the message box, on the card and in its large view, so `@` files, `$` skills and dictation work there too. In the large view you can paste or drop anywhere. To quote text from the card, select it, right-click and choose **Cite**; a quote you make in the chat goes into the open question's answer too.
+- **Web and desktop**: Click **Attach files**, or paste or drop files on the answer field. The field is the message box, on the card and in its large view, so `@` files, `$` skills and dictation work there too. In the large view you can paste or drop anywhere. To quote text from the card, select it, right-click and choose **Cite**; a quote you make in the chat goes into the open question's answer too. A picture put on marked words keeps those words, as in a message.
 - **Mobile**: Tap the attachment button to choose photos or files.
 
 ## Behavior and limits

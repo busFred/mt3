@@ -8,6 +8,7 @@ import { useQuietThreadShellSelector } from "~/state/entities";
 import { textDirection } from "~/textDirection";
 import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
+import { composerColorsClassName } from "./ComposerSurface";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -210,7 +211,11 @@ export function QuestionCardDialog({
             {/* The message box itself, so an answer can hold whatever a message can. */}
             <div
               ref={onAnswerSlot}
-              className="@container/composer-surface shrink-0 border-t border-border p-3 *:rounded-2xl *:border *:border-input *:bg-background"
+              data-slot="composer-answer-slot"
+              className={cn(
+                composerColorsClassName,
+                "@container/composer-surface shrink-0 border-t border-border p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",
+              )}
             />
           </form>
         </div>

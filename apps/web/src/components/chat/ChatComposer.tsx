@@ -95,6 +95,7 @@ import {
   insertInlineContextReference,
   inlineContextReferenceReplacement,
   leadingBoundary,
+  removeInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
   attachmentContextRecord,
@@ -1781,6 +1782,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (questionAttachmentTarget && activePendingIsResponding) return;
     releaseAttachmentUpload(imageId);
     removeComposerDraftImage(attachmentDraftTarget, imageId);
+    const question = activePendingProgress?.activeQuestion;
+    if (!questionAttachmentTarget || !question) return;
+    // An answer is no prompt of its draft, so its label goes from here.
+    const { prompt: answer } = removeInlineContextReference(
+      promptRef.current,
+      toKindScopedComposerContextId("image", imageId),
+    );
+    if (answer === promptRef.current) return;
+    onChangeActivePendingUserInputCustomAnswer(
+      question.id,
+      answer,
+      answer.length,
+      answer.length,
+      false,
+    );
   };
 
   const removeComposerFileFromDraft = (fileId: string) => {
@@ -2156,6 +2172,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
 
+  const swapPictures = ({
+    imagesToRemove,
+    imagesToRestore,
+  }: Pick<
+    ReturnType<typeof reconcileAttachmentContextReferences>,
+    "imagesToRemove" | "imagesToRestore"
+  >) => {
+    for (const imageId of imagesToRemove) removeComposerImageFromDraft(imageId);
+    if (imagesToRestore.length === 0) return;
+    addComposerDraftImages(attachmentDraftTarget, imagesToRestore.map(cloneComposerImageForRetry), {
+      allowDuplicates: true,
+    });
+  };
   const onPromptChange = (
     nextPrompt: string,
     nextCursor: number,
@@ -2185,6 +2214,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         expandedCursor,
         cursorAdjacentToMention,
       );
+      if (fromHistory) {
+        swapPictures(
+          reconcileAttachmentContextReferences({
+            referencedContextIds: new Set(contextIds),
+            files: [],
+            queuedAttachments: [],
+            removedQueuedAttachments: [],
+            fromHistory,
+            images: composerImages,
+            previewAnnotations: [],
+            retained: retainedContextPayloads,
+          }),
+        );
+      }
       return;
     }
     onTypingGuardDraftChange();
@@ -2299,14 +2342,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       previewAnnotations: composerPreviewAnnotations,
       retained: retainedContextPayloads,
     });
-    for (const imageId of attachmentChanges.imagesToRemove) removeComposerImageFromDraft(imageId);
-    if (attachmentChanges.imagesToRestore.length > 0) {
-      addComposerDraftImages(
-        attachmentDraftTarget,
-        attachmentChanges.imagesToRestore.map(cloneComposerImageForRetry),
-        { allowDuplicates: true },
-      );
-    }
+    swapPictures(attachmentChanges);
     for (const annotationId of attachmentChanges.annotationIdsToRemove) {
       removeComposerDraftPreviewAnnotation(composerDraftTarget, annotationId);
     }
@@ -3908,9 +3944,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     focus = true,
   ): boolean => {
     if (references.length === 0) return false;
-    // Question answers carry attachments beside the answer, never as chips. Falling back to
-    // the thread prompt here would hide the file behind a reference the question never shows.
-    if (questionAttachmentTarget) return false;
+    // A file stays beside an answer, and so does what ends up in another draft by now. Falling
+    // back to the thread prompt would hide it behind a reference the question never shows.
+    if (questionAttachmentTarget) {
+      if (isLiteralPendingAnswer || references.some(({ kind }) => kind !== "image")) return false;
+      if (attachmentTargetKeyRef.current !== attachmentTargetKey) return false;
+      if (!pendingInsertion?.insert(references)) return false;
+      retirePictures(pendingInsertion.replacedPictures(), references);
+      return true;
+    }
     return insertAttachmentReferencesForDraft({
       target: composerDraftTarget,
       liveAttachmentTargetKey: attachmentTargetKeyRef.current,

@@ -9,6 +9,7 @@ import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 import {
   projectComposerContextForProvider,
   replaceComposerContextReferences,
+  toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { answerWithWords } from "@t3tools/shared/questionAnswers";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -56,6 +57,28 @@ export function answerContextRecords(
     ),
     ...(threadDraft?.terminalContexts ?? []).map(terminalContextRecord),
   ];
+}
+
+/**
+ * The words a picture was put on, with the attachment they stand for. The server lists the paths
+ * below the answer in the order of `images`.
+ */
+export function namePicturesInAnswer(
+  answer: unknown,
+  images: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+): unknown {
+  if (Array.isArray(answer)) return answer.map((entry) => namePicturesInAnswer(entry, images));
+  if (typeof answer !== "string") return answer;
+  return replaceComposerContextReferences(answer, ({ kind, contextId, label, source }) => {
+    if (kind !== "image") return source;
+    const index = images.findIndex(
+      ({ id }) => toKindScopedComposerContextId("image", id) === contextId,
+    );
+    const image = images[index];
+    if (image === undefined) return label;
+    const number = images.length > 1 ? ` ${index + 1}` : "";
+    return `${label} (attached image${number}: ${JSON.stringify(image.name)})`;
+  });
 }
 
 export function projectPendingUserInputAnswer(

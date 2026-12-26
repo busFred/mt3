@@ -3360,6 +3360,11 @@ code {
   --sidebar: #000;
 }
 
+:root[data-layout-mode="vscode"] [data-slot="composer-shell"] {
+  /* What stands on the message box is as wide as the box. */
+  --chat-composer-drawer-inset: 0rem;
+}
+
 /* The VS Code-like layout has a plain message box: nothing in it is filled with the accent color. */
 :root[data-layout-mode="vscode"] [data-chat-composer-surface] {
   --contrast-accent: color-mix(in srgb, var(--contrast-foreground) 18%, transparent);
@@ -3390,7 +3395,8 @@ code {
 
 /* An imported VS Code theme colors the tabs, the bar over them and the message box itself. */
 :root[data-layout-mode="vscode"][data-workbench-colors] {
-  [data-slot="composer-shell"] {
+  [data-slot="composer-shell"],
+  [data-slot="composer-answer-slot"] {
     --chat-composer-glass-surface: var(--workbench-composer-background);
     --chat-composer-outline: var(--workbench-composer-border, var(--app-theme-toolbar-border));
     --chat-composer-highlight: transparent;

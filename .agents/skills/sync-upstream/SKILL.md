@@ -612,7 +612,8 @@ just after typing, it comes in as a yellow band with a plain **Answer** button, 
 **Back to my message** and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the
 box: an open question stays open when another arrives, also a blocking one (`useQuestionPlaces`). A message
 sent while a blocking question waits is queued, never steered. An answered question's tab has a solid green
-mark. Upstream shows the question after 1.5 s without typing and has no way back. Expect passing tests and
+mark. The band and the card are as wide as the message box in the VS Code-like layout, and the box in the large
+view has the box's own colors (`composerColorsClassName`). Upstream shows the question after 1.5 s without typing and has no way back. Expect passing tests and
 no line:
 
 ```bash
@@ -910,7 +911,8 @@ attached picture (of the first, when there are several), before and after sendin
 window with the picture, Description, Replace picture…, Remove and Save, without explaining text. A
 picture put over a marked label takes over the words, and one undo brings the old picture back. A file
 name that is only an id reads "Picture 1". The agent reads the words and the picture's number, and gets the
-pictures in that order. Expect passing tests:
+pictures in that order. In the answer to a question too, where the agent reads the words and which attached
+image they mean (`namePicturesInAnswer`). Expect passing tests:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx apps/web/src/components/chat/composerContextUndo.test.ts

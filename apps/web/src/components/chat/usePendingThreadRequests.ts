@@ -38,6 +38,7 @@ import {
   answerContextRecords,
   buildQuestionAnswers,
   derivePendingUserInputProgress,
+  namePicturesInAnswer,
   pickQuestionOption,
   projectPendingUserInputAnswer,
   typeQuestionAnswer,
@@ -463,7 +464,7 @@ export function usePendingThreadRequests(input: {
         // A skipped optional question has no entry and must not gain an undefined one.
         if (Object.hasOwn(answers, question.id)) {
           providerAnswers[question.id] = projectPendingUserInputAnswer(
-            answers[question.id],
+            namePicturesInAnswer(answers[question.id], draft?.images ?? []),
             answerContextRecords(draft, threadDraft),
           );
         }

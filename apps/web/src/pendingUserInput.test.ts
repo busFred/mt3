@@ -2,11 +2,15 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  threadContextRecord,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 
 import {
   answerContextRecords,
   buildQuestionAnswers,
+  namePicturesInAnswer,
   pickQuestionOption,
   typeQuestionAnswer,
   appendAnswerToPrompt,
@@ -185,6 +189,27 @@ describe("appendAnswerToPrompt", () => {
   it("appends the typed answer after an existing thread draft", () => {
     expect(appendAnswerToPrompt("first half\n", "second half")).toBe("first half\n\nsecond half");
   });
+});
+
+it("names the picture an answer's words stand for", () => {
+  const images = [
+    { id: "one", name: "image.png" },
+    { id: "two", name: "screen.png" },
+  ];
+  const label = (id: string, words: string) =>
+    formatInlineContextReference({
+      kind: "image",
+      contextId: toKindScopedComposerContextId("image", id),
+      label: words,
+    });
+  expect(namePicturesInAnswer(`Like ${label("two", "this list")}`, images)).toBe(
+    'Like this list (attached image 2: "screen.png")',
+  );
+  expect(namePicturesInAnswer(["1", label("one", "here")], images.slice(0, 1))).toEqual([
+    "1",
+    'here (attached image: "image.png")',
+  ]);
+  expect(namePicturesInAnswer(label("gone", "this list"), images)).toBe("this list");
 });
 
 describe("an option and own words in one answer", () => {
