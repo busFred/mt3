@@ -11,6 +11,8 @@ import {
   providersWithLimits,
   type LimitPoolWindow,
   type LimitPresentations,
+  evenPaceMarkPercent,
+  usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import {
   collectLimitNotices,
@@ -32,6 +34,7 @@ import { ensureLocalApi } from "../../localApi";
 import { environmentPresentations } from "../../state/presentation";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { EvenPaceMark } from "./EvenPaceMark";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
@@ -49,7 +52,12 @@ interface HoverWindow {
   readonly used: number | null;
   readonly remaining: number | null;
   readonly resetsAt: string | undefined;
-  readonly segments: readonly { key: string; used: number | null; expired: boolean }[];
+  readonly segments: readonly {
+    key: string;
+    used: number | null;
+    expired: boolean;
+    evenPace: number | null;
+  }[];
 }
 
 interface HoverProvider {
@@ -67,7 +75,7 @@ interface HoverProvider {
   readonly windows: readonly HoverWindow[];
 }
 
-function pooledHoverWindow(window: LimitPoolWindow, label: string): HoverWindow {
+function pooledHoverWindow(window: LimitPoolWindow, label: string, now: number): HoverWindow {
   return {
     key: `${window.kind}:${window.id}`,
     label,
@@ -78,6 +86,7 @@ function pooledHoverWindow(window: LimitPoolWindow, label: string): HoverWindow 
       key: member.account.key,
       used: member.window?.usedPercent ?? null,
       expired: "expired" in member && member.expired === true,
+      evenPace: member.window && evenPaceMarkPercent(member.window, now),
     })),
   };
 }
@@ -97,7 +106,14 @@ function quotaHoverWindow(
     used,
     remaining: expired ? null : Math.round(100 - clamped),
     resetsAt: expired ? undefined : window.resetsAt,
-    segments: [{ key: window.id, used, expired }],
+    segments: [
+      {
+        key: window.id,
+        used,
+        expired,
+        evenPace: expired ? null : evenPaceMarkPercent(window, now),
+      },
+    ],
   };
 }
 
@@ -166,6 +182,7 @@ function usageHoverProviders(
                 driver === "cursor"
                   ? (cursorUsageWindowDetails(window.id, pool, messages)?.label ?? window.label)
                   : window.label,
+                now,
               ),
             )
           : [],
@@ -357,7 +374,7 @@ function UsageWindow({ window }: { window: HoverWindow }) {
             : gt`${{ label }} · ${{ remaining: remaining ?? 100 - used }}% left`}
       </p>
       <div className="flex h-1 gap-px">
-        {window.segments.map(({ key, used, expired }) => (
+        {window.segments.map(({ key, used, expired, evenPace }) => (
           <span
             key={key}
             role="img"
@@ -371,7 +388,7 @@ function UsageWindow({ window }: { window: HoverWindow }) {
                     : gt`${{ remaining: Math.round(100 - used) }}% left`
             }
             className={cn(
-              "flex-1",
+              "relative flex-1",
               used === null ? "bg-muted-foreground/10" : "bg-muted-foreground/25",
             )}
           >
@@ -382,6 +399,12 @@ function UsageWindow({ window }: { window: HoverWindow }) {
                   used >= 95 ? "bg-error" : used >= 80 ? "bg-warning" : "bg-primary",
                 )}
                 style={{ width: `${showUsed ? Math.min(100, used) : Math.max(0, 100 - used)}%` }}
+              />
+            )}
+            {evenPace === null ? null : (
+              <EvenPaceMark
+                percent={usageLimitDisplayPercent(evenPace, showUsed)}
+                className="border-popover"
               />
             )}
           </span>

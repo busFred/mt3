@@ -1,8 +1,13 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
-import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import {
+  evenPaceMarkPercent,
+  remainingPercent,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import { useGT, useMessages } from "gt-react";
 
+import { EvenPaceMark } from "~/components/usage/EvenPaceMark";
 import { barColor } from "~/components/usage/UsageLimits";
 import { PROVIDER_PRESENTATION } from "~/components/usage/usageProviders";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -63,6 +68,7 @@ function LimitRow({
   const m = useMessages();
   const now = Date.parse(useNowMinute());
   const { usageLimitsShowUsed: showUsed, timestampFormat } = useClientSettings();
+  const pace = evenPaceMarkPercent(window, now);
   const percent = usageLimitDisplayPercent(remainingPercent(window), showUsed);
   return (
     <Row
@@ -74,14 +80,16 @@ function LimitRow({
       }
       control={
         <span className="flex items-center gap-2 text-sm whitespace-nowrap tabular-nums">
-          <span
-            aria-hidden
-            className="h-1.5 w-30 overflow-hidden rounded-full bg-foreground/12 forced-colors:outline"
-          >
-            <span
-              className="block h-full rounded-full forced-colors:bg-[Highlight]!"
-              style={{ width: `${percent}%`, backgroundColor: color }}
-            />
+          <span aria-hidden className="relative h-2.5 w-30">
+            <span className="block h-full overflow-hidden rounded-full bg-foreground/12 forced-colors:outline">
+              <span
+                className="block h-full rounded-full forced-colors:bg-[Highlight]!"
+                style={{ width: `${percent}%`, backgroundColor: color }}
+              />
+            </span>
+            {pace === null ? null : (
+              <EvenPaceMark percent={usageLimitDisplayPercent(pace, showUsed)} />
+            )}
           </span>
           {showUsed ? gt`${{ percent }}% used` : gt`${{ percent }}% left`}
         </span>

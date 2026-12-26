@@ -3510,6 +3510,18 @@ code {
   box-shadow: none;
 }
 
+/* Whole pixels, or the line is 1 px wide in one bar and 2 px in the next. */
+.even-pace-mark {
+  width: 6px;
+  margin-inline-start: -3px;
+
+  @media (forced-colors: active) {
+    forced-color-adjust: none;
+    border-color: Canvas;
+    background-color: CanvasText;
+  }
+}
+
 [data-composer-format-bar] {
   border-color: var(--chat-composer-contrast-outline);
   background-color: color-mix(in srgb, var(--foreground) 5%, transparent);

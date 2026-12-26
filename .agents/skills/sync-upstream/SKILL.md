@@ -207,7 +207,10 @@ git grep -n '<UsageOverview$' -- apps/web/src/components/usage/UsagePage.tsx
 git grep -n '<WorkspacePageContainer width="table">' -- apps/web/src/components/usage/UsagePage.tsx
 ```
 
-**Usage limits are one table,** one line per account: no chart, no pace, no pooled total. Usage → Limits
+**Usage limits are one table,** one line per account, also for Antigravity, whose two model families are
+groups of columns. Each provider has its own columns, evenly wide, and one bar alone is as long as one of
+two. A dark line on each bar, also in the card over the usage icon and on an account's page, shows the
+even pace (`evenPaceMarkPercent`), and a number under 10 % is red. No chart, no pooled total. Usage → Limits
 and the small limits window show the same `LimitsTable`; upstream's pooled bars in
 `UsageLimitsPooled.tsx` stay out. New things upstream adds to those bars go into the table or are left
 out. E-mail addresses are never blurred there, nor in the card over the usage icon. The Usage page has no button for the window. Expect passing tests and five lines: two uses of the

@@ -62,7 +62,7 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 
 ## Subscription limits
 
-**Usage → Limits** shows every account on one line, grouped by provider: what is left of each limit and when it resets. An account signed in on several machines is listed once. Point at a name to see its plan and machines, and at **–** to see why there is no value.
+**Usage → Limits** shows every account on one line, grouped by provider: what is left of each limit and when it resets. Each provider has its own columns; Antigravity has them once for Gemini and once for Claude and GPT. The dark line on a bar shows where it would stand if you used the limit evenly until its reset: a bar that ends before the line is used up faster than that. An account signed in on several machines is listed once. Point at a name to see its plan and machines, and at **–** to see why there is no value.
 
 - **Names**: Right-click an account and pick **Rename…**, or use the pencil beside its name. The name replaces the e-mail address everywhere on all your machines; point at it to see the address. An empty name brings the address back. For an account signed in on a machine this is its name in **Settings → Agents → Accounts and models**. A machine with an older T3 Code keeps the name it has there; point at the account to see which.
 - **In a window of its own**: **Open limits window** shows the same list. Find it in the command palette and, in the VS Code-like layout, in the card over the usage icon. You can give it a shortcut in the keyboard settings. In a browser it opens as a tab.

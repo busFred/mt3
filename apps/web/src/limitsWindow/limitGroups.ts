@@ -7,6 +7,7 @@ import {
   collectLimitPools,
   collectUnreadLimitAccounts,
   displayLimitWindows,
+  evenPaceMarkPercent,
   limitPoolHeader,
   remainingPercent,
   type LimitAccount,
@@ -15,7 +16,7 @@ import {
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 import { cursorUsageWindowDetails, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
 import type { MessageResolver } from "../i18n/messages";
 import type { RenameTarget } from "./renameAccount";
@@ -26,6 +27,8 @@ export interface LimitCell {
   /** Null without a value; `reason` then says why. */
   readonly remaining: number | null;
   readonly resetsAt?: string | undefined;
+  /** What would be left if the limit were used up evenly until its reset; null when unknown. */
+  readonly evenPace?: number | null | undefined;
   readonly reason?: string | undefined;
 }
 
@@ -40,9 +43,13 @@ export interface LimitLine {
   readonly rename?:
     | (RenameTarget & { readonly named: string; readonly standard: string })
     | undefined;
-  /** A further line of the account above, whose first line has its buttons and menu. */
-  readonly continuesAccount?: boolean | undefined;
   readonly cells: readonly LimitCell[];
+}
+
+export interface LimitHead {
+  readonly label: string;
+  /** The models it is for, where an account has the same limits several times. */
+  readonly family?: string | undefined;
 }
 
 export interface LimitGroup {
@@ -50,11 +57,11 @@ export interface LimitGroup {
   readonly label: string;
   readonly driver?: ProviderDriverKind | undefined;
   /** The names of its limits, one for each cell of its lines. */
-  readonly heads: readonly string[];
+  readonly heads: readonly LimitHead[];
   readonly lines: readonly LimitLine[];
 }
 
-type Column = readonly [head: string, windows: readonly LimitPoolWindow[]];
+type Column = readonly [head: LimitHead, windows: readonly LimitPoolWindow[]];
 
 const FAMILY_NAMES = {
   gemini: "Gemini",
@@ -76,7 +83,7 @@ export function collectLimitGroups(
     const pool = pools.find((candidate) => candidate.driver === driver);
     const label = driverLabel(driver);
     const missing = unread.filter((account) => account.driver === driver);
-    const { heads, lines } = pool ? poolLines(pool, label, m) : { heads: [], lines: [] };
+    const { heads, lines } = pool ? poolLines(pool, label, now, m) : { heads: [], lines: [] };
     return {
       key: driver,
       label: pool ? limitPoolHeader(pool, label).label : label,
@@ -91,9 +98,9 @@ export function collectLimitGroups(
             name: accountName(account, label),
             account,
             rename: renameOf(account, label),
-            cells: (heads.length === 0 ? [""] : heads).map((head, index) => ({
+            cells: (heads.length === 0 ? [{ label: "" }] : heads).map(({ label }, index) => ({
               key: String(index),
-              label: head,
+              label,
               remaining: null,
               reason,
             })),
@@ -130,79 +137,78 @@ function withDetails(lines: readonly LimitLine[]): readonly LimitLine[] {
   );
 }
 
-function poolLines(pool: LimitPool, driverLabel: string, m: MessageResolver) {
+function poolLines(pool: LimitPool, driverLabel: string, now: number, m: MessageResolver) {
   const windows = displayLimitWindows(pool);
-  const label = (window: LimitPoolWindow) =>
-    (pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m)?.label : null) ??
-    window.label;
-  const families = [
-    ...new Set(pool.driver === "antigravity" ? windows.map(antigravityModelFamily) : []),
-  ];
-  if (families.length < 2) {
-    const columns = windows.map((window): Column => [label(window), [window]]);
-    return {
-      heads: columns.map(([head]) => head),
-      lines: pool.accounts.map((account) => ({
-        key: account.key,
-        name: accountName(account, driverLabel),
-        account,
-        rename: renameOf(account, driverLabel),
-        cells: columns.map((column) => cell(account, column, m)),
-      })),
-    };
-  }
-  // One Google login has the same limits for each family of models, so a family gets a line.
-  const kinds = [...new Set(windows.map(({ kind }) => kind))];
-  const heads = kinds.map((kind) =>
-    kind === "session"
-      ? m(msg("Session"))
-      : kind === "weekly"
-        ? m(msg("Weekly"))
-        : label(windows.find((window) => window.kind === kind)!),
+  const families = new Set(
+    pool.driver === "antigravity" ? windows.map(antigravityModelFamily) : [],
   );
+  // An Antigravity account has its limits once for each family of models.
+  const byFamily = families.size > 1;
+  const columns = new Map<string, readonly [LimitHead, LimitPoolWindow[]]>();
+  for (const window of windows) {
+    const family = byFamily ? antigravityModelFamily(window) : null;
+    const key = byFamily ? `${family}:${window.kind}` : `${window.kind}:${window.id}`;
+    const same = columns.get(key);
+    if (same) {
+      same[1].push(window);
+      continue;
+    }
+    const familyName = family === null ? undefined : m(FAMILY_NAMES[family]);
+    columns.set(key, [
+      {
+        label: headLabel(window, pool, byFamily, m),
+        ...(familyName ? { family: familyName } : {}),
+      },
+      [window],
+    ]);
+  }
   return {
-    heads,
-    lines: pool.accounts.flatMap((account) =>
-      families.map((family, index): LimitLine => {
-        const own = windows.filter((window) => antigravityModelFamily(window) === family);
-        const familyName = family === null ? null : m(FAMILY_NAMES[family]);
-        const name = accountName(account, driverLabel);
-        // The only account needs no address to tell it apart, but a name someone gave it shows.
-        const isOnlyFamily = pool.accounts.length === 1 && !account.isNamed;
-        return {
-          key: `${account.key}:${family}`,
-          name:
-            familyName === null
-              ? name
-              : isOnlyFamily
-                ? familyName
-                : name === null
-                  ? null
-                  : `${name} · ${familyName}`,
-          ...(name === null && !isOnlyFamily && familyName !== null ? { detail: familyName } : {}),
-          account,
-          ...(index === 0
-            ? { rename: renameOf(account, driverLabel) }
-            : { continuesAccount: true }),
-          cells: kinds.map((kind, index) =>
-            cell(account, [heads[index]!, own.filter((window) => window.kind === kind)], m),
-          ),
-        };
-      }),
-    ),
+    heads: [...columns.values()].map(([head]) => head),
+    lines: pool.accounts.map((account): LimitLine => ({
+      key: account.key,
+      name: accountName(account, driverLabel),
+      account,
+      rename: renameOf(account, driverLabel),
+      cells: [...columns].map(([key, column]) => ({ key, ...cell(account, column, now, m) })),
+    })),
   };
 }
 
-function cell(account: LimitAccount, [head, windows]: Column, m: MessageResolver): LimitCell {
+/** Its length says more than "Session"; a name of its own, such as a model's, stays. */
+function headLabel(
+  window: LimitPoolWindow,
+  pool: LimitPool,
+  namesFamily: boolean,
+  m: MessageResolver,
+): string {
+  if (pool.driver === "cursor") {
+    return cursorUsageWindowDetails(window.id, pool, m)?.label ?? window.label;
+  }
+  const isPlain = (name: string) => namesFamily || window.label.trim().toLowerCase() === name;
+  if (window.kind === "weekly" && isPlain("weekly")) return m(msg("Week"));
+  if (window.kind !== "session" || !isPlain("session")) return window.label;
+  const minutes = window.members[0]?.window.windowDurationMins;
+  return minutes !== undefined && minutes > 0 && minutes % 60 === 0
+    ? m(
+        msg`${plural({ count: minutes / 60 }, { one: part`${{ hours: minutes / 60 }} hour`, other: part`${{ hours: minutes / 60 }} hours` })}`,
+      )
+    : m(msg("Session"));
+}
+
+function cell(
+  account: LimitAccount,
+  [{ label }, windows]: Column,
+  now: number,
+  m: MessageResolver,
+): Omit<LimitCell, "key"> {
   const columns = windows.flatMap((window) =>
     window.columns.filter((column) => column.account.key === account.key),
   );
-  const base = { key: windows[0] ? `${windows[0].kind}:${windows[0].id}` : head, label: head };
   const read = columns.find((column) => column.window !== null);
-  if (read?.window) return { ...base, ...value(read.window) };
+  if (read?.window) return { label, ...value(read.window, now) };
   const waiting = columns.some((column) => "expired" in column && column.expired === true);
   return {
-    ...base,
+    label,
     remaining: null,
     reason: waiting
       ? m(msg("Waiting to refresh"))
@@ -212,9 +218,10 @@ function cell(account: LimitAccount, [head, windows]: Column, m: MessageResolver
   };
 }
 
-const value = (window: ServerProviderUsageWindow) => ({
+const value = (window: ServerProviderUsageWindow, now: number) => ({
   remaining: remainingPercent(window),
   resetsAt: window.resetsAt,
+  evenPace: evenPaceMarkPercent(window, now),
 });
 
 /** Usage sources other than an agent's own login, and those that could not be read. */
@@ -234,7 +241,7 @@ function sourceGroups(
     return {
       key: `source:${source.key}`,
       label: source.label,
-      heads: [...labels.values()],
+      heads: [...labels.values()].map((label) => ({ label })),
       lines: accounts.map((account) => ({
         key: account.id,
         name: account.label,
@@ -248,7 +255,7 @@ function sourceGroups(
         cells: [...labels].map(([key, label]) => {
           const window = account.windows.find((window) => `${window.kind}:${window.id}` === key);
           if (window && !(Date.parse(window.resetsAt ?? "") <= now)) {
-            return { key, label, ...value(window) };
+            return { key, label, ...value(window, now) };
           }
           return {
             key,
