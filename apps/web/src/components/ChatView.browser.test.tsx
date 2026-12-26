@@ -1804,6 +1804,28 @@ it("opens tools as tabs beside the chat", async () => {
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Diff]`, "[tool.ts]"]));
 });
 
+it("opens the first match of the tab search with Enter", async () => {
+  const { app, threadRef } = await openChatWithFileLink();
+  await using _app = app;
+  for (const name of ["a", "b", "c", "d", "e", "f", "g", "h", "match-1", "match-2"]) {
+    await act(() => useRightPanelStore.getState().openFile(threadRef, `src/${name}.ts`));
+  }
+  for (const [keys, opened] of [
+    ["{Enter}", "[match-1.ts]"],
+    // One chosen with the arrow keys comes before the first.
+    ["{ArrowDown}{ArrowDown}{Enter}", "[match-2.ts]"],
+  ] as const) {
+    await userEvent.click(page.getByRole("button", { name: "All tabs and layout" }).last());
+    await userEvent.type(page.getByPlaceholder("Search tabs"), "match");
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[role="menuitemradio"]').length).toBe(2),
+    );
+    await userEvent.keyboard(keys);
+    await vi.waitFor(() => expect(shownGroups().join(" ")).toContain(opened));
+    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  }
+});
+
 it("keeps the tabs and the composer of a 360px group in reach", async () => {
   const { app, threadRef } = await openChatWithFileLink();
   await using _app = app;

@@ -880,6 +880,14 @@ function GroupMenuItems({
         render={<MenuPrimitive.Input />}
         value={query}
         onChange={(event) => setQuery(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing || query.trim() === "") return;
+          const menu = event.currentTarget.closest('[data-slot="menu-popup"]');
+          // An entry chosen with the arrow keys opens itself.
+          if (menu?.querySelector('[role="menuitemradio"][data-highlighted]')) return;
+          event.preventDefault();
+          menu?.querySelector<HTMLElement>('[role="menuitemradio"]')?.click();
+        }}
         placeholder={gt`Search tabs`}
         aria-label={gt`Search tabs`}
       />
