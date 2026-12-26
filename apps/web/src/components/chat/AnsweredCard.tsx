@@ -164,7 +164,7 @@ export function AskedCardButton(props: {
           {title}
         </span>
       )}
-      <span className="block truncate text-muted-foreground">
+      <span className="block text-muted-foreground">
         <T>Asked here, answered later</T>
       </span>
     </CardRow>

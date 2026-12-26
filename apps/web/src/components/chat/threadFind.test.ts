@@ -53,12 +53,14 @@ describe("buildThreadFindInput", () => {
       serverSkills: true,
       providerInstanceId,
       noneSelectedLabel: "Nichts ausgewählt",
+      agentText: "buttons",
     });
     expect(input).toEqual({
       threadId,
       query: "File PR",
       theme: "dark",
       noneSelectedLabel: "Nichts ausgewählt",
+      agentText: "buttons",
       providerInstanceId,
     });
     expect("skills" in input).toBe(false);
@@ -75,12 +77,14 @@ describe("buildThreadFindInput", () => {
       serverSkills: false,
       providerInstanceId,
       noneSelectedLabel: "Nichts ausgewählt",
+      agentText: "buttons",
     });
     expect(input).toEqual({
       threadId,
       query: "File PR",
       theme: "light",
       noneSelectedLabel: "Nichts ausgewählt",
+      agentText: "buttons",
       start: { entryId: "entry-1", occurrence: 2 },
       offset: 1,
       skills,
