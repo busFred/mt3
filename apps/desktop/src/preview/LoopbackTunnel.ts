@@ -562,9 +562,16 @@ const make = Effect.gen(function* () {
   // `localhost` also names ::1, and a server here on ::1 or :: does not collide with the
   // forward's 127.0.0.1 bind, so it would keep answering `localhost` in place of the forward.
   const servedOverIpv6 = (port: number) =>
-    Effect.forEach(["::1", "::"], (host) => net.canListenOnHost(port, host)).pipe(
-      Effect.map((free) => free.includes(false)),
-    );
+    Effect.forEach(
+      // Listening on :: makes Windows ask the user about its firewall; a call tells the same.
+      platform === "win32"
+        ? [
+            net.canListenOnHost(port, "::1"),
+            Effect.map(net.hasListenerOnHost(port, "::1"), (isServed) => !isServed),
+          ]
+        : ["::1", "::"].map((host) => net.canListenOnHost(port, host)),
+      (free) => free,
+    ).pipe(Effect.map((free) => free.includes(false)));
 
   const forward: LoopbackTunnel["Service"]["forward"] = Effect.fn("LoopbackTunnel.forward")(
     function* ({ environmentId, remotePort }) {
