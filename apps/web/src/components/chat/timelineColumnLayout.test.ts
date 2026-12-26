@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { layOutColumns, type RowBoxes, type Span } from "./timelineColumnLayout";
+import { findEndBlock, layOutColumns, type RowBoxes, type Span } from "./timelineColumnLayout";
 
 const COLUMN = 800;
 const ROW = 1500;
@@ -25,7 +25,22 @@ function thread(blocksOf: (row: number) => ReadonlyArray<Span>, rowCount = 8) {
     length,
     lines: all("lines"),
     blocks: all("blocks"),
-    layOut: (scrollTop: number, columnCount: number, wasBefore: boolean | null = null) => {
+    endBlock: (listEnd: number, stands: boolean) =>
+      findEndBlock({
+        rowCount,
+        heightOf: () => ROW,
+        anchor: { row: 0, top: 0 },
+        boxesAt: (index) => boxes[index]!,
+        columnHeight: COLUMN,
+        listEnd,
+        wasEndBlock: () => stands,
+      }),
+    layOut: (
+      scrollTop: number,
+      columnCount: number,
+      wasBefore: boolean | null = null,
+      isEndBlock = false,
+    ) => {
       const row = Math.min(rowCount - 1, Math.floor(scrollTop / ROW));
       const result = layOutColumns({
         rowCount,
@@ -37,6 +52,7 @@ function thread(blocksOf: (row: number) => ReadonlyArray<Span>, rowCount = 8) {
         stripTop: -scrollTop,
         room: length - COLUMN - scrollTop,
         wasBefore: () => wasBefore,
+        isEndBlock: () => isEndBlock,
       });
       // What each column shows of the thread, from the list's back to the first.
       const shown = [
@@ -92,6 +108,21 @@ it("puts a block in the column with its larger part, and does not flip at the mi
   expect(before(100, null)).toBe(false);
   expect(before(300, null)).toBe(true);
   expect([before(190, true), before(210, false)]).toEqual([true, false]);
+});
+
+it("leaves what is free at the thread's end below its last row, and scrolls there without a stop", () => {
+  const { endBlock, layOut } = thread(() => [[230, 630]]);
+  const top = 3 * ROW + 230;
+  expect(endBlock(top + 60, false)?.end).toBe(top + 400);
+  // It fits: back to the list only with some room, or a line more in the message box moves it.
+  expect(endBlock(top - 10, false)).toBe(null);
+  expect(endBlock(top - 10, true)?.end).toBe(top + 400);
+  expect(endBlock(top - 40, true)).toBe(null);
+  for (let scrollTop = top - 60; scrollTop < top + 400; scrollTop += 20) {
+    const { result, shown } = layOut(scrollTop, 2, null, true);
+    expect(result.listTop).toBe(0);
+    expect(shown[1]!.to).toBeCloseTo(shown[0]!.from);
+  }
 });
 
 it("ends the way up with the first message at the top of the first column", () => {

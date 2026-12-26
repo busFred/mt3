@@ -49,6 +49,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentRef,
   type ReactNode,
   type Ref,
@@ -243,7 +244,7 @@ function TimelineListFooter({
     });
   }, [onGrow]);
   return (
-    <div>
+    <div data-timeline-foot>
       <div ref={contentRef}>{children}</div>
       <div className={cn("relative overflow-clip", !vscodeLayout && "min-h-4")}>
         {status === null ? null : (
@@ -1505,6 +1506,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
       pinEndOnResize(previous.height);
     },
   );
+  const columnsEndHeight = useSyncExternalStore(
+    timelineColumns.subscribe,
+    timelineColumns.endHeight,
+  );
+  const followColumnsEnd = useStableCallback(() => {
+    if (!maintainScrollAtEnd) return;
+    void listRef.current?.scrollToEnd({
+      animated: maintainScrollAtEnd.animated && !layoutResizedRef.current,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list after its end moved, which it does not follow by itself
+  useLayoutEffect(() => {
+    if (columnsEndHeight > 0) followColumnsEnd();
+  }, [columnsEndHeight, followColumnsEnd]);
   const handleItemSizeChanged = useStableCallback(() => {
     scheduleMinimapRefresh();
     if (layoutResizedRef.current) pinEndOnResize();
@@ -2033,6 +2048,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 onLoad={handleListLoad}
                 {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
                 contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
+                {...(columnsEndHeight > 0 && !anchoredEndSpace
+                  ? { contentContainerStyle: { minHeight: columnsEndHeight } }
+                  : {})}
                 maintainScrollAtEnd={maintainScrollAtEnd}
                 onLayout={pinEndOnViewportResize}
                 // A restore owns the scroll position until it lands. Anchoring would

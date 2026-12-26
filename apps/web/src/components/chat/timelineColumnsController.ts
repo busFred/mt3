@@ -3,6 +3,7 @@ import { observeResize } from "~/lib/observeResize";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import {
+  findEndBlock,
   layOutColumns,
   LINE_LEADING_PX,
   MAX_BLOCK_SHARE,
@@ -24,6 +25,8 @@ const WHOLE_SELECTOR = "[data-timeline-whole],img,video,iframe,canvas,object,emb
 const MIN_WHOLE_PX = 32;
 /** Without a scroll for this long, the list rests. */
 const REST_MS = 140;
+/** Without a change of its size for this long, the window rests. */
+const RESIZE_REST_MS = 400;
 /** Rows kept mounted past each end of a column, like the list's own draw distance. */
 const DRAW_DISTANCE_PX = 250;
 /** A column takes its next rows only once fewer pixels than this are left past its ends. */
@@ -34,6 +37,8 @@ const LINES_REACH_PX = 400;
 /** How much more of a page another column must show before the page moves there and reloads. */
 const PAGE_MOVE_RATIO = 1.5;
 const BLOCK_EDGE_PX = 1;
+/** The line that says where a block went, `h-7` in `TimelineColumns`. */
+const NOTE_HEIGHT_REM = 1.75;
 /** Between a block and the edges of its column. */
 const BLOCK_MARGIN_PX = 16;
 const MIN_BLOCK_HEIGHT_PX = 160;
@@ -275,6 +280,27 @@ export function createTimelineColumns(onScrollBack: () => void) {
   let lift = 0;
   /** The scroll position with the thread's start at the top of the first column. */
   let startScroll = 0;
+  /** The block at the list's end, and the one that the list was scrolled past without a stop. */
+  let endBlock: {
+    readonly key: string;
+    readonly rowId: string;
+    readonly bottom: number;
+    /** Whether the text after it goes on to the list's top. */
+    readonly settled: boolean;
+  } | null = null;
+  /**
+   * What changed the room since the last text: a longer message in the box or a question card must
+   * not move what is read by a picture's height, so the end stays as it is until there is new text.
+   */
+  let held: "box" | "size" | null = null;
+  let heldFor: TimelineColumnsLayout & { readonly viewport: number } = { ...layout, viewport: 0 };
+  /** The box's height at the last text. */
+  let heldInset = 0;
+  let sizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let passedBlock: string | null = null;
+  /** The height of the list's content that lets its last text begin at its top; 0 for its own. */
+  let endHeight = 0;
+  let noteHeight = 0;
   let blockHeight: { readonly viewport: number; readonly inset: number } | null = null;
   let ranges = NO_RANGES;
   let pageColumns: ReadonlyMap<string, number> = new Map();
@@ -298,7 +324,7 @@ export function createTimelineColumns(onScrollBack: () => void) {
   let toOther = new Map<string, number>();
   const strut = document.createElement("div");
   const heights = new Map<string, number>();
-  /** By row, then by the column whose foot cuts it: a tall row can cross more than one seam. */
+  /** By row, then by the column whose foot cuts it, the list first: a tall row can cross more than one seam. */
   const lineBoxes = new Map<
     string,
     Array<{ readonly height: number; readonly at: number; readonly boxes: RowBoxes } | undefined>
@@ -317,18 +343,19 @@ export function createTimelineColumns(onScrollBack: () => void) {
     return heights.get(row.id) ?? list?.getState().sizeAtIndex(index) ?? ESTIMATED_ROW_HEIGHT_PX;
   };
 
+  /** The list's own copy of a row, if it has it mounted. */
+  const listRow = (index: number) => {
+    const element: HTMLElement | null | undefined = list?.getState().elementAtIndex(index);
+    const shown = element?.querySelector<HTMLElement>("[data-timeline-row-id]");
+    return element && shown?.dataset.timelineRowId === layout.rows[index]?.id ? element : null;
+  };
+
   /** Where the list's viewport starts, in rows. The DOM leads the list's cached positions. */
   const findSeam = (viewportTop: number) => {
     const state = list?.getState();
     const { rows } = layout;
     if (!state || state.data !== rows || rows.length === 0) return null;
-    const rectOf = (index: number) => {
-      const element: HTMLElement | null | undefined = state.elementAtIndex(index);
-      const shown = element?.querySelector<HTMLElement>("[data-timeline-row-id]");
-      return element && shown?.dataset.timelineRowId === rows[index]?.id
-        ? element.getBoundingClientRect()
-        : null;
-    };
+    const rectOf = (index: number) => listRow(index)?.getBoundingClientRect() ?? null;
     let index = Math.max(0, Math.min(state.start, rows.length - 1));
     let rect = rectOf(index);
     while (rect && rect.top > viewportTop && index > 0) rect = rectOf((index -= 1));
@@ -373,6 +400,8 @@ export function createTimelineColumns(onScrollBack: () => void) {
     )
       return;
     blockHeight = { viewport, inset: composerInset };
+    noteHeight =
+      NOTE_HEIGHT_REM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     const room = Math.min(
       (viewport - 2 * SEAM_OVERLAP_PX) * MAX_BLOCK_SHARE,
       viewport - composerInset - BLOCK_MARGIN_PX,
@@ -422,16 +451,22 @@ export function createTimelineColumns(onScrollBack: () => void) {
   ) => {
     const rowId = layout.rows[index]?.id;
     const range = ranges[column];
-    if (rowId === undefined || !range) return NO_BOXES;
-    const element = columns
-      .find((entry) => Number(entry.dataset.timelineColumn) === column)
-      ?.firstElementChild?.querySelectorAll<HTMLElement>(":scope > [data-timeline-column-row]")[
-      index - range.first
-    ];
+    if (rowId === undefined) return NO_BOXES;
+    const element =
+      column === LIST_COLUMN
+        ? listRow(index)
+        : range &&
+          columns
+            .find((entry) => Number(entry.dataset.timelineColumn) === column)
+            ?.firstElementChild?.querySelectorAll<HTMLElement>(
+              ":scope > [data-timeline-column-row]",
+            )[index - range.first];
     if (!element) return NO_BOXES;
+    // Measured for its blocks alone, and again with each word that is written.
+    if (column === LIST_COLUMN && !element.querySelector(WHOLE_SELECTOR)) return NO_BOXES;
     // This copy's own height: it can still be waiting for what the other one shows already.
     const height = element.offsetHeight;
-    const known = lineBoxes.get(rowId)?.[column];
+    const known = lineBoxes.get(rowId)?.[column - LIST_COLUMN];
     if (
       known &&
       known.height === height &&
@@ -440,7 +475,7 @@ export function createTimelineColumns(onScrollBack: () => void) {
       return known.boxes;
     const measured = measureLines(element, y - LINES_REACH_PX, y + LINES_REACH_PX);
     const boxes = lineBoxes.get(rowId) ?? [];
-    boxes[column] = { height, at: y, boxes: measured };
+    boxes[column - LIST_COLUMN] = { height, at: y, boxes: measured };
     lineBoxes.set(rowId, boxes);
     return measured;
   };
@@ -550,6 +585,41 @@ export function createTimelineColumns(onScrollBack: () => void) {
     }
   };
 
+  /** Where the end block ends, by the list's own positions. */
+  const endOf = (seamRow: number, seamTop: number) => {
+    const state = list?.getState();
+    const from = state?.positionAtIndex(seamRow);
+    const to = endBlock ? state?.positionByKey(endBlock.rowId) : undefined;
+    return endBlock && from !== undefined && to !== undefined
+      ? seamTop + to - from + endBlock.bottom
+      : undefined;
+  };
+
+  const holdEnd = (viewport: number) => {
+    const before = heldFor;
+    heldFor = { ...layout, viewport };
+    if (before.rows !== layout.rows || before.viewport === 0 || before.composerInset === 0) {
+      held = null;
+      heldInset = layout.composerInset;
+    } else if (before.composerInset !== layout.composerInset) {
+      held = layout.composerInset === heldInset ? null : "box";
+    } else if (before.viewport !== viewport || before.columnWidth !== layout.columnWidth) {
+      held ??= "size";
+      clearTimeout(sizeTimer);
+      sizeTimer = setTimeout(() => {
+        if (held !== "size") return;
+        held = null;
+        schedule();
+      }, RESIZE_REST_MS);
+    }
+  };
+
+  const setEndHeight = (next: number) => {
+    if (next === endHeight) return;
+    endHeight = next;
+    for (const listener of listeners) listener();
+  };
+
   const sync = () => {
     if (!scrollNode || !root || layout.columnCount === 0 || layout.rows.length === 0) return;
     restoreInnerScrolls(scrollNode);
@@ -569,15 +639,54 @@ export function createTimelineColumns(onScrollBack: () => void) {
     const columnHeight = columns[0]?.clientHeight ?? viewportHeight;
     const step = Math.max(1, columnHeight - SEAM_OVERLAP_PX);
     const content = scrollNode.firstElementChild;
-    const contentHeight = content instanceof HTMLElement ? content.offsetHeight : 0;
     const { scrollTop } = scrollNode;
     // Where the row is by the scroll position alone.
     const rowTop = lift - seam.offset;
     const blockKey = (row: number, top: number) => `${layout.rows[row]?.id}:${Math.round(top)}`;
-    const columnsLayout = layOutColumns({
+    const strip = {
       rowCount: layout.rows.length,
       heightOf,
       anchor: { row: seam.row, top: rowTop },
+    };
+    let contentHeight = content instanceof HTMLElement ? content.offsetHeight : 0;
+    const foot = content?.querySelector("[data-timeline-foot]");
+    if (content && foot) {
+      const ownHeight =
+        endHeight > 0
+          ? foot.getBoundingClientRect().bottom - content.getBoundingClientRect().top
+          : contentHeight;
+      const listEnd = ownHeight - viewportHeight - scrollTop;
+      holdEnd(viewportHeight);
+      let end = endBlock?.settled ? endOf(seam.row, rowTop) : undefined;
+      // Further down, the list has not mounted what stands there.
+      if (listEnd <= viewportHeight && !(held && endBlock?.settled)) {
+        const found = findEndBlock({
+          ...strip,
+          boxesAt: (row, y) => linesOf(row, y, columns, LIST_COLUMN),
+          columnHeight: step,
+          listEnd,
+          wasEndBlock: (row, top) => endBlock?.key === blockKey(row, top),
+        });
+        endBlock = found && {
+          key: blockKey(found.row, found.top),
+          rowId: layout.rows[found.row]!.id,
+          bottom: found.bottom,
+          settled: held === null,
+        };
+        end = held ? undefined : found?.end;
+      }
+      const next =
+        end === undefined ? 0 : Math.round(scrollTop + end - noteHeight + viewportHeight);
+      setEndHeight(next > ownHeight ? next : 0);
+      contentHeight = Math.max(ownHeight, endHeight);
+    }
+    const isEndBlock = (row: number, top: number) => {
+      const key = blockKey(row, top);
+      return key === endBlock?.key || key === passedBlock;
+    };
+    const columnsLayout = layOutColumns({
+      ...strip,
+      isEndBlock,
       boxesAt: (row, y, column) => linesOf(row, y, columns, column),
       columnCount: layout.columnCount,
       columnHeight: step,
@@ -589,6 +698,9 @@ export function createTimelineColumns(onScrollBack: () => void) {
       },
     });
     const { seams, ends, listTop, missing } = columnsLayout;
+    const passed = seams[0]!.block;
+    passedBlock =
+      passed && isEndBlock(passed.row, passed.top) ? blockKey(passed.row, passed.top) : null;
     // Exact at the start; further down, what stands above the first column now.
     startScroll = Math.max(0, missing - columnsLayout.top);
     setLift(listTop, contentHeight);
@@ -761,6 +873,7 @@ export function createTimelineColumns(onScrollBack: () => void) {
       onScrollBack();
       scrollNode.scrollTop += by;
     },
+    endHeight: () => endHeight,
     runsPage: (rowId: string, column: number) => (pageColumns.get(rowId) ?? LIST_COLUMN) === column,
     /** Called as the list mounts; the cleanup runs as it goes away. */
     attachList: (nextList: LegendListRef, node: HTMLElement) => {
@@ -807,6 +920,9 @@ export function createTimelineColumns(onScrollBack: () => void) {
       clipSeamRow(null, 0);
       watchWheel(false);
       setLift(0);
+      setEndHeight(0);
+      endBlock = passedBlock = held = null;
+      clearTimeout(sizeTimer);
       startScroll = 0;
       blockHeight = null;
       scrollNode?.style.removeProperty("--timeline-block-max-height");

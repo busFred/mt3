@@ -58,6 +58,16 @@ export interface ColumnsLayout {
   readonly top: number;
 }
 
+/** A block at the thread's end that stands in the column before the list. */
+export interface EndBlock {
+  readonly row: number;
+  /** From the row's top. */
+  readonly top: number;
+  readonly bottom: number;
+  /** Where it ends, on the strip. */
+  readonly end: number;
+}
+
 const crosses = ([top, bottom]: Span, y: number) => top < y - 1 && bottom > y + 1;
 
 /** How far past `y` the lines it cuts go, with lines beside them that this cuts in turn. */
@@ -91,41 +101,82 @@ function blockAt({ lines, blocks }: RowBoxes, y: number, maxHeight: number): Spa
   return bottom - top <= maxHeight ? [top, bottom] : null;
 }
 
-export function layOutColumns(input: {
+interface RowStrip {
   readonly rowCount: number;
   readonly heightOf: (row: number) => number;
   /** A row, and where its top is on the strip. */
   readonly anchor: { readonly row: number; readonly top: number };
-  /** What a row has around `y` from its top; `column` is the one whose foot it is. */
-  readonly boxesAt: (row: number, y: number, column: number) => RowBoxes;
-  readonly columnCount: number;
-  /** What a column shows, without the overlap. */
-  readonly columnHeight: number;
-  /** Where the strip begins, above its first row, and how far the list can still scroll. */
-  readonly stripTop: number;
-  readonly room: number;
-  /** Whether a block stood before the list's seam the last time; null if it was not there. */
-  readonly wasBefore: (row: number, top: number) => boolean | null;
-}): ColumnsLayout & {
+}
+
+/** Finds the row at a place on the strip, from the last one it found on. */
+function rowFinder({ rowCount, heightOf, anchor }: RowStrip) {
+  let { row, top: rowTop } = anchor;
+  return (y: number) => {
+    while (row > 0 && rowTop > y) rowTop -= heightOf((row -= 1));
+    while (row < rowCount - 1 && rowTop + heightOf(row) <= y) {
+      rowTop += heightOf(row);
+      row += 1;
+    }
+    return { row, rowTop, inRow: y - rowTop };
+  };
+}
+
+/**
+ * The block that the list would cut with its last row at its foot. It stands in the column before,
+ * and the list goes on until its text begins at its top, so what is free is below the last row.
+ */
+export function findEndBlock(
+  input: RowStrip & {
+    readonly boxesAt: (row: number, y: number) => RowBoxes;
+    readonly columnHeight: number;
+    /** The top of the list's viewport with the last row at its foot. */
+    readonly listEnd: number;
+    readonly wasEndBlock: (row: number, top: number) => boolean;
+  },
+): EndBlock | null {
+  const find = rowFinder(input);
+  // One that stands there already stays until it fits with some room, as the message box grows and
+  // shrinks by a line.
+  for (const slack of [0, BLOCK_SLACK_PX]) {
+    const { row, rowTop, inRow } = find(input.listEnd + slack);
+    const span = blockAt(
+      input.boxesAt(row, inRow),
+      inRow,
+      input.columnHeight * MAX_BLOCK_SHARE + 1,
+    );
+    if (span && (slack === 0 || input.wasEndBlock(row, span[0])))
+      return { row, top: span[0], bottom: span[1], end: rowTop + span[1] };
+  }
+  return null;
+}
+
+export function layOutColumns(
+  input: RowStrip & {
+    /** What a row has around `y` from its top; `column` is the one whose foot it is. */
+    readonly boxesAt: (row: number, y: number, column: number) => RowBoxes;
+    readonly columnCount: number;
+    /** What a column shows, without the overlap. */
+    readonly columnHeight: number;
+    /** Where the strip begins, above its first row, and how far the list can still scroll. */
+    readonly stripTop: number;
+    readonly room: number;
+    /** Whether a block stood before the list's seam the last time; null if it was not there. */
+    readonly wasBefore: (row: number, top: number) => boolean | null;
+    /** Whether it is the end block. The list then scrolls past its place without a stop. */
+    readonly isEndBlock?: (row: number, top: number) => boolean;
+  },
+): ColumnsLayout & {
   /** How far the list must scroll on for the strip to begin at the top of the first column. */
   readonly missing: number;
 } {
-  const { rowCount, heightOf, boxesAt, columnHeight, stripTop, room } = input;
+  const { boxesAt, columnHeight, stripTop, room } = input;
   const maxBlock = columnHeight * MAX_BLOCK_SHARE + 1;
   const maxGap = columnHeight * MAX_GAP_SHARE;
 
   const layOutFrom = (origin: number): ColumnsLayout => {
-    let { row, top: rowTop } = input.anchor;
-    const find = (y: number) => {
-      while (row > 0 && rowTop > y) rowTop -= heightOf((row -= 1));
-      while (row < rowCount - 1 && rowTop + heightOf(row) <= y) {
-        rowTop += heightOf(row);
-        row += 1;
-      }
-      return y - rowTop;
-    };
+    const find = rowFinder(input);
     const seamAt = (y: number, column: number) => {
-      const inRow = find(y);
+      const { row, rowTop, inRow } = find(y);
       const boxes = boxesAt(row, inRow, column);
       const span = blockAt(boxes, inRow, maxBlock);
       const rest = span ? 0 : lineRest(boxes.lines, inRow);
@@ -148,7 +199,8 @@ export function layOutColumns(input: {
 
     const first = seamAt(origin, 0);
     let before = true;
-    if (first.span) {
+    const endBlock = first.span !== null && input.isEndBlock?.(first.row, first.span[0]) === true;
+    if (first.span && !endBlock) {
       const [top, bottom] = first.span;
       const was = input.wasBefore(first.row, top);
       const middle =
@@ -157,11 +209,12 @@ export function layOutColumns(input: {
       before = first.inRow >= middle || room - origin < first.inRow - top;
     }
     const seams = [seamOf(first, origin, before)];
-    const listTop = first.span
-      ? before
-        ? Math.max(origin, seams[0]!.start - maxGap)
-        : seams[0]!.start
-      : origin;
+    const listTop =
+      first.span && !endBlock
+        ? before
+          ? Math.max(origin, seams[0]!.start - maxGap)
+          : seams[0]!.start
+        : origin;
 
     const ends: number[] = [];
     // Where the next column's foot is, and how much of it stays empty.

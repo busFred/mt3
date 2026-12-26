@@ -105,6 +105,12 @@ each column starts and ends, without the DOM:
 - A block that can't be read in two parts (`data-timeline-whole`, pictures, videos, frames) goes whole
   to the column with its larger part. That works because `--timeline-block-max-height` keeps it to half
   a column: the gap it leaves is then a quarter at most. A new kind of block needs both.
+- A block that the list would cut at the thread's end stands in the column before it, and the list
+  scrolls on until its text begins at its top: what is free is below the last row. The content gets a
+  `minHeight` for that, not a taller footer, so new text takes the free space without a scroll. Past
+  this block the list scrolls without a stop, and the gap on top grows to the block's height.
+- Only new text settles that end. A taller message box, a question card or a resized window leaves the
+  block's place alone, or what is read would move by a picture's height.
 - The list's content is then drawn off its scroll position by a `translate`. Code that measures rows
   sees what is drawn; code that computes a scroll position from that has to add the shift.
 - At the thread's start the scroll position stops where the first message is at the top of the first
