@@ -123,7 +123,11 @@ export function WorkspaceDialog({
   ];
   const firstSession = sessions.flatMap((key) => threadByKey.get(key)?.title ?? [])[0];
   const suggestedName =
-    projectNames.length > 0 ? projectNames.join(" + ") : (firstSession ?? "").slice(0, 200);
+    projectNames.length > 2
+      ? gt`${{ name: projectNames[0] }} + ${{ count: projectNames.length - 1 }} more`
+      : projectNames.length > 0
+        ? projectNames.join(" + ")
+        : (firstSession ?? "").slice(0, 200);
   const nameField = workspaceNameField(typedName ?? workspace?.name ?? null, suggestedName);
   const name = nameField.saved;
 
