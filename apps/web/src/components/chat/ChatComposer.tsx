@@ -246,6 +246,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import { ReadAloudBar } from "./ReadAloudBar";
 import type { Editor } from "@tiptap/core";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
+import { PLAIN_SEND_CLASS, usePlainMessageActions } from "./plainMessageActions";
 import { ComposerFormatBar, useShowsComposerFormatBar } from "./ComposerFormatBar";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -1519,6 +1520,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerFormRef = useRef<HTMLFormElement>(null);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
   const showsComposerFormatBar = useShowsComposerFormatBar();
+  const plainMessageActions = usePlainMessageActions();
   const [formattedEditor, setFormattedEditor] = useState<Editor | null>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   /** Where the large view of a question shows the message box, which is then its answer box. */
@@ -5277,7 +5279,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <button
                   type="button"
                   data-chat-composer-transition-actions="true"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-circle bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                  className={
+                    plainMessageActions
+                      ? PLAIN_SEND_CLASS
+                      : "flex size-8 shrink-0 items-center justify-center rounded-circle bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                  }
                   disabled={collapsedComposerPrimaryActionDisabled}
                   aria-label={collapsedComposerPrimaryActionLabel}
                   aria-busy={composerSendHeld || isSendBusy || undefined}

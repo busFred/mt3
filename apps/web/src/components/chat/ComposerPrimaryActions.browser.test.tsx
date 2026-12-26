@@ -4,7 +4,10 @@ import { createRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../../test/render";
 
+const layout = vi.hoisted(() => ({ mode: "native" }));
+
 vi.mock("~/hooks/useSettings", () => ({
+  useLayoutMode: () => layout.mode,
   useEnvironmentIdentificationMode: () => "none",
   useClientSettings: () => false,
 }));
@@ -231,3 +234,39 @@ it("previews the action the held modifier selects after paste resets shortcut st
   await act(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })));
   expect(send()).toHaveAccessibleName("Steer message");
 });
+
+it.each(["nothing to send", "a follow-up", "a question"])(
+  "shows Stop left of a plain square Send while the agent works in the VS Code-like layout (%s)",
+  async (kind) => {
+    layout.mode = "vscode";
+    using _layout = { [Symbol.dispose]: () => void (layout.mode = "native") };
+    await using screen = await render(
+      <div className="flex gap-2">
+        <ComposerPrimaryActions
+          {...setup()}
+          hasSendableContent={kind === "a follow-up"}
+          pendingAction={
+            kind === "a question"
+              ? {
+                  questionIndex: 0,
+                  isLastQuestion: true,
+                  canAdvance: true,
+                  isResponding: false,
+                  isComplete: true,
+                }
+              : null
+          }
+        />
+      </div>,
+    );
+    const [stop, send] = screen.getByRole("button").elements() as [HTMLElement, HTMLElement];
+    expect(stop.getAttribute("aria-label")).toBe("Stop generation");
+    expect(stop.getBoundingClientRect().right).toBeLessThanOrEqual(
+      send.getBoundingClientRect().left,
+    );
+    if (kind !== "a question") {
+      expect([send.offsetWidth, send.offsetHeight]).toEqual([28, 28]);
+      expect(send.matches(":disabled")).toBe(kind === "nothing to send");
+    }
+  },
+);

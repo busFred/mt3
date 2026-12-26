@@ -360,7 +360,7 @@ git grep -n '"vscode"\] .text-success' -- apps/web/src/index.css
 ```
 
 **No rounded corners in the VS Code-like layout,** in any window, menu or dialog. Only circles by meaning
-stay: status dots, switches and knobs, radio buttons, spinners, avatars, the send button. New upstream
+stay: status dots, switches and knobs, radio buttons, spinners, avatars. New upstream
 code with a radius of its own needs `--roundness` (docs/internals/10). Expect `--roundness: 0` once, and no
 fixed radius beside the slider's thumbs:
 
@@ -863,6 +863,16 @@ pictures in that order. Expect passing tests:
 ```bash
 vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx apps/web/src/components/chat/composerContextUndo.test.ts
 vp test run packages/shared/src/composerContextReferences.test.ts -t 'words and number'
+```
+
+**Send and stop are plain squares** of 28 px in the VS Code-like layout: send has the text color with the
+box's color as its arrow, stop is quiet gray with a dark block and a thin border. While the agent works
+both are there, stop at the left; with nothing to send, send is faded gray. Queue, steer, resume, loading
+and answers look the same, and nothing in the message box is filled with the accent color. Other layouts
+keep upstream's round ones. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx -t 'VS Code-like layout'
 ```
 
 When the owner decides something new like this, add it here in the same commit.
