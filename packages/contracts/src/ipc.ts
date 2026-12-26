@@ -1,3 +1,8 @@
+import type {
+  DesktopComputerSetup,
+  DesktopComputerSetupChange,
+  DesktopComputerSetupResult,
+} from "./computerSetup.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
@@ -1386,6 +1391,9 @@ export interface DesktopBridge {
   probeRemoteFileManager?: () => Promise<DesktopRemoteFileManager>;
   /** Opens a folder of another machine in a file window on this computer. */
   openRemoteFolder?: (input: DesktopRemoteFolderInput) => Promise<DesktopRemoteFolderResult>;
+  /** What "Set up this computer" shows, and one change to it. Both are absent in older versions. */
+  getComputerSetup?: () => Promise<DesktopComputerSetup>;
+  changeComputerSetup?: (change: DesktopComputerSetupChange) => Promise<DesktopComputerSetupResult>;
   /**
    * Pastes the clipboard in the focused page of the main window, or of the thread pop-out
    * `threadPopoutName`. Does nothing when another window has the keyboard by then.

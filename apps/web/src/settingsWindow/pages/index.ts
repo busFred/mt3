@@ -59,6 +59,7 @@ export const SETTINGS_PAGE_COMPONENTS: Readonly<
   "git-issues": settingsPage(() => import("./GitIssues")),
   "git-worktrees": settingsPage(() => import("./GitWorktrees")),
   "machines-list": settingsPage(() => import("./MachinesMyMachines")),
+  "machines-setup": settingsPage(() => import("./MachinesSetup")),
   "machines-network": settingsPage(() => import("./MachinesNetwork")),
   "machines-secrets": settingsPage(() => import("./MachinesSecrets")),
   "machines-storage": settingsPage(() => import("./MachinesStorageAndUpkeep")),

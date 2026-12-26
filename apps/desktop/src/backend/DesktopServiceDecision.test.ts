@@ -24,6 +24,7 @@ describe("local backend launch", () => {
       expected: "attach",
     },
     { label: "stopped service", expected: "ask-start" },
+    { label: "service the user just turned on", startsService: true, expected: "start-attach" },
     { label: "broken service", running: true, expected: "ask-start" },
     {
       label: "stopped service with app-and-service",

@@ -290,6 +290,8 @@ function layerTest(input: {
   const layerDesktopAppSettings = Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
     setCloseWindowBehavior: () => Effect.die("unexpected close window behavior change"),
     rememberServiceConnection: Effect.die("unexpected service connection change"),
+    setStartsServiceOnce: () => Effect.die("unexpected service start"),
+    setBackgroundAdded: () => Effect.die("unexpected background change"),
     get: Effect.sync(() => desktopSettings),
     getPreferences: Effect.sync(() => desktopSettings),
     load: Effect.sync(() => desktopSettings),

@@ -118,3 +118,30 @@ through `/api/preview/tunnel` on the environment's own origin:
   cannot go through another host.
 - The port check runs once per click and is skipped for a way over another host, which it cannot test.
 - Agents cannot open file windows: not supported for any provider. It is a view for a person at the screen.
+
+## Set up this computer
+
+[`ComputerSetup.ts`](../../apps/desktop/src/setup/ComputerSetup.ts) changes the system with administrator
+rights, so its shape is a security boundary:
+
+- **Only by a person's click in the app's own window.** Never add a server call, an MCP tool, a CLI command or
+  a scheduled task for it. It refuses while a custom frontend is loaded.
+- **What runs elevated is fixed text** ([`linuxScripts.ts`](../../apps/desktop/src/setup/linuxScripts.ts),
+  [`windowsScripts.ts`](../../apps/desktop/src/setup/windowsScripts.ts)). Linux gets it as an argument, with
+  constants only, and the app's own path for the AppArmor profile. Windows gets a command under 2,000
+  characters, as its prompt may not take more, and a file in the user's temp folder. The command holds the
+  file's hash, reads the file once and runs only that text, from memory. Values stand in it as base64 of JSON.
+- The elevated PowerShell sets `PSModulePath` before any command, even `Join-Path`. Otherwise a module in the
+  user's folder runs elevated. It runs in the global scope, or the firewall commands ignore the error setting.
+- **An undo takes back only what the switch changed.** Rules of Windows that were turned off are noted in
+  `HKLM\SOFTWARE\T3Code\ComputerSetup`, lingering and the service in `backgroundAdded` of the desktop settings.
+- **What cannot be read is `unknown`, never off**, and has no switch. A read-back after each change decides
+  what the page shows, not the exit code.
+- **Our firewall rule can be there and not count.** A blocking rule wins over it, and so does a policy that
+  shuts the profile or ignores local rules. Only the active store shows those, so the state comes from there.
+- A script cannot keep an elevated PowerShell from taking .NET settings out of the user's own environment. That is
+  a general limit of Windows.
+- The app's server and the background service cannot share the data. The service is installed without a start,
+  and `startsServiceOnce` makes the next start of the app connect to it. Until then it is not enabled either.
+- It does not turn on an SSH server: a switch for that has to keep passwords out and undo itself on every
+  system's own settings, which was more code and risk than the feature is worth.

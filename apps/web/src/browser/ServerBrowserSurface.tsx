@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
@@ -43,6 +44,8 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
+import { openComputerSetup } from "~/settingsWindow/openComputerSetup";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { observeResize } from "~/lib/observeResize";
 
@@ -273,6 +276,10 @@ export function ServerBrowserSurface(props: {
     getDocumentHidden,
     getServerDocumentHidden,
   );
+  // The desktop app can do it itself, for the computer it runs on.
+  const setsUpHere =
+    useAtomValue(localEnvironmentIdAtom) === environmentId &&
+    window.desktopBridge?.changeComputerSetup !== undefined;
   const access = usePreviewStreamAccess(environmentId, { retry: visible && !accessDenied });
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -1224,6 +1231,11 @@ export function ServerBrowserSurface(props: {
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">
             {previewStreamHostSetupMessage(hostSetup, resolve)}
           </p>
+          {setsUpHere ? (
+            <Button size="sm" onClick={() => openComputerSetup("setup-agent-browser")}>
+              <T>Set up this computer</T>
+            </Button>
+          ) : null}
           <CommandBlock command={hostSetup.command} className="w-full max-w-md text-left" />
           <Button variant="outline" size="sm" onClick={() => setHostSetup(null)}>
             <T>Try again</T>

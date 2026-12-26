@@ -307,6 +307,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       ? Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
           setCloseWindowBehavior: () => Effect.die("unexpected close window behavior change"),
           rememberServiceConnection: Effect.die("unexpected service connection change"),
+          setStartsServiceOnce: () => Effect.die("unexpected service start"),
+          setBackgroundAdded: () => Effect.die("unexpected background change"),
           get: Effect.sync(() => testSettings),
           getPreferences: Effect.sync(() => testSettings),
           load: Effect.sync(() => testSettings),

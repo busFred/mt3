@@ -283,6 +283,9 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
   function* () {
     const settingsService = yield* DesktopAppSettings.DesktopAppSettings;
     const settings = yield* settingsService.get;
+    // Used up at once, so a service that cannot start does not hold up every later start.
+    if (settings.startsServiceOnce)
+      yield* settingsService.setStartsServiceOnce(false).pipe(Effect.ignore);
     // The backend falls back to Windows, and so to this home, when WSL is unavailable.
     const wslOwnsHome =
       settings.wslOnly &&
@@ -331,6 +334,8 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
       status.otherBaseDir === undefined &&
       (Option.isNone(owner) || owner.value.serviceManaged === true) &&
       !switched(owner) &&
+      // Here nobody else starts it: this start does, further down.
+      !settings.startsServiceOnce &&
       (yield* serviceRestartPending(environment.appVersion))
     ) {
       yield* desktopWindow.showUpdatingServiceSplash;
@@ -355,6 +360,7 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
       ...status,
       remembered: settings.serviceConnectionRemembered,
       closeWindowBehavior: settings.closeWindowBehavior,
+      startsService: settings.startsServiceOnce,
       owner: Option.isSome(owner)
         ? owner.value.serviceManaged
           ? "service"

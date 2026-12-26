@@ -90,6 +90,49 @@ export const MACHINES_GROUP = {
       ],
     },
     {
+      id: "machines-setup",
+      name: msg("Set up this computer"),
+      sections: [
+        {
+          id: "setup-rows",
+          name: "",
+          settings: [
+            {
+              id: "setup-open-folders",
+              name: msg("Open folders of my other machines"),
+              keywords: [msg("WinSCP gvfs sftp file manager file window")],
+              only: "desktop",
+            },
+            {
+              id: "setup-background",
+              name: msg("Keep T3 Code running in the background"),
+              help: msg("Agents go on when you close the window."),
+              keywords: [msg("background service sign out start at boot linger")],
+              only: "desktop",
+            },
+            {
+              id: "setup-firewall",
+              name: msg("Let phones and other devices in my network connect"),
+              keywords: [msg("Windows firewall rule port blocked")],
+              only: "windows",
+            },
+            {
+              id: "setup-agent-browser",
+              name: msg("Browser for the agents"),
+              keywords: [msg("headless Chrome libraries fonts t3 browser setup")],
+              only: "desktop",
+            },
+            {
+              id: "setup-sandbox",
+              name: msg("Safer desktop app"),
+              keywords: [msg("AppImage AppArmor sandbox t3 desktop setup")],
+              only: "desktop",
+            },
+          ],
+        },
+      ],
+    },
+    {
       id: "machines-network",
       name: msg("Network"),
       sections: [

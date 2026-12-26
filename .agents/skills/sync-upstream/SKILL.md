@@ -349,6 +349,16 @@ vp test run apps/desktop/src/shell/RemoteFolder.test.ts apps/web/src/fileContext
 git grep -n 'sftp' -- apps/desktop/src/electron/ElectronShell.ts
 ```
 
+**"Set up this computer"** is a page of Settings → Machines: rows with a switch, a button or "Ready", and no
+dialogs but the question before a restart. It changes only the computer the app runs on, by a person's click;
+no server call, agent tool or CLI command may do it. "Needs WinSCP" and
+the agents' browser lead there. It does not turn on an SSH server. Expect one line, then none:
+
+```bash
+grep -n 'customFrontend !== null' apps/desktop/src/ipc/methods/computerSetup.ts
+git grep -lE 'changeComputerSetup|setup/ComputerSetup' -- apps/server packages/client-runtime
+```
+
 **Tabs in the VS Code-like layout** take their colors from the imported VS Code theme, also in what the
 theme leaves to VS Code. The tab of a chat that waits for the owner has the color and edge of its row in
 the list, by the same rule, in every window; one scrolled out of sight leaves a mark at the strip's end.

@@ -118,6 +118,7 @@ import {
   uninstallCliCommand,
   addCliCommandToPath,
 } from "./methods/cliCommand.ts";
+import { changeComputerSetupMethod, getComputerSetup } from "./methods/computerSetup.ts";
 
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
@@ -225,6 +226,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(probeRemoteFileManager);
   yield* ipc.handle(openRemoteFolder);
+  yield* ipc.handle(getComputerSetup);
+  yield* ipc.handle(changeComputerSetupMethod);
   yield* ipc.handle(getUpdateState);
   yield* ipc.handle(setUpdateChannel);
   yield* ipc.handle(downloadUpdate);

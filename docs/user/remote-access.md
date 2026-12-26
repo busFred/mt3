@@ -85,8 +85,54 @@ T3 Code learns which machines stay online. A machine that is online less than 22
 In the desktop app, **File manager** stands under the editors in **Open with** when the project is on another machine. It opens the folder over SSH on the computer you sit at, with the host, user and alias the editors use. For a file, it opens the folder the file is in. A browser and the macOS app do not have it.
 
 - **Linux**: your usual file manager. It needs the package `gvfs-backends`, which most desktops have; KDE needs `kio-extras`.
-- **Windows**: [WinSCP](https://winscp.net/eng/download.php), as File Explorer cannot open SSH folders. Until it is installed, the entry says **Needs WinSCP** and opens its page. WinSCP asks Pageant for your key; to use the keys of Windows' own SSH, choose the OpenSSH agent in its settings.
-- **A folder on a Windows machine** opens only if that Windows runs the [OpenSSH server](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse), which is off at first. T3 Code checks whether the machine answers and tells you if it does not.
+- **Windows**: [WinSCP](https://winscp.net/eng/download.php), as File Explorer cannot open SSH folders. Until it is installed, the entry says **Needs WinSCP** and opens [Set up this computer](#set-up-this-computer). WinSCP asks Pageant for your key; to use the keys of Windows' own SSH, choose the OpenSSH agent in its settings.
+- **The other machine** must take SSH connections, which Windows and many Linux systems do not at first. T3 Code tells you when a machine does not answer; [Turn on SSH on the other machine](#turn-on-ssh-on-the-other-machine) says what to do there.
+
+### Turn on SSH on the other machine
+
+SSH lets whoever holds an allowed key use that computer as you, so let in only keys, no passwords. Do it in this order, and keep a way to the computer's own screen until the end.
+
+1. **Turn on the server.**
+   - Windows ([Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)), in PowerShell as administrator. This also opens port 22 in Windows' firewall:
+
+     ```powershell
+     Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+     Start-Service sshd
+     Set-Service -Name sshd -StartupType Automatic
+     ```
+
+   - Ubuntu and Debian-like systems ([Ubuntu](https://ubuntu.com/server/docs/how-to/security/openssh-server/)): `sudo apt install openssh-server`
+   - Fedora ([Fedora](https://docs.fedoraproject.org/en-US/fedora-server/administration/ssh-server/)): `sudo dnf install openssh-server`, then `sudo systemctl enable --now sshd.service`
+
+2. **Let in the key of the computer you sit at.** If it has none, `ssh-keygen -t ed25519` makes one there. Only the file that ends in `.pub` may leave that computer.
+   - Linux: run `ssh-copy-id you@machine` where you sit, or add the line to `~/.ssh/authorized_keys` on the other machine.
+   - Windows ([Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement)): add the line to `C:\Users\you\.ssh\authorized_keys`. If you are an administrator there, Windows reads `C:\ProgramData\ssh\administrators_authorized_keys` instead, and only while nobody else can change that file:
+
+     ```powershell
+     icacls.exe "C:\ProgramData\ssh\administrators_authorized_keys" /inheritance:r /grant "*S-1-5-32-544:F" /grant "SYSTEM:F"
+     ```
+
+3. **Try it** from the computer you sit at: `ssh you@machine`. It must work with the key before you go on.
+4. **Turn passwords off.** For each setting the [first line counts](https://man.openbsd.org/sshd_config), so these must come before any other that names the same setting.
+   - Linux: write both lines into `/etc/ssh/sshd_config.d/00-keys-only.conf`, check with `sudo sshd -t`, then restart with `sudo systemctl restart ssh` (Fedora: `sshd`).
+
+     ```text
+     PasswordAuthentication no
+     KbdInteractiveAuthentication no
+     ```
+
+   - Windows ([Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration)): put `PasswordAuthentication no` at the top of `C:\ProgramData\ssh\sshd_config`, then `Restart-Service sshd`.
+
+5. **Check it:** `ssh -o PubkeyAuthentication=no you@machine` must end with `Permission denied`, without asking for a password.
+
+## Set up this computer
+
+**Settings → Machines → Set up this computer**, in the desktop app, puts in place what this computer needs once. Each row shows what is there now, and each switch can be turned off again. The system asks for the administrator password where it needs one; close that window and nothing changes. Where T3 Code cannot read what is there, the row says so and has no switch. The page works only in T3 Code on that computer, never from another machine, a browser or an agent.
+
+- **Open folders of my other machines** gets WinSCP or `gvfs-backends`, if missing.
+- **Keep T3 Code running in the background**, or **after you sign out** on Linux, sets up the [background service](./background-service.md). T3 Code restarts, so running work is interrupted; it asks first. Turning it off takes back only what this switch added. If all of it was set up before, the row says **Ready** and T3 Code leaves it alone; `t3 service uninstall` removes a service of your own.
+- **Let phones and other devices in my network connect** (Windows, while **Your network** is on) opens the firewall for T3 Code's own program, in private networks only. The row says so when another rule, a policy or a network that is not private still keeps your devices out.
+- **Browser for the agents** and **Safer desktop app** (Linux) do what `t3 browser setup` and `t3 desktop setup` do.
 
 ## Desktop-managed SSH
 

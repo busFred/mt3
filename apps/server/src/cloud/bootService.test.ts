@@ -458,6 +458,22 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       }),
   );
 
+  // The desktop app puts the service in place while its own server still uses the same data.
+  it.effect("puts a first service in place without starting it, for a later start", () =>
+    Effect.gen(function* () {
+      const { service, fs, commands } = yield* makeHarness();
+      const plan = yield* service.install({ start: false });
+      expect(yield* fs.exists(plan.unitPath)).toBe(true);
+      const starts = (command: string) => /systemctl --user (enable|start|restart)/.test(command);
+      expect(commands.filter(starts)).toEqual([]);
+
+      expect(yield* service.start).toBe("started");
+      expect(commands.some(starts)).toBe(true);
+      // The launcher clears this itself once it runs.
+      expect((yield* service.status).problems).toEqual(["restart-pending"]);
+    }),
+  );
+
   it.effect("enables lingering before installing and repairs stopped or disabled services", () =>
     Effect.gen(function* () {
       const { service, commands, control } = yield* makeHarness();

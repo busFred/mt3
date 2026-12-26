@@ -5,6 +5,7 @@ import type { BrowserLinkTarget } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
+import { BrowserHostCheck, FONT_PACKAGES } from "@t3tools/shared/linuxBrowserHost";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -15,6 +16,7 @@ import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -147,13 +149,19 @@ const fontAvailable = Effect.gen(function* () {
   return font.trim() !== "";
 }).pipe(Effect.withSpan("browserSetup.fontAvailable"));
 
-const FONT_PACKAGES = ["fontconfig", "fonts-liberation"];
+const encodeBrowserHostCheck = Schema.encodeEffect(BrowserHostCheck);
 
-const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe(
+const browserSetupCommand = Command.make("setup", {
+  baseDir: baseDirFlag,
+  check: Flag.Boolean("check").pipe(
+    Flag.withDescription("Print as JSON what is missing here, and change nothing."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
   Command.withDescription(
     "Set up this Linux host for T3's browser: allow Chrome's sandbox and install its libraries and fonts.",
   ),
-  Command.withHandler(({ baseDir }) =>
+  Command.withHandler(({ baseDir, check }) =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "linux") {
         return yield* Console.log("Nothing to set up: T3's browser runs as is on this system.");
@@ -187,6 +195,17 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
         : [];
       const needsFonts = !(yield* fontAvailable);
       const hasApt = yield* fs.exists("/usr/bin/apt-get").pipe(Effect.orElseSucceed(() => false));
+
+      if (check) {
+        return yield* Console.log(
+          yield* encodeBrowserHostCheck({
+            browser: Option.isNone(browser),
+            profile: needsProfile,
+            libraries: missing.length > 0,
+            fonts: needsFonts,
+          }),
+        );
+      }
 
       if (!needsProfile && missing.length === 0 && !needsFonts) {
         return yield* Console.log(

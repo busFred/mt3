@@ -1,3 +1,4 @@
+import { type BackgroundPart, BackgroundPartSchema } from "@t3tools/contracts/computerSetup";
 import {
   DesktopServerExposureModeSchema,
   DesktopUpdateChannelSchema,
@@ -38,6 +39,10 @@ export interface DesktopSettings {
   readonly customFrontend: CustomFrontend | null;
   readonly closeWindowBehavior: DesktopCloseWindowBehavior;
   readonly serviceConnectionRemembered: boolean;
+  /** The next start connects to the background service without a question, once. */
+  readonly startsServiceOnce: boolean;
+  /** What "Set up this computer" added to keep T3 Code running, so its undo takes no more. */
+  readonly backgroundAdded: ReadonlyArray<BackgroundPart>;
   readonly localEnvironmentEnabled: boolean;
   /** Closing was set to hide to the tray in an earlier version; `DesktopTray` moves that over. */
   readonly movesCloseToTray: boolean;
@@ -96,6 +101,8 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   customFrontend: null,
   closeWindowBehavior: "ask",
   serviceConnectionRemembered: false,
+  startsServiceOnce: false,
+  backgroundAdded: [],
   localEnvironmentEnabled: true,
   movesCloseToTray: false,
   lastNotifiedUpstreamVersion: null,
@@ -133,6 +140,8 @@ const DesktopSettingsDocument = Schema.Struct({
   ),
   serviceQuitBehavior: optionalReadableKey(Schema.Literals(["ask", "app-only", "app-and-service"])),
   serviceConnectionRemembered: optionalReadableKey(Schema.Boolean),
+  startsServiceOnce: optionalReadableKey(Schema.Boolean),
+  backgroundAdded: optionalReadableKey(Schema.Array(BackgroundPartSchema)),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   // Read only to migrate into closeWindowBehavior; never written back.
   closeToTray: optionalReadableKey(Schema.Boolean),
@@ -201,6 +210,13 @@ export class DesktopAppSettings extends Context.Service<
       DesktopSettingsChange,
       DesktopSettingsWriteError
     >;
+    /** The user turned the background service on, so the next start connects to it at once. */
+    readonly setStartsServiceOnce: (
+      starts: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setBackgroundAdded: (
+      parts: ReadonlyArray<BackgroundPart>,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly load: Effect.Effect<DesktopSettings>;
     readonly get: Effect.Effect<DesktopSettings>;
     readonly getPreferences: Effect.Effect<DesktopSettings>;
@@ -309,6 +325,8 @@ function normalizeDesktopSettingsDocument(
     movesCloseToTray,
     serviceConnectionRemembered:
       parsed.serviceConnectionRemembered ?? defaultSettings.serviceConnectionRemembered,
+    startsServiceOnce: parsed.startsServiceOnce === true,
+    backgroundAdded: parsed.backgroundAdded ?? defaultSettings.backgroundAdded,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     lastNotifiedUpstreamVersion: parsed.lastNotifiedUpstreamVersion ?? null,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
@@ -342,6 +360,8 @@ function toDesktopSettingsDocument(
     document.closeWindowBehavior = settings.closeWindowBehavior;
   if (settings.serviceConnectionRemembered !== defaults.serviceConnectionRemembered)
     document.serviceConnectionRemembered = settings.serviceConnectionRemembered;
+  if (settings.startsServiceOnce) document.startsServiceOnce = true;
+  if (settings.backgroundAdded.length > 0) document.backgroundAdded = settings.backgroundAdded;
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
   }
@@ -759,6 +779,16 @@ export const make = Effect.gen(function* () {
       ...settings,
       serviceConnectionRemembered: true,
     })),
+    setStartsServiceOnce: Effect.fn("desktop.settings.setStartsServiceOnce")((starts) =>
+      persist((settings) =>
+        settings.startsServiceOnce === starts
+          ? settings
+          : { ...settings, startsServiceOnce: starts },
+      ),
+    ),
+    setBackgroundAdded: Effect.fn("desktop.settings.setBackgroundAdded")((backgroundAdded) =>
+      persist((settings) => ({ ...settings, backgroundAdded })),
+    ),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -888,6 +918,12 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
           ...settings,
           serviceConnectionRemembered: true,
         })),
+        setStartsServiceOnce: Effect.fn("DesktopAppSettings.setStartsServiceOnce")((starts) =>
+          update((settings) => ({ ...settings, startsServiceOnce: starts })),
+        ),
+        setBackgroundAdded: Effect.fn("DesktopAppSettings.setBackgroundAdded")((backgroundAdded) =>
+          update((settings) => ({ ...settings, backgroundAdded })),
+        ),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
           function (enabled) {
             return update((settings) => setLocalEnvironmentEnabled(settings, enabled));

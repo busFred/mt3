@@ -10,6 +10,8 @@ export const launchDecision = (input: {
   readonly owner: "none" | "service" | "other" | "unknown";
   readonly remembered: boolean;
   readonly closeWindowBehavior: DesktopCloseWindowBehavior;
+  /** The user has just turned the service on. */
+  readonly startsService: boolean;
 }) => {
   if (!input.enabled || input.wslOnly) return "own";
   if (input.owner === "unknown") return "unavailable";
@@ -17,7 +19,9 @@ export const launchDecision = (input: {
   if (input.owner === "service" && input.otherBaseDir === undefined)
     return input.remembered ? "attach" : "ask-connect";
   if (!input.installed || input.otherBaseDir !== undefined) return "own";
-  return input.closeWindowBehavior === "app-and-service" ? "start-attach" : "ask-start";
+  return input.startsService || input.closeWindowBehavior === "app-and-service"
+    ? "start-attach"
+    : "ask-start";
 };
 
 /** Only a service stop chosen while closing the window stops it; every other quit leaves it running. */

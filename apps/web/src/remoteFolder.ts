@@ -6,9 +6,10 @@ import { useGT } from "gt-react";
 
 import { toastManager } from "./components/ui/toast";
 import { useRemoteOpenState } from "./remoteOpen";
+import { openComputerSetup } from "./settingsWindow/openComputerSetup";
 import { useEnvironmentLabel } from "./state/environments";
 
-const WINSCP_URL = "https://winscp.net/eng/download.php";
+export const WINSCP_URL = "https://winscp.net/eng/download.php";
 const WINDOWS_SSH_URL =
   "https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse";
 
@@ -66,10 +67,8 @@ export function useRemoteFolder(environmentId: EnvironmentId | null) {
         if (fileManager !== "ready") refresh();
         return;
       case "needs-winscp":
-        void window.desktopBridge?.openExternal(WINSCP_URL);
-        return;
       case "needs-gvfs":
-        return fail(gt`Install the package gvfs-backends to open folders of other machines`);
+        return openComputerSetup("setup-open-folders");
       case "no-answer":
         return isWindowsPath(path)
           ? fail(

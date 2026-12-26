@@ -233,6 +233,89 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
       }).pipe(Effect.provide(layer));
     }),
   );
+
+  it.effect("starts a service the user just turned on, without a question or a wait", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-service-" });
+      const stateDir = path.join(baseDir, "userdata");
+      yield* fs.makeDirectory(stateDir);
+      yield* fs.makeDirectory(path.join(baseDir, "runtime"));
+      // Left by the install, which did not start it.
+      yield* fs.writeFileString(
+        path.join(baseDir, "runtime", SERVICE_RESTART_PENDING_FILE),
+        "1.2.3\n",
+      );
+      const calls: string[] = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
+          calls.push(args.slice(1, 3).join(" "));
+          if (args.includes("start")) {
+            const db = new NodeSqlite.DatabaseSync(path.join(stateDir, "server-owner.sqlite"));
+            db.exec("BEGIN EXCLUSIVE");
+            yield* fs.writeFileString(
+              path.join(stateDir, "server-runtime.json"),
+              JSON.stringify({
+                pid: process.pid,
+                port: 3773,
+                serviceManaged: true,
+                serverVersion: "1.2.3",
+              }),
+            );
+          }
+          const exitCode = ChildProcessSpawner.ExitCode(0);
+          const status = { installed: true, running: false, current: true, problems: [] };
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(456),
+            exitCode: Effect.succeed(exitCode),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: exitCode }),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(new TextEncoder().encode(JSON.stringify(status))),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }).pipe(Effect.orDie),
+      );
+      const layer = Layer.mergeAll(
+        DesktopState.layer,
+        DesktopAppSettings.layerTest({
+          ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+          serviceConnectionRemembered: true,
+          startsServiceOnce: true,
+        }),
+        Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+          path,
+          baseDir,
+          stateDir,
+          serverRoot: "/bundled",
+          appVersion: "1.2.3",
+        } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.mock(DesktopWslEnvironment.DesktopWslEnvironment, {}),
+        // A question or the splash of an update would fail here.
+        Layer.mock(ElectronDialog.ElectronDialog, {}),
+        Layer.mock(ElectronWindow.ElectronWindow, {}),
+        Layer.mock(DesktopWindow.DesktopWindow, { showConnectingServiceSplash: Effect.void }),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("unexpected request")),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        assert.equal(yield* prepareLocalBackend(), "attach");
+        assert.deepEqual(calls, ["service status", "service start"]);
+        const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
+        assert.isFalse(settings.startsServiceOnce);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
 });
 
 it.layer(NodeServices.layer)("service version on attach", (it) => {

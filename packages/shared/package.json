@@ -231,6 +231,7 @@
     "./unaskedQuestion": "./src/unaskedQuestion.ts",
     "./bootServiceUnitPath": "./src/bootServiceUnitPath.ts",
     "./linuxAppImage": "./src/linuxAppImage.ts",
+    "./linuxBrowserHost": "./src/linuxBrowserHost.ts",
     "./desktopCliShim": "./src/desktopCliShim.ts"
   },
   "dependencies": {

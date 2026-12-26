@@ -350,11 +350,11 @@ describe("another machine's folder", () => {
       .fn()
       .mockResolvedValueOnce("needs-winscp")
       .mockResolvedValue("opened");
-    const openExternal = vi.fn(async (_url: string) => true);
+    const openSettingsWindow = vi.fn(async (_path: string) => {});
     using _bridge = stubGlobal("desktopBridge", {
       probeRemoteFileManager: async () => "needs-winscp",
       openRemoteFolder,
-      openExternal,
+      openSettingsWindow,
     });
     await using fixture = await setup();
     const { renderPicker, byLabel, menuItems, click } = fixture;
@@ -367,8 +367,11 @@ describe("another machine's folder", () => {
     const entry = () => menuItems().find((item) => item.textContent.startsWith("File manager"));
     await vi.waitFor(() => expect(entry()?.textContent).toBe("File managerNeeds WinSCP"));
     await click(entry()!);
-    await vi.waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
-    expect(openExternal.mock.calls[0]?.[0]).toMatch(/^https:\/\/winscp\.net\//);
+    await vi.waitFor(() =>
+      expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith(
+        "/settings-window/machines-setup#setup-open-folders",
+      ),
+    );
     expect(openRemoteFolder).toHaveBeenCalledWith({
       host: "work",
       username: "me",
