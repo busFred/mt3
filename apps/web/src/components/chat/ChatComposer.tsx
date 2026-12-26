@@ -588,6 +588,7 @@ export interface ChatComposerProps {
   sendDisabledReason: string | null;
   isPreparingWorktree: boolean;
   canSteer: boolean;
+  turnTakesText: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
   /** The Scroll to end button is showing just above the composer, where the level pill floats. */
   scrollToEndShown?: boolean;
@@ -830,6 +831,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     sendDisabledReason: externalSendDisabledReason,
     isPreparingWorktree,
     canSteer,
+    turnTakesText,
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
@@ -2643,6 +2645,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         isResponding: activePendingIsResponding,
         isComplete: Boolean(activePendingResolvedAnswers),
         canWait: activePendingUserInput?.responseMode === "message",
+        onlyAfterTurn: !turnTakesText,
       }
     : null;
   const citationVoiceDraft = createComposerCitationVoiceDraft({

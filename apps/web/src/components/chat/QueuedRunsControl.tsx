@@ -20,10 +20,12 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import type { QuestionItem } from "@t3tools/client-runtime/work-log/user-input";
 import {
   type AnsweredCard,
   answeredCardOfMessage,
   answeredQuestionText,
+  answerMessageId,
   isAnswerMessageId,
 } from "@t3tools/shared/agentText";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
@@ -150,8 +152,11 @@ export function QueuedRunsControl({
   readonly onEditQueuedRun: (request: EditQueuedRunRequest) => void;
   readonly onCancelEdit: () => void;
   readonly onOpenAnswer: (card: AnsweredCard) => void;
-  /** The answer left the queue and its question is open again. */
-  readonly onAnswerTakenBack: (card: AnsweredCard) => void;
+  /** Opens the answer's question again with what was answered, once `cancel` took it out. */
+  readonly onTakeAnswerBack: (
+    card: AnsweredCard,
+    cancel: () => Promise<{ readonly _tag: string }>,
+  ) => Promise<void>;
   readonly timestampFormat: TimestampFormat;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
@@ -205,7 +210,13 @@ export function QueuedRunsControl({
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
       serverIndex,
       text,
-      answered: answeredCardOfMessage({ id: run.userMessageId, text }),
+      answered: answeredCardOfMessage(
+        { id: run.userMessageId, text },
+        projection?.turnItems.find(
+          (item): item is QuestionItem =>
+            item.type === "user_input_request" && answerMessageId(item) === run.userMessageId,
+        ),
+      ),
       // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
       editable: context?.guest === undefined,
       attachments,
@@ -318,12 +329,10 @@ export function QueuedRunsControl({
 
   const remove = async (runId: RunId, answered: AnsweredCard | null) => {
     setBusyRunId(runId);
-    const result = await cancel({
-      environmentId: props.environmentId,
-      input: { threadId: props.threadId, runId },
-    });
+    const takeOut = () =>
+      cancel({ environmentId: props.environmentId, input: { threadId: props.threadId, runId } });
+    await (answered === null ? takeOut() : props.onTakeAnswerBack(answered, takeOut));
     setBusyRunId(null);
-    if (answered !== null && result._tag === "Success") props.onAnswerTakenBack(answered);
   };
 
   const move = async (runId: RunId, beforeRunId: RunId | null) => {

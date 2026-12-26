@@ -149,7 +149,7 @@ const baseProps = {
   onEditQueuedRun: () => undefined,
   onCancelEdit: () => undefined,
   onOpenAnswer: () => undefined,
-  onAnswerTakenBack: () => undefined,
+  onTakeAnswerBack: async () => undefined,
   timestampFormat: "locale",
   onOpenThread: () => undefined,
   onImageExpand: () => undefined,
@@ -359,16 +359,18 @@ it("shows a waiting answer with its question, to open or take back but not to ed
   });
   state.commandResult = AsyncResult.success(undefined);
   const onOpenAnswer = vi.fn();
-  const onAnswerTakenBack = vi.fn();
+  const onTakeAnswerBack = vi.fn(async (_card: unknown, cancel: () => Promise<unknown>) => {
+    await cancel();
+  });
   const ref = createRef<QueuedRunsControlHandle>();
-  await using screen = await renderQueue({ ref, onOpenAnswer, onAnswerTakenBack });
+  await using screen = await renderQueue({ ref, onOpenAnswer, onTakeAnswerBack });
   await expect.element(screen.getByText(/Which color\? Blue, and dark/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Edit queued message" }).query()).toBeNull();
   expect(ref.current?.editLatest(false)).toBe(false);
   await screen.getByRole("button", { name: "Open the answered question" }).click();
   expect(onOpenAnswer.mock.calls[0]?.[0]).toMatchObject({ requestId: "ask" });
   await screen.getByRole("button", { name: "Take the answer back" }).click();
-  await expect.poll(() => onAnswerTakenBack.mock.calls.length).toBe(1);
+  await expect.poll(() => onTakeAnswerBack.mock.calls.length).toBe(1);
   expect(state.commandCalls).toBe(1);
 });
 

@@ -50,6 +50,8 @@ interface PendingActionState {
   isComplete: boolean;
   /** The agent goes on without the answer, so it can go out after the turn. */
   canWait?: boolean;
+  /** The running turn takes no text, so the answer waits for its end whatever is set. */
+  onlyAfterTurn?: boolean;
 }
 
 interface ComposerPrimaryActionsProps {
@@ -465,19 +467,20 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   ) : null;
 
   if (pendingAction) {
-    const canWait =
-      pendingAction.canWait === true && pendingAction.isLastQuestion && isRunning && canSteer;
+    const canWait = pendingAction.canWait === true && pendingAction.isLastQuestion && isRunning;
     const otherWay = alternateShortcutLabel ?? `${isMac ? "⌘" : "Ctrl"}-click`;
     const held = isQueuing !== (followUpBehavior === "queue");
     const waitHint = !canWait
       ? null
-      : held
-        ? isQueuing
-          ? gt`Send after this turn`
-          : gt`Send now`
-        : isQueuing
-          ? gt`Send after this turn. ${{ key: otherWay }}: send now`
-          : gt`Send now. ${{ key: otherWay }}: send after this turn`;
+      : pendingAction.onlyAfterTurn || !canSteer
+        ? gt`Send after this turn`
+        : held
+          ? isQueuing
+            ? gt`Send after this turn`
+            : gt`Send now`
+          : isQueuing
+            ? gt`Send after this turn. ${{ key: otherWay }}: send now`
+            : gt`Send now. ${{ key: otherWay }}: send after this turn`;
     const answerButton = (
       <button
         type="submit"

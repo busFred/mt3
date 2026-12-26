@@ -7,13 +7,20 @@ import {
   type AnnouncedRequest,
 } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import {
+  type ChatAttachment,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@t3tools/contracts/chatAttachment";
+import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
+import type { AnsweredCard } from "@t3tools/shared/agentText";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { firstRequestId } from "@t3tools/contracts/orchestrationV2";
 import { getMessages, msg } from "gt-react";
 import { movePendingKeys, pendingKeyOwners } from "./components/chat/pendingKeys";
 import {
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
   type ComposerThreadTarget,
   composerTargetKey,
   DraftId,
@@ -25,7 +32,8 @@ import {
   countPreparingComposerImages,
   movePreparingComposerImagesToThread,
 } from "./components/chat/preparingComposerImages";
-import { releaseDraftAttachments } from "./lib/attachmentUploadQueue";
+import { releaseDraftAttachments, startAttachmentUpload } from "./lib/attachmentUploadQueue";
+import { randomUUID } from "./lib/utils";
 import {
   appendAnswerToPrompt,
   threadContextsReferencedByAnswer,
@@ -40,6 +48,7 @@ import {
   questionDraftKey,
   questionTextsOf,
   rememberQuestionTexts,
+  restoreAnswerDraft,
   type SentAnswer,
   sentAnswerOf,
   setSentAnswer,
@@ -97,6 +106,113 @@ export function trackSentAnswer(
     if (answersInFlight.get(key) === inFlight) answersInFlight.delete(key);
     inFlight.settle?.();
   };
+}
+
+interface WaitingAnswer {
+  readonly answers: ReturnType<typeof usePendingUserInputAnswers.getState>[string];
+  /** By question id, with the files in the order they were sent in. */
+  readonly drafts: ReadonlyMap<
+    string,
+    {
+      readonly attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
+      readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
+    }
+  >;
+}
+
+const MAX_WAITING_ANSWERS = 20;
+/** What this page sent as an answer, to put it back with its chips when it is taken back. */
+const waitingAnswers = new Map<string, WaitingAnswer>();
+
+export function rememberWaitingAnswer(key: string, answer: WaitingAnswer): void {
+  waitingAnswers.delete(key);
+  waitingAnswers.set(key, answer);
+  const [oldest] = waitingAnswers.keys();
+  if (waitingAnswers.size > MAX_WAITING_ANSWERS && oldest !== undefined)
+    waitingAnswers.delete(oldest);
+}
+
+export type RestoredAttachment = ComposerImageAttachment | ComposerFileAttachment;
+
+/**
+ * The files of a waiting answer as its question's draft needs them, by question id. A file whose
+ * bytes this page no longer has comes from `load`; what cannot be loaded is in `lost`.
+ */
+export async function filesOfWaitingAnswer(
+  key: string,
+  { questions }: Pick<AnsweredCard, "questions">,
+  load: (attachment: ChatAttachment) => Promise<File>,
+): Promise<{
+  readonly files: ReadonlyMap<string, ReadonlyArray<RestoredAttachment>>;
+  readonly lost: ReadonlyArray<string>;
+}> {
+  const waiting = waitingAnswers.get(key);
+  const lost: string[] = [];
+  const files = new Map<string, ReadonlyArray<RestoredAttachment>>();
+  for (const { id, attachments } of questions) {
+    const sent = waiting?.drafts.get(id)?.attachments ?? [];
+    const restored = await Promise.all(
+      attachments.map(async (attachment, index): Promise<RestoredAttachment | null> => {
+        const own = sent.length === attachments.length ? sent[index] : undefined;
+        try {
+          const file = own?.file ?? (await load(attachment));
+          const base = {
+            id: own?.id ?? randomUUID(),
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            sizeBytes: file.size,
+            file,
+          };
+          return attachment.type === "image"
+            ? { ...base, type: "image", previewUrl: URL.createObjectURL(file) }
+            : { ...base, type: "file" };
+        } catch (error) {
+          console.error("Could not load a file of an answer.", error);
+          lost.push(attachment.name);
+          return null;
+        }
+      }),
+    );
+    files.set(
+      id,
+      restored.filter((attachment) => attachment !== null),
+    );
+  }
+  return { files, lost };
+}
+
+/** Puts an answer that came back from the queue into its question's draft. */
+export function restoreWaitingAnswer(
+  threadRef: ScopedThreadRef,
+  card: Pick<AnsweredCard, "requestId" | "questions">,
+  files: ReadonlyMap<string, ReadonlyArray<RestoredAttachment>>,
+): void {
+  const { environmentId, threadId } = threadRef;
+  const key = questionDraftKey(environmentId, threadId, card.requestId);
+  const waiting = waitingAnswers.get(key);
+  waitingAnswers.delete(key);
+  if (waiting === undefined) restoreAnswerDraft(key, card);
+  else usePendingUserInputAnswers.setState((state) => ({ ...state, [key]: waiting.answers }));
+  const store = useComposerDraftStore.getState();
+  for (const { id } of card.questions) {
+    const target = questionAttachmentDraftId(environmentId, threadId, card.requestId, id);
+    store.addThreadContexts(target, [...(waiting?.drafts.get(id)?.threadContexts ?? [])], {
+      appendReference: false,
+    });
+    const restored = files.get(id) ?? [];
+    store.addImages(
+      target,
+      restored.filter((attachment) => attachment.type === "image"),
+      { allowDuplicates: true },
+    );
+    store.addFiles(
+      target,
+      restored.filter((attachment) => attachment.type === "file"),
+      { allowDuplicates: true, appendReference: false },
+    );
+    for (const image of restored)
+      startAttachmentUpload({ environmentId, image, draftTarget: target });
+  }
 }
 
 function pruneResolvedTrackedPendingRequests(

@@ -288,6 +288,10 @@ it("says when the answer to a question that can wait goes out", async () => {
   await expect
     .element(page.getByText("Send now. Ctrl+Enter: send after this turn"))
     .toBeInTheDocument();
+  await screen.rerender(
+    view({ pendingAction: { ...question, canWait: true, onlyAfterTurn: true } }),
+  );
+  await expect.element(page.getByText("Send after this turn", { exact: true })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Submit" }));
   expect(props.onSubmitMessage).toHaveBeenCalledTimes(1);
 });

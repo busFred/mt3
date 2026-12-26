@@ -1025,7 +1025,7 @@ vp test run apps/server/stories/DelegatedTasks.story.ts -t 'alone'
 **An answer that can wait goes the way messages go:** with "queue" set, an answer to a card the agent
 does not wait for stands in the queue as "Question: answer" until the turn ends (`afterTurn` on
 `runtime-request.respond`). There it can be sent now, opened or taken back, not edited; taken back, its
-question is open again. Without that field it steers, as the phone apps expect. A question the agent
+question is open again with picks, words, pictures and files, or the user is asked first. Without that field it steers, as the phone apps expect. A question the agent
 waits for is answered at once. Expect passing tests:
 
 ```bash

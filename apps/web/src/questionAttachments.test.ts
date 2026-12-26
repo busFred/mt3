@@ -20,6 +20,9 @@ import {
   trackPendingUserInputRequest,
   useQuestionAttachmentPreparation,
   trackSentAnswer,
+  filesOfWaitingAnswer,
+  rememberWaitingAnswer,
+  restoreWaitingAnswer,
 } from "./questionAttachments";
 import {
   questionDraftKey,
@@ -28,7 +31,10 @@ import {
 } from "./questionAnswers";
 
 const release = vi.hoisted(() => vi.fn());
-vi.mock("./lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: release }));
+vi.mock("./lib/attachmentUploadQueue", () => ({
+  releaseDraftAttachments: release,
+  startAttachmentUpload: vi.fn(),
+}));
 const environmentId = EnvironmentId.make("environment-1");
 const threadId = ThreadId.make("thread-1");
 const requestId = ApprovalRequestId.make("request-1");
@@ -39,6 +45,71 @@ beforeEach(() => {
   usePendingUserInputQuestionIndex.setState({}, true);
   release.mockClear();
 });
+it("puts an answer that was taken back into its card, with its files", async () => {
+  const threadRef = { environmentId, threadId };
+  const key = questionDraftKey(environmentId, threadId, requestId);
+  const target = questionAttachmentDraftId(environmentId, threadId, requestId, "first");
+  const stored = (name: string) => ({
+    type: "file" as const,
+    id: `stored-${name}`,
+    name,
+    mimeType: "text/plain",
+    sizeBytes: 4,
+  });
+  const card = {
+    requestId,
+    questions: [
+      {
+        id: "first",
+        question: "Which?",
+        options: [{ label: "Gray", picked: true }],
+        words: "as marked",
+        noneSelected: false,
+        attachments: [stored("a.txt"), stored("b.txt")],
+      },
+    ],
+  };
+  const load = vi.fn(async ({ name }: { name: string }) => {
+    if (name === "b.txt") throw new Error("gone");
+    return new File(["text"], name);
+  });
+  // After a reload the files come from the server, and what is gone there is named.
+  const later = await filesOfWaitingAnswer(key, card, load);
+  expect(later.lost).toEqual(["b.txt"]);
+  restoreWaitingAnswer(threadRef, card, later.files);
+  expect(usePendingUserInputAnswers.getState()[key]?.first).toMatchObject({
+    selectedOptionValues: ["Gray"],
+    customAnswer: "as marked",
+  });
+  expect(
+    useComposerDraftStore
+      .getState()
+      .getComposerDraft(target)
+      ?.files.map(({ name }) => name),
+  ).toEqual(["a.txt"]);
+
+  // The page that sent it still has the bytes and the chips' ids.
+  clearQuestionAttachmentDraft(target);
+  load.mockClear();
+  const own = (id: string) => ({ ...stored(id), id, file: new File([id], id) });
+  const answers = { first: { customAnswer: "[as marked](t3-context:image/x)" } };
+  rememberWaitingAnswer(key, {
+    answers,
+    drafts: new Map([["first", { attachments: [own("a.txt"), own("b.txt")], threadContexts: [] }]]),
+  });
+  const now = await filesOfWaitingAnswer(key, card, load);
+  restoreWaitingAnswer(threadRef, card, now.files);
+  expect(load).not.toHaveBeenCalled();
+  expect(now.lost).toEqual([]);
+  expect(usePendingUserInputAnswers.getState()[key]).toEqual(answers);
+  expect(
+    useComposerDraftStore
+      .getState()
+      .getComposerDraft(target)
+      ?.files.map(({ id }) => id),
+  ).toEqual(["a.txt", "b.txt"]);
+});
+
 it("keeps question files separate from the normal draft and other questions", () => {
   const revoke = vi.spyOn(URL, "revokeObjectURL");
   const store = useComposerDraftStore.getState();

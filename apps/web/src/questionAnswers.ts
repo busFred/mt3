@@ -168,7 +168,10 @@ const sentAnswers = new Map(Object.entries(fromStart(({ sent }) => sent)));
 const waitsForRoom = new Set(Object.keys(fromStart((entry) => entry.waitsForRoom)));
 
 /** Puts an answer that came back from the queue into its question's draft. */
-export function restoreAnswerDraft(key: string, { questions }: AnsweredCard): void {
+export function restoreAnswerDraft(
+  key: string,
+  { questions }: Pick<AnsweredCard, "questions">,
+): void {
   usePendingUserInputAnswers.setState((existing) => ({
     ...existing,
     [key]: Object.fromEntries(

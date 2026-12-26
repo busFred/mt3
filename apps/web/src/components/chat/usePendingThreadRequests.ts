@@ -6,8 +6,16 @@ import {
   type EnvironmentId,
   RuntimeRequestId,
   type ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import type { AnsweredCard } from "@t3tools/shared/agentText";
+import { type AnsweredCard, answeredCard } from "@t3tools/shared/agentText";
+import { requestConfirmDialog } from "../../confirmDialog";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { assetEnvironment } from "../../state/assets";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { readPreparedConnection } from "../../state/session";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { loadAttachmentFile } from "../ChatView.logic";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   ProviderApprovalDecision,
@@ -56,13 +64,15 @@ import {
   questionAttachmentDraftId,
   useQuestionAttachmentPreparation,
   useQuestionPlaces,
+  filesOfWaitingAnswer,
+  rememberWaitingAnswer,
+  restoreWaitingAnswer,
   trackSentAnswer,
 } from "../../questionAttachments";
 import {
   questionDraftKey,
   usePendingUserInputAnswers,
   usePendingUserInputQuestionIndex,
-  restoreAnswerDraft,
 } from "../../questionAnswers";
 import {
   derivePendingApprovals,
@@ -328,6 +338,10 @@ export function usePendingThreadRequests(input: {
   const reopenThreadUserInput = useAtomCommand(threadEnvironment.reopenUserInput, {
     reportFailure: false,
   });
+  const loadTurnItem = useAtomQueryRunner(orchestrationEnvironment.turnItem, {
+    reportFailure: false,
+  });
+  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, { reportFailure: false });
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingRequestIds, setRespondingRequestIds] = useState<RuntimeRequestId[]>([]);
   const [respondingUserInputRequestIds, setRespondingUserInputRequestIds] = useState<
@@ -562,6 +576,20 @@ export function usePendingThreadRequests(input: {
         },
       });
       settled(result._tag === "Success");
+      if (result._tag === "Success" && pendingInput.responseMode === "message") {
+        rememberWaitingAnswer(answerDraftKey, {
+          answers: answerDraftBeforePreparation ?? {},
+          drafts: new Map(
+            questionDrafts.map(({ question, draft }) => [
+              question.id,
+              {
+                attachments: draft ? [...draft.images, ...draft.files] : [],
+                threadContexts: draft?.threadContexts ?? [],
+              },
+            ]),
+          ),
+        });
+      }
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
@@ -617,12 +645,53 @@ export function usePendingThreadRequests(input: {
     openUserInput(requestId);
   };
   const onReopenUserInputStable = useStableCallback(onReopenUserInput);
-  /** The card opens with the answer that was taken back out of the queue. */
-  const onAnswerTakenBackStable = useStableCallback((card: AnsweredCard) => {
-    const requestId = RuntimeRequestId.make(card.requestId);
-    restoreAnswerDraft(placeKey(requestId), card);
-    openUserInput(requestId);
-  });
+  /** Takes an answer out of the queue. The card opens with it, its pictures and files. */
+  const onTakeAnswerBackStable = useStableCallback(
+    async (waiting: AnsweredCard, cancel: () => Promise<{ readonly _tag: string }>) => {
+      if (!activeThreadId) return;
+      const threadRef = scopeThreadRef(environmentId, activeThreadId);
+      const requestId = RuntimeRequestId.make(waiting.requestId);
+      // The queue has only the message; which file belongs to which question is on the card.
+      const loaded = await loadTurnItem({
+        environmentId,
+        input: {
+          threadId: activeThreadId,
+          itemId: TurnItemId.make(waiting.itemId),
+          revision: `answered:${waiting.requestId}`,
+        },
+      });
+      const item = loaded._tag === "Success" ? loaded.value.item : undefined;
+      const card = (item?.type === "user_input_request" ? answeredCard(item) : null) ?? waiting;
+      const { files, lost } = await filesOfWaitingAnswer(
+        placeKey(requestId),
+        card,
+        async (attachment) => {
+          const connection = readPreparedConnection(environmentId);
+          if (!connection) throw new Error(m(msg("The environment is not connected.")));
+          return loadAttachmentFile({
+            attachment,
+            environmentId,
+            httpBaseUrl: connection.httpBaseUrl,
+            createAssetUrl,
+          });
+        },
+      );
+      if (
+        lost.length > 0 &&
+        !(await requestConfirmDialog(
+          m(
+            msg`These files cannot be loaded and will not come back with the answer: ${{ names: lost.join(", ") }}. Take the answer back anyway?`,
+          ),
+          { variant: "destructive" },
+        ))
+      )
+        return;
+      const result = await cancel();
+      if (result._tag !== "Success") return;
+      restoreWaitingAnswer(threadRef, { ...card, requestId: waiting.requestId }, files);
+      openUserInput(requestId);
+    },
+  );
 
   const setActivePendingUserInputQuestionIndex = (nextQuestionIndex: number) => {
     if (!activePendingUserInput) {
@@ -748,7 +817,7 @@ export function usePendingThreadRequests(input: {
     onRespondToApproval: onRespondToApprovalStable,
     onDismissUserInput: onDismissUserInputStable,
     onReopenUserInput: onReopenUserInputStable,
-    onAnswerTakenBack: onAnswerTakenBackStable,
+    onTakeAnswerBack: onTakeAnswerBackStable,
     onToggleUserInput: onToggleUserInputStable,
     onShowActivePendingUserInputQuestion: onShowActivePendingUserInputQuestionStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,

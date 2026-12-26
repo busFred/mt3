@@ -208,6 +208,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
     isResponding: boolean;
     isComplete: boolean;
     canWait?: boolean;
+    onlyAfterTurn?: boolean;
   } | null;
   isRunning: boolean;
   canInterrupt: boolean;

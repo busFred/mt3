@@ -83,6 +83,7 @@ import {
   getUserQueuedThreadRuns,
   hasPendingMergeBack,
   threadCanSteer,
+  threadTakesTextInTurn,
   threadSupportsProviderHandoff,
   deriveHeldSubagentResults,
   withoutHeldSubagentResults,
@@ -1740,7 +1741,7 @@ export default function ChatView(props: ChatViewProps) {
     onNoteActivePendingUserInputOption,
     onChangeActivePendingUserInputCustomAnswer,
     onAdvanceActivePendingUserInput,
-    onAnswerTakenBack,
+    onTakeAnswerBack,
     onPreviousActivePendingUserInputQuestion: onPreviousActivePendingUserInputQuestionStable,
     onShowActivePendingUserInputQuestion,
   } = usePendingThreadRequests({
@@ -4095,7 +4096,7 @@ export default function ChatView(props: ChatViewProps) {
             onEditQueuedRun={queuedRunEdit.beginEdit}
             onCancelEdit={queuedRunEdit.cancelEdit}
             onOpenAnswer={openQueuedAnswerStable}
-            onAnswerTakenBack={onAnswerTakenBack}
+            onTakeAnswerBack={onTakeAnswerBack}
             timestampFormat={timestampFormat}
             onOpenThread={onOpenRelatedThreadStable}
             onImageExpand={onExpandDraftImage}
@@ -4803,6 +4804,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 phase={phase}
                                 canSteer={canSteer}
+                                turnTakesText={threadTakesTextInTurn(serverProjection)}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||
