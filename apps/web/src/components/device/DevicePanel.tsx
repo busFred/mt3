@@ -31,6 +31,7 @@ import {
 } from "~/state/device";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { HarmButton, SecondClickHint, useSecondClick } from "../chat/SecondClick";
 import { DeviceLoadingView } from "./DeviceLoadingView";
 import {
   DeviceSetup,
@@ -112,6 +113,7 @@ export function DevicePanel(props: {
 
   const grouped = groupDevices(state);
   const stoppable = state.devices.filter((device) => device.booted && !device.physical);
+  const stoppableNow = stoppable.filter((device) => !isStopping(device));
 
   const startOperation = (pending: DeviceSummary | null) => {
     const started = { scope, pending, error: null };
@@ -420,27 +422,13 @@ export function DevicePanel(props: {
                                 </span>
                               </div>
                               {device.booted && !device.physical ? (
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        variant="outline"
-                                        size="icon-sm"
-                                        disabled={
-                                          isStopping(device) ||
-                                          pendingDeviceKey === deviceKey(device)
-                                        }
-                                        aria-label={gt`Stop ${{ name: device.name }}`}
-                                        onClick={() => void stopDevices([device])}
-                                      />
-                                    }
-                                  >
-                                    {isStopping(device) ? <Spinner size="xs" /> : <Square />}
-                                  </TooltipTrigger>
-                                  <TooltipPopup>
-                                    {gt({ context: "verb, powers off a running device" })`Stop`}
-                                  </TooltipPopup>
-                                </Tooltip>
+                                <StopDeviceButton
+                                  target={stoppingKey(device)}
+                                  name={device.name}
+                                  stopping={isStopping(device)}
+                                  disabled={pendingDeviceKey === deviceKey(device)}
+                                  onStop={() => void stopDevices([device])}
+                                />
                               ) : null}
                               <Button
                                 variant="outline"
@@ -497,16 +485,16 @@ export function DevicePanel(props: {
                       <T>Refresh devices</T>
                     </Button>
                     {stoppable.length > 0 ? (
-                      <Button
+                      <HarmButton
+                        target={stoppableNow.map(stoppingKey).join()}
+                        hint={gt`Still running. Click again to stop them all.`}
                         variant="outline"
                         size="sm"
-                        disabled={stoppable.every(isStopping)}
-                        onClick={() =>
-                          void stopDevices(stoppable.filter((device) => !isStopping(device)))
-                        }
+                        disabled={stoppableNow.length === 0}
+                        onConfirm={() => void stopDevices(stoppableNow)}
                       >
                         <T>Stop all devices</T>
-                      </Button>
+                      </HarmButton>
                     ) : null}
                   </div>
                 ) : null}
@@ -630,4 +618,41 @@ function groupDevices(state: DeviceServiceState) {
     if (devices.length > 0) groups.push({ platform, devices });
   }
   return groups;
+}
+
+function StopDeviceButton(props: {
+  readonly target: string;
+  readonly name: string;
+  readonly stopping: boolean;
+  readonly disabled: boolean;
+  readonly onStop: () => void;
+}) {
+  const gt = useGT();
+  const second = useSecondClick(props.target, props.onStop);
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          disabled={second.armed || undefined}
+          render={
+            <Button
+              variant={
+                second.armed ? "harm-armed" : second.asks ? "destructive-outline" : "outline"
+              }
+              size="icon-sm"
+              disabled={props.stopping || props.disabled}
+              aria-label={gt`Stop ${{ name: props.name }}`}
+              {...(second.asks ? second.buttonProps : { onClick: props.onStop })}
+            />
+          }
+        >
+          {props.stopping ? <Spinner size="xs" /> : <Square />}
+        </TooltipTrigger>
+        <TooltipPopup>{gt({ context: "verb, powers off a running device" })`Stop`}</TooltipPopup>
+      </Tooltip>
+      <SecondClickHint second={second}>
+        {gt`Still running. Click again to stop this device.`}
+      </SecondClickHint>
+    </>
+  );
 }

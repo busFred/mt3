@@ -18,6 +18,8 @@ import { dismissProjectFileCopy, useProjectFileCopy } from "../../lib/addProject
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { HarmButton } from "./SecondClick";
+
 /**
  * A project still being cloned or copied into place: the composer banner with its cancel,
  * retry, and remove actions, and the reason sending waits until it is done.
@@ -177,13 +179,15 @@ export function useProjectCloneBanner(activeProjectRef: ScopedProjectRef | null)
       description: cancelled ? gt`Retry to bring in the repository.` : activeProjectClone.error,
       actions: (
         <>
-          <Button
+          <HarmButton
+            target={`${environmentId}:${projectId}`}
+            hint={gt`Not removed. Click again to remove this project.`}
             size="xs"
             variant="ghost"
-            onClick={() => void removeClonedProject({ environmentId, projectId })}
+            onConfirm={() => void removeClonedProject({ environmentId, projectId })}
           >
             <T>Remove project</T>
-          </Button>
+          </HarmButton>
           <Button
             size="xs"
             variant="ghost"

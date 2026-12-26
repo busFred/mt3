@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -8,6 +9,7 @@ import {
 } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
+import { Button, InlineButton } from "../ui/button";
 import { Tooltip, TooltipPopup } from "../ui/tooltip";
 import { usePlainMessageActions } from "./plainMessageActions";
 
@@ -56,6 +58,7 @@ export function useSecondClick(target: string | null, onConfirm: () => void) {
     armed: asked !== null,
     button,
     buttonProps: {
+      "data-asks": asked === null ? undefined : "",
       onKeyDown: (event: KeyboardEvent) => {
         if (!isPressKey(event)) return;
         if (!event.repeat) keyBeganHere.current = true;
@@ -87,9 +90,11 @@ export function useSecondClick(target: string | null, onConfirm: () => void) {
 /** Says at once, without hovering, that the first click did nothing yet. */
 export function SecondClickHint({
   second,
+  align = "end",
   children,
 }: {
   readonly second: ReturnType<typeof useSecondClick>;
+  readonly align?: "start" | "end" | undefined;
   readonly children: string;
 }) {
   if (!second.asks) return null;
@@ -99,10 +104,70 @@ export function SecondClickHint({
         {second.armed ? children : ""}
       </span>
       <Tooltip open={second.armed} disableHoverablePopup>
-        <TooltipPopup anchor={second.button} describesTrigger={false} align="end">
+        <TooltipPopup anchor={second.button} describesTrigger={false} align={align}>
           {children}
         </TooltipPopup>
       </Tooltip>
+    </>
+  );
+}
+
+interface HarmProps {
+  /** What it acts on: once this changes, the first click no longer counts. */
+  readonly target: string;
+  readonly hint: string;
+  /** The edge of the button the hint keeps to. */
+  readonly hintAlign?: "start" | "end";
+  readonly onConfirm: () => void;
+}
+
+/** A button that asks first; `variant` is its look where one click is enough. */
+export function HarmButton({
+  target,
+  hint,
+  hintAlign,
+  onConfirm,
+  variant = "default",
+  title,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "onClick"> & HarmProps) {
+  const second = useSecondClick(target, onConfirm);
+  const rest = variant === "outline" ? "destructive-outline" : "harm";
+  return (
+    <>
+      <Button
+        {...props}
+        {...(second.asks ? second.buttonProps : { onClick: onConfirm })}
+        title={second.armed ? undefined : title}
+        variant={second.armed ? "harm-armed" : second.asks ? rest : variant}
+      />
+      <SecondClickHint second={second} align={hintAlign}>
+        {hint}
+      </SecondClickHint>
+    </>
+  );
+}
+
+/** `HarmButton` for a word in a line of text. */
+export function HarmInlineButton({
+  target,
+  hint,
+  hintAlign,
+  onConfirm,
+  tone,
+  ...props
+}: Omit<ComponentProps<typeof InlineButton>, "onClick"> & HarmProps) {
+  const second = useSecondClick(target, onConfirm);
+  return (
+    <>
+      <InlineButton
+        {...props}
+        {...(second.asks ? second.buttonProps : { onClick: onConfirm })}
+        tone={second.armed ? "harm-armed" : second.asks ? "harm" : tone}
+      />
+      <SecondClickHint second={second} align={hintAlign}>
+        {hint}
+      </SecondClickHint>
     </>
   );
 }

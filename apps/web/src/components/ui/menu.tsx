@@ -149,7 +149,7 @@ function MenuItem({
 }: MenuPrimitive.Item.Props & {
   inset?: boolean;
   density?: "default" | "touch";
-  variant?: "default" | "destructive" | "ghost";
+  variant?: "default" | "destructive" | "ghost" | "harm" | "harm-armed";
 }) {
   return (
     <MenuPrimitive.Item
@@ -161,6 +161,10 @@ function MenuItem({
             size: "compact",
             className: "h-auto min-h-7 w-full sm:text-xs",
           }),
+        variant === "harm" &&
+          "text-destructive-foreground data-highlighted:bg-harm/10 data-highlighted:text-destructive-foreground",
+        variant === "harm-armed" &&
+          "bg-harm text-white data-highlighted:bg-harm data-highlighted:text-white",
         density === "touch" && "min-h-10 sm:min-h-10",
         className,
         forcedColorsHighlightClassName,

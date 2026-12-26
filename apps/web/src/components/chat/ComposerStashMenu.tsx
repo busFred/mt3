@@ -3,7 +3,7 @@ import { composerModelMentionsToPlainText } from "@t3tools/client-runtime/compos
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { mSource, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
+import { BookmarkIcon, FileIcon, FileTextIcon, XIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
@@ -17,6 +17,7 @@ import { markdownProseDirection, type TextDirection } from "~/textDirection";
 import { type PromptStashEntry } from "../../promptStashStore";
 import { ComposerBanner } from "./ComposerBanner";
 import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
+import { HarmButton } from "./SecondClick";
 
 const SNIPPET_MAX_CHARS = 90;
 const COMPOSER_TEXTBOX_SELECTOR = 'textarea, [role="textbox"]';
@@ -182,6 +183,8 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
     // dictation leaves Escape to it; other keys stay with the composer's buttons.
     if (event.key === "Escape") {
       if (!stashDrawerTakesEscape(drawer, target)) return;
+      // The first Escape only takes back a delete button's question.
+      if (drawer.querySelector("[data-asks]")) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
@@ -412,12 +415,18 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                     >
                       <RelativeTime timestamp={entry.createdAt} />
                     </time>
-                    <ComposerBanner.Dismiss
+                    <HarmButton
+                      target={entry.id}
+                      hint={gt`Not deleted. Click again to delete this prompt.`}
+                      size="icon-xs"
+                      variant="ghost"
                       className="z-10"
                       aria-label={gt`Delete stashed prompt`}
                       onPointerDown={(event) => event.preventDefault()}
-                      onClick={() => onDelete(entry)}
-                    />
+                      onConfirm={() => onDelete(entry)}
+                    >
+                      <XIcon className="size-3.5" />
+                    </HarmButton>
                   </ComposerBanner.Actions>
                 </ComposerBanner.Row>
               );

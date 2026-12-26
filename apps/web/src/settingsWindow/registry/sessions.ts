@@ -154,7 +154,9 @@ export const SESSIONS_GROUP = {
             {
               id: "stop-second-click",
               name: msg("Stop and remove need a second click"),
-              help: msg("The first click only asks. Needs the VS Code-like layout."),
+              help: msg(
+                "The first click only asks, also on delete and clear. Needs the VS Code-like layout.",
+              ),
               differs: "computer",
             },
             {

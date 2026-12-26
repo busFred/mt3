@@ -15,6 +15,7 @@ import { useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { HarmButton } from "./SecondClick";
 
 export type PastedKey = {
   readonly id: number;
@@ -178,15 +179,18 @@ function KeyDetails(props: PastedSecretChipsProps & { item: PastedKey; duplicate
         {secretRequestPrivacyNote({ delivery: "file" }, messages)}
       </p>
       <div className="flex flex-wrap justify-between gap-1">
-        <Button
+        <HarmButton
+          target={String(item.id)}
+          hint={gt`Not removed. Click again to remove this key.`}
+          hintAlign="start"
           type="button"
           size="xs"
           variant="ghost-destructive"
           disabled={busy}
-          onClick={() => props.onRemove(item.id)}
+          onConfirm={() => props.onRemove(item.id)}
         >
           <T>Remove</T>
-        </Button>
+        </HarmButton>
         <Button
           type="button"
           size="xs"
