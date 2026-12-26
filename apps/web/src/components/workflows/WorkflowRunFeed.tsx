@@ -31,7 +31,6 @@ import {
   ExternalLinkIcon,
   ChevronRightIcon,
   BotIcon,
-  CheckIcon,
   CircleAlertIcon,
   HourglassIcon,
   MoonIcon,
@@ -95,6 +94,7 @@ import type { WorkflowPaneTab } from "./workflowPane.logic";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 import { useUnsentText } from "../../hooks/useUnsentText";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 /** An agent's thread, as a step names it: the linked environment it is in, or null for this one. */
 export interface WorkflowThreadTarget {
@@ -199,7 +199,7 @@ export function WorkflowStateWord({ node }: { readonly node: WorkflowRunNode }) 
       {state.tone === "working" ? (
         <span aria-hidden className="size-1.5 rounded-full bg-info" />
       ) : state.tone === "done" ? (
-        <CheckIcon aria-hidden className="size-3" />
+        <DoneIcon aria-hidden className="size-3" tone="inherit" />
       ) : null}
       {state.word}
     </span>
@@ -696,7 +696,7 @@ export function WorkflowRunFeed({
                   <CardHead
                     mark={
                       run.status === "completed" ? (
-                        <CheckIcon className="size-3.5 text-success-foreground" />
+                        <DoneIcon className="size-3.5" tone="strong" />
                       ) : null
                     }
                     name={endWord}

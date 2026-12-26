@@ -16,7 +16,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react";
-import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
+import { LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
@@ -30,6 +30,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 const TITLE = msg("Move this thread");
 
@@ -45,7 +46,7 @@ export function HandoffRequestCard(props: {
     return <PendingHandoffRequest environmentId={props.environmentId} item={props.item} />;
   }
   const Icon =
-    display.kind === "pending-elsewhere" ? LockIcon : display.accepted ? CheckIcon : MinusIcon;
+    display.kind === "pending-elsewhere" ? LockIcon : display.accepted ? DoneIcon : MinusIcon;
   return (
     <WorkLogRow
       data-v2-item-type={props.item.type}

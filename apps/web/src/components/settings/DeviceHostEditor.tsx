@@ -2,7 +2,7 @@ import { T, useGT, plural, part } from "gt-react";
 import { useState } from "react";
 import * as Option from "effect/Option";
 import type { SshDeviceHostConfig } from "@t3tools/contracts/device";
-import { CheckIcon, ChevronDownIcon, MonitorIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, MonitorIcon, XIcon } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
@@ -23,6 +23,7 @@ import {
   parseDeviceHostDraft,
   type DeviceHostCheckTarget,
 } from "./deviceHostConnectionChecks";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 const EXAMPLE_HOST_NAME = "Mac mini";
 
@@ -282,7 +283,7 @@ function DeviceHostEditorForm({
                           </>
                         ) : (
                           <>
-                            <CheckIcon className="size-3" /> <T>Connected</T>
+                            <DoneIcon className="size-3" tone="inherit" /> <T>Connected</T>
                           </>
                         )}
                       </span>

@@ -1,7 +1,6 @@
 import type { EnvironmentId, ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
-import { CheckIcon } from "lucide-react";
 
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -11,6 +10,7 @@ import { McpServerIcon } from "../McpServerIcon";
 import { Button } from "../ui/button";
 import { useMcpSignInDialog } from "./McpSignInDialog";
 import { WorkLogRow } from "./WorkLog";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 /**
  * The sign-in that finishes a server an agent just added for the user: a card with the server's
@@ -76,9 +76,7 @@ export function McpSignInCard({
                 ? gt`Signed in to ${{ server }}`
                 : gt`${{ server }} needs a sign-in in T3 Code`}
             </span>
-            {signedIn ? (
-              <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success-foreground" />
-            ) : null}
+            {signedIn ? <DoneIcon aria-hidden className="size-3.5 shrink-0" tone="strong" /> : null}
           </span>
         }
       >

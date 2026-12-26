@@ -28,7 +28,6 @@ import {
   BanIcon,
   BotIcon,
   CalendarClockIcon,
-  CheckIcon,
   ChevronRightIcon,
   CircleDotIcon,
   CircleIcon,
@@ -94,6 +93,7 @@ import {
   type SessionServer,
   type SessionTaskStep,
 } from "./sidebarSessionChildren.logic";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 export const sessionChildrenAtom = Atom.make((get) => {
   const next = deriveSidebarSessionChildren(
@@ -460,7 +460,7 @@ function LabelledSections(props: {
 }
 
 const TASK_STEP_ICON = {
-  completed: <CheckIcon aria-hidden className="size-3.5 text-success" />,
+  completed: <DoneIcon aria-hidden className="size-3.5" />,
   running: <CircleDotIcon aria-hidden className="size-3.5 text-primary" />,
   pending: <CircleIcon aria-hidden className="size-3.5 opacity-50" />,
 } satisfies Record<SessionTaskStep["status"], ReactNode>;

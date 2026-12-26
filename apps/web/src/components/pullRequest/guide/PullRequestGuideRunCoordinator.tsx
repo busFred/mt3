@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { PullRequestReviewGuideResult } from "@t3tools/contracts/pullRequestReviewGuide";
-import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
+import { CircleAlertIcon } from "lucide-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
@@ -14,6 +14,7 @@ import { toastManager } from "../../ui/toast";
 import { readPullRequestListPreferences } from "../pullRequestListPreferences";
 import { useGuideRunStore, type GuideRunWatch } from "./guideRunStore";
 import type { MessageResolver } from "~/i18n/messages";
+import { CircleDoneIcon } from "~/components/ui/done-icon";
 
 const RUN_POLL_MS = 5_000;
 const UNSEEN_RUN_MS = 60_000;
@@ -121,7 +122,7 @@ function watchGuideRun(
           hideCopyButton: true,
           leadingIcon:
             failure === null ? (
-              <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
+              <CircleDoneIcon aria-hidden className="size-4" tone="strong" />
             ) : (
               <CircleAlertIcon aria-hidden className="size-4 text-destructive-foreground" />
             ),

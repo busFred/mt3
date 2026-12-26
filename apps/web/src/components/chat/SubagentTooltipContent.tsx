@@ -17,7 +17,6 @@ import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 import {
   BotIcon,
-  CheckIcon,
   CircleDashedIcon,
   CircleXIcon,
   FolderIcon,
@@ -29,6 +28,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../providerInstances";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 export function SubagentTooltipContent(props: {
   title: string;
@@ -134,7 +134,7 @@ export function SubagentTooltipContent(props: {
     : failed
       ? CircleXIcon
       : props.status === "completed"
-        ? CheckIcon
+        ? DoneIcon
         : CircleDashedIcon;
   return (
     <ThreadHoverCard title={props.title}>

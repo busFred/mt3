@@ -1,7 +1,8 @@
 import { T, useGT } from "gt-react";
-import { CircleCheckIcon } from "lucide-react";
+
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "../ui/button";
+import { CircleDoneIcon } from "~/components/ui/done-icon";
 
 export interface PermissionItem {
   id: string;
@@ -30,7 +31,7 @@ export function PermissionChecklist({
           </div>
           {permission.granted ? (
             <span role="status" className="flex items-center gap-1 text-xs text-success">
-              <CircleCheckIcon className="size-4" aria-hidden="true" />
+              <CircleDoneIcon className="size-4" aria-hidden="true" tone="inherit" />
               <T context="permission status">Allowed</T>
             </span>
           ) : (

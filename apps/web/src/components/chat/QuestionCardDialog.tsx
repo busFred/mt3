@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, Var } from "gt-react";
-import { CircleHelpIcon, Minimize2Icon, CheckIcon } from "lucide-react";
+import { CircleHelpIcon, Minimize2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "~/lib/utils";
 import type { PendingUserInput } from "~/session-logic";
@@ -21,6 +21,7 @@ import {
   type CiteText,
 } from "./QuestionCardContext";
 import { BackToMessageButton, DismissQuestionButton } from "./QuestionButtons";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 /** A question card with room for big tables and drawings. It has no state of its own to answer with. */
 export function QuestionCardDialog({
@@ -111,13 +112,7 @@ export function QuestionCardDialog({
                   onClick={() => onShowQuestion(index)}
                 >
                   {isAnswered(index) ? (
-                    <span
-                      role="img"
-                      aria-label={gt`Answered`}
-                      className="flex size-4 items-center justify-center rounded-full bg-success-foreground text-white dark:text-black"
-                    >
-                      <CheckIcon aria-hidden className="size-3" strokeWidth={4} />
-                    </span>
+                    <DoneIcon role="img" aria-label={gt`Answered`} className="size-4" />
                   ) : null}
                   <span dir={textDirection(entry.header)}>{entry.header}</span>
                 </button>

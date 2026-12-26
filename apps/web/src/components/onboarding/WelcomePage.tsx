@@ -37,7 +37,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import {
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderSearchIcon,
@@ -135,6 +134,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
@@ -1347,7 +1347,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   if (isSignedIn && reachability === "reachable") {
     return (
       <p className="flex gap-1.5 text-sm text-foreground">
-        <CheckIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
+        <DoneIcon className="mt-0.5 size-4 shrink-0" tone="strong" />
         <T>Your phone can reach this computer. Sign in to the app with the same account.</T>
       </p>
     );

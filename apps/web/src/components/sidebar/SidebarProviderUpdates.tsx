@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { CircleCheckIcon, TriangleAlertIcon } from "lucide-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -18,6 +18,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { DesktopUpdateStatusIcon } from "./DesktopUpdateStatusIcon";
+import { CircleDoneIcon } from "~/components/ui/done-icon";
 
 const DONE_VISIBLE_MS = 3_000;
 
@@ -170,7 +171,7 @@ export function SidebarProviderUpdateButton({
           ) : problems.length > 0 ? (
             <TriangleAlertIcon className="size-4 text-destructive" />
           ) : (
-            <CircleCheckIcon className="size-4 text-success" />
+            <CircleDoneIcon className="size-4" />
           )}
           {updating && problems.length > 0 ? (
             <span

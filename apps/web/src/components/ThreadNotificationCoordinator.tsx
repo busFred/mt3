@@ -11,12 +11,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Option from "effect/Option";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import {
-  CircleAlertIcon,
-  CircleCheckIcon,
-  MessageCircleQuestionIcon,
-  ShieldQuestionIcon,
-} from "lucide-react";
+import { CircleAlertIcon, MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
 import { type ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -59,6 +54,7 @@ import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { notificationChoices } from "../notificationSettings";
 import { loadedVscodeLayout } from "../vscodeLayout";
+import { CircleDoneIcon } from "~/components/ui/done-icon";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -315,7 +311,7 @@ export function startThreadNotifications(
           hideCopyButton: true,
           leadingIcon:
             kind === "completion" ? (
-              <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
+              <CircleDoneIcon aria-hidden className="size-4" tone="strong" />
             ) : status === "approval" ? (
               <ShieldQuestionIcon aria-hidden className="size-4 text-warning-foreground" />
             ) : status === "limited" ? (

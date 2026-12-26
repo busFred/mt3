@@ -13,7 +13,6 @@ import {
   MessageSquareIcon,
   MessageSquarePlusIcon,
   Trash2Icon,
-  CircleCheckIcon,
   CircleIcon,
 } from "lucide-react";
 import { type M, msg, T, useGT, plural, part } from "gt-react";
@@ -48,6 +47,7 @@ import {
   type PullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { CircleDoneIcon } from "~/components/ui/done-icon";
 
 interface OpenEditors {
   readonly open: boolean;
@@ -383,7 +383,7 @@ export function ReviewThreadCard({
     >
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {thread.isResolved ? (
-          <CircleCheckIcon className="size-3.5 text-success-foreground" />
+          <CircleDoneIcon className="size-3.5" tone="strong" />
         ) : (
           <CircleIcon className="size-3.5" />
         )}

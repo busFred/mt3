@@ -1,5 +1,5 @@
 import type { OrchestrationV2PlanStep } from "@t3tools/contracts/orchestrationV2";
-import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
+import { ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 
@@ -9,6 +9,7 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { type TaskListPlan } from "../../session-logic";
 import { Button } from "../ui/button";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 export const TASK_STEP_STATUS_LABEL = {
   pending: msg({ context: "task step that has not started" })`Pending`,
@@ -110,7 +111,7 @@ export function ThreadDetailsTasks({
               )}
             >
               {step.status === "completed" ? (
-                <CheckIcon />
+                <DoneIcon tone="inherit" />
               ) : step.status === "running" ? (
                 <CircleDotIcon />
               ) : (

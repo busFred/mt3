@@ -29,7 +29,6 @@ import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
-  CheckIcon,
   EyeIcon,
   EyeOffIcon,
   KeyRoundIcon,
@@ -49,6 +48,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
 import { WorkLogRow } from "./WorkLog";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
@@ -63,7 +63,7 @@ export function SecretRequestCard(props: {
       display.kind === "pending-elsewhere"
         ? LockIcon
         : display.outcome === "saved"
-          ? CheckIcon
+          ? DoneIcon
           : MinusIcon;
     return (
       <WorkLogRow

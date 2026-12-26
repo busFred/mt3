@@ -10,7 +10,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import { AlertTriangleIcon, CheckIcon, KeyRoundIcon, RefreshCwIcon, TypeIcon } from "lucide-react";
+import { AlertTriangleIcon, KeyRoundIcon, RefreshCwIcon, TypeIcon } from "lucide-react";
 import { useId, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -24,6 +24,7 @@ import { Spinner } from "../ui/spinner";
 import { SecretInput } from "./SecretInput";
 import { classifySecretProvider } from "./SecretProviderDialog.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 export interface SecretSource {
   readonly id: SecretProviderId;
@@ -199,7 +200,7 @@ function SecretCheckButton(props: {
             {state?.status === "checking" ? (
               <Spinner />
             ) : state?.status === "resolved" ? (
-              <CheckIcon className="text-success-foreground" />
+              <DoneIcon tone="strong" />
             ) : state?.status === "failed" ? (
               <AlertTriangleIcon className="text-destructive" />
             ) : (

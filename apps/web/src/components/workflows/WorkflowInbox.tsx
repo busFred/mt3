@@ -29,7 +29,6 @@ import {
 import { useMessages, part, plural, T, useGT, Var } from "gt-react";
 import {
   ArrowLeftIcon,
-  CheckIcon,
   CircleDotIcon,
   ExternalLinkIcon,
   Maximize2Icon,
@@ -90,6 +89,7 @@ import {
   type WorkflowInboxRow,
 } from "./workflowInbox.logic";
 import { addUnsentText } from "../../workSavers";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 const isWorkflowRequestError = Schema.is(WorkflowRequestError);
 
@@ -1558,7 +1558,7 @@ function InboxRowItem({
       onClick={onPick}
     >
       {answered !== null ? (
-        <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
+        <DoneIcon aria-hidden className="size-3.5 shrink-0" />
       ) : pending !== null ? (
         <Spinner className="size-3.5 shrink-0" />
       ) : (
@@ -1790,7 +1790,7 @@ function InboxPreview({
           </p>
         ) : answered !== null ? (
           <p className="flex items-center gap-2 text-sm">
-            <CheckIcon aria-hidden className="size-4 text-success" />
+            <DoneIcon aria-hidden className="size-4" />
             <T>
               Answered <Var>{answered}</Var>. The run goes on without you.
             </T>
@@ -2158,7 +2158,7 @@ function QueueClear({
   const gt = useGT();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <CheckIcon aria-hidden className="size-6 text-success" />
+      <DoneIcon aria-hidden className="size-6" />
       <p className="text-sm font-medium">
         {answered === 0 ? gt`Nothing here waits on you.` : gt`Queue clear.`}
       </p>

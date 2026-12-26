@@ -87,6 +87,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 
 import { changeRequestTermKind, type ChangeRequestTermKind } from "./changeRequestTerm";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { CircleDoneIcon } from "~/components/ui/done-icon";
 
 interface ReactionSurface {
   revealAnchor?: string | null;
@@ -588,7 +589,7 @@ function ReviewThreadEvent({
         )}
         {thread.isResolved ? (
           <span className="inline-flex shrink-0 items-center gap-1 font-medium text-success-foreground">
-            <CircleCheckIcon aria-hidden className="size-3" />
+            <CircleDoneIcon aria-hidden className="size-3" tone="inherit" />
             <T context="review thread state">Resolved</T>
           </span>
         ) : null}

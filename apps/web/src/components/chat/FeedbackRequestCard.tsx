@@ -17,7 +17,7 @@ import {
 import type { AgentFeedbackPreview } from "@t3tools/contracts/agentFeedback";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
-import { CheckIcon, ChevronDownIcon, LockIcon, MessageSquareIcon, MinusIcon } from "lucide-react";
+import { ChevronDownIcon, LockIcon, MessageSquareIcon, MinusIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -27,6 +27,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Switch } from "../ui/switch";
 import { WorkLogButton } from "./WorkLog";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 const TITLE = msg("Feedback for the T3 team");
 
@@ -43,7 +44,7 @@ export function FeedbackRequestCard(props: {
       display.kind === "pending-elsewhere"
         ? LockIcon
         : display.outcome === "sent"
-          ? CheckIcon
+          ? DoneIcon
           : MinusIcon;
     return (
       <Collapsible data-v2-item-type={item.type}>

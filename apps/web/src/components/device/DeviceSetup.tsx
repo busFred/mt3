@@ -2,7 +2,7 @@ import { DeviceHostUpdates } from "./DeviceHostUpdates";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DevicePlatform, DeviceServiceState } from "@t3tools/contracts/device";
-import { Check, CircleAlert } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import { useAtomMount } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -18,6 +18,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "~/i18n/messages";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 const platformName = (platform: DevicePlatform) => (platform === "ios" ? "iOS" : "Android");
 
@@ -344,7 +345,7 @@ export function DeviceHubSetupStatus({
   if (!pending && !deviceHubReadiness(state).ready) return null;
   return (
     <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-      {pending ? <Spinner size="xs" /> : <Check className="size-3 text-success" />}
+      {pending ? <Spinner size="xs" /> : <DoneIcon className="size-3" />}
       {pending
         ? state.hostStatus === "installing"
           ? compact
@@ -419,7 +420,7 @@ export function AgentDeviceSetupStatus(props: {
   ) {
     return (
       <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Check className="size-3 text-success" />
+        <DoneIcon className="size-3" />
         <T>Agent tools are ready.</T>
       </p>
     );
@@ -438,7 +439,7 @@ function PlatformStatus(props: {
       className={cn("flex gap-2", !props.compact && "rounded-md border border-border/60 px-3 py-2")}
     >
       {props.status.ready ? (
-        <Check className="mt-0.5 size-4 shrink-0 text-success" />
+        <DoneIcon className="mt-0.5 size-4 shrink-0" />
       ) : (
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       )}

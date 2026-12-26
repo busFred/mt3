@@ -375,9 +375,13 @@ git grep -n 'right-resize-inset' -- apps/web/src
 **Nothing behind an open window goes pale.** In the VS Code-like layout the layer behind dialogs darkens a
 little and does not whiten or blur, so status colors stay strong. Thin green icons and text (`text-success`)
 are a dark green there, blue and yellow ones dark too, and no status color is see-through: upstream's classes
-such as `bg-success/80` are full there. Look for new ones with a sync. Expect one line each:
+such as `bg-success/80` are full there. A small dot, ring or line has at least 3:1 to its ground and text
+4.5:1; tinted grounds may stay light. A check that means "done" is a filled dark green circle with a white
+check (`DoneIcon`, `CircleDoneIcon`), never a thin line; ticks in menus and after a copy stay thin. Look for
+new ones with a sync. Expect one line each, and more than 20 files with the done mark:
 
 ```bash
+git grep -lE '\b(Circle)?DoneIcon\b' -- 'apps/web/src/**/*.tsx' | wc -l
 git grep -n '"vscode"\] .dialog-backdrop' -- apps/web/src/index.css
 git grep -n '"vscode"\] .text-success' -- apps/web/src/index.css
 git grep -n 'class~="bg-success/80"' -- apps/web/src/index.css

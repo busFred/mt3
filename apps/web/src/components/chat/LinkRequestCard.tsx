@@ -27,7 +27,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { textDirection } from "~/textDirection";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { CheckIcon, LinkIcon, MinusIcon, XIcon } from "lucide-react";
+import { LinkIcon, MinusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import {
@@ -52,6 +52,7 @@ import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { WorkLogRow } from "./WorkLog";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 /** Whether the agent left the machine for the user to pick. */
 const picksMachine = (item: LinkRequestItem) =>
@@ -80,7 +81,7 @@ export function LinkRequestCard(props: {
       display.kind === "pending-elsewhere"
         ? LinkIcon
         : display.outcome === "linked"
-          ? CheckIcon
+          ? DoneIcon
           : display.outcome === "failed"
             ? XIcon
             : MinusIcon;

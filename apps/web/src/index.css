@@ -314,6 +314,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-update: var(--update);
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
+  --color-done: var(--done);
   --color-diff-addition: var(--diff-addition);
   --color-diff-deletion: var(--diff-deletion);
   --color-diff-addition-foreground: var(--diff-addition-foreground);
@@ -1505,6 +1506,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
+  /* A small mark of something done: strong also as a dot or a thin line. */
+  --done: var(--color-emerald-700);
   /* Rows of sessions that wait for the user, in the yellow of the status dot. */
   --attention: var(--color-yellow-500);
   --attention-edge: var(--color-yellow-600);
@@ -1568,6 +1571,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     }
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
+    --done: var(--color-emerald-400);
     --attention-foreground: var(--color-yellow-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
@@ -3202,7 +3206,7 @@ code {
 
 /* The green of large fills is too weak for the thin lines of an icon or text on a light ground. */
 :root[data-layout-mode="vscode"] .text-success {
-  color: var(--color-emerald-700);
+  color: var(--done);
 
   @variant dark {
     color: var(--success);
@@ -3212,15 +3216,127 @@ code {
 /* As above for the other thin marks, and a status color is never see-through. */
 :root[data-layout-mode="vscode"] {
   @variant not-dark {
+    /* Themes set these for their own grounds; text on a tinted one needs a little more. */
+    --warning-text: color-mix(in oklab, var(--warning-foreground) 88%, black);
+    --success-foreground: var(--color-emerald-800);
+    --attention-foreground: var(--color-yellow-800);
+
     .text-info {
       color: var(--info-foreground);
     }
 
     .text-warning,
+    .text-warning-foreground,
     .text-amber-500,
-    [class~="text-amber-600/90"] {
-      color: var(--warning-foreground);
+    .text-amber-700,
+    [class~="text-amber-600/90"],
+    .text-amber-600:not(.rounded-icon *) {
+      color: var(--warning-text);
     }
+
+    /* The colors a project's icon can have are not states. */
+    .text-emerald-600:not(.rounded-icon *) {
+      color: var(--done);
+    }
+
+    .text-red-600:not(.rounded-icon *) {
+      color: var(--destructive-foreground);
+    }
+
+    .text-blue-600:not(.rounded-icon *) {
+      color: var(--info-foreground);
+    }
+
+    .text-sky-600:not(.rounded-icon *) {
+      color: var(--color-sky-700);
+    }
+
+    .text-zinc-500 {
+      color: var(--color-zinc-600);
+    }
+
+    [data-slot="alert"] {
+      &[class*="_svg]:text-info"] svg {
+        color: var(--info-foreground);
+      }
+
+      &[class*="_svg]:text-success"] svg {
+        color: var(--done);
+      }
+
+      &[class*="_svg]:text-warning"] svg {
+        color: var(--warning-text);
+      }
+    }
+
+    /* A dot without a black edge, a line and a ring have only their color. */
+    .rounded-full.bg-success:not([class~="border-black/80"]),
+    .bg-emerald-500 {
+      background-color: var(--done);
+    }
+
+    .rounded-full.bg-sky-500 {
+      background-color: var(--color-sky-700);
+    }
+
+    .rounded-full.bg-amber-500 {
+      background-color: var(--warning-foreground);
+    }
+
+    .border-success,
+    [class~="border-success/40"],
+    [class~="border-success/70"],
+    [class~="border-emerald-500/70"] {
+      border-color: var(--done);
+    }
+
+    [class~="border-info/80"],
+    [class~="border-blue-500/70"] {
+      border-color: var(--info-foreground);
+    }
+
+    [class~="border-warning/60"],
+    [class~="border-warning/70"],
+    [class~="border-amber-500/70"] {
+      border-color: var(--warning-foreground);
+    }
+
+    .ring-emerald-500 {
+      --tw-ring-color: var(--done);
+    }
+
+    .fill-emerald-500 {
+      fill: var(--done);
+    }
+  }
+
+  [class~="border-destructive/60"],
+  [class~="border-destructive/70"],
+  [class~="border-red-500/70"] {
+    border-color: var(--destructive);
+  }
+
+  [class~="border-purple-500/70"] {
+    border-color: var(--color-purple-500);
+  }
+
+  /* Dots that say "off" or "not connected". */
+  .rounded-full[class*="size-"]:is([class*="bg-muted-foreground/"], [class~="bg-foreground/28"]) {
+    background-color: var(--muted-foreground);
+  }
+
+  [data-slot="alert"]:is(.text-error-foreground, .text-warning-foreground)
+    [data-slot="alert-description"] {
+    color: inherit;
+  }
+
+  /* How full a limit is, behind its text. */
+  [class~="bg-error/15"] {
+    background-color: color-mix(in srgb, var(--error) 40%, transparent);
+  }
+
+  [class~="bg-warning/15"] {
+    background-color: color-mix(in srgb, var(--warning) 40%, transparent);
   }
 
   [class~="text-destructive/80"],
@@ -3237,6 +3353,7 @@ code {
     background-color: var(--success);
   }
 
+  [class~="bg-warning/60"],
   [class~="bg-warning/80"],
   [class~="bg-warning/90"] {
     background-color: var(--warning);

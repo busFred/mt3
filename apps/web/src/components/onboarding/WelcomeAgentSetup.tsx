@@ -51,6 +51,7 @@ import {
 import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 type Platform = "darwin" | "linux" | "windows" | "unknown";
@@ -127,7 +128,7 @@ export function AgentRowLayout({
 export function ReadyMark() {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-foreground">
-      <CheckIcon className="size-3.5" />
+      <DoneIcon className="size-3.5" tone="inherit" />
       <T context="agent status">Ready</T>
     </span>
   );
@@ -784,7 +785,7 @@ function StepItem({
               : "border border-border text-muted-foreground",
         )}
       >
-        {status === "done" ? <CheckIcon className="size-3.5" /> : number}
+        {status === "done" ? <DoneIcon className="size-3.5" tone="inherit" /> : number}
       </span>
       <div className="min-w-0 flex-1">{children}</div>
     </li>

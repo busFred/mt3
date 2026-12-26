@@ -33,7 +33,6 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   BotIcon,
-  CheckIcon,
   XIcon,
   CircleStopIcon,
   ArrowRightLeftIcon,
@@ -82,6 +81,7 @@ import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { T3Wordmark } from "../T3Wordmark";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 export type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 
@@ -740,7 +740,7 @@ function SubagentTimelineLink(props: {
             {failed ? (
               <XIcon aria-hidden className="size-3.5 text-destructive" />
             ) : liveStatus === "completed" ? (
-              <CheckIcon aria-hidden className="size-3.5 text-success" />
+              <DoneIcon aria-hidden className="size-3.5" />
             ) : settled || liveStatus === "idle" ? (
               <CircleStopIcon aria-hidden className="size-3.5" />
             ) : (

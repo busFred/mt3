@@ -12,7 +12,6 @@ import type {
 } from "@t3tools/contracts/pullRequest";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import {
-  CircleCheckIcon,
   CircleDashedIcon,
   CircleDotIcon,
   CircleSlashIcon,
@@ -41,6 +40,7 @@ import {
   type PullRequestStatePresentation,
   type PullRequestGlyphIcon,
 } from "./pullRequestIcons";
+import { CircleDoneIcon } from "~/components/ui/done-icon";
 
 export function PullRequestLabelChip({
   label,
@@ -240,7 +240,7 @@ const CHECK_STATUS_PRESENTATION = {
   },
   success: {
     label: msg({ context: "check status" })`Passed`,
-    Icon: CircleCheckIcon,
+    Icon: CircleDoneIcon,
     toneClassName: "text-emerald-600 dark:text-emerald-300/90",
   },
   failure: {
@@ -265,7 +265,11 @@ const CHECK_STATUS_PRESENTATION = {
   },
 } as const satisfies Record<
   PullRequestCheckStatus,
-  { label: string | Msg; Icon: typeof CircleCheckIcon | typeof Spinner; toneClassName: string }
+  {
+    label: string | Msg;
+    Icon: typeof CircleXIcon | typeof CircleDoneIcon | typeof Spinner;
+    toneClassName: string;
+  }
 >;
 
 function isWorkflowApprovalCheck(check: Pick<PullRequestCheck, "status" | "url">): boolean {
@@ -298,7 +302,7 @@ export function PullRequestCheckStatusIcon({ status }: { status: PullRequestChec
 const CHECKS_STATE_PRESENTATION = {
   passing: {
     label: msg("All checks have passed"),
-    Icon: CircleCheckIcon,
+    Icon: CircleDoneIcon,
     toneClassName: CHECK_STATUS_PRESENTATION.success.toneClassName,
   },
   failing: {
@@ -313,7 +317,7 @@ const CHECKS_STATE_PRESENTATION = {
   },
 } as const satisfies Record<
   PullRequestChecksState,
-  { label: string; Icon: typeof CircleCheckIcon; toneClassName: string }
+  { label: string; Icon: typeof CircleXIcon | typeof CircleDoneIcon; toneClassName: string }
 >;
 
 export function pullRequestChecksStatePresentation(
@@ -340,7 +344,7 @@ const REVIEW_OUTCOME_PRESENTATION = {
     staleLabel: msg({
       context: "tooltip: this approval was given before the latest commits were pushed",
     })`Approved earlier changes`,
-    Icon: CircleCheckIcon,
+    Icon: CircleDoneIcon,
     toneClassName: "text-emerald-600 dark:text-emerald-300/90",
     ringClassName: "ring-2 ring-emerald-500 dark:ring-emerald-400",
     staleRingClassName:
@@ -379,7 +383,7 @@ const REVIEW_OUTCOME_PRESENTATION = {
   {
     label: string | Msg;
     staleLabel: string | Msg;
-    Icon: typeof CircleCheckIcon;
+    Icon: typeof CircleXIcon | typeof CircleDoneIcon;
     toneClassName: string;
     ringClassName: string;
     staleRingClassName: string;

@@ -4,7 +4,6 @@ import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@t3tools/contrac
 import { worktreeSetupStageLabel } from "@t3tools/client-runtime/contract-labels";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import {
-  CheckIcon,
   CircleAlertIcon,
   CircleIcon,
   LaptopIcon,
@@ -25,6 +24,7 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { WorkLogRow } from "./WorkLog";
 import { useTimelineRowState } from "./timelineRowState";
+import { DoneIcon } from "~/components/ui/done-icon";
 
 interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
@@ -59,7 +59,7 @@ function StageIcon({ status }: { status: WorktreeSetupStage["status"] }) {
   const className = "size-4 shrink-0 stroke-2";
   switch (status) {
     case "done":
-      return <CheckIcon aria-hidden className={className} />;
+      return <DoneIcon aria-hidden className="size-4 shrink-0" tone="inherit" />;
     case "running":
       return <Spinner size="md" className="shrink-0" />;
     case "failed":
