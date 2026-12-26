@@ -650,8 +650,8 @@ grep -n 'questionReopen: true' apps/server/src/environment/ServerEnvironment.ts
 ```
 
 **A question card has a title bar of its own** in the VS Code-like layout: darker than the bars above it
-and the gray card below, "Question · " before the agent's heading, and **Dismiss** touching the right
-border without a gap. Expect one line each:
+and the gray card below, "Question · " before the agent's heading, and **Dismiss** as large as the button beside it,
+with the same small margin at the right as the buttons of the bars above. Expect one line each:
 
 ```sh
 grep -n '^:root\[data-layout-mode="vscode"\] \[data-question-title\]' apps/web/src/index.css

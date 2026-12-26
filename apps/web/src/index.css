@@ -3549,7 +3549,8 @@ code {
   min-height: 2rem;
   margin: calc(-1 * var(--composer-banner-padding-block)) calc(-1 * var(--spacing)) var(--spacing);
   padding-block: 0;
-  padding-inline-end: 0;
+  /* Its last button stands under those of the bars above. */
+  padding-inline-end: calc(var(--spacing) - 1px);
   border: 1px solid
     color-mix(in srgb, var(--chat-composer-attached-surface), var(--contrast-foreground) 40%);
   background-color: color-mix(
@@ -3560,18 +3561,6 @@ code {
 
   [data-slot="composer-banner-separator"] {
     color: inherit;
-  }
-
-  [data-slot="composer-banner-actions"] {
-    align-self: stretch;
-  }
-
-  [data-pending-user-input-dismiss] {
-    align-self: stretch;
-    height: auto;
-    border-width: 0;
-    border-radius: 0;
-    box-shadow: none;
   }
 }
 
