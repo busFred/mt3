@@ -94,6 +94,13 @@ and the tabs in their place with portals, so drag, focus and contexts see one tr
   position, so what measures rows skips it (`data-sidebar-list-sticky`), and rows keep a scroll margin.
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
+## Text for the agent
+
+Some messages are worded by T3 Code for the agent: an answer to a question card, queued messages sent
+together, a late message. [`agentText.ts`](../../packages/shared/src/agentText.ts) turns them back into
+what a person reads, by the message's id or record and never by its text alone. A change of the wording
+on the server needs the same change there; find on the server counts what the timeline draws.
+
 ## Timeline columns
 
 With several message columns, the timeline is still one list with one scroll position, in the last

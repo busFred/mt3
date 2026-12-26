@@ -2,6 +2,7 @@ import {
   attachmentsInPictureOrder,
   projectComposerContextForProvider,
 } from "@t3tools/shared/composerContextReferences";
+import { readableMessageText } from "@t3tools/shared/agentText";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
   MessageId,
@@ -452,6 +453,7 @@ export const layer: Layer.Layer<
               ...(isLaunchCompletion(storedMessage) ? { requeuedIfUnread: true } : {}),
               message: {
                 messageId: message.id,
+                shownText: readableMessageText(storedMessage),
                 text: withMessageSenderNote(
                   message,
                   projectComposerContextForProvider({

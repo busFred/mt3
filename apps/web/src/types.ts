@@ -96,6 +96,10 @@ export interface ChatMessage {
   readonly idleCompaction?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2IdleCompaction;
   /** Queued messages from other threads' agents that this one carries, each with its sender. */
   readonly batchedMessageCount?: number;
+  /** The question card this answers. `text` is still what the agent got. */
+  readonly answeredCard?: import("@t3tools/shared/agentText").AnsweredCard;
+  /** The messages this one carries, each without its header for the agent; `text` is theirs. */
+  readonly carried?: ReadonlyArray<import("@t3tools/shared/agentText").CarriedMessage>;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;

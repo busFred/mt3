@@ -131,6 +131,8 @@ export function runtimePolicyEnvironmentAccountKey(
 export const ProviderAdapterTurnMessage = Schema.Struct({
   messageId: MessageId,
   text: Schema.String,
+  /** The words of the sender, for a notice to the user; `text` can hold more for the agent. */
+  shownText: Schema.optional(Schema.String),
   attachments: Schema.Array(ChatAttachment),
   createdBy: OrchestrationV2ConversationMessage.fields.createdBy,
   creationSource: OrchestrationV2ConversationMessage.fields.creationSource,

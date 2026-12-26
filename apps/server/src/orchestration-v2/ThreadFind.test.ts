@@ -518,6 +518,32 @@ describe("V2 thread find", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("counts only what the timeline shows of text worded for the agent", () =>
+    Effect.gen(function* () {
+      const projection = yield* setup;
+      yield* putItems([
+        {
+          ...item(
+            "late",
+            2,
+            '[T3 Code: sent 2026-01-01T10:00:00Z, before newer messages you already have, by the agent in T3 thread "flarnish".]\nzorblatt',
+            "user_message",
+          ),
+          batchedMessageCount: 1,
+        } as OrchestrationV2TurnItem,
+      ]);
+      for (const [query, matches] of [
+        ["zorblatt", 1],
+        ["flarnish", 0],
+      ] as const)
+        assert.equal(
+          (yield* projection.searchThread({ threadId, query })).totalMatches,
+          matches,
+          query,
+        );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("skips the question an older answered card without question text does not show", () =>
     Effect.gen(function* () {
       const projection = yield* setup;

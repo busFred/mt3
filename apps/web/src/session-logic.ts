@@ -17,6 +17,12 @@ import type {
   ToolActivityIcon,
   ToolActivitySource,
 } from "@t3tools/contracts/providerRuntime";
+import {
+  answeredCardOfMessage,
+  answerMessageId,
+  carriedMessages,
+  carriedMessagesText,
+} from "@t3tools/shared/agentText";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
@@ -560,6 +566,34 @@ export interface TimelineEntriesProjection {
   readonly entries: TimelineEntry[];
 }
 
+type UserMessageItem = Extract<OrchestrationV2TurnItem, { type: "user_message" }>;
+type QuestionCardItem = Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>;
+type ReadableMessage = Partial<Pick<ChatMessage, "text" | "answeredCard" | "carried">>;
+
+const readableMessages = new WeakMap<
+  UserMessageItem,
+  { readonly card: QuestionCardItem | undefined; readonly readable: ReadableMessage }
+>();
+
+/** What replaces a text that T3 Code worded for the agent. The entries are built on each update. */
+function readableUserMessage(
+  item: UserMessageItem,
+  card: QuestionCardItem | undefined,
+): ReadableMessage {
+  const known = readableMessages.get(item);
+  if (known !== undefined && known.card === card) return known.readable;
+  const answered = answeredCardOfMessage({ id: item.messageId, text: item.text }, card);
+  const carried = answered === null ? carriedMessages(item) : null;
+  const readable: ReadableMessage =
+    answered !== null
+      ? { answeredCard: answered }
+      : carried !== null
+        ? { carried, text: carriedMessagesText(carried) }
+        : {};
+  readableMessages.set(item, { card, readable });
+  return readable;
+}
+
 export function deriveTimelineEntriesFromVisibleTurnItems(
   input: TimelineEntriesInput,
   reusableWorkEntries?: ReadonlyMap<OrchestrationV2ProjectedTurnItem, WorkLogEntry>,
@@ -589,13 +623,13 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     return undefined;
   };
 
-  // An answer that started a later run stays a normal message at that run's position.
-  const foldedAnswerRunIdByMessageId = new Map<string, OrchestrationV2TurnItem["runId"]>(
-    input.visibleTurnItems.flatMap(({ item }) =>
-      item.type === "user_input_request" && item.questionAnswer
-        ? [[`async-answer:${item.questionAnswer.requestId}`, item.runId] as const]
-        : [],
-    ),
+  const cardByAnswerId = new Map(
+    input.visibleTurnItems.flatMap(({ item }) => {
+      const answerId = item.type === "user_input_request" ? answerMessageId(item) : undefined;
+      return item.type === "user_input_request" && answerId !== undefined
+        ? [[answerId, item] as const]
+        : [];
+    }),
   );
   for (const row of input.visibleTurnItems) {
     const { item } = row;
@@ -612,7 +646,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       item.type === "user_message" &&
       // The question card doesn't say who answered, so an agent's answer keeps its message.
       item.createdBy !== "agent" &&
-      foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
+      // An answer that started a later run stays a normal message at that run's position.
+      cardByAnswerId.get(item.messageId)?.runId === item.runId
     )
       continue;
     const createdAt = projectedItemCreatedAt(row);
@@ -642,6 +677,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         id: item.messageId,
         role: item.type === "user_message" ? "user" : "assistant",
         text: item.text,
+        ...(item.type === "user_message"
+          ? readableUserMessage(item, cardByAnswerId.get(item.messageId))
+          : {}),
         ...(item.type === "user_message" && item.context ? { context: item.context } : {}),
         ...((item.attachments?.length ?? 0) > 0
           ? {
@@ -797,10 +835,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     }
   }
 
-  const retainedMessageIds = new Set([
-    ...committedMessageIds,
-    ...foldedAnswerRunIdByMessageId.keys(),
-  ]);
+  const retainedMessageIds = new Set([...committedMessageIds, ...cardByAnswerId.keys()]);
   for (const message of input.anchoredMessages ?? []) {
     if (retainedMessageIds.has(message.id)) continue;
     retainedMessageIds.add(message.id);

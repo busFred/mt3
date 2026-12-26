@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import * as RcRef from "effect/RcRef";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { answerMessageId, carriedMessages } from "@t3tools/shared/agentText";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -108,6 +109,22 @@ function textKey(
     skills,
     theme,
   });
+}
+
+type FindPart = { readonly plain: string } | { readonly markdown: string };
+
+/** The parts the timeline shows of a message that carries others to the agent; null for the rest. */
+function carriedParts(item: OrchestrationV2TurnItem): ReadonlyArray<FindPart> | null {
+  if (item.type !== "user_message") return null;
+  return (
+    carriedMessages(item)?.flatMap(
+      ({ text, tasks }): Array<FindPart> =>
+        tasks?.flatMap(({ title, result }) => [
+          { plain: title ?? "" },
+          { markdown: result ?? "" },
+        ]) ?? [{ markdown: text }],
+    ) ?? null
+  );
 }
 
 type ThreadFindTextModule = typeof import("@t3tools/shared/threadFindText");
@@ -574,7 +591,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           const decoded = yield* decode(payload);
           const { item } = decoded;
           if (item.type !== "user_input_request" || !item.questionAnswer) continue;
-          foldedAnswerRunIds.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
+          foldedAnswerRunIds.set(answerMessageId(item)!, item.runId);
           // The timeline replaces an answered Claude resume prompt with its run's compaction.
           if (
             item.runId !== null &&
@@ -682,14 +699,30 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           } else {
             const decoded = yield* decode(row);
             const key = textKey(decoded.item, cwd, input.skills ?? [], input.theme);
+            const segmentsOf = (key: TextKey) =>
+              key.text.length <= 32_768 ? Cache.get(textCache.text, key) : largeSegments(key);
+            const parts = carriedParts(decoded.item);
             const segments =
               decoded.item.type === "assistant_message" &&
               row.emptyText &&
               embeddedResultRunIds.has(decoded.item.runId)
                 ? []
-                : key.text.length <= 32_768
-                  ? yield* Cache.get(textCache.text, key)
-                  : yield* largeSegments(key);
+                : parts === null
+                  ? yield* segmentsOf(key)
+                  : (yield* Effect.forEach(
+                      parts.filter((part) => ("plain" in part ? part.plain : part.markdown) !== ""),
+                      (part) =>
+                        "plain" in part
+                          ? Effect.succeed([part.plain])
+                          : segmentsOf(
+                              textKey(
+                                { ...decoded.item, text: part.markdown } as typeof decoded.item,
+                                cwd,
+                                input.skills ?? [],
+                                input.theme,
+                              ),
+                            ),
+                    )).flat();
             rendered = { ...documentFor(decoded, 0), segments, sourceLength: key.text.length };
           }
           const hits = countSegments(rendered.segments, input.query);

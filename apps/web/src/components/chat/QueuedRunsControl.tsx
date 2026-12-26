@@ -20,6 +20,7 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { answeredCardOfMessage, answeredCardText } from "@t3tools/shared/agentText";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
@@ -184,8 +185,12 @@ export function QueuedRunsControl({
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
       serverIndex,
       text,
-      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-      editable: context?.guest === undefined,
+      answered: answeredCardOfMessage({ id: run.userMessageId, text }),
+      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it. The
+      // words of several answers have no single place to go back to.
+      editable:
+        context?.guest === undefined &&
+        (answeredCardOfMessage({ id: run.userMessageId, text })?.questions.length ?? 1) === 1,
       attachments,
       fileCount: attachments.filter((attachment) => !isImageAttachment(attachment)).length,
       thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
@@ -207,6 +212,7 @@ export function QueuedRunsControl({
       stopBlocksPromotion: false,
       serverIndex: null,
       text: message.text,
+      answered: null,
       editable: true,
       attachments: [] as ReadonlyArray<ContractChatAttachment>,
       fileCount: (message.attachments ?? []).filter((attachment) => !isImageAttachment(attachment))
@@ -325,7 +331,10 @@ export function QueuedRunsControl({
       ? ""
       : trimMessageText(
           composerFileLinksToPlainText(
-            replaceComposerContextReferences(item.text, (reference) => reference.label),
+            replaceComposerContextReferences(
+              item.answered === null ? item.text : answeredCardText(item.answered),
+              (reference) => reference.label,
+            ),
           ),
         );
 

@@ -1,3 +1,4 @@
+import { carriedMessages } from "@t3tools/shared/agentText";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import {
   expandAssistantCitationsForProvider,
@@ -417,6 +418,8 @@ describe("queued agent message batch", () => {
       ].join("\n\n"),
     );
     expect(merged).toMatchObject({ batchedMessageCount: 2, updatedAt: at("10:02:00") });
+    // Clients show it without the headers.
+    expect(carriedMessages(merged)?.map(({ text }) => text)).toEqual(["first", "second"]);
     expect(merged).not.toHaveProperty("senderThreadId");
     expect(merged).not.toHaveProperty("linkedSender");
     expect(batchedAgentMessage(batch.slice(0, 1), at("10:02:00")).senderThreadId).toBe(

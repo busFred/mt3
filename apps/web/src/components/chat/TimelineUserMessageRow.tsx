@@ -91,6 +91,7 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
+import { CarriedMessages } from "./CarriedMessages";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -739,6 +740,7 @@ function UserTimelineRow({
   );
   const isAnnotationScreenshot = (image: { readonly id: string }) =>
     annotationScreenshotIds.has(image.id);
+  const { carried } = row.message;
   const revertTurnCount = row.revertTurnCount;
   const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
     (occurrence) => {
@@ -847,7 +849,8 @@ function UserTimelineRow({
             .find((line) => line.trim().length > 0)
             ?.trim() ?? "",
         ).trim()
-      : /^\[T3 Code: \d+ queued messages from T3 Code /.test(row.message.text)
+      : carried?.some((message) => message.sender.kind === "server") ||
+          /^\[T3 Code: \d+ queued messages from T3 Code /.test(row.message.text)
         ? gt`${{ count: row.message.batchedMessageCount }} queued messages and results`
         : gt`${{ count: row.message.batchedMessageCount }} queued messages from other threads`;
   const mediaCopyRecords = mediaOnly
@@ -1387,7 +1390,20 @@ function UserTimelineRow({
                   ))}
                 </div>
               ) : null}
-              {fileCardsOnly || audioOnly ? null : (
+              {fileCardsOnly || audioOnly ? null : carried ? (
+                <CarriedMessages
+                  messages={carried}
+                  renderText={(text) => (
+                    <div data-thread-find-text="true">
+                      <UserMessageBody
+                        text={text}
+                        skills={ctx.skills}
+                        markdownCwd={ctx.markdownCwd}
+                      />
+                    </div>
+                  )}
+                />
+              ) : (
                 <div onCopyCapture={onBodyCopyCapture}>
                   <CollapsibleUserMessageBody
                     text={body.text}

@@ -6411,7 +6411,7 @@ interface ActiveClaudeTurnContext {
     string,
     {
       readonly messageId: MessageId;
-      readonly text: string;
+      readonly shownText: string;
       /** The orchestrator requeues this steer if it stays unread, so nobody is asked to resend it. */
       readonly requeuedIfUnread: boolean;
       readonly direct: boolean;
@@ -12131,7 +12131,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
 
           if (input.status === "interrupted") {
-            for (const [uuid, { text, requeuedIfUnread, liveQuery }] of droppedSteers) {
+            for (const [uuid, { shownText, requeuedIfUnread, liveQuery }] of droppedSteers) {
               // Only a CLI proven to echo prompt uuids can leave a steer unconfirmed.
               if (
                 requeuedIfUnread ||
@@ -12140,7 +12140,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 continue;
               }
               const nativeItemId = `unread-steer:${uuid}`;
-              const notice = `Claude did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${text}"`;
+              const notice = `Claude did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${shownText}"`;
               yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CLAUDE_PROVIDER,
@@ -18131,7 +18131,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               currentTurn.steerUuids.add(steerUuid);
               currentTurn.pendingSteers.set(steerUuid, {
                 messageId,
-                text: turnInput.message.text,
+                shownText: turnInput.message.shownText ?? turnInput.message.text,
                 requeuedIfUnread,
                 direct:
                   turnInput.message.scheduledTaskId === undefined &&

@@ -1,4 +1,5 @@
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
+import { readableMessageText } from "@t3tools/shared/agentText";
 import {
   type GuestShareId,
   type ProjectId,
@@ -5065,7 +5066,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "system_notice" as const,
               status: "completed" as const,
               title: "Steer delivery not confirmed",
-              message: `The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${message.text}"`,
+              message: `The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${readableMessageText(message)}"`,
               startedAt: now,
               completedAt: now,
               updatedAt: now,

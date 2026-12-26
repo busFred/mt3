@@ -767,6 +767,15 @@ grep -A2 -E 'chatColumns(WhenNarrow|ButtonScope): ' packages/contracts/src/setti
 vp test run apps/web/src/components/chat/canvasStore.test.ts
 ```
 
+**Text for the agent never stands in the chat:** no `[T3 Code: …]` header, task or item id where a person
+reads. Messages sent together show each sender with its words. Expect the shared reader in the chat and in
+find, and its tests passing:
+
+```bash
+git grep -l '@t3tools/shared/agentText' -- apps/web/src/session-logic.ts apps/server/src/orchestration-v2/ThreadFind.ts
+vp test run packages/shared/src/agentText.test.ts
+```
+
 **Nothing that can't be read in two parts is split between two columns:** pictures, pages, diagrams,
 videos and apps stand whole in the column with their larger part, at most about half a column high. The
 other column shows a line that brings them back, never an empty box or a gap above a quarter column. At

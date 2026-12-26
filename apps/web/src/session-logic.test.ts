@@ -1050,6 +1050,50 @@ describe("native provider presentation in the v2 timeline", () => {
     item,
   });
 
+  it("knows the card that a message of a later run answers", () => {
+    const requestId = RuntimeRequestId.make("question");
+    const answer: OrchestrationV2TurnItem = {
+      ...base,
+      id: TurnItemId.make("answer"),
+      runId: RunId.make("later-run"),
+      type: "user_message",
+      messageId: MessageId.make(`async-answer:${requestId}`),
+      inputIntent: "turn_start",
+      text: "Blue\n\n> Which color?\n>\n> Options: Red · Blue\n>\n> Asked in item turn-item:question",
+      createdBy: "user",
+      creationSource: "web",
+      attachments: [],
+    };
+    const card: OrchestrationV2TurnItem = {
+      ...base,
+      type: "user_input_request",
+      requestId,
+      questions: [
+        {
+          id: "color",
+          header: "Color",
+          question: "Which color do you want?",
+          options: [{ label: "Blue", description: "" }],
+        },
+      ],
+      questionAnswer: { requestId, answers: { color: "Blue" }, attachmentsByQuestionId: {} },
+    };
+    const messageOf = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map(visible),
+        optimisticMessages: [],
+      }).find((entry) => entry.kind === "message")?.message;
+    // The same item again once its card is loaded, as when older history arrives.
+    expect(messageOf([answer])?.answeredCard).toMatchObject({
+      itemId: "turn-item:question",
+      questions: [{ question: "Which color?", words: "" }],
+    });
+    expect(messageOf([card, answer])?.answeredCard?.questions[0]).toMatchObject({
+      question: "Which color do you want?",
+      options: [{ label: "Blue", picked: true }],
+    });
+  });
+
   it("keeps async answers in the question row, including incrementally appended replies", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {
