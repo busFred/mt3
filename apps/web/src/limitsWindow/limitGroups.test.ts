@@ -91,3 +91,45 @@ it("lists every account once, with a reason where there is no number", () => {
   ]);
   expect(groups[0]?.lines[1]?.account?.environments).toHaveLength(2);
 });
+
+it("names each family of an Antigravity account once, and its account on one line only", () => {
+  const login = (email: string, displayName: string) => ({
+    ...provider(
+      "antigravity",
+      displayName,
+      limits([
+        window("gemini-weekly", "weekly", "Weekly", 98),
+        window("3p-weekly", "weekly", "Claude and GPT weekly", 50),
+      ]),
+    ),
+    displayName,
+    auth: { status: "authenticated", email } as const,
+  });
+  const linesOf = (...providers: ReturnType<typeof login>[]) =>
+    collectLimitGroups(
+      new Map([
+        [
+          EnvironmentId.make("machine"),
+          { entry: { target: { label: "Machine" } }, serverConfig: { providers } },
+        ],
+      ]),
+      now,
+      String,
+      mSource,
+    )[0]?.lines.map(({ name, detail, rename }) => [name, detail, rename !== undefined]);
+
+  expect(linesOf(login("a@example.com", "Antigravity"))).toEqual([
+    ["Gemini", undefined, true],
+    ["Claude and GPT", undefined, false],
+  ]);
+  expect(linesOf(login("a@example.com", "Work"))).toEqual([
+    ["Work · Gemini", undefined, true],
+    ["Work · Claude and GPT", undefined, false],
+  ]);
+  expect(linesOf(login("a@example.com", "Antigravity"), login("b@example.com", "Work"))).toEqual([
+    [null, "Gemini", true],
+    [null, "Claude and GPT", false],
+    ["Work · Gemini", undefined, true],
+    ["Work · Claude and GPT", undefined, false],
+  ]);
+});

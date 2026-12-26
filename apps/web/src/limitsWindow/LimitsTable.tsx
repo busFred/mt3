@@ -152,7 +152,7 @@ function Group({
 
 function AccountName({ line, now }: { readonly line: LimitLine; readonly now: number }) {
   const gt = useGT();
-  const { account, name, detail, rename } = line;
+  const { account, name, detail, rename, continuesAccount = false } = line;
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   if (editing && rename) {
@@ -199,7 +199,8 @@ function AccountName({ line, now }: { readonly line: LimitLine; readonly now: nu
       )}
     </>
   );
-  if (!rename) return <span className="flex min-w-0 items-baseline gap-1.5 text-sm">{text}</span>;
+  if (!rename && !account)
+    return <span className="flex min-w-0 items-baseline gap-1.5 text-sm">{text}</span>;
   const openMenu = async (event: MouseEvent) => {
     event.preventDefault();
     const clicked = await readLocalApi()?.contextMenu.show(
@@ -212,7 +213,7 @@ function AccountName({ line, now }: { readonly line: LimitLine; readonly now: nu
   return (
     <span
       className="flex min-w-0 items-center gap-1.5"
-      onContextMenu={(event) => void openMenu(event)}
+      onContextMenu={rename ? (event) => void openMenu(event) : undefined}
     >
       <PreviewCard>
         <PreviewCardTrigger
@@ -231,19 +232,21 @@ function AccountName({ line, now }: { readonly line: LimitLine; readonly now: nu
           {account ? (
             <AccountCard account={account} />
           ) : (
-            <p className="px-3 py-2 text-xs">{rename.standard}</p>
+            <p className="px-3 py-2 text-xs">{rename?.standard}</p>
           )}
         </PreviewCardPopup>
       </PreviewCard>
-      <Button
-        size="icon-micro"
-        variant="ghost-muted"
-        aria-label={gt`Rename ${{ account: rename.named || rename.standard }}`}
-        onClick={() => setEditing(true)}
-      >
-        <PencilIcon aria-hidden className="size-3" />
-      </Button>
-      {account?.redeem ? (
+      {rename ? (
+        <Button
+          size="icon-micro"
+          variant="ghost-muted"
+          aria-label={gt`Rename ${{ account: rename.named || rename.standard }}`}
+          onClick={() => setEditing(true)}
+        >
+          <PencilIcon aria-hidden className="size-3" />
+        </Button>
+      ) : null}
+      {account?.redeem && !continuesAccount ? (
         <AccountResets account={account} redeemAt={account.redeem} now={now} />
       ) : null}
     </span>

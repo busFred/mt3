@@ -40,6 +40,8 @@ export interface LimitLine {
   readonly rename?:
     | (RenameTarget & { readonly named: string; readonly standard: string })
     | undefined;
+  /** A further line of the account above, whose first line has its buttons and menu. */
+  readonly continuesAccount?: boolean | undefined;
   readonly cells: readonly LimitCell[];
 }
 
@@ -161,23 +163,27 @@ function poolLines(pool: LimitPool, driverLabel: string, m: MessageResolver) {
   return {
     heads,
     lines: pool.accounts.flatMap((account) =>
-      families.map((family): LimitLine => {
+      families.map((family, index): LimitLine => {
         const own = windows.filter((window) => antigravityModelFamily(window) === family);
         const familyName = family === null ? null : m(FAMILY_NAMES[family]);
         const name = accountName(account, driverLabel);
+        // The only account needs no address to tell it apart, but a name someone gave it shows.
+        const isOnlyFamily = pool.accounts.length === 1 && !account.isNamed;
         return {
           key: `${account.key}:${family}`,
           name:
             familyName === null
               ? name
-              : pool.accounts.length === 1
+              : isOnlyFamily
                 ? familyName
                 : name === null
                   ? null
                   : `${name} · ${familyName}`,
-          ...(name === null && familyName !== null ? { detail: familyName } : {}),
+          ...(name === null && !isOnlyFamily && familyName !== null ? { detail: familyName } : {}),
           account,
-          rename: renameOf(account, driverLabel),
+          ...(index === 0
+            ? { rename: renameOf(account, driverLabel) }
+            : { continuesAccount: true }),
           cells: kinds.map((kind, index) =>
             cell(account, [heads[index]!, own.filter((window) => window.kind === kind)], m),
           ),
