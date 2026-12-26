@@ -7,6 +7,7 @@ import {
   IssueInvolvement,
   IssueListState,
 } from "@t3tools/contracts/issue";
+import { RepositoryFilter } from "@t3tools/contracts/repositoryFilter";
 
 /**
  * What the issues page remembers between visits; the selection in the URL is not part of it.
@@ -19,6 +20,7 @@ export interface IssueListPreferences {
   readonly status: IssueListState;
   /** Projects left out of the list, so a project added later shows. */
   readonly hideProjects?: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined;
+  readonly repos?: RepositoryFilter | undefined;
   readonly host?: string | undefined;
   readonly q?: string | undefined;
   /** `label`, `assignee` and `order` for the same reason: the pull-request page has `labels` and `sort`. */
@@ -48,6 +50,7 @@ export const IssueListPreferencesSchema = Schema.Struct({
       Schema.isMaxLength(ISSUE_LIST_MAX_EXCLUDED_PROJECTS),
     ),
   ),
+  repos: Schema.optional(RepositoryFilter),
   host: Schema.optional(BoundedPreference),
   q: Schema.optional(BoundedPreference),
   label: Schema.optional(Schema.Array(BoundedPreference).check(Schema.isMaxLength(LABELS_MAX))),
@@ -67,6 +70,7 @@ export function issueListPreferences(search: {
   readonly who: IssueInvolvement;
   readonly status: IssueListState;
   readonly hideProjects?: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined;
+  readonly repos?: RepositoryFilter | undefined;
   readonly host?: string | undefined;
   readonly q?: string | undefined;
   readonly label?: ReadonlyArray<string> | undefined;
@@ -86,6 +90,7 @@ export function issueListPreferences(search: {
     ...(search.hideProjects?.length
       ? { hideProjects: search.hideProjects.slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS) }
       : {}),
+    ...(search.repos ? { repos: search.repos } : {}),
     ...(host ? { host } : {}),
     ...(q ? { q } : {}),
     ...(label?.length ? { label } : {}),

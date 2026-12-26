@@ -7,6 +7,7 @@ import {
   PullRequestListFilters,
   PullRequestListState,
 } from "@t3tools/contracts/pullRequest";
+import { RepositoryFilter } from "@t3tools/contracts/repositoryFilter";
 
 export const PullRequestListSort = Schema.Literals([
   "ready",
@@ -24,6 +25,7 @@ export interface PullRequestListPreferences {
   readonly state: PullRequestListState;
   readonly environmentId?: EnvironmentId | undefined;
   readonly projectId?: ProjectId | undefined;
+  readonly repos?: RepositoryFilter | undefined;
   readonly host?: string | undefined;
   readonly q?: string | undefined;
   readonly draft?: "only" | "hide" | undefined;
@@ -54,6 +56,7 @@ export const PullRequestListPreferencesSchema = Schema.Struct({
   state: PullRequestListState,
   environmentId: Schema.optional(EnvironmentId),
   projectId: Schema.optional(ProjectId),
+  repos: Schema.optional(RepositoryFilter),
   host: Schema.optional(BoundedPreference),
   q: Schema.optional(BoundedPreference),
   draft: PullRequestListFilters.fields.draft,
@@ -84,6 +87,7 @@ export function pullRequestListPreferences(
     state: search.state,
     ...(search.environmentId ? { environmentId: search.environmentId } : {}),
     ...(search.projectId ? { projectId: search.projectId } : {}),
+    ...(search.repos ? { repos: search.repos } : {}),
     ...(search.host ? { host: boundPullRequestFilterText(search.host) } : {}),
     ...(search.q ? { q: boundPullRequestFilterText(search.q) } : {}),
     ...(search.draft ? { draft: search.draft } : {}),

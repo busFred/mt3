@@ -124,6 +124,12 @@ import { resolveFilterOptions } from "../pullRequest/pullRequestListOptions";
 import { IssueFiltersMenu } from "./IssueListFilterPickers";
 import { issueFilterProjects, issueListTargets, issueProjectKeys } from "./issuesSearch.logic";
 import { ISSUE_SAVED_VIEWS } from "./issueSavedViews";
+import {
+  issueRepositoryReads,
+  repositoryChoices,
+  shownRepositories,
+} from "../repositoryFilter/repositoryFilter.logic";
+import { RepositoryFilterChip } from "../repositoryFilter/RepositoryFilterMenu";
 import { PullRequestCompactFilterMenu } from "../pullRequest/PullRequestCompactFilterMenu";
 
 export interface IssuesSearch extends IssueListPreferences {
@@ -240,12 +246,22 @@ export function IssuesPage() {
   );
   const isHidden = ({ copies }: (typeof projectChoices)[number]) =>
     copies.every((copy) => hiddenProjects.has(pullRequestProjectKey(copy)));
+  const repositories = repositoryChoices(issueRepositoryReads(issueProjects), search.repos);
+  const showsRepository = shownRepositories(search.repos, repositories);
+  const shownCursors = (cursors: IssueListCursors): IssueListCursors =>
+    Object.fromEntries(
+      Object.entries(cursors).filter(([key]) => {
+        const space = key.indexOf(" ");
+        return showsRepository(key.slice(0, space), key.slice(space + 1));
+      }),
+    );
 
   const debouncedQuery = useDebouncedValue(search.q ?? "", 300);
   const listInput: IssueListInput = {
     state: search.status,
     involvement: search.who,
     limit: PAGE_SIZE,
+    ...(search.repos ? { repositories: search.repos } : {}),
     ...(search.host ? { host: search.host } : {}),
     ...(debouncedQuery ? { query: debouncedQuery } : {}),
     ...(search.label?.length ? { labels: search.label } : {}),
@@ -334,7 +350,7 @@ export function IssuesPage() {
   // One tracker group's button carries on that tracker's scopes only.
   const loadMore = async (environmentId: EnvironmentId, host: string) => {
     const page = held.get(environmentId);
-    const cursors = page ? issueCursorsForHost(page.nextCursors, host) : {};
+    const cursors = page ? issueCursorsForHost(shownCursors(page.nextCursors), host) : {};
     if (!page || page.rereading || Object.keys(cursors).length === 0 || loadingMore !== null)
       return;
     setLoadingMore(`${environmentId} ${host}`);
@@ -353,16 +369,19 @@ export function IssuesPage() {
   // would be, and each tracker's rows carry on from their own cursors.
   // The server names every tracker so the menu can switch hosts, but reads only the chosen one.
   const chosenHost = search.host?.toLowerCase();
-  // A server older than `excludeProjectIds` still answers for hidden projects.
+  // A server older than `excludeProjectIds` still answers for hidden projects, and one older than
+  // `repositories` for every repository.
   const shown =
-    chosenHost || hiddenProjects.size > 0
+    chosenHost || hiddenProjects.size > 0 || search.repos
       ? new Map(
           [...held].map(([environmentId, page]) => [
             environmentId,
             {
               ...page,
+              nextCursors: shownCursors(page.nextCursors),
               entries: page.entries.filter(
                 (entry) =>
+                  showsRepository(entry.host, entry.scope) &&
                   !hiddenProjects.has(
                     pullRequestProjectKey({ environmentId, id: entry.projectId }),
                   ),
@@ -395,7 +414,7 @@ export function IssuesPage() {
   const filterScopes = issueFilterScopes(
     shown,
     projects.filter((project) => !hiddenProjects.has(pullRequestProjectKey(project))),
-  );
+  ).filter(({ input }) => showsRepository(input.host ?? "", input.scope));
 
   const hostOptions = hostOptionsFor(
     [...held.values()].flatMap((page) => page.answer.trackers),
@@ -412,6 +431,7 @@ export function IssuesPage() {
       who: merged.who ?? search.who,
       status: merged.status ?? search.status,
       ...(merged.hideProjects?.length ? { hideProjects: merged.hideProjects } : {}),
+      ...(merged.repos ? { repos: merged.repos } : {}),
       ...(merged.host ? { host: merged.host } : {}),
       q: merged.q || undefined,
       ...(merged.label?.length ? { label: merged.label } : {}),
@@ -428,6 +448,11 @@ export function IssuesPage() {
     };
     writeIssueListPreferences(issueListPreferences(next));
     void navigate({ search: next, ...options });
+  };
+  const repositoryFilter = {
+    value: search.repos,
+    choices: repositories,
+    onChange: (repos: IssuesSearch["repos"]) => updateSearch({ repos }),
   };
   // Typing must not add a history entry per character.
   const updateQuery = (q: string) => updateSearch({ q: q || undefined }, { replace: true });
@@ -654,6 +679,10 @@ export function IssuesPage() {
         </Button>
       </EmptyContent>
     </Empty>
+  ) : groups.length === 0 && search.repos ? (
+    <p className="px-3 text-sm text-muted-foreground">
+      <T>No issues under these filters.</T>
+    </p>
   ) : groups.length === 0 ? (
     <Empty>
       <EmptyMedia variant="icon">
@@ -882,6 +911,7 @@ export function IssuesPage() {
                         ),
                     });
                   }}
+                  repositories={repositoryFilter}
                 />
                 <SavedViewsMenu
                   kind={ISSUE_SAVED_VIEWS}
@@ -892,6 +922,7 @@ export function IssuesPage() {
                       who: view.who,
                       status: view.status,
                       hideProjects: view.hideProjects,
+                      repos: view.repos,
                       host: view.host,
                       q: view.q,
                       label: view.label,
@@ -918,6 +949,7 @@ export function IssuesPage() {
                   <RefreshIcon size="md" refreshing={list.isPending} />
                 </Button>
               </div>
+              <RepositoryFilterChip {...repositoryFilter} />
               {listBody}
             </WorkspacePageContainer>
           </div>

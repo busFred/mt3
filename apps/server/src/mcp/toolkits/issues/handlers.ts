@@ -176,6 +176,7 @@ const make = Effect.gen(function* () {
           projectId,
           state: input.state ?? "open",
           ...(input.query === undefined ? {} : { query: input.query }),
+          ...(input.repositories === undefined ? {} : { repositories: input.repositories }),
           ...(input.limit === undefined ? {} : { limit: input.limit }),
           cutToLimit: true,
           ...(input.cursors === undefined ? {} : { cursors: input.cursors }),

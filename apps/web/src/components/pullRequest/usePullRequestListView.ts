@@ -163,7 +163,20 @@ export function usePullRequestScope(
   }> => {
     const plain = queryEnvironmentIds.map((environmentId) => ({ environmentId }));
     if (!projectsKnown || scopedProjectId !== undefined) return plain;
-    return pullRequestProjectQueries(projects, queryEnvironmentIds, availability, unreachable);
+    return pullRequestProjectQueries(
+      // One machine reads a repository for all. Under "My own" a fork reads its original for none,
+      // so it must not stand in for a project that is the original.
+      search.repos === "own"
+        ? projects.map((project) =>
+            project.repositoryIdentity?.origin === undefined
+              ? project
+              : { ...project, repositoryIdentity: null },
+          )
+        : projects,
+      queryEnvironmentIds,
+      availability,
+      unreachable,
+    );
   };
   const environmentQueries = queriesFor(hostAvailability);
   // What the page reads once a refresh forgets host reads; refresh must refetch these too.

@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts/issue";
 import { FolderGit2Icon, LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "lucide-react";
 import { T, useGT, plural, part } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -36,6 +36,7 @@ import {
   pullRequestProjectKey,
   type PullRequestFilterOption,
 } from "../pullRequest/PullRequestListFilters";
+import { RepositoryFilterSubmenu } from "../repositoryFilter/RepositoryFilterMenu";
 import { pullRequestLabelColor } from "../pullRequest/pullRequestList.logic";
 import {
   issueFilterAssigneeChoices,
@@ -59,6 +60,7 @@ export function IssueFiltersMenu(props: {
   projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
   hiddenProjects: ReadonlySet<string>;
   onHiddenProjects: (hidden: ReadonlyArray<readonly [EnvironmentId, ProjectId]>) => void;
+  repositories: ComponentProps<typeof RepositoryFilterSubmenu>;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -66,6 +68,7 @@ export function IssueFiltersMenu(props: {
     props.state !== "open",
     props.involvement !== "all",
     props.hiddenProjects.size > 0,
+    props.repositories.value,
     props.assignee,
     ...props.labels,
   ].filter(Boolean).length;
@@ -123,6 +126,7 @@ export function IssueFiltersMenu(props: {
             </MenuSubPopup>
           </ProjectsSubmenu>
         ) : null}
+        <RepositoryFilterSubmenu {...props.repositories} />
         <MenuSeparator />
         <MenuPrimitive.FilterProvider filter={null}>
           <MenuSub>

@@ -9,6 +9,7 @@ import {
 } from "../components/pullRequest/pullRequestListPreferences";
 import { SORT_OPTIONS } from "../components/pullRequest/pullRequestListOptions";
 import { type PullRequestsSearch } from "../components/pullRequest/usePullRequestListView";
+import { repositoryFilterFromUrl } from "../components/repositoryFilter/repositoryFilter.logic";
 import { PullRequestsPage } from "../components/pullRequest/PullRequestsPage";
 
 const MAX_SEARCH_LABEL_CANDIDATES = 100;
@@ -59,6 +60,7 @@ export const Route = createFileRoute("/_chat/pull-requests")({
         : undefined,
     projectId: Option.getOrUndefined(decodeProjectId(raw.projectId)),
     environmentId: Option.getOrUndefined(decodeEnvironmentId(raw.environmentId)),
+    repos: repositoryFilterFromUrl(raw.repos),
     host:
       typeof raw.host === "string"
         ? boundPullRequestFilterText(raw.host.trim()) || undefined

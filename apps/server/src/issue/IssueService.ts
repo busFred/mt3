@@ -63,6 +63,7 @@ import {
   mergeListSlices,
   parseResumePoint,
 } from "../sourceControl/mergedListPage.ts";
+import { readsRepository } from "../sourceControl/repositoryFilter.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
@@ -120,6 +121,8 @@ interface ProjectTrackerBinding {
   readonly scope: string;
   /** The standalone tracker account the scope is read with; null for git hosts and first accounts. */
   readonly accountId: IssueTrackerAccountId | null;
+  /** The project is a fork of this repository. */
+  readonly original: boolean;
 }
 
 /** A project the registry has a tracker for, ready to serve reads and writes. */
@@ -135,11 +138,14 @@ interface SupportedProject extends ProjectTrackerBinding {
 function resolveGitHostBindings(
   project: OrchestrationProjectShell,
 ): ReadonlyArray<ProjectTrackerBinding> {
-  return sourceControlDefinitions.issueBindings(project.repositoryIdentity).map((binding) => ({
-    ...binding,
-    tracker: IssueTrackerKind.make(binding.tracker),
-    accountId: null,
-  }));
+  return sourceControlDefinitions
+    .issueBindings(project.repositoryIdentity)
+    .map((binding, index) => ({
+      ...binding,
+      original: index === 0 && project.repositoryIdentity?.origin !== undefined,
+      tracker: IssueTrackerKind.make(binding.tracker),
+      accountId: null,
+    }));
 }
 
 function findStandaloneIssueUrl(trackers: ReadonlyArray<StandaloneIssueTrackerApi>, value: string) {
@@ -305,6 +311,7 @@ const make = Effect.gen(function* () {
       host,
       scope,
       accountId,
+      original: false,
     }));
   });
 
@@ -329,6 +336,7 @@ const make = Effect.gen(function* () {
   const listProjects = (filter: {
     readonly projectId?: IssueListInput["projectId"];
     readonly excludeProjectIds?: IssueListInput["excludeProjectIds"];
+    readonly repositories?: IssueListInput["repositories"];
     readonly host?: string | undefined;
     /** The link's `host:port`, for a host whose binding keeps its port. */
     readonly authority?: string | undefined;
@@ -390,6 +398,12 @@ const make = Effect.gen(function* () {
               candidate.host !== filter.authority
             )
               continue;
+            const read = {
+              hosts: [candidate.host],
+              repository: candidate.scope,
+              original: candidate.original,
+            };
+            if (!readsRepository(filter.repositories, read)) continue;
             const api = yield* registry.get(candidate.tracker);
             if (api === null) {
               const counted = unimplemented.get(candidate.host);
@@ -438,6 +452,7 @@ const make = Effect.gen(function* () {
               api,
               // No binding names an account, so the tracker's first one serves.
               accountId: null,
+              original: false,
               tracker: ref.tracker,
               host: api.standalone.host,
               scope: ref.scope.trim(),
@@ -502,6 +517,7 @@ const make = Effect.gen(function* () {
     const { supported, unimplemented } = yield* listProjects({
       projectId: input.projectId,
       excludeProjectIds: input.excludeProjectIds,
+      repositories: input.repositories,
     });
     const host = input.host?.trim().toLowerCase();
     const limit = input.limit ?? DEFAULT_LIST_LIMIT;

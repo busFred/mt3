@@ -749,6 +749,49 @@ describe("IssueService with a standalone tracker", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("reads no original of a fork for my own, unless it is a project itself", () =>
+    Effect.gen(function* () {
+      const read: string[] = [];
+      const web = project({ id: "fork", repository: "acme/web" });
+      const fork = {
+        ...web,
+        repositoryIdentity: {
+          ...web.repositoryIdentity!,
+          origin: { canonicalKey: "github.com/me/web" },
+        },
+      };
+      const service = (projects: ReadonlyArray<OrchestrationProjectShell>) =>
+        makeService({
+          projects,
+          trackers: [
+            fakeTracker({
+              listIssues: ({ scope }) =>
+                Effect.sync(() => {
+                  read.push(scope);
+                  return { items: [issue("1")], nextCursor: `${scope} next` };
+                }),
+            }),
+            fakeStandaloneTracker(),
+          ],
+          bindings: { ["notes" as ProjectId]: { tracker: LINEAR, scope: "ENG" } },
+        });
+      const forks = yield* service([fork, project({ id: "notes" })]);
+      const own = yield* forks.list({ state: "open", repositories: "own" });
+      expect(read).toEqual(["me/web"]);
+      expect(Object.keys(own.nextCursors)).toEqual(["github.com me/web"]);
+      expect(own.scopes?.map(({ scope }) => scope).sort()).toEqual(["ENG", "me/web"]);
+
+      read.length = 0;
+      yield* forks.list({ state: "open", repositories: ["github.com Acme/web"] });
+      expect(read).toEqual(["acme/web"]);
+
+      read.length = 0;
+      const both = yield* service([fork, project({ id: "web", repository: "acme/web" })]);
+      yield* both.list({ state: "open", repositories: "own" });
+      expect(read.sort()).toEqual(["acme/web", "me/web"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("lists a bound project's standalone scopes beside its git host and serves them", () =>
     Effect.gen(function* () {
       const listed: string[] = [];

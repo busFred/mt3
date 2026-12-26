@@ -6,6 +6,7 @@ import type { IssueListTarget } from "@t3tools/client-runtime/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";
 import type { IssuesSearch } from "./IssuesPage";
+import { repositoryFilterFromUrl } from "../repositoryFilter/repositoryFilter.logic";
 
 // The router reads a bare `key=42` as a number.
 const bounded = (value: unknown): string | undefined => {
@@ -37,6 +38,7 @@ export const issuesSearchFromUrl = (raw: Record<string, unknown>): IssuesSearch 
     raw.who === "assigned" || raw.who === "authored" || raw.who === "mentioned" ? raw.who : "all",
   status: raw.status === "closed" || raw.status === "all" ? raw.status : "open",
   hideProjects: projectPairs(raw.hideProjects),
+  repos: repositoryFilterFromUrl(raw.repos),
   host: bounded(raw.host),
   q: bounded(raw.q),
   label: labels(raw.label),

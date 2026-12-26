@@ -166,4 +166,9 @@ it("filters by one copy of a project, but keeps two folders on one machine apart
     [app.id, 1],
     ["second", 1],
   ]);
+  const noProject = [HERE, LAPTOP].map((machine) => ({
+    ...project("No project", machine, null),
+    isScratch: true as const,
+  }));
+  expect(choices(noProject)).toEqual([[`No project-${LAPTOP}`, 2]]);
 });

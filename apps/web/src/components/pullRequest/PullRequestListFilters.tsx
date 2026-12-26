@@ -24,13 +24,14 @@ import {
   UserRoundIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
-import { type ElementType, useState } from "react";
+import { type ComponentProps, type ElementType, useState } from "react";
 
 import { textDirection } from "~/textDirection";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 import { useDebouncedValue } from "~/state/queries";
 import { type EnvironmentQueryTarget, usePullRequestFilterOptions } from "~/state/pullRequests";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+import { RepositoryFilterSubmenu } from "../repositoryFilter/RepositoryFilterMenu";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Button } from "../ui/button";
 
@@ -582,6 +583,7 @@ export function PullRequestFiltersMenu({
   projectEnvironmentId,
   unavailable,
   onProject,
+  repositories,
 }: {
   onOpenChange?: (open: boolean) => void;
   state: PullRequestListState;
@@ -606,6 +608,7 @@ export function PullRequestFiltersMenu({
   projectEnvironmentId: EnvironmentId | undefined;
   unavailable: ReadonlyMap<string, string>;
   onProject: (projectId: ProjectId | undefined, environmentId: EnvironmentId | undefined) => void;
+  repositories: ComponentProps<typeof RepositoryFilterSubmenu>;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -617,6 +620,7 @@ export function PullRequestFiltersMenu({
     host,
     showsServerFilter && server,
     projectId,
+    repositories.value,
     filters.draft,
     filters.review,
     filters.checks,
@@ -751,6 +755,7 @@ export function PullRequestFiltersMenu({
             else if (projectId !== undefined) onProject(undefined, undefined);
           }}
         />
+        <RepositoryFilterSubmenu {...repositories} />
       </MenuPopup>
     </Menu>
   );

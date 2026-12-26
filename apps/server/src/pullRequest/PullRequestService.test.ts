@@ -326,6 +326,47 @@ it.effect(
     }),
 );
 
+it.effect("reads no original of a fork for my own, but the repositories inside the fork", () =>
+  Effect.gen(function* () {
+    const read: Array<string> = [];
+    const identityOf = (repository: string) =>
+      project({ id: "x", title: "x", workspaceRoot: "/x", repository }).repositoryIdentity!;
+    const service = yield* makeService({
+      projects: [
+        {
+          ...project({ id: "fork", title: "fork", workspaceRoot: "/fork" }),
+          repositoryIdentity: {
+            ...identityOf("acme/web"),
+            origin: { canonicalKey: "github.com/me/web" },
+          },
+          trackedFolders: [{ name: "tool", path: "/fork/tool", discovered: true }],
+        },
+      ],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          listChangeRequests: ({ repository }) =>
+            Effect.sync(() => {
+              read.push(repository);
+              return { items: [], truncated: false, continues: false };
+            }),
+        }),
+      ],
+      resolveRepositoryIdentity: (cwd) =>
+        Effect.succeed(cwd === "/fork/tool" ? identityOf("me/tool") : null),
+    });
+    const own = yield* service.list({ state: "open", repositories: "own" });
+    assert.deepStrictEqual(read, ["me/tool"]);
+    // What was left out is still named, so it can be picked.
+    assert.deepStrictEqual(own.repositories, [
+      { host: "github.com", repository: "acme/web", original: true },
+      { host: "github.com", repository: "me/tool", original: false },
+    ]);
+    read.length = 0;
+    yield* service.list({ state: "open", repositories: ["github.com acme/web"] });
+    assert.deepStrictEqual(read, ["acme/web"]);
+  }),
+);
+
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>
   Effect.gen(function* () {
     const service = yield* makeService({

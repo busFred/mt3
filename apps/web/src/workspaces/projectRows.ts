@@ -225,7 +225,8 @@ export function onePerProject(
 /**
  * One copy of each project for a filter, with all the copies it stands for. `prefer` ranks them,
  * the lowest first. Two folders of one project on one machine stay two, as each can have its own
- * settings there; two repositories of one name are told apart by their owner.
+ * settings there; two repositories of one name are told apart by their owner. "No project" is one
+ * choice for every machine.
  */
 export function filterChoices<P extends EnvironmentProject>(
   projects: ReadonlyArray<P>,
@@ -234,11 +235,14 @@ export function filterChoices<P extends EnvironmentProject>(
   const same = sameProjects(projects, []);
   const byProject = new Map<string, Array<P>>();
   for (const project of projects) {
-    const id = same.get(listedId(project)) ?? listedId(project);
+    const id = project.isScratch
+      ? "no project"
+      : (same.get(listedId(project)) ?? listedId(project));
     byProject.set(id, [...(byProject.get(id) ?? []), project]);
   }
   const choices = [...byProject.values()]
     .flatMap((copies) =>
+      copies[0]?.isScratch ||
       new Set(copies.map((copy) => copy.environmentId)).size === copies.length
         ? [copies]
         : copies.map((copy) => [copy]),

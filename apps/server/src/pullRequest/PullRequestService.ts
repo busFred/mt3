@@ -48,6 +48,7 @@ import {
   type PullRequestListFilters,
   type PullRequestListInput,
   type PullRequestListProjectError,
+  type PullRequestListRepository,
   type PullRequestListResult,
   type PullRequestListStatsInput,
   type PullRequestFilterOptions,
@@ -89,6 +90,7 @@ import type { ThreadPullRequestKey } from "@t3tools/contracts/threadPullRequest"
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComposerTrigger";
 import { mergeListSlices, parseResumePoint } from "../sourceControl/mergedListPage.ts";
+import { readsRepository } from "../sourceControl/repositoryFilter.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
 import * as ProjectService from "../project/ProjectService.ts";
@@ -449,6 +451,8 @@ interface WorkspaceProjects {
   /** Every project read, with its repository identity resolved. */
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly supported: ReadonlyArray<SupportedProject>;
+  /** What the projects read, before `repositories` leaves any out. */
+  readonly repositories: ReadonlyArray<PullRequestListRepository>;
   readonly unimplemented: ReadonlyMap<
     string,
     { readonly kind: SourceControlProviderKind; readonly projectCount: number }
@@ -1124,11 +1128,16 @@ const make = Effect.gen(function* () {
   });
 
   const listWorkspaceProjects = (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host" | "repositories">,
   ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
     Effect.flatMap(sharedProjectReads, (shared) => {
       if (shared === null || !shared.open) return readWorkspaceProjects(filter);
-      const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host]);
+      const key = JSON.stringify([
+        filter.projectId,
+        filter.projectIds,
+        filter.host,
+        filter.repositories,
+      ]);
       const existing = shared.reads.get(key);
       if (existing !== undefined) return existing;
       return Effect.cached(
@@ -1231,7 +1240,7 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.map((credentialScope) => ({ ...project, credentialScope })));
 
   const readWorkspaceProjects = Effect.fn("PullRequestService.readWorkspaceProjects")(function* (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host" | "repositories">,
   ): Effect.fn.Return<WorkspaceProjects, PullRequestError> {
     const topologyBefore = yield* projects.topologyRevision;
     syncTopologyRevision(topologyBefore);
@@ -1292,6 +1301,7 @@ const make = Effect.gen(function* () {
     const refinedProjectIdsByHost = new Map<string, ProjectId[]>();
     const projectIdsByRepoKey = new Map<string, ProjectId[]>();
     const reposByProjectId = new Map<ProjectId, Array<IndexedProjectRepo>>();
+    const repositories = new Map<string, PullRequestListRepository>();
     const seen = new Set<string>();
     for (const project of expanded) {
       if (filter.projectId !== undefined && project.id !== filter.projectId) continue;
@@ -1344,6 +1354,18 @@ const make = Effect.gen(function* () {
           projectRepos.push(repoEntry);
         }
       }
+      const original = identity.origin !== undefined;
+      repositories.set(`${original} ${key}`, { host, repository, original });
+      // After the index above, which keeps what every project has.
+      const hosts = [host, sourceControlDefinitions.changeRequestHost(identity, identity.provider)];
+      if (
+        !readsRepository(filter.repositories, {
+          hosts: hosts.filter((name) => name !== undefined),
+          repository,
+          original,
+        })
+      )
+        continue;
       if (seen.has(key)) continue;
       seen.add(key);
       if (api === null) {
@@ -1426,6 +1448,7 @@ const make = Effect.gen(function* () {
       supported: yield* Effect.forEach(supported, withCredentialScope, {
         concurrency: REPOSITORY_CONCURRENCY,
       }),
+      repositories: [...repositories.values()],
       unimplemented,
       viewerRoots,
       refinedProjectIdsByHost,
@@ -1844,6 +1867,7 @@ const make = Effect.gen(function* () {
     const continuation = yield* decodeCursors(input.cursors);
     const {
       supported: projects,
+      repositories,
       unimplemented,
       viewerRoots,
       refinedProjectIdsByHost,
@@ -2188,6 +2212,7 @@ const make = Effect.gen(function* () {
         errors: unreadable,
         truncated: false,
         nextCursors: {},
+        repositories,
       };
       const errors = viewerResults.flatMap((result) =>
         result.error === null ||
@@ -2276,6 +2301,7 @@ const make = Effect.gen(function* () {
         merged.ended.length > 0 ||
         Object.keys(nextCursors).length > 0,
       nextCursors,
+      repositories,
       ...(batches.some((batch) => batch.refillFailed) ? { [refillFailed]: true } : {}),
       ...(merged.ended.length === 0
         ? {}
@@ -3995,6 +4021,7 @@ const make = Effect.gen(function* () {
         query,
         cutToLimit,
         brief,
+        repositories,
         cursorEntries,
       ] = JSON.parse(key) as [
         number,
@@ -4008,6 +4035,7 @@ const make = Effect.gen(function* () {
         string | null,
         boolean,
         boolean,
+        PullRequestListInput["repositories"] | null,
         ReadonlyArray<[string, string]> | null,
       ];
       return listUncached({
@@ -4021,6 +4049,7 @@ const make = Effect.gen(function* () {
         ...(query === null ? {} : { query }),
         cutToLimit,
         brief,
+        ...(repositories == null ? {} : { repositories }),
         ...(cursorEntries === null ? {} : { cursors: Object.fromEntries(cursorEntries) }),
       } as Parameters<typeof listUncached>[0]);
     },
@@ -4059,6 +4088,7 @@ const make = Effect.gen(function* () {
       input.query?.normalize("NFC") ?? null,
       input.cutToLimit === true,
       input.brief === true,
+      input.repositories ?? null,
       input.cursors === undefined
         ? null
         : Object.entries(input.cursors).toSorted(([left], [right]) => left.localeCompare(right)),

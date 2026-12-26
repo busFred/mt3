@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/issue";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
+import { RepositoryFilter } from "@t3tools/contracts/repositoryFilter";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
@@ -250,6 +251,12 @@ const ListIssuesTool = Tool.make("list_issues", {
     query: Schema.optional(
       TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
         description: "Free text the tracker matches itself.",
+      }),
+    ),
+    repositories: Schema.optional(
+      RepositoryFilter.annotate({
+        description:
+          "own: without the repository a fork was made from. Or names, such as acme/app.",
       }),
     ),
     limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),

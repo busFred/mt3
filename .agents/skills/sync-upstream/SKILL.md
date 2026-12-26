@@ -760,6 +760,20 @@ vp test run apps/web/src/workspaces/projectRows.test.ts
 git grep -nE '(onePerProject|filterChoices)\(' -- apps/web/src/components
 ```
 
+**Issues and pull requests can be filtered by repository:** Filters → Repositories has All (the default),
+My own, and single ones to tick, where the original of a fork carries the word "original". "My own" is a
+rule, not a list: it leaves out what is read only because a project is a fork of it, so an original that
+is also a project of its own stays. The server skips the left-out ones, so the first page is never empty
+because of them; for an older server the page leaves them out itself. A chip above the list shows the
+filter and takes it off, and saved views keep it. "No project" is one row in the Projects filter. Expect
+passing tests and two lines:
+
+```bash
+vp test run apps/web/src/components/repositoryFilter/repositoryFilter.logic.test.ts apps/web/src/workspaces/projectRows.test.ts
+vp test run apps/server/src/issue/IssueService.test.ts apps/server/src/pullRequest/PullRequestService.test.ts -t 'original of a fork'
+git grep -n '<RepositoryFilterSubmenu' -- apps/web/src/components/issue apps/web/src/components/pullRequest
+```
+
 **"No project" belongs to a workspace only when ticked.** The last row of the dialog's project list, off
 by default: ticked, every session without a project belongs to it, on every machine and also later ones.
 Not ticked, its band shows only while it holds a session or a draft, never as an empty 0; a session

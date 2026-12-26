@@ -100,6 +100,12 @@ import {
   type PullRequestsSearch,
 } from "./usePullRequestListView";
 import { pullRequestGroups, pullRequestListEntryId } from "./pullRequestListGroups.logic";
+import {
+  pullRequestRepositoryReads,
+  repositoryChoices,
+  shownRepositories,
+} from "../repositoryFilter/repositoryFilter.logic";
+import { RepositoryFilterChip } from "../repositoryFilter/RepositoryFilterMenu";
 import { PullRequestListEmptyState } from "./PullRequestListEmptyState";
 import { PullRequestListGhost } from "./PullRequestGhosts";
 import { type PullRequestRowTarget } from "./PullRequestRow";
@@ -185,11 +191,13 @@ const heldRowReaders = new WeakMap<
 function usePendingListEntries(
   input: PullRequestListInput,
   entries: ReadonlyArray<EnvironmentPullRequestEntry> | undefined,
+  showsRepository: ReturnType<typeof shownRepositories>,
 ) {
   const key = JSON.stringify(input);
   return useAtomValue(
     Atom.make((get) =>
       (entries ?? []).flatMap((entry) => {
+        if (!showsRepository(entry.host, entry.repository)) return [];
         let readers = heldRowReaders.get(entry);
         if (readers === undefined) {
           readers = new Map();
@@ -303,6 +311,7 @@ export function PullRequestsPage() {
           ...(next.number ? { number: next.number } : {}),
           ...(next.projectId ? { projectId: next.projectId } : {}),
           ...(next.environmentId ? { environmentId: next.environmentId } : {}),
+          ...(next.repos ? { repos: next.repos } : {}),
           ...(next.host ? { host: next.host } : {}),
           ...(next.selectedHost ? { selectedHost: next.selectedHost } : {}),
           ...(next.selectedProjectId ? { selectedProjectId: next.selectedProjectId } : {}),
@@ -359,7 +368,7 @@ export function PullRequestsPage() {
   const turnRefreshToken = turnRefreshes
     .map(([environmentId, revision]) => `${environmentId}:${revision}`)
     .join("|");
-  const scopeKey = `${environmentKey}:${assignmentKey}:${search.state}:${search.involvement}:${scopedProjectId ?? ""}:${search.host ?? ""}:${search.draft ?? ""}:${search.review ?? ""}:${search.checks ?? ""}:${search.author ?? ""}:${search.labels?.join("\u0000") ?? ""}`;
+  const scopeKey = `${environmentKey}:${assignmentKey}:${search.state}:${search.involvement}:${scopedProjectId ?? ""}:${search.repos ?? ""}:${search.host ?? ""}:${search.draft ?? ""}:${search.review ?? ""}:${search.checks ?? ""}:${search.author ?? ""}:${search.labels?.join("\u0000") ?? ""}`;
   const filterKey = `${scopeKey}:${sentQuery}`;
   const statsScope: PullRequestStatsScope = { key: filterKey, policy: statsPolicy };
   const [page, setPage] = useState<{
@@ -415,6 +424,7 @@ export function PullRequestsPage() {
             limit: pageSize,
             ...(scopedProjectId ? { projectId: scopedProjectId } : {}),
             ...(projectIds ? { projectIds } : {}),
+            ...(search.repos ? { repositories: search.repos } : {}),
             ...(search.host ? { host: search.host } : {}),
             ...(hasFilters ? { filters } : {}),
             ...(sentParsed.text ? { query: sentParsed.text } : {}),
@@ -445,6 +455,7 @@ export function PullRequestsPage() {
         limit: PAGE_SIZE,
         ...(scopedProjectId ? { projectId: scopedProjectId } : {}),
         ...(projectIds ? { projectIds } : {}),
+        ...(search.repos ? { repositories: search.repos } : {}),
         ...(search.host ? { host: search.host } : {}),
         ...(menuFiltered ? { filters: menuFilters } : {}),
       } satisfies PullRequestListInput,
@@ -467,6 +478,7 @@ export function PullRequestsPage() {
         limit: PAGE_SIZE,
         ...(scopedProjectId ? { projectId: scopedProjectId } : {}),
         ...(projectIds ? { projectIds } : {}),
+        ...(search.repos ? { repositories: search.repos } : {}),
         ...(search.host ? { host: search.host } : {}),
       } satisfies PullRequestListInput,
     }));
@@ -501,6 +513,7 @@ export function PullRequestsPage() {
           limit: PAGE_SIZE,
           ...(scopedProjectId ? { projectId: scopedProjectId } : {}),
           ...(projectIds ? { projectIds } : {}),
+          ...(search.repos ? { repositories: search.repos } : {}),
           ...(search.host ? { host: search.host } : {}),
           ...(menuFiltered ? { filters: menuFilters } : {}),
         } satisfies PullRequestListInput,
@@ -631,6 +644,18 @@ export function PullRequestsPage() {
       ...(nextPartitions === undefined ? {} : { partitions: nextPartitions }),
     });
   }
+  // A server names the repositories inside a project's folder too, which no project here does.
+  const namedRepositories = baselineQuery.data?.repositories ?? loaded?.data.repositories;
+  const repositories = repositoryChoices(
+    [
+      ...pullRequestRepositoryReads(
+        projects.filter((project) => !namedRepositories?.has(project.environmentId)),
+      ),
+      ...[...(namedRepositories?.values() ?? [])].flat(),
+    ],
+    search.repos,
+  );
+  const showsRepository = shownRepositories(search.repos, repositories);
   const narrowed = (() => {
     if (loaded === null || loaded.environmentKey !== environmentKey || loaded.scope === scopeKey) {
       return null;
@@ -639,7 +664,7 @@ export function PullRequestsPage() {
       state: search.state,
       projectId: scopedProjectId,
       host: search.host,
-    });
+    }).filter((entry) => showsRepository(entry.host, entry.repository));
     return entries.length === 0 ? null : { ...loaded.data, entries };
   })();
   // A grown page is read by the list and nothing else: the baseline always asks for one page, so
@@ -800,21 +825,32 @@ export function PullRequestsPage() {
 
   const heldEntries = ordered?.key === filterKey ? ordered.entries : (listData?.entries ?? []);
   const overlayInput = { state: search.state, filters };
-  const shownEntries = usePendingListEntries(overlayInput, heldEntries);
+  const shownEntries = usePendingListEntries(overlayInput, heldEntries, showsRepository);
   const shownBaseline = usePendingListEntries(
     overlayInput,
     typedParsed.filters.checks === undefined ? baselineQuery.data?.entries : undefined,
+    showsRepository,
   );
   const shownAuthored = usePendingListEntries(
     overlayInput,
     partitionsWanted ? authoredQuery.data?.entries : undefined,
+    showsRepository,
   );
   const shownReviewing = usePendingListEntries(
     overlayInput,
     partitionsWanted ? reviewingQuery.data?.entries : undefined,
+    showsRepository,
   );
-  const shownHeldAuthored = usePendingListEntries(overlayInput, heldPartitions?.authored);
-  const shownHeldReviewing = usePendingListEntries(overlayInput, heldPartitions?.reviewing);
+  const shownHeldAuthored = usePendingListEntries(
+    overlayInput,
+    heldPartitions?.authored,
+    showsRepository,
+  );
+  const shownHeldReviewing = usePendingListEntries(
+    overlayInput,
+    heldPartitions?.reviewing,
+    showsRepository,
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const { listedPullRequestTabStatuses, groups, entriesByStatsKey, heldPullRequestsBySurface } =
     pullRequestGroups({
@@ -1365,8 +1401,14 @@ export function PullRequestsPage() {
     shownCount === 0 &&
     typedQuery.length === 0 &&
     (!querySettled || (showingCarried && listQuery.isPending));
+  const repositoryFilter = {
+    value: search.repos,
+    choices: repositories,
+    onChange: (repos: PullRequestsSearch["repos"]) => updateListScope({ repos }),
+  };
   const listBody = (
     <>
+      <RepositoryFilterChip {...repositoryFilter} />
       {!capabilityKnown ? (
         <PullRequestListGhost rows={7} caption={gt`Loading pull requests…`} />
       ) : !pullRequestsSupported ? (
@@ -1396,6 +1438,7 @@ export function PullRequestsPage() {
             search.state !== "open" ||
             search.involvement !== "all" ||
             scopedProjectId !== undefined ||
+            search.repos !== undefined ||
             search.host !== undefined
           }
           searching={typedQuery.length > 0 && (!querySettled || showingCarried)}
@@ -1543,6 +1586,7 @@ export function PullRequestsPage() {
       onProject={(projectId, environmentId) =>
         updateListScope(environmentId === undefined ? { projectId } : { projectId, environmentId })
       }
+      repositories={repositoryFilter}
     />
   );
   const columnProps = {
