@@ -50,12 +50,19 @@ function stopScrolling() {
   scrolling = null;
 }
 
+/** The part of the list its rows show in: the Workspaces heading can stick over its lower edge. */
+function shownBox(viewport: Element) {
+  const { top, bottom } = viewport.getBoundingClientRect();
+  const sticky = viewport.querySelector("[data-sidebar-list-sticky]")?.getBoundingClientRect().top;
+  return { top, bottom: Math.min(bottom, sticky ?? bottom) };
+}
+
 /** Scrolls while the drag rests near an edge, only as far as there are pinned rows to reach. */
 function scrollAtEdge(viewport: Element, rows: readonly HTMLElement[], y: number) {
   stopScrolling();
   const view = viewport.ownerDocument.defaultView;
   if (!view) return;
-  const { top, bottom } = viewport.getBoundingClientRect();
+  const { top, bottom } = shownBox(viewport);
   const up = top + SCROLL_EDGE_PX - y;
   const down = y - (bottom - SCROLL_EDGE_PX);
   const depth = Math.max(up, down);
@@ -145,7 +152,7 @@ export function showPinnedRowDrag(
   copy.style.transform = `translate(${left + COPY_INSET_PX}px, ${point.y - grip - origin.top}px)`;
   const viewport = own.closest('[data-slot="scroll-area-viewport"]');
   if (viewport) scrollAtEdge(viewport, rows, point.y);
-  const shownPart = viewport?.getBoundingClientRect();
+  const shownPart = viewport && shownBox(viewport);
   const y = shownPart ? Math.min(Math.max(point.y, shownPart.top), shownPart.bottom) : point.y;
   const drop = pinnedDropAt(
     boxes.map(({ top, bottom }, index) => ({ key: rows[index]!.getAttribute(ROW)!, top, bottom })),

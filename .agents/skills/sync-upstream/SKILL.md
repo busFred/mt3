@@ -355,6 +355,16 @@ grep -n '<WorkspacesDot />' apps/web/src/workspaces/WorkspaceList.tsx
 grep -nE 'needs-you-header|"pinned-group"' apps/web/src/components/Sidebar.tsx
 ```
 
+**Only projects or tasks scroll.** Waiting sessions, drafts, pins, Workspaces and the row of tabs stay, in
+workspace windows too. They take at most half of the list; if there are more, they scroll on their own, with
+the Workspaces heading and the tabs always in sight, and three rows below stay visible in a low window. Arrow
+keys, Home and End go through both parts. Expect the limit and a passing test:
+
+```bash
+grep -n 'max-h-\[calc(50%' apps/web/src/components/sidebar/SidebarListParts.tsx
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
+```
+
 **The headings in the list are bands without gaps:** Workspaces, projects and thread groups go from edge
 to edge, right under each other, with one line of 1 px between them and between a band and its rows, also
 in workspace windows. "No project" is a band like the others, without a dashed frame. Inside a project

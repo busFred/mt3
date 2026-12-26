@@ -81,6 +81,19 @@ acts on the render it started in. A function that a child calls during render, o
 `await`, comes from a module-level factory memoized on its inputs, so its closure keeps only
 those inputs.
 
+## The session list in two parts
+
+In the VS Code-like layout the list is one for the keyboard and two for the wheel
+([`SidebarListParts.tsx`](../../apps/web/src/components/sidebar/SidebarListParts.tsx)): sessions and
+workspaces stay, projects or tasks scroll. `Sidebar.tsx` draws both from one list and puts the upper part
+and the tabs in their place with portals, so drag, focus and contexts see one tree.
+
+- Each part has its own scroll area, list motion and guard against misplaced clicks. Code that needs "the
+  list" uses `threadListRef`, the frame around both; code that scrolls asks the row for its scroll area.
+- The Workspaces heading sticks to the upper or lower edge with CSS. Its place follows the scroll
+  position, so what measures rows skips it (`data-sidebar-list-sticky`), and rows keep a scroll margin.
+- Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
+
 ## Timeline columns
 
 With several message columns, the timeline is still one list with one scroll position, in the last

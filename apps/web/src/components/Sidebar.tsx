@@ -85,7 +85,7 @@ import {
   type ReactNode,
   useId,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useStore } from "zustand";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
 import {
@@ -127,6 +127,7 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { SidebarListParts } from "./sidebar/SidebarListParts";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   buildSidebarProjectPickerEntries,
@@ -546,8 +547,12 @@ function deriveSidebarReorderKeys(input: {
   return { pinnedKeysById, activeKeysById, reorderableKeys };
 }
 
+const sidebarViewport = (content: HTMLElement | null) =>
+  content?.closest("[data-slot=scroll-area-viewport]") ?? null;
+
 function scrollSidebarToTop(content: HTMLElement | null) {
-  content?.closest("[data-slot=scroll-area-viewport]")?.scrollTo({ top: 0 });
+  sidebarViewport(content)?.scrollTo({ top: 0 });
+  content?.ownerDocument.querySelector("[data-sidebar-list-top]")?.scrollTo({ top: 0 });
 }
 
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
@@ -1349,14 +1354,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [renamingTitle, setRenamingTitle] = useState("");
   const renamingOriginalTitleRef = useRef("");
   const settlingThreadKeysRef = useRef(new Set<string>());
-  const threadListRef = useRef<HTMLUListElement | null>(null);
+  const threadListRef = useRef<HTMLElement | null>(null);
   const searchResultsListRef = useRef<HTMLUListElement | null>(null);
   const [shelfSlot, setShelfSlot] = useState<HTMLDivElement | null>(null);
+  // Where the VS Code-like layout draws what stays above the projects.
+  const [topSlot, setTopSlot] = useState<HTMLUListElement | null>(null);
+  const [tabsSlot, setTabsSlot] = useState<HTMLUListElement | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement | null>(null);
   const dragLabelOffsetRef = useRef(0);
   const dragCarriedRef = useRef<{ height: number; contentHeight: number } | null>(null);
-  const listMotionRef = useRef<ReturnType<typeof createSidebarListMotion> | null>(null);
-  const shiftGuardRef = useRef<ReturnType<typeof createSidebarShiftGuard> | null>(null);
+  // One for each part of the list.
+  const listMotionsRef = useRef(new Set<ReturnType<typeof createSidebarListMotion>>());
+  const shiftGuardsRef = useRef(new Set<ReturnType<typeof createSidebarShiftGuard>>());
   const [dragState, setDragState] = useState<{
     readonly activeKey: string;
     readonly activeSection: SidebarSection;
@@ -2353,32 +2362,69 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Last: keeping the heading on screen must not push its members past the content end.
     restrictCarriedRows,
   ];
-  const attachListMotionRef = (node: HTMLUListElement) => {
-    threadListRef.current = node;
+  const attachListMotion = (node: HTMLElement) => {
     const motion = createSidebarListMotion(node);
-    listMotionRef.current = motion;
+    listMotionsRef.current.add(motion);
     motion.update(false);
-    const shiftGuard = createSidebarShiftGuard(node);
-    shiftGuardRef.current = shiftGuard;
+    return () => {
+      motion.dispose();
+      listMotionsRef.current.delete(motion);
+    };
+  };
+  const attachShiftGuard = (node: HTMLElement) => {
+    const guard = createSidebarShiftGuard(node);
+    shiftGuardsRef.current.add(guard);
+    return () => {
+      guard.dispose();
+      shiftGuardsRef.current.delete(guard);
+    };
+  };
+  const attachListRef = (node: HTMLElement) => {
+    threadListRef.current = node;
+    const detachMotion = attachListMotion(node);
     return () => {
       // Search replaces this list while the Sidebar stays mounted, and a drag
       // whose rows are gone can never drop. The compiler memoizes this callback
       // with no deps (it reads only refs), so the cleanup runs only on unmount.
       dragSensorRef.current?.cancel();
-      motion.dispose();
-      shiftGuard.dispose();
-      if (listMotionRef.current === motion) listMotionRef.current = null;
-      if (shiftGuardRef.current === shiftGuard) shiftGuardRef.current = null;
+      detachMotion();
       if (threadListRef.current === node) threadListRef.current = null;
     };
   };
-
   const attachTreeRef = (node: HTMLUListElement) => {
-    const detachMotion = attachListMotionRef(node);
+    const detachList = attachListRef(node);
+    const detachGuard = attachShiftGuard(node);
     const detachTree = attachSidebarTree(node);
     return () => {
       detachTree?.();
+      detachGuard();
+      detachList();
+    };
+  };
+  const attachFrameRef = (node: HTMLDivElement) => attachListRef(node);
+  // The frame holds the parts, so that one slides when another gets higher.
+  const attachPartRef = (node: HTMLUListElement) => {
+    const detachMotion = attachListMotion(node);
+    const detachGuard = attachShiftGuard(node);
+    return () => {
+      detachGuard();
       detachMotion();
+    };
+  };
+  const attachTopRef = (node: HTMLUListElement) => {
+    setTopSlot(node);
+    const detach = attachPartRef(node);
+    return () => {
+      detach();
+      setTopSlot(null);
+    };
+  };
+  const attachTabsRef = (node: HTMLUListElement) => {
+    setTabsSlot(node);
+    const detach = attachShiftGuard(node);
+    return () => {
+      detach();
+      setTabsSlot(null);
     };
   };
 
@@ -2398,7 +2444,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     hidePinnedRowDrag();
     showFolderMoveTarget(null);
     if (started) {
-      listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
+      const labelHeight = scroll && !scroll.outside ? scroll.labelHeight : 0;
+      for (const motion of listMotionsRef.current) motion.release(labelHeight);
       setDragState(null);
     }
   };
@@ -2727,7 +2774,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeSection =
       sectionByThreadKey.get(activeKey) ?? groupOutlines.get(activeKey)?.section;
     if (activeSection === undefined) return;
-    listMotionRef.current?.suspend();
+    for (const motion of listMotionsRef.current) motion.suspend();
     const list = threadListRef.current;
     const viewport = list?.closest('[data-slot="scroll-area-viewport"]');
     // The labels are sized in rem, and the interface font size setting changes the root size.
@@ -2842,6 +2889,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const chosenListTab = workspaceId === null ? mainListTab : windowListTab;
   const setListTab = workspaceId === null ? setMainListTab : setWindowListTab;
   const listTab = listTabs.includes(chosenListTab) ? chosenListTab : "projects";
+  // Both tabs scroll in one place, so each keeps its own position.
+  const tabScrollRef = useRef(new Map<SidebarListTab, number>());
+  const openListTab = (tab: SidebarListTab) => {
+    tabScrollRef.current.set(listTab, sidebarViewport(sidebarContentRef.current)?.scrollTop ?? 0);
+    setListTab(tab);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scroll position of the opened tab back before paint
+  useLayoutEffect(() => {
+    sidebarViewport(sidebarContentRef.current)?.scrollTo({
+      top: tabScrollRef.current.get(listTab) ?? 0,
+    });
+  }, [listTab, tabScrollRef]);
   // A session opened from elsewhere shows its row. The one the app starts with leaves the tab alone.
   const routeRowInProjects =
     routeListedThreadKey !== null &&
@@ -3029,15 +3088,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showEmptyState,
     listTab,
     workspacesExpanded,
+    topSlot !== null,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
-    shiftGuardRef.current?.update();
+    for (const guard of shiftGuardsRef.current) guard.update();
     // Expanding a shelf or hiding the empty state shifts offsets even for stationary rows.
     const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
-    listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
+    for (const motion of listMotionsRef.current)
+      motion.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfLayoutKey]);
   const [flashNeedsYou] = useState(createNeedsYouFlash);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the browser animation on a row that just began to wait
@@ -4375,6 +4436,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ? "min-h-[calc(100%+1.5rem)]"
               : "min-h-[calc(100%+3rem)]"),
         )}
+        renderFrame={
+          vscodeLayout
+            ? (parts) => (
+                <SidebarListParts
+                  label={gt`Sessions`}
+                  frameRef={attachFrameRef}
+                  before={
+                    vscodeLayout ? (
+                      <layout.SidebarSessionShortcuts
+                        onNewSession={handleNewThreadClick}
+                        newSessionDisabled={projects.length === 0}
+                        shortcut={newThreadShortcutLabel}
+                        onNewProject={openAddProjectCommandPalette}
+                        onOpenSettings={() => {
+                          if (isMobile) setOpenMobile(false);
+                        }}
+                      />
+                    ) : null
+                  }
+                  hasWorkspaces={listsWorkspaces}
+                  topRef={attachTopRef}
+                  tabsRef={attachTabsRef}
+                  inert={actionSweep !== null}
+                >
+                  {parts}
+                </SidebarListParts>
+              )
+            : undefined
+        }
         fixedHeader={
           <SidebarGroup
             className="z-[1]"
@@ -4391,17 +4481,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) clearSearchHighlight();
             }}
           >
-            {vscodeLayout ? (
-              <layout.SidebarSessionShortcuts
-                onNewSession={handleNewThreadClick}
-                newSessionDisabled={projects.length === 0}
-                shortcut={newThreadShortcutLabel}
-                onNewProject={openAddProjectCommandPalette}
-                onOpenSettings={() => {
-                  if (isMobile) setOpenMobile(false);
-                }}
-              />
-            ) : null}
             {editingWorkspace && workspace !== null ? (
               <WorkspaceDialog workspace={workspace} onClose={() => setEditingWorkspace(false)} />
             ) : null}
@@ -4462,9 +4541,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         <SidebarGroup
           className="flex-1"
           inset={vscodeLayout ? "none" : "default"}
-          {...(vscodeLayout
-            ? { role: "region", "aria-label": gt`Sessions` }
-            : { role: "presentation" })}
+          role="presentation"
         >
           {showRecentSearches ? (
             <>
@@ -4567,7 +4644,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               >
                 <ul
                   id={listId}
-                  ref={vscodeLayout ? attachListMotionRef : attachTreeRef}
+                  ref={vscodeLayout ? attachPartRef : attachTreeRef}
                   // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
                   // controls.
                   role="presentation"
@@ -4590,6 +4667,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   }
                 >
                   {(() => {
+                    // Both parts come at once, or the lower one would count as moved by the upper.
+                    if (vscodeLayout && (topSlot === null || tabsSlot === null)) return null;
                     const draggedOutline =
                       dragState === null || isContextDrag
                         ? undefined
@@ -4800,28 +4879,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       />,
                     ];
                     const sectionGap = needsYou.length + draftIds.length + pinnedThreads.length > 0;
-                    const projectsHeading = [
-                      listsWorkspaces ? (
-                        <WorkspaceSection
-                          key="workspaces"
-                          expanded={workspacesExpanded}
-                          onExpandedChange={setWorkspacesExpanded}
-                        />
-                      ) : null,
+                    const projectsHeading = (
                       <SidebarProjectsHeading
-                        key="projects-heading"
                         className={cn((listsWorkspaces || sectionGap) && "mt-1.5")}
                         projectScope={projectScope}
                         onAddProject={openAddProjectCommandPalette}
                         listId={listId}
                         tabs={
                           listTabs.length > 1
-                            ? { offered: listTabs, open: listTab, onOpen: setListTab }
+                            ? { offered: listTabs, open: listTab, onOpen: openListTab }
                             : null
                         }
                         workspace={workspace}
                         onOpenTaskEditor={setTaskEditor}
-                      />,
+                      />
+                    );
+                    const belowHeading =
                       listTab === "tasks" ? (
                         <li key="tasks" className="list-none">
                           <SidebarTaskList
@@ -4836,13 +4909,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <li key="empty-state" className="list-none">
                           {emptyState}
                         </li>
-                      ) : null,
-                    ];
-                    if (vscodeLayout && sidebarListItems.length === 0)
-                      items.push(...projectsHeading);
+                      ) : null;
+                    /** What the list has so far stays above the tabs, and the rest scrolls below them. */
+                    const endTopPart = () => {
+                      const top = items.splice(0);
+                      items.push(
+                        topSlot &&
+                          createPortal(
+                            <>
+                              {top}
+                              {listsWorkspaces ? (
+                                <WorkspaceSection
+                                  expanded={workspacesExpanded}
+                                  onExpandedChange={setWorkspacesExpanded}
+                                />
+                              ) : null}
+                            </>,
+                            topSlot,
+                            "top",
+                          ),
+                        tabsSlot && createPortal(projectsHeading, tabsSlot, "tabs"),
+                        belowHeading,
+                      );
+                    };
+                    if (vscodeLayout && sidebarListItems.length === 0) endTopPart();
                     const rowsInProject = (rows: readonly SidebarListItem[]) => {
                       const shown = rows.filter((row) => row.kind !== "thread" || !row.hidden);
-                      return shown.map((row, index) => ({ row, last: index === shown.length - 1 }));
+                      return shown.map((row, index) => ({
+                        row,
+                        last: index === shown.length - 1,
+                      }));
                     };
                     const renderGroupRow = (
                       key: string,
@@ -5070,8 +5166,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "pinned-divider":
-                          if (vscodeLayout) items.push(...projectsHeading);
-
+                          if (vscodeLayout) endTopPart();
                           items.push(
                             <SidebarDragBoundary
                               key="pinned-divider"

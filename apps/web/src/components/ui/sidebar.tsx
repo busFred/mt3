@@ -822,11 +822,14 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
 function SidebarContent({
   className,
   fixedHeader,
+  renderFrame = (parts) => parts,
   ...props
 }: React.ComponentProps<"div"> & {
   fixedHeader?: React.ReactNode;
+  /** Puts the header and the scroll area into a box of the caller's. */
+  renderFrame?: ((parts: React.ReactNode) => React.ReactNode) | undefined;
 }) {
-  return (
+  return renderFrame(
     <>
       {fixedHeader ? <div className="w-full shrink-0">{fixedHeader}</div> : null}
       <ScrollArea
@@ -850,7 +853,7 @@ function SidebarContent({
           {...props}
         />
       </ScrollArea>
-    </>
+    </>,
   );
 }
 

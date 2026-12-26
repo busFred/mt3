@@ -22,8 +22,12 @@ function progress(animation: Animation) {
     : (animation.effect?.getComputedTiming().progress ?? 0);
 }
 
+/** A row that sticks to an edge has a place that follows the scroll position, which is no move. */
+export const sticksInSidebarList = (node: HTMLElement) =>
+  node.dataset.sidebarListSticky !== undefined;
+
 /** Position the list so all direct children's offsetTop share an origin. */
-export function createSidebarListMotion(parent: HTMLUListElement) {
+export function createSidebarListMotion(parent: HTMLElement) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
   let disposed = false;
   const reducedMotion = parent.ownerDocument.defaultView?.matchMedia(
@@ -173,7 +177,10 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       trimReleasePadding();
       const next = new Map(
         Array.from(parent.children)
-          .filter((node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node))
+          .filter(
+            (node): node is HTMLElement =>
+              node instanceof HTMLElement && !exiting.has(node) && !sticksInSidebarList(node),
+          )
           .map((node) => [
             node,
             {

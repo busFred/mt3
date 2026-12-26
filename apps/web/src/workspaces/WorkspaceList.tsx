@@ -10,7 +10,7 @@ import type {
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
-import { LayoutGridIcon, PlusIcon, ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 import { cn } from "~/lib/utils";
 import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
@@ -59,73 +59,81 @@ export function WorkspaceSection(props: {
   const empty = workspaces.length === 0;
   const expanded = props.expanded && !empty;
   return (
-    <li className="-mb-px list-none">
-      <div className={cn(SIDEBAR_BAND_CLASS_NAME, SIDEBAR_BAND_TINT_CLASS_NAME, "mb-0 flex")}>
-        <button
-          type="button"
-          data-sidebar-row={SECTION_ROW_ID}
-          aria-expanded={empty ? undefined : expanded}
-          disabled={empty}
-          onClick={() => props.onExpandedChange(!expanded)}
-          className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 ps-1.5 pe-7 text-start text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none"
-        >
-          <ChevronDownIcon
-            aria-hidden
-            className={cn(
-              "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
-              !expanded && "-rotate-90",
-              empty && "invisible",
-            )}
-          />
-          <span className="min-w-0 truncate font-semibold text-sidebar-foreground">
-            <T>Workspaces</T>
-          </span>
-          {empty ? null : (
-            <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground">
-              {workspaces.length}
-            </span>
-          )}
-          {expanded || empty ? null : <WorkspacesDot />}
-        </button>
-        <span className="absolute inset-y-0 end-1 flex items-center">
-          <SharedTooltipTrigger
-            label={gt`New workspace`}
-            render={
-              <Button
-                data-sidebar-action-for={SECTION_ROW_ID}
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={gt`New workspace`}
-                onClick={() => setEditing({ workspace: null })}
-              />
-            }
+    <>
+      {/* Always in sight in the part of the list that stays: it sticks to whichever edge it passes. */}
+      <li
+        data-sidebar-list-sticky=""
+        className={cn(SIDEBAR_BAND_CLASS_NAME, "sticky top-0 -bottom-px z-20 bg-sidebar")}
+      >
+        <div className={cn("flex", SIDEBAR_BAND_TINT_CLASS_NAME)}>
+          <button
+            type="button"
+            data-sidebar-row={SECTION_ROW_ID}
+            aria-expanded={empty ? undefined : expanded}
+            disabled={empty}
+            onClick={() => props.onExpandedChange(!expanded)}
+            className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 ps-1.5 pe-7 text-start text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none"
           >
-            <PlusIcon aria-hidden />
-          </SharedTooltipTrigger>
-        </span>
-      </div>
-      {expanded ? (
-        <ul>
-          {workspaces.map((workspace) => (
-            <WorkspaceRow
-              key={workspace.id}
-              workspace={workspace}
-              onEdit={() => setEditing({ workspace })}
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+                !expanded && "-rotate-90",
+                empty && "invisible",
+              )}
             />
-          ))}
-        </ul>
+            <span className="min-w-0 truncate font-semibold text-sidebar-foreground">
+              <T>Workspaces</T>
+            </span>
+            {empty ? null : (
+              <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground">
+                {workspaces.length}
+              </span>
+            )}
+            {expanded || empty ? null : <WorkspacesDot />}
+          </button>
+          <span className="absolute inset-y-0 end-1 flex items-center">
+            <SharedTooltipTrigger
+              label={gt`New workspace`}
+              render={
+                <Button
+                  data-sidebar-action-for={SECTION_ROW_ID}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`New workspace`}
+                  onClick={() => setEditing({ workspace: null })}
+                />
+              }
+            >
+              <PlusIcon aria-hidden />
+            </SharedTooltipTrigger>
+          </span>
+        </div>
+        {editing === null ? null : (
+          <WorkspaceDialog
+            workspace={editing.workspace}
+            onClose={() => setEditing(null)}
+            onCreated={(id) => {
+              props.onExpandedChange(true);
+              openWorkspaceWindow(id);
+            }}
+          />
+        )}
+      </li>
+      {expanded ? (
+        <li className="-mb-px list-none">
+          <ul>
+            {workspaces.map((workspace) => (
+              <WorkspaceRow
+                key={workspace.id}
+                workspace={workspace}
+                onEdit={() => setEditing({ workspace })}
+              />
+            ))}
+          </ul>
+        </li>
       ) : null}
-      {editing === null ? null : (
-        <WorkspaceDialog
-          workspace={editing.workspace}
-          onClose={() => setEditing(null)}
-          onCreated={(id) => {
-            props.onExpandedChange(true);
-            openWorkspaceWindow(id);
-          }}
-        />
-      )}
-    </li>
+    </>
   );
 }
 

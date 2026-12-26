@@ -1,3 +1,5 @@
+import { sticksInSidebarList } from "./Sidebar.motion";
+
 // How long a row the list just moved ignores presses. A click that was already
 // on its way when the row slid under the pointer lands within this window.
 const MOVED_ROW_PRESS_DELAY_MS = 500;
@@ -22,10 +24,13 @@ function editsText(event: KeyboardEvent) {
 
 function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
-  // Include list.offsetTop so hiding the empty state above the list keeps bottom-aligned rows invariant.
-  const listTop = list.offsetTop;
+  // Counted from the page, as what stands above the list, or above its scroll area, moves rows too.
+  let listTop = 0;
+  for (let node: HTMLElement | null = list; node; node = node.offsetParent as HTMLElement | null)
+    listTop += node.offsetTop;
   for (const child of list.children) {
-    if (child instanceof HTMLElement) tops.set(child, listTop + child.offsetTop);
+    if (child instanceof HTMLElement && !sticksInSidebarList(child))
+      tops.set(child, listTop + child.offsetTop);
   }
   return tops;
 }
