@@ -1,21 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
-import { SearchIcon } from "lucide-react";
 import * as Atom from "effect/reactivity/Atom";
 import { createContext, useLayoutEffect, useRef } from "react";
-import { openCommandPalette } from "../commandPaletteBus";
 import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarTrigger, useSidebar } from "./ui/sidebar";
 import { observeResize } from "../lib/observeResize";
 
 export const EMPTY_CHAT_PANE_ATOM = Atom.make(null);
-
-/** Where a chat puts its panel buttons, at the right end of the title bar. */
-export const ChatPaneTitleBarSlot = createContext<HTMLElement | null>(null);
 
 /** Where the groups at the top edge of a window put their tabs. */
 export const ChatPaneTabsSlot = createContext<HTMLElement | null>(null);
@@ -71,23 +65,18 @@ function SidebarToggle({ name }: { name: string | undefined }) {
 
 /** The top row of a window: its buttons at both ends, and the tabs between them. */
 export function ChatPaneTitleBar({
-  controlsRef,
   tabsRef,
   settingsOpen = false,
   hasSidebar = true,
   name,
 }: {
-  controlsRef: (node: HTMLDivElement | null) => void;
   tabsRef: (node: HTMLDivElement | null) => void;
   settingsOpen?: boolean;
-  /** A window without the session list has neither its button nor the search. */
+  /** A window without the session list has no button for it. */
   hasSidebar?: boolean;
   /** What the list is about, which its button tells while the list is closed. */
   name?: string | undefined;
 }) {
-  const gt = useGT();
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const shortcutLabel = shortcutLabelForCommand(keybindings, "commandPalette.toggle");
   const bar = useRef<HTMLElement>(null);
   const left = useRef<HTMLDivElement>(null);
   const right = useRef<HTMLDivElement>(null);
@@ -133,41 +122,13 @@ export function ChatPaneTitleBar({
       </div>
       <div
         ref={right}
-        dir="ltr"
-        className="absolute top-(--workspace-controls-top) right-0 bottom-0 flex items-center gap-1"
-      >
-        {hasSidebar ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                className="[-webkit-app-region:no-drag]"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={gt`Open command palette`}
-                onClick={() => openCommandPalette()}
-              />
-            }
-            label={
-              <>
-                {gt`Command Palette`}
-                {shortcutLabel ? ` · ${shortcutLabel}` : null}
-              </>
-            }
-            side="bottom"
-          >
-            <SearchIcon className="size-4" />
-          </SharedTooltipTrigger>
-        ) : null}
-        <div ref={controlsRef} className="flex h-full" />
-        <span
-          className={cn(
-            "shrink-0",
-            hasSidebar
-              ? "w-(--workspace-controls-right)"
-              : "w-3 wco:w-(--workspace-native-controls-inset)",
-          )}
-        />
-      </div>
+        className={cn(
+          "absolute top-(--workspace-controls-top) right-0 bottom-0",
+          hasSidebar
+            ? "w-(--workspace-controls-right)"
+            : "w-3 wco:w-(--workspace-native-controls-inset)",
+        )}
+      />
     </header>
   );
 }

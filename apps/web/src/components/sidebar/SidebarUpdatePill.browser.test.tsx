@@ -6,7 +6,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { render, stubGlobal } from "../../../test/render";
+import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { loadVscodeLayout } from "../../vscodeLayout";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { Sidebar, SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
@@ -280,10 +283,13 @@ describe("SidebarUpdatePill install", () => {
 
 describe("SidebarChromeFooter at the narrowest sidebar", () => {
   it.each([
-    ["one update button", "up-to-date", 6],
-    ["the manual update notice and Update everything", "manual", 7],
-  ] as const)("keeps every button inside with %s", async (_, status, count) => {
+    ["one update button", "up-to-date", "native", 6],
+    ["the manual update notice and Update everything", "manual", "native", 7],
+    ["the VS Code-like layout's search button too", "manual", "vscode", 8],
+  ] as const)("keeps every button inside with %s", async (_, status, layoutMode, count) => {
     await page.viewport(1280, 800);
+    if (layoutMode === "vscode") await loadVscodeLayout();
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode });
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
     await using screen = await render(
       <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>

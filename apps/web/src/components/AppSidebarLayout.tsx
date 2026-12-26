@@ -448,7 +448,6 @@ export function AppSidebarLayout({
   const gt = useGT();
   const layout = useVscodeLayout(useLayoutMode() === "vscode" && showSidebar);
   const titleBar = layout !== null;
-  const [titleBarSlot, setTitleBarSlot] = useState<HTMLDivElement | null>(null);
   const [tabsSlot, setTabsSlot] = useState<HTMLDivElement | null>(null);
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
@@ -545,16 +544,10 @@ export function AppSidebarLayout({
       >
         {layout ? (
           <>
-            <layout.ChatPaneTitleBar
-              controlsRef={setTitleBarSlot}
-              tabsRef={setTabsSlot}
-              settingsOpen={settingsOpen}
-            />
+            <layout.ChatPaneTitleBar tabsRef={setTabsSlot} settingsOpen={settingsOpen} />
             <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background) [&>[data-slot=sidebar-inset]]:h-auto">
               {sidebar}
-              <layout.ChatPaneTitleBarSlot value={titleBarSlot}>
-                <layout.ChatPaneTabsSlot value={tabsSlot}>{children}</layout.ChatPaneTabsSlot>
-              </layout.ChatPaneTitleBarSlot>
+              <layout.ChatPaneTabsSlot value={tabsSlot}>{children}</layout.ChatPaneTabsSlot>
             </div>
           </>
         ) : (

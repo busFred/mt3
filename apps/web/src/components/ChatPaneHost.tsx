@@ -19,7 +19,6 @@ import {
   ChevronDownIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
-  PanelBottomIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
@@ -167,7 +166,6 @@ import { adoptSavedPanels, writeShownTabs } from "../toolTabBridge";
 import { recallCheckoutIsRepo } from "./ChatView.logic";
 import {
   ChatPaneSlots,
-  ChatPaneTitleBarSlot,
   EMPTY_CHAT_PANE_ATOM,
   ChatPaneTabsSlot,
   ChatPaneTitleBar,
@@ -1283,12 +1281,10 @@ function PaneGroup({
   );
 }
 
-/** The title bar's drawer button while no chat that owns a drawer is on screen. */
-function HiddenChatDrawerButton({ owner, windowId }: { owner: ScopedThreadRef; windowId: number }) {
-  const gt = useGT();
+/** Runs the drawer's shortcut while no chat that owns a drawer is on screen. */
+function HiddenChatDrawerKey({ owner, windowId }: { owner: ScopedThreadRef; windowId: number }) {
   const router = useRouter();
   const view = useOwnerWindow();
-  const slot = use(ChatPaneTitleBarSlot);
   const openDrawer = useStableCallback(() => {
     useTerminalUiStateStore.getState().setTerminalOpen(owner, true);
     void showThreadChat(router, owner, windowId);
@@ -1308,20 +1304,7 @@ function HiddenChatDrawerButton({ owner, windowId }: { owner: ScopedThreadRef; w
       ),
     [openDrawer, view],
   );
-  return slot
-    ? createPortal(
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="self-center [-webkit-app-region:no-drag]"
-          aria-label={gt`Toggle terminal drawer`}
-          onClick={openDrawer}
-        >
-          <PanelBottomIcon />
-        </Button>,
-        slot,
-      )
-    : null;
+  return null;
 }
 
 type PaneDivider = ReturnType<typeof chatPaneGeometry>["dividers"][number];
@@ -1620,7 +1603,6 @@ export function PaneWindow({
       for (const stop of stops) stop();
     };
   }, [m, popups, router, view]);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null);
   const stored = useChatPaneStore((state) => windowPaneLayout(state, windowId));
   const workspaceId = useChatPaneStore((state) => paneWindowSpace(state, windowId));
@@ -1676,12 +1658,10 @@ export function PaneWindow({
         <div className="contents" inert={inert}>
           {named ? tab ? <PaneWindowTitle tab={tab} /> : <title>{APP_DISPLAY_NAME}</title> : null}
           <div className="sr-only">{announcement}</div>
-          <ChatPaneTitleBar controlsRef={setSlot} tabsRef={setTabsSlot} hasSidebar={false} />
-          <ChatPaneTitleBarSlot value={slot}>
-            <ChatPaneTabsSlot value={tabsSlot}>
-              <ComposerHandleContext value={composerRef}>{grid}</ComposerHandleContext>
-            </ChatPaneTabsSlot>
-          </ChatPaneTitleBarSlot>
+          <ChatPaneTitleBar tabsRef={setTabsSlot} hasSidebar={false} />
+          <ChatPaneTabsSlot value={tabsSlot}>
+            <ComposerHandleContext value={composerRef}>{grid}</ComposerHandleContext>
+          </ChatPaneTabsSlot>
         </div>
       </WorkspaceWindowContext>
     </RouterContextProvider>
@@ -1999,7 +1979,7 @@ function PaneGrid({
         <TabOwnerWatch key={key} threadRef={threadRef} hasTools={hasTools} windowId={windowId} />
       ))}
       {!background && owner && !panes.some(isLive) ? (
-        <HiddenChatDrawerButton owner={owner} windowId={windowId} />
+        <HiddenChatDrawerKey owner={owner} windowId={windowId} />
       ) : null}
       <div ref={commandRef} hidden />
     </>

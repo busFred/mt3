@@ -164,7 +164,6 @@ import {
   codexArtifactTemplatePromptToAppend,
   type CodexArtifactTemplate,
 } from "@t3tools/shared/codexArtifactTemplates";
-import { createPortal } from "react-dom";
 import { useJoinWorkspaceOnSend } from "~/workspaces/join";
 import { worksBesideQuestion } from "@t3tools/client-runtime/state/thread-status";
 import { useWorkspaceWindow } from "~/workspaces/windows";
@@ -661,7 +660,6 @@ export default function ChatView(props: ChatViewProps) {
   const vscodeLayout = useLayoutMode() === "vscode";
   const paneLayout = useVscodeLayout(vscodeLayout);
   const paneSlots = paneLayout ? use(paneLayout.ChatPaneSlots) : null;
-  const titleBarSlot = paneLayout ? use(paneLayout.ChatPaneTitleBarSlot) : null;
   const backgroundThread = use(BackgroundThreadContext);
   const inactivePane = paneSlots !== null && backgroundThread;
   // A chat whose tool tab has the focus keeps its shortcuts, not the keyboard.
@@ -4285,14 +4283,12 @@ export default function ChatView(props: ChatViewProps) {
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={!vscodeLayout && !inlineRightPanelOwnsTitleBar}
-      showRightPanelControl={paneSlots === null}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
-      docked={paneSlots !== null}
-      showMaximizeControl={paneSlots === null && !shouldUsePlanSidebarSheet}
+      showMaximizeControl={!shouldUsePlanSidebarSheet}
       rightPanelOpen={rightPanelOpen}
       animationsActive={panelAnimationsActive}
       maximized={rightPanelMaximized}
@@ -4332,9 +4328,6 @@ export default function ChatView(props: ChatViewProps) {
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
       {paneSlots === null && rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
-      {paneSlots && !inactivePane && titleBarSlot
-        ? createPortal(panelLayoutControls, titleBarSlot)
-        : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",

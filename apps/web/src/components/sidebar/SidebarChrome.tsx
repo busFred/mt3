@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  SearchIcon,
   SettingsIcon,
   GiftIcon,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { useEnvironmentIdentificationMode, useLayoutMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { openCommandPalette } from "../../commandPaletteBus";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -253,6 +255,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isMain && isSidebarUtilityPage(location.pathname),
   });
+  const searchShortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "commandPalette.toggle",
+  );
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
@@ -299,6 +305,18 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+      {layout ? (
+        <SidebarUtilityItem
+          icon={<SearchIcon />}
+          label={
+            searchShortcut ? `${gt`Command Palette`} · ${searchShortcut}` : gt`Command Palette`
+          }
+          onClick={() => {
+            closeMobileSidebar();
+            openCommandPalette();
+          }}
+        />
+      ) : null}
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>

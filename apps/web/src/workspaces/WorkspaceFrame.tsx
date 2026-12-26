@@ -2,11 +2,7 @@ import { useGT } from "gt-react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 
 import { APP_BASE_NAME } from "../branding";
-import {
-  ChatPaneTabsSlot,
-  ChatPaneTitleBar,
-  ChatPaneTitleBarSlot,
-} from "../components/ChatPaneTitleBar";
+import { ChatPaneTabsSlot, ChatPaneTitleBar } from "../components/ChatPaneTitleBar";
 import ThreadSidebar from "../components/Sidebar";
 import type { SidebarRouteReveal } from "../components/sidebar/routeReveal";
 import {
@@ -67,7 +63,6 @@ export function WorkspaceFrame({
   const { width: viewWidth } = useViewportSize();
   const workspace = useWorkspace(workspaceId);
   const fontSize = useClientSettings(interfaceFontSize);
-  const [titleBarSlot, setTitleBarSlot] = useState<HTMLDivElement | null>(null);
   const [tabsSlot, setTabsSlot] = useState<HTMLDivElement | null>(null);
   const [routeReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -90,11 +85,7 @@ export function WorkspaceFrame({
     >
       <title>{title}</title>
       <SidebarToggleKey />
-      <ChatPaneTitleBar
-        controlsRef={setTitleBarSlot}
-        tabsRef={setTabsSlot}
-        name={named ? workspace?.name : undefined}
-      />
+      <ChatPaneTitleBar tabsRef={setTabsSlot} name={named ? workspace?.name : undefined} />
       <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background)">
         <WindowThreadContext value={{ target }}>
           <Sidebar
@@ -119,11 +110,9 @@ export function WorkspaceFrame({
             <SidebarRail />
           </Sidebar>
         </WindowThreadContext>
-        <ChatPaneTitleBarSlot value={titleBarSlot}>
-          <ChatPaneTabsSlot value={tabsSlot}>
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
-          </ChatPaneTabsSlot>
-        </ChatPaneTitleBarSlot>
+        <ChatPaneTabsSlot value={tabsSlot}>
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
+        </ChatPaneTabsSlot>
       </div>
     </SidebarProvider>
   );

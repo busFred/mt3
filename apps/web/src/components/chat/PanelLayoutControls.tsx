@@ -225,7 +225,6 @@ export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
 
 /** The window's top-right panel controls, with the maximize toggle while the panel is open. */
 export function WorkspaceTitlebarControls(props: {
-  readonly docked?: boolean;
   readonly showMaximizeControl: boolean;
   readonly rightPanelOpen: boolean;
   readonly animationsActive: boolean;
@@ -241,7 +240,7 @@ export function WorkspaceTitlebarControls(props: {
   useLayoutEffect(() => {
     const { rightPanelOpen: wasOpen, maximized: wasMaximized } = previous.current;
     previous.current = { rightPanelOpen, maximized };
-    if (props.docked || !wasOpen || rightPanelOpen || wasMaximized) return;
+    if (!wasOpen || rightPanelOpen || wasMaximized) return;
     const toggle = controlsRef.current?.querySelector("[data-thread-panel-toggle]");
     const panel = toggle?.ownerDocument.querySelector("[data-preview-panel-mode='inline']");
     const timing = panel?.getAnimations()[0]?.effect?.getTiming();
@@ -254,17 +253,14 @@ export function WorkspaceTitlebarControls(props: {
       { ...timing, easing: getComputedStyle(panel).transitionTimingFunction },
     );
     return () => animation.cancel();
-  }, [props.docked, rightPanelOpen, maximized]);
+  }, [rightPanelOpen, maximized]);
 
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   return (
     <div
       ref={controlsRef}
       className={cn(
-        "pointer-events-none mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
-        props.docked
-          ? "relative"
-          : "fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50",
+        "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-workspace-titlebar-controls
