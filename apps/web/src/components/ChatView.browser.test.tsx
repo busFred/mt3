@@ -79,6 +79,7 @@ import {
   type TerminalAttachInput,
   type TerminalCloseInput,
   type TerminalMetadataStreamEvent,
+  type TerminalOpenInput,
 } from "@t3tools/contracts/terminal";
 import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
 import { AppRoot } from "~/AppRoot";
@@ -1847,7 +1848,7 @@ it("keeps the tabs and the composer of a 360px group in reach", async () => {
 
 it("keeps a terminal on another machine, which belongs to no chat, as a tab until it is closed", async () => {
   const other = EnvironmentId.make("environment-render-other");
-  const { app, editor, path } = await openChatWithFileLink();
+  const { app, editor, path, threadRef } = await openChatWithFileLink();
   await using _app = app;
   await using _other = await connectMachine(other, "Other");
   const attached: Array<TerminalAttachInput & { readonly on: EnvironmentId }> = [];
@@ -1858,19 +1859,38 @@ it("keeps a terminal on another machine, which belongs to no chat, as a tab unti
       return Stream.never;
     },
   );
+  const opened: Array<readonly [EnvironmentId, string]> = [];
+  using _open = answerRpc(
+    WS_METHODS.terminalOpen,
+    ({ threadId }: TerminalOpenInput, on: EnvironmentId) => {
+      opened.push([on, threadId]);
+      return Effect.never;
+    },
+  );
   const closed: TerminalCloseInput[] = [];
   using _close = answerRpc(WS_METHODS.terminalClose, (input: TerminalCloseInput) =>
     Effect.sync(() => void closed.push(input)),
   );
 
-  await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
-  await userEvent.hover(page.getByRole("menuitem", { name: /^Terminal/ }));
+  const entry = page.getByRole("menuitem", { name: /^Terminal/ });
   const elsewhere = page.getByRole("menuitem", { name: /same project$/ });
-  await vi.waitFor(() => expect(elsewhere.query()).not.toBeNull(), FIRST_DRAW);
+  const showPlaces = async () => {
+    await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
+    await userEvent.hover(entry);
+    await vi.waitFor(() => expect(elsewhere.query()).not.toBeNull(), FIRST_DRAW);
+  };
+  // The entry itself opens one in the chat's folder, also after the pointer was on the machines.
+  await showPlaces();
+  await userEvent.hover(elsewhere);
+  await userEvent.click(entry);
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Terminal 1]`]));
+  expect(entry.query()).toBeNull();
+  await vi.waitFor(() => expect(opened).toEqual([[ENVIRONMENT_ID, threadRef.threadId]]));
+  await showPlaces();
   await userEvent.click(elsewhere);
   // Both machines answer with the fixture's name.
   const terminalTab = "Terminal 1 · Render scenarios";
-  const withTerminal = [`*${TABS_CHAT} [${terminalTab}]`];
+  const withTerminal = [`*${TABS_CHAT} Terminal 1 [${terminalTab}]`];
   await vi.waitFor(() => expect(shownGroups()).toEqual(withTerminal));
   await vi.waitFor(() => expect(attached).toHaveLength(1), FIRST_DRAW);
   const { terminalId } = attached[0]!;
@@ -1890,7 +1910,7 @@ it("keeps a terminal on another machine, which belongs to no chat, as a tab unti
 
   await userEvent.click(page.getByRole("button", { name: `Close ${terminalTab}` }));
   await userEvent.click(page.getByRole("alertdialog").getByRole("button").last());
-  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Terminal 1]`]));
   expect(closed).toEqual([
     { threadId: MACHINE_TERMINALS_THREAD_ID, terminalId, deleteHistory: true },
   ]);
