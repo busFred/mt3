@@ -62,6 +62,7 @@ export function PastedSecretChips(props: PastedSecretChipsProps) {
               <ChevronDownIcon aria-hidden />
             </PopoverTrigger>
             <PopoverPopup
+              data-plain-buttons=""
               side="top"
               align="start"
               width="md"

@@ -158,7 +158,13 @@ export function ComposerPictureChip({
                   >
                     <T>Remove</T>
                   </Button>
-                  <Button type="button" size="sm" className="ms-auto" onClick={save}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="ms-auto"
+                    onClick={save}
+                  >
                     <T>Save</T>
                   </Button>
                 </div>

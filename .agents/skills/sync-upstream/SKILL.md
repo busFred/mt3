@@ -868,7 +868,8 @@ vp test run packages/shared/src/composerContextReferences.test.ts -t 'words and 
 **Send and stop are plain squares** of 28 px in the VS Code-like layout: send has the text color with the
 box's color as its arrow, stop is quiet gray with a dark block and a thin border. While the agent works
 both are there, stop at the left; with nothing to send, send is faded gray. Queue, steer, resume, loading
-and answers look the same, and nothing in the message box is filled with the accent color. Other layouts
+and answers look the same, and no button in the message box, on its cards or in its small windows is
+filled with the accent color. Other layouts
 keep upstream's round ones. Expect a passing test:
 
 ```bash

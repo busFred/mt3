@@ -1,4 +1,6 @@
 import { Toolbar } from "@base-ui/react/toolbar";
+import { useAtomValue } from "@effect/atom-react";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { useGT } from "gt-react";
@@ -18,7 +20,9 @@ import {
 import { Fragment, type RefObject, useRef, useState } from "react";
 
 import { updateClientSettings, useClientSettings, useLayoutMode } from "~/hooks/useSettings";
-import { formatShortcutLabel } from "~/keybindings";
+import { formatShortcutLabel, resolveShortcutCommand } from "~/keybindings";
+import { isMacPlatform } from "~/lib/utils";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { observeResize } from "~/lib/observeResize";
 
 import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
@@ -78,18 +82,34 @@ const KEYS: Partial<Record<ComposerFormat, { key: string; shiftKey?: boolean }>>
 };
 const NO_FORMATS: ComposerFormat[] = [];
 
-function shortcutOf(format: ComposerFormat): string | null {
+/** The text style's own shortcut, unless a command of the app has the same keys and takes them. */
+function shortcutOf(
+  format: ComposerFormat,
+  keybindings: ResolvedKeybindingsConfig,
+  hasMarkedText: boolean,
+): string | null {
   const keys = KEYS[format];
-  return keys
-    ? formatShortcutLabel({
-        metaKey: false,
-        ctrlKey: false,
-        altKey: false,
-        shiftKey: false,
-        modKey: true,
-        ...keys,
-      })
-    : null;
+  if (!keys) return null;
+  const isMac = isMacPlatform(navigator.platform);
+  const event = {
+    key: keys.key,
+    shiftKey: keys.shiftKey ?? false,
+    altKey: false,
+    metaKey: isMac,
+    ctrlKey: !isMac,
+  };
+  const taken =
+    resolveShortcutCommand(event, keybindings, { context: { composerFocus: true } }) !== null;
+  // The app leaves Mod+B to the text only while some of it is marked.
+  if (taken && !(format === "bold" && hasMarkedText)) return null;
+  return formatShortcutLabel({
+    key: keys.key,
+    shiftKey: event.shiftKey,
+    altKey: false,
+    metaKey: false,
+    ctrlKey: false,
+    modKey: true,
+  });
 }
 
 /** The message box has its row of buttons only where it shows formatting, in the VS Code-like layout. */
@@ -114,11 +134,19 @@ export function ComposerFormatBar({
 }) {
   const gt = useGT();
   const listAssist = useClientSettings((settings) => settings.composerListAssist);
-  const active =
-    useEditorState({
-      editor,
-      selector: ({ editor: current }) => (current ? readComposerFormats(current.state) : null),
-    }) ?? NO_FORMATS;
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const text = useEditorState({
+    editor,
+    selector: ({ editor: current }) =>
+      current
+        ? {
+            formats: readComposerFormats(current.state),
+            hasMarkedText: !current.state.selection.empty,
+          }
+        : null,
+  });
+  const active = text?.formats ?? NO_FORMATS;
+  const hasMarkedText = text?.hasMarkedText ?? false;
   const [sizes, setSizes] = useState<FormatBarSizes | null>(null);
   const formattedRef = useRef(false);
 
@@ -187,7 +215,8 @@ export function ComposerFormatBar({
     >
       {shown.map(({ format, group }, index) => {
         const Icon = format === "attach" ? null : ICONS[format];
-        const shortcut = format === "attach" ? null : shortcutOf(format);
+        const shortcut =
+          format === "attach" ? null : shortcutOf(format, keybindings, hasMarkedText);
         return (
           <Fragment key={format}>
             {index > 0 && shown[index - 1]!.group !== group ? (
@@ -266,7 +295,7 @@ export function ComposerFormatBar({
                 );
               }
               const Icon = ICONS[format];
-              const shortcut = shortcutOf(format);
+              const shortcut = shortcutOf(format, keybindings, hasMarkedText);
               const select = () => {
                 formattedRef.current = true;
                 run(format);

@@ -3325,11 +3325,23 @@ code {
 :root[data-layout-mode="vscode"] [data-chat-composer-surface] {
   --contrast-accent: color-mix(in srgb, var(--contrast-foreground) 18%, transparent);
   --contrast-accent-foreground: var(--contrast-foreground);
+}
 
-  [data-chat-composer-footer] > * [data-slot="button"] {
-    --primary: var(--contrast-foreground);
-    --primary-foreground: var(--chat-composer-glass-surface);
-  }
+/* Its cards and small windows have the same black on white, or white on black, as send. */
+:root[data-layout-mode="vscode"]
+  :is([data-slot="composer-shell"], [data-plain-buttons])
+  [class~="bg-primary"]:is(button, [data-slot="button"]) {
+  --primary: var(--contrast-foreground);
+  --primary-foreground: var(--chat-composer-glass-surface, var(--background));
+  box-shadow: none;
+}
+
+:root[data-layout-mode="vscode"]
+  :is([data-picture-label], [data-plain-buttons])
+  [data-slot="input-control"] {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-inset-ring-shadow: 0 0 #0000;
+  box-shadow: none;
 }
 
 [data-composer-format-bar] {

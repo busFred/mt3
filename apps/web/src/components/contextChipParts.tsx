@@ -14,6 +14,7 @@ import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
 import { preloadPullRequestDetailPanel } from "./chat/rightPanelSurfacePreload";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { useLayoutMode } from "~/hooks/useSettings";
 import { PictureLabel } from "./media/PictureLabel";
 
 export const PULL_REQUEST_CHIP_KINDS = {
@@ -173,17 +174,18 @@ export function ImageChipButton({
   disabled?: boolean | undefined;
 }) {
   const gt = useGT();
+  const inEditorLayout = useLayoutMode() === "vscode";
   const label = suffix
     ? gt`Image attachment, ${{ name }}, ${{ size }}, ${{ status: suffix }}`
     : gt`Image attachment, ${{ name }}, ${{ size }}`;
   const reference = <AttachmentReferenceLabel name={name} suffix={suffix} />;
   const button = <button type="button" disabled={disabled} />;
-  if (number !== undefined)
+  if (number !== undefined || inEditorLayout)
     return (
       <PictureLabel
         number={number}
         render={button}
-        aria-label={gt`Picture ${{ number }}. ${{ label }}`}
+        aria-label={number === undefined ? label : gt`Picture ${{ number }}. ${{ label }}`}
         {...props}
       >
         {reference}
