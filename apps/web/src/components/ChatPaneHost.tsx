@@ -119,8 +119,9 @@ import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
 import { showLinkedCitation } from "../lib/assistantCitationNavigation";
-import { observeResize } from "../lib/observeResize";
 import { scrollStripByWheel } from "../lib/stripWheel";
+import { keepTabInView } from "../lib/keepTabInView";
+import { observeResize } from "../lib/observeResize";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { cn } from "../lib/utils";
 import { isMenuFromOpenKey, openContextMenuFromKeyboard } from "../contextMenuSource";
@@ -240,21 +241,6 @@ function usePaneTabTitle(target: PaneTab) {
   );
   if (!isChatTab(target)) return toolTitle;
   return title ?? (target.kind === "draft" ? gt`New thread` : gt`Thread`);
-}
-
-// Attached only while a tab is active. The strip often has no width yet when the pane mounts, so
-// the active tab is scrolled back into view whenever the strip resizes too.
-function scrollTabIntoView(node: HTMLDivElement | null) {
-  const strip = node?.closest<HTMLElement>("[data-chat-pane-tabs]");
-  if (!node || !strip) return;
-  return observeResize([strip, node], () => {
-    // Splitter drags resize the strip every frame; only scroll when the tab is actually cut off.
-    const tab = node.getBoundingClientRect();
-    const view = strip.getBoundingClientRect();
-    if (tab.left < view.left || tab.right > view.right) {
-      node.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  });
 }
 
 function PaneTabIcon({ tab }: { tab: PaneTab }) {
@@ -576,7 +562,7 @@ function PaneTabFrame({
   const menuPressed = useRef(false);
   return (
     <div
-      ref={selected ? scrollTabIntoView : undefined}
+      ref={selected ? keepTabInView : undefined}
       data-chat-pane-tab=""
       data-needs-you={needsYou}
       onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
