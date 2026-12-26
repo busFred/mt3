@@ -732,9 +732,11 @@ function UserTimelineRow({
   const [expanded, setExpanded] = useTimelineRowState("agent-message", false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const canOpenThreads = use(SideThreadsOpenContext);
-  const senderTitle =
-    useThreadTitle(folded && canOpenThreads ? senderRef : null, ctx.activeThreadEnvironmentId) ||
-    sender?.title?.trim();
+  const threadTitle = useThreadTitle(
+    folded && canOpenThreads ? senderRef : null,
+    ctx.activeThreadEnvironmentId,
+  );
+  const senderTitle = row.message.programName ?? (threadTitle || sender?.title?.trim());
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });

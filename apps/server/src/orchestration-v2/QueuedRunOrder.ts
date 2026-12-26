@@ -378,6 +378,8 @@ function agentSender(message: OrchestrationV2ConversationMessage): string {
   if (isServerWake(message)) return "T3 Code";
   if (message.scheduledTaskId !== undefined)
     return `T3 Code's scheduled task ${JSON.stringify(message.scheduledTaskId)}`;
+  if (message.programName !== undefined)
+    return `the program ${JSON.stringify(message.programName)}`;
   if (!isFromThread(message)) return "an agent outside T3 Code's threads, through its tools";
   return message.linkedSender === undefined
     ? `the agent in T3 thread ${JSON.stringify(message.senderThreadId)}`
@@ -444,13 +446,20 @@ function batchedAgentMessagesText(
 
 /** Whether both came from the same agent, here or in a linked environment. */
 export function sameAgentSender(
-  left: Pick<OrchestrationV2ConversationMessage, "createdBy" | "senderThreadId" | "linkedSender">,
-  right: Pick<OrchestrationV2ConversationMessage, "createdBy" | "senderThreadId" | "linkedSender">,
+  left: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "senderThreadId" | "linkedSender" | "programName"
+  >,
+  right: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "senderThreadId" | "linkedSender" | "programName"
+  >,
 ): boolean {
   return (
     left.createdBy === "agent" &&
     right.createdBy === "agent" &&
     left.senderThreadId === right.senderThreadId &&
+    left.programName === right.programName &&
     left.linkedSender?.environmentId === right.linkedSender?.environmentId &&
     left.linkedSender?.threadId === right.linkedSender?.threadId
   );
@@ -499,14 +508,16 @@ export function batchedAgentMessage(
   const sameSender = messages.every(
     (message) =>
       message.senderThreadId === head.senderThreadId &&
+      message.programName === head.programName &&
       message.linkedSender?.threadId === head.linkedSender?.threadId &&
       message.linkedSender?.environmentId === head.linkedSender?.environmentId,
   );
-  const { senderThreadId, linkedSender, ...rest } = head;
+  const { senderThreadId, linkedSender, programName, ...rest } = head;
   return {
     ...rest,
     ...(sameSender && senderThreadId !== undefined ? { senderThreadId } : {}),
     ...(sameSender && linkedSender !== undefined ? { linkedSender } : {}),
+    ...(sameSender && programName !== undefined ? { programName } : {}),
     ...(wakes !== undefined && everyMessage.every(isServerWake)
       ? { notification: wakes.notification }
       : {}),

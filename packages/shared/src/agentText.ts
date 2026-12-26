@@ -243,7 +243,8 @@ export function withEditedAnswer(
 }
 
 export interface CarriedMessageSender {
-  readonly kind: "agent" | "tools" | "scheduled-task" | "server";
+  readonly kind: "agent" | "tools" | "scheduled-task" | "server" | "program";
+  readonly programName?: string;
   readonly threadId?: string;
   readonly environmentId?: string;
   readonly scheduledTaskId?: string;
@@ -287,6 +288,7 @@ const FRAMED_HEADER = new RegExp(
 const AGENT_SENDER =
   /^the agent in T3 thread ("(?:[^"\\]|\\.)*")(?: on linked environment ("(?:[^"\\]|\\.)*"))?$/;
 const SCHEDULED_SENDER = /^T3 Code's scheduled task ("(?:[^"\\]|\\.)*")$/;
+const PROGRAM_SENDER = /^the program ("(?:[^"\\]|\\.)*")$/;
 const TASKS_SENDER = "T3 Code about finished delegated tasks";
 const TASK_STATUS = "(completed|failed|cancelled|interrupted)";
 const TASK_END = String.raw`(?:\. Use task_status with taskId \S+ to read the result\.(?=\n\n|$)|:\n)`;
@@ -302,6 +304,8 @@ function senderOf(text: string): CarriedMessageSender | null {
   if (text === "an agent outside T3 Code's threads, through its tools") return { kind: "tools" };
   const task = SCHEDULED_SENDER.exec(text)?.[1];
   if (task !== undefined) return { kind: "scheduled-task", scheduledTaskId: unquote(task) };
+  const program = PROGRAM_SENDER.exec(text)?.[1];
+  if (program !== undefined) return { kind: "program", programName: unquote(program) };
   const agent = AGENT_SENDER.exec(text);
   if (agent === null) return null;
   return {

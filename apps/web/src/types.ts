@@ -93,6 +93,8 @@ export interface ChatMessage {
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: OrchestrationV2LinkedSender;
+  /** The program that sent it. */
+  readonly programName?: string;
   readonly idleCompaction?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2IdleCompaction;
   /** Queued messages from other threads' agents that this one carries, each with its sender. */
   readonly batchedMessageCount?: number;

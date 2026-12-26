@@ -37,7 +37,7 @@ export function CarriedMessages(props: {
 function CarriedMessageHeader({ message }: { readonly message: CarriedMessage }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
-  const { kind, threadId, environmentId } = message.sender;
+  const { kind, threadId, environmentId, programName } = message.sender;
   const ref =
     threadId === undefined
       ? null
@@ -53,7 +53,9 @@ function CarriedMessageHeader({ message }: { readonly message: CarriedMessage })
       ? "T3 Code"
       : kind === "scheduled-task"
         ? gt`Automation`
-        : (title ?? gt({ context: "sender of a message from another agent" })`Agent`);
+        : (programName ??
+          title ??
+          gt({ context: "sender of a message from another agent" })`Agent`);
   return (
     <p className="flex min-w-0 items-baseline gap-2 text-message-foreground/80">
       <ThreadName threadId={threadId} environmentId={environmentId} name={label} />
