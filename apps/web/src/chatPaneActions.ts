@@ -77,6 +77,8 @@ import {
 import { mSource as m } from "gt-react";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readThreadShell } from "./state/entities";
+import { leaveTabFront, readShownTabs, readTabFront } from "./tabFront";
+import { storedTabIndex } from "./tabFront.logic";
 import { knownTerminalSessionsAtom } from "./state/terminalSessions";
 import { environmentThreadShells } from "./state/threads";
 import { useTerminalUiStateStore } from "./terminalUiStateStore";
@@ -728,7 +730,7 @@ export function openThreadInChatPane(
 
 export function jumpToChatTab(router: AnyRouter, index: number, windowId: number) {
   const pane = focusedChatPane(currentChatPaneLayout(windowId));
-  const tab = pane?.tabs[index];
+  const tab = pane && readShownTabs(pane)[index];
   if (tab) void showPaneTab(router, tab, { windowId });
 }
 
@@ -887,11 +889,19 @@ export function dropChatPaneTab(target: PaneTab, drop: ChatPaneDrop, dragged?: n
     reportStaysInMainWindow();
     return;
   }
-  const next = layoutsAfterDrop(layouts, resolved, drop, from);
+  const pane = chatPanes(windowPaneLayout(layouts, windowId).root).find(
+    ({ id }) => id === drop.paneId,
+  );
+  const place =
+    pane === undefined || drop.index === undefined
+      ? drop
+      : { ...drop, index: storedTabIndex(pane.tabs, readTabFront(pane.id), drop.index) };
+  const next = layoutsAfterDrop(layouts, resolved, place, from);
   if (next === null) {
     reportSplitUnavailable();
     return;
   }
+  leaveTabFront(chatTabKey(resolved));
   updatePaneLayouts(() => next);
   if (from === MAIN_PANE_WINDOW && windowId !== from)
     void followPaneFocus(mainRouter, { replace: true });

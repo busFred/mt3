@@ -1,0 +1,42 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { expect, it } from "vite-plus/test";
+
+import { chatTabKey, type PaneTab } from "./chatPaneLayout.logic";
+import { nextTabFront, storedTabIndex, tabsWithFront } from "./tabFront.logic";
+
+const chat = (name: string): PaneTab => ({
+  kind: "server",
+  threadRef: { environmentId: EnvironmentId.make("machine"), threadId: ThreadId.make(name) },
+});
+const [a, b, c, d] = ["a", "b", "c", "d"].map(chat) as [PaneTab, PaneTab, PaneTab, PaneTab];
+const keys = (...tabs: PaneTab[]) => tabs.map(chatTabKey);
+
+it("shows waiting tabs first and gives them their place back, whatever happened to the others", () => {
+  const front = nextTabFront({ waiting: keys(d, b), activeTabKey: chatTabKey(a), front: [] });
+  expect(tabsWithFront([a, b, c, d], front)).toEqual([d, b, a, c]);
+
+  // One is answered, one was closed and one opened meanwhile.
+  const later = nextTabFront({ waiting: keys(d), activeTabKey: chatTabKey(c), front });
+  expect(tabsWithFront([b, c, d], later)).toEqual([d, b, c]);
+  expect(tabsWithFront([b, c, d], [])).toEqual([b, c, d]);
+});
+
+it("leaves the open tab where it is until the user goes to another one", () => {
+  const waiting = keys(c);
+  const whileOpen = nextTabFront({ waiting, activeTabKey: chatTabKey(c), front: [] });
+  expect(tabsWithFront([a, b, c], whileOpen)).toEqual([a, b, c]);
+  const afterwards = nextTabFront({ waiting, activeTabKey: chatTabKey(a), front: whileOpen });
+  expect(tabsWithFront([a, b, c], afterwards)).toEqual([c, a, b]);
+  // Opened at the front, it stays there too.
+  expect(nextTabFront({ waiting, activeTabKey: chatTabKey(c), front: afterwards })).toEqual(
+    afterwards,
+  );
+});
+
+it("stores a dropped tab beside the one it was dropped before", () => {
+  const front = keys(d);
+  // Shown: d a b c.
+  expect([0, 1, 2, 3, 4].map((shown) => storedTabIndex([a, b, c, d], front, shown))).toEqual([
+    0, 0, 1, 2, 4,
+  ]);
+});

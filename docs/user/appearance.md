@@ -44,6 +44,8 @@ A thread has the same menu wherever you right-click it: in the sessions list, on
 
 Right-click a tab, or press `Shift+F10` on it, to close it, the others, those to its right, or all tabs in the group. You are asked once before terminals end. The menu also has actions for that kind of tab, such as **Copy path** for a file or **Duplicate** for a browser.
 
+The tab of a chat that waits for you comes to the front of its row, the longest wait first, and goes back to its place once you answer. The tab you have open stays where it is, and no tab moves while you point at the row, drag a tab or have a menu open. Drag a waiting tab to give it another place.
+
 Drag a chat or tab into another group’s tab bar or center to open it there. Drop it on an edge to split the group in that direction. Alt-click (Option-click on macOS) or choose **Open to the side** to split to the right.
 
 ### Use several windows

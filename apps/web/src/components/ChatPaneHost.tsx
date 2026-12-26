@@ -132,6 +132,7 @@ import { getTerminalFocusOwner, preserveFocusOnPanePointer } from "../lib/termin
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readThreadPreviewState, useThreadPreviewState } from "../previewStateStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+import { useShownTabs } from "../tabFront";
 import {
   type CommandHandlers,
   dispatchMenuAction,
@@ -222,6 +223,7 @@ import { ProjectFavicon } from "./ProjectFavicon";
 import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { resolveSidebarStatusDot, SidebarDottedIcon } from "./sidebar/SidebarStatusDot";
 import { needsYouSurfaceClassName } from "./sidebar/needsYouSurface";
+import { useHeldTabRows, useTabFront } from "./useTabFront";
 import { useTabNeedsYou, WaitingTabMark } from "./WaitingTabs";
 
 function usePaneTabTitle(target: PaneTab) {
@@ -282,6 +284,7 @@ function RecentTabOption({
   onSelect: () => void;
 }) {
   const title = usePaneTabTitle(tab);
+  const needsYou = useTabNeedsYou(tab);
   return (
     <button
       type="button"
@@ -289,7 +292,10 @@ function RecentTabOption({
       aria-selected={selected}
       ref={selected ? (node) => node?.scrollIntoView({ block: "nearest" }) : undefined}
       onClick={onSelect}
-      className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground"
+      className={cn(
+        "relative flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground",
+        needsYou && needsYouSurfaceClassName(needsYou, false),
+      )}
     >
       <PaneTabIcon tab={tab} />
       <span className="truncate">{title}</span>
@@ -302,13 +308,23 @@ function RecentTabAnnouncement({ tab }: { tab: PaneTab }) {
   return <>{title}</>;
 }
 
-function ChatPaneTabSwitcher({ pane, enabled }: { pane: ChatPane; enabled: boolean }) {
+function ChatPaneTabSwitcher({
+  pane,
+  tabs,
+  enabled,
+}: {
+  pane: ChatPane;
+  /** In the order their row shows. */
+  tabs: readonly PaneTab[];
+  enabled: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const view = useOwnerWindow();
   const anchor = useRef<HTMLSpanElement>(null);
   const history = useRef<PaneTab[]>([]);
   const [picker, setPicker] = useState<{ tabs: PaneTab[]; index: number } | null>(null);
+  useHeldTabRows(picker !== null);
   // Keyup can arrive before React commits the first picker render.
   const pending = useRef<PaneTab | null>(null);
   const finish = useStableCallback((tab: PaneTab | null) => {
@@ -326,7 +342,7 @@ function ChatPaneTabSwitcher({ pane, enabled }: { pane: ChatPane; enabled: boole
       history.current = [];
       return;
     }
-    const remaining = new Map(pane.tabs.map((tab) => [chatTabKey(tab), tab]));
+    const remaining = new Map(tabs.map((tab) => [chatTabKey(tab), tab]));
     const recent = [active];
     remaining.delete(chatTabKey(active));
     for (const tab of history.current) {
@@ -337,15 +353,15 @@ function ChatPaneTabSwitcher({ pane, enabled }: { pane: ChatPane; enabled: boole
     }
     recent.push(...remaining.values());
     history.current = recent;
-    if (!enabled || pane.tabs.length < 2) return;
+    if (!enabled || tabs.length < 2) return;
     const cycle = (mru: boolean, direction: 1 | -1) => (event: KeyboardEvent) => {
       if (isCommandPaletteOpen(view)) return false;
       event.preventDefault();
       event.stopPropagation();
-      const tabs = mru ? recent : pane.tabs;
+      const order = mru ? recent : tabs;
       const current = mru ? (pending.current ?? active) : active;
-      const index = (tabs.indexOf(current) + direction + tabs.length) % tabs.length;
-      const tab = tabs[index]!;
+      const index = (order.indexOf(current) + direction + order.length) % order.length;
+      const tab = order[index]!;
       if (!mru || !event.ctrlKey) finish(tab);
       else {
         pending.current = tab;
@@ -383,7 +399,7 @@ function ChatPaneTabSwitcher({ pane, enabled }: { pane: ChatPane; enabled: boole
       view.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [enabled, finish, pane, view]);
+  }, [enabled, finish, pane, tabs, view]);
 
   return (
     <>
@@ -803,14 +819,18 @@ function OtherPaneTabs({ panes, before }: { panes: readonly ChatPane[]; before: 
           aria-label={gt`Another group`}
           className="flex shrink-0 items-stretch gap-0.5"
         >
-          {pane.tabs.map((tab) => (
-            <OtherPaneTab key={chatTabKey(tab)} pane={pane} tab={tab} />
-          ))}
+          <OtherPaneTabsInOrder pane={pane} />
         </div>
         {before ? line : null}
       </Fragment>
     );
   });
+}
+
+function OtherPaneTabsInOrder({ pane }: { pane: ChatPane }) {
+  return useShownTabs(pane).map((tab) => (
+    <OtherPaneTab key={chatTabKey(tab)} pane={pane} tab={tab} />
+  ));
 }
 
 function OtherPaneTab({ pane, tab }: { pane: ChatPane; tab: PaneTab }) {
@@ -840,10 +860,12 @@ const TAB_FILTER_THRESHOLD = 8;
 /** The group's tabs as menu rows, then its other entries. */
 function GroupMenuItems({
   pane,
+  tabs,
   filterable,
   children,
 }: {
   pane: ChatPane;
+  tabs: readonly PaneTab[];
   filterable: boolean;
   children: ReactNode;
 }) {
@@ -855,7 +877,7 @@ function GroupMenuItems({
         <MenuGroup>
           <MenuGroupLabel>{gt`Open tabs`}</MenuGroupLabel>
           <MenuRadioGroup value={pane.activeTabKey}>
-            {pane.tabs.map((tab) => (
+            {tabs.map((tab) => (
               <GroupMenuTab key={chatTabKey(tab)} pane={pane} tab={tab} query={query} />
             ))}
             <p className="hidden px-2 py-1 text-sm text-muted-foreground only:block">
@@ -900,6 +922,7 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
   const gt = useGT();
   const router = useRouter();
   const title = usePaneTabTitle(tab);
+  const needsYou = useTabNeedsYou(tab);
   const row = useRef<HTMLDivElement>(null);
   const needle = foldSearchText(query.trim());
   if (needle !== "" && !foldSearchText(title).includes(needle)) return null;
@@ -915,7 +938,10 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
   return (
     <div
       ref={row}
-      className="group/menu-tab relative"
+      className={cn(
+        "group/menu-tab relative",
+        needsYou && needsYouSurfaceClassName(needsYou, false),
+      )}
       onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onAuxClick={(event) => {
         if (event.button === 1) close();
@@ -1051,11 +1077,17 @@ function PaneGroup({
     "rightPanel.new",
     { context: { rightPanelOpen: true, terminalFocus: false } },
   );
-  const attachTabStrip = (strip: HTMLDivElement | null) =>
-    strip ? scrollStripByWheel(strip) : undefined;
+  const strip = useRef<HTMLDivElement>(null);
+  const attachTabStrip = (element: HTMLDivElement | null) => {
+    strip.current = element;
+    return element ? scrollStripByWheel(element) : undefined;
+  };
+  useTabFront(pane, strip);
+  const tabs = useShownTabs(pane);
   const place = panes.indexOf(pane);
   const withoutRoom = singleGroup && !maximized && focused;
   const [actionsOpen, setActionsOpen] = useState(false);
+  useHeldTabRows(actionsOpen);
   // An open menu keeps its field: closing a tab in it can pass the threshold.
   const hasManyTabs = pane.tabs.length > TAB_FILTER_THRESHOLD;
   const [tabsFilterable, setTabsFilterable] = useState(hasManyTabs);
@@ -1075,7 +1107,7 @@ function PaneGroup({
         <ChevronDownIcon />
       </SharedTooltipTrigger>
       <MenuPopup align="end">
-        <GroupMenuItems pane={pane} filterable={tabsFilterable}>
+        <GroupMenuItems pane={pane} tabs={tabs} filterable={tabsFilterable}>
           <MenuItem
             disabled={!canSplit.right}
             onClick={() => splitEmptyPane(router, pane.id, "right")}
@@ -1149,7 +1181,7 @@ function PaneGroup({
         data-drag-region-clipped-no-drag=""
         className="flex min-w-0 gap-0.5 self-end overflow-x-auto [scrollbar-width:none]"
       >
-        <WaitingTabMark pane={pane} end={false} />
+        <WaitingTabMark tabs={tabs} end={false} />
         {withoutRoom ? <OtherPaneTabs panes={panes.slice(0, place)} before /> : null}
         <div
           role="tablist"
@@ -1163,7 +1195,6 @@ function PaneGroup({
             )
               return;
             const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-            const { tabs } = pane;
             const index = tabs.findIndex((tab) => chatTabKey(tab) === pane.activeTabKey);
             const next =
               event.key === "Home"
@@ -1183,7 +1214,7 @@ function PaneGroup({
             });
           }}
         >
-          {pane.tabs.map((tab) =>
+          {tabs.map((tab) =>
             tab.kind === "tool" ? (
               <ToolPaneTab
                 key={chatTabKey(tab)}
@@ -1197,7 +1228,7 @@ function PaneGroup({
           )}
         </div>
         {withoutRoom ? <OtherPaneTabs panes={panes.slice(place + 1)} before={false} /> : null}
-        <WaitingTabMark pane={pane} end />
+        <WaitingTabMark tabs={tabs} end />
       </div>
       <Menu open={menuOpen} onOpenChange={onMenuOpenChange}>
         <SharedTooltipTrigger
@@ -1247,7 +1278,7 @@ function PaneGroup({
         singleGroup && !focused ? "hidden" : "flex flex-col",
       )}
     >
-      <ChatPaneTabSwitcher pane={pane} enabled={focused && !background} />
+      <ChatPaneTabSwitcher pane={pane} tabs={tabs} enabled={focused && !background} />
       {inTitleBar ? createPortal(tabBar, titleBar) : tabBar}
       <div
         className="flex min-h-0 flex-1 overflow-hidden rounded-b-lg"

@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
-import { type ChatPane, chatTabKey, type PaneTab } from "../chatPaneLayout.logic";
+import { chatTabKey, type PaneTab } from "../chatPaneLayout.logic";
 import { cn } from "../lib/utils";
 import { environmentThreadShells } from "../state/threads";
 import { chatsNeedingYou, type NeedsYouKind } from "./sidebar/needsYou.logic";
@@ -23,6 +23,16 @@ const chatsNeedingYouAtom = Atom.make((get) => {
   return chatsNeedingYou(threads, new Date(now).toISOString());
 }).pipe(Atom.withLabel("web-chats-needing-you"));
 
+/** The keys of the tabs that wait for the user, one a line, in the order of the session list. */
+export const waitingTabKeysAtom = Atom.make((get) =>
+  [...get(chatsNeedingYouAtom).keys()]
+    .flatMap((key) => {
+      const threadRef = parseScopedThreadKey(key);
+      return threadRef ? [chatTabKey({ kind: "server", threadRef })] : [];
+    })
+    .join("\n"),
+).pipe(Atom.withLabel("web-waiting-tab-keys"));
+
 const kindOf = (tab: PaneTab, chats: ReadonlyMap<string, NeedsYouKind>) =>
   tab.kind === "server" ? chats.get(scopedThreadKey(tab.threadRef)) : undefined;
 
@@ -34,14 +44,20 @@ export const useTabNeedsYou = (tab: PaneTab): NeedsYouKind | undefined =>
  * At one end of the strip: a mark for a waiting tab that is scrolled out of sight there. It stands
  * in the strip itself and sticks to its end, so nothing has to follow the scrolling.
  */
-export function WaitingTabMark({ pane, end }: { readonly pane: ChatPane; readonly end: boolean }) {
+export function WaitingTabMark({
+  tabs,
+  end,
+}: {
+  readonly tabs: readonly PaneTab[];
+  readonly end: boolean;
+}) {
   const waiting = useAtomValue(chatsNeedingYouAtom, (chats) =>
-    pane.tabs
+    tabs
       .filter((tab) => kindOf(tab, chats) !== undefined)
       .map(chatTabKey)
       .join(" "),
   );
-  return waiting === "" ? null : <Mark key={`${waiting}:${pane.tabs.length}`} end={end} />;
+  return waiting === "" ? null : <Mark key={`${waiting}:${tabs.length}`} end={end} />;
 }
 
 function Mark({ end }: { readonly end: boolean }) {

@@ -367,13 +367,17 @@ function startTabDrag(event: PointerEvent, target: PaneTab, title: string, fromS
   const source = eventDocument(event).defaultView ?? window;
   const label = { title, count: 1 };
   let drag: ReturnType<typeof tabDrag> | null = null;
+  let release = () => {};
   return new SidebarPointerSensor({
     event,
     active: target.kind === "draft" ? target.draftId : target.threadRef.threadId,
     options: {
       distance: 6,
       onAttach: () => {},
-      onFinish: endThreadContextDrag,
+      onFinish: () => {
+        endThreadContextDrag();
+        release();
+      },
       onMove: (point) => {
         drag?.move(point, label);
         return true;
@@ -382,6 +386,7 @@ function startTabDrag(event: PointerEvent, target: PaneTab, title: string, fromS
     },
     onStart: () => {
       if (!fromSidebar) loadedVscodeLayout()?.keepChatPaneTab(target);
+      release = loadedVscodeLayout()?.holdTabRows() ?? release;
       drag = tabDrag(source, target, fromSidebar);
     },
     onMove: () => {},

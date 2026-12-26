@@ -37,3 +37,4 @@ export {
 } from "../chatPaneActions";
 export { installChatPaneNavigation } from "../toolTabBridge";
 export { windowPositionsKnown } from "../paneWindows";
+export { holdTabRows } from "../tabFront";

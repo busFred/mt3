@@ -465,6 +465,18 @@ grep -n '"relative -mb-px after:' apps/web/src/components/sidebar/SidebarSection
 grep -n 'props.sessionRow ? "isolate"' apps/web/src/components/sidebar/SidebarThreadRow.tsx
 ```
 
+**A tab that waits for the user stands first in its row** and goes back after the answer, in the order of
+the list. It is only shown there: the stored order never changes, so whatever counts places in the row
+(Ctrl+1 to 9, next tab, "Close to the right", a drop, the arrow's list) reads `readShownTabs` or
+`useShownTabs`, not `pane.tabs`. Nothing moves while the user is at the row, and the open tab stays. Expect two lines, then
+one line each:
+
+```bash
+grep -n 'readShownTabs(pane)' apps/web/src/chatPaneActions.ts apps/web/src/components/usePaneTabMenu.ts
+grep -n 'storedTabIndex(pane.tabs' apps/web/src/chatPaneActions.ts
+grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
+```
+
 **Pinned and waiting sessions** show the title over the full width, up to two lines, and below it one
 line with the project's icon and name, the dot and the time. Arrow or state icon and title stand in the
 columns of a project's row. No grip: the row itself is dragged, on touch after a hold. Over the list a

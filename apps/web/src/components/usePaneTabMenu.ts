@@ -31,6 +31,7 @@ import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
 import type { ThreadActionMenuId } from "./threadActionMenu.logic";
 import { useEnvironmentSupportsServerBrowser } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
+import { holdTabRows, readShownTabs } from "../tabFront";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import { copyWorkspaceFilePath } from "./chat/useRightPanelActions";
 import { previewBridge } from "./preview/previewBridge";
@@ -78,8 +79,10 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
     const api = readLocalApi();
     if (!api) return;
     const key = chatTabKey(tab);
-    const others = pane.tabs.filter((other) => chatTabKey(other) !== key);
-    const after = pane.tabs.slice(pane.tabs.findIndex((other) => chatTabKey(other) === key) + 1);
+    // As the row shows them: what stands to the right of a tab is what the user sees there.
+    const shown = readShownTabs(pane);
+    const others = shown.filter((other) => chatTabKey(other) !== key);
+    const after = shown.slice(shown.findIndex((other) => chatTabKey(other) === key) + 1);
     const entries: ReadonlyArray<TabMenuEntry> = [
       ...(pane.previewTabKey === key
         ? [{ label: gt`Keep open`, run: () => keepChatPaneTab(tab) }]
@@ -114,11 +117,10 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
       { label: gt`Close all in this group`, run: () => void closeChatPane(router, pane) },
     ];
     const menu = menuOfEntries(entries);
-    const chosen = await api.contextMenu.show(
-      menu.items,
-      { x: event.clientX, y: event.clientY },
-      contextMenuSourceOf(event),
-    );
+    const release = holdTabRows();
+    const chosen = await api.contextMenu
+      .show(menu.items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
+      .finally(release);
     if (chosen !== null) menu.run(chosen);
   };
 }
