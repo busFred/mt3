@@ -335,6 +335,13 @@ git grep -n 'Selawik, "Inter Variable"' -- apps/web/index.html apps/web/src/inde
 vp test run apps/web/src/appearanceFonts.test.ts apps/web/src/settingsWindow/everywhere/olderSizeChoices.browser.test.ts
 ```
 
+**Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside
+an edge that resized the window. Since Electron 42 that edge lies outside the page. Expect no line:
+
+```bash
+git grep -n 'right-resize-inset' -- apps/web/src
+```
+
 **No rounded corners in the VS Code-like layout,** in any window, menu or dialog. Only circles by meaning
 stay: status dots, switches and knobs, radio buttons, spinners, avatars, the send button. New upstream
 code with a radius of its own needs `--roundness` (docs/internals/10). Expect `--roundness: 0` once, and no
