@@ -321,6 +321,9 @@ import { useProjectRowColors } from "../state/projectColors";
 import { listNeedsYou, type NeedsYouEntry } from "./sidebar/needsYou.logic";
 import type { NeedsYouKind } from "./sidebar/needsYouKind";
 import { mostUrgentSidebarDot } from "./sidebar/SidebarStatusDot";
+import { onCollapseSessionListRequested } from "./sidebar/collapseRequest";
+import { keepUnderPointer } from "./sidebar/keepUnderPointer";
+import { closeSessions } from "./sidebar/openSessions";
 import { createNeedsYouFlash } from "./sidebar/needsYouFlash";
 import { useVscodeLayout } from "../vscodeLayout";
 import { registerListedInSection } from "./sidebar/listedInSection";
@@ -555,6 +558,21 @@ const sidebarViewport = (content: HTMLElement | null) =>
 function scrollSidebarToTop(content: HTMLElement | null) {
   sidebarViewport(content)?.scrollTo({ top: 0 });
   content?.ownerDocument.querySelector("[data-sidebar-list-top]")?.scrollTo({ top: 0 });
+}
+
+/** The threads, each with the ones its sections list. */
+function withSectionThreads(
+  threads: readonly EnvironmentThreadShell[],
+  sectionsByOwner: ThreadSectionPlacement["sectionsByOwner"],
+) {
+  if (sectionsByOwner.size === 0) return threads;
+  return threads.flatMap((thread) => [
+    thread,
+    ...(sectionsByOwner.get(threadShellKey(thread)) ?? []).flatMap(({ open, settled }) => [
+      ...open,
+      ...settled,
+    ]),
+  ]);
 }
 
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
@@ -877,6 +895,11 @@ function useSidebarThreads(input: {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
+    collapseProjectFolders: () =>
+      setProjectExpanded(
+        projectFolders?.flatMap(({ group }) => sidebarFolderExpansionKeys(group)) ?? [],
+        false,
+      ),
     toggleProjectFolderShowAll: (projectKey: string) =>
       setShowAllFolderKeys((current) => {
         const next = new Set(current);
@@ -1674,6 +1697,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       group: SidebarProjectSnapshot,
       position: { x: number; y: number },
       source: ContextMenuSource,
+      collapseSessions: (() => void) | null,
     ) => {
       const api = readLocalApi();
       if (!api) return;
@@ -1682,6 +1706,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
+              ...(collapseSessions
+                ? [{ id: "collapse-sessions", label: gt`Collapse sessions` }]
+                : []),
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1700,6 +1727,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
+            return;
+          case "collapse-sessions":
+            collapseSessions?.();
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -1747,6 +1777,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedFolders,
     settledFolders,
     toggleProjectFolder,
+    collapseProjectFolders,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
     visibleSnoozedThreads,
@@ -2875,6 +2906,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
+  const collapseSessionList = useStableCallback(() => {
+    collapseProjectFolders();
+    closeSessions(
+      workspaceId,
+      withSectionThreads(visibleThreads, placement.sectionsByOwner).map(threadShellKey),
+    );
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the command palette asks this list to close what is open
+  useEffect(
+    () => (vscodeLayout ? onCollapseSessionListRequested(collapseSessionList) : undefined),
+    [collapseSessionList, vscodeLayout],
+  );
   const listId = useId();
   const listsWorkspaces = vscodeLayout && workspaceId === null && workspacesOffered && !isMobile;
   const [workspacesExpanded, setWorkspacesExpanded] = useLocalStorage(
@@ -4683,6 +4726,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       dragState === null || isContextDrag
                         ? undefined
                         : groupOutlines.get(dragState.activeKey);
+                    const hasItems = (threadKey: string) =>
+                      placement.sectionsByOwner.has(threadKey) ||
+                      !!sessionChildren?.childrenBySession.get(threadKey)?.length ||
+                      !!sessionTasks?.get(threadKey)?.length ||
+                      sessionItemKeys?.has(threadKey) === true;
                     const renderThreadRow = (
                       thread: EnvironmentThreadShell,
                       section: SidebarSection,
@@ -4710,11 +4758,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const children = sessionChildren?.childrenBySession.get(threadKey);
                       const tasks = sessionTasks?.get(threadKey);
                       const sections = placement.sectionsByOwner.get(threadKey);
-                      const hasSessionItems =
-                        sections !== undefined ||
-                        !!children?.length ||
-                        !!tasks?.length ||
-                        sessionItemKeys?.has(threadKey) === true;
+                      const hasSessionItems = hasItems(threadKey);
                       const holdsRouteThread = routeHome?.owner === threadKey;
                       return (
                         <MemoSortableThreadRow
@@ -4892,6 +4936,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       <SidebarProjectsHeading
                         projectScope={projectScope}
                         onAddProject={openAddProjectCommandPalette}
+                        onCollapseAll={(event) => {
+                          keepUnderPointer(
+                            event,
+                            topSlot?.parentElement ?? null,
+                            event.currentTarget.closest("li"),
+                          );
+                          collapseSessionList();
+                        }}
                         listId={listId}
                         tabs={
                           listTabs.length > 1
@@ -5088,6 +5140,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
+                              sessionKeys={
+                                vscodeLayout && !folder.collapsed
+                                  ? withSectionThreads(
+                                      [...folder.threads, ...folder.hiddenThreads],
+                                      placement.sectionsByOwner,
+                                    )
+                                      .map(threadShellKey)
+                                      .filter(hasItems)
+                                  : undefined
+                              }
                             />,
                           );
                           const rows = folderRows?.[index];

@@ -23,6 +23,33 @@ it("keeps what the user opened over a restart, each window for itself", () => {
   expect(restarted.read(null, "two")).toBeUndefined();
 });
 
+it("closes many sessions with one write, and keeps their groups and every other session", () => {
+  const saved = new Map<string, string>();
+  const setItem = vi.fn((key: string, value: string) => void saved.set(key, value));
+  vi.stubGlobal("window", {
+    localStorage: { getItem: (key: string) => saved.get(key) ?? null, setItem },
+  });
+  using _window = { [Symbol.dispose]: () => void vi.unstubAllGlobals() };
+  const app = createOpenSessions();
+  const keys = Array.from({ length: 300 }, (_, index) => `session-${index}`);
+  for (const key of keys) app.setOpen("many", key, true);
+  app.setGroupOpen("many", "session-7", "side-chats", true);
+  app.setOpen("many", "elsewhere", true);
+  setItem.mockClear();
+  app.closeAll("many", [...keys, "never opened"]);
+  expect(setItem).toHaveBeenCalledTimes(1);
+  app.closeAll("many", keys);
+  expect(setItem).toHaveBeenCalledTimes(1);
+
+  const restarted = createOpenSessions();
+  expect(restarted.read("many", "session-0")).toBeUndefined();
+  expect(restarted.read("many", "session-7")).toMatchObject({
+    open: false,
+    groups: { "side-chats": true },
+  });
+  expect(restarted.read("many", "elsewhere")?.open).toBe(true);
+});
+
 it("keeps what another browser tab saved meanwhile", () => {
   const one = createOpenSessions();
   const two = createOpenSessions();

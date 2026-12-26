@@ -56,14 +56,18 @@ export function createOpenSessions() {
   const read = (window: string | null, sessionKey: string) =>
     choicesIn(useChoices.getState(), window)[sessionKey];
 
-  const write = (window: string | null, sessionKey: string, choice: Choice) => {
+  const write = (window: string | null, changed: ReadonlyMap<string, Choice>) => {
     const key = storageKey(window);
     const now = Date.now();
-    const withNext = ({ [sessionKey]: _before, ...others }: Choices): Choices =>
-      // Closed is how every session starts.
-      !choice.open && Object.keys(choice.groups).length === 0
-        ? others
-        : { ...others, [sessionKey]: { ...choice, seenAt: now } };
+    const withNext = (before: Choices): Choices => {
+      const next = { ...before };
+      for (const [sessionKey, choice] of changed) {
+        // Closed is how every session starts.
+        if (!choice.open && Object.keys(choice.groups).length === 0) delete next[sessionKey];
+        else next[sessionKey] = { ...choice, seenAt: now };
+      }
+      return next;
+    };
     useChoices.setState((all) => ({ [key]: withNext(choicesIn(all, window)) }));
     // Another browser tab can have saved since this one read.
     const next = Object.fromEntries(
@@ -86,19 +90,41 @@ export function createOpenSessions() {
       useChoices((all) => choicesIn(all, window)[sessionKey]),
     read,
     setOpen: (window: string | null, sessionKey: string, open: boolean) =>
-      write(window, sessionKey, { open, groups: read(window, sessionKey)?.groups ?? NO_GROUPS }),
+      write(
+        window,
+        new Map([[sessionKey, { open, groups: read(window, sessionKey)?.groups ?? NO_GROUPS }]]),
+      ),
+    /** Closes all of these in one write. What was open inside each is kept. */
+    closeAll: (window: string | null, sessionKeys: Iterable<string>) => {
+      const closed = new Map<string, Choice>();
+      for (const sessionKey of sessionKeys) {
+        const choice = read(window, sessionKey);
+        if (choice?.open) closed.set(sessionKey, { open: false, groups: choice.groups });
+      }
+      if (closed.size > 0) write(window, closed);
+    },
+    useSomeOpen: (window: string | null, sessionKeys: readonly string[]) =>
+      useChoices((all) => {
+        const choices = choicesIn(all, window);
+        return sessionKeys.some((sessionKey) => choices[sessionKey]?.open === true);
+      }),
     setGroupOpen: (window: string | null, sessionKey: string, group: string, open: boolean) => {
       const before = read(window, sessionKey);
-      write(window, sessionKey, {
-        open: before?.open === true,
-        groups: { ...before?.groups, [group]: open },
-      });
+      write(
+        window,
+        new Map([
+          [
+            sessionKey,
+            { open: before?.open === true, groups: { ...before?.groups, [group]: open } },
+          ],
+        ]),
+      );
     },
     /** A list shows the session, so its choice is not one of a session that is gone. */
     noteShown: (window: string | null, sessionKey: string) => {
       const choice = read(window, sessionKey);
       if (choice !== undefined && Date.now() - choice.seenAt > DAY_MS) {
-        write(window, sessionKey, choice);
+        write(window, new Map([[sessionKey, choice]]));
       }
     },
   };
@@ -109,6 +135,11 @@ const openSessions = createOpenSessions();
 /** Whether the user opened a session in this window's list. Every session starts closed. */
 export const useSessionOpen = (sessionKey: string): boolean =>
   openSessions.useChoice(useWorkspaceWindow(), sessionKey)?.open === true;
+
+export const useSomeSessionOpen = (sessionKeys: readonly string[]): boolean =>
+  openSessions.useSomeOpen(useWorkspaceWindow(), sessionKeys);
+
+export const closeSessions = openSessions.closeAll;
 
 /** What the user opened and closed of a session in this window's list, and how to change it. */
 export function useSessionChoice(sessionKey: string) {

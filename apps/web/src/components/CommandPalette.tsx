@@ -69,6 +69,7 @@ import {
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
+  CopyMinusIcon,
   FolderIcon,
   FolderPlusIcon,
   MessageSquareDashedIcon,
@@ -153,7 +154,8 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import { updateClientSettings, useClientSettings, useLayoutMode } from "../hooks/useSettings";
+import { requestCollapseSessionList } from "./sidebar/collapseRequest";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
@@ -605,6 +607,7 @@ function OpenCommandPaletteDialog(props: {
     if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const editorLikeLayout = useLayoutMode() === "vscode";
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
@@ -2177,6 +2180,19 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(changeAppearanceItem);
 
   actionItems.push(themeEditorItem);
+
+  if (editorLikeLayout) {
+    actionItems.push({
+      kind: "action",
+      value: "action:collapse-session-list",
+      title: gt`Collapse all in the session list`,
+      searchTerms: ["collapse all", "close projects", "fold", "sessions", "sidebar"],
+      icon: <CopyMinusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        requestCollapseSessionList();
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

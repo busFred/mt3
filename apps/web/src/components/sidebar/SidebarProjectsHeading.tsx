@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react";
-import { FolderPlusIcon } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { CopyMinusIcon, FolderPlusIcon } from "lucide-react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import type { Workspace } from "../../workspaces/types";
 import { NewTaskButton, type OpenTaskEditor } from "./SidebarTaskList";
@@ -20,6 +20,7 @@ export const sidebarListPanelId = (listId: string, tab: SidebarListTab) =>
 export function SidebarProjectsHeading(props: {
   projectScope: ReactNode;
   onAddProject: () => void;
+  onCollapseAll: (event: MouseEvent) => void;
   /** The list the project folders stand in. */
   listId: string;
   /** Null where there is nothing to choose. */
@@ -66,7 +67,7 @@ export function SidebarProjectsHeading(props: {
         data-sidebar-list-tab=""
         className={cn(
           // In a list narrow for its font the room beside the words goes, not the words.
-          "flex h-full min-w-0 px-3.5 @max-[13.8rem]/list-tabs:px-1.5 @max-[11.7rem]/list-tabs:px-0.5 cursor-pointer items-center border-e border-t-2 border-e-sidebar-border text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex h-full min-w-0 px-3.5 @max-[15.55rem]/list-tabs:px-1.5 @max-[13.45rem]/list-tabs:px-0.5 cursor-pointer items-center border-e border-t-2 border-e-sidebar-border text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           selected
             ? "border-t-primary bg-(--surface-raised) font-semibold text-sidebar-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
             : "border-t-transparent font-medium text-sidebar-muted-foreground hover:bg-(--surface-raised) forced-colors:border-t-0",
@@ -98,11 +99,14 @@ export function SidebarProjectsHeading(props: {
           <T context="heading of the project folders">Projects</T>
         </h2>
       )}
-      <div className="flex shrink-0 items-center pe-1 @max-[11.7rem]/list-tabs:pe-0">
+      <div className="flex shrink-0 items-center pe-1 @max-[13.45rem]/list-tabs:pe-0">
         {tabs?.open === "tasks" ? (
           <NewTaskButton workspace={props.workspace} onOpenEditor={props.onOpenTaskEditor} />
         ) : (
           <>
+            <SidebarHeaderIconButton label={gt`Collapse all`} onClick={props.onCollapseAll}>
+              <CopyMinusIcon />
+            </SidebarHeaderIconButton>
             {props.projectScope}
             <SidebarHeaderIconButton label={gt`Add project`} onClick={props.onAddProject}>
               <FolderPlusIcon />

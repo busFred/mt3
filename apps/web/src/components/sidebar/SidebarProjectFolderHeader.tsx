@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
-import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, CopyMinusIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, part, plural } from "gt-react";
 import { memo, useState } from "react";
 import { observeResize } from "~/lib/observeResize";
@@ -22,6 +22,9 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { projectIconColorClassName } from "../../projectIconColors";
 import { projectAccentColor } from "../../projectIdentity";
 import { useProjectRowColors } from "../../state/projectColors";
+import { useWorkspaceWindow } from "../../workspaces/windows";
+import { keepUnderPointer } from "./keepUnderPointer";
+import { closeSessions, useSomeSessionOpen } from "./openSessions";
 import {
   mostUrgentSidebarDot,
   resolveSidebarStatusDot,
@@ -50,6 +53,8 @@ const FOLDER_DOT_LABEL = {
   unread: msg({ context: "project folder status, read after its name" })`, done`,
   working: msg({ context: "project folder status, read after its name" })`, working`,
 } as const;
+
+const NO_SESSION_KEYS: readonly string[] = [];
 
 type HintStatus =
   | "approval"
@@ -121,7 +126,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     group: SidebarProjectSnapshot,
     position: { x: number; y: number },
     source: ContextMenuSource,
+    /** Null while none of its sessions is open. */
+    collapseSessions: (() => void) | null,
   ) => void;
+  /** Its listed sessions that have something to open, and the ones in their sections. */
+  sessionKeys?: readonly string[] | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -144,6 +153,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     ),
   }));
   const sessions = props.sessionCount !== undefined;
+  const workspaceWindow = useWorkspaceWindow();
+  const sessionKeys = props.sessionKeys ?? NO_SESSION_KEYS;
+  const canCollapse = useSomeSessionOpen(sessionKeys) && !collapsed;
+  const collapseSessions = () => closeSessions(workspaceWindow, sessionKeys);
   const dot = sessions ? null : resolveSidebarFolderDot(dottedThreads);
   const sessionStates = sessions
     ? dottedThreads.map((thread) => {
@@ -246,11 +259,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
                 group,
                 { x: event.clientX, y: event.clientY },
                 contextMenuSourceOf(event),
+                canCollapse ? collapseSessions : null,
               );
             }}
             className={cn(
               "relative flex w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
               sessions ? "h-7 gap-1.5 ps-1.5 pe-7" : "h-8 rounded-(--control-radius)",
+              canCollapse &&
+                "pointer-fine:group-hover/project-folder:pe-13 pointer-fine:group-has-focus-visible/project-folder:pe-13",
             )}
           />
         }
@@ -339,6 +355,31 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             : "right-6 opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100",
         )}
       >
+        {/* Touch has it in the menu only. */}
+        {canCollapse ? (
+          <span className="flex opacity-0 group-hover/project-folder:opacity-100 group-has-focus-visible/project-folder:opacity-100 pointer-coarse:hidden">
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  data-sidebar-action-for={rowId}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`Collapse sessions of ${{ project: group.displayName }}`}
+                  onClick={(event) => {
+                    const row = event.currentTarget.closest("li");
+                    keepUnderPointer(event, row?.parentElement ?? null, row);
+                    // The button goes with the last open session, and the focus with it.
+                    row?.querySelector<HTMLElement>("[data-project-folder]")?.focus();
+                    collapseSessions();
+                  }}
+                />
+              }
+              label={gt`Collapse sessions`}
+            >
+              <CopyMinusIcon aria-hidden />
+            </SharedTooltipTrigger>
+          </span>
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

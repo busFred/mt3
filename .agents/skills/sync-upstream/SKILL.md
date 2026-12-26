@@ -477,6 +477,20 @@ grep -n 'storedTabIndex(pane.tabs' apps/web/src/chatPaneActions.ts
 grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 ```
 
+**"Collapse all"** stands left of the filter in the row Projects | Tasks: it closes all listed projects and
+every session's items, waiting and pinned ones too, in one write (`closeAll`). Workspaces and the shelves
+below stay. A project's band has the same button left of **＋** only while one of its sessions is open and
+the pointer or the keyboard is on it, for touch only in its menu as "Collapse sessions". What is closed is
+closed as by hand, with the groups inside kept, and the clicked button stays under the mouse. The command
+palette has it without a shortcut. The Tasks tab has no groups, so no button. Expect a passing test and
+two lines each:
+
+```bash
+vp test run apps/web/src/components/sidebar/openSessions.test.ts
+grep -rn 'keepUnderPointer(' apps/web/src/components/Sidebar.tsx apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+grep -rn 'requestCollapseSessionList()' apps/web/src/components
+```
+
 **One meaning, one color for what waits:** yellow is an agent that stands still, blue one that goes on
 without the answer. `needsYouTone` decides it for the row, the tab, the dots of tab, project and
 workspace, the arrow's list and the mark at the row's end (yellow if any hidden tab is). Nothing else
