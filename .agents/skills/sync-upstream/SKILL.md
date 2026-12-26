@@ -676,14 +676,16 @@ git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/component
 ```
 
 **Several pictures of a sent message stand small, whole and numbered in one row** (VS Code-like layout):
-frames of 106×80 px with a clear border, right-aligned, starting at picture 1; the row scrolls sideways when
+frames of 106×80 px on white with the quiet border of the message box, never black, right-aligned, starting at picture 1; the row scrolls sideways when
 they don't fit, fades where it is cut, and a plain wheel still scrolls the chat. The order is that of the
 text, the same number stands on the picture's name in the text and in the message box, and a line below
 says "5 pictures". One picture alone and snapshots look as before. Upstream's cropped collage stays only in
-its own layout. Expect passing tests and one line:
+its own layout. Numbers and names are light blue with dark blue text, solid at every contrast setting, from
+one component (`PictureLabel.tsx`) for the text and the message box. Expect passing tests and two lines:
 
 ```bash
 vp test run apps/web/src/components/chat/sentPictures.logic.test.ts
+git grep -n '<PictureLabel$' -- apps/web/src/components/contextChipParts.tsx
 git grep -n '<SentPictures$' -- apps/web/src/components/chat/TimelineUserMessageRow.tsx
 ```
 

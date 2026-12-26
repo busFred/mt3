@@ -780,11 +780,88 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* The colors of a picture's number and label: the accent, light and solid, with dark text. Mixed with
+   white or black alone, so they read the same on every surface and at every contrast setting. */
+@utility picture-tint {
+  --picture-ink: color-mix(in oklab, var(--primary) 45%, black);
+  --picture-surface: color-mix(in oklab, var(--primary) 8%, white);
+  --picture-field: color-mix(in oklab, var(--primary) 20%, white);
+  --picture-edge: color-mix(in oklab, var(--primary) 50%, white);
+
+  @variant dark {
+    --picture-ink: color-mix(in oklab, var(--primary) 25%, white);
+    --picture-surface: color-mix(in oklab, var(--primary) 25%, black);
+    --picture-field: color-mix(in oklab, var(--primary) 45%, black);
+    --picture-edge: color-mix(in oklab, var(--primary) 80%, white);
+  }
+}
+
+@utility picture-number {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6em;
+  padding-inline: 0.3em;
+  border: 0 solid var(--picture-edge);
+  border-inline-end-width: 1px;
+  border-block-end-width: 1px;
+  background: var(--picture-field);
+  color: var(--picture-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+@utility picture-label {
+  align-items: stretch;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--picture-edge);
+  background: var(--picture-surface);
+  font-weight: inherit;
+  line-height: 1.35;
+
+  /* Over the chip's own ink, which is made for the surface behind the text. */
+  &[data-slot] {
+    color: var(--picture-ink);
+  }
+
+  & > .picture-number {
+    border-block-end-width: 0;
+    font-size: 0.875em;
+  }
+
+  & > .picture-label-name {
+    display: flex;
+    min-width: 0;
+    padding-inline: 0.35em;
+  }
+}
+
+/* The border of the message box around a picture, which stands on the lightest surface. */
+@utility picture-frame {
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--toolbar-border),
+      var(--foreground) var(--appearance-contrast-border-boost)
+    );
+  background: white;
+
+  @variant dark {
+    background: var(--surface-raised);
+  }
+}
+
 /* The pictures of a message fade where more are cut off; the scrollbar below them does not. */
 @utility sent-pictures-row {
   --cut-start: 0px;
   --cut-end: 0px;
 
+  gap: 7px;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--muted-foreground) 50%, transparent) transparent;
 

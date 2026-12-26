@@ -70,7 +70,7 @@ import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { hoverPreviewProps } from "../media/hoverPreview";
-import { PictureNumber } from "../media/PictureNumber";
+import { PictureNumber } from "../media/PictureLabel";
 
 function ComposerAttachmentUploadProgress({
   id,

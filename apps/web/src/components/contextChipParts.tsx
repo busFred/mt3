@@ -14,7 +14,7 @@ import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
 import { preloadPullRequestDetailPanel } from "./chat/rightPanelSurfacePreload";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { PictureNumber } from "./media/PictureNumber";
+import { PictureLabel } from "./media/PictureLabel";
 
 export const PULL_REQUEST_CHIP_KINDS = {
   open: "pr-open",
@@ -176,14 +176,23 @@ export function ImageChipButton({
   const label = suffix
     ? gt`Image attachment, ${{ name }}, ${{ size }}, ${{ status: suffix }}`
     : gt`Image attachment, ${{ name }}, ${{ size }}`;
+  const reference = <AttachmentReferenceLabel name={name} suffix={suffix} />;
+  const button = <button type="button" disabled={disabled} />;
+  if (number !== undefined)
+    return (
+      <PictureLabel
+        number={number}
+        render={button}
+        aria-label={gt`Picture ${{ number }}. ${{ label }}`}
+        {...props}
+      >
+        {reference}
+      </PictureLabel>
+    );
   return (
-    <ContextChip
-      render={<button type="button" disabled={disabled} />}
-      aria-label={number === undefined ? label : gt`Picture ${{ number }}. ${{ label }}`}
-      {...props}
-    >
-      {number === undefined ? <ImageIcon /> : <PictureNumber value={number} />}
-      <AttachmentReferenceLabel name={name} suffix={suffix} />
+    <ContextChip render={button} aria-label={label} {...props}>
+      <ImageIcon />
+      {reference}
     </ContextChip>
   );
 }

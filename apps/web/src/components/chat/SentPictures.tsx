@@ -5,7 +5,7 @@ import { observeResize } from "../../lib/observeResize";
 import type { ChatImageAttachment } from "../../types";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { hoverPreviewProps } from "../media/hoverPreview";
-import { PictureNumber } from "../media/PictureNumber";
+import { PictureNumber } from "../media/PictureLabel";
 
 /** Says at which side pictures are cut off, for the fade there. */
 function watchCutSides(row: HTMLElement) {
@@ -66,14 +66,14 @@ export function SentPictures({
         role="group"
         aria-label={gt`${{ count }} pictures`}
         onKeyDown={moveByArrow}
-        className="sent-pictures-row flex max-w-full gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain"
+        className="sent-pictures-row flex max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
       >
         {pictures.map((picture, index) => (
           <button
             key={picture.id}
             type="button"
             disabled={!picture.previewUrl}
-            className="relative h-20 w-[6.625rem] shrink-0 cursor-zoom-in overflow-hidden rounded-md border border-muted-foreground/70 bg-background focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
+            className="picture-frame relative h-20 w-[6.625rem] shrink-0 cursor-zoom-in overflow-hidden rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
             {...hoverPreviewProps(picture.previewUrl)}
             aria-label={gt`Picture ${{ number: index + 1 }} of ${{ count }}: ${{ name: picture.name }}`}
             onClick={() => onOpen(picture)}
