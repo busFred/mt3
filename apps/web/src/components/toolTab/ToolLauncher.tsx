@@ -13,6 +13,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import {
+  CheckIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
   PanelBottomIcon,
@@ -80,7 +81,6 @@ import {
 } from "../terminal/terminalMachines";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import {
-  MenuCheckboxItem,
   MenuItem,
   MenuItemDetail,
   MenuItemLabel,
@@ -462,21 +462,20 @@ function TerminalPlaces({
         <RunningMachineTerminals key={machine.environmentId} machine={machine} paneId={paneId} />
       ))}
       <MenuSeparator />
-      <MenuCheckboxItem
-        indicatorPlacement="end"
-        checked={drawerOpen}
+      <MenuItem
+        role="menuitemcheckbox"
+        aria-checked={drawerOpen}
         disabled={drawerOwner === null}
-        closeOnClick
-        onCheckedChange={(open) => {
-          if (drawerOwner) setThreadDrawerOpen(router, drawerOwner, paneWindowId(paneId), open);
+        onClick={() => {
+          if (drawerOwner)
+            setThreadDrawerOpen(router, drawerOwner, paneWindowId(paneId), !drawerOpen);
         }}
       >
-        <span className="flex w-full min-w-0 items-center gap-2">
-          <PanelBottomIcon className="-mx-0.5 size-4 text-muted-foreground" />
-          <MenuItemLabel>{gt`Drawer below the chat`}</MenuItemLabel>
-          {drawerShortcut ? <MenuShortcut>{drawerShortcut}</MenuShortcut> : null}
-        </span>
-      </MenuCheckboxItem>
+        <PanelBottomIcon />
+        <MenuItemLabel>{gt`Drawer below the chat`}</MenuItemLabel>
+        {drawerOpen ? <CheckIcon /> : null}
+        {drawerShortcut ? <MenuShortcut>{drawerShortcut}</MenuShortcut> : null}
+      </MenuItem>
     </MenuSubPopup>
   );
 }
