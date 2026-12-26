@@ -1,7 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { ChevronDownIcon, XIcon } from "lucide-react";
-import type { ComponentProps } from "react";
+import { ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
@@ -309,6 +309,24 @@ function ToggleIcon({ expanded }: { expanded: boolean }) {
   );
 }
 
+/** The arrow of a bar that opens on a click: at the start as in the lists, away from the bar's buttons. */
+function LeadingToggle({ expanded }: { expanded: boolean }) {
+  return (
+    <Icon>
+      <ChevronRightIcon className={cn(expanded && "rotate-90")} />
+    </Icon>
+  );
+}
+
+/** The bar's own icon, beside a leading arrow. */
+function LeadingIcon({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden className="me-0.5 flex flex-none text-muted-foreground [&>svg]:size-3">
+      {children}
+    </span>
+  );
+}
+
 function Dismiss({ className, children, ...props }: ComponentProps<typeof Button>) {
   return (
     <Button size="icon-xs" variant="ghost" className={className} {...props}>
@@ -334,5 +352,7 @@ export const ComposerBanner = {
   Body,
   Dot,
   ToggleIcon,
+  LeadingToggle,
+  LeadingIcon,
   Dismiss,
 };

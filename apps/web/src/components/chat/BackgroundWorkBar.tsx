@@ -21,8 +21,9 @@ export function BackgroundWorkBar({ item }: { readonly item: ThreadNowItem }) {
         className="flex min-h-0 flex-col after:shrink-0"
       >
         <ComposerBanner.Row className="relative rounded-xl hover:bg-foreground/5">
-          <ComposerBanner.Icon>{item.icon}</ComposerBanner.Icon>
+          <ComposerBanner.LeadingToggle expanded={open} />
           <ComposerBanner.Content>
+            <ComposerBanner.LeadingIcon>{item.icon}</ComposerBanner.LeadingIcon>
             <button
               type="button"
               aria-expanded={open}
@@ -50,7 +51,6 @@ export function BackgroundWorkBar({ item }: { readonly item: ThreadNowItem }) {
             {open && bar.stop ? (
               <span className="relative z-10 flex flex-none px-1">{bar.stop}</span>
             ) : null}
-            <ComposerBanner.ToggleIcon expanded={open} />
           </ComposerBanner.Actions>
         </ComposerBanner.Row>
         {open ? (

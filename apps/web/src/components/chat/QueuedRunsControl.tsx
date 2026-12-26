@@ -586,10 +586,11 @@ export function QueuedRunsControl({
         layout="wrap-narrow"
         className="relative rounded-xl hover:bg-foreground/5"
       >
-        <ComposerBanner.Icon>
-          <Clock3Icon />
-        </ComposerBanner.Icon>
+        <ComposerBanner.LeadingToggle expanded={open} />
         <ComposerBanner.Content>
+          <ComposerBanner.LeadingIcon>
+            <Clock3Icon />
+          </ComposerBanner.LeadingIcon>
           <button
             type="button"
             aria-expanded={open}
@@ -642,7 +643,6 @@ export function QueuedRunsControl({
           {open || isEditingItem(next) ? null : (
             <span className="relative z-10 flex items-center gap-1">{messageButtons(next)}</span>
           )}
-          <ComposerBanner.ToggleIcon expanded={open} />
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       {open ? (
