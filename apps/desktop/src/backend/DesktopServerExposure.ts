@@ -530,18 +530,22 @@ export const make = Effect.gen(function* () {
   );
   // The page "Set up this computer" gave the service the app's own choices. While the app runs its
   // own server they go on standing for the service too, or one turned off would come back with it.
+  // A line the user changed since is left alone, and one the service changed for the app is noted.
   const passToService = Effect.fn("desktop.serverExposure.passToService")(
     function* (
       entries: { readonly T3CODE_LAN: string } | { readonly T3CODE_TAILSCALE_SERVE: string },
     ) {
-      const { computerSetupAdded } = yield* desktopSettings.get;
-      yield* updateServiceEnv(
-        Object.fromEntries(
-          Object.entries(entries).filter(([key]) =>
-            computerSetupAdded.some((part) => part === key),
-          ),
+      const { computerSetupEnv: written } = yield* desktopSettings.get;
+      const env = yield* readServiceEnv();
+      const own = Object.fromEntries(
+        Object.entries(entries).filter(
+          ([key, value]) =>
+            written[key] !== undefined && (env[key] === written[key] || env[key] === value),
         ),
       );
+      if (Object.keys(own).length === 0) return;
+      yield* updateServiceEnv(own);
+      yield* desktopSettings.setComputerSetupEnv({ ...written, ...own });
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not pass a network choice to the background service.", { cause }),
@@ -642,6 +646,7 @@ export const make = Effect.gen(function* () {
         mode === "network-accessible" ? "--lan" : "--no-lan",
         "--yes",
       ]).pipe(Effect.provide(cliContext));
+      yield* passToService({ T3CODE_LAN: String(mode === "network-accessible") });
       yield* desktopSettings
         .setServerExposureMode(mode)
         .pipe(
@@ -740,15 +745,20 @@ export const make = Effect.gen(function* () {
             cause:
               "The background service did not apply Tailscale HTTPS. Check t3 service status and try again.",
           });
+        yield* passToService({ T3CODE_TAILSCALE_SERVE: String(input.enabled) });
         // As for network access: the app's own server keeps the choice when it takes over again.
+        // The command takes no port, so the one the service uses counts, not the one asked for.
         yield* desktopSettings
-          .setTailscaleServe({ enabled: input.enabled, port: Option.fromNullishOr(input.port) })
+          .setTailscaleServe({
+            enabled: input.enabled,
+            port: input.enabled ? Option.some(state.tailscaleServePort) : Option.none(),
+          })
           .pipe(
             Effect.mapError(
               (cause) =>
                 new DesktopTailscaleServePersistenceError({
                   enabled: input.enabled,
-                  port: input.port ?? null,
+                  port: state.tailscaleServePort,
                   cause,
                 }),
             ),

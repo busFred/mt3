@@ -351,14 +351,16 @@ describe("DesktopServerExposure", () => {
               yield* fs
                 .writeFileString(
                   `${environment.baseDir}/service.env`,
-                  `T3CODE_TAILSCALE_SERVE=${command.args.includes("--tailscale")}\n`,
+                  `T3CODE_TAILSCALE_SERVE=${command.args.includes("--tailscale")}\nT3CODE_TAILSCALE_SERVE_PORT=8443\n`,
                 )
                 .pipe(Effect.orDie);
           });
           const exposure = yield* DesktopServerExposure.DesktopServerExposure;
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          yield* settings.setComputerSetupEnv({ T3CODE_TAILSCALE_SERVE: "false" });
           for (const enabled of [true, false]) {
             const result = yield* exposure
-              .setTailscaleServeEnabled({ enabled })
+              .setTailscaleServeEnabled({ enabled, port: 10000 })
               .pipe(Effect.result);
             if (exitCode !== 0) {
               assert.isTrue(Result.isFailure(result));
@@ -368,11 +370,11 @@ describe("DesktopServerExposure", () => {
               const change = Result.getOrThrow(result);
               assert.equal(change.requiresRelaunch, false);
               assert.equal(change.state.tailscaleServeEnabled, enabled);
-              // The app's own server keeps the choice for when it takes over again.
-              assert.equal(
-                (yield* (yield* DesktopAppSettings.DesktopAppSettings).get).tailscaleServeEnabled,
-                enabled,
-              );
+              // The app's own server keeps what the service got for when it takes over again.
+              const kept = yield* settings.get;
+              assert.equal(kept.tailscaleServeEnabled, enabled);
+              assert.equal(kept.tailscaleServePort, 8443);
+              assert.deepEqual(kept.computerSetupEnv, { T3CODE_TAILSCALE_SERVE: String(enabled) });
             }
           }
           assert.deepEqual(
@@ -480,9 +482,10 @@ describe("DesktopServerExposure", () => {
         yield* serverExposure.setMode("local-only");
         assert.equal(yield* fs.readFileString(env), "MINE=1\nT3CODE_LAN=true\n");
         yield* serverExposure.setMode("network-accessible");
-        yield* settings.setComputerSetupAdded(["service", "T3CODE_LAN"]);
+        yield* settings.setComputerSetupEnv({ T3CODE_LAN: "true" });
         yield* serverExposure.setMode("local-only");
         assert.equal(yield* fs.readFileString(env), "MINE=1\nT3CODE_LAN=false\n");
+        assert.deepEqual((yield* settings.get).computerSetupEnv, { T3CODE_LAN: "false" });
       }),
     ),
   );

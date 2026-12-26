@@ -134,7 +134,8 @@ rights, so its shape is a security boundary:
 - The elevated PowerShell sets `PSModulePath` before any command, even `Join-Path`. Otherwise a module in the
   user's folder runs elevated. It runs in the global scope, or the firewall commands ignore the error setting.
 - **An undo takes back only what the switch changed.** Rules of Windows that were turned off are noted in
-  `HKLM\SOFTWARE\T3Code\ComputerSetup`, the rest in `computerSetupAdded` of the desktop settings. What was
+  `HKLM\SOFTWARE\T3Code\ComputerSetup`, the rest in `computerSetupAdded` of the desktop settings, and the
+  lines of `service.env` with their values in `computerSetupEnv`: one with another value stays. What was
   there before the page has no switch.
 - **The service takes over how the network reaches the app now**: before a first install the page writes what
   `service.env` does not name yet. `t3 service install` alone would shut the network out. While the app runs

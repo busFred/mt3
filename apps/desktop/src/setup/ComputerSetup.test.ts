@@ -57,6 +57,8 @@ interface Computer {
   /** `loginctl` refuses to turn lingering on, or off again. */
   readonly lingerRefuses?: "on" | "off";
   readonly added?: ReadonlyArray<ComputerSetupPart>;
+  /** What the page wrote into `service.env`. */
+  readonly written?: Readonly<Record<string, string>>;
   readonly browser?: string;
   /** The text of `service.env`. */
   readonly env?: string;
@@ -192,10 +194,10 @@ profile "t3code-appimage-1000" "${yield* real.realPath(image)}" flags=(unconfine
         }),
       ),
     );
-    const { result, handsOver, added } = yield* Effect.gen(function* () {
+    const { result, handsOver, added, written } = yield* Effect.gen(function* () {
       const changed = yield* changeComputerSetup(input);
       const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
-      return { ...changed, added: settings.computerSetupAdded };
+      return { ...changed, added: settings.computerSetupAdded, written: settings.computerSetupEnv };
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -228,6 +230,7 @@ profile "t3code-appimage-1000" "${yield* real.realPath(image)}" flags=(unconfine
         DesktopAppSettings.layerTest({
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
           computerSetupAdded: computer.added ?? [],
+          computerSetupEnv: computer.written ?? {},
         }),
       ),
     );
@@ -235,6 +238,7 @@ profile "t3code-appimage-1000" "${yield* real.realPath(image)}" flags=(unconfine
     return {
       asked,
       env: { atInstall: envAtInstall, after: readEnv() },
+      written,
       added,
       outcome,
       setup,
@@ -254,7 +258,6 @@ describe("keeping T3 Code running", () => {
     Effect.map(change(...args), ({ outcome, background: now }) => ({
       outcome,
       ...now,
-      added: now.added.filter((part) => !part.startsWith("T3CODE_")),
     }));
 
   it.effect("takes back only what it added", () =>
@@ -339,12 +342,15 @@ describe("the network of the background service", () => {
       assert.strictEqual(open.outcome, "done");
       assert.deepStrictEqual(open.env, { atInstall: text, after: text });
       const attached = { port: 3774, host: "0.0.0.0", serviceManaged: true };
-      const closed = yield* change(
-        { ...linux, service: true, attached, env: text, added: open.added },
-        off,
-      );
+      const { added, written } = open;
+      const service = { ...linux, service: true, attached, added, written };
+      const closed = yield* change({ ...service, env: text }, off);
       assert.deepInclude(closed, { outcome: "done", added: [] });
+      assert.deepStrictEqual(closed.written, {});
       assert.strictEqual(closed.env.after, "MINE=1\n");
+      const edited = text.replace("LAN=true", "LAN=false").replace("3774", "4000");
+      const kept = yield* change({ ...service, env: edited }, off);
+      assert.strictEqual(kept.env.after, "MINE=1\nT3CODE_LAN=false\nT3CODE_PORT=4000\n");
       const failed = yield* change({ ...linux, network: true, installFails: true }, on);
       assert.deepInclude(failed, { outcome: "failed", added: [] });
       assert.strictEqual(failed.env.after, "");

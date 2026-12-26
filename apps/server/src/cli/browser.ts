@@ -155,7 +155,7 @@ const fontAvailable = Effect.gen(function* () {
 
 /**
  * Any user may ask to run a program under a profile, which fails when the kernel does not have it.
- * Without `aa-exec` nothing says so, and the file counts.
+ * Without `aa-exec` nothing says so.
  */
 const profileLoaded = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -169,7 +169,7 @@ const profileLoaded = Effect.gen(function* () {
   return code === 0;
 }).pipe(
   Effect.timeout("5 seconds"),
-  Effect.orElseSucceed(() => true),
+  Effect.orElseSucceed(() => "unknown" as const),
   Effect.withSpan("browserSetup.profileLoaded"),
 );
 
@@ -221,10 +221,11 @@ const browserSetupCommand = Command.make("setup", {
       const hasApt = yield* fs.exists("/usr/bin/apt-get").pipe(Effect.orElseSucceed(() => false));
 
       if (check) {
+        const loaded = needsProfile ? false : restricted ? yield* profileLoaded : true;
         return yield* Console.log(
           yield* encodeBrowserHostCheck({
             browser: Option.isNone(browser),
-            profile: needsProfile || (restricted && !(yield* profileLoaded)),
+            profile: loaded === "unknown" ? loaded : !loaded,
             libraries: missing.length > 0,
             fonts: needsFonts,
           }),

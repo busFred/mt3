@@ -50,7 +50,7 @@ export const FONT_PACKAGES = ["fontconfig", "fonts-liberation"];
 export const BrowserHostCheck = Schema.fromJsonString(
   Schema.Struct({
     browser: Schema.Boolean,
-    profile: Schema.Boolean,
+    profile: Schema.Union([Schema.Boolean, Schema.Literal("unknown")]),
     libraries: Schema.Boolean,
     fonts: Schema.Boolean,
   }),

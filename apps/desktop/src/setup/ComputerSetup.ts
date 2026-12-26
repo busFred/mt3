@@ -1,6 +1,4 @@
 import {
-  type ComputerSetupPart,
-  ComputerSetupPartSchema,
   type DesktopComputerSetup,
   type DesktopComputerSetupChange,
   type DesktopComputerSetupResult,
@@ -178,7 +176,13 @@ const readAgentBrowser = DesktopServiceConnection.runBundledCli("status", [
   Effect.flatMap(decodeBrowserHost),
   Effect.timeout("30 seconds"),
   Effect.map(({ browser, profile, libraries, fonts }) =>
-    profile || libraries || fonts ? false : browser ? "not-yet" : true,
+    profile === true || libraries || fonts
+      ? false
+      : profile === "unknown"
+        ? "unknown"
+        : browser
+          ? "not-yet"
+          : true,
   ),
   Effect.orElseSucceed(() => "unknown" as const),
 );
@@ -383,12 +387,11 @@ const DEFAULT_PORT = 3773;
  * devices find it as before. What `service.env` names already is the user's and stays.
  */
 const networkForService = Effect.fn("ComputerSetup.networkForService")(function* (
-  added: ReadonlySet<ComputerSetupPart>,
+  written: Readonly<Record<string, string>>,
 ) {
   const env = yield* readServiceEnv();
   const now = yield* readRunning;
-  const isNew = (key: ComputerSetupPart | "T3CODE_HOST") =>
-    env[key] === undefined || (key !== "T3CODE_HOST" && added.has(key));
+  const isNew = (key: string) => env[key] === undefined || env[key] === written[key];
   return {
     ...(isNew("T3CODE_LAN") && isNew("T3CODE_HOST")
       ? { T3CODE_LAN: String(now.mode === "network-accessible") }
@@ -404,7 +407,7 @@ const networkForService = Effect.fn("ComputerSetup.networkForService")(function*
             : {}),
         }
       : {}),
-  } satisfies Partial<Record<ComputerSetupPart, string>>;
+  };
 });
 
 /** Adds what is missing, or takes back what it added. What was there before is not its own. */
@@ -416,11 +419,12 @@ const changeBackground = Effect.fn("ComputerSetup.changeBackground")(function* (
   const added = new Set(before.added);
   const note = () => settings.setComputerSetupAdded([...added]);
   const forgetNetwork = Effect.gen(function* () {
-    const names = [...added].filter((part) => part.startsWith("T3CODE_"));
-    if (names.length === 0) return;
+    const { computerSetupEnv: written } = yield* settings.get;
+    if (Object.keys(written).length === 0) return;
+    const env = yield* readServiceEnv();
+    const names = Object.keys(written).filter((name) => env[name] === written[name]);
     yield* updateServiceEnv(Object.fromEntries(names.map((name) => [name, undefined])));
-    for (const name of names) added.delete(name);
-    yield* note();
+    yield* settings.setComputerSetupEnv({});
   });
   if (!on) {
     // First, as the app starts again without the service, and nothing said here would be seen.
@@ -452,10 +456,9 @@ const changeBackground = Effect.fn("ComputerSetup.changeBackground")(function* (
   if (service === "ready") return "done" satisfies Outcome;
   const installed = yield* Effect.gen(function* () {
     if (service === "absent") {
-      const network = yield* networkForService(added);
-      for (const { literal } of ComputerSetupPartSchema.members)
-        if (literal in network) added.add(literal);
-      yield* note();
+      const { computerSetupEnv: written } = yield* settings.get;
+      const network = yield* networkForService(written);
+      yield* settings.setComputerSetupEnv({ ...written, ...network });
       yield* updateServiceEnv(network);
     }
     yield* installService;

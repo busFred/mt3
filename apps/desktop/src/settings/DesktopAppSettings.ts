@@ -43,6 +43,8 @@ export interface DesktopSettings {
   readonly startsServiceOnce: boolean;
   /** What "Set up this computer" added to keep T3 Code running, so its undo takes no more. */
   readonly computerSetupAdded: ReadonlyArray<ComputerSetupPart>;
+  /** What it wrote into `service.env`. A line with another value is the user's by now. */
+  readonly computerSetupEnv: Readonly<Record<string, string>>;
   readonly localEnvironmentEnabled: boolean;
   /** Closing was set to hide to the tray in an earlier version; `DesktopTray` moves that over. */
   readonly movesCloseToTray: boolean;
@@ -103,6 +105,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   serviceConnectionRemembered: false,
   startsServiceOnce: false,
   computerSetupAdded: [],
+  computerSetupEnv: {},
   localEnvironmentEnabled: true,
   movesCloseToTray: false,
   lastNotifiedUpstreamVersion: null,
@@ -142,6 +145,7 @@ const DesktopSettingsDocument = Schema.Struct({
   serviceConnectionRemembered: optionalReadableKey(Schema.Boolean),
   startsServiceOnce: optionalReadableKey(Schema.Boolean),
   computerSetupAdded: optionalReadableKey(Schema.Array(ComputerSetupPartSchema)),
+  computerSetupEnv: optionalReadableKey(Schema.Record(Schema.String, Schema.String)),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   // Read only to migrate into closeWindowBehavior; never written back.
   closeToTray: optionalReadableKey(Schema.Boolean),
@@ -216,6 +220,9 @@ export class DesktopAppSettings extends Context.Service<
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setComputerSetupAdded: (
       parts: ReadonlyArray<ComputerSetupPart>,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setComputerSetupEnv: (
+      entries: Readonly<Record<string, string>>,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly load: Effect.Effect<DesktopSettings>;
     readonly get: Effect.Effect<DesktopSettings>;
@@ -327,6 +334,7 @@ function normalizeDesktopSettingsDocument(
       parsed.serviceConnectionRemembered ?? defaultSettings.serviceConnectionRemembered,
     startsServiceOnce: parsed.startsServiceOnce === true,
     computerSetupAdded: parsed.computerSetupAdded ?? defaultSettings.computerSetupAdded,
+    computerSetupEnv: parsed.computerSetupEnv ?? defaultSettings.computerSetupEnv,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     lastNotifiedUpstreamVersion: parsed.lastNotifiedUpstreamVersion ?? null,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
@@ -363,6 +371,8 @@ function toDesktopSettingsDocument(
   if (settings.startsServiceOnce) document.startsServiceOnce = true;
   if (settings.computerSetupAdded.length > 0)
     document.computerSetupAdded = settings.computerSetupAdded;
+  if (Object.keys(settings.computerSetupEnv).length > 0)
+    document.computerSetupEnv = settings.computerSetupEnv;
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
   }
@@ -790,6 +800,9 @@ export const make = Effect.gen(function* () {
     setComputerSetupAdded: Effect.fn("desktop.settings.setComputerSetupAdded")(
       (computerSetupAdded) => persist((settings) => ({ ...settings, computerSetupAdded })),
     ),
+    setComputerSetupEnv: Effect.fn("desktop.settings.setComputerSetupEnv")((computerSetupEnv) =>
+      persist((settings) => ({ ...settings, computerSetupEnv })),
+    ),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -924,6 +937,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         ),
         setComputerSetupAdded: Effect.fn("DesktopAppSettings.setComputerSetupAdded")(
           (computerSetupAdded) => update((settings) => ({ ...settings, computerSetupAdded })),
+        ),
+        setComputerSetupEnv: Effect.fn("DesktopAppSettings.setComputerSetupEnv")(
+          (computerSetupEnv) => update((settings) => ({ ...settings, computerSetupEnv })),
         ),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
           function (enabled) {

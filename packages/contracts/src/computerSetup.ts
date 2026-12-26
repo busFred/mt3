@@ -2,18 +2,9 @@ import * as Schema from "effect/Schema";
 
 /**
  * What the page added here, so that turning a row off takes back only that. `linger` lets the
- * user's programs on Linux go on after they signed out; the names in capitals are entries of the
- * service's `service.env`, and stand for the app's own network settings.
+ * user's programs on Linux go on after they signed out.
  */
-export const ComputerSetupPartSchema = Schema.Literals([
-  "linger",
-  "service",
-  "sandbox",
-  "T3CODE_LAN",
-  "T3CODE_PORT",
-  "T3CODE_TAILSCALE_SERVE",
-  "T3CODE_TAILSCALE_SERVE_PORT",
-]);
+export const ComputerSetupPartSchema = Schema.Literals(["linger", "service", "sandbox"]);
 export type ComputerSetupPart = typeof ComputerSetupPartSchema.Type;
 
 /** On or off, or `unknown` where the system did not say. Null where the row makes no sense. */
