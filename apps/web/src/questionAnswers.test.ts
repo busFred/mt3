@@ -2,6 +2,9 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
+// The first load of what the page needs takes longest; here it is outside any test's time limit.
+import "./questionAnswers";
+
 const KEY = JSON.stringify(["machine", "thread", "request"]);
 
 /** Its keys are the item names, as in a browser. */
