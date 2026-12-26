@@ -14,9 +14,11 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -2859,4 +2861,94 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
     expect(document.querySelector('[data-mobile="true"][data-open]')).not.toBeNull(),
   );
   await expect.element(search).not.toBeInTheDocument();
+});
+
+it("a question never takes the message box from a message or from another answer", async () => {
+  const history = threadWithHistory("asks", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [run] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const at = history.items[0]!.updatedAt;
+  /** A question the agent stands still for. */
+  const ask = (id: string) => {
+    const requestId = RuntimeRequestId.make(id);
+    const nodeId = NodeId.make(id);
+    pushThreadEvent({
+      id: EventId.make(`item-${id}`),
+      type: "turn-item.updated",
+      threadId: thread.id,
+      occurredAt: at,
+      payload: {
+        ...history.items[0]!,
+        id: TurnItemId.make(id),
+        nodeId,
+        ordinal: 9,
+        status: "waiting",
+        completedAt: null,
+        type: "user_input_request",
+        requestId,
+        questions: [
+          {
+            id: "0",
+            header: id,
+            question: `${id}?`,
+            options: [{ label: "Yes", description: "Yes" }],
+          },
+        ],
+      } as never,
+    } as never);
+    pushThreadEvent({
+      id: EventId.make(`request-${id}`),
+      type: "runtime-request.updated",
+      threadId: thread.id,
+      occurredAt: at,
+      payload: {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: "session" },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    } as never);
+  };
+  const box = page.getByTestId("composer-editor");
+  const answer = page.getByRole("button", { name: "Answer", exact: true });
+  await userEvent.click(box);
+  await userEvent.keyboard("Helo{ArrowLeft}");
+
+  ask("Color");
+  await expect.element(answer).toBeVisible();
+  await userEvent.keyboard("l");
+  await expect.element(box).toHaveTextContent("Hello");
+
+  await userEvent.keyboard("{Alt>}q{/Alt}");
+  await expect.element(page.getByText("Color?")).toBeVisible();
+  await userEvent.keyboard("{Alt>}1{/Alt}1 or 2");
+  ask("Size");
+  await expect.element(answer).toBeVisible();
+  await userEvent.keyboard(" of them");
+  await expect.element(box).toHaveTextContent("1 or 2 of them");
+  await expect
+    .element(page.getByRole("button", { name: /^Yes/ }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  await userEvent.click(page.getByRole("button", { name: "Back to my message" }));
+  await expect.element(box).toHaveTextContent("Hello");
+  await expect.element(box).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        text: "Hello",
+        dispatchMode: { type: "queue_after_active" },
+      }),
+    ),
+  );
+  expect(answer.all()).toHaveLength(2);
 });

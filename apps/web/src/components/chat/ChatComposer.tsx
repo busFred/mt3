@@ -141,6 +141,7 @@ import { copySnapshot } from "./copySnapshot";
 import { recordingFile } from "../files/voiceWaveform";
 import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
 import { VoiceInputSetup } from "./VoiceInputSetup";
+import { forgetTyping, noteTyping } from "./composerTypingGuard";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
@@ -401,6 +402,8 @@ import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { useComposerPictureNumbers } from "./useComposerPictureNumbers";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
+import { registerCommands } from "../../shortcuts/dispatcher";
+import { isSideChatShortcutTarget } from "./useChatShortcuts";
 import { useComposerContextImport } from "./useComposerContextImport";
 import {
   type LocalFilePathFallbackEntry,
@@ -814,7 +817,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onHeldRequestIdsChange,
     pendingUserInputs: incomingPendingUserInputs,
     activePendingUserInput: incomingActiveUserInput,
-    activePendingIsResponding: incomingPendingIsResponding,
+    activePendingIsResponding,
     respondingRequestIds,
     runtimeMode,
     lockedProvider,
@@ -875,7 +878,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onMoveEditingQueuedMessageToStash,
   } = props;
   const {
-    activePendingProgress: incomingPendingProgress,
+    activePendingProgress,
     activePendingResolvedAnswers,
     activePendingDraftAnswers,
     activePendingQuestionIndex,
@@ -893,10 +896,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onFocus: onTypingGuardFocus,
     onBlur: onTypingGuardBlur,
     onSend: onTypingGuardSend,
-  } = useComposerTypingGuard(composerDraftTargetKey, [
-    ...pendingApprovals.map((request) => request.requestId),
-    ...incomingPendingUserInputs.map((request) => request.requestId),
-  ]);
+  } = useComposerTypingGuard(
+    composerDraftTargetKey,
+    pendingApprovals.map((request) => request.requestId),
+  );
   // A layout effect so the timeline never paints a held approval as answerable.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes held requests to the timeline without lifting per-keystroke typing state
   useLayoutEffect(() => {
@@ -906,14 +909,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     incomingPendingApproval && !heldRequestIds.has(incomingPendingApproval.requestId)
       ? incomingPendingApproval
       : null;
-  const holdingUserInput = incomingActiveUserInput
-    ? heldRequestIds.has(incomingActiveUserInput.requestId)
-    : false;
-  const questionCards = holdingUserInput ? [] : incomingPendingUserInputs;
-  const pendingUserInputs =
-    holdingUserInput || incomingActiveUserInput === null ? [] : [incomingActiveUserInput];
-  const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
-  const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
+  const pendingUserInputs = incomingActiveUserInput === null ? [] : [incomingActiveUserInput];
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
@@ -1693,7 +1689,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  const showComposerTopDrawer = questionCards.length > 0;
+  const showComposerTopDrawer = incomingPendingUserInputs.length > 0;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
     fileStagingLimit !== null &&
@@ -2022,14 +2018,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     questionId: string | null;
   } | null>(null);
 
+  const leftDraftRef = useRef<{ key: string; prompt: string; cursor: number } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers the message and its caret, which a question that takes the box gives back
+  useLayoutEffect(() => {
+    if (activePendingProgress || lastSyncedPendingInputRef.current !== null) return;
+    leftDraftRef.current = { key: composerDraftTargetKey, prompt, cursor: composerCursor };
+  });
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the prompt ref and caret to the end when the pending question or its answer changes externally
   useEffect(() => {
     const nextCustomAnswer = activePendingProgress?.customAnswer;
     if (typeof nextCustomAnswer !== "string") {
       if (lastSyncedPendingInputRef.current !== null) {
         promptRef.current = prompt;
-        const { cursor, trigger } = composerStateAtPromptEnd(prompt);
-        setComposerCursor(cursor);
+        const { cursor: end, trigger } = composerStateAtPromptEnd(prompt);
+        const left = leftDraftRef.current;
+        const isAsLeft = left?.key === composerDraftTargetKey && left.prompt === prompt;
+        setComposerCursor(isAsLeft ? left.cursor : end);
         resetComposerTrigger(trigger);
       }
       lastSyncedPendingInputRef.current = null;
@@ -2062,6 +2067,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingProgress?.activeQuestion?.id,
     isLiteralPendingAnswer,
     activePendingUserInput?.requestId,
+    composerDraftTargetKey,
     prompt,
     promptRef,
     resetComposerTrigger,
@@ -2171,6 +2177,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (activePendingProgress.activeQuestion.allowCustomAnswer === false) return;
       setComposerCursor(nextCursor);
       updateTrigger();
+      if (textChanged) noteTyping(composerDraftTargetKey);
       onChangeActivePendingUserInputCustomAnswer(
         activePendingProgress.activeQuestion.id,
         nextPrompt,
@@ -2181,6 +2188,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     onTypingGuardDraftChange();
+    if (textChanged) noteTyping(composerDraftTargetKey);
     if (textChanged) props.onPromptEdit();
     if (textChanged) pendingPromptHistoryRef.current = null;
     promptRef.current = nextPrompt;
@@ -3281,6 +3289,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setComposerSubmissionError(submission.validationMessage);
     if (!submission.didDispatch) return false;
     onTypingGuardSend();
+    forgetTyping(composerDraftTargetKey);
     if (shouldBlurMobileComposerOnSubmit()) {
       blurMobileComposerAfterSend();
     }
@@ -3757,13 +3766,50 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const focusAnswerStable = useStableCallback(() => {
     if (canInsertComposerText) composerEditorRef.current?.focusAtEnd();
   });
-  const activeQuestionId = activePendingProgress?.activeQuestion?.id;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the keyboard into the message box when a question's large window opens or shows its next question
+  const focusBoxAtCaret = useStableCallback(() => {
+    if (canInsertComposerText) composerEditorRef.current?.focusAt(composerCursor);
+  });
+  const toggleQuestion = useStableCallback((requestId: RuntimeRequestId) => {
+    onTogglePendingUserInput(requestId);
+    // By then the box shows the other text, with its caret set.
+    view.requestAnimationFrame(() => focusBoxAtCaret());
+  });
+  // The question the agent waits for comes first in the list.
+  const toggleableRequestId =
+    activePendingUserInput?.requestId ?? incomingPendingUserInputs[0]?.requestId ?? null;
+  const toggleQuestionByKey = useStableCallback((event: KeyboardEvent) => {
+    if (toggleableRequestId === null) return false;
+    if (!event.repeat) toggleQuestion(toggleableRequestId);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the shortcut between a question and the message while the composer is mounted
   useEffect(() => {
-    if (answerSlot === null || activeQuestionId === undefined) return;
+    if (hiddenThread) return;
+    return registerCommands(
+      { "composer.toggleQuestion": toggleQuestionByKey },
+      {
+        capture: true,
+        view,
+        when: (event) => isSideChatShortcutTarget(event.target) === backgroundThread,
+      },
+    );
+  }, [hiddenThread, backgroundThread, toggleQuestionByKey, view]);
+  const activeQuestionId = activePendingProgress?.activeQuestion?.id;
+  const hadAnswerSlotRef = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the keyboard into the message box when a question's large window opens, shows its next question or is gone
+  useEffect(() => {
+    if (answerSlot === null) {
+      if (!hadAnswerSlotRef.current) return;
+      hadAnswerSlotRef.current = false;
+      const frame = view.requestAnimationFrame(() => {
+        if (view.document.activeElement === view.document.body) focusBoxAtCaret();
+      });
+      return () => view.cancelAnimationFrame(frame);
+    }
+    hadAnswerSlotRef.current = true;
+    if (activeQuestionId === undefined) return;
     if (answerSlot.ownerDocument.defaultView?.matchMedia("(pointer: coarse)").matches) return;
     focusAnswerStable();
-  }, [activeQuestionId, answerSlot, focusAnswerStable]);
+  }, [activeQuestionId, answerSlot, focusAnswerStable, focusBoxAtCaret, view]);
 
   const readLiveComposerSelection = (): { start: number; end: number } => {
     const prompt = promptRef.current;
@@ -5767,36 +5813,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ReadAloudBar />
           {props.queuedRuns}
           {showComposerTopDrawer ? (
-            <ComposerBanner.Attachment>
-              <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
-                {questionCards.length > 0 ? (
-                  <FileLinkOpenerContext value={openFileLinkFromChat}>
-                    <ComposerPendingUserInputPanel
-                      pendingUserInputs={questionCards}
-                      activeRequestId={activePendingUserInput?.requestId ?? null}
-                      cwd={gitCwd ?? undefined}
-                      threadRef={routeThreadRef}
-                      disabled={!canOperateThread}
-                      respondingRequestIds={
-                        activePendingIsResponding && activePendingUserInput
-                          ? [...respondingRequestIds, activePendingUserInput.requestId]
-                          : respondingRequestIds
-                      }
-                      answers={activePendingDraftAnswers}
-                      questionIndex={activePendingQuestionIndex}
-                      onToggleOption={onSelectActivePendingUserInputOption}
-                      onDismiss={onDismissActivePendingUserInput}
-                      onToggle={onTogglePendingUserInput}
-                      onCite={citeAssistantTextStable}
-                      onPasteOutside={pasteOutsideStable}
-                      onShowQuestion={onShowActivePendingUserInputQuestion}
-                      onAnswerSlot={setAnswerSlot}
-                      onFocusAnswer={focusAnswerStable}
-                    />
-                  </FileLinkOpenerContext>
-                ) : null}
-              </ComposerBanner.Root>
-            </ComposerBanner.Attachment>
+            <FileLinkOpenerContext value={openFileLinkFromChat}>
+              <ComposerPendingUserInputPanel
+                pendingUserInputs={incomingPendingUserInputs}
+                activeRequestId={activePendingUserInput?.requestId ?? null}
+                cwd={gitCwd ?? undefined}
+                threadRef={routeThreadRef}
+                disabled={!canOperateThread}
+                respondingRequestIds={
+                  activePendingIsResponding && activePendingUserInput
+                    ? [...respondingRequestIds, activePendingUserInput.requestId]
+                    : respondingRequestIds
+                }
+                answers={activePendingDraftAnswers}
+                questionIndex={activePendingQuestionIndex}
+                onToggleOption={onSelectActivePendingUserInputOption}
+                onDismiss={onDismissActivePendingUserInput}
+                onToggle={toggleQuestion}
+                onCite={citeAssistantTextStable}
+                onPasteOutside={pasteOutsideStable}
+                onShowQuestion={onShowActivePendingUserInputQuestion}
+                onAnswerSlot={setAnswerSlot}
+                onFocusAnswer={focusAnswerStable}
+              />
+            </FileLinkOpenerContext>
           ) : null}
         </ComposerBanner.Column>
         <ComposerStashBadge

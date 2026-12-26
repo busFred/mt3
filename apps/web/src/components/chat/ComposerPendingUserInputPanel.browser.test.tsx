@@ -32,11 +32,12 @@ const prompt: PendingUserInput = {
 function panel(
   onToggleOption: (questionId: string, optionValue: string) => void,
   answers: ComponentProps<typeof ComposerPendingUserInputPanel>["answers"] = {},
+  activeRequestId: RuntimeRequestId | null = prompt.requestId,
 ) {
   return (
     <ComposerPendingUserInputPanel
       pendingUserInputs={[prompt]}
-      activeRequestId={prompt.requestId}
+      activeRequestId={activeRequestId}
       onToggle={() => {}}
       cwd={undefined}
       threadRef={threadRef}
@@ -146,8 +147,10 @@ it.each<{ focus: string; html: string; nested?: boolean; typed: string; toggles:
 function PanelWithChatShortcuts({
   composerKeys,
   answers,
+  activeRequestId,
   onToggleOption,
 }: {
+  activeRequestId?: null;
   composerKeys: string[];
   answers?: ComponentProps<typeof ComposerPendingUserInputPanel>["answers"];
   onToggleOption: (questionId: string, optionValue: string) => void;
@@ -184,7 +187,7 @@ function PanelWithChatShortcuts({
       <div tabIndex={0} aria-label="Timeline">
         Timeline
       </div>
-      {panel(onToggleOption, answers)}
+      {panel(onToggleOption, answers, activeRequestId)}
     </>
   );
 }
@@ -203,7 +206,13 @@ it("lets active option digits answer the question before type-to-focus types int
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
   expect(composerKeys).toEqual(["2", "a"]);
 
-  await userEvent.click(screen.getByTitle("Hide the question and its options"));
+  await screen.rerender(
+    <PanelWithChatShortcuts
+      composerKeys={composerKeys}
+      activeRequestId={null}
+      onToggleOption={onToggleOption}
+    />,
+  );
   await userEvent.click(screen.getByLabelText("Timeline"));
   await userEvent.keyboard("1");
 

@@ -1,4 +1,25 @@
+import { create } from "zustand";
+
 export const COMPOSER_TYPING_IDLE_MS = 1500;
+
+/** The drafts that were typed in just now, also in the answer to a question. */
+export const useRecentTyping = create<Record<string, true>>(() => ({}));
+const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function noteTyping(draftKey: string): void {
+  clearTimeout(typingTimers.get(draftKey));
+  typingTimers.set(
+    draftKey,
+    setTimeout(() => forgetTyping(draftKey), COMPOSER_TYPING_IDLE_MS),
+  );
+  if (!(draftKey in useRecentTyping.getState())) useRecentTyping.setState({ [draftKey]: true });
+}
+
+export function forgetTyping(draftKey: string): void {
+  clearTimeout(typingTimers.get(draftKey));
+  typingTimers.delete(draftKey);
+  useRecentTyping.setState(({ [draftKey]: _typed, ...others }) => others, true);
+}
 
 export function createComposerTypingGuardState() {
   return {

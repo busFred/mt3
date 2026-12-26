@@ -1,5 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
-import { Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -12,15 +13,37 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { shortcutLabelForCommand } from "~/keybindings";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 
-/** Asks first: hiding a question keeps it, and this takes it from the agent. */
+/** The question waits as a band above the message, with what was answered so far. */
+export function BackToMessageButton({ onBack }: { readonly onBack: () => void }) {
+  const gt = useGT();
+  const shortcut = useAtomValue(primaryServerKeybindingsAtom, (keybindings) =>
+    shortcutLabelForCommand(keybindings, "composer.toggleQuestion"),
+  );
+  return (
+    <Button
+      type="button"
+      size="xs"
+      variant="outline"
+      aria-label={gt`Back to my message`}
+      title={shortcut ? gt`Back to my message (${{ shortcut }})` : gt`Back to my message`}
+      onClick={onBack}
+    >
+      <ArrowLeftIcon aria-hidden />
+      <span className="@max-[30rem]/composer-surface:hidden">
+        <T>Back to my message</T>
+      </span>
+    </Button>
+  );
+}
+
+/** Asks first: going back keeps a question, and this takes it from the agent. */
 export function DismissQuestionButton({
-  nested = false,
   disabled,
   onDismiss,
 }: {
-  /** Inside the card's own button, which hides it. */
-  readonly nested?: boolean;
   readonly disabled: boolean;
   readonly onDismiss: () => void;
 }) {
@@ -29,26 +52,14 @@ export function DismissQuestionButton({
   return (
     <>
       <Button
-        {...(nested
-          ? { render: <span role="button" tabIndex={0} />, nativeButton: false }
-          : { type: "button" })}
+        type="button"
         size="xs"
         variant="destructive"
         disabled={disabled}
         data-pending-user-input-dismiss
         aria-label={gt`Dismiss question`}
         title={gt`Dismiss question`}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setAsking(true);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          event.stopPropagation();
-          setAsking(true);
-        }}
+        onClick={() => setAsking(true)}
       >
         <Trash2Icon aria-hidden className="hidden @max-[24rem]/composer-surface:block" />
         <span className="@max-[24rem]/composer-surface:hidden">

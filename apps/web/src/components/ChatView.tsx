@@ -1756,9 +1756,10 @@ export default function ChatView(props: ChatViewProps) {
   const onHeldRequestIdsChange = useStableCallback((requestIds: ReadonlySet<string>) => {
     setHeldApprovalRequestIds((current) => (shallow(current, requestIds) ? current : requestIds));
   });
-  const blockingQuestionPending = pendingUserInputs.some(
+  const blockingQuestion = pendingUserInputs.find(
     (question) => question.responseMode !== "message",
   );
+  const blockingQuestionPending = blockingQuestion !== undefined;
   // Answering an approval or question on any client resumes quota spending, so include it in the key.
   const usageLimitsKey =
     activeProviderInstanceId === null || (isServerThread && activeThread === undefined)
@@ -1853,11 +1854,14 @@ export default function ChatView(props: ChatViewProps) {
     steerableUnlessStopped ? routeThreadDetailRef : null,
     selectStopRequestedRunIds,
   );
-  const canSteer = threadCanSteer(serverProjection, {
-    ...steerInput,
-    stopRequested:
-      steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
-  });
+  // An agent that stands still for an answer takes a message after its turn, never as the answer.
+  const canSteer =
+    !blockingQuestionPending &&
+    threadCanSteer(serverProjection, {
+      ...steerInput,
+      stopRequested:
+        steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
+    });
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -3148,6 +3152,7 @@ export default function ChatView(props: ChatViewProps) {
     activeEnvironmentUnavailable ||
     feedbackUploading ||
     pendingApprovals.length > 0 ||
+    blockingQuestionPending ||
     activePendingUserInput !== null;
   // A typed /compact queues behind a running turn, so only the immediate compaction waits for idle.
   const compactDisabled = compactThreadUnavailable || isWorking || missingWorkspace !== null;
@@ -3191,7 +3196,10 @@ export default function ChatView(props: ChatViewProps) {
   };
   // While a question, approval or queued edit owns the composer, its text belongs to that, not the next send.
   const canRunThreadCommand =
-    activePendingApproval === null && activePendingUserInput === null && !queuedRunEdit.isEditing;
+    activePendingApproval === null &&
+    activePendingUserInput === null &&
+    !blockingQuestionPending &&
+    !queuedRunEdit.isEditing;
   const freshSessionCommandAvailable = freshSessionAvailable && canRunThreadCommand;
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
   const composerSendHeld = useComposerSendHeld(composerDraftTargetKey);
@@ -4549,7 +4557,9 @@ export default function ChatView(props: ChatViewProps) {
                         : null
                   }
                   awaitingRequestId={
-                    activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
+                    activePendingApproval?.requestId ??
+                    (activePendingUserInput ?? blockingQuestion)?.requestId ??
+                    null
                   }
                   activeTurnStartedAt={activeWorkStartedAt}
                   providerStartingLabel={

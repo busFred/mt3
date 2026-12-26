@@ -254,10 +254,14 @@ it("isolates drafts by environment, thread and request and discards only resolve
     { environmentId, projection: questionProjection(threadRef.threadId, ["second", "first"]) },
   ];
   await using screen = await render(null);
-  const show = (scope: ComponentProps<typeof PendingRequestsProbe>) =>
-    screen.rerender(<PendingRequestsProbe {...scope} />);
+  const show = async (scope: ComponentProps<typeof PendingRequestsProbe>, requestId: string) => {
+    await screen.rerender(<PendingRequestsProbe {...scope} />);
+    if (requests.activePendingUserInput?.requestId === requestId) return;
+    await act(() => requests.onToggleUserInput(RuntimeRequestId.make(requestId)));
+  };
+  const requestOf = (index: number) => (index === 3 ? "second" : "first");
   for (const [index, scope] of scopes.entries()) {
-    await show(scope);
+    await show(scope, requestOf(index));
     expect(requests.activePendingQuestionIndex).toBe(0);
     expect(requests.activePendingDraftAnswers["question-0"]?.customAnswer).toBeUndefined();
     await act(() =>
@@ -267,17 +271,20 @@ it("isolates drafts by environment, thread and request and discards only resolve
   }
 
   // "first" was answered on another device.
-  await show({
-    environmentId,
-    projection: {
-      ...projection,
-      runtimeRequests: projection.runtimeRequests.map((request) =>
-        request.id === "first"
-          ? { ...request, status: "resolved", resolvedAt: projection.updatedAt }
-          : request,
-      ),
+  await show(
+    {
+      environmentId,
+      projection: {
+        ...projection,
+        runtimeRequests: projection.runtimeRequests.map((request) =>
+          request.id === "first"
+            ? { ...request, status: "resolved", resolvedAt: projection.updatedAt }
+            : request,
+        ),
+      },
     },
-  });
+    "second",
+  );
   expect(requests.activePendingUserInput?.requestId).toBe("second");
   await act(() =>
     makeThreadRequestsResolvedAnnouncer(
@@ -289,7 +296,7 @@ it("isolates drafts by environment, thread and request and discards only resolve
     ]),
   );
   for (const [index, scope] of scopes.entries()) {
-    await show(scope);
+    await show(scope, requestOf(index));
     expect(requests.activePendingQuestionIndex).toBe(index === 0 ? 0 : 1);
     expect(requests.activePendingDraftAnswers["question-0"]?.customAnswer).toBe(
       index === 0 ? undefined : `Answer ${index}`,

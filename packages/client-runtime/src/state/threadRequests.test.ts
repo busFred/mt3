@@ -26,7 +26,6 @@ import {
 } from "./orchestrationV2Projection.ts";
 import { v2Now, v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
-  activeUserInput,
   createQuestionHistoryProjector,
   createChildThreadApprovalsAtom,
   type PendingThreadRequests,
@@ -412,14 +411,6 @@ describe("pending v2 questions", () => {
       ],
     });
     expect(userInputs.map((input) => input.requestId)).toEqual([blockingId, requestId]);
-
-    const active = (...setAside: ReadonlyArray<RuntimeRequestId>) =>
-      activeUserInput(userInputs, (id) => setAside.includes(id))?.requestId;
-    expect(active()).toBe(blockingId);
-    expect(active(blockingId)).toBe(requestId);
-    // The agent stands still for it, so it comes back once nothing else is open.
-    expect(active(blockingId, requestId)).toBe(blockingId);
-    expect(activeUserInput([userInputs[1]!], () => true)).toBeNull();
   });
 });
 

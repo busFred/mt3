@@ -48,8 +48,11 @@ import {
 } from "./questionAnswers";
 import { toastManager } from "./components/ui/toast";
 
-/** Open questions the user closed to write something else, keyed by `questionDraftKey`. */
-export const useSetAsideUserInputs = create<Record<string, true>>(() => ({}));
+/**
+ * Whether a waiting question has the message box (open) or is a band above it (closed), by
+ * `questionDraftKey`. One without a place came while another was open.
+ */
+export const useQuestionPlaces = create<Record<string, "open" | "closed">>(() => ({}));
 
 // Tracks pending question requests observed open so off-screen voice commits ignore requests
 // that resolved after the user switched threads.
@@ -620,7 +623,7 @@ onThreadRequestsResolved((event) => {
   for (const request of answeredRequests) {
     if (holdsDraft(request.id)) settleAnsweredQuestion(environmentId, threadId, request);
   }
-  useSetAsideUserInputs.setState(
+  useQuestionPlaces.setState(
     (existing) =>
       pruneResolvedUserInputDrafts(
         existing,

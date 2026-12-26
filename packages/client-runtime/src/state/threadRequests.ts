@@ -624,23 +624,6 @@ export function derivePendingThreadRequests(
   };
 }
 
-/**
- * The question the composer answers. Setting a question aside leaves the composer to ordinary
- * messages, except for one the agent stands still for: that comes back once no other is open.
- */
-export function activeUserInput<
-  Input extends Pick<ThreadPendingUserInput, "requestId" | "responseMode">,
->(
-  userInputs: ReadonlyArray<Input>,
-  isSetAside: (requestId: RuntimeRequestId) => boolean,
-): Input | null {
-  return (
-    userInputs.find((input) => !isSetAside(input.requestId)) ??
-    userInputs.find((input) => input.responseMode !== "message") ??
-    null
-  );
-}
-
 export function createQuestionHistoryProjector<
   Row extends ThreadStructureVisibleTurnItem =
     OrchestrationV2ThreadProjection["visibleTurnItems"][number],

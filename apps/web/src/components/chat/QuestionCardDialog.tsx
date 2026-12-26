@@ -19,7 +19,7 @@ import {
   CitableCardText,
   type CiteText,
 } from "./QuestionCardContext";
-import { DismissQuestionButton } from "./DismissQuestionButton";
+import { BackToMessageButton, DismissQuestionButton } from "./QuestionButtons";
 
 /** A question card with room for big tables and drawings. It has no state of its own to answer with. */
 export function QuestionCardDialog({
@@ -39,6 +39,7 @@ export function QuestionCardDialog({
   options,
   onAnswerSlot,
   onDismiss,
+  onBack,
   onClose,
 }: {
   readonly prompt: PendingUserInput;
@@ -58,6 +59,8 @@ export function QuestionCardDialog({
   /** Gets the element the composer's message box moves into while this is open. */
   readonly onAnswerSlot: (slot: HTMLElement | null) => void;
   readonly onDismiss: (() => void) | undefined;
+  /** Gives the message box back to the message, which closes this window too. */
+  readonly onBack: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -107,7 +110,13 @@ export function QuestionCardDialog({
                   onClick={() => onShowQuestion(index)}
                 >
                   {isAnswered(index) ? (
-                    <CheckIcon aria-label={gt`Answered`} className="size-3.5 text-success" />
+                    <span
+                      role="img"
+                      aria-label={gt`Answered`}
+                      className="flex size-4 items-center justify-center rounded-full bg-success-foreground text-white dark:text-black"
+                    >
+                      <CheckIcon aria-hidden className="size-3" strokeWidth={4} />
+                    </span>
                   ) : null}
                   <span dir={textDirection(entry.header)}>{entry.header}</span>
                 </button>
@@ -151,10 +160,9 @@ export function QuestionCardDialog({
           >
             <Minimize2Icon />
           </SharedTooltipTrigger>
+          <BackToMessageButton onBack={onBack} />
           {onDismiss === undefined ? null : (
-            <span className="ms-2 flex">
-              <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
-            </span>
+            <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
           )}
         </div>
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">

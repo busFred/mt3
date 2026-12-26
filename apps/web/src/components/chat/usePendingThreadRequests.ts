@@ -12,17 +12,18 @@ import {
   type PendingThreadRequests,
   questionAnswerModel,
   seedUserInputDraftAnswers,
-  activeUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { useRef, useState, type SetStateAction } from "react";
+import { useLayoutEffect, useRef, useState, type SetStateAction } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import {
+  composerDraftHasUserContent,
   type ComposerThreadDraftState,
+  composerTargetKey,
   type DraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
@@ -45,7 +46,7 @@ import {
   hasActiveVoiceInputForQuestionRequest,
   questionAttachmentDraftId,
   useQuestionAttachmentPreparation,
-  useSetAsideUserInputs,
+  useQuestionPlaces,
   trackSentAnswer,
 } from "../../questionAttachments";
 import {
@@ -62,7 +63,9 @@ import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { useRecentTyping } from "./composerTypingGuard";
 import { notifyIfDraftWorkPending } from "./pendingDraftWork";
+import { usePreparingComposerImages } from "./preparingComposerImages";
 
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
 const NO_PENDING_REQUESTS = { approvals: [], userInputs: [] } as const;
@@ -324,29 +327,47 @@ export function usePendingThreadRequests(input: {
     pendingRequests.userInputs.length === 0
       ? NO_PENDING_USER_INPUTS
       : derivePendingUserInputs(pendingRequests.userInputs);
-  const setAsideKey = (requestId: RuntimeRequestId) =>
+  const placeKey = (requestId: RuntimeRequestId) =>
     questionDraftKey(environmentId, activeThreadId, requestId);
-  const setAsideRequestIds = useSetAsideUserInputs(
-    useShallow((setAside) =>
-      pendingUserInputs.flatMap(({ requestId }) =>
-        setAside[setAsideKey(requestId)] ? [requestId] : [],
-      ),
-    ),
+  const places = useQuestionPlaces(
+    useShallow((state) => pendingUserInputs.map(({ requestId }) => state[placeKey(requestId)])),
   );
-  const activePendingUserInput = activeUserInput(pendingUserInputs, (requestId) =>
-    setAsideRequestIds.includes(requestId),
+  const composerDraftKey = composerTargetKey(composerDraftTarget);
+  const holdsDraft = useComposerDraftStore((store) =>
+    composerDraftHasUserContent(store.getComposerDraft(composerDraftTarget)),
   );
-  /** Opens a question in place of the one open now, or closes that one, which frees the composer. */
-  const onToggleUserInput = (requestId: RuntimeRequestId) => {
-    const opens = activePendingUserInput?.requestId !== requestId;
-    useSetAsideUserInputs.setState((existing) => {
-      const next = { ...existing };
-      for (const input of pendingUserInputs) next[setAsideKey(input.requestId)] = true;
-      if (opens) delete next[setAsideKey(requestId)];
+  const preparesImages = usePreparingComposerImages(composerDraftKey).length > 0;
+  const typedJustNow = useRecentTyping((state) => state[composerDraftKey] === true);
+  const isWriting = holdsDraft || preparesImages || typedJustNow;
+  // Only the user takes the box from an open question or gives it to a closed one. A question
+  // without a place gets one once no other is open.
+  const openIndex = places.indexOf("open");
+  const newIndex = openIndex === -1 ? places.indexOf(undefined) : -1;
+  const activePendingUserInput =
+    pendingUserInputs[openIndex] ?? (isWriting ? undefined : pendingUserInputs[newIndex]) ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the place a new question was first shown in, whatever is typed or sent later
+  useLayoutEffect(() => {
+    if (newIndex === -1) return;
+    useQuestionPlaces.setState((state) => {
+      const next = { ...state };
+      for (const [index, { requestId }] of pendingUserInputs.entries()) {
+        if (!isWriting && index === newIndex) next[placeKey(requestId)] = "open";
+        else if (isWriting) next[placeKey(requestId)] ??= "closed";
+      }
       return next;
-    }, true);
-  };
-  const onToggleUserInputStable = useStableCallback(onToggleUserInput);
+    });
+  });
+  const openUserInput = (requestId: RuntimeRequestId | null) =>
+    useQuestionPlaces.setState((state) => {
+      const next = { ...state };
+      for (const input of pendingUserInputs) next[placeKey(input.requestId)] = "closed";
+      if (requestId !== null) next[placeKey(requestId)] = "open";
+      return next;
+    });
+  /** Gives the message box to a question, or back to the message when that question has it. */
+  const onToggleUserInputStable = useStableCallback((requestId: RuntimeRequestId) =>
+    openUserInput(activePendingUserInput?.requestId === requestId ? null : requestId),
+  );
   const activePendingRequestKey = questionDraftKey(
     environmentId,
     activeThreadId,
@@ -566,13 +587,7 @@ export function usePendingThreadRequests(input: {
       );
       return;
     }
-    // It comes to the front, before any other open question.
-    useSetAsideUserInputs.setState((existing) => {
-      const next = { ...existing };
-      for (const input of pendingUserInputs) next[setAsideKey(input.requestId)] = true;
-      delete next[setAsideKey(requestId)];
-      return next;
-    }, true);
+    openUserInput(requestId);
   };
   const onReopenUserInputStable = useStableCallback(onReopenUserInput);
 

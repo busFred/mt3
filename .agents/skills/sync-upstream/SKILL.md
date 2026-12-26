@@ -552,8 +552,8 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's contex
 grep -n 'opens it the next morning and remembers nothing' apps/server/src/mcp/toolkits/message/tools.ts
 ```
 
-**A question is never closed by accident.** No X on a question card: the arrow hides it, and a red
-**Dismiss** stands apart and asks first. Esc never dismisses. A question that closed without an answer
+**A question is never closed by accident.** No X on a question card: **Back to my message** closes it to
+a band, and a red **Dismiss** stands beside it and asks first. Esc never dismisses. A question that closed without an answer
 keeps a row in the chat with **Answer after all**, which opens it again with what was typed; one the
 agent stood still for is then answered by a message. Phones read a reopened question like a new one: it
 is a new request, whose id starts with the first one's, so a late answer to the closed one is refused.
@@ -576,7 +576,7 @@ as icons (the red Dismiss too), is as wide as the message box and has no box ins
 line:
 
 ```bash
-grep -n '<Trash2Icon' apps/web/src/components/chat/DismissQuestionButton.tsx
+grep -n '<Trash2Icon' apps/web/src/components/chat/QuestionButtons.tsx
 ```
 
 **An answer can hold whatever a message can,** also in the large view of a question: that view shows
@@ -605,6 +605,19 @@ text where an agent could skip the words. Expect passing tests and no line:
 vp test run apps/web/src/pendingUserInput.test.ts apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
 vp test run packages/client-runtime/src/work-log/userInput.test.ts packages/provider-acp/src/server/elicitationForm.test.ts packages/provider-acp-registry/src/server/opencodeAcp.test.ts apps/server/src/provider/acp/AntigravityProtocol.test.ts
 git grep -n 'typed text was set aside\|togglePendingUserInputOptionSelection\|setPendingUserInputCustomAnswer' -- apps/web/src
+```
+
+**A question never takes the box away from a message being written.** With a draft or a file in the box, or
+just after typing, it comes in as a yellow band with a plain **Answer** button, and no timer or send opens it.
+**Back to my message** and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the
+box: an open question stays open when another arrives, also a blocking one (`useQuestionPlaces`). A message
+sent while a blocking question waits is queued, never steered. An answered question's tab has a solid green
+mark. Upstream shows the question after 1.5 s without typing and has no way back. Expect passing tests and
+no line:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'never takes the message box'
+git grep -n 'activeUserInput(' -- apps/web/src
 ```
 
 **Each question of a card shows its own page.** `ask_user` refuses a card with several questions whose

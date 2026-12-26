@@ -1,7 +1,7 @@
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
-import { useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import {
   memo,
   use,
@@ -22,7 +22,7 @@ import { BackgroundThreadContext } from "./backgroundThread";
 import type { PendingUserInput } from "../../session-logic";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -38,7 +38,7 @@ import {
   CitableCardText,
   type CiteText,
 } from "./QuestionCardContext";
-import { DismissQuestionButton } from "./DismissQuestionButton";
+import { BackToMessageButton, DismissQuestionButton } from "./QuestionButtons";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -66,7 +66,8 @@ interface PendingUserInputPanelProps {
   onFocusAnswer: () => void;
 }
 
-const NO_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
+/** More bands than this become one with a count. */
+const MAX_BANDS = 3;
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
   pendingUserInputs,
@@ -86,35 +87,130 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onAnswerSlot,
   onFocusAnswer,
 }: PendingUserInputPanelProps) {
-  return pendingUserInputs.map((prompt) => {
-    const active = prompt.requestId === activeRequestId;
-    return (
-      <ComposerPendingUserInputCard
-        key={prompt.requestId}
-        prompt={prompt}
-        active={active}
-        cwd={cwd}
-        threadRef={threadRef}
-        disabled={disabled}
-        isResponding={respondingRequestIds.includes(prompt.requestId)}
-        answers={active ? answers : NO_ANSWERS}
-        questionIndex={active ? questionIndex : 0}
-        onToggleOption={onToggleOption}
-        onDismiss={onDismiss}
-        onToggle={onToggle}
-        onCite={onCite}
-        onPasteOutside={onPasteOutside}
-        onShowQuestion={onShowQuestion}
-        onAnswerSlot={onAnswerSlot}
-        onFocusAnswer={onFocusAnswer}
-      />
-    );
-  });
+  const [showsAll, setShowsAll] = useState(false);
+  const bands = pendingUserInputs.filter(({ requestId }) => requestId !== activeRequestId);
+  const shownBands = showsAll || bands.length <= MAX_BANDS ? bands : bands.slice(0, MAX_BANDS - 1);
+  const open = pendingUserInputs.find(({ requestId }) => requestId === activeRequestId);
+  return (
+    <>
+      {bands.length > shownBands.length ? (
+        <MoreQuestionsBand
+          count={bands.length - shownBands.length}
+          onShow={() => setShowsAll(true)}
+        />
+      ) : null}
+      {shownBands.toReversed().map((prompt) => (
+        <QuestionBand
+          key={prompt.requestId}
+          prompt={prompt}
+          disabled={disabled}
+          onAnswer={onToggle}
+        />
+      ))}
+      {open === undefined ? null : (
+        <ComposerBanner.Attachment>
+          <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
+            <ComposerPendingUserInputCard
+              key={open.requestId}
+              prompt={open}
+              cwd={cwd}
+              threadRef={threadRef}
+              disabled={disabled}
+              isResponding={respondingRequestIds.includes(open.requestId)}
+              answers={answers}
+              questionIndex={questionIndex}
+              onToggleOption={onToggleOption}
+              onDismiss={onDismiss}
+              onToggle={onToggle}
+              onCite={onCite}
+              onPasteOutside={onPasteOutside}
+              onShowQuestion={onShowQuestion}
+              onAnswerSlot={onAnswerSlot}
+              onFocusAnswer={onFocusAnswer}
+            />
+          </ComposerBanner.Root>
+        </ComposerBanner.Attachment>
+      )}
+    </>
+  );
 });
+
+/** A question that waits while the message box holds a message. */
+function QuestionBand({
+  prompt,
+  disabled,
+  onAnswer,
+}: {
+  prompt: PendingUserInput;
+  disabled: boolean;
+  onAnswer: (requestId: RuntimeRequestId) => void;
+}) {
+  const [question] = prompt.questions;
+  if (question === undefined) return null;
+  return (
+    <ComposerBanner.Attachment data-question-band="">
+      <ComposerBanner.Root variant="attention">
+        <ComposerBanner.Row>
+          <ComposerBanner.Icon>
+            <CircleHelpIcon className="text-attention-foreground" />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content className="gap-2">
+            <span
+              className="max-w-1/2 shrink-0 truncate font-semibold text-foreground"
+              dir={textDirection(question.header)}
+            >
+              {question.header}
+            </span>
+            <span
+              className="min-w-0 flex-1 truncate text-foreground"
+              dir={markdownProseDirection(question.question)}
+            >
+              {question.question}
+            </span>
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => onAnswer(prompt.requestId)}
+            >
+              <T context="verb, open a question to answer it">Answer</T>
+            </Button>
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
+  );
+}
+
+function MoreQuestionsBand({ count, onShow }: { count: number; onShow: () => void }) {
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root variant="attention">
+        <ComposerBanner.Row>
+          <ComposerBanner.Icon>
+            <CircleHelpIcon className="text-attention-foreground" />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content className="font-semibold text-foreground">
+            <T>
+              <Var>{count}</Var> more questions
+            </T>
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <Button type="button" size="xs" variant="outline" onClick={onShow}>
+              <T context="verb, show more questions">Show</T>
+            </Button>
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
+  );
+}
 
 const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard({
   prompt,
-  active,
   cwd,
   threadRef,
   disabled,
@@ -131,7 +227,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onFocusAnswer,
 }: {
   prompt: PendingUserInput;
-  active: boolean;
   cwd: string | undefined;
   threadRef: ScopedThreadRef;
   disabled: boolean;
@@ -153,7 +248,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const responseDisabled = disabled || isResponding || !canRespond;
   const optionsRef = useRef<HTMLDivElement>(null);
   const questionTextId = useId();
-  const [collapsedQuestionId, setCollapsedQuestionId] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
   const [cardPlaces] = useState(() => new Map<string, number>());
   const [largePlaces] = useState(() => new Map<string, number>());
@@ -166,10 +260,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     activeQuestion?.options.map((option) =>
       progress.selectedOptionValues.includes(option.value ?? option.label),
     ) ?? [];
-  // The agent waits for a blocking question, so closing it keeps the composer as its answer box.
-  const togglesComposer = !active || prompt.responseMode === "message";
-  const isCollapsed =
-    !active || (collapsedQuestionId !== null && collapsedQuestionId === activeQuestion?.id);
 
   // The panel's own window: a thread pop-out has its own keys and focus.
   const ownerDocument = useOwnerWindow().document;
@@ -182,7 +272,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
   const backgroundThread = use(BackgroundThreadContext);
   const shortcutOptionCount =
-    activeQuestion && !responseDisabled && !isCollapsed && !backgroundThread
+    activeQuestion && !responseDisabled && !backgroundThread
       ? Math.min(activeQuestion.options.length, 9)
       : 0;
   const answerBoxFocused = useSyncExternalStore(
@@ -255,167 +345,117 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   };
 
   return (
-    <Collapsible
+    <div
       // What a low window has left beside its bars, the card's top row and the composer.
       className="[--card-room:calc(100dvh-20.5rem)]"
       dir={promptDirection}
-      open={!isCollapsed}
       data-question-card=""
       data-pending-user-input-options={
         shortcutOptionCount > 0 && !boxHasText ? shortcutOptionCount : undefined
       }
-      onOpenChange={(open) => {
-        if (togglesComposer) onToggle(prompt.requestId);
-        else setCollapsedQuestionId(open ? null : activeQuestion.id);
-      }}
     >
-      <CollapsibleTrigger
-        render={<ComposerBanner.Row render={<button type="button" />} />}
-        title={
-          isCollapsed
-            ? gt`Show the question and its options`
-            : togglesComposer
-              ? gt`Set the question aside to write a message`
-              : gt`Hide the question and its options`
-        }
-        data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
-        className="px-4 py-1.5 @max-[24rem]/composer-surface:px-2"
-      >
-        {showsContext ? (
-          <ComposerBanner.Icon>
-            <CircleHelpIcon className="text-primary" />
-          </ComposerBanner.Icon>
-        ) : null}
+      <ComposerBanner.Row className="px-4 py-1.5 @max-[24rem]/composer-surface:px-2">
+        <ComposerBanner.Icon>
+          <CircleHelpIcon className="text-primary" />
+        </ComposerBanner.Icon>
         <ComposerBanner.Content>
           <span
-            className={cn(
-              "min-w-0 text-muted-foreground",
-              "truncate",
-              isCollapsed && "max-w-1/2",
-              showsContext && !isCollapsed && "font-semibold text-foreground",
-            )}
+            className="min-w-0 truncate font-semibold text-foreground"
             dir={textDirection(activeQuestion.header)}
           >
             {activeQuestion.header}
           </span>
-          {isCollapsed ? (
-            <>
-              <ComposerBanner.Separator />
-              <span
-                className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
-                dir={markdownProseDirection(activeQuestion.question)}
-              >
-                {activeQuestion.question}
-              </span>
-            </>
-          ) : showsContext ? (
-            <span className="min-w-0 shrink-0 text-muted-foreground @max-[26rem]:hidden">
+          {showsContext ? (
+            <span className="min-w-0 shrink-0 text-muted-foreground @max-[36rem]:hidden">
               <QuestionAskedAt createdAt={prompt.createdAt} />
             </span>
           ) : null}
         </ComposerBanner.Content>
-        <ComposerBanner.Actions className="gap-0">
+        <ComposerBanner.Actions className="flex-nowrap">
           {prompt.questions.length > 1 ? (
             <ComposerBanner.Count>
               {questionIndex + 1}/{prompt.questions.length}
             </ComposerBanner.Count>
           ) : null}
-          {showsContext && !isCollapsed ? (
+          {showsContext ? (
             <ComposerBanner.Dismiss
-              render={<span role="button" tabIndex={0} />}
+              type="button"
               aria-label={gt`Open the question large`}
               title={gt`Open the question large`}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setLarge(true);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                event.stopPropagation();
-                setLarge(true);
-              }}
+              onClick={() => setLarge(true)}
             >
               <Maximize2Icon className="size-3.5" />
             </ComposerBanner.Dismiss>
           ) : null}
-          <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
-          {prompt.dismissible && !isCollapsed ? (
-            <span className="ms-3 flex @max-[24rem]/composer-surface:ms-1">
-              <DismissQuestionButton
-                nested
-                disabled={disabled || isResponding}
-                onDismiss={() => onDismiss(prompt.requestId)}
-              />
-            </span>
+          <BackToMessageButton onBack={() => onToggle(prompt.requestId)} />
+          {prompt.dismissible ? (
+            <DismissQuestionButton
+              disabled={disabled || isResponding}
+              onDismiss={() => onDismiss(prompt.requestId)}
+            />
           ) : null}
         </ComposerBanner.Actions>
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        {showsContext && !isCollapsed ? (
-          <div className="mx-2 mb-2 overflow-hidden rounded-lg border border-border bg-background/60 @max-[24rem]/composer-surface:mx-0 @max-[24rem]/composer-surface:rounded-none @max-[24rem]/composer-surface:border-x-0 @max-[24rem]/composer-surface:bg-transparent">
-            <QuestionContextScroll
-              question={activeQuestion}
-              places={cardPlaces}
-              className="h-auto max-h-[min(15rem,24dvh,calc(var(--card-room)*0.4))]"
-              scrollFade
-            >
-              <CitableCardText prompt={prompt} threadRef={threadRef} onCite={onCite}>
-                <div className="flex flex-col gap-3 px-3 py-2.5">
-                  <QuestionContext
-                    prompt={prompt}
-                    question={activeQuestion}
-                    questionIndex={questionIndex}
-                    cwd={cwd}
-                    threadRef={threadRef}
-                  />
-                  <QuestionReplies prompt={prompt} cwd={cwd} threadRef={threadRef} />
-                </div>
-              </CitableCardText>
-            </QuestionContextScroll>
+      </ComposerBanner.Row>
+      {showsContext ? (
+        <div className="mx-2 mb-2 overflow-hidden rounded-lg border border-border bg-background/60 @max-[24rem]/composer-surface:mx-0 @max-[24rem]/composer-surface:rounded-none @max-[24rem]/composer-surface:border-x-0 @max-[24rem]/composer-surface:bg-transparent">
+          <QuestionContextScroll
+            question={activeQuestion}
+            places={cardPlaces}
+            className="h-auto max-h-[min(15rem,24dvh,calc(var(--card-room)*0.4))]"
+            scrollFade
+          >
+            <CitableCardText prompt={prompt} threadRef={threadRef} onCite={onCite}>
+              <div className="flex flex-col gap-3 px-3 py-2.5">
+                <QuestionContext
+                  prompt={prompt}
+                  question={activeQuestion}
+                  questionIndex={questionIndex}
+                  cwd={cwd}
+                  threadRef={threadRef}
+                />
+                <QuestionReplies prompt={prompt} cwd={cwd} threadRef={threadRef} />
+              </div>
+            </CitableCardText>
+          </QuestionContextScroll>
+        </div>
+      ) : null}
+      {/* A new question starts at the top, not at the previous question's scroll offset. */}
+      <ComposerBanner.Scroll
+        key={activeQuestion.id}
+        className={showsContext ? "max-h-[min(20rem,34dvh,calc(var(--card-room)*0.6))]" : undefined}
+      >
+        <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-break-word sm:ps-5.5 @max-[24rem]/composer-surface:px-3 @max-[16rem]/composer-surface:px-2">
+          <div id={questionTextId}>
+            <ChatMarkdown
+              text={activeQuestion.question}
+              cwd={cwd}
+              threadRef={threadRef}
+              lineBreaks
+              className={cn(
+                "pt-0.5 text-foreground/85",
+                showsContext && "font-medium",
+                questionTextAlign,
+              )}
+            />
           </div>
-        ) : null}
-        {/* A new question starts at the top, not at the previous question's scroll offset. */}
-        <ComposerBanner.Scroll
-          key={activeQuestion.id}
-          className={
-            showsContext ? "max-h-[min(20rem,34dvh,calc(var(--card-room)*0.6))]" : undefined
-          }
-        >
-          <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-break-word sm:ps-5.5 @max-[24rem]/composer-surface:px-3 @max-[16rem]/composer-surface:px-2">
-            <div id={questionTextId}>
-              <ChatMarkdown
-                text={activeQuestion.question}
-                cwd={cwd}
-                threadRef={threadRef}
-                lineBreaks
-                className={cn(
-                  "pt-0.5 text-foreground/85",
-                  showsContext && "font-medium",
-                  questionTextAlign,
-                )}
-              />
-            </div>
-            {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the arrow. */}
-            <div
-              ref={optionsRef}
-              role="group"
-              aria-labelledby={questionTextId}
-              className="-ms-2 mt-1.5 sm:-ms-1.5"
-            >
-              <QuestionOptions {...options} shortcutPrefix={shortcutBadgePrefix} />
-            </div>
-          </ComposerBanner.Body>
-        </ComposerBanner.Scroll>
-      </CollapsiblePanel>
-      {large && !isCollapsed ? (
+          {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the arrow. */}
+          <div
+            ref={optionsRef}
+            role="group"
+            aria-labelledby={questionTextId}
+            className="-ms-2 mt-1.5 sm:-ms-1.5"
+          >
+            <QuestionOptions {...options} shortcutPrefix={shortcutBadgePrefix} />
+          </div>
+        </ComposerBanner.Body>
+      </ComposerBanner.Scroll>
+      {large ? (
         <QuestionCardDialog
           prompt={prompt}
           question={activeQuestion}
           questionIndex={questionIndex}
           isAnswered={(index) =>
-            derivePendingUserInputProgress(prompt.questions, answers, index).resolvedAnswer !== null
+            holdsAnswer(derivePendingUserInputProgress(prompt.questions, answers, index))
           }
           onCite={onCite}
           onPasteOutside={onPasteOutside}
@@ -429,12 +469,20 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           options={<QuestionOptions {...options} shortcutPrefix={shortcutBadgePrefix} />}
           onAnswerSlot={onAnswerSlot}
           onDismiss={prompt.dismissible ? () => onDismiss(prompt.requestId) : undefined}
+          onBack={() => onToggle(prompt.requestId)}
           onClose={() => setLarge(false)}
         />
       ) : null}
-    </Collapsible>
+    </div>
   );
 });
+
+/** Nothing picked is an answer too for some questions, but not one the user gave. */
+const holdsAnswer = ({
+  resolvedAnswer,
+  activeDraft,
+}: ReturnType<typeof derivePendingUserInputProgress>) =>
+  resolvedAnswer !== null && (resolvedAnswer.length > 0 || (activeDraft?.attachmentCount ?? 0) > 0);
 
 /** The answers to pick from, the same on the card and in its large view. */
 function QuestionOptions({
