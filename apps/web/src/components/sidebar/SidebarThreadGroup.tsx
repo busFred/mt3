@@ -363,7 +363,7 @@ export function SidebarThreadGroup(props: {
         "group/thread-group flex shrink-0 list-none items-center",
         props.sessionRow
           ? cn(
-              "isolate h-7.5 before:absolute before:end-0 before:top-0 before:bottom-px before:-z-10",
+              "isolate h-7.5 before:absolute before:end-0 before:inset-y-0 before:-z-10",
               sidebarRowLineClassName(inProject && !inProject.last ? "project" : "edge"),
               inProject ? "before:start-3.25" : "before:start-0",
               props.tint ? projectIconTintClassName(props.tint) : "before:bg-foreground/9",
@@ -416,7 +416,7 @@ export function SidebarThreadGroup(props: {
           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
           "flex h-full min-w-0 flex-1 cursor-pointer select-none items-center gap-2 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           // Its arrow stands where those of the sessions beside it do.
-          props.sessionRow ? "ps-4.25" : "rounded-md ps-1.5",
+          props.sessionRow ? "ps-4.25 pb-0.5" : "rounded-md ps-1.5",
           active
             ? "text-sidebar-foreground"
             : "text-sidebar-foreground/75 hover:text-sidebar-foreground",

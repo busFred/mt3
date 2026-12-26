@@ -9,16 +9,17 @@ const ROW_EDGE =
 const TAB_EDGE =
   "after:pointer-events-none after:absolute after:inset-x-0 after:top-0 after:border-t-3";
 
+// An outline, as a ring blurs over two pixels at zooms such as 125 %.
 const ROW = {
   waits: {
     edge: "before:border-attention-edge",
     rest: "bg-attention/26 hover:bg-attention/36",
-    current: "bg-attention/50 ring-1 ring-inset ring-attention-edge",
+    current: "bg-attention/50 outline-solid outline-1 -outline-offset-1 outline-attention-edge",
   },
   beside: {
     edge: "before:border-info",
     rest: "bg-info/20 hover:bg-info/28",
-    current: "bg-info/40 ring-1 ring-inset ring-info",
+    current: "bg-info/40 outline-solid outline-1 -outline-offset-1 outline-info",
   },
 };
 // The same tints on the list's surface, as the tab stands on another one.

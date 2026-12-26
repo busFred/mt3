@@ -248,7 +248,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           className={cn(
             "relative z-10",
             props.sessionRow
-              ? "flex flex-col justify-center gap-px px-2.5 py-1.25 ps-6"
+              ? "flex flex-col justify-center gap-px px-2.5 pt-1.25 pb-1.75 ps-6"
               : "h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
           )}
           style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}

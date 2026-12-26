@@ -5128,7 +5128,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   }
                                   className={cn(
                                     REVEAL_ROW_CLASS_NAME,
-                                    vscodeLayout && "h-7 rounded-none ps-7.5",
+                                    vscodeLayout && "h-7.5 rounded-none ps-7.5 pb-0.5",
                                   )}
                                 >
                                   <ChevronDownIcon

@@ -451,13 +451,18 @@ grep -rn 'sidebar-divider-ground' apps/web/src/index.css apps/web/src/components
 starts at its icon and leaves its arrow on the list's color, and they stand right under each other, with
 one line of 1 px between them and between a band and its rows, also in workspace windows. "No project" is a band like the others, without a dashed frame. Inside a project
 the lines between rows start at its vertical line, and in a thread group at the group's; the strip left of
-it stays plain. The line after a project's last row goes the whole width. Expect one line each:
+it stays plain. The line after a project's last row goes the whole width. A row's color always reaches
+its line, at every zoom: no pixel of the list between them and never two lines side by side. So the line
+lies over the row's last pixel, a selected row has no frame of its own, the outline of an open waiting row
+takes the place of its lines, and `content-visibility` stands inside a row, never on it. Expect one line each:
 
 ```bash
 grep -n 'SIDEBAR_BAND_CLASS_NAME =' apps/web/src/components/sidebar/SidebarSectionLine.tsx
 grep -n 'sessions ? SIDEBAR_BAND_CLASS_NAME' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
 grep -n 'group.isScratch && !sessions' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
 grep -n ': inProjectFolder && !props.lastInProject' apps/web/src/components/sidebar/SidebarThreadRow.tsx
+grep -n '"relative -mb-px after:' apps/web/src/components/sidebar/SidebarSectionLine.tsx
+grep -n 'props.sessionRow ? "isolate"' apps/web/src/components/sidebar/SidebarThreadRow.tsx
 ```
 
 **Pinned and waiting sessions** show the title over the full width, up to two lines, and below it one
