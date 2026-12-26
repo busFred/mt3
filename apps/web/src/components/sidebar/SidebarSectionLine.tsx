@@ -49,6 +49,23 @@ export const sidebarRowLineClassName = (from: SidebarRowLineStart) =>
     ROW_LINE_START[from],
   );
 
+/**
+ * A row's own color starts beside the line it hangs on. The strip left of it is a clear border, so
+ * a click there still opens the row.
+ */
+export const SIDEBAR_ROW_COLOR_START = {
+  project: {
+    surface:
+      "border-s-[length:--spacing(3.25)] border-transparent bg-clip-padding forced-colors:border-[Canvas]",
+    content: "-ms-3.25",
+  },
+  section: {
+    surface:
+      "border-s-[length:--spacing(3)] border-transparent bg-clip-padding forced-colors:border-[Canvas]",
+    content: "-ms-3",
+  },
+};
+
 /** A row's piece of the line that runs from a project's arrow to its last row. */
 export function SidebarProjectLine(props: {
   color: ProjectIconColor | undefined;

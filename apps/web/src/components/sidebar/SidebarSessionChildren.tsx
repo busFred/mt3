@@ -59,7 +59,11 @@ import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { TASK_STEP_STATUS_LABEL } from "../chat/ThreadDetailsTasks";
 import { startSidebarChatDrag } from "../chat/threadContextDrag";
 import { SESSION_ROW_START, type SessionRowPlace } from "./sessionRowStart";
-import { SECTION_SEPARATOR_CLASS_NAME, SidebarSectionLine } from "./SidebarSectionLine";
+import {
+  SECTION_SEPARATOR_CLASS_NAME,
+  SIDEBAR_ROW_COLOR_START,
+  SidebarSectionLine,
+} from "./SidebarSectionLine";
 import { threadRelationshipStatusLabel } from "../chat/ThreadRelationshipIcon";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -329,8 +333,10 @@ const labelledSectionId = (name: string) => `${LABELLED_SECTION_PREFIX}${name}`;
 const threadRowKey = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
-const CHILD_ROW_CLASS =
-  "relative flex w-full cursor-pointer items-start gap-2 rounded-md py-1.25 ps-7.5 pe-2.5 text-start text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+const CHILD_ROW_CLASS = cn(
+  "relative flex w-full cursor-pointer items-start gap-2 rounded-md py-1.25 ps-4.5 pe-2.5 text-start text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+  SIDEBAR_ROW_COLOR_START.section.surface,
+);
 
 type SessionItemRowProps = {
   rowKey: string;

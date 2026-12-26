@@ -179,6 +179,7 @@ import {
   SECTION_SEPARATOR_CLASS_NAME,
   SidebarSectionLine,
   SidebarProjectLine,
+  SIDEBAR_ROW_COLOR_START,
   sidebarRowLineClassName,
 } from "./SidebarSectionLine";
 import { type NeedsYouKind, needsYouTone } from "./needsYouKind";
@@ -2134,6 +2135,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     // Its colored outline takes the place of the lines above and below it.
     const outlinesItself =
       props.sessionRow && !inSection && needsYou && (props.isActive || isSelected);
+    // A waiting row's outline and a grouped row's inset already set where their color starts.
+    const colorStart = needsYou
+      ? null
+      : inSection
+        ? SIDEBAR_ROW_COLOR_START.section
+        : inProjectFolder && !outline
+          ? SIDEBAR_ROW_COLOR_START.project
+          : null;
     const inFolder = variant === "folder" || multiline;
     // Such a box clips its contents and rounds to whole pixels by itself. So what crosses or
     // touches its neighbor stays outside: an outline row's connector, a session row's surface and
@@ -2262,6 +2271,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       "[grid-area:1/1]",
                       !inSection && "focus-visible:z-1",
                       outlinesItself && "z-1",
+                      colorStart?.surface,
                     )
                   : cn(
                       outline && skipOffscreenClassName,
@@ -2292,6 +2302,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     inSection ? "pb-1.25" : "pb-1.75",
                     outlinesItself && "pt-1.5",
                     SESSION_ROW_START[rowPlace].title,
+                    colorStart?.content,
                     skipOffscreenClassName,
                   )
                 : "contents"
