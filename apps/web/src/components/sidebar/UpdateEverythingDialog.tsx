@@ -307,7 +307,7 @@ function UpdateTable({
             </th>
             {providers.map(({ id, label }) => (
               <th key={id} scope="col" className={cellClass}>
-                <label className={cn(labelClass, "h-auto flex-col items-start gap-1")}>
+                <label className={labelClass}>
                   {tick({ kind: id }, gt`${{ name: label }} on all machines`)}
                   {label}
                 </label>
