@@ -108,6 +108,7 @@ import {
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
+import type { AnsweredCard } from "@t3tools/shared/agentText";
 import { FrozenQuestionCard } from "./AnsweredCard";
 import type { QuestionCardTarget } from "./timelineRowContext";
 import { useTimelineJump } from "./useTimelineJump";
@@ -418,6 +419,8 @@ interface MessagesTimelineProps {
 export interface TimelineTurnNavigation {
   /** Jumps like the minimap arrows; false when there is no turn that way. */
   step(direction: "previous" | "next"): boolean;
+  /** Opens an answered card to read, also one whose answer waits in the queue. */
+  openAnsweredCard(card: AnsweredCard): void;
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
@@ -1058,9 +1061,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
         };
   const [minimapHitStrip, setMinimapHitStrip] = useState({ left: 0, width: 0 });
   const minimapRef = useRef<ComponentRef<typeof TimelineMinimap>>(null);
-  useImperativeHandle(turnNavigationRef, () => ({
-    step: (direction) => minimapRef.current?.step(direction) ?? false,
-  }));
   const handleAnchorReady = (info: { anchorIndex: number | undefined }) => {
     if (anchorMessageId !== null && info.anchorIndex !== undefined) {
       onAnchorReady(anchorMessageId, info.anchorIndex);
@@ -1580,6 +1580,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const movingPlaces =
     leadingColumns > 0 ? { controller: timelineColumns, movables: timelineMovables } : null;
   const [openQuestionCard, setOpenQuestionCard] = useState<QuestionCardTarget | null>(null);
+  useImperativeHandle(turnNavigationRef, () => ({
+    step: (direction) => minimapRef.current?.step(direction) ?? false,
+    openAnsweredCard: (answered) =>
+      setOpenQuestionCard({ item: undefined, answered, answeredElsewhere: true }),
+  }));
   const goToEntry = useTimelineJump({
     rows,
     historyControls,

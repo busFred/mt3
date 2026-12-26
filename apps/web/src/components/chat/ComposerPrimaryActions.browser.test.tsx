@@ -2,7 +2,7 @@ import "~/index.css";
 
 import { createRef, useState, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 
 const layout = vi.hoisted(() => ({ mode: "native" }));
@@ -267,6 +267,29 @@ it("previews the action the held modifier selects after paste resets shortcut st
 
   await act(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })));
   expect(send()).toHaveAccessibleName("Steer message");
+});
+
+it("says when the answer to a question that can wait goes out", async () => {
+  const props = setup();
+  const view = (overrides: Partial<ComponentProps<typeof ComposerPrimaryActions>>) => (
+    <ComposerPrimaryActions
+      {...props}
+      pendingAction={{ ...question, canWait: true }}
+      alternateShortcutLabel="Ctrl+Enter"
+      {...overrides}
+    />
+  );
+  await using screen = await render(view({ followUpBehavior: "queue" }));
+  await userEvent.hover(screen.getByRole("button", { name: "Submit" }));
+  await expect
+    .element(page.getByText("Send after this turn. Ctrl+Enter: send now"))
+    .toBeInTheDocument();
+  await screen.rerender(view({ followUpBehavior: "steer" }));
+  await expect
+    .element(page.getByText("Send now. Ctrl+Enter: send after this turn"))
+    .toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+  expect(props.onSubmitMessage).toHaveBeenCalledTimes(1);
 });
 
 it.each(["nothing to send", "a follow-up", "a question"])(

@@ -1,3 +1,4 @@
+import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { UserInputAttachmentAnswerPayload } from "@t3tools/contracts/providerPolicy";
 import type * as DateTime from "effect/DateTime";
@@ -58,6 +59,12 @@ export interface AnsweredCard {
 }
 
 type QuestionCard = Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>;
+
+/** The question that a message answers; undefined when the message is no answer. */
+export const answeredRequestId = (messageId: string): RuntimeRequestId | undefined =>
+  messageId.startsWith(ANSWER_MESSAGE_PREFIX)
+    ? RuntimeRequestId.make(messageId.slice(ANSWER_MESSAGE_PREFIX.length))
+    : undefined;
 
 export const isAnswerMessageId = (messageId: string): boolean =>
   messageId.startsWith(ANSWER_MESSAGE_PREFIX);
@@ -224,23 +231,6 @@ export const answeredCardWithQuestions = ({ questions }: Pick<AnsweredCard, "que
         .join("\n"),
     )
     .join("\n\n");
-
-/**
- * The message for the agent after the user edited their answer to a single question; undefined
- * when the message is no such answer.
- */
-export function withEditedAnswer(
-  message: { readonly id: string; readonly text: string },
-  answer: string,
-): string | undefined {
-  if (answeredCardOfMessage(message)?.questions.length !== 1) return undefined;
-  // The question is the last quote; the user's own words can hold others.
-  const lines = message.text.split("\n");
-  let start = lines.length;
-  while (start > 0 && lines[start - 1]!.startsWith(">")) start -= 1;
-  const question = lines.slice(start).join("\n");
-  return answer.trim() === "" ? question : `${answer}\n\n${question}`;
-}
 
 export interface CarriedMessageSender {
   readonly kind: "agent" | "tools" | "scheduled-task" | "server";

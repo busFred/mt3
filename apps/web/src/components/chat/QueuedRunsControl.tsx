@@ -20,7 +20,12 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
-import { answeredCardOfMessage, answeredCardText } from "@t3tools/shared/agentText";
+import {
+  type AnsweredCard,
+  answeredCardOfMessage,
+  answeredQuestionText,
+  isAnswerMessageId,
+} from "@t3tools/shared/agentText";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
@@ -36,6 +41,7 @@ import {
   XIcon,
   ImageIcon,
   SendHorizontalIcon,
+  SquareArrowOutUpRightIcon,
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -66,6 +72,7 @@ import { buildExpandedImagePreview, type ExpandedImagePreview } from "./Expanded
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ComposerBanner } from "./ComposerBanner";
+import { markdownPlainText } from "./timelineMinimapItems";
 import { hoverPreviewProps } from "../media/hoverPreview";
 
 export interface EditQueuedRunRequest {
@@ -94,6 +101,16 @@ function queuedImageResources(projection: ThreadQueueProjection | undefined) {
     ),
   );
 }
+
+/** Each question with its answer behind it. */
+const queuedAnswerText = ({ questions }: AnsweredCard): string =>
+  questions
+    .map((question) => {
+      const answer = answeredQuestionText(question).replace(/\s+/g, " ").trim();
+      const asked = markdownPlainText(question.question);
+      return answer === "" ? asked : `${asked}${/[?!.:]$/.test(asked) ? "" : ":"} ${answer}`;
+    })
+    .join("\n");
 
 function firstLine(text: string): string {
   return (
@@ -132,6 +149,9 @@ export function QueuedRunsControl({
   readonly editBlockedReason: string | null;
   readonly onEditQueuedRun: (request: EditQueuedRunRequest) => void;
   readonly onCancelEdit: () => void;
+  readonly onOpenAnswer: (card: AnsweredCard) => void;
+  /** The answer left the queue and its question is open again. */
+  readonly onAnswerTakenBack: (card: AnsweredCard) => void;
   readonly timestampFormat: TimestampFormat;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
@@ -186,11 +206,8 @@ export function QueuedRunsControl({
       serverIndex,
       text,
       answered: answeredCardOfMessage({ id: run.userMessageId, text }),
-      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it. The
-      // words of several answers have no single place to go back to.
-      editable:
-        context?.guest === undefined &&
-        (answeredCardOfMessage({ id: run.userMessageId, text })?.questions.length ?? 1) === 1,
+      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
+      editable: context?.guest === undefined,
       attachments,
       fileCount: attachments.filter((attachment) => !isImageAttachment(attachment)).length,
       thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
@@ -276,6 +293,7 @@ export function QueuedRunsControl({
       if (
         !latest ||
         latest.context?.guest !== undefined ||
+        isAnswerMessageId(latest.run.userMessageId) ||
         props.editingRunId !== null ||
         props.isSavingEdit === true ||
         props.editBlockedReason !== null ||
@@ -298,13 +316,14 @@ export function QueuedRunsControl({
 
   if (items.length === 0) return null;
 
-  const remove = async (runId: RunId) => {
+  const remove = async (runId: RunId, answered: AnsweredCard | null) => {
     setBusyRunId(runId);
-    await cancel({
+    const result = await cancel({
       environmentId: props.environmentId,
       input: { threadId: props.threadId, runId },
     });
     setBusyRunId(null);
+    if (answered !== null && result._tag === "Success") props.onAnswerTakenBack(answered);
   };
 
   const move = async (runId: RunId, beforeRunId: RunId | null) => {
@@ -332,7 +351,7 @@ export function QueuedRunsControl({
       : trimMessageText(
           composerFileLinksToPlainText(
             replaceComposerContextReferences(
-              item.answered === null ? item.text : answeredCardText(item.answered),
+              item.answered === null ? item.text : queuedAnswerText(item.answered),
               (reference) => reference.label,
             ),
           ),
@@ -385,59 +404,87 @@ export function QueuedRunsControl({
     );
   };
 
-  const messageButtons = (item: QueueItem) => (
-    <>
-      {sendNowButton(item)}
-      {/* The span keeps the tooltip, and its reason, on a disabled button. */}
-      <SharedTooltipTrigger
-        render={<span className="flex shrink-0" />}
-        label={
-          props.editBlockedReason ??
-          (item.serverIndex === queued.length - 1 && props.editShortcutLabel
-            ? gt`Edit in the composer (${{ shortcut: props.editShortcutLabel }})`
-            : gt`Edit in the composer`)
-        }
-      >
+  const openAnswerButton = (card: AnsweredCard) => (
+    <SharedTooltipTrigger
+      render={
         <Button
           size="icon-xs"
           variant="ghost-muted"
-          aria-label={gt`Edit queued message`}
-          disabled={
-            item.runId === null ||
-            !item.editable ||
-            busyRunId !== null ||
-            props.editBlockedReason !== null
+          aria-label={gt`Open the answered question`}
+          onClick={() => props.onOpenAnswer(card)}
+        />
+      }
+      label={<T>Open the answered question</T>}
+    >
+      <SquareArrowOutUpRightIcon />
+    </SharedTooltipTrigger>
+  );
+
+  const editButton = (item: QueueItem) => (
+    // The span keeps the tooltip, and its reason, on a disabled button.
+    <SharedTooltipTrigger
+      render={<span className="flex shrink-0" />}
+      label={
+        props.editBlockedReason ??
+        (item.serverIndex === queued.length - 1 && props.editShortcutLabel
+          ? gt`Edit in the composer (${{ shortcut: props.editShortcutLabel }})`
+          : gt`Edit in the composer`)
+      }
+    >
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label={gt`Edit queued message`}
+        disabled={
+          item.runId === null ||
+          !item.editable ||
+          busyRunId !== null ||
+          props.editBlockedReason !== null
+        }
+        onClick={() => {
+          if (item.runId !== null && item.messageId !== null) {
+            // The row says that it is being edited.
+            setOpen(true);
+            props.onEditQueuedRun({
+              runId: item.runId,
+              messageId: item.messageId,
+              text: item.text,
+              attachments: item.attachments,
+            });
           }
-          onClick={() => {
-            if (item.runId !== null && item.messageId !== null) {
-              // The row says that it is being edited.
-              setOpen(true);
-              props.onEditQueuedRun({
-                runId: item.runId,
-                messageId: item.messageId,
-                text: item.text,
-                attachments: item.attachments,
-              });
-            }
-          }}
-        >
-          <PencilIcon />
-        </Button>
-      </SharedTooltipTrigger>
+        }}
+      >
+        <PencilIcon />
+      </Button>
+    </SharedTooltipTrigger>
+  );
+
+  const messageButtons = (item: QueueItem) => (
+    <>
+      {sendNowButton(item)}
+      {item.answered === null ? editButton(item) : openAnswerButton(item.answered)}
       <SharedTooltipTrigger
         render={
           <Button
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt`Remove queued message`}
+            aria-label={
+              item.answered === null ? gt`Remove queued message` : gt`Take the answer back`
+            }
             disabled={item.runId === null || busyRunId !== null}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
-              if (item.runId !== null) void remove(item.runId);
+              if (item.runId !== null) void remove(item.runId, item.answered);
             }}
           />
         }
-        label={<T>Remove from queue</T>}
+        label={
+          item.answered === null ? (
+            <T>Remove from queue</T>
+          ) : (
+            <T>Take the answer back and open the question</T>
+          )
+        }
       >
         <XIcon />
       </SharedTooltipTrigger>

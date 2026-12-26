@@ -2,6 +2,7 @@ import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { firstRequestId } from "@t3tools/contracts/orchestrationV2";
+import type { AnsweredCard } from "@t3tools/shared/agentText";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { create } from "zustand";
@@ -165,6 +166,27 @@ export const usePendingUserInputQuestionIndex = create<Record<string, number>>((
 const questionTexts = new Map(Object.entries(fromStart((entry) => entry.questionTexts)));
 const sentAnswers = new Map(Object.entries(fromStart(({ sent }) => sent)));
 const waitsForRoom = new Set(Object.keys(fromStart((entry) => entry.waitsForRoom)));
+
+/** Puts an answer that came back from the queue into its question's draft. */
+export function restoreAnswerDraft(key: string, { questions }: AnsweredCard): void {
+  usePendingUserInputAnswers.setState((existing) => ({
+    ...existing,
+    [key]: Object.fromEntries(
+      questions.map(({ id, options, words }) => [
+        id,
+        {
+          selectedOptionValues: options.filter(({ picked }) => picked).map(({ label }) => label),
+          customAnswer: words,
+          optionNotes: Object.fromEntries(
+            options.flatMap(({ label, note }, index) =>
+              note === undefined ? [] : [[label, { label, number: index + 1, text: note }]],
+            ),
+          ),
+        },
+      ]),
+    ),
+  }));
+}
 
 export const questionTextsOf = (key: string): Readonly<Record<string, string>> =>
   questionTexts.get(key) ?? {};

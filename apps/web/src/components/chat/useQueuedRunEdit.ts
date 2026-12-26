@@ -1,8 +1,3 @@
-import {
-  answeredCardOfMessage,
-  answeredCardText,
-  withEditedAnswer,
-} from "@t3tools/shared/agentText";
 import { getMessages, useMessages, msg } from "gt-react";
 import { trimMessageText } from "@t3tools/shared/model";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -97,8 +92,6 @@ interface EditingQueuedRun {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
-  /** The message for the agent, when it is an answer: the question goes back to it on save. */
-  readonly answerMessage?: string | undefined;
   readonly originalModelSelection?: ModelSelection;
   readonly followsThreadSelection: boolean;
   readonly originalAttachments: ReadonlyArray<ChatAttachment>;
@@ -205,11 +198,7 @@ async function submitQueuedRunEdit(input: {
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
-        text:
-          (editing.answerMessage === undefined
-            ? undefined
-            : withEditedAnswer({ id: editing.messageId, text: editing.answerMessage }, editText)) ??
-          restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
+        text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
@@ -347,10 +336,7 @@ export function useQueuedRunEdit(input: {
     )
       return;
     if (editing !== null && editing.runId !== request.runId) clearEditDraft(editing.runId);
-    const answered = answeredCardOfMessage({ id: request.messageId, text: request.text });
-    const sentText = answered
-      ? answeredCardText(answered)
-      : stripAttachmentOnlyBootstrapPrompt(request.text);
+    const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
     const referenced = new Set(collectInlineContextIds(sentText));
@@ -409,7 +395,6 @@ export function useQueuedRunEdit(input: {
         runId: request.runId,
         messageId: request.messageId,
         originalText: text,
-        answerMessage: answered ? request.text : undefined,
         followsThreadSelection,
         ...(originalModelSelection ? { originalModelSelection } : {}),
         originalAttachments: request.attachments,

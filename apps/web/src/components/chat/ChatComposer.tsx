@@ -510,6 +510,8 @@ export interface ChatComposerHandle {
   isModelPickerOpen: () => boolean;
   isVoiceInputActive: () => boolean;
   /** Stops the running turn through the visible Stop button; false when none is mounted. */
+  /** Answers the open question the other way than set: now, or after the turn. False without one. */
+  answerOtherWay: () => boolean;
   /** Puts an open question back above the message. False when none is open. */
   closeQuestion: () => boolean;
   /** `confirm` asks for a second press first. False when there is no Stop button. */
@@ -2640,6 +2642,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           !(activePendingProgress.isLastQuestion && otherQuestionVoiceActive),
         isResponding: activePendingIsResponding,
         isComplete: Boolean(activePendingResolvedAnswers),
+        canWait: activePendingUserInput?.responseMode === "message",
       }
     : null;
   const citationVoiceDraft = createComposerCitationVoiceDraft({
@@ -5028,6 +5031,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       compactContext: compactThreadContextStable,
       isModelPickerOpen: () => isComposerModelPickerOpen,
       isVoiceInputActive: () => voiceInputActive,
+      answerOtherWay: () => {
+        if (activePendingUserInput === null) return false;
+        submitComposer(
+          undefined,
+          resolveComposerDispatchMode({
+            running: phase === "running" || phase === "connecting",
+            alternateModifier: true,
+            activeTurnDefault: followUpBehavior,
+            canSteer,
+          }),
+          "alternate",
+        );
+        return true;
+      },
       closeQuestion: () => {
         if (activePendingUserInput === null) return false;
         toggleQuestion(activePendingUserInput.requestId);

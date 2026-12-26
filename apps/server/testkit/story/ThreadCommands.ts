@@ -771,6 +771,7 @@ export const Thread = {
       readonly decision?: ProviderApprovalDecision;
       readonly answers?: ProviderUserInputAnswers;
       readonly feedback?: string;
+      readonly afterTurn?: boolean;
       readonly createdBy?: "user" | "agent";
       readonly creationSource?: "web" | "mcp";
     },

@@ -1,3 +1,4 @@
+import type { AnsweredCard } from "@t3tools/shared/agentText";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -1739,6 +1740,7 @@ export default function ChatView(props: ChatViewProps) {
     onNoteActivePendingUserInputOption,
     onChangeActivePendingUserInputCustomAnswer,
     onAdvanceActivePendingUserInput,
+    onAnswerTakenBack,
     onPreviousActivePendingUserInputQuestion: onPreviousActivePendingUserInputQuestionStable,
     onShowActivePendingUserInputQuestion,
   } = usePendingThreadRequests({
@@ -3441,6 +3443,9 @@ export default function ChatView(props: ChatViewProps) {
 
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const turnNavigationRef = useRef<TimelineTurnNavigation>(null);
+  const openQueuedAnswerStable = useStableCallback((card: AnsweredCard) =>
+    turnNavigationRef.current?.openAnsweredCard(card),
+  );
   const closeActiveRightPanelSurfaceStable = useStableCallback(() => {
     if (rightPanelTabsRef.current?.closeSelectedTabs()) return;
     if (activeRightPanelSurface) closeRightPanelSurface(activeRightPanelSurface);
@@ -3591,6 +3596,8 @@ export default function ChatView(props: ChatViewProps) {
         ) {
           return false;
         }
+        // The key belongs to the open card, also while messages wait in the queue.
+        if (!event.repeat && composerRef.current?.answerOtherWay() === true) return;
         return steerNextQueuedMessage(event.repeat);
       },
       "thread.editQueuedMessage": ({ event }) =>
@@ -3768,6 +3775,7 @@ export default function ChatView(props: ChatViewProps) {
     setThreadError,
   });
   const { onSend, captureDetachedSend } = useComposerSend({
+    followUpBehavior: settings.followUpBehavior,
     onDispatchMessage: paneSlots
       ? () =>
           paneLayout?.keepChatPaneTab(
@@ -4086,6 +4094,8 @@ export default function ChatView(props: ChatViewProps) {
             )}
             onEditQueuedRun={queuedRunEdit.beginEdit}
             onCancelEdit={queuedRunEdit.cancelEdit}
+            onOpenAnswer={openQueuedAnswerStable}
+            onAnswerTakenBack={onAnswerTakenBack}
             timestampFormat={timestampFormat}
             onOpenThread={onOpenRelatedThreadStable}
             onImageExpand={onExpandDraftImage}

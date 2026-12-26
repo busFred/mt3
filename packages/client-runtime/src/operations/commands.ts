@@ -266,6 +266,8 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly answers: ProviderUserInputAnswers;
   readonly modelSelection?: ModelSelection;
   readonly attachmentsByQuestionId?: import("@t3tools/contracts/providerPolicy").UserInputAttachments;
+  /** An answer that needs no waiting agent goes into the queue instead of the running turn. */
+  readonly afterTurn?: boolean;
 }
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
@@ -1193,6 +1195,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       ...(input.attachmentsByQuestionId === undefined
         ? {}
         : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
+      ...(input.afterTurn === true ? { afterTurn: true } : {}),
     });
   },
 );

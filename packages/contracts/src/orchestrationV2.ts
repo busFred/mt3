@@ -4228,6 +4228,11 @@ export const OrchestrationV2Command = Schema.Union([
     /** Applies only when a message-mode answer starts a turn on an idle thread. */
     modelSelection: Schema.optional(ModelSelection),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
+    /**
+     * A message-mode answer waits in the queue for the running turn to end, as a queued message
+     * does. Absent, it steers that turn.
+     */
+    afterTurn: Schema.optional(Schema.Boolean),
     /** Stamped by the server, before it stores the files under ids of their own. */
     answerUploadIds: Schema.optionalKey(Schema.Array(Schema.String)),
     /** Who answered, stamped by the server. Absent when the responder is unknown. */

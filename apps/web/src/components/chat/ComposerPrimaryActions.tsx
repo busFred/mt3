@@ -48,6 +48,8 @@ interface PendingActionState {
   canAdvance: boolean;
   isResponding: boolean;
   isComplete: boolean;
+  /** The agent goes on without the answer, so it can go out after the turn. */
+  canWait?: boolean;
 }
 
 interface ComposerPrimaryActionsProps {
@@ -463,6 +465,53 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   ) : null;
 
   if (pendingAction) {
+    const canWait =
+      pendingAction.canWait === true && pendingAction.isLastQuestion && isRunning && canSteer;
+    const otherWay = alternateShortcutLabel ?? `${isMac ? "⌘" : "Ctrl"}-click`;
+    const held = isQueuing !== (followUpBehavior === "queue");
+    const waitHint = !canWait
+      ? null
+      : held
+        ? isQueuing
+          ? gt`Send after this turn`
+          : gt`Send now`
+        : isQueuing
+          ? gt`Send after this turn. ${{ key: otherWay }}: send now`
+          : gt`Send now. ${{ key: otherWay }}: send after this turn`;
+    const answerButton = (
+      <button
+        type="submit"
+        onClick={onSubmitMessage}
+        onPointerEnter={syncPointer}
+        onPointerMove={syncPointer}
+        onPointerLeave={() => setPointer(null)}
+        className={cn(
+          messageActionPillClassName,
+          "h-8 sm:h-7",
+          compact ? "px-3" : "px-4",
+          plain && `rounded-lg shadow-none disabled:opacity-100 ${PLAIN_SEND_COLORS}`,
+        )}
+        {...pointerFocusProps}
+        disabled={
+          !canOperateThread ||
+          isEnvironmentUnavailable ||
+          isSendDisabled ||
+          pendingAction.isResponding ||
+          (!voiceInputActive &&
+            (pendingAction.isLastQuestion ? !pendingAction.isComplete : !pendingAction.canAdvance))
+        }
+      >
+        {formatPendingPrimaryActionLabel(
+          {
+            compact,
+            isLastQuestion: pendingAction.isLastQuestion,
+            isResponding: pendingAction.isResponding,
+            questionIndex: pendingAction.questionIndex,
+          },
+          m,
+        )}
+      </button>
+    );
     return (
       <div
         // In the narrowest box Previous joins the line above, so Submit and Stop keep their size.
@@ -499,36 +548,13 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         {children}
         {stopButton}
         <SendPlace heldWidth={heldWidth} onHoldWidth={setHeldWidth}>
-          <button
-            type="submit"
-            className={cn(
-              messageActionPillClassName,
-              "h-8 sm:h-7",
-              compact ? "px-3" : "px-4",
-              plain && `rounded-lg shadow-none disabled:opacity-100 ${PLAIN_SEND_COLORS}`,
-            )}
-            {...pointerFocusProps}
-            disabled={
-              !canOperateThread ||
-              isEnvironmentUnavailable ||
-              isSendDisabled ||
-              pendingAction.isResponding ||
-              (!voiceInputActive &&
-                (pendingAction.isLastQuestion
-                  ? !pendingAction.isComplete
-                  : !pendingAction.canAdvance))
-            }
-          >
-            {formatPendingPrimaryActionLabel(
-              {
-                compact,
-                isLastQuestion: pendingAction.isLastQuestion,
-                isResponding: pendingAction.isResponding,
-                questionIndex: pendingAction.questionIndex,
-              },
-              m,
-            )}
-          </button>
+          {waitHint === null ? (
+            answerButton
+          ) : (
+            <SharedTooltipTrigger render={<span className="inline-flex" />} label={waitHint}>
+              {answerButton}
+            </SharedTooltipTrigger>
+          )}
         </SendPlace>
       </div>
     );

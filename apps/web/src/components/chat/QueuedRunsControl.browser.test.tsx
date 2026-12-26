@@ -148,6 +148,8 @@ const baseProps = {
   editBlockedReason: null,
   onEditQueuedRun: () => undefined,
   onCancelEdit: () => undefined,
+  onOpenAnswer: () => undefined,
+  onAnswerTakenBack: () => undefined,
   timestampFormat: "locale",
   onOpenThread: () => undefined,
   onImageExpand: () => undefined,
@@ -346,6 +348,28 @@ it("sends, edits and removes from the open list", async () => {
 
   await second.getByRole("button", { name: "Remove queued message" }).click();
   await expect.poll(() => state.commandCalls).toBe(2);
+});
+
+it("shows a waiting answer with its question, to open or take back but not to edit", async () => {
+  setupQueue(
+    "Blue, and dark\n\n> Which color?\n>\n> Options: Red · Blue\n>\n> Asked in item turn-item:ask",
+  );
+  Object.assign((state.workflow as { queuedRuns: Array<{ run: object }> }).queuedRuns[0]!.run, {
+    userMessageId: "async-answer:ask",
+  });
+  state.commandResult = AsyncResult.success(undefined);
+  const onOpenAnswer = vi.fn();
+  const onAnswerTakenBack = vi.fn();
+  const ref = createRef<QueuedRunsControlHandle>();
+  await using screen = await renderQueue({ ref, onOpenAnswer, onAnswerTakenBack });
+  await expect.element(screen.getByText(/Which color\? Blue, and dark/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Edit queued message" }).query()).toBeNull();
+  expect(ref.current?.editLatest(false)).toBe(false);
+  await screen.getByRole("button", { name: "Open the answered question" }).click();
+  expect(onOpenAnswer.mock.calls[0]?.[0]).toMatchObject({ requestId: "ask" });
+  await screen.getByRole("button", { name: "Take the answer back" }).click();
+  await expect.poll(() => onAnswerTakenBack.mock.calls.length).toBe(1);
+  expect(state.commandCalls).toBe(1);
 });
 
 it("opens the list when the edit shortcut picks the latest message", async () => {

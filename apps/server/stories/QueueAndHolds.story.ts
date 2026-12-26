@@ -496,6 +496,101 @@ describe("Spec: Queue and Holds", () => {
     },
   );
 
+  it.effect("an answer sent for after the turn waits in the queue, in order", () => {
+    const story = Story.make({ name: "queue-answer-after-turn" });
+    const t1 = Thread.ref("queue-answer-after-turn");
+    const question = { question: "Color?", options: [] };
+    const answer = (id: string, text: string) =>
+      Story.when(Thread.respond(t1, id, { answers: { "0": text }, afterTurn: true }));
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.askWithoutWaiting(t1, "ask-1", question)),
+      Story.when(Thread.askWithoutWaiting(t1, "ask-2", question)),
+      Story.when(Thread.queue(t1, "a message")),
+      answer("ask-1", "Blue"),
+      answer("ask-2", "Green"),
+      Story.runs(t1, ["running", "queued", "queued", "queued"]),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "a message"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, /Blue/),
+      // Send now puts the one that still waits into the turn.
+      Story.when(Thread.promoteQueued(t1)),
+      Story.call(Provider.steerTurn, { threadId: t1 }),
+      Story.succeed(Provider.steerTurn),
+    );
+  });
+
+  it.effect("an answer sent for after the turn starts an idle agent at once", () => {
+    const story = Story.make({ name: "queue-answer-idle" });
+    const t1 = Thread.ref("queue-answer-idle");
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.askWithoutWaiting(t1, "ask", { question: "Color?", options: [] })),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.respond(t1, "ask", { answers: { "0": "Blue" }, afterTurn: true })),
+      Story.turnStarts(t1, /Blue/),
+    );
+  });
+
+  it.effect.each(["an answer", "a message"] as const)(
+    "%s that waits is still there after a restart",
+    (kind) => {
+      const story = Story.make({ name: `queue-restart-${kind.slice(-6)}` });
+      const t1 = Thread.ref(`queue-restart-${kind.slice(-6)}`);
+      return story(
+        Story.runningTurn(t1, "first"),
+        Story.when(Thread.askWithoutWaiting(t1, "ask", { question: "Color?", options: [] })),
+        Story.when(
+          kind === "an answer"
+            ? Thread.respond(t1, "ask", { answers: { "0": "Blue" }, afterTurn: true })
+            : Thread.queue(t1, "Blue"),
+        ),
+        Story.reconcile("startup"),
+        Story.turnStarts(t1, /Continue where you left off/),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.when(Thread.send(t1, "go on")),
+        Story.turnStarts(t1, "go on"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.turnStarts(t1, /Blue/),
+      );
+    },
+  );
+
+  it.effect("a removed answer opens its question again, and the next one is delivered", () => {
+    const story = Story.make({ name: "queue-answer-taken-back" });
+    const t1 = Thread.ref("queue-answer-taken-back");
+    let reopened = "";
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.askWithoutWaiting(t1, "ask", { question: "Color?", options: [] })),
+      Story.when(Thread.respond(t1, "ask", { answers: { "0": "Blue" }, afterTurn: true })),
+      Story.when(Thread.cancelQueued(t1)),
+      Story.runs(t1, ["running", "cancelled"]),
+      Story.projection(t1, (p) => {
+        const open = p.runtimeRequests.filter((request) => request.status === "pending");
+        assert.lengthOf(open, 1);
+        reopened = open[0]!.id;
+        assert.isUndefined(open[0]!.answers);
+        const card = p.turnItems.find((item) => item.type === "user_input_request");
+        assert.equal(card?.status, "waiting");
+        assert.isUndefined(card?.type === "user_input_request" ? card.questionAnswer : null);
+      }),
+      Story.when({
+        ...Thread.respond(t1, "reopened", {}),
+        // The question's new id is known only now.
+        peerId: undefined,
+        build: (ctx, tid) =>
+          Thread.respond(t1, reopened, {
+            answers: { "0": "Red" },
+            afterTurn: true,
+          }).build(ctx, tid, tid),
+      }),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, /^(?![\s\S]*Blue)[\s\S]*Red/),
+    );
+  });
+
   it.effect("a question asked and answered in one turn reaches the running agent", () => {
     const story = Story.make({ name: "queue-open-question-steer" });
     const t1 = Thread.ref("queue-open-question-steer");

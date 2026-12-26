@@ -3,6 +3,7 @@ import {
   type AnsweredCard,
   answeredCard,
   answeredCardWithQuestions,
+  answerMessageId,
   type AnsweredQuestion,
   answeredQuestionText,
 } from "@t3tools/shared/agentText";
@@ -14,6 +15,7 @@ import { type ReactNode, use, useState } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { hoverPreviewProps } from "../media/hoverPreview";
 import { useTurnItemDetail } from "../../state/queries";
+import { useThreadStructureValue } from "../../state/entities";
 import { useThreadTitle } from "../../state/threadTitles";
 import type { PendingUserInput } from "~/session-logic";
 import { cn } from "~/lib/utils";
@@ -27,6 +29,20 @@ import { MessageCopyButton } from "./MessageCopyButton";
 import { QuestionCardDialog } from "./QuestionCardDialog";
 import { markdownPlainText } from "./timelineMinimapItems";
 import { type QuestionCardTarget, TimelineRowCtx } from "./timelineRowContext";
+
+const NO_QUEUED: ReadonlyArray<string> = [];
+const queuedIdsByRuns = new WeakMap<object, ReadonlyArray<string>>();
+function selectQueuedMessageIds(
+  thread: Parameters<Parameters<typeof useThreadStructureValue>[1]>[0],
+): ReadonlyArray<string> {
+  if (thread === null) return NO_QUEUED;
+  let ids = queuedIdsByRuns.get(thread.runs);
+  if (ids === undefined) {
+    ids = thread.runs.flatMap((run) => (run.status === "queued" ? [run.userMessageId] : []));
+    queuedIdsByRuns.set(thread.runs, ids);
+  }
+  return ids;
+}
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -129,12 +145,30 @@ export function AnsweredCardButton(props: {
   );
 }
 
+/** An answer in the turn that asked stands on the card, unless it waits for that turn to end. */
+export function AnsweredCardHere(props: {
+  readonly card: AnsweredCard;
+  readonly item: QuestionItem;
+}) {
+  const { threadRef } = use(TimelineRowCtx);
+  const messageId = answerMessageId(props.item);
+  const waits = useThreadStructureValue(threadRef, selectQueuedMessageIds).some(
+    (id) => id === messageId,
+  );
+  return waits ? (
+    <AskedCardButton item={props.item} answerMessageId={null} />
+  ) : (
+    <AnsweredCardButton card={props.card} item={props.item} />
+  );
+}
+
 /** Where a card was asked that was answered later, further down. */
 export function AskedCardButton(props: {
   readonly item: QuestionItem;
-  readonly answerMessageId: string;
+  /** Null while the answer waits in the queue. */
+  readonly answerMessageId: string | null;
 }) {
-  const { item } = props;
+  const { item, answerMessageId: answerId } = props;
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
   const card = answeredCard(item);
@@ -151,15 +185,17 @@ export function AskedCardButton(props: {
       label={gt`Open the answered question`}
       onOpen={() => ctx.onOpenQuestionCard({ item, answered: card, answeredElsewhere: false })}
       trailing={
-        <Button
-          size="sm"
-          variant="outline"
-          className="relative z-1"
-          onClick={() => ctx.onGoToEntry(props.answerMessageId)}
-        >
-          <T>Go to the answer</T>
-          <ArrowDownIcon />
-        </Button>
+        answerId === null ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            className="relative z-1"
+            onClick={() => ctx.onGoToEntry(answerId)}
+          >
+            <T>Go to the answer</T>
+            <ArrowDownIcon />
+          </Button>
+        )
       }
     >
       {ctx.findActive ? (
@@ -170,7 +206,11 @@ export function AskedCardButton(props: {
         </span>
       )}
       <span className="block text-muted-foreground">
-        <T>Asked here, answered later</T>
+        {answerId === null ? (
+          <T>Answered, waits for the turn to end</T>
+        ) : (
+          <T>Asked here, answered later</T>
+        )}
       </span>
     </CardRow>
   );

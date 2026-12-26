@@ -271,6 +271,7 @@ interface ComposerSendInput {
   readonly composerImagesRef: { current: ComposerImageAttachment[] };
   readonly composerFilesRef: { current: ComposerFileAttachment[] };
   readonly composerTerminalContextsRef: { current: TerminalContextDraft[] };
+  readonly followUpBehavior: "queue" | "steer";
   readonly feedbackUploadsInFlightRef: { readonly current: Set<string> };
   readonly queuedRunEdit: ReturnType<typeof useQueuedRunEdit>;
   readonly isRevertingCheckpoint: boolean;
@@ -374,6 +375,7 @@ export function useComposerSend(input: ComposerSendInput) {
     composerImagesRef,
     composerFilesRef,
     composerTerminalContextsRef,
+    followUpBehavior,
     feedbackUploadsInFlightRef,
     queuedRunEdit,
     isRevertingCheckpoint,
@@ -545,13 +547,16 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
     const answeringQuestion =
       Boolean(activePendingUserInput) && sendCtx?.answeringPendingUserInput !== false;
+    // The thread can start working before this page hears of it, so "auto" means the setting.
+    const answersAfterTurn =
+      dispatchMode === "queue" || (dispatchMode === "auto" && followUpBehavior === "queue");
     const startsSideChat =
       onSideChat !== undefined && sideChatCommand !== null && sideChatDisabledReason === null;
     // An answer responds to the open request rather than starting a turn, so the new-message
     // guards below (loading, busy, provider) must not swallow it.
     if (answeringQuestion && !startsSideChat && !directAnnotation) {
       if (readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && activeThread) {
-        onAdvanceActivePendingUserInput();
+        onAdvanceActivePendingUserInput(answersAfterTurn);
       }
       return;
     }
@@ -842,7 +847,7 @@ export function useComposerSend(input: ComposerSendInput) {
         notifyDirectAnnotationAttached();
         return;
       }
-      onAdvanceActivePendingUserInput();
+      onAdvanceActivePendingUserInput(answersAfterTurn);
       return;
     }
     if (!sendCtx?.providerAvailable) {

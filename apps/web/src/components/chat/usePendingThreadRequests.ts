@@ -2,7 +2,12 @@ import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type EnvironmentId,
+  RuntimeRequestId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { AnsweredCard } from "@t3tools/shared/agentText";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   ProviderApprovalDecision,
@@ -57,6 +62,7 @@ import {
   questionDraftKey,
   usePendingUserInputAnswers,
   usePendingUserInputQuestionIndex,
+  restoreAnswerDraft,
 } from "../../questionAnswers";
 import {
   derivePendingApprovals,
@@ -444,6 +450,7 @@ export function usePendingThreadRequests(input: {
   const onRespondToUserInput = async (
     requestId: RuntimeRequestId,
     answers: Record<string, unknown>,
+    afterTurn: boolean,
   ) => {
     if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
       return;
@@ -551,6 +558,7 @@ export function usePendingThreadRequests(input: {
           ...(attachmentsByQuestionId.size > 0
             ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
             : {}),
+          ...(afterTurn && pendingInput.responseMode === "message" ? { afterTurn } : {}),
         },
       });
       settled(result._tag === "Success");
@@ -609,6 +617,12 @@ export function usePendingThreadRequests(input: {
     openUserInput(requestId);
   };
   const onReopenUserInputStable = useStableCallback(onReopenUserInput);
+  /** The card opens with the answer that was taken back out of the queue. */
+  const onAnswerTakenBackStable = useStableCallback((card: AnsweredCard) => {
+    const requestId = RuntimeRequestId.make(card.requestId);
+    restoreAnswerDraft(placeKey(requestId), card);
+    openUserInput(requestId);
+  });
 
   const setActivePendingUserInputQuestionIndex = (nextQuestionIndex: number) => {
     if (!activePendingUserInput) {
@@ -664,7 +678,8 @@ export function usePendingThreadRequests(input: {
     setPendingUserInputAnswersByRequestId,
   });
 
-  const onAdvanceActivePendingUserInput = () => {
+  /** `afterTurn` holds for a question that the agent does not wait for. */
+  const onAdvanceActivePendingUserInput = (afterTurn: boolean) => {
     if (!activePendingUserInput || activePendingUserInput.responseCapability === "not_resumable") {
       return;
     }
@@ -699,7 +714,11 @@ export function usePendingThreadRequests(input: {
         return;
       }
       if (activePendingResolvedAnswers) {
-        void onRespondToUserInput(activePendingUserInput.requestId, activePendingResolvedAnswers);
+        void onRespondToUserInput(
+          activePendingUserInput.requestId,
+          activePendingResolvedAnswers,
+          afterTurn,
+        );
       }
       return;
     }
@@ -729,6 +748,7 @@ export function usePendingThreadRequests(input: {
     onRespondToApproval: onRespondToApprovalStable,
     onDismissUserInput: onDismissUserInputStable,
     onReopenUserInput: onReopenUserInputStable,
+    onAnswerTakenBack: onAnswerTakenBackStable,
     onToggleUserInput: onToggleUserInputStable,
     onShowActivePendingUserInputQuestion: onShowActivePendingUserInputQuestionStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,

@@ -6,7 +6,6 @@ import {
   answeredCardText,
   carriedMessages,
   carriedMessagesText,
-  withEditedAnswer,
 } from "./agentText.ts";
 
 const id = "async-answer:ask-user:1";
@@ -123,12 +122,6 @@ describe("answeredCardOfMessage", () => {
     expect(
       answeredCardOfMessage({ id, text: `> your words\n\nare right\n\n${QUOTE}${FOOT}` }),
     ).toBeNull();
-  });
-
-  it("keeps the question for the agent when the answer is edited", () => {
-    const text = `Not now\n\n${QUOTE}${FOOT}`;
-    expect(withEditedAnswer({ id, text }, "today")).toBe(`today\n\n${QUOTE}${FOOT}`);
-    expect(withEditedAnswer({ id: "message:1", text }, "today")).toBeUndefined();
   });
 });
 

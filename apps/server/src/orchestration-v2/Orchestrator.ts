@@ -1,5 +1,5 @@
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
-import { readableMessageText } from "@t3tools/shared/agentText";
+import { answeredRequestId, readableMessageText } from "@t3tools/shared/agentText";
 import {
   type GuestShareId,
   type ProjectId,
@@ -15414,7 +15414,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } = yield* projectionStore
           .getRunningTurnContext(command.threadId)
           .pipe(mapDispatchError(command));
-        if (activeRun && activeProviderTurn && activeProviderThread?.providerSessionId) {
+        if (
+          command.afterTurn !== true &&
+          activeRun &&
+          activeProviderTurn &&
+          activeProviderThread?.providerSessionId
+        ) {
           const activeSession = yield* providerSessions
             .get(activeProviderThread.providerSessionId)
             .pipe(
@@ -15457,7 +15462,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           dispatchMode,
         };
         yield* dispatchMessage(answer, events, effects, {
-          preserveQueueHold: true,
+          preserveQueueHold: command.afterTurn !== true,
           askingProviderThreadId: approvalTurnItem?.providerThreadId ?? undefined,
         });
         return yield* recordSubagentFollowup(answer, events, requestNode?.runId ?? undefined).pipe(
@@ -15598,6 +15603,86 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** The question stands open again under a new id, to be answered by a message. */
+  const emitReopenedQuestion = Effect.fn("Orchestrator.emitReopenedQuestion")(function* (input: {
+    readonly command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "thread.user-input.reopen" | "queued-run.cancel" }
+    >;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly request: OrchestrationV2RuntimeRequest;
+    readonly node: OrchestrationV2ExecutionNode | undefined;
+    readonly item: Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }>;
+  }) {
+    const { command, events, request, node, item } = input;
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    const base = {
+      threadId: command.threadId,
+      ...(item.runId === null ? {} : { runId: item.runId }),
+      nodeId: request.nodeId,
+      occurredAt: now,
+    };
+    const {
+      decision: _decision,
+      feedback: _feedback,
+      answers: _answers,
+      answerUploadIds: _answerUploadIds,
+      ...closed
+    } = request;
+    const { questionAnswer: _questionAnswer, answeredBy: _answeredBy, ...asked } = item;
+    const requestId = reopenedRequestId(request.id, command.commandId);
+    yield* emitEvent({
+      ...base,
+      type: "runtime-request.updated",
+      payload: {
+        ...closed,
+        id: requestId,
+        status: "pending",
+        responseCapability: { type: "message" },
+        resolvedAt: null,
+      },
+    });
+    if (node !== undefined) {
+      yield* emitEvent({
+        ...base,
+        type: "node.updated",
+        payload: {
+          ...node,
+          runtimeRequestId: requestId,
+          status: "waiting",
+          countsForRun: false,
+          completedAt: null,
+        },
+      });
+    }
+    yield* emitEvent({
+      ...base,
+      type: "turn-item.updated",
+      payload: { ...asked, requestId, status: "waiting", completedAt: null, updatedAt: now },
+    });
+  });
+
+  /** Takes an answer back that still waits in the queue: its question is open again. */
+  const reopenQuestionOfCancelledAnswer = Effect.fn("Orchestrator.reopenQuestionOfCancelledAnswer")(
+    function* (
+      command: Extract<OrchestrationV2Command, { readonly type: "queued-run.cancel" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const cancelled = (yield* Ref.get(events)).findLast(
+        (event) => event.type === "run.updated" && event.payload.id === command.runId,
+      );
+      if (cancelled?.type !== "run.updated") return;
+      const requestId = answeredRequestId(cancelled.payload.userMessageId);
+      if (requestId === undefined) return;
+      const { request, node, item } = yield* projectionStore
+        .getRuntimeResponseContext(command.threadId, requestId)
+        .pipe(mapDispatchError(command));
+      if (request?.kind !== "user_input" || item?.type !== "user_input_request") return;
+      yield* emitReopenedQuestion({ command, events, request, node, item });
+    },
+  );
+
   /**
    * Takes back a dismissal. A question the agent stood still for lost its turn, so it comes back
    * as one that is answered by a message, which quotes the question.
@@ -15643,45 +15728,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return yield* refuse("This question has already been answered.");
       }
-      const now = yield* DateTime.now;
-      const emitEvent = emit(events, command);
-      const base = {
-        threadId: command.threadId,
-        ...(item.runId === null ? {} : { runId: item.runId }),
-        nodeId: request.nodeId,
-        occurredAt: now,
-      };
-      const { decision: _decision, feedback: _feedback, ...closed } = request;
-      const requestId = reopenedRequestId(request.id, command.commandId);
-      yield* emitEvent({
-        ...base,
-        type: "runtime-request.updated",
-        payload: {
-          ...closed,
-          id: requestId,
-          status: "pending",
-          responseCapability: { type: "message" },
-          resolvedAt: null,
-        },
-      });
-      if (node !== undefined) {
-        yield* emitEvent({
-          ...base,
-          type: "node.updated",
-          payload: {
-            ...node,
-            runtimeRequestId: requestId,
-            status: "waiting",
-            countsForRun: false,
-            completedAt: null,
-          },
-        });
-      }
-      yield* emitEvent({
-        ...base,
-        type: "turn-item.updated",
-        payload: { ...item, requestId, status: "waiting", completedAt: null, updatedAt: now },
-      });
+      yield* emitReopenedQuestion({ command, events, request, node, item });
     },
   );
 
@@ -21199,6 +21246,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "queued-run.cancel":
         updateDelegatedCompletionOnlyRunId = yield* dispatchQueuedRunCancel(command, events);
+        yield* reopenQuestionOfCancelledAnswer(command, events);
         break;
       case "queued-run.edit":
         yield* dispatchQueuedRunEdit(command, events, effects);

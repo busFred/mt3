@@ -104,7 +104,7 @@ import { useTimelineRowState } from "./timelineRowState";
 import { hoverPreviewProps } from "../media/hoverPreview";
 import { answeredCard } from "@t3tools/shared/agentText";
 import { useLayoutMode } from "../../hooks/useSettings";
-import { AnsweredCardButton, AskedCardButton } from "./AnsweredCard";
+import { AnsweredCardHere, AskedCardButton } from "./AnsweredCard";
 import { ClosedQuestionRow } from "./ClosedQuestionRow";
 
 const NO_TARGET = Atom.make(null);
@@ -516,7 +516,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     const card = answeredCard(item);
     if (card !== null)
       return workEntry.answerMessageId === undefined ? (
-        <AnsweredCardButton card={card} item={item} />
+        <AnsweredCardHere card={card} item={item} />
       ) : (
         <AskedCardButton item={item} answerMessageId={workEntry.answerMessageId} />
       );
