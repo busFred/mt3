@@ -185,10 +185,10 @@ function TitleBar() {
   return (
     <header
       className={cn(
-        "drag-region flex shrink-0 items-center border-b border-border bg-muted/70 text-sm font-semibold",
+        "drag-region flex shrink-0 items-center justify-center border-b border-border bg-muted/70 text-sm",
         isMacPlatform(navigator.platform)
-          ? "h-13 ps-(--desktop-window-controls-inset)"
-          : "h-[max(2.25rem,var(--native-titlebar-height,0px))] ps-3",
+          ? "h-13"
+          : "h-[max(2.25rem,var(--native-titlebar-height,0px))]",
       )}
     >
       <T>Settings</T>
