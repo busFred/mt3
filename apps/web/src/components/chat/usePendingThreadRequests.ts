@@ -17,20 +17,22 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { useLayoutEffect, useRef, useState, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   composerDraftHasUserContent,
+  composerFileNeedsReattach,
   type ComposerThreadDraftState,
   composerTargetKey,
-  type DraftId,
+  DraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
+  startAttachmentUpload,
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
 import { composerDraftContentChanged } from "./composerSend.logic";
@@ -60,7 +62,7 @@ import {
   derivePendingUserInputs,
   type PendingUserInput,
 } from "../../session-logic";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -208,6 +210,20 @@ export function usePendingUserInputDraft(scope: PendingUserInputDraftScope) {
   const questionPreparations = useQuestionAttachmentPreparation(
     useShallow(selectQuestionPreparations(keys)),
   );
+  const { environmentId, supportsQuestionAttachments } = scope;
+  const canUpload =
+    useEnvironmentScope(environmentId, AuthOrchestrationOperateScope) &&
+    supportsQuestionAttachments;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a restart ends uploads, and the message box resumes only those of the question it shows
+  useEffect(() => {
+    if (!canUpload) return;
+    for (const [key, draft] of Object.entries(questionComposerDrafts)) {
+      for (const image of draft ? [...draft.images, ...draft.files] : []) {
+        if (image.type === "file" && composerFileNeedsReattach(image)) continue;
+        startAttachmentUpload({ environmentId, image, draftTarget: DraftId.make(key) });
+      }
+    }
+  }, [canUpload, environmentId, questionComposerDrafts]);
   return deriveActivePendingDraft(
     scope,
     storedPendingAnswerDrafts,
