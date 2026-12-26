@@ -477,6 +477,17 @@ grep -n 'storedTabIndex(pane.tabs' apps/web/src/chatPaneActions.ts
 grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 ```
 
+**One meaning, one color for what waits:** yellow is an agent that stands still, blue one that goes on
+without the answer. `needsYouTone` decides it for the row, the tab, the dots of tab, project and
+workspace, the arrow's list and the mark at the row's end (yellow if any hidden tab is). Nothing else
+compares with `"beside"` for a color. Expect three files: `needsYouSurface.ts`,
+`SidebarStatusDot.tsx` and, for the icon, `SidebarThreadRow.tsx`; then two lines:
+
+```bash
+grep -rl 'needsYouTone(' apps/web/src/components/sidebar
+grep -n 'needsYouTone(' apps/web/src/components/WaitingTabs.tsx
+```
+
 **Pinned and waiting sessions** show the title over the full width, up to two lines, and below it one
 line with the project's icon and name, the dot and the time. Arrow or state icon and title stand in the
 columns of a project's row. No grip: the row itself is dragged, on touch after a hold. Over the list a

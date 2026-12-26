@@ -318,7 +318,9 @@ import {
 } from "./sidebar/SidebarListMarkers";
 import { projectAccentColor } from "../projectIdentity";
 import { useProjectRowColors } from "../state/projectColors";
-import { listNeedsYou, type NeedsYouEntry, type NeedsYouKind } from "./sidebar/needsYou.logic";
+import { listNeedsYou, type NeedsYouEntry } from "./sidebar/needsYou.logic";
+import type { NeedsYouKind } from "./sidebar/needsYouKind";
+import { mostUrgentSidebarDot } from "./sidebar/SidebarStatusDot";
 import { createNeedsYouFlash } from "./sidebar/needsYouFlash";
 import { useVscodeLayout } from "../vscodeLayout";
 import { registerListedInSection } from "./sidebar/listedInSection";
@@ -4801,7 +4803,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               0,
                             ) ?? 0
                           }
-                          sectionNeedsUser={sections?.some(({ needsUser }) => needsUser) ?? false}
+                          sectionDot={mostUrgentSidebarDot(
+                            sections?.map(({ needsUserDot }) => needsUserDot) ?? [],
+                          )}
                           sectionRevealKey={holdsRouteThread ? routeRowThreadKey : null}
                           SessionControls={
                             hasSessionItems ? layout?.SidebarSessionControls : undefined
@@ -5064,13 +5068,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               group={folder.group}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
-                              sectionNeedsUser={
-                                placement.sectionsByOwner.size > 0 &&
-                                [...folder.threads, ...folder.hiddenThreads].some((thread) =>
-                                  placement.sectionsByOwner
-                                    .get(threadShellKey(thread))
-                                    ?.some(({ needsUser }) => needsUser),
-                                )
+                              sectionDot={
+                                placement.sectionsByOwner.size === 0
+                                  ? null
+                                  : mostUrgentSidebarDot(
+                                      [...folder.threads, ...folder.hiddenThreads].flatMap(
+                                        (thread) =>
+                                          placement.sectionsByOwner
+                                            .get(threadShellKey(thread))
+                                            ?.map(({ needsUserDot }) => needsUserDot) ?? [],
+                                      ),
+                                    )
                               }
                               shownThreads={vscodeLayout ? folder.threads : undefined}
                               onDragProject={manualProjectOrder ? setDraggedProjectKey : undefined}

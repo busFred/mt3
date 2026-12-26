@@ -26,6 +26,7 @@ import {
   mostUrgentSidebarDot,
   resolveSidebarStatusDot,
   SidebarDottedIcon,
+  type SidebarStatusDot,
 } from "./SidebarStatusDot";
 import {
   SIDEBAR_BAND_CLASS_NAME,
@@ -109,7 +110,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   /** The rows on screen, for a heading whose dot stands for every thread in the folder. */
   shownThreads?: readonly EnvironmentThreadShell[] | undefined;
   /** A thread in a section under one of these sessions waits for the user. */
-  sectionNeedsUser?: boolean | undefined;
+  sectionDot?: SidebarStatusDot | null | undefined;
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
   onDropProject: (group: SidebarProjectSnapshot) => void;
@@ -147,12 +148,12 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const sessionStates = sessions
     ? dottedThreads.map((thread) => {
         const status = resolveThreadListRowStatus(thread);
-        return { status, dot: resolveSidebarStatusDot(status, hasUnseenCompletion(thread)) };
+        return { status, dot: resolveSidebarStatusDot(thread, hasUnseenCompletion(thread)) };
       })
     : [];
   const iconDot = mostUrgentSidebarDot([
     ...sessionStates.map((state) => state.dot),
-    sessions && props.sectionNeedsUser ? "attention" : null,
+    sessions ? (props.sectionDot ?? null) : null,
   ]);
   const hintStatuses = sessionStates.map(({ status, dot }) =>
     status === "approval" || status === "limited" ? status : dot,
@@ -161,7 +162,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     const matching = hintStatuses.filter((candidate) => candidate === status).length;
     return matching === 0 ? [] : [m(sessionHint(status, matching))];
   });
-  if (sessions && props.sectionNeedsUser) hints.push(gt`A thread in its sections needs you`);
+  if (sessions && props.sectionDot) hints.push(gt`A thread in its sections needs you`);
   const nameHint = cutOffName === group.displayName ? group.displayName : null;
   const count = props.sessionCount ?? (collapsed ? hiddenThreads.length : 0);
   const hasCount = count > 0;

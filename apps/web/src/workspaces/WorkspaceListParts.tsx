@@ -1,6 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
@@ -56,9 +55,7 @@ export function HiddenShelf({
             <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" dir="auto">
               {thread.title}
             </span>
-            <SidebarRowEnd
-              dot={resolveSidebarStatusDot(resolveThreadListRowStatus(thread), false)}
-            />
+            <SidebarRowEnd dot={resolveSidebarStatusDot(thread, false)} />
             <button
               type="button"
               aria-label={gt`Show ${{ title: thread.title }} in this workspace again`}

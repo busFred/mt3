@@ -517,10 +517,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     );
     return (
       <div
-        // In the narrowest box Previous joins the line above, so Submit and Stop keep their size.
+        // In upstream's narrowest box Previous joins the line above, so Submit and Stop keep their size.
         data-previous-question={pendingAction.questionIndex > 0 ? "" : undefined}
         className={cn(
-          "flex items-center justify-end data-previous-question:@max-[16rem]/composer-surface:contents",
+          "flex items-center justify-end",
+          !plain && "data-previous-question:@max-[16rem]/composer-surface:contents",
           compact ? "gap-1.5" : "gap-2",
         )}
       >

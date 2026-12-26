@@ -221,7 +221,11 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarInset } from "./ui/sidebar";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
-import { resolveSidebarStatusDot, SidebarDottedIcon } from "./sidebar/SidebarStatusDot";
+import {
+  needsYouDot,
+  resolveSidebarStatusDot,
+  SidebarDottedIcon,
+} from "./sidebar/SidebarStatusDot";
 import { needsYouSurfaceClassName } from "./sidebar/needsYouSurface";
 import { useHeldTabRows, useTabFront } from "./useTabFront";
 import { useTabNeedsYou, WaitingTabMark } from "./WaitingTabs";
@@ -462,8 +466,13 @@ function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
         lastVisitedAt: resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
       }),
   );
-  const dot = resolveSidebarStatusDot(status, isUnread);
-  const label = {
+  const ownDot = useAtomValue(
+    ref ? environmentThreadShells.threadShellAtom(ref) : EMPTY_CHAT_PANE_ATOM,
+    (shell) => (shell ? resolveSidebarStatusDot(shell, isUnread) : null),
+  );
+  const needsYou = useTabNeedsYou(tab);
+  const dot = needsYou ? needsYouDot(needsYou) : ownDot;
+  const statusLabel = {
     connecting: gt`Connecting`,
     reconnecting: gt`Reconnecting`,
     offline: gt`Offline`,
@@ -478,6 +487,8 @@ function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
     limited: gt`Rate limited`,
     ready: gt`Done`,
   }[status];
+  const asksItself = ["approval", "input", "action", "request"].includes(status);
+  const label = needsYou && !asksItself ? gt`A thread in its sections needs you` : statusLabel;
   return (
     <SharedTooltipTrigger
       render={<span className="relative inline-flex shrink-0" />}

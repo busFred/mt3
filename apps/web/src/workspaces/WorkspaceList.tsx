@@ -1,7 +1,4 @@
-import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   EnvironmentProject,
@@ -173,7 +170,7 @@ function workspaceDot(
       .shown.filter((thread) => isOpenRow(thread, now))
       .map((thread) =>
         resolveSidebarStatusDot(
-          resolveThreadListRowStatus(thread),
+          thread,
           hasUnseenCompletion({
             ...thread,
             lastVisitedAt: resolveThreadLastVisitedAt(

@@ -494,12 +494,8 @@ function SessionThreadRow(props: {
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const key = scopedThreadKey(ref);
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[key]);
-  const { status, isUnread, topStatus } = resolveSidebarThreadStatus(
-    thread,
-    resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt),
-    null,
-    gt,
-  );
+  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
+  const { isUnread, topStatus } = resolveSidebarThreadStatus(thread, lastVisitedAt, null, gt);
   const statusLabel =
     topStatus?.label ??
     threadRelationshipStatusLabel(
@@ -509,7 +505,7 @@ function SessionThreadRow(props: {
   const providerLabel =
     provider?.displayName ?? thread.runtime?.providerName ?? thread.providerInstanceId;
   const [renaming, setRenaming] = useState(false);
-  const dot = resolveSidebarStatusDot(status, isUnread);
+  const dot = resolveSidebarStatusDot({ ...thread, lastVisitedAt }, isUnread);
   if (renaming) {
     return (
       <div className={CHILD_ROW_CLASS} onPointerDown={stopPropagation}>

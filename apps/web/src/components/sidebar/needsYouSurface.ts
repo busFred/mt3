@@ -1,6 +1,6 @@
 import { cn } from "~/lib/utils";
 
-import type { NeedsYouKind } from "./needsYou.logic";
+import { type NeedsYouKind, needsYouTone } from "./needsYouKind";
 
 // The edge is a border, the one part of these colors a contrast theme keeps.
 const ROW_EDGE =
@@ -43,11 +43,7 @@ export function needsYouSurfaceClassName(
   current: boolean,
   place: "row" | "tab" = "row",
 ) {
-  const {
-    edge,
-    rest,
-    current: open,
-  } = (place === "row" ? ROW : TAB)[kind === "beside" ? "beside" : "waits"];
+  const { edge, rest, current: open } = (place === "row" ? ROW : TAB)[needsYouTone(kind)];
   return cn(
     "text-sidebar-foreground",
     place === "row" ? ROW_EDGE : TAB_EDGE,

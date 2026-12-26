@@ -7,14 +7,20 @@ import { threadSectionOf } from "@t3tools/contracts/threadTags";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { bySessionActivity } from "./sessionShelves";
-import { resolveSidebarStatusDot } from "./SidebarStatusDot";
+import { needsYouKindOf } from "./needsYouKind";
+import {
+  mostUrgentSidebarDot,
+  resolveSidebarStatusDot,
+  type SidebarStatusDot,
+} from "./SidebarStatusDot";
 
 export interface ThreadSection {
   readonly name: string;
   /** Threads at work or asleep, the asleep ones last. */
   readonly open: readonly EnvironmentThreadShell[];
   readonly settled: readonly EnvironmentThreadShell[];
-  readonly needsUser: boolean;
+  /** The dot of its threads that need the user, null without one. */
+  readonly needsUserDot: SidebarStatusDot | null;
 }
 
 export interface ThreadSectionPlacement {
@@ -116,9 +122,14 @@ export function placeThreadsInSections(input: {
               name,
               open: [...open.filter((thread) => !asleep.has(thread)), ...asleep],
               settled: sorted.filter((thread) => thread.settledOverride === "settled"),
-              needsUser: open.some(
-                (thread) =>
-                  resolveSidebarStatusDot(resolveThreadListStatus(thread), false) === "attention",
+              needsUserDot: mostUrgentSidebarDot(
+                open
+                  .filter(
+                    (thread) =>
+                      needsYouKindOf(thread) !== null ||
+                      resolveThreadListStatus(thread) === "limited",
+                  )
+                  .map((thread) => resolveSidebarStatusDot(thread, false)),
               ),
             };
           }),

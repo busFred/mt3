@@ -1,7 +1,13 @@
-import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import {
+  resolveThreadListRowStatus,
+  type ThreadListRowStatusInput,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+
+import { type NeedsYouKind, needsYouKindOf, needsYouTone } from "./needsYouKind";
 
 export type SidebarStatusDot = "attention" | "failed" | "working" | "unread" | "waiting";
 
@@ -21,10 +27,7 @@ const MOST_URGENT_FIRST: readonly SidebarStatusDot[] = [
   "waiting",
 ];
 
-export function resolveSidebarStatusDot(
-  status: ThreadListStatus,
-  isUnread: boolean,
-): SidebarStatusDot | null {
+function statusDot(status: ThreadListStatus, isUnread: boolean): SidebarStatusDot | null {
   switch (status) {
     case "approval":
     case "input":
@@ -45,6 +48,19 @@ export function resolveSidebarStatusDot(
     case "ready":
       return isUnread ? "unread" : null;
   }
+}
+
+export const needsYouDot = (kind: NeedsYouKind): SidebarStatusDot =>
+  needsYouTone(kind) === "waits" ? "attention" : "working";
+
+export function resolveSidebarStatusDot(
+  thread: ThreadListRowStatusInput,
+  isUnread: boolean,
+): SidebarStatusDot | null {
+  const needsYou = needsYouKindOf(thread);
+  return needsYou === null
+    ? statusDot(resolveThreadListRowStatus(thread), isUnread)
+    : needsYouDot(needsYou);
 }
 
 export function mostUrgentSidebarDot(

@@ -181,8 +181,9 @@ import {
   SidebarProjectLine,
   sidebarRowLineClassName,
 } from "./SidebarSectionLine";
-import type { NeedsYouKind } from "./needsYou.logic";
+import { type NeedsYouKind, needsYouTone } from "./needsYouKind";
 import {
+  needsYouDot,
   resolveSidebarStatusDot,
   SidebarRowEnd,
   type SidebarStatusDot,
@@ -989,7 +990,7 @@ type SidebarThreadRowProps = {
   /** Threads in the sections this session owns. */
   sectionThreadCount?: number | undefined;
   /** One of them waits for the user, which the session's dot shows as it does for a side chat. */
-  sectionNeedsUser?: boolean | undefined;
+  sectionDot?: SidebarStatusDot | null | undefined;
   /** The section that lists the open thread, and that thread. */
   sectionRevealKey?: string | null | undefined;
   /** Set while the session has items to list. Separate props, as an object would be new each render. */
@@ -1265,7 +1266,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       other: part`${n} subagents running`,
     },
   )}`;
-  const sectionLabel = props.sectionNeedsUser ? gt`A thread in its sections needs you` : null;
+  const sectionLabel = props.sectionDot ? gt`A thread in its sections needs you` : null;
   const openChatLabel = hidesOpenChat ? gt`The open chat is in its sections` : null;
   const { needsYou } = props;
   const pinnedRow = props.sessionRow === true && props.section === "pinned" && !needsYou;
@@ -2019,14 +2020,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
   const sessionDot = needsYou
-    ? needsYou === "beside"
-      ? "working"
-      : "attention"
-    : props.sectionNeedsUser
-      ? "attention"
-      : pendingSync
-        ? "waiting"
-        : resolveSidebarStatusDot(status, isUnread);
+    ? needsYouDot(needsYou)
+    : (props.sectionDot ??
+      (pendingSync ? "waiting" : resolveSidebarStatusDot({ ...thread, lastVisitedAt }, isUnread)));
   const NeedsYouIcon = needsYou ? NEEDS_YOU_ICONS[needsYou] : null;
   // It stands where the arrow would, and before the dot when the session has items to open.
   const stateIcon = NeedsYouIcon ? (
@@ -2035,7 +2031,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "size-3.5 shrink-0",
         !props.SessionControls && "absolute start-1.25 top-1.75",
-        needsYou === "beside" ? "text-info-foreground" : "text-attention-foreground",
+        needsYou && needsYouTone(needsYou) === "beside"
+          ? "text-info-foreground"
+          : "text-attention-foreground",
       )}
     />
   ) : null;

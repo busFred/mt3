@@ -1,17 +1,12 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  resolveThreadRequest,
-  worksBesideQuestion,
-} from "@t3tools/client-runtime/state/thread-status";
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { threadSectionOf } from "@t3tools/contracts/threadTags";
 import * as DateTime from "effect/DateTime";
 
+import { type NeedsYouKind, needsYouKindOf } from "./needsYouKind";
 import { NO_SECTIONS, placeThreadsInSections } from "./threadSections.logic";
-
-/** "beside" is a question the agent works on without waiting for. */
-export type NeedsYouKind = NonNullable<ReturnType<typeof resolveThreadRequest>> | "beside";
 
 export interface NeedsYouEntry {
   readonly key: string;
@@ -56,13 +51,13 @@ export function listNeedsYou(input: {
     .flatMap((thread): NeedsYouEntry[] => {
       const key = keyOf(thread);
       const asks = [thread, ...input.sectionThreadsOf(key)].flatMap((asking) => {
-        const request = resolveThreadRequest(asking);
-        if (request === null) return [];
+        const kind = needsYouKindOf(asking);
+        if (kind === null) return [];
         const askingKey = keyOf(asking);
         return [
           {
             key: askingKey,
-            kind: request === "input" && worksBesideQuestion(asking) ? "beside" : request,
+            kind,
             since: askedAt(asking) ?? earliest(input.childrenOf(askingKey).map(askedAt)),
           } as const,
         ];

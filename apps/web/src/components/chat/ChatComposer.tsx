@@ -443,6 +443,8 @@ const EDITOR_COMPOSER_TOOLS_CLASS = cn(
   "flex min-w-0 flex-1 items-center gap-2",
   "@max-[17rem]/composer-surface:[&_[data-context-figure]]:hidden group-data-wide-actions/composer-footer:@max-[22rem]/composer-surface:[&_[data-context-figure]]:hidden",
   "[&_[data-chat-provider-model-picker]]:min-w-0",
+  // Beside Previous only a letter of the name would be left.
+  "group-has-data-previous-question/composer-footer:@max-[16rem]/composer-surface:[&_[data-chat-provider-model-picker-label]]:hidden",
 );
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
@@ -5718,7 +5720,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }
               className={cn(
                 "group/composer-footer relative flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 overflow-visible px-2 pb-2",
-                editorLikeLayout && "not-data-wide-actions:flex-nowrap",
+                editorLikeLayout && "flex-nowrap",
                 pendingUserInputs.length > 0 && "pt-2",
                 showMobilePendingAnswerActions &&
                   keys.length === 0 &&
@@ -5754,8 +5756,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   isComposerPrimaryActionsCompact ? "true" : "false"
                 }
                 className={cn(
-                  "ms-auto flex max-w-full flex-wrap items-center justify-end gap-2 has-data-previous-question:@max-[16rem]/composer-surface:contents",
-                  editorLikeLayout && "shrink-0",
+                  "ms-auto flex max-w-full flex-wrap items-center justify-end gap-2",
+                  editorLikeLayout
+                    ? "shrink-0"
+                    : "has-data-previous-question:@max-[16rem]/composer-surface:contents",
                 )}
               >
                 {editorLikeLayout ? secureKeysButton : null}
