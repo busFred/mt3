@@ -118,7 +118,9 @@ export const ChatHeader = memo(function ChatHeader({
       resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings))
     : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
-  const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
+  const interfaceFont = useClientSettings(
+    (settings) => `${settings.layoutMode}:${settings.fontFamilySans}`,
+  );
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);

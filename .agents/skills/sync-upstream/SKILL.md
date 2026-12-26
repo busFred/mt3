@@ -326,6 +326,15 @@ vp test run packages/shared/src/vscodeThemeImport.test.ts apps/web/src/component
 git grep -n 'needsYouSurfaceClassName(needsYou' -- apps/web/src/components/ChatPaneHost.tsx
 ```
 
+**VS Code's font and size in the VS Code-like layout:** Segoe UI, or the bundled Selawik on machines
+without it, at size 15, with 600 where Inter has 500. Whoever chose a font or size keeps it, also 16. The
+standard layout and the phones keep Inter and 16. Expect three lines and passing tests:
+
+```bash
+git grep -n 'Selawik, "Inter Variable"' -- apps/web/index.html apps/web/src/index.css apps/web/src/appearanceFonts.ts
+vp test run apps/web/src/appearanceFonts.test.ts apps/web/src/settingsWindow/everywhere/olderSizeChoices.browser.test.ts
+```
+
 **No rounded corners in the VS Code-like layout,** in any window, menu or dialog. Only circles by meaning
 stay: status dots, switches and knobs, radio buttons, spinners, avatars, the send button. New upstream
 code with a radius of its own needs `--roundness` (docs/internals/10). Expect `--roundness: 0` once, and no

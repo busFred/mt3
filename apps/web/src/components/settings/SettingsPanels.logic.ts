@@ -19,6 +19,7 @@ import * as Equal from "effect/Equal";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { isInterfaceSizeChosen, isPromptSizeChosen } from "~/appearanceFonts";
 
 export function isProjectGroupingEnabled(mode: SidebarProjectGroupingMode): boolean {
   return mode !== "separate";
@@ -82,6 +83,9 @@ type TypographySettings = Pick<
   | "fontFamilyTerminal"
   | "fontSizeInterface"
   | "fontSizePrompt"
+  | "fontSizeInterfaceChosen"
+  | "fontSizePromptChosen"
+  | "layoutMode"
   | "fontSizeCode"
   | "fontSizeTerminal"
   | "fontSmoothing"
@@ -93,11 +97,11 @@ export function getChangedTypographySettingLabels(
 ): string[] {
   return [
     ...(settings.fontFamilySans !== DEFAULT_UNIFIED_SETTINGS.fontFamilySans ||
-    settings.fontSizeInterface !== DEFAULT_UNIFIED_SETTINGS.fontSizeInterface
+    isInterfaceSizeChosen(settings)
       ? [resolve(msg("Interface font"))]
       : []),
     ...(settings.fontFamilyComposer !== DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer ||
-    settings.fontSizePrompt !== DEFAULT_UNIFIED_SETTINGS.fontSizePrompt
+    isPromptSizeChosen(settings)
       ? [resolve(msg("Prompt font"))]
       : []),
     ...(settings.fontFamilyCode !== DEFAULT_UNIFIED_SETTINGS.fontFamilyCode ||

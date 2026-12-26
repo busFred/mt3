@@ -8,10 +8,72 @@ import {
   MIN_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
   MIN_PROMPT_FONT_SIZE,
+  type ClientSettings,
+  type LayoutMode,
 } from "@t3tools/contracts/settings";
 
-export const DEFAULT_SANS_FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
+import { isMacPlatform } from "./lib/utils";
+
+const DEFAULT_SANS_FONT_STACKS: Record<LayoutMode, string> = {
+  native: '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif',
+  vscode:
+    '-apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", Selawik, "Inter Variable", system-ui, sans-serif',
+};
+export const defaultSansFontStack = (layoutMode: LayoutMode): string =>
+  DEFAULT_SANS_FONT_STACKS[layoutMode];
+
+const SEGOE_FAMILIES = ["Segoe WPC", "Segoe UI"] as const;
+
+/** Fonts of the Segoe kind have no medium weight, so index.css draws it as semibold. */
+const lacksMediumWeight = (sans: string, layoutMode: LayoutMode): boolean =>
+  layoutMode === "vscode" &&
+  (sans.trim() === ""
+    ? !isMacPlatform(navigator.platform)
+    : /^\s*["']?(segoe|selawik)/i.test(sans));
+
+/**
+ * Loads the stand-in for Segoe UI where that is missing, so the first page is laid out in it. The
+ * browser would load it by itself, but only once text is drawn in another font.
+ */
+export async function loadStandInFont(sans: string, layoutMode: LayoutMode): Promise<boolean> {
+  if (sans.trim() !== "" || layoutMode !== "vscode" || isMacPlatform(navigator.platform))
+    return false;
+  if (SEGOE_FAMILIES.some(isFontFamilyAvailable)) return false;
+  await Promise.allSettled(
+    [400, 600, 700].map((weight) => document.fonts.load(`${weight} 1em Selawik`)),
+  );
+  return true;
+}
+
+export type FontSizeSettings = Pick<
+  ClientSettings,
+  | "layoutMode"
+  | "fontSizeInterface"
+  | "fontSizeInterfaceChosen"
+  | "fontSizePrompt"
+  | "fontSizePromptChosen"
+>;
+
+/** VS Code draws its lists at 13 px, which is what small text has at 15. */
+export const defaultFontSizes = (layoutMode: LayoutMode) =>
+  layoutMode === "vscode"
+    ? { interface: 15, prompt: 13 }
+    : { interface: DEFAULT_INTERFACE_FONT_SIZE, prompt: DEFAULT_PROMPT_FONT_SIZE };
+
+export const isInterfaceSizeChosen = (settings: FontSizeSettings): boolean =>
+  settings.fontSizeInterfaceChosen === true ||
+  settings.fontSizeInterface !== DEFAULT_INTERFACE_FONT_SIZE;
+export const isPromptSizeChosen = (settings: FontSizeSettings): boolean =>
+  settings.fontSizePromptChosen === true || settings.fontSizePrompt !== DEFAULT_PROMPT_FONT_SIZE;
+
+export const interfaceFontSize = (settings: FontSizeSettings): number =>
+  isInterfaceSizeChosen(settings)
+    ? settings.fontSizeInterface
+    : defaultFontSizes(settings.layoutMode).interface;
+export const promptFontSize = (settings: FontSizeSettings): number =>
+  isPromptSizeChosen(settings)
+    ? settings.fontSizePrompt
+    : defaultFontSizes(settings.layoutMode).prompt;
 
 // Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
 export const DEFAULT_CODE_FONT_STACK =
@@ -67,6 +129,7 @@ export interface AppearanceFontPreferences {
   readonly sizeCode: number;
   readonly smoothing: boolean;
   readonly separate: boolean;
+  readonly layoutMode: LayoutMode;
 }
 
 /** Interface size sets the root; prompt and code use pixels to avoid double scaling. */
@@ -74,8 +137,13 @@ export function applyAppearanceFontVariables(
   root: HTMLElement,
   preferences: AppearanceFontPreferences,
 ): void {
+  const defaultSans = defaultSansFontStack(preferences.layoutMode);
+  root.toggleAttribute(
+    "data-no-medium-weight",
+    lacksMediumWeight(preferences.sans, preferences.layoutMode),
+  );
   const families: ReadonlyArray<readonly [variable: string, custom: string, fallback: string]> = [
-    ["--font-sans", preferences.sans, DEFAULT_SANS_FONT_STACK],
+    ["--font-sans", preferences.sans, defaultSans],
     ["--font-mono", preferences.code, DEFAULT_CODE_FONT_STACK],
     ["--font-composer", preferences.separate ? preferences.composer : "", "var(--font-sans)"],
   ];
@@ -89,7 +157,7 @@ export function applyAppearanceFontVariables(
   }
 
   const markerWidth = probeWidth(
-    appearanceFontStack(preferences.sans, DEFAULT_SANS_FONT_STACK),
+    appearanceFontStack(preferences.sans, defaultSans),
     LIST_MARKER_PROBE_TEXT,
   );
   if (markerWidth === null) {
@@ -283,7 +351,7 @@ export function displayFontFamily(family: string): string {
     .replace(/^(['"])(.*)\1$/, "$2")
     .trim()
     .toLowerCase();
-  if (label === "sf pro") return appearanceFontStack(family, DEFAULT_SANS_FONT_STACK);
+  if (label === "sf pro") return appearanceFontStack(family, defaultSansFontStack("native"));
   if (label === "sf mono") return DEFAULT_CODE_FONT_STACK;
   return cssFontFamilies(family) ?? "";
 }

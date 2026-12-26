@@ -26,6 +26,7 @@ import { AccountResets } from "./AccountResets";
 import { renameAccount } from "./renameAccount";
 import { keepsItsName } from "./renameAccount.logic";
 import type { LimitCell, LimitGroup, LimitLine } from "./limitGroups";
+import { interfaceFontSize } from "~/appearanceFonts";
 
 /** Groups with up to this many limits share their columns, so the bars line up down the page. */
 const SHARED_COLUMNS = 3;
@@ -92,7 +93,7 @@ function Group({
   readonly headingEnd: ReactNode;
 }) {
   // The columns grow with the size of the interface's text.
-  const scale = useClientSettings((settings) => settings.fontSizeInterface) / 16;
+  const scale = useClientSettings(interfaceFontSize) / 16;
   const wide = width >= LINE_PADDING + (NAME_WIDTH + columns * CELL_WIDTH) * scale;
   const grid = wide
     ? { gridTemplateColumns: `minmax(5.5rem, 1fr) repeat(${columns}, minmax(7.375rem, 1fr))` }

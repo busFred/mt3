@@ -222,6 +222,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
+/* As VS Code: Segoe UI, or Selawik where it is missing. */
+:root[data-layout-mode="vscode"] {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", Selawik, "Inter Variable",
+    system-ui, sans-serif;
+}
+/* Those have no medium, and the browser would take regular, which looks thinner than Inter's. */
+:root[data-no-medium-weight] {
+  --font-weight-medium: 600;
+}
+
 /* A circle by meaning whose size is not in a `size-*` class, or that is a button. */
 @utility rounded-circle {
   border-radius: calc(infinity * 1px);

@@ -10,6 +10,7 @@ import {
   MIN_INTERFACE_FONT_SIZE,
   MIN_PROMPT_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
+  type LayoutMode,
 } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -19,7 +20,12 @@ import { isMacPlatform } from "../../lib/utils";
 import { Input } from "../ui/input";
 import {
   DEFAULT_CODE_FONT_STACK,
-  DEFAULT_SANS_FONT_STACK,
+  defaultFontSizes,
+  defaultSansFontStack,
+  interfaceFontSize,
+  isInterfaceSizeChosen,
+  isPromptSizeChosen,
+  promptFontSize,
   isFontFamilyAvailable,
   isMonospaceFamily,
   resolveDefaultFamilyLabel,
@@ -45,22 +51,27 @@ import {
   useSearchableSetting,
 } from "./settingsSearch";
 
-let fontDefaultFamilies: { readonly sans: string | null; readonly code: string | null } | undefined;
+const fontDefaultFamilies = new Map<
+  LayoutMode,
+  { readonly sans: string | null; readonly code: string | null }
+>();
 
-function resolveFontDefaultFamilies() {
-  if (fontDefaultFamilies !== undefined) return fontDefaultFamilies;
+function resolveFontDefaultFamilies(layoutMode: LayoutMode) {
+  const known = fontDefaultFamilies.get(layoutMode);
+  if (known !== undefined) return known;
   const families = {
-    sans: resolveDefaultFamilyLabel(DEFAULT_SANS_FONT_STACK) ?? null,
+    sans: resolveDefaultFamilyLabel(defaultSansFontStack(layoutMode)) ?? null,
     code: resolveDefaultFamilyLabel(DEFAULT_CODE_FONT_STACK) ?? null,
   };
-  if (document.fonts.status === "loaded") fontDefaultFamilies = families;
+  if (document.fonts.status === "loaded") fontDefaultFamilies.set(layoutMode, families);
   return families;
 }
 
 function useFontDefaultFamilies() {
   const gt = useGT();
   const settings = useScopedSettings();
-  const [defaults] = useState(resolveFontDefaultFamilies);
+  const { layoutMode } = settings;
+  const defaults = resolveFontDefaultFamilies(layoutMode);
   const sans = defaults.sans ?? gt`System default`;
   return {
     sans,
@@ -89,15 +100,18 @@ export function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
         updateSettings({
           fontFamilySans: DEFAULT_UNIFIED_SETTINGS.fontFamilySans,
           fontSizeInterface: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
+          fontSizeInterfaceChosen: false,
         })
       }
       size={{
         label: gt`Interface font size`,
         min: MIN_INTERFACE_FONT_SIZE,
         max: MAX_INTERFACE_FONT_SIZE,
-        value: settings.fontSizeInterface,
-        defaultValue: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
-        onChange: (fontSizeInterface) => updateSettings({ fontSizeInterface }),
+        value: interfaceFontSize(settings),
+        defaultValue: defaultFontSizes(settings.layoutMode).interface,
+        chosen: isInterfaceSizeChosen(settings),
+        onChange: (fontSizeInterface) =>
+          updateSettings({ fontSizeInterface, fontSizeInterfaceChosen: true }),
       }}
       {...(preview !== undefined ? { preview } : {})}
     />
@@ -124,15 +138,18 @@ export function PromptFontRow() {
         updateSettings({
           fontFamilyComposer: DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer,
           fontSizePrompt: DEFAULT_UNIFIED_SETTINGS.fontSizePrompt,
+          fontSizePromptChosen: false,
         })
       }
       size={{
         label: gt`Prompt font size`,
         min: MIN_PROMPT_FONT_SIZE,
         max: MAX_PROMPT_FONT_SIZE,
-        value: settings.fontSizePrompt,
-        defaultValue: DEFAULT_UNIFIED_SETTINGS.fontSizePrompt,
-        onChange: (fontSizePrompt) => updateSettings({ fontSizePrompt }),
+        value: promptFontSize(settings),
+        defaultValue: defaultFontSizes(settings.layoutMode).prompt,
+        chosen: isPromptSizeChosen(settings),
+        onChange: (fontSizePrompt) =>
+          updateSettings({ fontSizePrompt, fontSizePromptChosen: true }),
       }}
       preview={<PromptFontPreview />}
     />
@@ -425,6 +442,8 @@ function FontFamilySettingsRow({
     max: number;
     value: number;
     defaultValue: number;
+    /** Where the default can change, so that the same value may still be a choice. */
+    chosen?: boolean;
     onChange: (v: number) => void;
   };
 }) {
@@ -479,7 +498,7 @@ function FontFamilySettingsRow({
     onReset();
   };
   const resetAction =
-    value !== defaultValue || size.value !== size.defaultValue ? (
+    value !== defaultValue || (size.chosen ?? size.value !== size.defaultValue) ? (
       <SettingResetButton ariaLabel={resetLabel} onClick={resetToDefault} />
     ) : null;
   const fontEnumeration = useFontEnumeration();

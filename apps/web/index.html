@@ -423,6 +423,12 @@
           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
       }
 
+      html[data-layout-mode="vscode"] body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", Selawik, "Inter Variable",
+          system-ui, sans-serif;
+      }
+
       html.dark body {
         background: #000000;
         color: #f5f5f5;
@@ -809,6 +815,11 @@
       const bootWindow = /^\/(settings|limits)-window(?:[/?#]|$)/.exec(
         window.desktopBridge ? location.hash.slice(1) : location.pathname,
       )?.[1];
+      try {
+        // The layout as of the last start; the app writes it as JSON.
+        const layout = localStorage.getItem("t3code:boot-layout");
+        if (layout === '"vscode"') document.documentElement.dataset.layoutMode = "vscode";
+      } catch {}
       if (bootWindow) {
         const root = document.documentElement;
         root.dataset.bootWindow = bootWindow;

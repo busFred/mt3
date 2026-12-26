@@ -26,6 +26,7 @@ import { registerCommands } from "../shortcuts/dispatcher";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import { useWorkspace } from "./data";
 import type { WorkspaceId } from "./types";
+import { interfaceFontSize } from "~/appearanceFonts";
 
 /** The keys that act on a window's list, which the main window's shell has for its own. */
 function SidebarToggleKey() {
@@ -65,7 +66,7 @@ export function WorkspaceFrame({
   const gt = useGT();
   const { width: viewWidth } = useViewportSize();
   const workspace = useWorkspace(workspaceId);
-  const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
+  const fontSize = useClientSettings(interfaceFontSize);
   const [titleBarSlot, setTitleBarSlot] = useState<HTMLDivElement | null>(null);
   const [tabsSlot, setTabsSlot] = useState<HTMLDivElement | null>(null);
   const [routeReveal] = useState<SidebarRouteReveal>(() => ({
@@ -73,7 +74,7 @@ export function WorkspaceFrame({
     pendingKey: null,
   }));
   const [width, setWidth] = useState(() => resolveInitialThreadSidebarWidth(null));
-  const minWidth = resolveThreadSidebarMinimumWidth(0, interfaceFontSize);
+  const minWidth = resolveThreadSidebarMinimumWidth(0, fontSize);
   const maxWidth = resolveThreadSidebarMaximumWidth(viewWidth, minWidth);
   const title =
     workspace === null || !named ? APP_BASE_NAME : `${workspace.name} – ${APP_BASE_NAME}`;

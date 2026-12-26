@@ -155,6 +155,21 @@ elsewhere, and all radius tokens multiply it in.
 - `rounded-full` on an element is a pill or a bar and gets square, unless the element has a `size-*` class and is no
   button. Write `rounded-circle` for a circle that rule does not see, such as the send button.
 
+## Font of the VS Code-like layout
+
+The layout has its own default font and sizes (`appearanceFonts.ts`, mirrored in `index.css` and
+`index.html`): Segoe UI, or the bundled Selawik where that is missing, at 15 and 13 px.
+
+- The sizes are saved as 16 and 14 whether or not someone chose them, since older versions read them.
+  `fontSizeInterfaceChosen` and `fontSizePromptChosen` say which it is. Read a size with
+  `interfaceFontSize` or `promptFontSize`, never from the setting itself.
+- Versions before 0.1.18-rev.1 noted no choice, only an entry in the settings for everywhere. That
+  entry becomes the note once (`noteOlderSizeChoices`).
+- Neither font has a medium weight, and the browser would draw 500 as regular. `font-medium` is 600
+  there through `--font-weight-medium`. A raw `font-weight: 500` misses that.
+- Selawik has Latin letters only. `ascent-override` in `selawik.css` gives it Segoe UI's line box, so
+  both lay out the same. The first page waits up to a second for it.
+
 ## Theme colors of tabs
 
 A VS Code theme's tab and title bar colors are in `workbench` of a theme, not in its color roles:

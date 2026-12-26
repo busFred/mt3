@@ -4,14 +4,20 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import { type ClientSettings, LayoutMode } from "@t3tools/contracts/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import { getMessages, msg, onLocaleChange } from "gt-react";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { applyAppearanceContrast } from "./appearanceContrast";
-import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
+import {
+  applyAppearanceFontVariables,
+  interfaceFontSize,
+  loadStandInFont,
+  promptFontSize,
+  TYPOGRAPHY_ADVANCED_STORAGE_KEY,
+} from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
@@ -42,7 +48,11 @@ import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import { startThemeBackground } from "./themeBackground";
-import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  subscribeLocalStorageKey,
+  writeLocalStorageValue,
+} from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   ensureClientSettingsHydrated,
@@ -91,6 +101,18 @@ import { isOwnWindowPage } from "./ownWindowPage";
 import { loadVscodeLayout } from "./vscodeLayout";
 import { keepSelectAllInFields } from "./lib/selectAll";
 
+// The first page waits for its font, so it does not move, but never for long.
+const FONT_WAIT_MS = 1_000;
+const BOOT_LAYOUT_KEY = "t3code:boot-layout";
+
+export async function whenInterfaceFontReady(): Promise<void> {
+  const { fontFamilySans, layoutMode } = getClientSettings();
+  await Promise.race([
+    loadStandInFont(fontFamilySans, layoutMode),
+    new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS)),
+  ]);
+}
+
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(router: AppRouter): void {
   const root = document.documentElement;
@@ -111,7 +133,14 @@ function startClientAppearance(router: AppRouter): void {
       root.dataset.diffColorScheme = settings.diffColorScheme;
     }
     if (previous?.layoutMode !== settings.layoutMode) {
-      root.dataset.layoutMode = settings.layoutMode;
+      const isKnown = previous !== null || isClientSettingsHydrated();
+      // Until the settings are read, index.html's guess from the last start stays.
+      if (isKnown || root.dataset.layoutMode === undefined) {
+        root.dataset.layoutMode = settings.layoutMode;
+      }
+      if (isKnown) {
+        writeLocalStorageValue(BOOT_LAYOUT_KEY, settings.layoutMode, "native", LayoutMode);
+      }
       if (settings.layoutMode === "vscode" && !isOwnWindowPage()) {
         void loadVscodeLayout().then(
           (modules) => modules.layout.installChatPaneNavigation(router),
@@ -141,11 +170,14 @@ function startClientAppearance(router: AppRouter): void {
       }
     }
     if (
+      previous?.layoutMode !== settings.layoutMode ||
       previous?.fontFamilySans !== settings.fontFamilySans ||
       previous.fontFamilyCode !== settings.fontFamilyCode ||
       previous.fontFamilyComposer !== settings.fontFamilyComposer ||
       previous.fontSizeInterface !== settings.fontSizeInterface ||
+      previous.fontSizeInterfaceChosen !== settings.fontSizeInterfaceChosen ||
       previous.fontSizePrompt !== settings.fontSizePrompt ||
+      previous.fontSizePromptChosen !== settings.fontSizePromptChosen ||
       previous.fontSizeCode !== settings.fontSizeCode ||
       previous.fontSmoothing !== settings.fontSmoothing ||
       previousSeparateFonts !== separateFonts
@@ -154,11 +186,12 @@ function startClientAppearance(router: AppRouter): void {
         sans: settings.fontFamilySans,
         code: settings.fontFamilyCode,
         composer: settings.fontFamilyComposer,
-        sizeInterface: settings.fontSizeInterface,
-        sizePrompt: settings.fontSizePrompt,
+        sizeInterface: interfaceFontSize(settings),
+        sizePrompt: promptFontSize(settings),
         sizeCode: settings.fontSizeCode,
         smoothing: settings.fontSmoothing,
         separate: separateFonts,
+        layoutMode: settings.layoutMode,
       });
     }
   };

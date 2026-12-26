@@ -41,14 +41,14 @@ export default function LookText() {
   return (
     <Page id="look-text">
       <Section id="text-fonts">
-        <PanelRows ids={FONT_ROWS} bare>
+        <PanelRows ids={FONT_ROWS} bare keepReset>
           <InterfaceFontRow />
         </PanelRows>
         <Row
           id="separate-fonts"
           control={<SwitchControl checked={shown} onChange={setSeparate} />}
         />
-        <PanelRows ids={FONT_ROWS} bare>
+        <PanelRows ids={FONT_ROWS} bare keepReset>
           {shown ? (
             <>
               <PromptFontRow />

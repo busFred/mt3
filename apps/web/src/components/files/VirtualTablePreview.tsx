@@ -6,6 +6,7 @@ import { PREVIEW_PAGE_ROWS } from "./largeTextProtocol";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
+import { interfaceFontSize } from "~/appearanceFonts";
 
 const savedRowPositions = createPositionMemory<{
   position: number | "end";
@@ -365,7 +366,8 @@ function ScaledRows(
   }>({ key: "", heights: new Map() });
   const [, setRowMeasureTick] = useState(0);
   const typographyKey = useClientSettings(
-    (settings) => `${settings.fontFamilySans}:${settings.fontSizeInterface}`,
+    (settings) =>
+      `${settings.layoutMode}:${settings.fontFamilySans}:${interfaceFontSize(settings)}`,
   );
   const [layout, setLayout] = useState({ offset: 0, height: 0, rowHeight: 29 });
   const [top, setTop] = useState(0);

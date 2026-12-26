@@ -16,6 +16,7 @@ interface PanelRowsFilter {
   readonly keepName: readonly string[];
   readonly before: Readonly<Record<string, ReactNode>>;
   readonly bare: boolean;
+  readonly keepReset: boolean;
 }
 
 const FilterContext = createContext<PanelRowsFilter | null>(null);
@@ -52,6 +53,7 @@ const PRESENTER: SettingsPresenter = {
         {...(listed ? { id: id as SettingId } : { anchor: id, name: title })}
         {...(help ? { help } : {})}
         {...(filter.keepName.includes(id) ? { name: title } : {})}
+        {...(filter.keepReset ? { badge: reset } : {})}
         control={control}
         note={status ? <span className="text-muted-foreground">{status}</span> : null}
       >
@@ -131,7 +133,14 @@ export function PanelContent({
 }) {
   return (
     <FilterContext
-      value={{ ids: [id], keepHelp: NO_IDS, keepName: NO_IDS, before: {}, bare: false }}
+      value={{
+        ids: [id],
+        keepHelp: NO_IDS,
+        keepName: NO_IDS,
+        before: {},
+        bare: false,
+        keepReset: false,
+      }}
     >
       <SettingsPresenterContext value={CONTENT_PRESENTER}>{children}</SettingsPresenterContext>
     </FilterContext>
@@ -141,8 +150,8 @@ export function PanelContent({
 /**
  * Only these rows of such a panel, in the panel's order, with the names and help lines of the
  * registry. `keepHelp` and `keepName` name rows whose own text changes with their state; `before`
- * puts something above a row; `bare` leaves out what
- * the panel draws below a row, such as a preview.
+ * puts something above a row; `bare` leaves out what the panel draws below a row, such as a preview;
+ * `keepReset` shows the panel's button to go back to the default.
  */
 export function PanelRows({
   ids,
@@ -150,6 +159,7 @@ export function PanelRows({
   keepName = [],
   before = {},
   bare = false,
+  keepReset = false,
   children,
 }: {
   readonly ids: readonly string[];
@@ -157,13 +167,14 @@ export function PanelRows({
   readonly keepName?: readonly string[];
   readonly before?: Readonly<Record<string, ReactNode>>;
   readonly bare?: boolean;
+  readonly keepReset?: boolean;
   readonly children: ReactNode;
 }) {
   const search = useSettingsSearch();
   // Some panels load data, so one with nothing to show stays out of the results.
   if (search && !ids.some((id) => search.ids.has(id))) return null;
   return (
-    <FilterContext value={{ ids, keepHelp, keepName, before, bare }}>
+    <FilterContext value={{ ids, keepHelp, keepName, before, bare, keepReset }}>
       <Panel>{children}</Panel>
     </FilterContext>
   );

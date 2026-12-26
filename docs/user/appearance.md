@@ -10,6 +10,8 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 - **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow environment themes.
   - On Android 12+, **Material You** pulls colors from your wallpaper (configurable separately for light and dark), and **Material You Layout** controls Material You shapes and spacing independently of the theme.
 
+The VS Code-like layout uses Segoe UI at size 15, as VS Code does; where Segoe UI is not installed, T3 Code brings a free font that looks like it. A font or size you pick in **Settings → Look → Text** stays in both layouts, and the reset button beside it goes back to the layout's own.
+
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
 ## Layout

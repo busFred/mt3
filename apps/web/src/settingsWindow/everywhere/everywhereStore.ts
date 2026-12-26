@@ -587,6 +587,23 @@ export function subscribeClientSetting(listener: () => void): () => void {
   };
 }
 
+/**
+ * Versions before 0.1.18-rev.1 saved a font size of 16 the same way, chosen or not. Only a choice
+ * left an entry, so that tells who keeps 16 in a layout with another default.
+ */
+function noteOlderSizeChoices(): void {
+  const settings = getClientSettings();
+  const machineId = thisMachineId();
+  const patch: Record<string, true> = {};
+  for (const size of ["fontSizeInterface", "fontSizePrompt"] as const) {
+    if (settings[`${size}Chosen`] !== null || settings[size] !== DEFAULT_CLIENT_SETTINGS[size])
+      continue;
+    const entry = valueOnMachine(readEntries(), clientSetting(size), machineId);
+    if (entry === settings[size]) patch[`${size}Chosen`] = true;
+  }
+  if (Object.keys(patch).length > 0) void persistClientSettingsPatch(patch);
+}
+
 /** Runs for the life of the page. */
 export async function startEverywhereSettings(hostLookup: Promise<unknown>): Promise<void> {
   // Which computer this is decides whose values are kept, and unread settings look like defaults.
@@ -620,6 +637,7 @@ export async function startEverywhereSettings(hostLookup: Promise<unknown>): Pro
     }
   });
   for (const key of LOCAL_KEYS) localSetting(key).subscribe(() => recordLocalChange(key));
+  noteOlderSizeChoices();
   subscribeLocalStorageKey(STORAGE_KEY, () => {
     if (Object.keys(newerEntries(readStored().entries, readEntries())).length > 0) take({});
   });
