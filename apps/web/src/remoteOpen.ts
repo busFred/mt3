@@ -25,6 +25,8 @@ export interface RemoteOpenHost {
   readonly kind: "ssh-alias" | RemoteOpenTarget["kind"];
   readonly host: string;
   readonly username?: string;
+  /** Only when the user saved one; otherwise `ssh` decides. */
+  readonly port?: number;
 }
 
 export type RemoteOpenState =
@@ -102,6 +104,7 @@ export function resolveRemoteOpenState(input: {
         kind: "ssh-alias",
         host,
         ...(username === null ? {} : { username }),
+        ...(sshTarget.port === null ? {} : { port: sshTarget.port }),
       },
     };
   }
@@ -118,7 +121,8 @@ function remoteOpenStatesEqual(previous: RemoteOpenState, next: RemoteOpenState)
   return (
     previous.host.kind === next.host.kind &&
     previous.host.host === next.host.host &&
-    previous.host.username === next.host.username
+    previous.host.username === next.host.username &&
+    previous.host.port === next.host.port
   );
 }
 

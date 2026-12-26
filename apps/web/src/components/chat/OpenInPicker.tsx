@@ -14,6 +14,7 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { FileManagerAction } from "./OpenInPicker.logic";
 import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
+import { RemoteFileManagerItem } from "./RemoteFileManagerItem";
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import type { MessageResolver } from "../../i18n/messages";
@@ -207,6 +208,11 @@ export const OpenInPicker = memo(function OpenInPicker({
               )}
             </MenuItem>
           ))}
+          <RemoteFileManagerItem
+            environmentId={environmentId}
+            path={openInCwd}
+            isFile={openInCwdIsFile}
+          />
           {remote.mode === "remote-links" && !remoteHintSeen && (
             <MenuItem disabled>
               {environmentLabel !== null

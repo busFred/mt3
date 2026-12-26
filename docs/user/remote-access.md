@@ -80,6 +80,14 @@ On web and desktop with 2+ connected machines, open **Settings → Machines → 
 
 T3 Code learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
+## Open a folder of another machine in a file window
+
+In the desktop app, **File manager** stands under the editors in **Open with** when the project is on another machine. It opens the folder over SSH on the computer you sit at, with the host, user and alias the editors use. For a file, it opens the folder the file is in. A browser and the macOS app do not have it.
+
+- **Linux**: your usual file manager. It needs the package `gvfs-backends`, which most desktops have; KDE needs `kio-extras`.
+- **Windows**: [WinSCP](https://winscp.net/eng/download.php), as File Explorer cannot open SSH folders. Until it is installed, the entry says **Needs WinSCP** and opens its page. WinSCP asks Pageant for your key; to use the keys of Windows' own SSH, choose the OpenSSH agent in its settings.
+- **A folder on a Windows machine** opens only if that Windows runs the [OpenSSH server](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse), which is off at first. T3 Code checks whether the machine answers and tells you if it does not.
+
 ## Desktop-managed SSH
 
 In the desktop app, open **Settings → Machines → My machines → Add a machine or phone**, choose **Set up** beside **A server over SSH**, and enter a host or SSH alias (e.g. `user@example.com`). T3 Code downloads its runtime to `~/.t3/runtime` on the Linux or Apple Silicon macOS host, starts or reuses a server, and manages port forwarding automatically.

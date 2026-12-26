@@ -6,7 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, render as renderUi } from "../../../test/render";
+import { act, render as renderUi, stubGlobal } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import type { RemoteOpenState } from "../../remoteOpen";
 
@@ -341,5 +341,42 @@ describe("thread pop-out windows", () => {
       environmentId: selected,
       input: { cwd: "/work/main-project", editor: "vscode", position: {} },
     });
+  });
+});
+
+describe("another machine's folder", () => {
+  it("opens in this computer's file manager, or names what it needs and leads there", async () => {
+    const openRemoteFolder = vi
+      .fn()
+      .mockResolvedValueOnce("needs-winscp")
+      .mockResolvedValue("opened");
+    const openExternal = vi.fn(async (_url: string) => true);
+    using _bridge = stubGlobal("desktopBridge", {
+      probeRemoteFileManager: async () => "needs-winscp",
+      openRemoteFolder,
+      openExternal,
+    });
+    await using fixture = await setup();
+    const { renderPicker, byLabel, menuItems, click } = fixture;
+    state.remote = {
+      mode: "remote-links",
+      host: { kind: "ssh-alias", host: "work", username: "me", port: 2222 },
+    };
+    await renderPicker(editors, false, { openInCwd: "C:\\Users\\me\\app" });
+    await click(byLabel("Choose editor"));
+    const entry = () => menuItems().find((item) => item.textContent.startsWith("File manager"));
+    await vi.waitFor(() => expect(entry()?.textContent).toBe("File managerNeeds WinSCP"));
+    await click(entry()!);
+    await vi.waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+    expect(openExternal.mock.calls[0]?.[0]).toMatch(/^https:\/\/winscp\.net\//);
+    expect(openRemoteFolder).toHaveBeenCalledWith({
+      host: "work",
+      username: "me",
+      port: 2222,
+      path: "C:\\Users\\me\\app",
+      isFile: false,
+    });
+    // An entry that is no editor never becomes the preferred one.
+    expect(state.setPreferred).not.toHaveBeenCalled();
   });
 });

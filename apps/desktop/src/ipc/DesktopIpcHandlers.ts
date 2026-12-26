@@ -67,7 +67,9 @@ import {
   openSystemSettings,
   checkSystemPermission,
   pasteAsText,
+  openRemoteFolder,
   probeRemoteEditors,
+  probeRemoteFileManager,
   flushLocalStorage,
   revealWindow,
   allowThreadPopout,
@@ -221,6 +223,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(saveWorkDone);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
+  yield* ipc.handle(probeRemoteFileManager);
+  yield* ipc.handle(openRemoteFolder);
   yield* ipc.handle(getUpdateState);
   yield* ipc.handle(setUpdateChannel);
   yield* ipc.handle(downloadUpdate);

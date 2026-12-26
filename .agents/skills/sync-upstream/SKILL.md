@@ -335,6 +335,17 @@ vp test run apps/web/src/components/terminal/terminalMachines.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
 ```
 
+**"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
+desktop app only: Linux's own file manager, or WinSCP on Windows, which the entry asks for when it is not
+there. A machine that does not answer over SSH gets one plain line, and Windows shares are never tried. The
+address comes from another machine: it is checked, and given to the program as an argument, never to a shell
+or to the link filter in `ElectronShell.ts`. Expect passing tests and no line:
+
+```bash
+vp test run apps/desktop/src/shell/RemoteFolder.test.ts apps/web/src/fileContextMenu.test.ts
+git grep -n 'sftp' -- apps/desktop/src/electron/ElectronShell.ts
+```
+
 **Tabs in the VS Code-like layout** take their colors from the imported VS Code theme, also in what the
 theme leaves to VS Code. The tab of a chat that waits for the owner has the color and edge of its row in
 the list, by the same rule, in every window; one scrolled out of sight leaves a mark at the strip's end.

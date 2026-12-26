@@ -1140,6 +1140,38 @@ export const DesktopCopyFileInputSchema = Schema.Struct({
 });
 export type DesktopCopyFileInput = typeof DesktopCopyFileInputSchema.Type;
 
+export const DesktopRemoteFolderInputSchema = Schema.Struct({
+  /** As `ssh` takes it: a host name, an address or an alias of this computer. */
+  host: Schema.String,
+  username: Schema.optionalKey(Schema.String),
+  port: Schema.optionalKey(Schema.Number),
+  path: Schema.String,
+  /** Opens the folder the file is in. */
+  isFile: Schema.Boolean,
+});
+export type DesktopRemoteFolderInput = typeof DesktopRemoteFolderInputSchema.Type;
+
+/** What this computer opens another machine's folder with; `needs-*` names what is missing. */
+export const DesktopRemoteFileManagerSchema = Schema.Literals([
+  "ready",
+  "needs-winscp",
+  "needs-gvfs",
+  "none",
+]);
+export type DesktopRemoteFileManager = typeof DesktopRemoteFileManagerSchema.Type;
+
+/** `refused`: the host, user or path has something no address may have. */
+export const DesktopRemoteFolderResultSchema = Schema.Literals([
+  "opened",
+  "no-answer",
+  "refused",
+  "failed",
+  "needs-winscp",
+  "needs-gvfs",
+  "none",
+]);
+export type DesktopRemoteFolderResult = typeof DesktopRemoteFolderResultSchema.Type;
+
 /** `superseded`: a newer copy took over the clipboard before this one finished. */
 export const DesktopCopyFileResultSchema = Schema.Literals([
   "copied",
@@ -1350,6 +1382,10 @@ export interface DesktopBridge {
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
+  /** Whether `openRemoteFolder` has a program here; both are absent in desktop versions without them. */
+  probeRemoteFileManager?: () => Promise<DesktopRemoteFileManager>;
+  /** Opens a folder of another machine in a file window on this computer. */
+  openRemoteFolder?: (input: DesktopRemoteFolderInput) => Promise<DesktopRemoteFolderResult>;
   /**
    * Pastes the clipboard in the focused page of the main window, or of the thread pop-out
    * `threadPopoutName`. Does nothing when another window has the keyboard by then.

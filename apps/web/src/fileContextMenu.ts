@@ -17,6 +17,7 @@ import {
   useRemoteCapableEditors,
   useRemoteOpenResolution,
 } from "./remoteOpen";
+import { useRemoteFolder } from "./remoteFolder";
 import { serverEnvironment } from "./state/server";
 import { useEnvironmentScope } from "./state/session";
 import { shellEnvironment } from "./state/shell";
@@ -64,6 +65,8 @@ export interface FileContextMenuCapabilities {
   readonly revealLabel: string | undefined;
   readonly canOpenDefault: boolean;
   readonly editorIds: ReadonlyArray<EditorId>;
+  /** Set when this computer opens the other machine's folders; says what is missing for it. */
+  readonly remoteFileManager?: { readonly missing: string | null } | undefined;
 }
 
 function buildFileContextMenuItems(input: {
@@ -89,18 +92,32 @@ function buildFileContextMenuItems(input: {
     });
   }
   const editorIds = input.capabilities.editorIds.filter((id) => id !== "file-manager");
-  if (editorIds.length > 0) {
+  const { remoteFileManager } = input.capabilities;
+  if (editorIds.length > 0 || remoteFileManager) {
     items.push({
       id: "open-with",
       label: input.resolve(msg("Open with")),
-      children: editorIds.map((editorId) => {
-        const iconImage = input.editorIcons.get(editorId);
-        return {
-          id: `editor:${editorId}` as FileContextMenuAction,
-          label: EDITOR_LABEL_BY_ID.get(editorId) ?? editorId,
-          ...(iconImage === undefined ? {} : { iconImage }),
-        };
-      }),
+      children: [
+        ...editorIds.map((editorId) => {
+          const iconImage = input.editorIcons.get(editorId);
+          return {
+            id: `editor:${editorId}` as const,
+            label: EDITOR_LABEL_BY_ID.get(editorId) ?? editorId,
+            ...(iconImage === undefined ? {} : { iconImage }),
+          };
+        }),
+        ...(remoteFileManager
+          ? [
+              {
+                id: "editor:file-manager" as const,
+                label: input.resolve(msg("File manager")),
+                ...(remoteFileManager.missing === null
+                  ? {}
+                  : { detail: remoteFileManager.missing }),
+              },
+            ]
+          : []),
+      ],
     });
   }
   return items;
@@ -135,7 +152,9 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
         : revealInFileExplorerLabelForKind(config.shellRevealInFileManagerKind, resolve)
       : undefined,
   );
+  const remoteFolder = useRemoteFolder(environmentId);
   const capabilities: FileContextMenuCapabilities = {
+    ...(remoteFolder && mode === "remote-links" ? { remoteFileManager: remoteFolder } : {}),
     revealLabel,
     canOpenDefault: isLocalExec && availableEditors.includes("file-manager"),
     editorIds: availableEditors,
@@ -161,6 +180,8 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
         : (action.slice("editor:".length) as EditorId);
     if (action === "open" && !capabilities.canOpenDefault) return;
     if (reveal && capabilities.revealLabel === undefined) return;
+    if (action === "editor:file-manager" && remoteFolder !== null)
+      return remoteFolder.open(absolutePath, target.isDirectory !== true);
     if (action !== "open" && !reveal && !capabilities.editorIds.includes(editor)) return;
 
     if (remoteHost !== null) {

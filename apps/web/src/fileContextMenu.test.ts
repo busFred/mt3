@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
   openInEditor: vi.fn(async () => ({ _tag: "Success" })),
   openRemoteEditorUrl: vi.fn(async (_url: string) => true),
+  openRemoteFolder: vi.fn(async (_path: string, _isFile: boolean) => undefined),
 }));
 
 vi.mock("@effect/atom-react", () => ({
@@ -36,6 +37,13 @@ vi.mock(import("./remoteOpen"), async (original) => ({
   useRemoteOpenResolution: () => state.remoteOpen,
   useRemoteCapableEditors: () => ["vscode"],
   openRemoteEditorUrl: state.openRemoteEditorUrl,
+}));
+
+vi.mock("./remoteFolder", () => ({
+  useRemoteFolder: () =>
+    state.remoteOpen.state.mode === "remote-links"
+      ? { open: state.openRemoteFolder, missing: "Needs WinSCP" }
+      : null,
 }));
 
 const BASE_TARGET = {
@@ -72,12 +80,17 @@ describe("useFileContextMenu", () => {
       {
         id: "open-with",
         label: "Open with",
-        children: [{ id: "editor:vscode", label: "VS Code" }],
+        children: [
+          { id: "editor:vscode", label: "VS Code" },
+          { id: "editor:file-manager", label: "File manager", detail: "Needs WinSCP" },
+        ],
       },
     ]);
     await menu.activate("open", BASE_TARGET);
     await menu.activate("editor:vscode", BASE_TARGET);
     await menu.activate("editor:vscode", { ...BASE_TARGET, filePath: "src", isDirectory: true });
+    await menu.activate("editor:file-manager", BASE_TARGET);
+    expect(state.openRemoteFolder.mock.calls).toEqual([["/workspace/project/src/index.ts", true]]);
     expect(state.openInEditor).not.toHaveBeenCalled();
     expect(state.openRemoteEditorUrl.mock.calls).toEqual([
       ["vscode://vscode-remote/ssh-remote+me%40box/workspace/project/src/index.ts:1:1"],

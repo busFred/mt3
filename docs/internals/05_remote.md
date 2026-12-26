@@ -105,3 +105,16 @@ through `/api/preview/tunnel` on the environment's own origin:
 - Remote servers outlive client releases. Clients negotiate features via advertised capabilities
   rather than assuming version parity. Process replacement uses the
   [update protocol](./07_server-updates.md).
+
+## Folders of another machine in a file window
+
+[`RemoteFolder.ts`](../../apps/desktop/src/shell/RemoteFolder.ts) opens `sftp://` addresses. The traps:
+
+- `xdg-open`, `gio open` and Electron's `openExternal` fail on Linux for a host that is not mounted yet: they
+  look for a program registered for `sftp`, and no file manager registers. So the default file manager is
+  asked for by name and started with the address. KDE's `kde-open` handles it itself.
+- WinSCP downloads the folder when the address has no final slash, and reads its own settings after a `;`.
+- Linux's file managers run `ssh`, so they get the alias. WinSCP gets what `ssh -G` says it stands for, and
+  cannot go through another host.
+- The port check runs once per click and is skipped for a way over another host, which it cannot test.
+- Agents cannot open file windows: not supported for any provider. It is a view for a person at the screen.

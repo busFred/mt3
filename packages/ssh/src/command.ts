@@ -44,7 +44,8 @@ export interface RunSshCommandOptions extends SshAuthOptions {
   readonly keepErrorOutputTail?: boolean;
 }
 
-function parseSshConfigOutput(stdout: string): Map<string, string> {
+/** The settings `ssh -G` prints, by their lower-case names. */
+export function parseSshConfigOutput(stdout: string): Map<string, string> {
   const values = new Map<string, string>();
   for (const line of stdout.split(/\r?\n/u)) {
     const trimmed = line.trim();

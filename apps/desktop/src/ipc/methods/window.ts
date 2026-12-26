@@ -5,6 +5,9 @@ import {
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
+  DesktopRemoteFileManagerSchema,
+  DesktopRemoteFolderInputSchema,
+  DesktopRemoteFolderResultSchema,
   DesktopThemeSchema,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
@@ -40,6 +43,7 @@ import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
+import * as RemoteFolder from "../../shell/RemoteFolder.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
@@ -592,6 +596,20 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
     );
     return REMOTE_CAPABLE_EDITOR_IDS.filter((_, index) => resolved[index]);
   }),
+});
+
+export const probeRemoteFileManager = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PROBE_REMOTE_FILE_MANAGER_CHANNEL,
+  payload: Schema.Undefined,
+  result: DesktopRemoteFileManagerSchema,
+  handler: () => RemoteFolder.probeRemoteFileManager,
+});
+
+export const openRemoteFolder = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_REMOTE_FOLDER_CHANNEL,
+  payload: DesktopRemoteFolderInputSchema,
+  result: DesktopRemoteFolderResultSchema,
+  handler: RemoteFolder.openRemoteFolder,
 });
 
 export const pasteAsText = DesktopIpc.makeIpcMethod({
