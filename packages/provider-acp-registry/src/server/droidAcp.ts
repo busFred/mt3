@@ -1,6 +1,7 @@
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
 import type { AcpAdapterFlavor } from "@t3tools/provider-acp/server/adapter";
+import { readableAnswer } from "@t3tools/shared/questionAnswers";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
@@ -64,19 +65,10 @@ export const extractDroidElicitationForm: NonNullable<
         if (question.options.some((option) => option.value === answer)) {
           entries.push([question.id, answer]);
         } else {
-          // Intake appends server attachment references to the selected choice ID.
-          const attachmentStart = answer.indexOf("\n\n");
-          const selectedOption = question.options.find(
-            (option) =>
-              option.value === answer.slice(0, attachmentStart) &&
-              /^\n\nAttached (?:image|file) "(?:\\.|[^"\\\r\n])*": "/.test(
-                answer.slice(attachmentStart),
-              ),
+          entries.push(
+            [question.id, "other"],
+            [`${question.id}_other`, readableAnswer(question.options, answer)],
           );
-          const text = selectedOption
-            ? `${selectedOption.label}${answer.slice(attachmentStart)}`
-            : answer;
-          entries.push([question.id, "other"], [`${question.id}_other`, text]);
         }
       }
       return { action: "accept", content: Object.fromEntries(entries) };

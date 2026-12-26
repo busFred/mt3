@@ -23,6 +23,7 @@ import type { MuseSettings } from "../settings.ts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { trackAgentProcess, AgentScope, createScopeStopper } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { splitAnswerWithWords } from "@t3tools/shared/questionAnswers";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -2401,7 +2402,13 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               const answers = [];
               for (const question of questionRequest.questions) {
                 const raw = yield* decode(responseAnswerSchema, args.answers?.[question.id]);
-                const values = typeof raw === "string" ? [raw] : [...new Set(raw)];
+                const both =
+                  typeof raw === "string" ? splitAnswerWithWords(question.options, raw) : undefined;
+                const values = both
+                  ? [both.optionValue, both.words]
+                  : typeof raw === "string"
+                    ? [raw]
+                    : [...new Set(raw)];
                 const selected = values.filter((value) =>
                   question.options.some((option) => option.label === value),
                 );

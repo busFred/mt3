@@ -8,23 +8,62 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-type AnsweredQuestion = Pick<OrchestrationV2UserInputQuestion, "id" | "options">;
+type AnswerOption = Pick<OrchestrationV2UserInputQuestion["options"][number], "label" | "value">;
+
+const WORDS_SEPARATOR = "\n\n";
+
+/** The one answer to a single choice that is an option and the user's own words. */
+export const answerWithWords = (optionValue: string, words: string): string =>
+  `${optionValue}${WORDS_SEPARATOR}${words}`;
+
+/** Takes `answerWithWords` apart; undefined when the answer does not start with an offered option. */
+export function splitAnswerWithWords(
+  options: ReadonlyArray<AnswerOption>,
+  answer: string,
+): { readonly optionValue: string; readonly words: string } | undefined {
+  const optionValue = options
+    .map((option) => option.value ?? option.label)
+    .filter((value) => answer.startsWith(`${value}${WORDS_SEPARATOR}`))
+    .sort((left, right) => right.length - left.length)[0];
+  const words = answer.slice((optionValue?.length ?? 0) + WORDS_SEPARATOR.length);
+  return optionValue === undefined || words.trim() === "" ? undefined : { optionValue, words };
+}
+
+/** An answer as a person reads it: the labels of the picked options, then the words below them. */
+export function readableAnswer(
+  options: ReadonlyArray<AnswerOption>,
+  answer: string | ReadonlyArray<string>,
+): string {
+  // Options with an explicit value were submitted as that value, not their label.
+  const labelOf = (value: string) =>
+    options.find((option) => (option.value ?? option.label) === value)?.label;
+  if (typeof answer === "string") {
+    const both = splitAnswerWithWords(options, answer);
+    return both === undefined
+      ? (labelOf(answer) ?? answer)
+      : answerWithWords(labelOf(both.optionValue) ?? both.optionValue, both.words);
+  }
+  const picked = answer.flatMap((entry) => labelOf(entry) ?? []);
+  const words = answer.filter((entry) => entry !== "" && labelOf(entry) === undefined);
+  return picked.length === 0
+    ? words.join(", ")
+    : [picked.join(", "), ...words].join(WORDS_SEPARATOR);
+}
 
 export function getQuestionAnswerText(
   value: unknown,
-  question?: Pick<AnsweredQuestion, "options">,
+  question?: { readonly options: ReadonlyArray<AnswerOption> },
 ): string {
+  const options = question?.options ?? [];
+  // Answers holding context chips are stored in provider form.
   if (typeof value === "string") {
-    // Options with an explicit value were submitted as that value, not their label.
-    const option = question?.options.find((candidate) => candidate.value === value);
-    // Answers holding context chips are stored in provider form.
-    return option ? option.label : composerContextProviderTextForDisplay(value);
+    return composerContextProviderTextForDisplay(readableAnswer(options, value));
   }
   if (Array.isArray(value)) {
-    return value
-      .map((entry) => getQuestionAnswerText(entry, question))
-      .filter(Boolean)
-      .join(", ");
+    return readableAnswer(
+      options,
+      value.map((entry) => getQuestionAnswerText(entry)),
+    );
   }
   const nested = record(value);
   return nested ? getQuestionAnswerText(nested.answers, question) : "";

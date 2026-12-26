@@ -592,6 +592,21 @@ grep -n 'createPortal(composerSurface, answerSlot)' apps/web/src/components/chat
 grep -n 'ref={onAnswerSlot}' apps/web/src/components/chat/QuestionCardDialog.tsx
 ```
 
+**Typed text in a question card is never taken away.** An option and own words are one answer, sent as
+the option, an empty line, then the words (`answerWithWords`), or as the last entry of a multi-select.
+Picking never touches the text or its files, typing never clears the pick, and a second click takes a
+pick back. In the large view the keyboard is in the message box when it opens, after **Next** and after a
+tab. A bare digit picks only outside an empty box; Alt+digit picks always. Upstream sets the text aside
+instead, and so do the phone apps, through `togglePendingUserInputOptionSelection` in `client-runtime`:
+leave that as it is. An adapter that splits answers uses `splitAnswerWithWords`, or sends the readable
+text where an agent could skip the words. Expect passing tests and no line:
+
+```bash
+vp test run apps/web/src/pendingUserInput.test.ts apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
+vp test run packages/client-runtime/src/work-log/userInput.test.ts packages/provider-acp/src/server/elicitationForm.test.ts packages/provider-acp-registry/src/server/opencodeAcp.test.ts apps/server/src/provider/acp/AntigravityProtocol.test.ts
+git grep -n 'typed text was set aside\|togglePendingUserInputOptionSelection\|setPendingUserInputCustomAnswer' -- apps/web/src
+```
+
 **Each question of a card shows its own page.** `ask_user` refuses a card with several questions whose
 shared `context` is long or has pictures while no question has a part of its own. The large view names
 the questions as tabs, starts each page at the top, folds the shared part from the second question on

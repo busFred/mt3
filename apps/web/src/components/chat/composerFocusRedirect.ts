@@ -121,11 +121,36 @@ export function shouldRedirectInputToComposer(event: Event): boolean {
   return true;
 }
 
+export const QUESTION_CARD_SELECTOR = "[data-question-card]";
+
+/** Letters typed on a question card are its answer, also in its window and on its buttons. */
+function typesOnQuestionCard(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented) return false;
+  if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
+  // A space presses the button it is typed on.
+  if (event.key === " " && eventPathContainsSelector(event, TYPE_TO_FOCUS_INTERACTIVE_SELECTOR))
+    return false;
+  return (
+    isElementOfAnyWindow(event.target) &&
+    event.target
+      .closest(`${QUESTION_CARD_SELECTOR},${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}`)
+      ?.matches(QUESTION_CARD_SELECTOR) === true
+  );
+}
+
+/** The message box takes the focus a frame later. A space typed until then must not press a button. */
+export function releaseQuestionCardButton(target: EventTarget | null): void {
+  const card = isElementOfAnyWindow(target) ? target.closest(QUESTION_CARD_SELECTOR) : null;
+  if (card === null) return;
+  (target as HTMLElement).blur();
+  (card as HTMLElement).focus({ preventScroll: true });
+}
+
 export function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {
   if (event.isComposing || event.keyCode === 229) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   if (!/^.$/u.test(event.key)) return false;
-  if (!shouldRedirectInputToComposer(event)) return false;
+  if (!typesOnQuestionCard(event) && !shouldRedirectInputToComposer(event)) return false;
   if (isSurfaceLauncherKey(event)) return false;
   if (isPendingUserInputOptionKey(event)) return false;
   if (isKeyClaimedInPath(event)) return false;

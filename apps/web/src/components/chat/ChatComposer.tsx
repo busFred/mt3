@@ -674,7 +674,7 @@ export interface ChatComposerProps {
   ) => void;
   onResume: () => void;
   onInterrupt: () => void;
-  onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => boolean;
+  onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => void;
   onDismissActivePendingUserInput: (requestId: RuntimeRequestId) => void;
   onTogglePendingUserInput: (requestId: RuntimeRequestId) => void;
   onPreviousActivePendingUserInputQuestion: () => void;
@@ -1196,10 +1196,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const permitted = useAtomValue(serverEnvironment.storePastedSecret.permissionAtom(environmentId));
   const canStorePastedSecrets = canOperateThread && permitted && supportsPastedSecretFiles;
-  const requiresSelections =
-    activePendingProgress?.activeQuestion?.multiSelect === true &&
-    activePendingProgress.activeQuestion.required === true &&
-    activePendingProgress.activeQuestion.minSelections !== undefined;
   const storeKey = useAtomCommand(serverEnvironment.storePastedSecret, {
     label: "store pasted secret",
     // Failure causes can contain the key.
@@ -1643,7 +1639,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     sideChatAvailable: props.sideChatAvailable === true,
     sideChatDisabledReason: props.sideChatDisabledReason ?? null,
     forkAvailable: props.onForkLatest !== undefined,
-    secretAvailable: canStorePastedSecrets && !requiresSelections,
+    secretAvailable: canStorePastedSecrets,
     freshSessionAvailable: props.onFreshSession !== undefined,
     compactSlashCommandAvailable,
     slashCommandAtPromptStart,
@@ -3758,6 +3754,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !projectSelectionRequired;
   const canInsertComposerText = acceptsComposerText && !speechInput.freezesEditor;
 
+  const focusAnswerStable = useStableCallback(() => {
+    if (canInsertComposerText) composerEditorRef.current?.focusAtEnd();
+  });
+  const activeQuestionId = activePendingProgress?.activeQuestion?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the keyboard into the message box when a question's large window opens or shows its next question
+  useEffect(() => {
+    if (answerSlot === null || activeQuestionId === undefined) return;
+    if (answerSlot.ownerDocument.defaultView?.matchMedia("(pointer: coarse)").matches) return;
+    focusAnswerStable();
+  }, [activeQuestionId, answerSlot, focusAnswerStable]);
+
   const readLiveComposerSelection = (): { start: number; end: number } => {
     const prompt = promptRef.current;
     const editorSnapshot = composerEditorRef.current?.readSnapshot();
@@ -3921,11 +3928,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       runtimeMode: compatibleRuntimeMode,
       runtimeModeCeilingDenial,
       runtimeModeLimits,
-      // Writing to customAnswer clears selected options and is ignored when selections are required.
-      canInsertComposerText:
-        acceptsComposerText &&
-        (activePendingProgress?.selectedOptionValues.length ?? 0) === 0 &&
-        !requiresSelections,
+      canInsertComposerText: acceptsComposerText,
       target,
     });
 
@@ -4235,17 +4238,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return true;
     }
     if (!canStorePastedSecrets) return false;
-    setPendingKeys(
-      (current) => appendPendingKeys(current, paste.secrets),
-      requiresSelections ? composerDraftTargetKey : attachmentTargetKey,
-    );
-    if (requiresSelections) {
-      toastManager.add({
-        type: "info",
-        title: gt`This answer requires a selection. Review the pasted keys in your draft after answering.`,
-      });
-      if (!paste.text) return true;
-    }
+    setPendingKeys((current) => appendPendingKeys(current, paste.secrets), attachmentTargetKey);
     const remaining = importPastedComposerText(
       { ...clipboard, text: paste.text },
       importContextFragment,
@@ -5182,7 +5175,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? {
           onOpenPicker: openAttachPicker,
           onPickFolder: canPickLocalFolder ? pickComposerFolderStable : undefined,
-          onAddSecret: canStorePastedSecrets && !requiresSelections ? addSecretFromMenu : undefined,
+          onAddSecret: canStorePastedSecrets ? addSecretFromMenu : undefined,
         }
       : null;
   const showFormatBar =
@@ -5469,10 +5462,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? activePendingProgress.isLastQuestion
                               ? gt`Press Submit to send your answer`
                               : gt`Press Next to go to the next question`
-                            : gt`Choose an option above`
+                            : gt`Choose an option above; this question takes no words`
                           : activePendingProgress.activeQuestion?.options.length === 0
                             ? gt`Type your answer`
-                            : gt`Type your own answer, or leave this blank to use the selected option`
+                            : gt`Add words, or answer in your own`
                         : projectSelectionRequired
                           ? gt`Choose a project above to start a thread`
                           : showProviderUnavailable
@@ -5695,7 +5688,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerForm = (
     <form
       ref={composerFormRef}
-      onSubmit={submitComposerStable}
+      onSubmit={(event) => {
+        // From a question's large window React reports one submit twice, once for each of the
+        // two portals a dialog makes. The second would skip a question.
+        event.stopPropagation();
+        submitComposerStable(event);
+      }}
       onKeyDown={(event) => {
         if (
           event.key === "Escape" &&
@@ -5793,6 +5791,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       onPasteOutside={pasteOutsideStable}
                       onShowQuestion={onShowActivePendingUserInputQuestion}
                       onAnswerSlot={setAnswerSlot}
+                      onFocusAnswer={focusAnswerStable}
                     />
                   </FileLinkOpenerContext>
                 ) : null}

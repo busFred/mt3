@@ -10,13 +10,14 @@ import {
   projectComposerContextForProvider,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { answerWithWords } from "@t3tools/shared/questionAnswers";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import {
-  buildPendingUserInputAnswers,
   normalizeSelectedOptionValues,
   resolvePendingUserInputAnswer,
   type PendingUserInputAnswer,
   type PendingUserInputDraftAnswer,
+  type PendingUserInputQuestion,
 } from "@t3tools/client-runtime/state/pending-user-input";
 
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
@@ -60,8 +61,13 @@ export function answerContextRecords(
 export function projectPendingUserInputAnswer(
   answer: unknown,
   records: ReadonlyArray<AnswerContextRecord>,
-) {
-  if (typeof answer !== "string" || records.length === 0) return answer;
+): unknown {
+  if (records.length === 0) return answer;
+  if (Array.isArray(answer)) {
+    const entries: unknown[] = answer.map((entry) => projectPendingUserInputAnswer(entry, records));
+    return entries.some((entry, index) => entry !== answer[index]) ? entries : answer;
+  }
+  if (typeof answer !== "string") return answer;
   const recordsById = new Map(records.map((record) => [record.contextId, record]));
   return replaceComposerContextReferences(answer, (reference) => {
     const record = recordsById.get(reference.contextId);
@@ -95,42 +101,78 @@ export interface PendingUserInputProgress<Q extends UserInputQuestion = UserInpu
   canAdvance: boolean;
 }
 
-const DISPLACED_ANSWER_SEPARATOR = "\n\n";
-
-export function carryDisplacedCustomAnswerIntoPrompt(
-  prompt: string,
-  customAnswer: string | undefined,
-): string {
-  const displaced = customAnswer?.trim() ?? "";
-  if (displaced.length === 0) {
+export function appendAnswerToPrompt(prompt: string, customAnswer: string): string {
+  const answer = customAnswer.trim();
+  if (answer.length === 0) {
     return prompt;
   }
   if (prompt.trim().length === 0) {
-    return displaced;
+    return answer;
   }
-  return `${prompt.trimEnd()}${DISPLACED_ANSWER_SEPARATOR}${displaced}`;
+  return `${prompt.trimEnd()}\n\n${answer}`;
+}
+
+/** Puts `text` in the box of a question. The picked options stay: both are sent. */
+export function typeQuestionAnswer(
+  question: PendingUserInputQuestion,
+  draft: PendingUserInputDraftAnswer | undefined,
+  text: string,
+): PendingUserInputDraftAnswer {
+  return question.allowCustomAnswer === false ? (draft ?? {}) : { ...draft, customAnswer: text };
+}
+
+/** Picks an option, or takes it back when it is picked. What was typed stays: both are sent. */
+export function pickQuestionOption(
+  question: PendingUserInputQuestion,
+  draft: PendingUserInputDraftAnswer | undefined,
+  optionValue: string,
+): PendingUserInputDraftAnswer {
+  const [picked] = normalizeSelectedOptionValues(question, [optionValue]);
+  if (picked === undefined) return draft ?? {};
+  const before = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
+  const text = draft?.customAnswer ?? question.initialAnswer;
+  return {
+    ...(text === undefined ? {} : { customAnswer: text }),
+    selectedOptionValues: before.includes(picked)
+      ? before.filter((value) => value !== picked)
+      : question.multiSelect
+        ? [...before, picked]
+        : [picked],
+  };
+}
+
+/** The answer to submit for one question: the picked options, then the words. Null while open. */
+function resolveQuestionAnswer(
+  question: PendingUserInputQuestion,
+  draft: PendingUserInputDraftAnswer | undefined,
+): PendingUserInputAnswer | null {
+  const picks = resolvePendingUserInputAnswer(question, { ...draft, customAnswer: "" });
+  const picked = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
+  const typed = question.allowCustomAnswer === false ? "" : (draft?.customAnswer ?? "");
+  if (picked.length === 0 || typed.trim() === "") {
+    return resolvePendingUserInputAnswer(question, draft);
+  }
+  if (picks === null) return null;
+  const words = question.initialAnswer === undefined ? typed.trim() : typed;
+  return typeof picks === "string" ? answerWithWords(picks, words) : [...picks, words];
 }
 
 /**
- * Takes set-aside answer text back out of the thread draft once it is the answer again.
- * `laterDisplaced` is what was set aside after it, in order: together they locate this copy,
- * so equal text inside another answer or the user's own draft is never the one removed.
+ * The answers to submit keyed by question id, or null while a question still needs one.
+ * An optional single choice left unselected is skipped: it gets no entry.
  */
-export function withdrawDisplacedCustomAnswerFromPrompt(
-  prompt: string,
-  displaced: string,
-  laterDisplaced: ReadonlyArray<string> = [],
-): string {
-  const text = displaced.trim();
-  if (text.length === 0) return prompt;
-  const later = laterDisplaced.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
-  const suffix = [text, ...later].join(DISPLACED_ANSWER_SEPARATOR);
-  if (!prompt.endsWith(suffix)) return prompt;
-  const before = prompt.slice(0, prompt.length - suffix.length);
-  const after = later.join(DISPLACED_ANSWER_SEPARATOR);
-  if (before.length === 0) return after;
-  if (!before.endsWith(DISPLACED_ANSWER_SEPARATOR)) return prompt;
-  return after.length === 0 ? before.slice(0, -DISPLACED_ANSWER_SEPARATOR.length) : before + after;
+export function buildQuestionAnswers(
+  questions: ReadonlyArray<PendingUserInputQuestion>,
+  drafts: Record<string, PendingUserInputDraftAnswer>,
+): Record<string, PendingUserInputAnswer> | null {
+  const entries: Array<[string, PendingUserInputAnswer]> = [];
+  for (const question of questions) {
+    const draft = drafts[question.id];
+    const answer = resolveQuestionAnswer(question, draft);
+    if (answer !== null) entries.push([question.id, answer]);
+    else if (question.required !== false || draft?.attachmentsBlocked) return null;
+  }
+  return Object.fromEntries(entries);
 }
 
 function countAnsweredPendingUserInputQuestions(
@@ -138,9 +180,7 @@ function countAnsweredPendingUserInputQuestions(
   draftAnswers: Record<string, PendingUserInputDraftAnswer>,
 ): number {
   return questions.reduce((count, question) => {
-    return resolvePendingUserInputAnswer(question, draftAnswers[question.id]) !== null
-      ? count + 1
-      : count;
+    return resolveQuestionAnswer(question, draftAnswers[question.id]) !== null ? count + 1 : count;
   }, 0);
 }
 
@@ -153,9 +193,7 @@ export function derivePendingUserInputProgress<Q extends UserInputQuestion>(
     questions.length === 0 ? 0 : Math.max(0, Math.min(questionIndex, questions.length - 1));
   const activeQuestion = questions[normalizedQuestionIndex] ?? null;
   const activeDraft = activeQuestion ? draftAnswers[activeQuestion.id] : undefined;
-  const resolvedAnswer = activeQuestion
-    ? resolvePendingUserInputAnswer(activeQuestion, activeDraft)
-    : null;
+  const resolvedAnswer = activeQuestion ? resolveQuestionAnswer(activeQuestion, activeDraft) : null;
   const customAnswer =
     activeQuestion?.allowCustomAnswer === false ? "" : (activeDraft?.customAnswer ?? "");
   const answeredQuestionCount = countAnsweredPendingUserInputQuestions(questions, draftAnswers);
@@ -175,9 +213,8 @@ export function derivePendingUserInputProgress<Q extends UserInputQuestion>(
       (activeQuestion?.initialAnswer !== undefined ? customAnswer : customAnswer.trim()).length > 0,
     answeredQuestionCount,
     isLastQuestion,
-    isComplete: buildPendingUserInputAnswers(questions, draftAnswers) !== null,
+    isComplete: buildQuestionAnswers(questions, draftAnswers) !== null,
     canAdvance:
-      activeQuestion !== null &&
-      buildPendingUserInputAnswers([activeQuestion], draftAnswers) !== null,
+      activeQuestion !== null && buildQuestionAnswers([activeQuestion], draftAnswers) !== null,
   };
 }

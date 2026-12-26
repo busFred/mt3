@@ -73,6 +73,8 @@ function mergeSaved(newer: SavedAnswers, older: SavedAnswers): SavedAnswers {
     const own = newer.answers[id]?.customAnswer?.trim() ?? "";
     if (other === "" || own.includes(other)) continue;
     answers[id] = {
+      ...older.answers[id],
+      ...newer.answers[id],
       customAnswer: own === "" || other.includes(own) ? other : `${own}\n\n${other}`,
     };
   }

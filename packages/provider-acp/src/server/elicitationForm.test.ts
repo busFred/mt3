@@ -75,6 +75,11 @@ describe("parseElicitationForm", () => {
       framework_other: "svelte",
     });
 
+    // An option with own words is text: an agent that sees the value could skip the words.
+    assert.deepStrictEqual(allowOther.content({ framework: "vue\n\nversion 3" }), {
+      framework_other: "vue\n\nversion 3",
+    });
+
     // A multi-select answer can carry options and free text together, so both fields stay.
     const multi = parseElicitationForm(
       {

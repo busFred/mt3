@@ -1,5 +1,6 @@
 import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
+import { readableAnswer } from "@t3tools/shared/questionAnswers";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import { unknownRecord } from "./clientPolicy.ts";
@@ -337,6 +338,7 @@ export function parseElicitationForm(
       ...(kind !== "multiChoice" && !required.has(id) ? { required: false } : {}),
     });
   }
+  const optionsOf = new Map(parsedFields.map(({ id, options }) => [id, options]));
   return {
     questions,
     content: (answers) => {
@@ -347,17 +349,22 @@ export function parseElicitationForm(
         const typed = answer === undefined ? undefined : typedAnswer(field, answer);
         const companionId = companions.get(id);
         const companion = companionId === undefined ? undefined : fields.get(companionId);
+        // An option with own words goes out as text; the value alone could make an agent skip them.
+        const custom =
+          field.kind === "choice" && typeof answer === "string"
+            ? readableAnswer(optionsOf.get(id) ?? [], answer)
+            : answer;
         if (typed !== undefined) entries.push([id, typed]);
         else if (companionId !== undefined && companion !== undefined) {
-          const companionAnswer = typedAnswer(companion, answer);
+          const companionAnswer = typedAnswer(companion, custom);
           if (companionAnswer !== undefined) entries.push([companionId, companionAnswer]);
         } else if (
           allowOther &&
           field.kind === "choice" &&
-          typeof answer === "string" &&
-          answer.trim() !== ""
+          typeof custom === "string" &&
+          custom.trim() !== ""
         ) {
-          entries.push([id, answer]);
+          entries.push([id, custom]);
         } else if (required.has(id)) return undefined;
       }
       // Own properties for every field, `__proto__` included; assigning to

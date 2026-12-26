@@ -112,6 +112,7 @@ import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { readableAnswer } from "@t3tools/shared/questionAnswers";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -337,20 +338,6 @@ const answersForProvider = (answers: ProviderUserInputAnswers): ProviderUserInpu
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
 );
-
-function formatQuestionReplyText(
-  question: {
-    readonly options: ReadonlyArray<{
-      readonly label: string;
-      readonly value?: string | undefined;
-    }>;
-  },
-  answer: string | ReadonlyArray<string>,
-): string {
-  const resolve = (entry: string) =>
-    question.options.find((option) => option.value === entry)?.label ?? entry;
-  return (typeof answer === "string" ? resolve(answer) : answer.map(resolve).join(", ")).trim();
-}
 
 /**
  * One question of an answer that arrives as a message. It stands alone, because the thread may have
@@ -15217,7 +15204,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           replies.push(
             messageQuestionReply(
               question,
-              answered ? formatQuestionReplyText(question, answer) : undefined,
+              answered ? readableAnswer(question.options, answer).trim() : undefined,
             ),
           );
         }
@@ -15239,7 +15226,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         for (const question of approvalTurnItem.questions) {
           const answer = answers?.[question.id];
           if (!isMessageQuestionAnswer(answer)) continue;
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          replies.push(`${question.question}\n${readableAnswer(question.options, answer).trim()}`);
         }
       }
 

@@ -4,6 +4,7 @@ import type {
 } from "@t3tools/contracts/providerPolicy";
 import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
+import { splitAnswerWithWords } from "@t3tools/shared/questionAnswers";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
@@ -264,36 +265,6 @@ function buildAskQuestionOptions(
   return { options, labelToConst };
 }
 
-const ATTACHMENT_REFERENCE_LINE =
-  /^Attached (?:file|image) "(?:\\.|[^"\\])*": "(?:\\.|[^"\\])*"(?: \(text extracted to: "(?:\\.|[^"\\])*"\))?$/;
-
-function isAttachmentReferenceBlock(value: string): boolean {
-  return (
-    value.length > 0 && value.split("\n").every((line) => ATTACHMENT_REFERENCE_LINE.test(line))
-  );
-}
-
-function splitSingleSelectAttachmentAnswer(
-  answer: string,
-  labelToConst: ReadonlyMap<string, string>,
-): { readonly constValue: string; readonly attachments: string } | undefined {
-  let best:
-    | { readonly length: number; readonly constValue: string; readonly attachments: string }
-    | undefined;
-  for (const [label, constValue] of labelToConst) {
-    if (best !== undefined && label.length <= best.length) continue;
-    const prefix = `${label}\n\n`;
-    if (!answer.startsWith(prefix)) continue;
-    const attachments = answer.slice(prefix.length);
-    if (isAttachmentReferenceBlock(attachments)) {
-      best = { length: label.length, constValue, attachments };
-    }
-  }
-  return best === undefined
-    ? undefined
-    : { constValue: best.constValue, attachments: best.attachments };
-}
-
 /**
  * agy's ask_question sends each question as choice `qN` with an "Other" text field `qN_other`,
  * 1-based string option indices (`"1"`, `"2"`, ...), the question in the field's title, keys in
@@ -397,10 +368,11 @@ export const extractAntigravityElicitationForm: NonNullable<
             if (mapped !== undefined) {
               content[question.id] = mapped;
             } else {
-              const split = splitSingleSelectAttachmentAnswer(answer, labelToConst);
-              if (split !== undefined) {
-                content[question.id] = split.constValue;
-                content[otherId] = split.attachments;
+              const both = splitAnswerWithWords(question.options, answer);
+              const picked = both && labelToConst.get(both.optionValue);
+              if (both !== undefined && picked !== undefined) {
+                content[question.id] = picked;
+                content[otherId] = both.words;
               } else if (answer.length > 0) {
                 content[otherId] = answer;
               }

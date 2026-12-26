@@ -536,6 +536,10 @@ describe("Antigravity permissions and questions", () => {
       action: "accept",
       content: { q1_other: "Use canary", q2_other: "Only integration checks" },
     });
+    expect(form?.respond({ q1: "production\n\nbut after 5" })).toEqual({
+      action: "accept",
+      content: { q1: "2", q1_other: "but after 5" },
+    });
     const fileRef = 'Attached file "spec.txt": "/tmp/spec.txt"';
     expect(form?.respond({ q2: ["Type checking", "Fuzzing", fileRef] })).toEqual({
       action: "accept",

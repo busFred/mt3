@@ -86,6 +86,10 @@ describe("OpenCode ACP question form", () => {
       action: "accept",
       content: { q0_custom: "green" },
     });
+    expect(form?.respond({ q0: "blue\n\na dark one" })).toEqual({
+      action: "accept",
+      content: { q0: "blue", q0_custom: "Blue\n\na dark one" },
+    });
   });
 
   it.each([

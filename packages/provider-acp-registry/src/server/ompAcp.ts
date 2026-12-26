@@ -1,6 +1,7 @@
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
 import type { AcpAdapterFlavor } from "@t3tools/provider-acp/server/adapter";
+import { readableAnswer } from "@t3tools/shared/questionAnswers";
 import * as Schema from "effect/Schema";
 
 const isForm = Schema.is(
@@ -59,7 +60,7 @@ export const extractOmpElicitationForm: NonNullable<AcpAdapterFlavor["extractEli
         if (typeof answer !== "string" || !answer.trim()) return { action: "cancel" };
         if (question.options.some((option) => option.value === answer))
           content[question.id] = answer;
-        else content[`${question.id}__other`] = answer;
+        else content[`${question.id}__other`] = readableAnswer(question.options, answer);
       }
       return { action: "accept", content };
     },

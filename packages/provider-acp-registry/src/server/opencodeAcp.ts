@@ -1,6 +1,7 @@
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
 import type { AcpAdapterFlavor } from "@t3tools/provider-acp/server/adapter";
+import { readableAnswer, splitAnswerWithWords } from "@t3tools/shared/questionAnswers";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
@@ -37,15 +38,6 @@ const isCustomCompanion = Schema.is(
 
 const questionId = /^q\d+$/;
 const companionSuffix = "_custom";
-
-// Intake appends file references to a user's answer; keep them with the custom text.
-const splitAttachments = (value: string) => {
-  const marker = value.indexOf("\n\n");
-  if (marker < 0) return undefined;
-  const suffix = value.slice(marker);
-  if (!/^\n\nAttached (?:image|file) "(?:\\.|[^"\\\r\n])*": "/.test(suffix)) return undefined;
-  return { prefix: value.slice(0, marker), suffix };
-};
 
 type Option = OrchestrationV2UserInputQuestion["options"][number];
 
@@ -115,13 +107,11 @@ export const extractOpenCodeElicitationForm: NonNullable<
           continue;
         }
         if (answer.trim().length === 0) return { action: "cancel" };
-        const split = splitAttachments(answer);
-        const attached =
-          split === undefined ? undefined : findChoice(question.options, split.prefix);
+        const both = splitAnswerWithWords(question.options, answer);
         if (withCompanion.has(question.id)) {
-          if (attached !== undefined && split !== undefined) {
-            content[question.id] = split.prefix;
-            content[companionId] = `${attached.label}${split.suffix}`;
+          if (both !== undefined) {
+            content[question.id] = both.optionValue;
+            content[companionId] = readableAnswer(question.options, answer);
           } else {
             content[companionId] = answer;
           }

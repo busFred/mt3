@@ -1,8 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  setPendingUserInputCustomAnswer,
-  type PendingUserInputQuestion,
-} from "@t3tools/client-runtime/state/pending-user-input";
+import type { PendingUserInputQuestion } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
@@ -26,13 +23,13 @@ import {
 import {
   cancelPreparingComposerImages,
   countPreparingComposerImages,
-  getPreparingComposerImages,
   movePreparingComposerImagesToThread,
 } from "./components/chat/preparingComposerImages";
 import { releaseDraftAttachments } from "./lib/attachmentUploadQueue";
 import {
-  carryDisplacedCustomAnswerIntoPrompt,
+  appendAnswerToPrompt,
   threadContextsReferencedByAnswer,
+  typeQuestionAnswer,
 } from "./pendingUserInput";
 import { hasActiveVoiceInputMatching } from "./speech/voiceInputSession";
 import { readEnvironment } from "./state/environments";
@@ -175,7 +172,7 @@ function writeStoredPendingUserInputCustomAnswer(
     ...existing,
     [requestKey]: {
       ...existing[requestKey],
-      [question.id]: setPendingUserInputCustomAnswer(
+      [question.id]: typeQuestionAnswer(
         question,
         existing[requestKey]?.[question.id],
         customAnswer,
@@ -271,7 +268,7 @@ export function countQuestionAttachments(keys: ReadonlyArray<DraftId>): number {
   }, 0);
 }
 
-// Setting a question's attachments aside or clearing it ends its slot, even when a later
+// Clearing a question's attachments ends its slot, even when a later
 // attachment reopens the same key; work held on the old slot must not land in the new one.
 const preparationSlots = new Map<string, object>();
 
@@ -336,21 +333,15 @@ export function clearQuestionAttachmentDraft(
 }
 
 /**
- * Moves a draft's files and images (only `ids`, when given) to another draft and returns the
- * ids that arrived. One the destination has no room for stays. Thread chips stay behind: an
- * answer restored with undo still references them.
+ * Moves a draft's files and images to another draft. One the destination has no room for stays,
+ * and so do thread chips.
  */
-export function moveDraftAttachments(
-  from: ComposerThreadTarget,
-  to: ComposerThreadTarget,
-  ids?: ReadonlySet<string>,
-): string[] {
+function moveDraftAttachments(from: ComposerThreadTarget, to: ComposerThreadTarget): void {
   const store = useComposerDraftStore.getState();
   const draft = store.getComposerDraft(from);
-  const wanted = ({ id }: { readonly id: string }) => ids === undefined || ids.has(id);
-  const images = draft?.images.filter(wanted) ?? [];
-  const files = draft?.files.filter(wanted) ?? [];
-  if (!draft || images.length + files.length === 0) return [];
+  const images = draft?.images ?? [];
+  const files = draft?.files ?? [];
+  if (!draft || images.length + files.length === 0) return;
   // A file of the same name and size can still be another one, so only the id counts here.
   const imagesHeld = store.getComposerDraft(to)?.images.length ?? 0;
   const filesHeld = store.getComposerDraft(to)?.files.length ?? 0;
@@ -369,7 +360,6 @@ export function moveDraftAttachments(
     draft.persistedAttachments,
   );
   store.removeMovedAttachments(from, new Set(arrived));
-  return arrived;
 }
 
 /** The files and images `draft` holds or is still compressing; each takes a send slot. */
@@ -380,35 +370,6 @@ function countDraftAttachments(draft: ComposerThreadTarget): number {
     (current?.files.length ?? 0) +
     countPreparingComposerImages(composerTargetKey(draft))
   );
-}
-
-/**
- * An option replaced the question's custom answer, which can be attachments alone, so they
- * leave the question for `target`; left behind, they would be sent with the option.
- * Images still compressing land, under the ids returned, in the thread's own draft. A
- * destination without room for all of them would release the rest, so nothing moves: null.
- */
-export function setQuestionAttachmentsAside(
-  key: DraftId,
-  target: ComposerThreadTarget,
-  thread: ScopedThreadRef,
-): string[] | null {
-  const moving = countDraftAttachments(key);
-  const preparing = countPreparingComposerImages(key);
-  const { getComposerDraft } = useComposerDraftStore.getState();
-  const sameDraft = getComposerDraft(target) === getComposerDraft(thread);
-  const max = PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
-  if (
-    countDraftAttachments(target) + (sameDraft ? moving : moving - preparing) > max ||
-    countDraftAttachments(thread) + (sameDraft ? moving : preparing) > max
-  ) {
-    return null;
-  }
-  const preparingIds = getPreparingComposerImages(key).map(({ id }) => id);
-  if (preparingIds.length > 0) movePreparingComposerImagesToThread(key, thread);
-  // Downloads in flight hold this slot too; ending it keeps them off the question.
-  endQuestionAttachmentPreparation(key);
-  return [...moveDraftAttachments(key, target), ...preparingIds];
 }
 
 /** Every place that holds something for a question's answer: its files, chips and pasted keys. */
@@ -488,7 +449,7 @@ function moveAnswersToThreadDraft(
       const question = texts[questionId]?.trim().replaceAll("\n", "\n> ");
       const text = [question ? `> ${question}` : "", customAnswer].filter(Boolean).join("\n\n");
       const prompt = store.getComposerDraft(target)?.prompt ?? "";
-      store.setPrompt(target, carryDisplacedCustomAnswerIntoPrompt(prompt, text));
+      store.setPrompt(target, appendAnswerToPrompt(prompt, text));
       store.addThreadContexts(
         target,
         threadContextsReferencedByAnswer(customAnswer, draft?.threadContexts ?? []),
@@ -612,7 +573,9 @@ function settleAnsweredQuestion(
   handOverAnswers(environmentId, threadId, request.id, {
     text: (questionId, typed) =>
       (isOwn && sent.typed[questionId] === typed) ||
-      answerTexts(request.answers?.[questionId]).includes(typed),
+      answerTexts(request.answers?.[questionId]).some(
+        (text) => text === typed || text.endsWith(`\n\n${typed}`),
+      ),
     file: ({ id, uploadedAttachmentId }) => {
       const upload = sent?.uploads[id] ?? uploadedAttachmentId;
       return (

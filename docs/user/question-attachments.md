@@ -13,6 +13,12 @@ An agent that ends its reply with a question but shows no card is sent back once
 
 A card can carry what you need to decide: tables, pictures, equations and pages, in a part of its own that scrolls while the question stays in view. The arrows in its header open it large, with your half-typed answer kept; `Esc` goes back. With several questions, each shows its own page, and the large view names them as tabs, with a check mark on the ones you answered. To ask something about the card first, close it with its arrow and write a message: when the agent has answered, your question and its answer are on the card too. On the phone, and in older versions of the app, the card shows without this part and can still be answered.
 
+## Options and your own words
+
+On web and desktop, one answer can be an option and your own words. Pick an option and type: the agent gets the option first, then the words. Nothing you type is taken away when you pick, and a pick stays when you type. Click the picked option again to take it back and send only the words. A few questions take nothing but one of their options; their message box says so.
+
+In the large view you can type at once, also after **Next** or a click on an option. `Alt+1` to `Alt+9` (`⌥` on a Mac) pick an option from anywhere on the card. A digit alone picks one only while the message box is empty and you are not in it.
+
 ## Files in answers
 
 When an agent asks a question that accepts a custom answer, you can attach files or paste images alongside (or instead of) a typed response.

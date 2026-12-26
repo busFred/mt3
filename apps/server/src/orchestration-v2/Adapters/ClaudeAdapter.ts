@@ -122,6 +122,7 @@ import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import {
   CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER,
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
+  claudeResumeCompactionChoice,
   formatClaudeResumeCompactionQuestion,
 } from "@t3tools/shared/claudeCompaction";
 import { mcpServerVariableRecord, type ResolvedMcpServer } from "@t3tools/contracts/agentTools";
@@ -16290,7 +16291,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   : Reflect.get(result.updatedInput, "answers");
               const selection =
                 typeof answers === "object" && answers !== null
-                  ? Reflect.get(answers, question)
+                  ? claudeResumeCompactionChoice(Reflect.get(answers, question))
                   : undefined;
               return {
                 behavior: "completed" as const,

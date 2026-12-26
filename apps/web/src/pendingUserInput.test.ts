@@ -1,14 +1,17 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 
 import {
   answerContextRecords,
-  carryDisplacedCustomAnswerIntoPrompt,
+  buildQuestionAnswers,
+  pickQuestionOption,
+  typeQuestionAnswer,
+  appendAnswerToPrompt,
   derivePendingUserInputProgress,
   projectPendingUserInputAnswer,
-  withdrawDisplacedCustomAnswerFromPrompt,
 } from "./pendingUserInput";
 
 describe("projectPendingUserInputAnswer", () => {
@@ -173,38 +176,56 @@ describe("pending user input question progress", () => {
   });
 });
 
-describe("carryDisplacedCustomAnswerIntoPrompt", () => {
+describe("appendAnswerToPrompt", () => {
   // regression: #12577 clicking a question option discarded typed text
   it("moves the typed answer into an empty thread draft", () => {
-    expect(carryDisplacedCustomAnswerIntoPrompt("", "also rename the flag ")).toBe(
-      "also rename the flag",
-    );
+    expect(appendAnswerToPrompt("", "also rename the flag ")).toBe("also rename the flag");
   });
 
   it("appends the typed answer after an existing thread draft", () => {
-    expect(carryDisplacedCustomAnswerIntoPrompt("first half\n", "second half")).toBe(
-      "first half\n\nsecond half",
-    );
+    expect(appendAnswerToPrompt("first half\n", "second half")).toBe("first half\n\nsecond half");
   });
 });
 
-describe("withdrawDisplacedCustomAnswerFromPrompt", () => {
-  // regression: #35205 an answer restored with undo stayed in the thread draft and was sent twice
-  it("takes set-aside text back out of the thread draft and leaves the rest", () => {
-    const setAside = carryDisplacedCustomAnswerIntoPrompt("", "first answer ");
-    expect(withdrawDisplacedCustomAnswerFromPrompt(setAside, "first answer ")).toBe("");
+describe("an option and own words in one answer", () => {
+  const single = {
+    id: "single",
+    options: [
+      { label: "Add tests", value: "1" },
+      { label: "Refactor", value: "2" },
+    ],
+  };
+  const several = { ...single, id: "several", multiSelect: true, minSelections: 2 };
+  const answerOf = (question: typeof single, draft: PendingUserInputDraftAnswer) =>
+    buildQuestionAnswers([question], { [question.id]: draft })?.[question.id];
 
-    const afterDraft = carryDisplacedCustomAnswerIntoPrompt("draft", "first answer");
-    expect(withdrawDisplacedCustomAnswerFromPrompt(afterDraft, "first answer")).toBe("draft");
+  it("sends the option first and then the words", () => {
+    const picked = pickQuestionOption(single, { customAnswer: " only for 1) \n" }, "2");
+    expect(answerOf(single, picked)).toBe("2\n\nonly for 1)");
+    expect(answerOf(single, typeQuestionAnswer(single, picked, "all 3"))).toBe("2\n\nall 3");
+    expect(answerOf(several, { selectedOptionValues: ["1", "2"], customAnswer: "soon" })).toEqual([
+      "1",
+      "2",
+      "soon",
+    ]);
+  });
 
-    const beforeSecond = carryDisplacedCustomAnswerIntoPrompt(setAside, "second answer");
-    expect(
-      withdrawDisplacedCustomAnswerFromPrompt(beforeSecond, "first answer", ["second answer"]),
-    ).toBe("second answer");
+  it("takes a picked option back, so that the words go alone", () => {
+    const picked = pickQuestionOption(single, { customAnswer: "neither" }, "2");
+    expect(answerOf(single, pickQuestionOption(single, picked, "2"))).toBe("neither");
+    expect(answerOf(single, pickQuestionOption(single, { selectedOptionValues: ["2"] }, "2"))).toBe(
+      undefined,
+    );
+  });
 
-    const between = carryDisplacedCustomAnswerIntoPrompt(afterDraft, "second answer");
-    expect(
-      withdrawDisplacedCustomAnswerFromPrompt(between, "first answer", ["second answer"]),
-    ).toBe("draft\n\nsecond answer");
+  it("words do not stand in for options that are still missing", () => {
+    expect(answerOf(several, { selectedOptionValues: ["1"], customAnswer: "soon" })).toBe(
+      undefined,
+    );
+  });
+
+  it("never sends words with an option only its exact value is taken for", () => {
+    const exact = { ...single, allowCustomAnswer: false };
+    expect(answerOf(exact, { selectedOptionValues: ["1"], customAnswer: "soon" })).toBe("1");
   });
 });

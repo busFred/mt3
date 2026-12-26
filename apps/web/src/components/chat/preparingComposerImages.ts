@@ -1,6 +1,4 @@
 import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Equal from "effect/Equal";
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
@@ -60,32 +58,6 @@ export function movePreparingComposerImagesToThread(
     next[threadKey] = [...(next[threadKey] ?? NO_PREPARING_IMAGES), ...images];
     return { byTargetKey: next };
   });
-}
-
-/** Returns `ids` still preparing in the thread to `targetKey`, so they finish there again. */
-export function returnPreparingComposerImagesFromThread(
-  thread: ScopedThreadRef,
-  targetKey: string,
-  ids: ReadonlySet<string>,
-): ReadonlyArray<string> {
-  const threadKey = scopedThreadKey(thread);
-  const returning = getPreparingComposerImages(threadKey).filter(
-    (image) => ids.has(image.id) && movedImageThreads.has(image),
-  );
-  if (returning.length === 0) return [];
-  for (const image of returning) movedImageThreads.delete(image);
-  invalidatePendingSubmit(threadKey);
-  usePreparingComposerImageStore.setState(({ byTargetKey }) => {
-    const next = { ...byTargetKey };
-    const remaining = (next[threadKey] ?? NO_PREPARING_IMAGES).filter(
-      (image) => !returning.includes(image),
-    );
-    if (remaining.length > 0) next[threadKey] = remaining;
-    else delete next[threadKey];
-    next[targetKey] = [...(next[targetKey] ?? NO_PREPARING_IMAGES), ...returning];
-    return { byTargetKey: next };
-  });
-  return returning.map(({ id }) => id);
 }
 
 export function usePreparingComposerImages(targetKey: string) {

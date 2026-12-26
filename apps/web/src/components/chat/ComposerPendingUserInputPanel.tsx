@@ -27,6 +27,7 @@ import { Kbd } from "../ui/kbd";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
 import { answerBoxShortcutDigit } from "./answerBoxShortcutDigit";
+import { QUESTION_CARD_SELECTOR } from "./composerFocusRedirect";
 import { QuestionCardDialog } from "./QuestionCardDialog";
 import {
   hasQuestionContext,
@@ -50,7 +51,7 @@ interface PendingUserInputPanelProps {
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
   /** False when the option could not be taken; the panel then does not select it. */
-  onToggleOption: (questionId: string, optionValue: string) => boolean;
+  onToggleOption: (questionId: string, optionValue: string) => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
   /** Closes the active question, or opens another in its place. */
   onToggle: (requestId: RuntimeRequestId) => void;
@@ -62,6 +63,7 @@ interface PendingUserInputPanelProps {
   onShowQuestion: (questionIndex: number) => void;
   /** Where the large view, which covers the composer, wants to have it. */
   onAnswerSlot: (slot: HTMLElement | null) => void;
+  onFocusAnswer: () => void;
 }
 
 const NO_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
@@ -82,6 +84,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onPasteOutside,
   onShowQuestion,
   onAnswerSlot,
+  onFocusAnswer,
 }: PendingUserInputPanelProps) {
   return pendingUserInputs.map((prompt) => {
     const active = prompt.requestId === activeRequestId;
@@ -103,6 +106,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
         onPasteOutside={onPasteOutside}
         onShowQuestion={onShowQuestion}
         onAnswerSlot={onAnswerSlot}
+        onFocusAnswer={onFocusAnswer}
       />
     );
   });
@@ -124,6 +128,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onPasteOutside,
   onShowQuestion,
   onAnswerSlot,
+  onFocusAnswer,
 }: {
   prompt: PendingUserInput;
   active: boolean;
@@ -133,13 +138,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   isResponding: boolean;
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
-  onToggleOption: (questionId: string, optionValue: string) => boolean;
+  onToggleOption: (questionId: string, optionValue: string) => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
   onToggle: (requestId: RuntimeRequestId) => void;
   onCite: CiteText;
   onPasteOutside: (clipboard: DataTransfer, trusted: boolean) => boolean;
   onShowQuestion: (questionIndex: number) => void;
   onAnswerSlot: (slot: HTMLElement | null) => void;
+  onFocusAnswer: () => void;
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
@@ -147,10 +153,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const responseDisabled = disabled || isResponding || !canRespond;
   const optionsRef = useRef<HTMLDivElement>(null);
   const questionTextId = useId();
-  const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
-    questionId: string;
-    optionValue: string;
-  } | null>(null);
   const [collapsedQuestionId, setCollapsedQuestionId] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
   const [cardPlaces] = useState(() => new Map<string, number>());
@@ -158,39 +160,23 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // Keep question identity stable for its shortcut listener.
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
   const activeQuestion = progress.activeQuestion;
-  const customAnswerActive = progress.customAnswer.trim().length > 0;
+  const boxHasText = progress.customAnswer !== "";
   // Read before later hooks to preserve the question's compiler cache.
-  const draftSelectedOptions = activeQuestion?.options.map(
-    (option) =>
-      !customAnswerActive && progress.selectedOptionValues.includes(option.value ?? option.label),
-  );
+  const selected =
+    activeQuestion?.options.map((option) =>
+      progress.selectedOptionValues.includes(option.value ?? option.label),
+    ) ?? [];
   // The agent waits for a blocking question, so closing it keeps the composer as its answer box.
   const togglesComposer = !active || prompt.responseMode === "message";
   const isCollapsed =
     !active || (collapsedQuestionId !== null && collapsedQuestionId === activeQuestion?.id);
-
-  if (
-    optimisticSingleSelect &&
-    activeQuestion &&
-    !activeQuestion.multiSelect &&
-    (optimisticSingleSelect.questionId !== activeQuestion.id ||
-      (!customAnswerActive &&
-        progress.selectedOptionValues.includes(optimisticSingleSelect.optionValue)))
-  ) {
-    setOptimisticSingleSelect(null);
-  }
 
   // The panel's own window: a thread pop-out has its own keys and focus.
   const ownerDocument = useOwnerWindow().document;
 
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
-    if (activeQuestion?.multiSelect) {
-      onToggleOption(questionId, optionValue);
-      return;
-    }
-    if (!onToggleOption(questionId, optionValue)) return;
-    setOptimisticSingleSelect({ questionId, optionValue });
+    onToggleOption(questionId, optionValue);
   };
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
@@ -204,7 +190,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     () => isComposerEditorElement(ownerDocument.activeElement),
   );
   const shortcutBadgePrefix =
-    shortcutOptionCount > 0 && answerBoxFocused
+    shortcutOptionCount > 0 && (answerBoxFocused || boxHasText)
       ? isMacPlatform(navigator.platform)
         ? "⌥"
         : "Alt+"
@@ -217,22 +203,19 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (event.defaultPrevented) return;
       const target = event.target;
       if (isInSideChatPane(target)) return;
-      // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
-      let digit: number;
-      if (isComposerEditorElement(target)) {
-        digit = answerBoxShortcutDigit(event);
-      } else {
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
+      // In the box, and once it has text, a bare digit is text. With Alt it picks everywhere.
+      let digit = answerBoxShortcutDigit(event);
+      if (!isComposerEditorElement(target)) {
         if (isEditableFocused(target)) return;
-        if (
-          target instanceof HTMLElement &&
-          target.closest(
-            '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
-          )
-        ) {
-          return;
-        }
-        digit = Number.parseInt(event.key, 10);
+        const layer =
+          target instanceof Element
+            ? target.closest(
+                '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
+              )
+            : null;
+        if (layer !== null && !layer.matches(QUESTION_CARD_SELECTOR)) return;
+        const isBare = !event.metaKey && !event.ctrlKey && !event.altKey;
+        if (isBare && !boxHasText) digit = Number.parseInt(event.key, 10);
       }
       if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
       const optionIndex = digit - 1;
@@ -245,7 +228,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     };
     ownerDocument.addEventListener("keydown", handler);
     return () => ownerDocument.removeEventListener("keydown", handler);
-  }, [activeQuestion, shortcutOptionCount, ownerDocument]);
+  }, [activeQuestion, boxHasText, shortcutOptionCount, ownerDocument]);
 
   if (!activeQuestion) {
     return null;
@@ -262,17 +245,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const showsContext = hasQuestionContext(prompt, activeQuestion);
   const options = {
     question: activeQuestion,
-    selected: activeQuestion.options.map(
-      (option, index) =>
-        draftSelectedOptions?.[index] === true ||
-        (optimisticSingleSelect?.questionId === activeQuestion.id &&
-          optimisticSingleSelect.optionValue === (option.value ?? option.label)),
-    ),
+    selected,
     align: questionTextAlign,
     disabled: disabled || isResponding,
     cwd,
     threadRef,
     onSelect: handleOptionSelection,
+    onPicked: onFocusAnswer,
   };
 
   return (
@@ -281,7 +260,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       className="[--card-room:calc(100dvh-20.5rem)]"
       dir={promptDirection}
       open={!isCollapsed}
-      data-pending-user-input-options={shortcutOptionCount > 0 ? shortcutOptionCount : undefined}
+      data-question-card=""
+      data-pending-user-input-options={
+        shortcutOptionCount > 0 && !boxHasText ? shortcutOptionCount : undefined
+      }
       onOpenChange={(open) => {
         if (togglesComposer) onToggle(prompt.requestId);
         else setCollapsedQuestionId(open ? null : activeQuestion.id);
@@ -445,7 +427,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           align={questionTextAlign}
           dir={promptDirection}
           options={<QuestionOptions {...options} shortcutPrefix={shortcutBadgePrefix} />}
-          onSelect={handleOptionSelection}
           onAnswerSlot={onAnswerSlot}
           onDismiss={prompt.dismissible ? () => onDismiss(prompt.requestId) : undefined}
           onClose={() => setLarge(false)}
@@ -465,6 +446,7 @@ function QuestionOptions({
   cwd,
   threadRef,
   onSelect,
+  onPicked,
 }: {
   question: PendingUserInput["questions"][number];
   selected: ReadonlyArray<boolean>;
@@ -474,6 +456,8 @@ function QuestionOptions({
   cwd: string | undefined;
   threadRef: ScopedThreadRef;
   onSelect: (questionId: string, optionValue: string) => void;
+  /** Picked with the mouse: what is typed next belongs in the message box. */
+  onPicked: () => void;
 }) {
   return question.options.map((option, index) => {
     const optionValue = option.value ?? option.label;
@@ -485,8 +469,10 @@ function QuestionOptions({
           type="button"
           aria-pressed={isSelected}
           disabled={disabled}
-          onClick={() => {
+          onClick={(event) => {
             onSelect(question.id, optionValue);
+            // The keyboard and a finger pick on: the one keeps its place, the other its screen.
+            if (event.detail > 0 && !matchesCoarsePointer(event.currentTarget)) onPicked();
           }}
           className={cn(
             align,
@@ -553,6 +539,9 @@ function OptionRadio({ checked }: { checked: boolean }) {
     </span>
   );
 }
+
+const matchesCoarsePointer = (element: Element) =>
+  element.ownerDocument.defaultView?.matchMedia("(pointer: coarse)").matches === true;
 
 function isComposerEditorElement(target: EventTarget | null): boolean {
   return (

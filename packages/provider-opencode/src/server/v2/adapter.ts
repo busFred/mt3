@@ -80,6 +80,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { readableAnswer, splitAnswerWithWords } from "@t3tools/shared/questionAnswers";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import {
@@ -559,6 +560,20 @@ const sessionGrantLabel = (action: string, save: ReadonlyArray<string>) =>
 
 const text = (value: string | undefined, fallback: string) => value?.trim() || fallback;
 
+const fieldOptions = (
+  options:
+    | ReadonlyArray<{
+        readonly label: string;
+        readonly value: string;
+        readonly description?: string | undefined;
+      }>
+    | undefined,
+) =>
+  (options ?? []).map((option) => {
+    const label = text(option.label, text(option.value, "Option"));
+    return { label, description: text(option.description, label), value: option.value };
+  });
+
 const formQuestions = (
   form: NativeForm,
 ):
@@ -574,10 +589,7 @@ const formQuestions = (
     if ((field.when?.length ?? 0) > 0) return { unsupported: "a field that depends on another" };
     const header = text(field.title, `Question ${index + 1}`);
     const minItems = field.type === "multiselect" ? (field.minItems ?? 0) : 0;
-    const options = (field.options ?? []).map((option) => {
-      const label = text(option.label, text(option.value, "Option"));
-      return { label, description: text(option.description, label), value: option.value };
-    });
+    const options = fieldOptions(field.options);
     questions.push({
       id: field.key,
       header,
@@ -596,6 +608,7 @@ const formAnswer = (form: NativeForm, answers: Readonly<Record<string, unknown>>
   const answer: Record<string, string | ReadonlyArray<string>> = {};
   for (const field of form.fields) {
     const raw = answers[field.key];
+    const options = "options" in field ? fieldOptions(field.options) : [];
     const values = (Array.isArray(raw) ? raw : [raw]).filter(
       (value): value is string => typeof value === "string" && value.trim().length > 0,
     );
@@ -603,7 +616,9 @@ const formAnswer = (form: NativeForm, answers: Readonly<Record<string, unknown>>
     if (field.type === "multiselect" && (Array.isArray(raw) || values.length > 0)) {
       answer[field.key] = values;
     } else if (values.length > 0) {
-      answer[field.key] = values.join(", ");
+      answer[field.key] = splitAnswerWithWords(options, values[0] ?? "")
+        ? readableAnswer(options, values[0] ?? "")
+        : values.join(", ");
     }
   }
   return answer;

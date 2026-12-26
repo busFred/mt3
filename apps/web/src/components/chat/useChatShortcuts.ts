@@ -24,6 +24,7 @@ import { setThreadFindSelection } from "./threadFindStore";
 import { isInsideComposerFloatingLayer } from "./composerEventScope";
 import {
   ESCAPE_LAYER_SELECTOR,
+  releaseQuestionCardButton,
   shouldTypeToFocusComposer,
   threadFindTakesEscape,
   TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR,
@@ -249,6 +250,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         !shortcutContext.modelPickerOpen &&
         input.composerRef.current?.insertTextAtEnd(event.key) === true
       ) {
+        releaseQuestionCardButton(event.target);
         event.preventDefault();
         event.stopPropagation();
         return;

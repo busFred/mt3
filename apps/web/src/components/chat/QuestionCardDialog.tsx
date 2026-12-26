@@ -1,7 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, Var } from "gt-react";
 import { CircleHelpIcon, Minimize2Icon, CheckIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "~/lib/utils";
 import type { PendingUserInput } from "~/session-logic";
 import { useQuietThreadShellSelector } from "~/state/entities";
@@ -37,7 +37,6 @@ export function QuestionCardDialog({
   align,
   dir,
   options,
-  onSelect,
   onAnswerSlot,
   onDismiss,
   onClose,
@@ -56,7 +55,6 @@ export function QuestionCardDialog({
   readonly align: string;
   readonly dir: "ltr" | "rtl" | "auto" | undefined;
   readonly options: ReactNode;
-  readonly onSelect: (questionId: string, optionValue: string) => void;
   /** Gets the element the composer's message box moves into while this is open. */
   readonly onAnswerSlot: (slot: HTMLElement | null) => void;
   readonly onDismiss: (() => void) | undefined;
@@ -66,25 +64,22 @@ export function QuestionCardDialog({
   const popup = useRef<HTMLDivElement>(null);
   const askedBy = useQuietThreadShellSelector(threadRef, (shell) => shell?.title ?? null);
 
-  const pickByDigit = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented || event.repeat || disabled) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const digit = Number.parseInt(event.key, 10);
-    const option = Number.isNaN(digit) ? undefined : question.options[digit - 1];
-    if (option === undefined) return;
-    event.preventDefault();
-    onSelect(question.id, option.value ?? option.label);
-  };
+  const takesWords = question.allowCustomAnswer !== false;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the keyboard to the window for a question without a box; the composer moves it to its box for the others
+  useEffect(() => {
+    if (!takesWords) popup.current?.focus();
+  }, [takesWords]);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup
         ref={popup}
         showCloseButton={false}
-        initialFocus={popup}
+        // The message box, which moves in a moment later, takes the focus itself.
+        initialFocus={takesWords ? false : popup}
+        data-question-card=""
         // Wide and high enough to reach under the window's own buttons, so it starts below them.
         className="h-[min(48rem,calc(100%-var(--below-title-bar,0px)))] max-w-6xl sm:mt-(--below-title-bar) sm:[--below-title-bar:max(0px,calc(var(--native-titlebar-height,0px)-0.5rem))]"
         dir={dir}
-        onKeyDown={pickByDigit}
         // The message box takes its own pastes, which do not come by here: React sees it in the
         // composer. A picture or text pasted anywhere else in this window goes there too.
         onPaste={(event) => {

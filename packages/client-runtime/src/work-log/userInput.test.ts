@@ -21,6 +21,12 @@ describe("answers to questions whose option values differ from their labels", ()
     expect(getQuestionAnswerText(["1", "2"], numberedQuestion)).toBe(
       "Add focused tests, Refactor the module",
     );
+    expect(getQuestionAnswerText("2\n\nbut keep the names", numberedQuestion)).toBe(
+      "Refactor the module\n\nbut keep the names",
+    );
+    expect(getQuestionAnswerText(["1", "2", "in this order"], numberedQuestion)).toBe(
+      "Add focused tests, Refactor the module\n\nin this order",
+    );
     expect(
       getQuestionAnswerHistory(
         {
