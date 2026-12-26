@@ -367,8 +367,9 @@ export function usePendingThreadRequests(input: {
     if (newIndex === -1) return;
     useQuestionPlaces.setState((state) => {
       const next = { ...state };
-      for (const [index, { requestId }] of pendingUserInputs.entries()) {
-        if (!isWriting && index === newIndex) next[placeKey(requestId)] = "open";
+      for (const input of pendingUserInputs) {
+        const { requestId } = input;
+        if (!isWriting && input === pendingUserInputs[newIndex]) next[placeKey(requestId)] = "open";
         else if (isWriting) next[placeKey(requestId)] ??= "closed";
       }
       return next;
