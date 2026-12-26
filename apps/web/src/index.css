@@ -3542,6 +3542,34 @@ code {
   }
 }
 
+/* Its title is a bar of its own from edge to edge, so the card stands apart from the bars above it. */
+:root[data-layout-mode="vscode"] [data-question-title] {
+  width: auto;
+  min-height: 2rem;
+  margin: calc(-1 * var(--composer-banner-padding-block)) calc(-1 * var(--spacing)) var(--spacing);
+  padding-block: 0;
+  padding-inline-end: 0;
+  border: 1px solid
+    color-mix(in srgb, var(--chat-composer-attached-surface), var(--contrast-foreground) 40%);
+  background-color: color-mix(
+    in srgb,
+    var(--chat-composer-attached-surface),
+    var(--contrast-foreground) 16%
+  );
+
+  [data-slot="composer-banner-actions"] {
+    align-self: stretch;
+  }
+
+  [data-pending-user-input-dismiss] {
+    align-self: stretch;
+    height: auto;
+    border-width: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
 [data-composer-format-bar] {
   border-color: var(--chat-composer-contrast-outline);
   background-color: color-mix(in srgb, var(--foreground) 5%, transparent);

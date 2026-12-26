@@ -629,6 +629,15 @@ git grep -n '<DismissQuestionButton' -- apps/web/src/components/chat
 grep -n 'questionReopen: true' apps/server/src/environment/ServerEnvironment.ts
 ```
 
+**A question card has a title bar of its own** in the VS Code-like layout: darker than the bars above it
+and the gray card below, "Question · " before the agent's heading, and **Dismiss** touching the right
+border without a gap. Expect one line each:
+
+```sh
+grep -n '^:root\[data-layout-mode="vscode"\] \[data-question-title\]' apps/web/src/index.css
+grep -n 'data-question-title' apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
+```
+
 **A question card in a narrow group** keeps its heading on one line, cut with "…", its buttons beside it
 as icons (the red Dismiss too), is as wide as the message box and has no box inside the box. Expect one
 line:

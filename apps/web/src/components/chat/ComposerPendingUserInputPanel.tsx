@@ -30,6 +30,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
 import { answerBoxShortcutDigit } from "./answerBoxShortcutDigit";
 import { QUESTION_CARD_SELECTOR } from "./composerFocusRedirect";
+import { usePlainMessageActions } from "./plainMessageActions";
 import { QuestionCardDialog } from "./QuestionCardDialog";
 import {
   hasQuestionContext,
@@ -249,6 +250,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onAnswerSlot: (slot: HTMLElement | null) => void;
   onFocusAnswer: () => void;
 }) {
+  const plain = usePlainMessageActions();
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
@@ -365,13 +367,24 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         shortcutOptionCount > 0 && !boxHasText ? shortcutOptionCount : undefined
       }
     >
-      <ComposerBanner.Row className="px-4 py-1.5 @max-[24rem]/composer-surface:px-2">
+      <ComposerBanner.Row
+        className="px-4 py-1.5 @max-[24rem]/composer-surface:px-2"
+        data-question-title=""
+      >
         <ComposerBanner.Icon>
-          <CircleHelpIcon className="text-primary" />
+          <CircleHelpIcon className={plain ? "text-foreground" : "text-primary"} />
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
+          {plain ? (
+            <>
+              <span className="shrink-0 font-semibold text-foreground">
+                <T context="noun, title of a card that asks the user something">Question</T>
+              </span>
+              <ComposerBanner.Separator />
+            </>
+          ) : null}
           <span
-            className="min-w-0 truncate font-semibold text-foreground"
+            className={cn("min-w-0 truncate text-foreground", !plain && "font-semibold")}
             dir={textDirection(activeQuestion.header)}
           >
             {activeQuestion.header}
