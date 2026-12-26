@@ -21,6 +21,7 @@
     "./composerPullRequestMatches": "./src/composerPullRequestMatches.ts",
     "./themePalettes": "./src/themePalettes.ts",
     "./themeColors": "./src/themeColors.ts",
+    "./composerThemeColors": "./src/composerThemeColors.ts",
     "./themeFile": "./src/themeFile.ts",
     "./vscodeThemeImport": "./src/vscodeThemeImport.ts",
     "./openVsxThemes": "./src/openVsxThemes.ts",

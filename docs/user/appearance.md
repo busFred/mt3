@@ -103,7 +103,7 @@ Sidebars, the right panel, and the terminal drawer open immediately by default. 
 
 ## Custom themes
 
-On web and desktop, choose **Create theme** in **Settings → Look → Theme → Browse themes** to edit a palette, import a T3 Code or VS Code theme, or export your theme as JSON. An imported VS Code theme also colors code with its syntax colors, and in the [VS Code-like layout](#layout) the tabs and the title bar. A theme you imported before that keeps its look until you import the same file again.
+On web and desktop, choose **Create theme** in **Settings → Look → Theme → Browse themes** to edit a palette, import a T3 Code or VS Code theme, or export your theme as JSON. An imported VS Code theme also colors code with its syntax colors, and in the [VS Code-like layout](#layout) the tabs, the title bar and the message box. A theme you imported before tabs had colors keeps its look until you import the same file again.
 
 ### Custom CSS
 

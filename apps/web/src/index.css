@@ -3321,8 +3321,42 @@ code {
   --sidebar: #000;
 }
 
-/* An imported VS Code theme colors the tabs and the bar over them itself. */
+/* An imported VS Code theme colors the tabs, the bar over them and the message box itself. */
 :root[data-layout-mode="vscode"][data-workbench-colors] {
+  [data-slot="composer-shell"] {
+    --chat-composer-glass-surface: var(--workbench-composer-background);
+    --chat-composer-outline: var(--workbench-composer-border, var(--app-theme-toolbar-border));
+    --chat-composer-highlight: transparent;
+  }
+
+  /* Only the box itself: a card on top of it keeps the app's own surface and text. */
+  [data-chat-composer-surface],
+  [data-slot="composer-host"]:not(:has([data-chat-composer-surface])) {
+    --composer-readable: color-mix(
+      in oklab,
+      color-mix(
+        in oklab,
+        var(--workbench-composer-placeholder) var(--appearance-contrast-base),
+        var(--workbench-composer-background)
+      ),
+      var(--appearance-contrast-target) var(--appearance-contrast-boost)
+    );
+    --contrast-foreground: color-mix(
+      in oklab,
+      color-mix(
+        in oklab,
+        var(--workbench-composer-foreground) var(--appearance-contrast-base),
+        var(--workbench-composer-background)
+      ),
+      var(--appearance-contrast-target) var(--appearance-contrast-boost)
+    );
+    --contrast-muted-foreground: var(--composer-readable);
+    --contrast-placeholder: var(--composer-readable);
+    --contrast-secondary-label: var(--composer-readable);
+    --contrast-icon-muted: var(--composer-readable);
+    color: var(--contrast-foreground);
+  }
+
   [data-chat-pane-title-bar] {
     background-color: var(--workbench-title-bar-background);
     color: var(--workbench-title-bar-foreground);

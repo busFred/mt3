@@ -835,4 +835,13 @@ Expect passing tests:
 vp test run apps/web/src/workspaces/mentionPlace.test.ts apps/web/src/workspaces/projectsElsewhere.logic.test.ts
 ```
 
+**The message box has the theme's input color** in the VS Code-like layout: `input.background`, else VS
+Code's own default (white in light), never a computed gray, and its row of buttons has the color of the
+sidebar's title. A theme imported earlier gets both without a new import. Built-in themes keep their
+look. Expect passing tests:
+
+```bash
+vp test run packages/shared/src/vscodeThemeImport.test.ts -t 'message box|imported earlier'
+```
+
 When the owner decides something new like this, add it here in the same commit.

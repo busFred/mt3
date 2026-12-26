@@ -3,6 +3,7 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
+import { withComposerThemeColors } from "@t3tools/shared/composerThemeColors";
 import { msg } from "gt-react";
 import {
   canonicalizeThemeDefinition as canonicalizeSharedThemeDefinition,
@@ -826,7 +827,7 @@ export function getThemeColorVariable(role: ThemeColorRole): string {
   return APP_THEME_VARIABLES[role];
 }
 
-/** index.css draws the tabs with these only while a theme has them. */
+/** index.css draws the tabs and the message box with these only while a theme has them. */
 function applyWorkbenchColors(root: HTMLElement, colors: ThemeWorkbench | undefined): void {
   root.toggleAttribute("data-workbench-colors", colors !== undefined);
   for (const [name, variable] of Object.entries(THEME_WORKBENCH_COLORS)) {
@@ -856,7 +857,7 @@ export function applyThemeColorPreview(
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
   applyContextChipVariables(root, colors);
-  applyWorkbenchColors(root, workbench?.[appearance]);
+  applyWorkbenchColors(root, withComposerThemeColors(workbench?.[appearance], colors, appearance));
   applyThemeCss(css);
   // A draft has no published wallpaper, so the stored theme's must not show under it.
   applyThemeBackground(undefined);
@@ -884,7 +885,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
     applyContextChipVariables(root, colors);
-    applyWorkbenchColors(root, palette.workbench?.[mode]);
+    applyWorkbenchColors(root, withComposerThemeColors(palette.workbench?.[mode], colors, mode));
     return;
   }
 

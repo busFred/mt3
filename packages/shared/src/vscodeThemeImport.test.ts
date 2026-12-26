@@ -1,3 +1,4 @@
+import { withComposerThemeColors } from "./composerThemeColors.ts";
 import { describe, expect, it } from "vite-plus/test";
 import { themeColorToHex } from "./themeColors.ts";
 import { getThemeColorsForMode, parseThemeFile, THEME_FILE_VERSION } from "./themeFile.ts";
@@ -222,12 +223,63 @@ describe("VS Code theme import", () => {
         // 70 % of the active one is #666869 here, a little too faint to read.
         tabInactiveForeground: "#646566",
         tabBorder: "#f3f3f3",
+        composerBackground: "#ffffff",
+        composerForeground: "#14161b",
+        composerPlaceholder: "#5c5e64",
+        composerBarBackground: "#f3f3f3",
+        composerBarForeground: "#14161b",
       },
     });
     const file = JSON.parse(
       JSON.stringify({ ...theme, name: theme.label, version: THEME_FILE_VERSION }),
     );
     expect(parseThemeFile(file).workbench).toEqual(theme.workbench);
+  });
+
+  it("colors the message box as VS Code colors its inputs", () => {
+    const composerOf = (type: string, colors: Record<string, string>) =>
+      parseVsCodeThemeFile({ name: "Box", type, colors }).workbench?.[
+        type.endsWith("ark") || type === "hc-black" ? "dark" : "light"
+      ];
+    expect(
+      composerOf("light", {
+        "editor.background": "#e8ebec",
+        "input.background": "#fafafa",
+        "input.placeholderForeground": "#cccccc",
+        "panel.border": "#aaaaaa",
+        "widget.border": "#bbbbbb",
+        "sideBar.background": "#dbdbdb",
+        "sideBarTitle.background": "#cfcfcf",
+      }),
+    ).toMatchObject({
+      composerBackground: "#fafafa",
+      // Moved from #cccccc until it reads at 4.5:1.
+      composerPlaceholder: "#737373",
+      composerBorder: "#bbbbbb",
+      composerBarBackground: "#cfcfcf",
+    });
+    expect(composerOf("dark", { "editor.background": "#1f1f1f" })).toMatchObject({
+      composerBackground: "#3c3c3c",
+      composerBarBackground: "#252526",
+    });
+    expect(composerOf("hc-black", { "editor.background": "#000000" })).toMatchObject({
+      composerBackground: "#000000",
+      composerBorder: "#6fc3df",
+    });
+  });
+
+  it("gives a theme imported earlier the default box and its own sidebar color", () => {
+    const { colors } = parseVsCodeThemeFile({
+      name: "Gray",
+      colors: { "editor.background": "#e8ebec", "sideBar.background": "#dbdbdb" },
+    });
+    const earlier = { tabsBackground: "#dddddd" };
+    expect(withComposerThemeColors(earlier, colors, "light")).toMatchObject({
+      ...earlier,
+      composerBackground: "#ffffff",
+      composerBarBackground: "#dbdbdb",
+    });
+    expect(withComposerThemeColors(undefined, colors, "light")).toBeUndefined();
   });
 
   it("pairs light and dark files from one family into dual-mode themes", () => {

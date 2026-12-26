@@ -170,11 +170,12 @@ The layout has its own default font and sizes (`appearanceFonts.ts`, mirrored in
 - Selawik has Latin letters only. `ascent-override` in `selawik.css` gives it Segoe UI's line box, so
   both lay out the same. The first page waits up to a second for it.
 
-## Theme colors of tabs
+## Theme colors of tabs and the message box
 
-A VS Code theme's tab and title bar colors are in `workbench` of a theme, not in its color roles:
+A VS Code theme's tab, title bar and message box colors are in `workbench` of a theme, not in its color roles:
 an older version refuses a whole theme over one role it does not know. `index.css` uses them only
-under `[data-workbench-colors]`, so other themes keep their look.
+under `[data-workbench-colors]`, so other themes keep their look. A theme imported before the message
+box had colors gets them when it is applied (`withComposerThemeColors`), so nobody imports again.
 
 ## Windows in the VS Code-like layout
 
