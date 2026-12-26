@@ -636,7 +636,7 @@ needs a new field. `questionAnswers.ts` alone writes and reads them. Expect pass
 
 ```bash
 vp test run packages/shared/src/questionAnswers.test.ts apps/web/src/questionAnswers.test.ts apps/web/src/questionAttachments.test.ts
-git grep -l 'Note on \$' -- apps/*/src packages/*/src ':!*.test.*' ':!apps/web/src/components'
+git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 ```
 
 **The large question window stays inside the app and is resized** by its edges, corners and the line between
