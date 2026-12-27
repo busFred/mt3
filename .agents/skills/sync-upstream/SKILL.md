@@ -846,6 +846,14 @@ above. Expect one line:
 grep -n 'isElectron && !layout && "drag-region"' apps/web/src/components/sidebar/SidebarChrome.tsx
 ```
 
+**A hint never covers what it explains.** In the VS Code-like layout every hint in the session list, its bottom
+strip too, opens beside the list at the height of its row, at the other side when there is no room. A hint
+that only repeats text shown in full is not opened. Expect three lines:
+
+```bash
+grep -n 'BESIDE_LIST' apps/web/src/components/ui/shared-tooltip.tsx
+```
+
 **A right-click opens a menu only where there is something for it.** In the app's own windows: a text
 field (spelling, Cut, Copy, Paste, Select All), selected text (Copy), a link, an e-mail address or a
 picture. Pages in the built-in browser keep the full menu. Ctrl/Cmd+A outside a field, terminal or file
