@@ -2033,12 +2033,10 @@ export default function ThreadTerminalDrawer({
       pointerId: event.pointerId,
       pointerType: event.pointerType,
       startY: event.clientY,
-      startHeight: folded
-        ? (event.currentTarget.parentElement?.offsetHeight ?? drawerHeight)
-        : drawerHeight,
+      startHeight: folded ? (drawerRef.current?.offsetHeight ?? drawerHeight) : drawerHeight,
       height: drawerHeight,
       folded,
-      drawer: event.currentTarget.parentElement,
+      drawer: drawerRef.current,
     };
   };
 

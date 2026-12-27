@@ -2043,7 +2043,9 @@ it("folds the terminal below the chat to its title row, and moves it to the side
   expect(drawer().contains(document.elementFromPoint(left + 40, top + 4))).toBe(true);
   edge.setPointerCapture = () => {};
   pointer(edge, "pointerdown", 500, top);
+  const height = drawer().offsetHeight;
   pointer(edge, "pointermove", 500, top + 20);
+  expect(drawer().offsetHeight).toBe(height - 20);
   pointer(edge, "pointermove", 500, window.innerHeight - 20);
   await vi.waitFor(() => expect(drawer().offsetHeight).toBeLessThan(50));
   pointer(edge, "pointerup", 500, window.innerHeight - 20);
@@ -2592,13 +2594,22 @@ it("shows one thread in the main window and in a workspace, each with its own li
   await vi.waitFor(() => expect(drawers()).toEqual([0, 1]), FIRST_DRAW);
   // Taken out of the workspace into a window of its own, it goes back to the workspace.
   const terminal = { kind: "tool", threadRef, surfaceId: `terminal:${TOOL_TERMINAL_ID}` } as const;
-  await use(view);
-  await act(() => moveDrawerTerminalToNewWindow(terminal));
-  await vi.waitFor(() => expect(drawers()).toEqual([0, 0]), FIRST_DRAW);
-  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(2));
-  await act(() => moveTerminalToDrawer(terminal));
-  await vi.waitFor(() => expect(drawers()).toEqual([0, 1]), FIRST_DRAW);
-  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(1));
+  for (const mainHasDrawer of [false, true]) {
+    await use(view);
+    await act(() => moveDrawerTerminalToNewWindow(terminal));
+    await vi.waitFor(() => expect(drawers()).toEqual([0, 0]), FIRST_DRAW);
+    await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(2));
+    if (mainHasDrawer) {
+      await use(window);
+      await act(() =>
+        useTerminalUiStateStore.getState().ensureTerminal(threadRef, "second", { open: true }),
+      );
+      await vi.waitFor(() => expect(drawers()).toEqual([1, 0]), FIRST_DRAW);
+    }
+    await act(() => moveTerminalToDrawer(terminal));
+    await vi.waitFor(() => expect(drawers()).toEqual([0, 1]), FIRST_DRAW);
+    await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(1));
+  }
   await act(() => useTerminalUiStateStore.getState().setTerminalOpen(threadRef, false));
 
   // Both windows host the thread's dialogs; only the one it was opened in shows it.

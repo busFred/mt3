@@ -78,6 +78,7 @@ import {
   useRightPanelStore,
 } from "./rightPanelStore";
 import { mSource as m } from "gt-react";
+import { bringHere } from "./onePlace";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readThreadShell } from "./state/entities";
 import { leaveTabFront, readShownTabs, readTabFront } from "./tabFront";
@@ -989,6 +990,8 @@ export function moveTerminalToDrawer(tab: PaneTab) {
   if (leavesWindow) continueInPaneWindow(windowId);
   useRightPanelStore.getState().closeSurface(threadRef, surface.id);
   setThreadDrawerOpen(mainRouter, threadRef, windowId, true);
+  // Another window can have the drawer open already.
+  bringHere(scopedThreadKey(threadRef), paneWindowView(windowId) ?? window);
 }
 
 /** Whether a tab's menu offers a window. A page's does, to say why it has to stay. */
