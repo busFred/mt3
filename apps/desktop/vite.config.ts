@@ -134,6 +134,8 @@ export default defineConfig({
       entry: ["src/main.ts"],
       plugins: [rawAssets],
       clean: true,
+      // jsonc-parser's UMD main requires its own files at runtime, which the bundle cannot follow.
+      alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
         neverBundle: isMainProcessExternal,
