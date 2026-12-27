@@ -245,15 +245,17 @@ export function backgroundWorkNowItems(
 ): { readonly userAction: ThreadNowItem | null; readonly background: ThreadNowItem | null } {
   const forUser = input.tasks.filter((task) => task.needsUserAction === true);
   const background = input.tasks.filter((task) => task.needsUserAction !== true);
+  // Stop ends the work on both lines, so either one that changes takes the first click back.
+  const stopTarget = [input.threadId, ...input.tasks.map(({ taskId }) => taskId).sort()].join(" ");
   return {
     // One Stop interrupts the whole run, so it goes on one line only.
     userAction: backgroundWorkNowItem(
-      { ...input, tasks: forUser, showStop: background.length === 0 },
+      { ...input, stopTarget, tasks: forUser, showStop: background.length === 0 },
       true,
       resolve,
     ),
     background: backgroundWorkNowItem(
-      { ...input, tasks: background, showStop: true },
+      { ...input, stopTarget, tasks: background, showStop: true },
       false,
       resolve,
     ),
@@ -279,7 +281,7 @@ interface BackgroundWorkNowInput {
 }
 
 function backgroundWorkNowItem(
-  input: BackgroundWorkNowInput & { readonly showStop: boolean },
+  input: BackgroundWorkNowInput & { readonly showStop: boolean; readonly stopTarget: string },
   forUser: boolean,
   resolve: MessageResolver,
 ): ThreadNowItem | null {
@@ -326,7 +328,7 @@ function backgroundWorkNowItem(
     );
   const stop = input.showStop ? (
     <HarmInlineButton
-      target={[input.threadId, ...input.tasks.map(({ taskId }) => taskId).sort()].join(" ")}
+      target={input.stopTarget}
       hint={
         rows.length === 1
           ? resolve(msg("Still running. Click again to stop it."))
