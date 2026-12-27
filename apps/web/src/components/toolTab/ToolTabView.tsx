@@ -12,7 +12,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { useGT } from "gt-react";
-import { useEffect, useState, type ComponentProps } from "react";
+import { use, useEffect, useState, type ComponentProps } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { ComposerHandleContext } from "../../composerHandleContext";
@@ -59,6 +59,7 @@ import { useEnvironment } from "../../state/environments";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellStatus } from "../../state/shell";
+import { TerminalBarContext } from "../../terminalBar";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { isThreadRouteSnapshotAuthoritative } from "../../threadRoutes";
 import { MAX_TERMINALS_PER_GROUP } from "../../types";
@@ -148,6 +149,42 @@ export function useToolThread(threadRef: ScopedThreadRef) {
 
 type ToolThread = ReturnType<typeof useToolThread>;
 
+function useTakesMessages(threadRef: ScopedThreadRef, shell: ToolThread["shell"]) {
+  const canOperateThread = useEnvironmentScope(
+    threadRef.environmentId,
+    AuthOrchestrationOperateScope,
+  );
+  const sideThreadKind = sideThreadKindOf(shell);
+  return (
+    !hasNoThread(threadRef) &&
+    canOperateThread &&
+    (sideThreadKind === null || sideThreadComposer(sideThreadKind) === "composer")
+  );
+}
+
+/** Adds selected terminal text to a thread's message box, or to its draft while no chat shows it. */
+export function useAddTerminalContext(threadRef: ScopedThreadRef) {
+  const gt = useGT();
+  const { shell, draftTarget } = useToolThread(threadRef);
+  const chat = useMountedThreadChat(threadRef);
+  const takesMessages = useTakesMessages(threadRef, shell);
+  return {
+    canAdd: chat !== null || (takesMessages && (shell !== null || draftTarget !== threadRef)),
+    addTerminalContext: (selection: TerminalContextSelection) => {
+      if (chat !== null) {
+        chat.composerRef.current?.addTerminalContext(selection);
+        return;
+      }
+      const added = takesMessages && addTerminalContextToDraft(threadRef, draftTarget, selection);
+      toastManager.add(
+        added
+          ? { type: "success", title: gt`Added to this chat's draft` }
+          : { type: "error", title: gt`Unable to add to chat` },
+      );
+    },
+  };
+}
+
 function ToolSurface({
   threadRef,
   surface,
@@ -169,12 +206,13 @@ function ToolSurface({
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const serverConfig = useEnvironment(environmentId)?.serverConfig ?? null;
   const settings = useEnvironmentSettings(environmentId);
-  const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
+  const terminalBar = use(TerminalBarContext);
   const terminalOpen = useTerminalUiStateStore(
     (state) =>
-      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef).terminalOpen,
+      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, terminalBar ?? threadRef)
+        .terminalOpen,
   );
   const { surfaceIds: pendingSurfaceIds, onPendingChange } = useUnsavedFileSurfaces(
     environmentId,
@@ -189,33 +227,12 @@ function ToolSurface({
   const isLinkedThread = surface.kind === "linked-thread";
   const hasSubagents = useThreadHasSubagents(isLinkedThread ? thread.serverThreadRef : null);
 
-  const sideThreadKind = sideThreadKindOf(shell);
   const hasChat = !hasNoThread(threadRef);
-  const takesMessages =
-    hasChat &&
-    canOperateThread &&
-    (sideThreadKind === null || sideThreadComposer(sideThreadKind) === "composer");
+  const takesMessages = useTakesMessages(threadRef, shell);
   const composerDraftTarget = chat?.draftTarget ?? thread.draftTarget;
-  const terminal = useToolTerminal(threadRef, surface, (selection) => {
-    if (chat !== null) {
-      chat.composerRef.current?.addTerminalContext(selection);
-      return;
-    }
-    const added =
-      takesMessages && addTerminalContextToDraft(threadRef, thread.draftTarget, selection);
-    toastManager.add(
-      added
-        ? { type: "success", title: gt`Added to this chat's draft` }
-        : { type: "error", title: gt`Unable to add to chat` },
-    );
-  });
-  useTerminalTabShortcuts(
-    // The chat hears only its own window's keys.
-    focused && surface.kind === "terminal" && chat?.view !== view,
-    view,
-    threadRef,
-    terminal,
-  );
+  const { addTerminalContext } = useAddTerminalContext(threadRef);
+  const terminal = useToolTerminal(threadRef, surface, addTerminalContext);
+  useTerminalTabShortcuts(focused && surface.kind === "terminal", view, threadRef, terminal);
   const getShortcutContext = useStableCallback(
     () =>
       chat?.getShortcutContext() ?? {
@@ -447,7 +464,6 @@ function useToolTerminal(
   };
 }
 
-/** A mounted chat runs its thread's terminal keys; without one, the focused terminal tab does. */
 function useTerminalTabShortcuts(
   enabled: boolean,
   view: Window,
@@ -461,7 +477,7 @@ function useTerminalTabShortcuts(
     "onSplitTerminal" | "onSplitTerminalVertical" | "onNewTerminal"
   >,
 ) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the terminal keys while no chat of the thread does
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the focused terminal tab owns the terminal keys
   useEffect(() => {
     if (!enabled) return;
     const handle = (run: () => unknown) => (event: KeyboardEvent) => {

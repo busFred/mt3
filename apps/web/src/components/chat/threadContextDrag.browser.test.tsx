@@ -226,7 +226,10 @@ describe("useThreadContextDrop", () => {
       [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
     };
     // Only what the actions use; no route is a chat, so none is left.
-    const router = { state: { matches: [] }, navigate: () => Promise.resolve() };
+    const router = {
+      state: { matches: [], location: { pathname: "/" } },
+      navigate: () => Promise.resolve(),
+    };
     installChatPaneNavigation(router as unknown as AnyRouter);
     const main = ["a", "b"].reduce(
       (layout, id) => openChatTab(layout, chat(id), "pinned"),

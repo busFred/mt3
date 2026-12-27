@@ -87,7 +87,7 @@ This layout has no right panel, so these shortcuts act on tabs and groups instea
 
 With [several windows](./appearance.md#use-several-windows), these shortcuts act on the window that has the keyboard.
 
-With the keyboard in the terminal drawer, `mod+W` closes that drawer's terminal, not the chat above it.
+With the keyboard in the terminal bar, `mod+W` closes the terminal there, not the chat above it.
 
 Browsers may reserve these keys. In Settings → Keyboard → All shortcuts, rebind `thread.jump.1` through `thread.jump.9` and `rightPanel.close` to use other keys.
 

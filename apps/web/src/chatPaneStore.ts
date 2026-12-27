@@ -3,12 +3,14 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import {
   allPaneTabs,
+  barAfter,
   closedWorkspaceTabs,
   EMPTY_CHAT_PANE_LAYOUT,
   keepPaneTabsUnique,
   MAIN_PANE_WINDOW,
   migrateV1ChatPaneLayout,
   migrateV2ChatPaneLayout,
+  namePaneWindowBars,
   normalizePaneLayouts,
   paneWindowIds,
   rememberFocusedChat,
@@ -20,7 +22,11 @@ import {
   type PaneLayouts,
 } from "./chatPaneLayout.logic";
 import { resolveStorage, type StateStorage } from "./lib/storage";
+import { randomUUID } from "./lib/utils";
 import { PANE_STORAGE_KEY, readSavedPaneLayout, setPaneDraftOwners } from "./paneDrafts";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { terminalBarName, terminalBarRef } from "./terminalBar";
+import { useTerminalUiStateStore } from "./terminalUiStateStore";
 
 function persistedLayout(value: unknown) {
   return value && typeof value === "object" && "layout" in value ? value.layout : undefined;
@@ -72,9 +78,26 @@ const retainPaneDrafts = () => {
 retainPaneDrafts();
 useChatPaneStore.subscribe(retainPaneDrafts);
 
+/** Gives the terminals of a window that is gone to the bar that takes over from it. */
+function keepBarTerminals(before: PaneLayouts) {
+  const layouts = useChatPaneStore.getState();
+  const terminals = useTerminalUiStateStore.getState();
+  for (const key of Object.keys(terminals.terminalUiStateByThreadKey)) {
+    const barRef = parseScopedThreadKey(key);
+    const bar = barRef && terminalBarName(barRef);
+    if (!barRef || !bar) continue;
+    const next = barAfter(layouts, before, bar);
+    if (next === bar) continue;
+    terminals.moveTerminalsToBar(barRef, terminalBarRef(next));
+    terminals.removeTerminalUiState(barRef);
+  }
+}
+
+const nameBars = (layouts: PaneLayouts) => namePaneWindowBars(layouts, randomUUID);
+
 export function updatePaneLayouts(update: (layouts: PaneLayouts) => PaneLayouts) {
   const layouts = useChatPaneStore.getState();
-  const next = keepPaneTabsUnique(update(layouts), layouts);
+  const next = nameBars(keepPaneTabsUnique(update(layouts), layouts));
   if (next === layouts) return;
   useChatPaneStore.setState(
     rememberFocusedTools(
@@ -84,7 +107,12 @@ export function updatePaneLayouts(update: (layouts: PaneLayouts) => PaneLayouts)
       ),
     ),
   );
+  keepBarTerminals(layouts);
 }
+
+// Windows of an older version, and bars whose window did not come back.
+useChatPaneStore.setState(nameBars);
+keepBarTerminals(useChatPaneStore.getState());
 
 export function updateChatPaneLayout(
   update: (layout: ChatPaneLayout) => ChatPaneLayout,

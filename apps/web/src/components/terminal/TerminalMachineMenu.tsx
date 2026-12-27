@@ -1,8 +1,9 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T } from "gt-react";
 import { type MouseEvent, type ReactNode, useState } from "react";
 
-import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useToolThread } from "../toolTab/ToolTabView";
 import {
@@ -14,14 +15,13 @@ import {
   MenuItemLabel,
   MenuPopup,
 } from "../ui/menu";
-import { addMachineTerminalToDrawer } from "./drawerMachineTerminals";
+import { startTerminalOn } from "./drawerTerminals";
 import {
   canStartTerminal,
   type TerminalMachine,
   useTerminalMachines,
   useTerminalStartLabel,
 } from "./terminalMachines";
-import { useThreadTerminalActions } from "./useThreadTerminalActions";
 
 /** The machines a terminal can start on, each with the folder it starts in or why it cannot. */
 export function TerminalMachineItems({
@@ -47,24 +47,37 @@ export function TerminalMachineItems({
   ));
 }
 
-/** The machines for a new terminal below a chat. Empty while there is no choice to make. */
-export function useDrawerMachines(threadRef: ScopedThreadRef): ReadonlyArray<TerminalMachine> {
-  const { project } = useToolThread(threadRef);
-  const machines = useTerminalMachines({ environmentId: threadRef.environmentId, project });
-  return project !== null && machines.filter(canStartTerminal).length > 1 ? machines : [];
+/** Stands in for the chat of a window that has none in front. No environment has this id. */
+export const NO_CHAT = scopeThreadRef(EnvironmentId.make("no-chat"), ThreadId.make("no-chat"));
+
+/**
+ * The machines for a new terminal in a drawer that starts them for this chat, or for none. Empty
+ * while there is no choice to make.
+ */
+export function useDrawerMachines(chatRef: ScopedThreadRef | null): ReadonlyArray<TerminalMachine> {
+  const { project } = useToolThread(chatRef ?? NO_CHAT);
+  const machines = useTerminalMachines(
+    chatRef && { environmentId: chatRef.environmentId, project },
+  );
+  return machines.filter(canStartTerminal).length > 1 ? machines : [];
 }
 
-/** The list that opens a new terminal below a chat, on the machine that is picked. */
+interface DrawerPlace {
+  /** The drawer the terminal opens in, below a chat or at the bottom of a window. */
+  readonly drawerRef: ScopedThreadRef;
+  /** The chat whose folder its machine starts in. */
+  readonly chatRef: ScopedThreadRef | null;
+}
+
+/** The list that opens a new terminal in a drawer, on the machine that is picked. */
 export function DrawerMachinesPopup({
-  threadRef,
+  drawerRef,
+  chatRef,
   machines,
-  onOpenHere,
   onOpened,
   ...place
-}: {
-  readonly threadRef: ScopedThreadRef;
+}: DrawerPlace & {
   readonly machines: ReadonlyArray<TerminalMachine>;
-  readonly onOpenHere: () => void;
   readonly onOpened?: (() => void) | undefined;
 } & Pick<Parameters<typeof MenuPopup>[0], "anchor" | "side" | "align">) {
   return (
@@ -75,9 +88,8 @@ export function DrawerMachinesPopup({
         </MenuGroupLabel>
         <TerminalMachineItems
           machines={machines}
-          onOpen={({ environmentId, cwd }) => {
-            if (cwd === null) onOpenHere();
-            else addMachineTerminalToDrawer(threadRef, { environmentId, cwd });
+          onOpen={(machine) => {
+            startTerminalOn(drawerRef, chatRef, machine);
             onOpened?.();
           }}
         />
@@ -86,43 +98,21 @@ export function DrawerMachinesPopup({
   );
 }
 
-function ButtonMachinesPopup({
-  threadRef,
-  ...popup
-}: Omit<Parameters<typeof DrawerMachinesPopup>[0], "machines" | "onOpenHere">) {
-  const { launchTerminal } = useThreadTerminalActions(threadRef);
-  return (
-    <DrawerMachinesPopup
-      {...popup}
-      threadRef={threadRef}
-      machines={useDrawerMachines(threadRef)}
-      onOpenHere={() => {
-        void launchTerminal({
-          place: (terminalId) =>
-            useTerminalUiStateStore.getState().newTerminal(threadRef, terminalId),
-        })?.result;
-      }}
-    />
-  );
-}
-
-/** Gives a button that shows the terminals below a chat the same list as its right-click menu. */
+/** Gives a button that shows a drawer the same list as its right-click menu. */
 export function TerminalButtonMenu({
-  threadRef,
   children,
   ...popup
 }: {
-  readonly threadRef: ScopedThreadRef;
   readonly children: (
     openMenu: ((event: MouseEvent<HTMLElement>) => void) | undefined,
   ) => ReactNode;
-} & Omit<Parameters<typeof ButtonMachinesPopup>[0], "anchor">) {
-  const hasChoice = useDrawerMachines(threadRef).length > 0;
+} & Omit<Parameters<typeof DrawerMachinesPopup>[0], "machines" | "anchor">) {
+  const machines = useDrawerMachines(popup.chatRef);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <>
       {children(
-        hasChoice
+        machines.length > 0
           ? (event) => {
               event.preventDefault();
               setAnchor(event.currentTarget);
@@ -130,7 +120,7 @@ export function TerminalButtonMenu({
           : undefined,
       )}
       <Menu open={anchor !== null} onOpenChange={(open) => (open ? null : setAnchor(null))}>
-        {anchor ? <ButtonMachinesPopup {...popup} threadRef={threadRef} anchor={anchor} /> : null}
+        {anchor ? <DrawerMachinesPopup {...popup} machines={machines} anchor={anchor} /> : null}
       </Menu>
     </>
   );

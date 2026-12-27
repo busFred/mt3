@@ -1,4 +1,3 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -103,7 +102,7 @@ import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
-import type { DrawerMachineTerminalView } from "./terminal/drawerMachineTerminals";
+import type { DrawerTerminalView } from "./terminal/drawerTerminals";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminal/terminalInputWriter";
 import { useAtomCommand } from "../state/use-atom-command";
 import { preventTerminalCloseShortcut } from "../lib/terminalCloseShortcut";
@@ -122,15 +121,17 @@ import {
 } from "../appearanceFonts";
 import { isPressMove } from "~/lib/pressPointer";
 import { useVscodeLayout } from "../vscodeLayout";
-import { composerRoom, useComposerHeight } from "./chat/ComposerResizeHandle";
-import { TERMINAL_DRAWER_ATTRIBUTE } from "./chat/threadContextDrag";
+import { useComposerHeight } from "./chat/ComposerResizeHandle";
+import { isMachineTerminals } from "../machineTerminals";
 
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT_RATIO = 0.75;
 
+type VscodeLayout = NonNullable<ReturnType<typeof useVscodeLayout>>;
+
 interface DrawerLayout {
   viewportHeight: number;
-  chatColumnHeight?: number;
+  chatColumnHeight?: number | undefined;
   headerHeight?: number;
   composerHeight?: number;
 }
@@ -165,10 +166,13 @@ function chatColumnOf(drawer: HTMLElement | null): HTMLElement | null {
   return drawer?.closest<HTMLElement>("[data-chat-column]") ?? null;
 }
 
-function readDrawerLayout(column: HTMLElement | null): Omit<DrawerLayout, "composerHeight"> {
+const readViewportHeight = (element: HTMLElement | null) =>
   // The drawer's own window: a thread pop-out has its own height.
-  const view = column?.ownerDocument.defaultView ?? (typeof window === "undefined" ? null : window);
-  const viewportHeight = view?.innerHeight ?? 0;
+  (element?.ownerDocument.defaultView ?? (typeof window === "undefined" ? null : window))
+    ?.innerHeight ?? 0;
+
+function readDrawerLayout(column: HTMLElement | null): Omit<DrawerLayout, "composerHeight"> {
+  const viewportHeight = readViewportHeight(column);
   if (!column) return { viewportHeight };
   return {
     viewportHeight,
@@ -487,8 +491,9 @@ export function shouldHandleTerminalExit(
 interface TerminalViewportProps {
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
-  /** The chat it is shown below, when the terminal is not that chat's own. */
+  /** The drawer it is in and its id there, when the drawer is not its own thread's. */
   drawerRef?: ScopedThreadRef | undefined;
+  drawerTerminalId?: string | undefined;
   threadId: ThreadId;
   terminalId: string;
   terminalLabel: string;
@@ -528,6 +533,7 @@ function TerminalSessionViewport({
   drawerRef = threadRef,
   threadId,
   terminalId,
+  drawerTerminalId = terminalId,
   terminalLabel,
   cwd,
   worktreePath,
@@ -736,8 +742,8 @@ function TerminalSessionViewport({
   useLayoutEffect(() => {
     if (terminalRef.current) terminalRef.current.input.readOnly = !canOperateTerminal;
     if (canOperateTerminal && visibleRef.current)
-      consumePendingTerminalFocus(drawerRef, terminalId);
-  }, [canOperateTerminal, terminalId, drawerRef]);
+      consumePendingTerminalFocus(drawerRef, drawerTerminalId);
+  }, [canOperateTerminal, drawerTerminalId, drawerRef]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the imperative terminal's hovered link after filesystem metadata or editor permissions change
   useEffect(() => {
@@ -756,8 +762,8 @@ function TerminalSessionViewport({
     visibleRef.current = visible;
     terminalRef.current?.setVisible(visible);
     // A request made while this viewport was hidden could not focus it.
-    if (visible) consumePendingTerminalFocus(drawerRef, terminalId);
-  }, [terminalId, drawerRef, visible]);
+    if (visible) consumePendingTerminalFocus(drawerRef, drawerTerminalId);
+  }, [drawerTerminalId, drawerRef, visible]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies font family and size changes to the live Ghostty terminal surface
   useEffect(() => {
@@ -1369,11 +1375,11 @@ function TerminalSessionViewport({
     // waits for the grant or for the viewport to show when it cannot focus yet.
     if (autoFocus && !autoFocusedRef.current) {
       autoFocusedRef.current = true;
-      focusTerminal(drawerRef, terminalId);
+      focusTerminal(drawerRef, drawerTerminalId);
     }
     const unregister = registerTerminalFocusTarget({
       threadRef: drawerRef,
-      terminalId,
+      terminalId: drawerTerminalId,
       element: mount,
       focus,
     });
@@ -1503,8 +1509,16 @@ interface ThreadTerminalDrawerProps {
   keybindings: ResolvedKeybindingsConfig;
   terminalLabelsById?: ReadonlyMap<string, string>;
   terminalLaunchLocationsById?: ReadonlyMap<string, TerminalLaunchLocation>;
-  /** The terminals below a chat that run on another machine. */
-  machineTerminals?: ReadonlyMap<string, DrawerMachineTerminalView>;
+  /** Those of the drawer that are not the thread's own. In a window's bar, all of them. */
+  terminals?: ReadonlyMap<string, DrawerTerminalView>;
+  /** For a window's bar, which stands below the groups of the window and not below a chat. */
+  bar?: {
+    /** The chat in front, whose folder a new terminal starts in. */
+    readonly chatRef: ScopedThreadRef | null;
+    readonly canStart: boolean;
+    /** Changes with the groups above, whose heights the bar leaves. */
+    readonly groups: unknown;
+  };
 }
 
 function FloatingTerminalToolbar({ children }: { children: ReactNode }) {
@@ -1572,7 +1586,7 @@ function TerminalSplitPanes({
   advancedTypography,
   threadRef,
   threadId,
-  machineTerminals,
+  terminals,
   onAddTerminalContext,
   visible,
   keybindings,
@@ -1587,7 +1601,7 @@ function TerminalSplitPanes({
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
   threadId: ThreadId;
-  machineTerminals: ReadonlyMap<string, DrawerMachineTerminalView> | undefined;
+  terminals: ReadonlyMap<string, DrawerTerminalView> | undefined;
   onAddTerminalContext?: ((selection: TerminalContextSelection) => void) | undefined;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
@@ -1607,8 +1621,8 @@ function TerminalSplitPanes({
       }
     >
       {terminalIds.map((terminalId) => {
-        const terminalLaunchLocation = resolveLaunchLocation(terminalId);
-        const machineRef = machineTerminals?.get(terminalId)?.threadRef;
+        const own = terminals?.get(terminalId);
+        const launch = own ? own.launch : resolveLaunchLocation(terminalId);
         return (
           <div
             key={terminalId}
@@ -1624,25 +1638,26 @@ function TerminalSplitPanes({
             }}
           >
             <div className="h-full">
-              <TerminalViewport
-                advancedTypography={advancedTypography}
-                threadRef={machineRef ?? threadRef}
-                drawerRef={machineRef && threadRef}
-                threadId={machineRef?.threadId ?? threadId}
-                terminalId={terminalId}
-                terminalLabel={terminalLabelById.get(terminalId) ?? gt`Terminal`}
-                cwd={terminalLaunchLocation.cwd}
-                {...(terminalLaunchLocation.worktreePath !== undefined
-                  ? { worktreePath: terminalLaunchLocation.worktreePath }
-                  : {})}
-                {...(terminalLaunchLocation.runtimeEnv
-                  ? { runtimeEnv: terminalLaunchLocation.runtimeEnv }
-                  : {})}
-                onSessionExited={() => onCloseTerminal(terminalId, threadRef)}
-                onAddTerminalContext={onAddTerminalContext}
-                visible={visible}
-                keybindings={keybindings}
-              />
+              {launch === null ? null : (
+                <TerminalViewport
+                  advancedTypography={advancedTypography}
+                  threadRef={own?.threadRef ?? threadRef}
+                  drawerRef={threadRef}
+                  drawerTerminalId={terminalId}
+                  threadId={own?.threadRef.threadId ?? threadId}
+                  terminalId={own?.terminalId ?? terminalId}
+                  terminalLabel={terminalLabelById.get(terminalId) ?? gt`Terminal`}
+                  cwd={launch.cwd}
+                  {...(launch.worktreePath !== undefined
+                    ? { worktreePath: launch.worktreePath }
+                    : {})}
+                  {...(launch.runtimeEnv ? { runtimeEnv: launch.runtimeEnv } : {})}
+                  onSessionExited={() => onCloseTerminal(terminalId, threadRef)}
+                  onAddTerminalContext={onAddTerminalContext}
+                  visible={visible}
+                  keybindings={keybindings}
+                />
+              )}
             </div>
           </div>
         );
@@ -1787,16 +1802,18 @@ export default function ThreadTerminalDrawer({
   keybindings,
   terminalLabelsById,
   terminalLaunchLocationsById,
-  machineTerminals,
+  terminals,
+  bar,
 }: ThreadTerminalDrawerProps) {
   const view = useOwnerWindow();
   const gt = useGT();
   const messages = useMessages();
-  const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
+  const canOperateThread = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
+  const canOperateTerminal = bar ? bar.canStart : canOperateThread;
   const terminalArea = workspaceAreaProps("terminal", 5, gt`Terminal`);
   const isPanel = mode === "panel";
   const hasTabs = useClientSettings((settings) => settings.layoutMode === "vscode");
-  const layout = useVscodeLayout(hasTabs && !isPanel);
+  const layout = useVscodeLayout(hasTabs && bar !== undefined);
   const showsTerminals = visible && !folded;
   const [advancedTypography] = useLocalStorage(
     TYPOGRAPHY_ADVANCED_STORAGE_KEY,
@@ -1817,9 +1834,8 @@ export default function ThreadTerminalDrawer({
     height: number;
     folded: boolean;
     drawer: HTMLElement | null;
-    /** The message box above gives way, from the height it has as the drag starts. */
-    composer: ReturnType<typeof composerRoom>;
-    composerHeight: number;
+    /** The message boxes above give way, from the heights they have as the drag starts. */
+    barDrag: ReturnType<VscodeLayout["startBarDrag"]>;
   } | null>(null);
   const [, setComposerHeight] = useComposerHeight();
 
@@ -1989,12 +2005,19 @@ export default function ThreadTerminalDrawer({
       <X className="size-3.25" />
     </TerminalActionButton>
   );
+  const canOperate = (terminalId: string) =>
+    terminals?.get(terminalId)?.canOperate ?? canOperateTerminal;
+  // A machine's own closes also while the machine is away; its shell is then listed as running.
+  const canClose = (terminalId: string) =>
+    canOperate(terminalId) ||
+    isMachineTerminals(terminals?.get(terminalId)?.threadRef ?? threadRef);
+  const canSplit = canOperate(resolvedActiveTerminalId) && !hasReachedSplitLimit;
   const onSplitTerminalAction = () => {
-    if (!canOperateTerminal || hasReachedSplitLimit) return;
+    if (!canSplit) return;
     onSplitTerminal();
   };
   const onSplitTerminalVerticalAction = () => {
-    if (!canOperateTerminal || hasReachedSplitLimit) return;
+    if (!canSplit) return;
     onSplitTerminalVertical();
   };
   const onNewTerminalAction = () => {
@@ -2002,13 +2025,14 @@ export default function ThreadTerminalDrawer({
     onNewTerminal();
   };
   const confirmCloseTerminal = (terminalId: string) => {
-    const isMachines = machineTerminals?.has(terminalId) === true;
-    if (!canOperateTerminal && !isMachines) return;
+    if (!canClose(terminalId)) return;
+    const owner = terminals?.get(terminalId)?.threadRef ?? threadRef;
     const label = terminalLabelById.get(terminalId) ?? getTerminalLabel(terminalId, messages);
     void confirmTerminalClose([label], view).then((confirmed) => {
       if (
         confirmed &&
-        (isMachines || readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope))
+        (isMachineTerminals(owner) ||
+          readEnvironmentScope(owner.environmentId, AuthTerminalOperateScope))
       ) {
         onCloseTerminal(terminalId, threadRef);
       }
@@ -2027,25 +2051,20 @@ export default function ThreadTerminalDrawer({
       height: drawerHeight,
       folded,
       drawer: drawerRef.current,
-      composer: layout ? composerRoom(chatColumnOf(drawerRef.current)) : null,
-      composerHeight,
+      barDrag: layout?.startBarDrag(drawerRef.current) ?? null,
     };
   };
 
-  /** The most the drawer can take in this drag, and what the message box gives to a height. */
+  /** The most the drawer can take in this drag, and what the message boxes give to a height. */
   const roomInDrag = (
-    { composer, composerHeight }: NonNullable<typeof resizeStateRef.current>,
-    layout: Omit<DrawerLayout, "composerHeight">,
-  ) => {
-    const free = resolveTerminalDrawerMaxHeight({ ...layout, composerHeight });
-    return {
-      max: resolveTerminalDrawerMaxHeight({
-        ...layout,
-        composerHeight: composerHeight - (composer?.most ?? 0),
-      }),
-      giveTo: (height: number) => composer?.give(height - free),
-    };
-  };
+    { barDrag }: NonNullable<typeof resizeStateRef.current>,
+    current: Omit<DrawerLayout, "composerHeight">,
+  ) => ({
+    max: resolveTerminalDrawerMaxHeight(
+      barDrag ? { ...current, chatColumnHeight: barDrag.most() } : { ...current, composerHeight },
+    ),
+    giveTo: (height: number) => barDrag?.giveTo(height),
+  });
 
   const handleResizePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const resizeState = resizeStateRef.current;
@@ -2081,7 +2100,7 @@ export default function ThreadTerminalDrawer({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     resizeState.drawer?.style.removeProperty(DRAG_HEIGHT_PROPERTY);
-    const leftToComposer = resizeState.composer?.height() ?? null;
+    const leftToComposer = resizeState.barDrag?.boxHeight() ?? null;
     if (leftToComposer !== null) setComposerHeight(leftToComposer);
     // A drag that ends where it started keeps the stored preference, which may
     // be taller than the capped height the drag started from.
@@ -2097,19 +2116,24 @@ export default function ThreadTerminalDrawer({
   const drawerLayoutRef = useRef(drawerLayout);
   const updateDrawerLayout = useEffectEvent(
     (column: HTMLElement | null, source: "window" | "column") => {
-      const layout = readDrawerLayout(column);
       const previous = drawerLayoutRef.current;
+      const next: Omit<DrawerLayout, "composerHeight"> = layout
+        ? {
+            viewportHeight: readViewportHeight(drawerRef.current),
+            chatColumnHeight: layout.readBarRoom(drawerRef.current) ?? previous.chatColumnHeight,
+          }
+        : readDrawerLayout(column);
       const heightBudgetChanged =
-        layout.viewportHeight !== previous.viewportHeight ||
-        layout.chatColumnHeight !== previous.chatColumnHeight ||
-        layout.headerHeight !== previous.headerHeight;
+        next.viewportHeight !== previous.viewportHeight ||
+        next.chatColumnHeight !== previous.chatColumnHeight ||
+        next.headerHeight !== previous.headerHeight;
       // The column also reports width-only changes, such as every frame of a
       // right panel drag; the surface refits itself for those.
       if (!heightBudgetChanged && source === "column") return;
-      drawerLayoutRef.current = layout;
+      drawerLayoutRef.current = next;
       const resizeState = resizeStateRef.current;
       if (resizeState && !resizeState.folded) {
-        const room = roomInDrag(resizeState, layout);
+        const room = roomInDrag(resizeState, next);
         const liveHeight = clampDrawerHeight(resizeState.height, room.max);
         room.giveTo(liveHeight);
         if (liveHeight !== resizeState.height) {
@@ -2117,7 +2141,7 @@ export default function ThreadTerminalDrawer({
           resizeState.drawer?.style.setProperty(DRAG_HEIGHT_PROPERTY, `${liveHeight}px`);
         }
       }
-      if (heightBudgetChanged) setDrawerLayout(layout);
+      if (heightBudgetChanged) setDrawerLayout(next);
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the drawer before visible paint and observes window and chat column resizes while visible
@@ -2131,17 +2155,26 @@ export default function ThreadTerminalDrawer({
     const onWindowResize = () => updateDrawerLayout(column, "window");
     onWindowResize();
     const header = column?.querySelector<HTMLElement>("[data-chat-header]");
-    const stopObserving = column
-      ? observeResize(header ? [column, header] : column, () =>
-          updateDrawerLayout(column, "column"),
-        )
-      : undefined;
+    const stopObserving = layout
+      ? layout.observeBarRoom(drawerRef.current, () => updateDrawerLayout(null, "column"))
+      : column
+        ? observeResize(header ? [column, header] : column, () =>
+            updateDrawerLayout(column, "column"),
+          )
+        : undefined;
     view.addEventListener("resize", onWindowResize);
     return () => {
       stopObserving?.();
       view.removeEventListener("resize", onWindowResize);
     };
-  }, [isPanel, visible, view]);
+  }, [
+    isPanel,
+    layout,
+    visible,
+    view,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Other groups above leave a window's bar another room, which must be measured before they show.
+    bar?.groups,
+  ]);
 
   // Beside the drawer, which cuts off what stands out of it: the grip lies mostly above the line, so
   // the tabs under the line keep their clicks and drags.
@@ -2158,19 +2191,20 @@ export default function ThreadTerminalDrawer({
     </div>
   );
 
-  const titleRow = layout && onFoldedChange && (
+  const titleRow = layout && bar && onFoldedChange && (
     <layout.TerminalDrawerTitleRow
-      threadRef={threadRef}
+      drawerRef={threadRef}
+      chatRef={bar.chatRef}
       groups={resolvedTerminalGroups}
       activeTerminalId={resolvedActiveTerminalId}
-      labels={terminalLabelById}
-      machineTerminals={machineTerminals}
+      terminals={terminals}
       folded={folded}
       isRunning={isRunning}
-      canOperate={canOperateTerminal}
+      canStart={canOperateTerminal}
+      canClose={canClose}
       splitLabel={splitTerminalActionLabel}
       splitDownLabel={splitTerminalVerticalActionLabel}
-      splitDisabled={hasReachedSplitLimit}
+      splitDisabled={!canSplit}
       newLabel={newTerminalActionLabel}
       onFoldedChange={onFoldedChange}
       onSelect={onActiveTerminalChange}
@@ -2193,8 +2227,7 @@ export default function ThreadTerminalDrawer({
   const drawerClassName = cn(
     "relative flex min-w-0 flex-col overflow-hidden bg-background",
     isPanel ? "h-full flex-1" : "z-45 shrink-0 border-t border-foreground/17",
-    titleRow &&
-      "border-border data-terminal-drawer-over:after:pointer-events-none data-terminal-drawer-over:after:absolute data-terminal-drawer-over:after:inset-0 data-terminal-drawer-over:after:z-40 data-terminal-drawer-over:after:border-2 data-terminal-drawer-over:after:border-primary/70 data-terminal-drawer-over:after:bg-primary/20",
+    titleRow && "border-border",
   );
 
   if (normalizedTerminalIds.length === 0) {
@@ -2207,7 +2240,6 @@ export default function ThreadTerminalDrawer({
           data-thread-terminal-drawer
           data-terminal-owner={isPanel ? "right-panel" : "drawer"}
           className={drawerClassName}
-          {...(titleRow ? { [TERMINAL_DRAWER_ATTRIBUTE]: scopedThreadKey(threadRef) } : {})}
           style={drawerStyle}
         >
           {titleRow}
@@ -2219,7 +2251,11 @@ export default function ThreadTerminalDrawer({
             className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 py-6 text-center text-sm text-muted-foreground"
           >
             <p>
-              <T>No terminal sessions for this thread yet.</T>
+              {bar ? (
+                <T>No terminal here yet.</T>
+              ) : (
+                <T>No terminal sessions for this thread yet.</T>
+              )}
             </p>
             <Button
               size="xs"
@@ -2244,7 +2280,6 @@ export default function ThreadTerminalDrawer({
         data-thread-terminal-drawer
         data-terminal-owner={isPanel ? "right-panel" : "drawer"}
         className={drawerClassName}
-        {...(titleRow ? { [TERMINAL_DRAWER_ATTRIBUTE]: scopedThreadKey(threadRef) } : {})}
         style={drawerStyle}
       >
         {titleRow}
@@ -2324,7 +2359,7 @@ export default function ThreadTerminalDrawer({
                 advancedTypography={advancedTypography}
                 threadRef={threadRef}
                 threadId={threadId}
-                machineTerminals={machineTerminals}
+                terminals={terminals}
                 onAddTerminalContext={onAddTerminalContext}
                 visible={showsTerminals}
                 keybindings={keybindings}

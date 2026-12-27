@@ -213,11 +213,25 @@ call is checked for `terminal:operate` on the machine it runs on. The traps:
 - No project says where it started. The folder is saved in the surface (`cwd`), and its viewport opens a new
   shell there when the server has restarted.
 - Several apps share the id on one machine, so terminal ids end in a random part.
-- One can stand in a chat's drawer. The drawer's state then notes its machine and folder by terminal id
-  (`machineTerminals`), so code that turns a drawer's id into a session asks `drawerTerminalOwner`. The
-  keyboard focus still goes by the chat.
 - Agents cannot open terminals, on any machine: not supported for any provider. They run commands in their
   own session, under its permission mode; a terminal on another machine would pass that by.
+
+## Terminal bars
+
+A window of the VS Code-like layout has one terminal bar below its groups. The other layouts keep a drawer per
+chat. Both are entries of [`terminalUiStateStore`](../../apps/web/src/terminalUiStateStore.ts): a drawer under
+its chat, a bar under a reserved ref with its window's name ([`terminalBar.ts`](../../apps/web/src/terminalBar.ts)).
+
+- Two chats both name their first terminal `term-1`. In a bar an entry's id is made of owner and id, and
+  `owners` says whose it is. Turn it into a session with `drawerTerminalOf`; never compare terminal ids alone.
+- Window ids change at each start, so a bar's name is `main`, `workspace:<id>`, or `window:<barId>` with the id
+  saved in the layout. A bar whose window is gone gives its terminals to the one `barAfter` names.
+- A drawer's terminals join a bar when their chat is open in a window (`moveDrawersToBars`). Until then they
+  stay under the chat, which is also how the state of older versions and of the other layouts moves over.
+- What opens a terminal for a chat asks `chatTerminalBar` or `placeInDrawer`, which take it out of the bar
+  that has it: two viewports of one shell would each size it and both answer it.
+- A viewport's key has its owner, id and folder. Anything else in it remounts the terminal on a tab change.
+- The bar owns the terminal shortcuts in its window. A chat there registers none.
 
 ## Corners
 
@@ -266,9 +280,9 @@ below. The traps:
   several windows. A tool has one tab at all. "The window of this thread" therefore has no answer
   without asking from where: `findPaneTabWindow` takes the window that asks, and
   `threadPopoutWindow` prefers the window in use, then the main one.
-- What a chat owns once stays once. Its draft, sends and queue are shared by thread. The terminal
-  drawer and a tool's app run in one window (`onePlace.ts`), as two would answer the shell or call
-  the tool twice. What is typed in one window must not open menus in the other: check `workingWindow()`.
+- What a chat owns once stays once. Its draft, sends and queue are shared by thread. A terminal is in
+  one window's bar, as two would answer the shell, and a tool's app runs in one window
+  (`onePlace.ts`), as two would call the tool twice. What is typed in one window must not open menus in the other: check `workingWindow()`.
 - Every mounted chat of a thread runs its effects. One that writes to the server, speaks, opens
   something or shows a dialog must do so in one window: ask `isActingChat` (`threadToolHost.ts`).
 - A workspace's own window has a session list and stays without tabs. Closing it keeps its tabs in

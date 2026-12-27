@@ -1,9 +1,6 @@
 import { cn } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
   BellIcon,
@@ -26,34 +23,21 @@ import {
   isListInFront,
   openListTab,
   paneIdInUse,
-  setThreadDrawerOpen,
+  setTerminalBarOpen,
   subscribeChatPanes,
 } from "../../chatPaneActions";
-import {
-  chatPanes,
-  chatTabKey,
-  MAIN_PANE_WINDOW,
-  windowPaneLayout,
-} from "../../chatPaneLayout.logic";
-import { useChatPaneStore } from "../../chatPaneStore";
+import { MAIN_PANE_WINDOW } from "../../chatPaneLayout.logic";
 import { openCommandPalette } from "../../commandPaletteBus";
-import { useComposerDraftStore } from "../../composerDraftStore";
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { settingsShortcutLabel, shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
-import {
-  isDrawerTerminalShown,
-  selectThreadTerminalUiState,
-  useTerminalUiStateStore,
-} from "../../terminalUiStateStore";
+import { isDrawerTerminalShown } from "../../terminalUiStateStore";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { isSidebarUtilityPage } from "../sidebar/mainAppLocation";
 import { TerminalButtonMenu } from "../terminal/TerminalMachineMenu";
-import { useToolThread } from "../toolTab/ToolTabView";
+import { useTerminalBar } from "../terminal/useTerminalBar";
 import { InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -62,8 +46,6 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/side
 import { UsageLimitsHover } from "../usage/UsageLimitsHover";
 import { useFrameBar } from "./frameBarContext";
 import { NOTICE_ICONS } from "./NoticeRow";
-
-const NO_THREAD = scopeThreadRef(EnvironmentId.make("none"), ThreadId.make("none"));
 
 /** Where the buttons stand, which decides where their menus open. */
 type Along = "row" | "column";
@@ -370,43 +352,19 @@ function NoticeBell({ along }: { readonly along: Along }) {
   );
 }
 
-/** Shows the terminals below the chat the window is on, or hides them; they run on either way. */
+/** Shows the terminals at the bottom of the window, or hides them; they run on either way. */
 export function TerminalButton({ along }: { readonly along: Along }) {
   const gt = useGT();
-  const router = useRouter();
   const { windowId } = useFrameBar();
   const closeMobileSidebar = useCloseMobileSidebar();
-  const target = useThreadRouteTarget();
-  const draft = useComposerDraftStore((state) =>
-    target?.kind === "draft" ? state.getDraftSession(target.draftId) : null,
-  );
-  const threadRef =
-    target?.kind === "server"
-      ? target.threadRef
-      : draft && (draft.promotedTo ?? scopeThreadRef(draft.environmentId, draft.threadId));
-  const { project } = useToolThread(threadRef ?? NO_THREAD);
-  const canOperate = useEnvironmentScope(
-    (threadRef ?? NO_THREAD).environmentId,
-    AuthTerminalOperateScope,
-  );
-  const isOpen = useTerminalUiStateStore((state) =>
-    isDrawerTerminalShown(selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef)),
-  );
-  const isChatInFront = useChatPaneStore(
-    (state) =>
-      target !== null &&
-      chatPanes(windowPaneLayout(state, windowId).root).some(
-        ({ activeTabKey }) => activeTabKey === chatTabKey(target),
-      ),
-  );
-  const isCovered = useIsCovered(windowId);
-  const isShown = isOpen && isChatInFront && !isCovered;
+  const { barRef, chatRef, state, canStart } = useTerminalBar(windowId);
+  const isShown = isDrawerTerminalShown(state);
   const shortcut = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
     "terminal.toggle",
   );
   const name = isShown ? gt`Hide the terminal` : gt`Show the terminal`;
-  const isUsable = threadRef !== null && project !== null && canOperate;
+  const isUsable = canStart || state.terminalIds.length > 0;
   const button = (openMenu?: (event: MouseEvent<HTMLElement>) => void) => (
     <BarButton
       along={along}
@@ -422,22 +380,19 @@ export function TerminalButton({ along }: { readonly along: Along }) {
       aria-pressed={isShown}
       disabled={!isUsable}
       onClick={() => {
-        if (threadRef === null) return;
         closeMobileSidebar();
-        setThreadDrawerOpen(router, threadRef, windowId, !isShown);
+        setTerminalBarOpen(windowId, !isShown);
       }}
     >
       <SquareTerminalIcon />
     </BarButton>
   );
-  return isUsable ? (
+  return canStart ? (
     <TerminalButtonMenu
-      threadRef={threadRef}
+      drawerRef={barRef}
+      chatRef={chatRef}
       {...popupPlace(along)}
-      onOpened={() => {
-        closeMobileSidebar();
-        setThreadDrawerOpen(router, threadRef, windowId, true);
-      }}
+      onOpened={closeMobileSidebar}
     >
       {button}
     </TerminalButtonMenu>

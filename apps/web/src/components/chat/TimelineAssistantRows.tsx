@@ -478,7 +478,7 @@ export function McpAppTimelineApp({ row }: { row: Extract<TimelineRow, { kind: "
   const { awaitingUser } = use(TimelineRowActivityCtx);
   const view = useOwnerWindow();
   const placeKey = `${ctx.activeThreadEnvironmentId}:app:${row.mcpApp.attachmentId}`;
-  const elsewhere = usePlaceElsewhere(placeKey, true, { followsUse: false });
+  const elsewhere = usePlaceElsewhere(placeKey);
 
   if (elsewhere !== null && elsewhere !== view) {
     return (

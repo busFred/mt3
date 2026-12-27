@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  AuthOrchestrationOperateScope,
-  AuthPreviewOperateScope,
-  AuthTerminalOperateScope,
-} from "@t3tools/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -30,7 +26,7 @@ import {
   openListTab,
   openMachineTerminal,
   openSideChatInPane,
-  setThreadDrawerOpen,
+  setTerminalBarOpen,
 } from "../../chatPaneActions";
 import { chatTabKey, paneTabWindows, paneWindowId, type ToolTab } from "../../chatPaneLayout.logic";
 import { useChatPaneStore } from "../../chatPaneStore";
@@ -62,11 +58,7 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../../state/vcs";
-import {
-  isDrawerTerminalShown,
-  selectThreadTerminalUiState,
-  useTerminalUiStateStore,
-} from "../../terminalUiStateStore";
+import { isDrawerTerminalShown } from "../../terminalUiStateStore";
 import { textDirection } from "../../textDirection";
 import { openDeviceSetupDialog } from "../chat/ChatOverlayHosts";
 import { needsDeviceSetup } from "../chat/useRightPanelActions";
@@ -86,11 +78,13 @@ import {
 } from "../RightPanelTabs";
 import {
   canStartTerminal,
+  defaultTerminalMachine,
   type TerminalMachine,
   useTerminalMachines,
 } from "../terminal/terminalMachines";
 import { TerminalMachineItems } from "../terminal/TerminalMachineMenu";
-import { openTerminalIds } from "../terminal/threadDrawer";
+import { openTerminalIds } from "../terminal/openTerminals";
+import { useTerminalBar } from "../terminal/useTerminalBar";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import {
   MenuItem,
@@ -128,12 +122,8 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
   const chat = useMountedThreadChat(threadRef);
   const serverConfig = useEnvironment(environmentId)?.serverConfig ?? null;
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const machines = useTerminalMachines(owner && { environmentId, project });
-  const ownMachine = machines.find(
-    (machine) =>
-      canStartTerminal(machine) && (owner === null || machine.environmentId === environmentId),
-  );
+  const ownMachine = defaultTerminalMachine(machines, owner && environmentId);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
   const addBrowser = useAddBrowserTab(threadRef);
@@ -303,7 +293,6 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
     actions,
     machines,
     openTerminalOn,
-    drawerOwner: project !== null && canOperateTerminal ? owner : null,
   };
 }
 
@@ -335,10 +324,7 @@ export function ToolLauncherMenu({
   onClose: () => void;
 }) {
   const m = useMessages();
-  const { launcher, actions, machines, openTerminalOn, drawerOwner } = useToolLauncher(
-    paneId,
-    owner,
-  );
+  const { launcher, actions, machines, openTerminalOn } = useToolLauncher(paneId, owner);
   const surfaces = useRightPanelStore((state) =>
     owner ? selectThreadRightPanelState(state.byThreadKey, owner).surfaces : NO_SURFACES,
   );
@@ -425,12 +411,7 @@ export function ToolLauncherMenu({
                 {m(action.label)}
                 <MenuShortcut>{action.shortcut}</MenuShortcut>
               </MenuSubTrigger>
-              <TerminalPlaces
-                paneId={paneId}
-                machines={machines}
-                onOpen={openTerminalOn}
-                drawerOwner={drawerOwner}
-              />
+              <TerminalPlaces paneId={paneId} machines={machines} onOpen={openTerminalOn} />
             </MenuSub>
           );
         }
@@ -458,30 +439,24 @@ export function ToolLauncherMenu({
   );
 }
 
-/** Where a new terminal can be: a machine, one that still runs there, or the drawer. */
+/** Where a new terminal can be: a machine, one that still runs there, or the window's bar. */
 function TerminalPlaces({
   paneId,
   machines,
   onOpen,
-  drawerOwner,
 }: {
   paneId: number;
   machines: ReadonlyArray<TerminalMachine>;
   onOpen: (machine: TerminalMachine) => void;
-  /** The chat whose drawer the last entry opens. */
-  drawerOwner: ScopedThreadRef | null;
 }) {
   const gt = useGT();
-  const router = useRouter();
-  const drawerShortcut = shortcutLabelForCommand(
+  const barShortcut = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
     "terminal.toggle",
   );
-  const drawerOpen = useTerminalUiStateStore((state) =>
-    isDrawerTerminalShown(
-      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, drawerOwner),
-    ),
-  );
+  const windowId = paneWindowId(paneId);
+  const { state, canStart } = useTerminalBar(windowId);
+  const barOpen = isDrawerTerminalShown(state);
   return (
     <MenuSubPopup className="max-w-md">
       <TerminalMachineItems machines={machines} onOpen={onOpen} />
@@ -491,17 +466,14 @@ function TerminalPlaces({
       <MenuSeparator />
       <MenuItem
         role="menuitemcheckbox"
-        aria-checked={drawerOpen}
-        disabled={drawerOwner === null}
-        onClick={() => {
-          if (drawerOwner)
-            setThreadDrawerOpen(router, drawerOwner, paneWindowId(paneId), !drawerOpen);
-        }}
+        aria-checked={barOpen}
+        disabled={!canStart && state.terminalIds.length === 0}
+        onClick={() => setTerminalBarOpen(windowId, !barOpen)}
       >
         <PanelBottomIcon />
-        <MenuItemLabel>{gt`Drawer below the chat`}</MenuItemLabel>
-        {drawerOpen ? <CheckIcon /> : null}
-        {drawerShortcut ? <MenuShortcut>{drawerShortcut}</MenuShortcut> : null}
+        <MenuItemLabel>{gt`Terminal bar at the bottom`}</MenuItemLabel>
+        {barOpen ? <CheckIcon /> : null}
+        {barShortcut ? <MenuShortcut>{barShortcut}</MenuShortcut> : null}
       </MenuItem>
     </MenuSubPopup>
   );

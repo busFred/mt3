@@ -6,7 +6,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import {
-  canMoveToDrawer,
+  canMoveToTerminalBar,
   canMoveToNewWindow,
   closeChatPane,
   closeOtherPaneTabs,
@@ -17,8 +17,9 @@ import {
   moveDrawerTerminalToNewWindow,
   moveTabToMainWindow,
   moveTabToNewWindow,
-  moveTerminalToDrawer,
+  moveTerminalToBar,
   openInPane,
+  paneIdInUse,
   readTabToSide,
 } from "../chatPaneActions";
 import {
@@ -37,7 +38,8 @@ import type { ThreadActionMenuId } from "./threadActionMenu.logic";
 import { useEnvironmentSupportsServerBrowser } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { holdTabRows, readShownTabs } from "../tabFront";
-import { threadPopoutsSupported } from "../threadPopoutStore";
+import { useOwnerWindow } from "../lib/ownerWindow";
+import { paneWindowIdOf, threadPopoutsSupported } from "../threadPopoutStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import { copyWorkspaceFilePath } from "./chat/useRightPanelActions";
 import { previewBridge } from "./preview/previewBridge";
@@ -131,16 +133,17 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
   };
 }
 
-/** The menu of a terminal in the drawer: the places it can go to, then closing it. */
+/** The menu of a terminal in a window's bar: the places it can go to, then closing it. */
 export function useDrawerTerminalMenu(tab: ToolTab, onClose: (() => void) | null) {
   const gt = useGT();
+  const view = useOwnerWindow();
   return async (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
     const api = readLocalApi();
-    const pane = event.currentTarget.closest<HTMLElement>("[data-chat-pane]");
-    if (!api || !pane) return;
-    const toSide = { paneId: Number(pane.dataset.chatPane), direction: "right" } as const;
+    const paneId = paneIdInUse(paneWindowIdOf(view));
+    if (!api || paneId === null) return;
+    const toSide = { paneId, direction: "right" } as const;
     const menu = menuOfEntries([
       {
         label: gt`Open to the side`,
@@ -243,8 +246,8 @@ export function useToolTabMenuEntries(pane: ChatPane, tab: ToolTab, onRename: ()
         ];
       }
       case "terminal":
-        return canMoveToDrawer(tab)
-          ? [{ label: gt`Move below the chat`, run: () => moveTerminalToDrawer(tab) }]
+        return canMoveToTerminalBar(tab)
+          ? [{ label: gt`Move to the terminal bar`, run: () => moveTerminalToBar(tab) }]
           : [];
       default:
         return [];

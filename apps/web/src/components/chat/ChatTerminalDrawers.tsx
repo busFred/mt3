@@ -24,7 +24,6 @@ import {
 
 interface ChatTerminalDrawersProps {
   readonly activeThreadKey: string | null;
-  readonly keepOtherThreadsMounted?: boolean;
   readonly activeTerminalOpen: boolean;
   readonly composerHeight: number;
   readonly launchContext: PersistentTerminalLaunchContext | null;
@@ -44,23 +43,19 @@ interface ChatTerminalDrawersProps {
  * only, so the main window drops its drawer and a pop-out keeps no drawer but its own.
  */
 export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
-  const { activeThreadKey, keepOtherThreadsMounted = true } = props;
+  const { activeThreadKey } = props;
   const openTerminalThreadKeys = useTerminalUiStateStore(
     useShallow((state) =>
-      keepOtherThreadsMounted
-        ? Object.entries(state.terminalUiStateByThreadKey).flatMap(
-            ([nextThreadKey, nextTerminalUiState]) =>
-              nextTerminalUiState.terminalOpen ? [nextThreadKey] : [],
-          )
-        : [],
+      Object.entries(state.terminalUiStateByThreadKey).flatMap(
+        ([nextThreadKey, nextTerminalUiState]) =>
+          nextTerminalUiState.terminalOpen ? [nextThreadKey] : [],
+      ),
     ),
   );
-  const serverThreadRefs = useThreadRefs(keepOtherThreadsMounted);
+  const serverThreadRefs = useThreadRefs();
   const serverThreadKeys = serverThreadRefs.map(scopedThreadKey);
-  const draftThreadsByThreadKey = useComposerDraftStore((store) =>
-    keepOtherThreadsMounted ? store.draftThreadsByThreadKey : null,
-  );
-  const draftThreadKeys = Object.values(draftThreadsByThreadKey ?? {}).map((draftThread) =>
+  const draftThreadsByThreadKey = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
+  const draftThreadKeys = Object.values(draftThreadsByThreadKey).map((draftThread) =>
     scopedThreadKey(scopeThreadRef(draftThread.environmentId, draftThread.threadId)),
   );
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
@@ -75,9 +70,7 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const [mountedTerminalThreadKeys, setMountedTerminalThreadKeys] = useState<string[]>([]);
   const inMainWindow = useOwnerWindow() === window;
   const poppedOutThreadKeys = useThreadPopoutStore(
-    useShallow((state) =>
-      keepOtherThreadsMounted ? state.popouts.map((popout) => popout.key) : [],
-    ),
+    useShallow((state) => state.popouts.map((popout) => popout.key)),
   );
   const existingOpenTerminalThreadKeys = (() => {
     if (!inMainWindow) return [];

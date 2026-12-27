@@ -29,7 +29,7 @@ import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { isTerminalOpen } from "../lib/terminalDrawer";
 import { cn, isMacPlatform } from "../lib/utils";
 import { readPagePanelRef } from "../state/pagePanel";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -146,13 +146,10 @@ function readRoutePanelsOpen(router: AnyRouter) {
   const routeThreadRef = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
   if (!routeThreadRef) {
     const rightPanelOpen = isRightPanelOpen(readPagePanelRef(router.state.location.pathname));
-    return { terminalOpen: false, previewOpen: false, rightPanelOpen };
+    return { terminalOpen: isTerminalOpen(null), previewOpen: false, rightPanelOpen };
   }
   return {
-    terminalOpen: selectThreadTerminalUiState(
-      useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
-      routeThreadRef,
-    ).terminalOpen,
+    terminalOpen: isTerminalOpen(routeThreadRef),
     previewOpen:
       selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, routeThreadRef) ===
       "preview",
@@ -545,10 +542,12 @@ export function AppSidebarLayout({
         {layout ? (
           <layout.FrameBarProvider windowId={0}>
             <layout.ChatPaneTitleBar tabsRef={setTabsSlot} settingsOpen={settingsOpen} />
-            <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background) [&>[data-slot=sidebar-inset]]:h-auto">
+            <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background)">
               {sidebar}
               {settingsOpen ? null : <layout.FrameBarHandle />}
-              <layout.ChatPaneTabsSlot value={tabsSlot}>{children}</layout.ChatPaneTabsSlot>
+              <layout.ChatPaneTabsSlot value={tabsSlot}>
+                <layout.TerminalBarColumn windowId={0}>{children}</layout.TerminalBarColumn>
+              </layout.ChatPaneTabsSlot>
             </div>
           </layout.FrameBarProvider>
         ) : (
