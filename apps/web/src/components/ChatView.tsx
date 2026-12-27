@@ -5085,7 +5085,7 @@ export default function ChatView(props: ChatViewProps) {
                                       : undefined
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
-                                  {...(isServerThread
+                                  {...(isServerThread || vscodeLayout
                                     ? {}
                                     : {
                                         trailing: (
