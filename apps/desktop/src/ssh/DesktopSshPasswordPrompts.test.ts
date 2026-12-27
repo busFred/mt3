@@ -102,6 +102,8 @@ function layerElectronWindow(window: ReturnType<typeof makeTestWindow>["window"]
       setSettings: () => Effect.void,
       limits: Effect.succeedNone,
       setLimits: () => Effect.void,
+      tray: Effect.succeedNone,
+      setTray: () => Effect.void,
       clearMain: () => Effect.void,
       prepareReveal: () => Effect.succeed(false),
       reveal: () => Effect.void,

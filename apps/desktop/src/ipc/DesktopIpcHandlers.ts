@@ -113,6 +113,13 @@ import {
   completeLegacyLocalStorage,
   takeLegacyLocalStorage,
 } from "./methods/legacyLocalStorage.ts";
+import {
+  closeTrayWindow,
+  fitTrayWindow,
+  getTrayWindowState,
+  openFromTray,
+  setTrayMark,
+} from "./methods/tray.ts";
 import { getWslState, setWslBackendEnabled, setWslDistro, setWslOnly } from "./methods/wsl.ts";
 import {
   getCliCommandState,
@@ -221,6 +228,11 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(openSettingsWindow);
   yield* ipc.handle(openLimitsWindow);
   yield* ipc.handle(fitLimitsWindow);
+  yield* ipc.handle(setTrayMark);
+  yield* ipc.handle(getTrayWindowState);
+  yield* ipc.handle(fitTrayWindow);
+  yield* ipc.handle(closeTrayWindow);
+  yield* ipc.handle(openFromTray);
   yield* ipc.handle(ownPageReady);
   yield* ipc.handle(closeSettingsWindow);
   yield* ipc.handle(setSettingsWindowUnsaved);

@@ -4,20 +4,11 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { type ClientSettings, LayoutMode } from "@t3tools/contracts/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
-import * as Schema from "effect/Schema";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import { getMessages, msg, onLocaleChange } from "gt-react";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
-import { applyAppearanceContrast } from "./appearanceContrast";
-import {
-  applyAppearanceFontVariables,
-  interfaceFontSize,
-  loadStandInFont,
-  promptFontSize,
-  TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-} from "./appearanceFonts";
+import { startClientAppearance } from "./clientAppearance";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
@@ -48,11 +39,6 @@ import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import { startThemeBackground } from "./themeBackground";
-import {
-  readLocalStorageValue,
-  subscribeLocalStorageKey,
-  writeLocalStorageValue,
-} from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   ensureClientSettingsHydrated,
@@ -81,6 +67,7 @@ import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startWorkspacePinCopy } from "./workspaces/pins";
+import { openTraySession } from "./trayWindow/openTraySession";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
@@ -101,113 +88,6 @@ import { isLimitsWindowPath } from "./limitsWindow/openLimits";
 import { isOwnWindowPage } from "./ownWindowPage";
 import { loadVscodeLayout } from "./vscodeLayout";
 import { keepSelectAllInFields } from "./lib/selectAll";
-
-// The first page waits for its font, so it does not move, but never for long.
-const FONT_WAIT_MS = 1_000;
-const BOOT_LAYOUT_KEY = "t3code:boot-layout";
-
-export async function whenInterfaceFontReady(): Promise<void> {
-  const { fontFamilySans, layoutMode } = getClientSettings();
-  await Promise.race([
-    loadStandInFont(fontFamilySans, layoutMode),
-    new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS)),
-  ]);
-}
-
-/** Writes appearance settings onto the document, touching only the groups that changed. */
-function startClientAppearance(router: AppRouter): void {
-  const root = document.documentElement;
-  let applied: ClientSettings | null = null;
-  let appliedSeparateFonts: boolean | null = null;
-  const apply = () => {
-    const settings = getClientSettings();
-    const previous = applied;
-    applied = settings;
-    const separateFonts = readLocalStorageValue(
-      TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-      false,
-      Schema.Boolean,
-    );
-    const previousSeparateFonts = appliedSeparateFonts;
-    appliedSeparateFonts = separateFonts;
-    if (previous?.diffColorScheme !== settings.diffColorScheme) {
-      root.dataset.diffColorScheme = settings.diffColorScheme;
-    }
-    if (previous?.layoutMode !== settings.layoutMode) {
-      const isKnown = previous !== null || isClientSettingsHydrated();
-      // Until the settings are read, index.html's guess from the last start stays.
-      if (isKnown || root.dataset.layoutMode === undefined) {
-        root.dataset.layoutMode = settings.layoutMode;
-      }
-      if (isKnown) {
-        writeLocalStorageValue(BOOT_LAYOUT_KEY, settings.layoutMode, "native", LayoutMode);
-      }
-      if (settings.layoutMode === "vscode" && !isOwnWindowPage()) {
-        void loadVscodeLayout().then(
-          (modules) => modules.layout.installChatPaneNavigation(router),
-          () => {
-            // The native layout stays on; switching the setting again retries the download.
-          },
-        );
-      }
-    }
-    if (previous?.chatWidth !== settings.chatWidth) {
-      root.dataset.chatWidth = settings.chatWidth;
-    }
-    if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
-      root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
-    }
-    if (previous?.appearanceContrast !== settings.appearanceContrast) {
-      applyAppearanceContrast(root, settings.appearanceContrast);
-    }
-    if (previous?.glassOpacity !== settings.glassOpacity) {
-      root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
-      if (settings.glassOpacity === 100) {
-        root.style.setProperty("--glass-blur", "0px");
-        root.style.setProperty("--glass-backdrop-filter", "none");
-      } else {
-        root.style.removeProperty("--glass-blur");
-        root.style.removeProperty("--glass-backdrop-filter");
-      }
-    }
-    if (
-      previous?.layoutMode !== settings.layoutMode ||
-      previous?.fontFamilySans !== settings.fontFamilySans ||
-      previous.fontFamilyCode !== settings.fontFamilyCode ||
-      previous.fontFamilyComposer !== settings.fontFamilyComposer ||
-      previous.fontSizeInterface !== settings.fontSizeInterface ||
-      previous.fontSizeInterfaceChosen !== settings.fontSizeInterfaceChosen ||
-      previous.fontSizePrompt !== settings.fontSizePrompt ||
-      previous.fontSizePromptChosen !== settings.fontSizePromptChosen ||
-      previous.fontSizeCode !== settings.fontSizeCode ||
-      previous.fontFamilyChat !== settings.fontFamilyChat ||
-      previous.fontSizeChat !== settings.fontSizeChat ||
-      previous.fontFamilyFiles !== settings.fontFamilyFiles ||
-      previous.fontSizeFiles !== settings.fontSizeFiles ||
-      previous.fontSmoothing !== settings.fontSmoothing ||
-      previousSeparateFonts !== separateFonts
-    ) {
-      applyAppearanceFontVariables(root, {
-        sans: settings.fontFamilySans,
-        code: settings.fontFamilyCode,
-        chat: settings.fontFamilyChat,
-        files: settings.fontFamilyFiles,
-        composer: settings.fontFamilyComposer,
-        sizeInterface: interfaceFontSize(settings),
-        sizePrompt: promptFontSize(settings),
-        sizeChat: settings.fontSizeChat,
-        sizeCode: settings.fontSizeCode,
-        sizeFiles: settings.fontSizeFiles,
-        smoothing: settings.fontSmoothing,
-        separate: separateFonts,
-        layoutMode: settings.layoutMode,
-      });
-    }
-  };
-  subscribeClientSettings(apply);
-  subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
-  apply();
-}
 
 function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
   const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
@@ -375,7 +255,15 @@ export function startAppServices(): AppRouter {
   keepSelectAllInFields();
   installSettingsNavigation(router);
 
-  startClientAppearance(router);
+  startClientAppearance(() => {
+    if (isOwnWindowPage()) return;
+    void loadVscodeLayout().then(
+      (modules) => modules.layout.installChatPaneNavigation(router),
+      () => {
+        // The native layout stays on; switching the setting again retries the download.
+      },
+    );
+  });
   startI18n();
   const hostLookup = startHostEnvironmentLookup();
   if (isElectron && !isLocalEnvironmentDisabled()) {
@@ -444,6 +332,8 @@ function startMainWindowServices(router: AppRouter): void {
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startWorkspacePinCopy();
+  if (window.desktopBridge?.setTrayMark)
+    void import("./trayWindow/startTrayData").then(({ startTrayData }) => startTrayData());
   startThreadVisitedMigration(appAtomRegistry);
   answerSettingsWindows((request) => {
     switch (request.kind) {
@@ -451,6 +341,8 @@ function startMainWindowServices(router: AppRouter): void {
         return requestUpdateChoice();
       case "add-project":
         return openCommandPalette({ open: "add-project" });
+      case "open-session":
+        return void openTraySession(router, request);
       case "open":
         return void router.navigate({ href: request.href });
     }

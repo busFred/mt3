@@ -78,6 +78,22 @@ A workspace has a window of its own with a session list. Its name stands above t
 - Closing the window keeps its tabs for the next time. They do not go to the main window.
 - `@` also lists files of the workspace's projects that are only on another of your machines, marked **on** and the machine's name. Pick one to add the project to the machine the chat runs on. When the clone is done, the file's path there takes the place of your `@` text; you can go on typing meanwhile. If you sent, changed or removed that text, or the file was never pushed, your message stays as it is and a notice says so. Projects that can't be cloned there, for example without a Git remote, are not listed.
 
+### The tray icon
+
+On Windows and Linux T3 Code has a tray icon while **Closing the main window** is set to **Ask** or **Keep running**. The number on it is how many sessions ask a question, need your approval, or have finished and you have not looked. It is gray while no machine is connected.
+
+Click it for a small window; click it again, click elsewhere or press `Esc` to close it.
+
+- Your workspaces are squares, at most 8: first those with a waiting session, then the pinned ones, then the ones used last. One click opens the workspace's window or brings it to the front. The number on a square is its waiting sessions.
+- Right-click a square to pin it here, up to 8, or to unpin it. Drag a pinned square to move it, or use **Move forward** and **Move back** in the same menu. These pins are only for this computer.
+- With more than 8, **All** lists every workspace, with a field to type a name.
+- **Waiting for you** lists the sessions. A click opens one in its workspace's window, or in the main window if it is in no workspace, ready to type. You answer there.
+- **Open** shows the main window. The buttons at the bottom open Settings and your usage limits.
+
+Right-click the icon for a menu with the same workspaces, Settings and **Quit T3 Code**. On Linux some desktops open this menu with either button, and on Wayland there is only the menu: a click there, if your desktop passes it on, opens T3 Code.
+
+Workspaces are there only in the VS Code-like layout.
+
 ### Keyboard
 
 The **Chat Pane** keyboard commands use `mod+Alt+Shift`. Add `U` for **New Side Chat**, `O` for **Open to the Side** (starts a new session), `Right` or `Left` for **Focus Next** or **Focus Previous**, `W` for **Close**, and `M` for **Maximize or Restore**. See [Keybindings](./keybindings.md#chat-panes) for command IDs and platform keys.

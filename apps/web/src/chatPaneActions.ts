@@ -992,6 +992,24 @@ export function showWorkspaceWindow(workspaceId: string) {
   if (home) revealPaneWindow(home.id, true);
 }
 
+/**
+ * Opens a chat in a workspace's own window, or the main one for null, with the keyboard in its
+ * message box.
+ */
+export function showChatInSpace(
+  router: AnyRouter,
+  workspaceId: string | null,
+  threadRef: ScopedThreadRef,
+) {
+  const target = threadChatTarget(threadRef);
+  if (workspaceId === null) return openChatInWindow(router, MAIN_PANE_WINDOW, target);
+  showWorkspaceWindow(workspaceId);
+  const home = useChatPaneStore
+    .getState()
+    .windows.find((entry) => entry.workspaceId === workspaceId && entry.isHome);
+  return home === undefined ? undefined : openChatInWindow(router, home.id, target);
+}
+
 /** Closes a workspace's windows; `forget` also drops the tabs they would come back with. */
 export function closeWorkspace(workspaceId: string, forget = false) {
   updatePaneLayouts((layouts) => closeWorkspaceWindows(layouts, workspaceId, forget));

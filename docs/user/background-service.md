@@ -34,7 +34,8 @@ time, it asks before connecting; after that it connects on its own.
 If the service is installed but not up yet, for example right after you turned
 the computer on, the app starts it and waits. Only when it does not answer for a
 minute does the app ask: restart the service, wait longer, or go on without it
-this time. A service you stopped yourself is not started without asking; the
+this time. Started at sign-in, T3 Code shows no window for this; the window and
+the menu of the tray icon say that it waits. A service you stopped yourself is not started without asking; the
 app offers to start it or to use its own server for that session.
 
 On Windows and Linux, closing the window follows **Settings → Keyboard →

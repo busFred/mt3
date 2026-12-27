@@ -41,6 +41,8 @@ const environmentInput = {
 const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   metadata: Effect.die("unexpected metadata read"),
   systemLocale: Effect.succeed("en-US"),
+  startsAtSignIn: () => Effect.succeed(false),
+  setStartsAtSignIn: () => Effect.void,
   preferredSystemLanguages: Effect.succeed(["en-US"]),
   whenReady: Effect.void,
   requestSingleInstanceLock: () => Effect.succeed(true),
@@ -124,6 +126,7 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     setSettingsUnsaved: () => Effect.void,
     answerSettingsClose: () => Effect.void,
     confirmSettingsClose: Effect.succeed(true),
+    setThreadPopoutButton: () => Effect.void,
     revealThreadPopout: () => Effect.void,
     threadPopout: () => Effect.succeedNone,
     zoomMain: (direction) =>

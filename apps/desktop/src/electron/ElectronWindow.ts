@@ -129,6 +129,9 @@ export class ElectronWindow extends Context.Service<
     /** The limits window, trusted for the same reason. */
     readonly limits: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly setLimits: (window: Electron.BrowserWindow) => Effect.Effect<void>;
+    /** The small window at the tray icon, trusted for the same reason. */
+    readonly tray: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    readonly setTray: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly clearMain: (window: Option.Option<Electron.BrowserWindow>) => Effect.Effect<void>;
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
@@ -160,6 +163,7 @@ export const make = Effect.gen(function* () {
   const mainWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const settingsWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const limitsWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+  const trayWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const auxiliaryWindows = new WeakSet<Electron.BrowserWindow>();
   const titleBarOverlayWindows = new WeakSet<Electron.BrowserWindow>();
 
@@ -292,6 +296,10 @@ export const make = Effect.gen(function* () {
     limits: liveWindow(limitsWindowRef),
     setLimits: Effect.fn("ElectronWindow.setLimits")(function (window) {
       return Ref.set(limitsWindowRef, Option.some(window));
+    }),
+    tray: liveWindow(trayWindowRef),
+    setTray: Effect.fn("ElectronWindow.setTray")(function (window) {
+      return Ref.set(trayWindowRef, Option.some(window));
     }),
     clearMain: Effect.fn("ElectronWindow.clearMain")(function (window) {
       return Ref.update(mainWindowRef, (current) => {

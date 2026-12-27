@@ -42,6 +42,8 @@ export class DesktopState extends Context.Service<
     readonly closeToTray: Ref.Ref<boolean>;
     readonly primaryBackendStartup: SubscriptionRef.SubscriptionRef<PrimaryBackendStartup>;
     readonly databaseMigrationProgress: Ref.Ref<DatabaseMigrationProgress | null>;
+    /** Since when the start waits for the background service, in milliseconds. */
+    readonly serviceWaitingSince: SubscriptionRef.SubscriptionRef<number | null>;
     readonly attachedService: SubscriptionRef.SubscriptionRef<Option.Option<AttachedServiceBuild>>;
   }
 >()("@t3tools/desktop/app/DesktopState") {}
@@ -59,6 +61,7 @@ const make = Effect.all({
   closeToTray: Ref.make(false),
   primaryBackendStartup: SubscriptionRef.make<PrimaryBackendStartup>({ _tag: "Starting" }),
   databaseMigrationProgress: Ref.make<DatabaseMigrationProgress | null>(null),
+  serviceWaitingSince: SubscriptionRef.make<number | null>(null),
   attachedService: SubscriptionRef.make(Option.none<AttachedServiceBuild>()),
 });
 

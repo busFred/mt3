@@ -31,6 +31,7 @@ export {
   openMachineTerminal,
   paneIdInUse,
   setThreadDrawerOpen,
+  showChatInSpace,
   showOpenChat,
   showWorkspaceWindow,
   staysInMainWindow,

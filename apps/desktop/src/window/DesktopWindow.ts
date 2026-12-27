@@ -554,7 +554,7 @@ function concealPendingQuitWindow(
 }
 
 /** Wayland does not tell an app where its windows are. */
-function windowPositionsKnown(platform: NodeJS.Platform): boolean {
+export function windowPositionsKnown(platform: NodeJS.Platform): boolean {
   return (
     platform !== "linux" || Electron.app.commandLine.getSwitchValue("ozone-platform") !== "wayland"
   );

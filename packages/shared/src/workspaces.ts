@@ -91,6 +91,9 @@ export type WorkspaceEntryChange =
     }
   | { readonly kind: "remove"; readonly member: WorkspaceMember; readonly item: string };
 
+/** How many workspaces the tray window and the tray icon's menu show without a further click. */
+export const TRAY_SQUARES = 8;
+
 /** The app link that opens a workspace's window, such as `t3code://workspace/<id>`. */
 export const workspaceAppLink = (scheme: string, id: string) => `${scheme}://workspace/${id}`;
 

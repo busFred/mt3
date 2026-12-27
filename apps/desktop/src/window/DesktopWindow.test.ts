@@ -355,6 +355,8 @@ function layerTest(input: {
     setSettings: () => Effect.void,
     limits: Effect.succeedNone,
     setLimits: () => Effect.void,
+    tray: Effect.succeedNone,
+    setTray: () => Effect.void,
     clearMain: () => Ref.set(input.mainWindow, Option.none()),
     prepareReveal: () => Effect.succeed(false),
     reveal: (window) => Effect.sync(() => input.onReveal?.(window)),

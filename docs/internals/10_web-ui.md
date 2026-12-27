@@ -422,3 +422,25 @@ Every account's usage limits, one line each, in a page of its own at `/limits-wi
 - The window follows the height of its page until the user picks a height.
 - Agents cannot open it: not supported for any provider for now. It is a view for a person at the
   screen.
+
+## The tray window
+
+The small window at the tray icon ([`trayWindow`](../../apps/web/src/trayWindow) and
+[`TrayWindow.ts`](../../apps/desktop/src/window/TrayWindow.ts)) is one hidden page that is shown and
+hidden, unlike the settings and limits windows, so it is there at the click.
+
+- Its page never connects to a server, so looking at it starts and wakes nothing. `bootstrap.ts` loads
+  it instead of `main.tsx`: no router and none of the app's services. What it shows, the main window's
+  page writes to local storage ([`startTrayData.ts`](../../apps/web/src/trayWindow/startTrayData.ts));
+  that page lives on while its window is hidden.
+- The page takes its data once per opening (`opened` in `TrayWindowState`), so nothing moves under the
+  pointer. What came meanwhile shows the next time.
+- A click on the icon first takes the focus from the window, which closes it, and only then arrives.
+  `toggle` knows such a click by where the pointer was at the blur. Without that, a second click would
+  open the window again.
+- Only Windows says where the icon is. On Wayland no app can place a window, so there the menu is all,
+  and it must be able to do everything.
+- A window that nobody sees still keeps the app running. It goes with the main window (`discard`).
+- The icon and its menu get their pictures from the main window's page (`setTrayMark`). When that page
+  goes, the icon turns gray; an old number would be a lie.
+- Agents cannot open it or change its pins: not supported for any provider, as for the limits window.

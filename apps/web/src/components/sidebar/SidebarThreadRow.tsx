@@ -51,10 +51,6 @@ import {
   Undo2Icon,
   UnplugIcon,
   XIcon,
-  CircleQuestionMarkIcon,
-  HandIcon,
-  MessageSquareIcon,
-  ShieldCheckIcon,
 } from "lucide-react";
 import {
   memo,
@@ -183,6 +179,7 @@ import {
   SIDEBAR_ROW_OPEN_CLASS_NAME,
   sidebarRowLineClassName,
 } from "./SidebarSectionLine";
+import { NEEDS_YOU_ICONS } from "./needsYouIcons";
 import { type NeedsYouKind, needsYouTone } from "./needsYouKind";
 import {
   needsYouDot,
@@ -919,14 +916,6 @@ export function ThreadTopStatusLabel(props: {
     </span>
   );
 }
-
-const NEEDS_YOU_ICONS = {
-  approval: ShieldCheckIcon,
-  input: CircleQuestionMarkIcon,
-  beside: CircleQuestionMarkIcon,
-  action: HandIcon,
-  request: MessageSquareIcon,
-} satisfies Record<NeedsYouKind, typeof HandIcon>;
 
 function needsYouLabel(gt: ReturnType<typeof useGT>, kind: NeedsYouKind) {
   switch (kind) {

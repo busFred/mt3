@@ -8,6 +8,9 @@ import type {
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
   ThreadPopoutBounds,
+  TrayMark,
+  TrayOpenTarget,
+  TrayWindowState,
   WorkspaceTaskbarMark,
 } from "@t3tools/contracts/ipc";
 import { exposeClerkBridge } from "@clerk/electron/preload";
@@ -169,6 +172,20 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     : {
         setThreadPopoutWorkspace: (name: string, workspace: WorkspaceTaskbarMark) =>
           ipcRenderer.invoke(IpcChannels.SET_THREAD_POPOUT_WORKSPACE_CHANNEL, { name, workspace }),
+        setTrayMark: (mark: TrayMark) =>
+          ipcRenderer.invoke(IpcChannels.SET_TRAY_MARK_CHANNEL, mark),
+        getTrayWindowState: () => ipcRenderer.invoke(IpcChannels.GET_TRAY_WINDOW_STATE_CHANNEL),
+        onTrayWindowState: (listener: (state: TrayWindowState) => void) => {
+          const handler = (_event: Electron.IpcRendererEvent, state: TrayWindowState) =>
+            listener(state);
+          ipcRenderer.on(IpcChannels.TRAY_WINDOW_STATE_CHANNEL, handler);
+          return () => ipcRenderer.removeListener(IpcChannels.TRAY_WINDOW_STATE_CHANNEL, handler);
+        },
+        fitTrayWindow: (pageHeight: number) =>
+          ipcRenderer.invoke(IpcChannels.FIT_TRAY_WINDOW_CHANNEL, pageHeight),
+        closeTrayWindow: () => ipcRenderer.invoke(IpcChannels.CLOSE_TRAY_WINDOW_CHANNEL),
+        openFromTray: (target: TrayOpenTarget) =>
+          ipcRenderer.invoke(IpcChannels.OPEN_FROM_TRAY_CHANNEL, target),
       }),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   openSettingsWindow: (path) => ipcRenderer.invoke(IpcChannels.OPEN_SETTINGS_WINDOW_CHANNEL, path),

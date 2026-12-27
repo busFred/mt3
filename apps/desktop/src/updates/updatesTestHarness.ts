@@ -212,6 +212,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     setSettings: () => Effect.void,
     limits: Effect.succeedNone,
     setLimits: () => Effect.void,
+    tray: Effect.succeedNone,
+    setTray: () => Effect.void,
     clearMain: () => Effect.void,
     prepareReveal: () => Effect.succeed(false),
     reveal: () => Effect.void,

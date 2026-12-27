@@ -6,6 +6,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { DESKTOP_APP_INVOKED_ENV } from "@t3tools/shared/desktopCliShim";
 import * as Clock from "effect/Clock";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -451,12 +452,13 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
       chosen = true;
     }
     if (action === "start-attach" || action === "wait-attach") {
+      yield* SubscriptionRef.set(state.serviceWaitingSince, yield* Clock.currentTimeMillis);
       owner = yield* awaitService({
         start: action === "start-attach",
         run: (command) => cli("start", ["service", command]),
         readOwner,
         showSplash: desktopWindow.showConnectingServiceSplash,
-      });
+      }).pipe(Effect.ensuring(SubscriptionRef.set(state.serviceWaitingSince, null)));
       // Something may still hold the data, and the app's own server cannot start then.
       if (Option.isNone(owner))
         return (yield* DesktopHomeOwner.isHomeOwnershipLocked())
