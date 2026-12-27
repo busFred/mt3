@@ -1,4 +1,4 @@
-import { readWorkspaceAppLink } from "@t3tools/shared/workspaces";
+import { readSessionAppLink, readWorkspaceAppLink } from "@t3tools/shared/workspaces";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -48,8 +48,9 @@ const make = Effect.gen(function* () {
     }
     const urls = pending.splice(0);
     for (const url of urls) listening.send(WEB_LINK_OPEN_CHANNEL, url);
-    // A workspace opens in a window of its own, so the main one stays where it is.
-    if (urls.every((url) => readWorkspaceAppLink(url) !== null)) return;
+    // The page raises the window that a workspace or a session opens in.
+    if (urls.every((url) => (readWorkspaceAppLink(url) ?? readSessionAppLink(url)) !== null))
+      return;
     yield* desktopWindow.activate.pipe(Effect.ignore);
   });
 

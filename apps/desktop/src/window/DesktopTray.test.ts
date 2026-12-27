@@ -89,6 +89,7 @@ function harness(input: {
           } as Electron.BrowserWindow),
           sendAll: () => Effect.void,
         }),
+        NodeServices.layer,
         Layer.mock(ElectronApp.ElectronApp)({}),
         Layer.mock(ElectronTheme.ElectronTheme)({}),
         Layer.mock(DesktopWebLinks.DesktopWebLinks)({}),

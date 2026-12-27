@@ -70,6 +70,8 @@ export const TrayMark = Schema.Struct({
   workspaces: Schema.Array(
     Schema.Struct({ id: WorkspaceMarkId, name: Schema.String, png: Schema.Uint8Array }),
   ),
+  /** The first of the sessions to see, for a menu that stands in for the tray window. */
+  sessions: Schema.Array(Schema.Struct({ threadKey: Schema.String, title: Schema.String })),
 });
 export type TrayMark = typeof TrayMark.Type;
 

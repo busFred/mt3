@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as IpcChannels from "./channels.ts";
 
 export interface DesktopIpcInvokeEvent {
   readonly sender: { readonly id: number };
@@ -16,7 +17,10 @@ export interface DesktopIpcSyncEvent extends DesktopIpcInvokeEvent {
   returnValue: unknown;
 }
 
-export type DesktopIpcSenderGuard = (event: DesktopIpcInvokeEvent) => Effect.Effect<boolean>;
+export type DesktopIpcSenderGuard = (
+  event: DesktopIpcInvokeEvent,
+  channel: string,
+) => Effect.Effect<boolean>;
 
 export type DesktopIpcHandleListener = (
   event: DesktopIpcInvokeEvent,
@@ -112,7 +116,7 @@ export const make = (
               runPromise(
                 Effect.gen(function* () {
                   yield* Effect.annotateCurrentSpan({ channel });
-                  if (!(yield* isTrustedSender(event))) {
+                  if (!(yield* isTrustedSender(event, channel))) {
                     return yield* new DesktopIpcUntrustedSenderError({ channel });
                   }
                   return yield* handler(raw, event);
@@ -149,7 +153,7 @@ export const make = (
               event.returnValue = runSync(
                 Effect.gen(function* () {
                   // Throwing here would surface as an uncaught main-process exception.
-                  if (!(yield* isTrustedSender(event))) {
+                  if (!(yield* isTrustedSender(event, channel))) {
                     yield* Effect.logWarning("Rejected sync IPC from an untrusted sender.");
                     return undefined;
                   }
@@ -176,6 +180,31 @@ export const make = (
     }),
   });
 
+/**
+ * The tray window only shows things and opens windows. Nothing else is for its page, least of all
+ * the saved connections, which it asks for as every page does.
+ */
+const TRAY_WINDOW_CHANNELS: ReadonlySet<string> = new Set([
+  // Its look and what every page reads as it starts.
+  IpcChannels.TAKE_LEGACY_LOCAL_STORAGE_CHANNEL,
+  IpcChannels.GET_PRIMARY_PASTE_ENABLED_CHANNEL,
+  IpcChannels.GET_APP_BRANDING_CHANNEL,
+  IpcChannels.GET_SYSTEM_LOCALE_CHANNEL,
+  IpcChannels.GET_PREFERRED_SYSTEM_LANGUAGES_CHANNEL,
+  IpcChannels.GET_CLIENT_SETTINGS_CHANNEL,
+  IpcChannels.SET_THEME_CHANNEL,
+  IpcChannels.SYNC_HTML_FULLSCREEN_CHANNEL,
+  IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL,
+  IpcChannels.GET_RELAY_TELEMETRY_ENABLED_CHANNEL,
+  IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL,
+  IpcChannels.GET_TRAY_WINDOW_STATE_CHANNEL,
+  IpcChannels.FIT_TRAY_WINDOW_CHANNEL,
+  IpcChannels.CLOSE_TRAY_WINDOW_CHANNEL,
+  IpcChannels.OPEN_FROM_TRAY_CHANNEL,
+  IpcChannels.OPEN_SETTINGS_WINDOW_CHANNEL,
+  IpcChannels.OPEN_LIMITS_WINDOW_CHANNEL,
+]);
+
 export const layer = (ipcMain: DesktopIpcMain) =>
   Layer.effect(
     DesktopIpc,
@@ -190,13 +219,13 @@ export const layer = (ipcMain: DesktopIpcMain) =>
         Option.isSome(window) &&
         window.value.webContents.id === event.sender.id &&
         window.value.webContents.mainFrame === event.senderFrame;
-      return make(ipcMain, (event) =>
+      return make(ipcMain, (event, channel) =>
         Effect.gen(function* () {
           return (
             sentBy(yield* electronWindow.main, event) ||
             sentBy(yield* electronWindow.settings, event) ||
             sentBy(yield* electronWindow.limits, event) ||
-            sentBy(yield* electronWindow.tray, event)
+            (TRAY_WINDOW_CHANNELS.has(channel) && sentBy(yield* electronWindow.tray, event))
           );
         }),
       );

@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -10,7 +11,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { TrayMark, TrayOpenTarget, TrayWindowState } from "@t3tools/contracts/ipc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { TRAY_SQUARES, workspaceAppLink } from "@t3tools/shared/workspaces";
+import { sessionAppLink, TRAY_SQUARES, workspaceAppLink } from "@t3tools/shared/workspaces";
 import { msg } from "gt-i18n";
 
 import * as Electron from "electron";
@@ -30,6 +31,7 @@ import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { linuxTrayHostAvailable } from "./LinuxTrayHost.ts";
 import { trayIcon } from "./trayIcon.ts";
+import { forgetWorkspaceButton } from "./workspaceTaskbar.ts";
 import { makeTrayWindow } from "./TrayWindow.ts";
 
 export class DesktopTray extends Context.Service<
@@ -75,6 +77,7 @@ export const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
+  const fileSystem = yield* FileSystem.FileSystem;
   const context = yield* Effect.context<never>();
   const runPromise = Effect.runPromiseWith(context);
   const configureMutex = yield* Semaphore.make(1);
@@ -119,6 +122,42 @@ export const make = Effect.gen(function* () {
           },
         ];
 
+  /** What else the tray window has, where there is none. */
+  const sessionItems = (sessions: TrayMark["sessions"]): Electron.MenuItemConstructorOptions[] =>
+    hasWindow() || sessions.length === 0
+      ? []
+      : [
+          ...sessions.map(({ threadKey, title }) => ({
+            label: title.replaceAll("&", "&&"),
+            click: () =>
+              void runPromise(
+                webLinks.receive(
+                  sessionAppLink(getDesktopScheme(environment.isDevelopment), threadKey),
+                ),
+              ),
+          })),
+          { type: "separator" as const },
+        ];
+  const limitsItem = (): Electron.MenuItemConstructorOptions[] =>
+    hasWindow()
+      ? []
+      : [
+          {
+            label: m(msg("Usage limits")),
+            enabled: mark !== null,
+            click: () =>
+              void runPromise(
+                desktopWindow
+                  .openLimits()
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      logWarning("failed to open the usage limits", { cause }),
+                    ),
+                  ),
+              ),
+          },
+        ];
+
   const applyContextMenu = (target: Electron.Tray) => {
     target.setContextMenu(
       Electron.Menu.buildFromTemplate([
@@ -127,9 +166,11 @@ export const make = Effect.gen(function* () {
         ...(serviceWaiting
           ? [{ label: m(msg("Waiting for the background service…")), enabled: false }]
           : []),
+        ...sessionItems(mark?.sessions ?? []),
         ...workspaceItems((mark?.workspaces ?? []).slice(0, TRAY_SQUARES)),
         ...allWorkspacesItem(mark?.workspaces ?? []),
         { type: "separator" },
+        ...limitsItem(),
         {
           label: m(msg("Settings")),
           // It shows what the server knows, so it waits for that one.
@@ -188,8 +229,26 @@ export const make = Effect.gen(function* () {
     mark = next;
     refreshIcon();
     // Linux closes an open menu that is set anew.
-    if (before === null || next === null || !Equal.equals(before.workspaces, next.workspaces))
+    if (
+      before === null ||
+      next === null ||
+      !Equal.equals(before.workspaces, next.workspaces) ||
+      (!hasWindow() && !Equal.equals(before.sessions, next.sessions))
+    )
       refreshMenu();
+    if (before !== null && next !== null) {
+      const left = new Set(next.workspaces.map(({ id }) => id));
+      yield* Effect.forEach(
+        before.workspaces.filter(({ id }) => !left.has(id)),
+        ({ id }) =>
+          forgetWorkspaceButton(id).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+            Effect.ignore,
+          ),
+        { discard: true },
+      );
+    }
     if ((before === null) !== (next === null)) yield* trayWindow.setRunning(next !== null);
   });
 

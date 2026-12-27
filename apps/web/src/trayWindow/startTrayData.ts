@@ -126,6 +126,12 @@ function readData(): TrayData {
   };
 }
 
+const MENU_SESSIONS = 8;
+const menuSessions = ({ connected, sessions }: TrayData): TrayMark["sessions"] =>
+  connected
+    ? sessions.slice(0, MENU_SESSIONS).map(({ threadKey, title }) => ({ threadKey, title }))
+    : [];
+
 const drawMark = async (data: TrayData): Promise<TrayMark> => ({
   connected: data.connected,
   // Without a connection the number is of the past, and the window does not show the sessions.
@@ -142,6 +148,7 @@ const drawMark = async (data: TrayData): Promise<TrayMark> => ({
       }),
     ),
   ),
+  sessions: menuSessions(data),
 });
 
 /** Notes which workspace the user works in, for the order of the tray window. */
@@ -179,7 +186,9 @@ export function startTrayData(): () => void {
     const mark = JSON.stringify([
       data.connected,
       data.sessions.length,
+      data.sessions.some(asksSomething),
       ordered.map(({ id, name, color }) => [id, name, color]),
+      menuSessions(data),
     ]);
     if (mark === marked) return;
     marked = mark;

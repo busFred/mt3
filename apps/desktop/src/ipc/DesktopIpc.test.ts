@@ -7,12 +7,14 @@ import { vi } from "vite-plus/test";
 vi.mock("electron", () => ({}));
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { OPEN_FROM_TRAY_CHANNEL } from "./channels.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
 
-it.effect("answers only the top frames of the main and the settings window", () =>
+it.effect("answers only the app's own top frames, and the tray window only what is for it", () =>
   Effect.gen(function* () {
     const mainFrame = {};
     const settingsFrame = {};
+    const trayFrame = {};
     const invoke = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
     const sync = new Map<string, DesktopIpc.DesktopIpcSyncListener>();
     const ipc = yield* DesktopIpc.DesktopIpc.pipe(
@@ -32,7 +34,9 @@ it.effect("answers only the top frames of the main and the settings window", () 
                 webContents: { id: 3, mainFrame: settingsFrame },
               } as unknown as Electron.BrowserWindow),
               limits: Effect.succeedNone,
-              tray: Effect.succeedNone,
+              tray: Effect.succeedSome({
+                webContents: { id: 4, mainFrame: trayFrame },
+              } as unknown as Electron.BrowserWindow),
             }),
           ),
         ),
@@ -53,6 +57,7 @@ it.effect("answers only the top frames of the main and the settings window", () 
       appSubframe: { sender: { id: 1 }, senderFrame: {} },
       settings: { sender: { id: 3 }, senderFrame: settingsFrame },
       settingsSubframe: { sender: { id: 3 }, senderFrame: {} },
+      tray: { sender: { id: 4 }, senderFrame: trayFrame },
       previewGuest: { sender: { id: 2 }, senderFrame: {} },
     };
     const results: Record<string, unknown> = {};
@@ -71,7 +76,11 @@ it.effect("answers only the top frames of the main and the settings window", () 
       appSubframe: ["rejected", undefined],
       settings: ["secret", "secret"],
       settingsSubframe: ["rejected", undefined],
+      tray: ["rejected", undefined],
       previewGuest: ["rejected", undefined],
     });
+    yield* ipc.handle({ channel: OPEN_FROM_TRAY_CHANNEL, handler: () => Effect.succeed("opened") });
+    const openFrom = invoke.get(OPEN_FROM_TRAY_CHANNEL)!;
+    assert.equal(yield* Effect.promise(async () => openFrom(senders.tray, undefined)), "opened");
   }),
 );
