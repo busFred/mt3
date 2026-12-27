@@ -45,8 +45,8 @@ function moveByArrow(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /**
- * Two or more pictures of a sent message: small, whole and numbered in one row. The frames have a
- * fixed size, so nothing moves while a picture loads.
+ * The pictures of a sent message: small and whole in one row, numbered when there are several. The
+ * frames have a fixed size, so nothing moves while a picture loads.
  */
 export function SentPictures({
   pictures,
@@ -65,7 +65,7 @@ export function SentPictures({
       <div
         ref={(row) => (row ? watchCutSides(row) : undefined)}
         role="group"
-        aria-label={gt`${{ count }} pictures`}
+        aria-label={count === 1 ? gt`1 picture` : gt`${{ count }} pictures`}
         onKeyDown={moveByArrow}
         className="sent-pictures-row flex max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
       >
@@ -80,7 +80,11 @@ export function SentPictures({
               disabled={!picture.previewUrl}
               className="picture-frame relative h-20 w-[6.625rem] shrink-0 cursor-zoom-in overflow-hidden rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
               {...hoverPreviewProps(picture.previewUrl)}
-              aria-label={gt`Picture ${{ number: index + 1 }} of ${{ count }}: ${{ name: picture.name }}`}
+              aria-label={
+                count === 1
+                  ? gt`Preview ${{ label: picture.name }}`
+                  : gt`Picture ${{ number: index + 1 }} of ${{ count }}: ${{ name: picture.name }}`
+              }
               onClick={() => onOpen(picture)}
             >
               {picture.previewUrl ? (
@@ -98,15 +102,19 @@ export function SentPictures({
                   {picture.name}
                 </span>
               )}
-              <PictureNumber value={index + 1} className="absolute start-0 top-0" />
+              {count === 1 ? null : (
+                <PictureNumber value={index + 1} className="absolute start-0 top-0" />
+              )}
             </button>
           </MediaActions>
         ))}
         {children}
       </div>
-      <p aria-hidden className="pe-1 text-xs text-muted-foreground">
-        {gt`${{ count }} pictures`}
-      </p>
+      {count === 1 ? null : (
+        <p aria-hidden className="pe-1 text-xs text-muted-foreground">
+          {gt`${{ count }} pictures`}
+        </p>
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { useClientSettings } from "../../hooks/useSettings";
-import { numberedPictures, pictureNumbers } from "./sentPictures.logic";
+import { smallPictures, pictureNumbers } from "./sentPictures.logic";
 
 /** The numbers a draft's pictures will have once it is sent. */
 export function useComposerPictureNumbers(
@@ -32,7 +32,7 @@ export function useComposerPictureNumbers(
       .filter(({ at }) => at >= 0)
       .toSorted((left, right) => left.at - right.at);
     return JSON.stringify(
-      numberedPictures(
+      smallPictures(
         images,
         named.map(({ id }) => id),
       ).map(({ id }) => id),

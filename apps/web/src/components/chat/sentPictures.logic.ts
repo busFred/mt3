@@ -4,14 +4,14 @@ interface Picture {
 }
 
 /**
- * The pictures of a message in the order of their numbers: as the text names them, then the others.
- * Empty when they get none: one alone needs no number, and a snapshot shows its page and app instead.
+ * The pictures of a message that show small, in the order the text names them, then the others.
+ * Empty with a snapshot among them, which shows its page and app instead.
  */
-export function numberedPictures<P extends Picture>(
+export function smallPictures<P extends Picture>(
   pictures: ReadonlyArray<P>,
   named: ReadonlyArray<string>,
 ): ReadonlyArray<P> {
-  if (pictures.length < 2 || pictures.some(({ source }) => source?.kind === "snap-shot")) return [];
+  if (pictures.some(({ source }) => source?.kind === "snap-shot")) return [];
   const place = (picture: P) => {
     const index = named.indexOf(picture.id);
     return index < 0 ? named.length : index;
@@ -19,5 +19,6 @@ export function numberedPictures<P extends Picture>(
   return pictures.toSorted((left, right) => place(left) - place(right));
 }
 
+/** One alone needs no number. */
 export const pictureNumbers = (pictures: ReadonlyArray<Picture>): ReadonlyMap<string, number> =>
-  new Map(pictures.map(({ id }, index) => [id, index + 1]));
+  new Map((pictures.length < 2 ? [] : pictures).map(({ id }, index) => [id, index + 1]));
