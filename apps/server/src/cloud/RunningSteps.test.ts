@@ -34,6 +34,7 @@ it.effect("lists running steps, without background work and the ones that only w
     yield* insertThread("main", "main", "running");
     yield* insertThread("helper", "main", "running");
     yield* insertThread("ended", "ended", "completed");
+    yield* insertThread("asks", "asks", "running");
 
     yield* insertItem("main", "build", "command_execution");
     yield* insertItem("helper", "read", "dynamic_tool", { toolName: "Read" });
@@ -45,6 +46,16 @@ it.effect("lists running steps, without background work and the ones that only w
     yield* insertItem("main", "asked", "approval_request", { requestKind: "command" }, "waiting");
     yield* insertItem("main", "dev-server", "command_execution");
     yield* insertItem("ended", "left-over", "command_execution");
+    // The question does not say which of the two calls waits for it; one still runs.
+    yield* insertItem("asks", "call-1", "dynamic_tool", { toolName: "search" });
+    yield* insertItem("asks", "call-2", "dynamic_tool", { toolName: "fetch" });
+    yield* insertItem(
+      "asks",
+      "mcp-elicitation:docs",
+      "approval_request",
+      { requestKind: "mcp-elicitation" },
+      "waiting",
+    );
     yield* sql`INSERT INTO orchestration_v2_projection_provider_threads (
       provider_thread_id, thread_id, provider, status, updated_at, payload_json
     ) VALUES ('provider-main', 'main', 'codex', 'active', ${at},
@@ -60,6 +71,7 @@ it.effect("lists running steps, without background work and the ones that only w
         step.startedAt,
       ]),
     ).toEqual([
+      ["asks", "asks", "call-2", startedAt],
       ["helper", "main", "read", startedAt],
       ["main", "main", "build", startedAt],
     ]);

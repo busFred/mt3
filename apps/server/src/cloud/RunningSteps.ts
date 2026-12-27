@@ -117,13 +117,7 @@ export const make = Effect.fn("RunningSteps.make")(function* () {
           status === "waiting" && (type === "approval_request" || type === "user_input_request"),
       );
       const asked = new Set(requests.map(({ nativeItemId }) => nativeItemId));
-      // A tool's own request names itself, not the call that waits for the answer.
-      const runsAskedByTool = new Set(
-        requests.flatMap(({ requestKind, runId }) =>
-          requestKind === "mcp-elicitation" ? [runId] : [],
-        ),
-      );
-      return items.filter(
+      const steps = items.filter(
         (item) =>
           item.status === "running" &&
           item.type !== "approval_request" &&
@@ -132,9 +126,18 @@ export const make = Effect.fn("RunningSteps.make")(function* () {
           !background.has(item.itemId) &&
           (item.nativeItemId === null ||
             (!background.has(item.nativeItemId) && !asked.has(item.nativeItemId))) &&
-          (item.type !== "dynamic_tool" || !runsAskedByTool.has(item.runId)) &&
           (item.toolName === null || !onlyWaits(item.toolName)),
       );
+      // A tool's own request names itself, not the call that waits for the answer. So each one
+      // takes one call of its run out, and the calls beside it still count.
+      for (const { requestKind, runId } of requests) {
+        if (requestKind !== "mcp-elicitation") continue;
+        const waiting = steps.findIndex(
+          (step) => step.type === "dynamic_tool" && step.runId === runId,
+        );
+        if (waiting !== -1) steps.splice(waiting, 1);
+      }
+      return steps;
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not read the running steps; the update does not wait for them.", {
