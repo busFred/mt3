@@ -255,16 +255,15 @@ export function ScheduledTasksTab({ search, setSearch }: PageSearch<ScheduledTas
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {away.map(({ environmentId, label }) => (
-            <p key={environmentId} className="border-b border-border px-3 py-1.5 text-xs">
-              <T>
-                <Var>
-                  <span dir="auto">{label}</span>
-                </Var>{" "}
-                is not connected, so its tasks are not here.
-              </T>
+          {away.length === 0 ? null : (
+            <p dir="auto" className="border-b border-border px-3 py-1.5 text-xs wrap-anywhere">
+              {away.length === 1
+                ? gt`${{ machine: away[0]!.label }} is not connected, so its tasks are not here.`
+                : gt`Not connected, so their tasks are not here: ${{
+                    machines: away.map(({ label }) => label).join(", "),
+                  }}`}
             </p>
-          ))}
+          )}
           {failed.map(({ environmentId }) => (
             <p key={environmentId} className="border-b border-border px-3 py-1.5 text-xs">
               <T>
