@@ -18,7 +18,9 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as RunningSteps from "../cloud/RunningSteps.ts";
 import * as ServerSelfUpdate from "../cloud/selfUpdate.ts";
+import * as StepGate from "../cloud/StepGate.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -170,6 +172,8 @@ const makeHarness = Effect.fn("test.make_machine_app_harness")(function* (option
     ManagedPolicy.layerTest(options.policy),
   );
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
+    Effect.provide(StepGate.layer),
+    Effect.provideService(RunningSteps.RunningSteps, { list: Effect.succeed([]) }),
     Effect.provide(
       Layer.provideMerge(
         DesktopAppUpdate.layer.pipe(

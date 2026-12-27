@@ -3862,6 +3862,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // The question the agent waits for comes first in the list.
   const toggleableRequestId =
     activePendingUserInput?.requestId ?? incomingPendingUserInputs[0]?.requestId ?? null;
+  const switchToOrFromAnswer = useStableCallback(() => {
+    if (toggleableRequestId !== null) toggleQuestion(toggleableRequestId);
+  });
+  const answerSwitch =
+    toggleableRequestId !== null && (activePendingUserInput !== null || canOperateThread)
+      ? { isOpen: activePendingUserInput !== null, onSwitch: switchToOrFromAnswer }
+      : null;
   const toggleQuestionByKey = useStableCallback((event: KeyboardEvent) => {
     if (toggleableRequestId === null) return false;
     if (!event.repeat) toggleQuestion(toggleableRequestId);
@@ -5337,8 +5344,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
       : null;
   const editorLikeLayout = useLayoutMode() === "vscode";
-  const showFormatBar =
-    showsComposerFormatBar && !isLiteralPendingAnswer && !isComposerCollapsedMobile;
+  const showFormatBar = showsComposerFormatBar && !isComposerCollapsedMobile;
   const composerAttachButton =
     composerAttachActions && !showFormatBar ? (
       <ComposerAttachButton {...composerAttachActions} />
@@ -5491,10 +5497,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
           {showFormatBar ? (
             <ComposerFormatBar
-              editor={formattedEditor}
+              editor={isLiteralPendingAnswer ? null : formattedEditor}
               editorRef={composerEditorRef}
               attach={composerAttachActions}
-              disabled={composerEditorDisabled}
+              disabled={composerEditorDisabled || isLiteralPendingAnswer}
+              answer={answerSwitch}
             />
           ) : null}
           <div
@@ -5639,7 +5646,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             : gt`Choose an option above; this question takes no words`
                           : activePendingProgress.activeQuestion?.options.length === 0
                             ? gt`Type your answer`
-                            : gt`Add words, or answer in your own`
+                            : gt`Comment on the whole question`
                         : projectSelectionRequired
                           ? gt`Choose a project above to start a thread`
                           : showProviderUnavailable

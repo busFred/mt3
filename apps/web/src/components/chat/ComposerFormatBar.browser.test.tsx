@@ -17,7 +17,13 @@ function MessageBox({ value, listAssist = true }: { value: string; listAssist?: 
   const [editorRef] = useState(() => createRef<ComposerPromptEditorHandle>());
   return (
     <div style={{ width: 700 }}>
-      <ComposerFormatBar editor={editor} editorRef={editorRef} attach={null} disabled={false} />
+      <ComposerFormatBar
+        editor={editor}
+        editorRef={editorRef}
+        attach={null}
+        disabled={false}
+        answer={null}
+      />
       <ComposerPromptEditorTiptap
         editorRef={editorRef}
         value={prompt.value}

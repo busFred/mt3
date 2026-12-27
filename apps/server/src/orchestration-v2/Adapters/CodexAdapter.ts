@@ -153,6 +153,7 @@ import {
   resolveAttachmentPath,
   resolveAttachmentPathById,
 } from "../../attachmentStore.ts";
+import * as StepGate from "../../cloud/StepGate.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as WindowsProcessEnvironment from "../../process/windowsProcessEnvironment.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
@@ -2623,6 +2624,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const stepGate = yield* Effect.serviceOption(StepGate.StepGate);
+  // Only for an "accept" nobody was asked for: a person's answer is passed on at once.
+  const awaitStepStart = (nativeItemId: string) =>
+    Option.match(stepGate, {
+      onNone: () => Effect.void,
+      onSome: (gate) => gate.awaitStart({ nativeItemId }),
+    });
   // The elicitation handler shows T3 Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
@@ -7489,12 +7497,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               payload.networkApprovalContext == null &&
               (payload.proposedNetworkPolicyAmendments ?? []).length === 0
             ) {
+              yield* awaitStepStart(payload.itemId);
               return {
                 decision: "accept",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
             const allowance = sessionAllowance(payload.threadId, context);
             if (allowance.has("command")) {
+              yield* awaitStepStart(payload.itemId);
               return {
                 decision: "acceptForSession",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
@@ -7565,6 +7575,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             const allowance = sessionAllowance(payload.threadId, context);
             if (allowance.has("file-change")) {
+              yield* awaitStepStart(payload.itemId);
               return {
                 decision: "acceptForSession",
               } satisfies CodexSchema.FileChangeRequestApprovalResponse;
@@ -7861,6 +7872,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("command")) {
+              yield* awaitStepStart(payload.callId);
               return {
                 decision: "approved_for_session",
               } satisfies CodexSchema.ExecCommandApprovalResponse;
@@ -7935,6 +7947,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("file-change")) {
+              yield* awaitStepStart(payload.callId);
               return {
                 decision: "approved_for_session",
               } satisfies CodexSchema.ApplyPatchApprovalResponse;

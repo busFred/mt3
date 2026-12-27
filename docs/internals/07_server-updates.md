@@ -52,6 +52,34 @@ stops the service may therefore die at that moment, and must have arranged the r
   restarts after it. The installer reopens the app, which must find the restart pending: it then
   waits up to two minutes instead of offering the same update.
 
+## Waiting for agents' steps
+
+A restart cuts off the command, tool call or edit an agent is in. So a prepared update first closes
+the [step gate](../../apps/server/src/cloud/StepGate.ts): running steps go on, new ones are held, and
+the handover follows when none is left, after ten minutes, or on "Update now". Holding is what makes
+this work: on a busy machine some step always runs, so only waiting for a quiet moment takes hours.
+
+- **Held is not refused.** A denied call looks failed to the agent. A held one never ran, so adapters
+  only delay the "yes" and let the restart end the turn. Claude Code still records it as rejected by
+  the user, which the continuation message corrects.
+- **Claude Code** is held in a `PreToolUse` hook. It is the only point that also runs in full access
+  and in subagents; the permission callback is skipped there. A hook that times out blocks the call,
+  so its timeout must outlast the longest wait plus the handover.
+- **Codex and ACP agents** are held only where they ask and T3 Code answers by itself. An answer a
+  person gave is passed on at once, or the restart would lose it. An ACP Stop answers a held request
+  with "cancelled", as the protocol demands.
+- **Other agents** (Cursor, Copilot, OpenCode, Pi, Muse), and Codex commands that need no approval,
+  offer no such point. Their steps are waited for, and new ones too, up to the ten minutes.
+- **What does not count** is decided in [RunningSteps](../../apps/server/src/cloud/RunningSteps.ts):
+  background work, tools that only wait, and calls waiting for a person. A step that has run for over
+  ten minutes does not count either.
+- **The "waiting" stage is sent only on request** (`showsWaiting`). Older apps and phones decode a
+  closed list of stages and would report the whole update as failed.
+- **A desktop app forgets a prepared update after five minutes**, so a longer wait prepares again.
+- **Not covered:** an app that hosts the server itself and restarts from its own window. It installs
+  without asking the server. An update another device starts does wait.
+- `t3 update` in a shell does not wait, and no agent tool starts an update or skips the wait.
+
 ## The desktop app beside a service
 
 The update window brings the desktop app on another machine along

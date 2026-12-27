@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -16,8 +16,8 @@ import { Button } from "../ui/button";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
-/** The question waits as a band above the message, with what was answered so far. */
-export function BackToMessageButton({ onBack }: { readonly onBack: () => void }) {
+/** Folds the question to one row above the message, with what was answered so far. */
+export function FoldQuestionButton({ onFold }: { readonly onFold: () => void }) {
   const gt = useGT();
   const shortcut = useAtomValue(primaryServerKeybindingsAtom, (keybindings) =>
     shortcutLabelForCommand(keybindings, "composer.toggleQuestion"),
@@ -25,16 +25,14 @@ export function BackToMessageButton({ onBack }: { readonly onBack: () => void })
   return (
     <Button
       type="button"
-      size="xs"
-      variant="outline"
-      aria-label={gt`Back to my message`}
-      title={shortcut ? gt`Back to my message (${{ shortcut }})` : gt`Back to my message`}
-      onClick={onBack}
+      size="icon-xs"
+      variant="ghost"
+      aria-expanded="true"
+      aria-label={gt`Fold the question`}
+      title={shortcut ? gt`Fold the question (${{ shortcut }})` : gt`Fold the question`}
+      onClick={onFold}
     >
-      <ArrowLeftIcon aria-hidden />
-      <span className="@max-[30rem]/composer-surface:hidden">
-        <T>Back to my message</T>
-      </span>
+      <ChevronDownIcon aria-hidden />
     </Button>
   );
 }

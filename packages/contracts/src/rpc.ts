@@ -720,6 +720,7 @@ export const WS_METHODS = {
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
+  serverUpdateNow: "server.updateNow",
   serverGetDesktopApp: "server.getDesktopApp",
   serverUpdateDesktopApp: "server.updateDesktopApp",
   serverUpsertKeybinding: "server.upsertKeybinding",
@@ -1100,6 +1101,11 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   payload: DesktopUpdateCommitInput,
   success: ServerSelfUpdateResult,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsServerUpdateNowRpc = Rpc.make(WS_METHODS.serverUpdateNow, {
+  payload: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerGetDesktopAppRpc = Rpc.make(WS_METHODS.serverGetDesktopApp, {
@@ -3100,6 +3106,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
+  WsServerUpdateNowRpc,
   WsServerGetDesktopAppRpc,
   WsServerUpdateDesktopAppRpc,
   WsServerUpsertKeybindingRpc,

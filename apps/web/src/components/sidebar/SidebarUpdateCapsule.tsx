@@ -6,7 +6,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom } from "~/state/server";
-import { ServerUpdateErrorText, useServerUpdate } from "../ServerUpdateAction";
+import { ServerUpdateErrorText, UpdateNowButton, useServerUpdate } from "../ServerUpdateAction";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
@@ -19,6 +19,7 @@ import {
   type UpdateEverythingRun,
   type UpdateRunLocalState,
   type UpdateRunMachineView,
+  waitingForStepsLabel,
 } from "./updateEverything.logic";
 import {
   dismissSettledUpdateRunMachines,
@@ -46,11 +47,20 @@ function useUpdateRunMachineViews(
       environmentIdsKey(run.machines.map(({ environmentId }) => environmentId)),
     ),
   );
-  return run.machines.map((machine, index) => ({
-    machine,
-    status: resolveUpdateRunMachineStatus(machine, updateStates[index]!),
-    restoredRetry: resolveRestoredRetry(machine, current, m),
-  }));
+  return run.machines.map((machine, index) => {
+    const updateState = updateStates[index]!;
+    const status = resolveUpdateRunMachineStatus(machine, updateState);
+    return {
+      machine,
+      status,
+      restoredRetry: resolveRestoredRetry(machine, current, m),
+      ...(status === "finishing-steps" &&
+      updateState.status === "running" &&
+      updateState.sessions !== undefined
+        ? { sessions: updateState.sessions }
+        : {}),
+    };
+  });
 }
 
 function restartSecondsLeft(run: UpdateEverythingRun, now: number): number | null {
@@ -204,7 +214,7 @@ export function SidebarUpdateCapsule({
               </Button>
             </div>
           ) : null}
-          {machines.map(({ machine, status }) => (
+          {machines.map(({ machine, status, sessions }) => (
             <div key={machine.environmentId} className="flex min-w-0 flex-col">
               <div className="flex items-center justify-between gap-3">
                 <span dir="auto" className="truncate">
@@ -222,6 +232,14 @@ export function SidebarUpdateCapsule({
                     : ""}
                 </span>
               </div>
+              {sessions !== undefined ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 text-muted-foreground">
+                    {waitingForStepsLabel(sessions, m)}
+                  </span>
+                  <UpdateNowButton environmentId={machine.environmentId} />
+                </div>
+              ) : null}
               {machine.failure !== null ? (
                 <span className="break-words text-muted-foreground">
                   <ServerUpdateErrorText message={machine.failure} />

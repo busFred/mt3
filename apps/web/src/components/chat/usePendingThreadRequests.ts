@@ -399,7 +399,10 @@ export function usePendingThreadRequests(input: {
   const openUserInput = (requestId: RuntimeRequestId | null) =>
     useQuestionPlaces.setState((state) => {
       const next = { ...state };
-      for (const input of pendingUserInputs) next[placeKey(input.requestId)] = "closed";
+      for (const input of pendingUserInputs) {
+        const key = placeKey(input.requestId);
+        next[key] = next[key] === "open" || next[key] === "folded" ? "folded" : "closed";
+      }
       if (requestId !== null) next[placeKey(requestId)] = "open";
       return next;
     });

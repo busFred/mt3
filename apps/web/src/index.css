@@ -3576,6 +3576,7 @@ code {
   min-height: 2rem;
   margin: calc(-1 * var(--composer-banner-padding-block)) calc(-1 * var(--spacing)) var(--spacing);
   padding-block: 0;
+  padding-inline-start: var(--spacing);
   /* Its last button stands under those of the bars above. */
   padding-inline-end: calc(var(--spacing) - 1px);
   border: 1px solid
@@ -3726,19 +3727,19 @@ code {
     color: inherit;
   }
 
-  [data-sidebar-list-tab] {
+  :is([data-sidebar-list-tab], [data-composer-answer-tab]) {
     background-color: var(--workbench-tab-inactive-background);
     color: var(--workbench-tab-inactive-foreground);
   }
 
-  [data-sidebar-list-tab]:hover {
+  :is([data-sidebar-list-tab], [data-composer-answer-tab]):hover {
     background-color: var(
       --workbench-tab-hover-background,
       var(--workbench-tab-inactive-background)
     );
   }
 
-  [data-sidebar-list-tab][aria-selected="true"] {
+  :is([data-sidebar-list-tab], [data-composer-answer-tab])[aria-selected="true"] {
     border-top-color: var(--workbench-tab-active-border-top, var(--primary));
     background-color: var(--workbench-tab-active-background);
     color: var(--workbench-tab-active-foreground);

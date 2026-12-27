@@ -2983,7 +2983,7 @@ it("a question never takes the message box from a message or from another answer
     .element(page.getByRole("button", { name: /^Yes/ }))
     .toHaveAttribute("aria-pressed", "true");
 
-  await userEvent.click(page.getByRole("button", { name: "Back to my message" }));
+  await userEvent.click(page.getByRole("button", { name: "Fold the question" }));
   await expect.element(box).toHaveTextContent("Hello");
   await expect.element(box).toHaveFocus();
   await userEvent.keyboard("{Enter}");
@@ -2996,7 +2996,10 @@ it("a question never takes the message box from a message or from another answer
       }),
     ),
   );
-  expect(answer.all()).toHaveLength(2);
+  expect(answer.all()).toHaveLength(1);
+  await expect
+    .element(page.getByRole("button", { name: "Question Color?" }))
+    .toHaveAttribute("aria-expanded", "false");
 });
 
 it("a draft that could not be saved leaves the message box as it was", async () => {
