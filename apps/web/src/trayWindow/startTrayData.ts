@@ -134,11 +134,12 @@ const menuSessions = ({ connected, sessions }: TrayData): TrayMark["sessions"] =
 
 const drawMark = async (data: TrayData): Promise<TrayMark> => ({
   connected: data.connected,
-  // Without a connection the number is of the past, and the window does not show the sessions.
+  // Without a connection the mark is of the past, and the window does not show the sessions.
   badges:
     data.connected && data.sessions.length > 0
-      ? await trayBadge(data.sessions.length, data.sessions.some(asksSomething))
+      ? await trayBadge(getClientSettings().trayIconMark, data.sessions.some(asksSomething))
       : [],
+  waiting: data.connected ? data.sessions.length : 0,
   workspaces: await Promise.all(
     orderTrayWorkspaces(data.workspaces, livePins(readTrayPins(), data.workspaces)).map(
       async ({ id, name, color, letters }) => ({
@@ -187,6 +188,7 @@ export function startTrayData(): () => void {
       data.connected,
       data.sessions.length,
       data.sessions.some(asksSomething),
+      getClientSettings().trayIconMark,
       ordered.map(({ id, name, color }) => [id, name, color]),
       menuSessions(data),
     ]);

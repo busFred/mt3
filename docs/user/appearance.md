@@ -82,7 +82,7 @@ A workspace has a window of its own with a session list. Its name stands above t
 
 ### The tray icon
 
-On Windows and Linux T3 Code has a tray icon while **Closing the main window** is set to **Ask** or **Keep running**. The number on it is how many sessions ask a question, need your approval, or have finished and you have not looked. It is yellow while one of them asks you something, and green when all have finished. The icon is gray while no machine is connected.
+On Windows and Linux T3 Code has a tray icon while **Closing the main window** is set to **Ask** or **Keep running**. It turns yellow while a session asks you a question or needs your approval, and green when sessions have only finished and you have not looked. Point at it to see how many. If you prefer a small dot at its corner, choose it under **Settings → Keyboard → Closing → Tray icon while sessions wait**. The icon is gray while no machine is connected.
 
 Click it for a small window; click it again, click elsewhere or press `Esc` to close it.
 

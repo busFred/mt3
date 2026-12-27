@@ -20,7 +20,7 @@ function layOver(bitmap: Buffer, over: Buffer) {
   }
 }
 
-/** The app's icon with the number of waiting sessions, and gray while nothing is connected. */
+/** The app's icon with a mark while sessions wait, and gray while nothing is connected. */
 export function trayIcon(
   path: string,
   size: number,

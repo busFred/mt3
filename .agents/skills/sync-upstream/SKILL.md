@@ -640,8 +640,9 @@ vp test run apps/desktop/src/window/DesktopTray.test.ts apps/desktop/src/backend
 squares (asking ones first, then those with finished sessions, the pinned ones, and the ones used
 last), the sessions that wait for the user or finished unseen, "Open", Settings and usage limits. A
 number is yellow while a session asks something, green when all have only finished. It only opens things, nothing is answered
-there, and nothing in it moves while it is open. Its page connects to no server. The icon has the number
-of waiting sessions and is gray without a connection; the menu can do everything too, and Quit is only
+there, and nothing in it moves while it is open. Its page connects to no server. The icon turns
+yellow or green as a whole, or gets a dot (`trayIconMark`), but no number, which would cover the T3; it
+is gray without a connection; the menu can do everything too, and Quit is only
 there. On Wayland there is only the menu. Expect passing tests, one line, and none:
 
 ```bash

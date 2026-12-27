@@ -95,6 +95,16 @@ export default function Keyboard() {
         {window.desktopBridge?.setCloseWindowBehavior ? (
           <EverywhereRow id="close-window-behavior" />
         ) : null}
+        {window.desktopBridge?.supportsTray ? (
+          <SelectRow
+            id="tray-icon-mark"
+            setting="trayIconMark"
+            options={[
+              { value: "icon", label: gt`Whole icon in color` },
+              { value: "dot", label: gt`Small dot` },
+            ]}
+          />
+        ) : null}
       </Section>
     </Page>
   );

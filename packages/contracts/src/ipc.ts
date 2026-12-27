@@ -66,8 +66,10 @@ export type WorkspaceTaskbarMark = typeof WorkspaceTaskbarMark.Type;
 export const TrayMark = Schema.Struct({
   /** Whether any machine answers. The icon is gray while none does. */
   connected: Schema.Boolean,
-  /** The number of waiting sessions, drawn to lie over the icon at each size. Empty for none. */
+  /** That sessions wait, drawn to lie over the icon at each size. Empty for none. */
   badges: Schema.Array(Schema.Struct({ size: Schema.Number, png: Schema.Uint8Array })),
+  /** How many sessions wait, for the hint at the icon. Missing in older pages. */
+  waiting: Schema.optional(Schema.Number),
   /** Every workspace, in the order the tray window has them. */
   workspaces: Schema.Array(
     Schema.Struct({ id: WorkspaceMarkId, name: Schema.String, png: Schema.Uint8Array }),

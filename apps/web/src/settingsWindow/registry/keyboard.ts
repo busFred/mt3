@@ -58,6 +58,13 @@ export const KEYBOARD_GROUP = {
               differs: "computer",
               only: "desktop",
             },
+            {
+              id: "tray-icon-mark",
+              name: msg("Tray icon while sessions wait"),
+              help: msg("Yellow while one asks you something, green when they have only finished."),
+              only: "desktop",
+              keywords: [msg("Notification")],
+            },
           ],
         },
       ],
