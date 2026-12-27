@@ -6,6 +6,8 @@ export const launchDecision = (input: {
   readonly wslOnly: boolean;
   readonly installed: boolean;
   readonly running: boolean;
+  /** The user stopped it or turned it off, so it is started only when they say so. */
+  readonly stoppedOnPurpose: boolean;
   readonly otherBaseDir?: string | undefined;
   readonly owner: "none" | "service" | "other" | "unknown";
   readonly remembered: boolean;
@@ -14,15 +16,25 @@ export const launchDecision = (input: {
   readonly startsService: boolean;
 }) => {
   if (!input.enabled || input.wslOnly) return "own";
-  if (input.owner === "unknown") return "unavailable";
+  const installedHere = input.installed && input.otherBaseDir === undefined;
+  // A starting service holds the data before it says who it is.
+  if (input.owner === "unknown")
+    return installedHere && input.running ? "wait-attach" : "unavailable";
   if (input.owner === "other") return "ask-connect";
   if (input.owner === "service" && input.otherBaseDir === undefined)
     return input.remembered ? "attach" : "ask-connect";
-  if (!input.installed || input.otherBaseDir !== undefined) return "own";
-  return input.startsService || input.closeWindowBehavior === "app-and-service"
-    ? "start-attach"
-    : "ask-start";
+  if (!installedHere) return "own";
+  if (input.running) return "wait-attach";
+  return input.stoppedOnPurpose &&
+    !input.startsService &&
+    input.closeWindowBehavior !== "app-and-service"
+    ? "ask-start"
+    : "start-attach";
 };
+
+/** What the user chose when the service did not answer in time, by the button's place. */
+export const unansweredServiceChoice = (response: number) =>
+  response === 0 ? "restart" : response === 2 ? "own" : "wait";
 
 /** Only a service stop chosen while closing the window stops it; every other quit leaves it running. */
 export const quitDecision = (

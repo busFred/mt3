@@ -8,6 +8,7 @@ import { DESKTOP_APP_INVOKED_ENV } from "@t3tools/shared/desktopCliShim";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -33,6 +34,7 @@ import {
   quitDecision,
   serviceUpdateDecision,
   serviceUpdateResponse,
+  unansweredServiceChoice,
   type ServiceUpdateTrigger,
 } from "./DesktopServiceDecision.ts";
 
@@ -75,6 +77,7 @@ const ServiceStatus = Schema.Struct({
   installedBaseDir: Schema.optional(Schema.String),
   otherBaseDir: Schema.optional(Schema.String),
   problems: Schema.Array(Schema.String),
+  stoppedByUser: Schema.optional(Schema.Boolean),
 });
 const PairResult = Schema.Struct({
   credential: Schema.String,
@@ -257,6 +260,57 @@ export const coordinateServiceUpdate = Effect.fn(
   );
 });
 
+/** How long the app waits for an installed service before it asks. */
+const SERVICE_ANSWER_WAIT = Duration.minutes(1);
+
+/** Waits for the service to serve this home. None when the user goes on without it. */
+const awaitService = Effect.fn("DesktopServiceConnection.awaitService")(function* (input: {
+  readonly start: boolean;
+  readonly run: (
+    command: "start" | "restart",
+  ) => Effect.Effect<unknown, DesktopServiceConnectionError>;
+  readonly readOwner: Attachment["readOwner"];
+  readonly showSplash: Effect.Effect<void>;
+}) {
+  const dialog = yield* ElectronDialog.ElectronDialog;
+  let command: "start" | "restart" | null = input.start ? "start" : null;
+  while (true) {
+    yield* input.showSplash;
+    const failure = { text: "" };
+    // Runs on past the wait: ending it halfway could leave the service stopped.
+    const started =
+      command === null
+        ? null
+        : yield* input.run(command).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() => {
+                failure.text = `\n\n${error.cause instanceof Error ? error.cause.message : String(error.cause)}`;
+              }),
+            ),
+            Effect.forkDetach,
+          );
+    yield* (started === null ? Effect.void : Fiber.join(started)).pipe(
+      Effect.andThen(input.readOwner),
+      Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced(Duration.millis(250)) }),
+      Effect.timeoutOption(SERVICE_ANSWER_WAIT),
+    );
+    const owner = yield* input.readOwner;
+    if (Option.isSome(owner)) return owner;
+    const { response } = yield* dialog.showMessageBox({
+      type: "warning",
+      title: "T3 Code",
+      message: "The background service does not answer.",
+      detail: `It is set up on this computer, but T3 Code has waited 1 minute for it.${failure.text}`,
+      buttons: ["Restart the service", "Wait longer", "Go on without it this time"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    const choice = unansweredServiceChoice(response);
+    if (choice === "own") return Option.none();
+    command = choice === "restart" ? "restart" : null;
+  }
+});
+
 /** An older marker is from an update whose restart was declined or never came. */
 const PENDING_RESTART_MAX_AGE = Duration.minutes(3);
 
@@ -358,6 +412,8 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
       enabled: settings.localEnvironmentEnabled,
       wslOnly: wslOwnsHome,
       ...status,
+      stoppedOnPurpose:
+        status.stoppedByUser === true || status.problems.includes("service-disabled"),
       remembered: settings.serviceConnectionRemembered,
       closeWindowBehavior: settings.closeWindowBehavior,
       startsService: settings.startsServiceOnce,
@@ -370,13 +426,15 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
           : "none",
     });
     if (action === "own") return "own" as const;
-    if (action === "unavailable") {
+    const refuseHome = Effect.gen(function* () {
       yield* dialog.showErrorBox(
         "This T3 home is unavailable",
-        DesktopHomeOwner.homeOwnedMessage(owner, environment.baseDir),
+        DesktopHomeOwner.homeOwnedMessage(yield* readOwner, environment.baseDir),
       );
       return "quit" as const;
-    }
+    });
+    if (action === "unavailable") return yield* refuseHome;
+    let chosen = settings.startsServiceOnce || settings.closeWindowBehavior === "app-and-service";
     if (action === "ask-start") {
       const result = yield* dialog.showMessageBox({
         type: "question",
@@ -390,20 +448,22 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
       if (result.response === 1) return "own" as const;
       if (result.response !== 0) return "quit" as const;
       action = "start-attach";
+      chosen = true;
     }
-    if (action === "start-attach") {
-      yield* desktopWindow.showConnectingServiceSplash;
-      yield* cli("start", ["service", "start"]);
-      owner = yield* readOwner.pipe(
-        Effect.repeat({
-          until: (current) => Option.isSome(current) && current.value.serviceManaged === true,
-          schedule: Schedule.spaced(Duration.millis(250)),
-        }),
-        Effect.timeout(Duration.minutes(2)),
-        Effect.mapError(
-          (cause) => new DesktopServiceConnectionError({ operation: "start", cause }),
-        ),
-      );
+    if (action === "start-attach" || action === "wait-attach") {
+      owner = yield* awaitService({
+        start: action === "start-attach",
+        run: (command) => cli("start", ["service", command]),
+        readOwner,
+        showSplash: desktopWindow.showConnectingServiceSplash,
+      });
+      // Something may still hold the data, and the app's own server cannot start then.
+      if (Option.isNone(owner))
+        return (yield* DesktopHomeOwner.isHomeOwnershipLocked())
+          ? yield* refuseHome
+          : ("own" as const);
+      if (!owner.value.serviceManaged || (!chosen && !settings.serviceConnectionRemembered))
+        action = "ask-connect";
     }
     if (Option.isNone(owner))
       return yield* new DesktopServiceConnectionError({
@@ -425,8 +485,7 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
       if (result.response !== 0) return "quit" as const;
       if (connectedOwner.serviceManaged) yield* settingsService.rememberServiceConnection;
     }
-    if (action === "start-attach" && connectedOwner.serviceManaged)
-      yield* settingsService.rememberServiceConnection;
+    if (chosen && connectedOwner.serviceManaged) yield* settingsService.rememberServiceConnection;
     yield* coordinateServiceUpdate({
       trigger: "attach",
       version: environment.appVersion,

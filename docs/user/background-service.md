@@ -29,9 +29,13 @@ next boot or sign-in; on Windows it stays stopped until `t3 service start`.
 
 When the service runs for the same T3 home as the desktop app (normally
 `~/.t3`), the app connects to it instead of starting its own server. The first
-time, it asks before connecting; after that it connects on its own. If the
-service is installed but stopped, the app offers to start it or to use its own
-server for that session.
+time, it asks before connecting; after that it connects on its own.
+
+If the service is installed but not up yet, for example right after you turned
+the computer on, the app starts it and waits. Only when it does not answer for a
+minute does the app ask: restart the service, wait longer, or go on without it
+this time. A service you stopped yourself is not started without asking; the
+app offers to start it or to use its own server for that session.
 
 On Windows and Linux, closing the window follows **Settings → Keyboard →
 Closing the main window**: **Ask** (the default) shows a dialog, or pick
