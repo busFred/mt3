@@ -3892,6 +3892,16 @@ code {
   }
 }
 
+/* The handle of a hidden session list floats, and never over the terminal's row below a chat. */
+[data-chat-pane-at-left] [data-terminal-title-row] {
+  anchor-name: --terminal-row;
+}
+
+[data-frame-bar-track] {
+  bottom: 1.75rem;
+  bottom: calc(anchor(--terminal-row top, 1.5rem) + 0.25rem);
+}
+
 /* Some of the strip's ground, or the mark would touch the X of the tab it stands over. */
 [data-chat-pane-tab-bar] {
   --tab-strip-ground: var(--workbench-tabs-background, var(--background));

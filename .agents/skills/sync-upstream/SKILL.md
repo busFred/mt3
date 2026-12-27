@@ -670,7 +670,7 @@ thread. Expect `!== false` in the first line and two lines from the second:
 
 ```bash
 grep -n 'isQuitting: ' apps/desktop/src/preload.ts
-grep -n 'resumeSavedTab' apps/web/src/routes/_chat.index.tsx
+grep -n 'resumeShownTab' apps/web/src/routes/_chat.index.tsx
 ```
 
 **Side chats** (settle, turn into a session), **sections by label, question cards that don't block,
@@ -1083,8 +1083,9 @@ grep -n 'data-dismiss-notice=""' apps/web/src/components/frameBar/NoticeRow.tsx
 grep -n 'quietBanner(' apps/web/src/components/chat/useSystemComposerBanners.tsx
 ```
 
-**With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a
-narrow strip of its own, so it covers no text. It unfolds when pointed at, focused or clicked, and its menus
+**With the session list hidden, a handle at the left edge of the window has those buttons.** It floats, so the
+tabs and the terminal's row keep the full width; it never covers that row, and the user drags it up and down
+along the edge (`data-frame-bar-track` in `index.css`). It unfolds when pointed at, focused or clicked, and its menus
 keep it open. A mark on it says that the bell or the gear has something, in red after a failed update. Main
 window and workspaces have one each. Expect these two files:
 

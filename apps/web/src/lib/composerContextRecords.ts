@@ -553,7 +553,7 @@ export function previewAnnotationContextRecord(
 }
 
 export function imageContextReference(
-  image: ComposerImageAttachment,
+  image: Pick<ComposerImageAttachment, "id" | "name">,
   number = 1,
 ): ComposerContextReference {
   return {

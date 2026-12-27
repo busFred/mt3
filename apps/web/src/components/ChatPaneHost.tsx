@@ -1032,6 +1032,7 @@ function PaneGroup({
   promotedDraftId,
   menuOpen,
   onMenuOpenChange,
+  atLeft,
   style,
   titleBarStyle,
 }: {
@@ -1050,6 +1051,8 @@ function PaneGroup({
   promotedDraftId: DraftId | null;
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
+  /** At the window's left edge, where a hidden list leaves its handle. */
+  atLeft: boolean;
   style: CSSProperties;
   /** The place of its tabs in the title bar. Null for a group below another one. */
   titleBarStyle: CSSProperties | null;
@@ -1263,6 +1266,7 @@ function PaneGroup({
   return (
     <section
       data-chat-pane={pane.id}
+      data-chat-pane-at-left={atLeft ? "" : undefined}
       data-chat-pane-focused={focused}
       hidden={singleGroup && !focused}
       style={style}
@@ -1601,6 +1605,28 @@ export function ChatPaneHost({
   );
 }
 
+/** The main window's groups while its URL names no chat, as with every tab closed. */
+export function UnroutedChatPaneHost() {
+  const stored = useChatPaneStore((state) => state.layout);
+  const resolvePromotion = promotionIn(
+    useComposerDraftStore((state) => state.promotedDraftRedirects),
+  );
+  const layout = keepLastChatPane(reconcilePromotedChatPanes(stored, resolvePromotion));
+  return (
+    <SidebarInset className="min-h-0 overflow-hidden overscroll-y-none">
+      <PaneGrid
+        windowId={MAIN_PANE_WINDOW}
+        stored={stored}
+        reconciled={layout}
+        layout={layout}
+        background={false}
+        route={null}
+        ownerTab={null}
+      />
+    </SidebarInset>
+  );
+}
+
 /** What a window beside the main one shows: a title bar over its own groups. */
 export function PaneWindow({
   windowId,
@@ -1758,7 +1784,7 @@ function PaneGrid({
   /** What shows, which has a group also when the saved layout has none. */
   layout: ChatPaneLayout;
   background: boolean;
-  /** What the URL names. Null in another window than the main one. */
+  /** What the URL names. Null in another window than the main one, and while it names no chat. */
   route: { readonly target: ThreadRouteTarget; readonly routeTarget: ThreadRouteTarget } | null;
   /** The tab whose thread empty groups work for while the window has no chat. */
   ownerTab: PaneTab | null;
@@ -1990,6 +2016,7 @@ function PaneGrid({
                 promotedDraftId={promotedDraftId}
                 menuOpen={menuPaneId === pane.id}
                 onMenuOpenChange={(open) => setMenuPaneId(open ? pane.id : null)}
+                atLeft={besideList && (singleGroup || rect.x === 0)}
                 style={singleGroup ? { inset: 0 } : paneRectStyle(rect)}
                 titleBarStyle={
                   singleGroup

@@ -13,6 +13,7 @@ import type {
 import {
   type ChatAttachment as ContractChatAttachment,
   type ChatFileAttachment,
+  type ChatImageAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -1985,7 +1986,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const saveComposerImageEditStable = useStableCallback(saveComposerImageEdit);
   // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
   const expandImageStable = useStableCallback(expandComposerImage);
-  const pictureNumbers = useComposerPictureNumbers(attachmentDraftTarget, standaloneComposerImages);
+  const pictureNumbers = useComposerPictureNumbers(attachmentDraftTarget, [
+    ...(activeEditingQueuedAttachments ?? []).flatMap(({ attachment, contextIds }) =>
+      isQueuedImageAttachment(attachment)
+        ? [{ id: attachment.id, source: attachment.source, contextIds: contextIds ?? [] }]
+        : [],
+    ),
+    ...standaloneComposerImages,
+  ]);
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
   const {
     loadThreadTranscript,
@@ -4134,9 +4142,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
 
-  const nameImageInTextStable = useStableCallback((image: ComposerImageAttachment) => {
+  const nameImageInText = (reference: ComposerContextReference) => {
     if (speechInput.freezesEditor) return;
-    const reference = imageContextReference(image, pictureNumbers.get(image.id));
     const named = collectComposerContextReferences(promptRef.current).find(
       ({ contextId }) => contextId === reference.contextId,
     );
@@ -4146,7 +4153,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       undefined,
       editor?.captureAttachmentInsertion(),
     );
-  });
+  };
+  const nameImageInTextStable = useStableCallback((image: ComposerImageAttachment) =>
+    nameImageInText(imageContextReference(image, pictureNumbers.get(image.id))),
+  );
+  const nameQueuedImageInText = (attachment: ChatImageAttachment, contextId: ComposerContextId) =>
+    nameImageInText({
+      ...imageContextReference(attachment, pictureNumbers.get(attachment.id)),
+      contextId,
+    });
 
   const resolveFolderTarget = (trustSavedLoopback = true) =>
     folderDropTarget({
@@ -4304,6 +4319,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       attachmentDraftTarget,
       fileStagingLimit,
       indirectUploadRoute,
+      existingImageCount: activeEditingQueuedAttachments?.filter(({ attachment }) =>
+        isQueuedImageAttachment(attachment),
+      ).length,
       existingAttachmentNames: activeEditingQueuedAttachments?.map(
         ({ attachment }) => attachment.name,
       ),
@@ -5723,15 +5741,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             </DeferredComposerCommandMenuLayer>
 
             <div className="contents" inert={speechInput.freezesEditor || undefined}>
-              {!isComposerCollapsedMobile && queuedTiles && queuedTiles.length > 0 && (
-                <ComposerQueuedAttachmentRow
-                  attachments={queuedTiles}
-                  environmentId={environmentId}
-                  onOpen={onFileOpen}
-                  onRemove={onRemoveEditingQueuedAttachment}
-                />
+              {!isComposerCollapsedMobile && queuedTiles && queuedTiles.length > 0 ? (
+                <div className="flex flex-wrap gap-x-2">
+                  <ComposerQueuedAttachmentRow
+                    attachments={queuedTiles}
+                    pictureNumbers={pictureNumbers}
+                    environmentId={environmentId}
+                    onNameImage={editorLikeLayout ? nameQueuedImageInText : undefined}
+                    onOpen={onFileOpen}
+                    onRemove={onRemoveEditingQueuedAttachment}
+                  />
+                  {composerAttachmentMediaRow}
+                </div>
+              ) : (
+                composerAttachmentMediaRow
               )}
-              {composerAttachmentMediaRow}
               {composerAttachmentFileList}
             </div>
 

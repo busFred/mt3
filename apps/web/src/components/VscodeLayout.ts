@@ -22,7 +22,7 @@ export {
   subscribeChatPanes,
   draftsApartFrom,
   restoreClosedTab,
-  resumeSavedTab,
+  resumeShownTab,
   canOpenThreadToSide,
   openThreadInChatPane,
   openThreadToSide,

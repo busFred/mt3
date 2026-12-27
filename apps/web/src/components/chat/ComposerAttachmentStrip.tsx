@@ -2,8 +2,10 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChatAttachment,
   ChatFileAttachment,
+  ChatImageAttachment,
   SnapShotSource,
 } from "@t3tools/contracts/chatAttachment";
+import type { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { addedOrderIndex, formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -51,7 +53,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
-import { isQueuedFileAttachment } from "./queuedMessageEdit";
+import { isQueuedFileAttachment, isQueuedImageAttachment } from "./queuedMessageEdit";
 import { fileFitsUploadLimit } from "./composerAttachmentFiles";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import type { PreparingComposerImage } from "./preparingComposerImages";
@@ -187,6 +189,37 @@ function SnapShotAttachmentFrame({
       )}
       {...props}
     />
+  );
+}
+
+/** On a picture's tile. A click names the picture in the text. */
+function PictureNumberButton({
+  value,
+  onName,
+}: {
+  readonly value: number;
+  readonly onName: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  if (!onName) {
+    return <PictureNumber value={value} className="pointer-events-none absolute start-0 top-0" />;
+  }
+  return (
+    <SharedTooltipTrigger
+      render={
+        <button
+          type="button"
+          aria-label={gt`Name picture ${{ number: value }} in the text`}
+          className="absolute start-0 top-0 cursor-pointer pe-1 pb-1 outline-none *:hover:bg-(--picture-edge) focus-visible:*:outline-2 focus-visible:*:outline-ring"
+          // The caret and marked words stay where they are.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onName}
+        />
+      }
+      label={gt`Name it in the text, where the cursor is`}
+    >
+      <PictureNumber value={value} />
+    </SharedTooltipTrigger>
   );
 }
 
@@ -346,26 +379,10 @@ export function ComposerAttachmentMediaRow({
                   )}
                 />
               ) : null}
-              {pictureNumber === undefined ? null : ready && onNameImage ? (
-                <SharedTooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={gt`Name picture ${{ number: pictureNumber }} in the text`}
-                      className="absolute start-0 top-0 cursor-pointer pe-1 pb-1 outline-none *:hover:bg-(--picture-edge) focus-visible:*:outline-2 focus-visible:*:outline-ring"
-                      // The caret and marked words stay where they are.
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => onNameImage(ready)}
-                    />
-                  }
-                  label={gt`Name it in the text, where the cursor is`}
-                >
-                  <PictureNumber value={pictureNumber} />
-                </SharedTooltipTrigger>
-              ) : (
-                <PictureNumber
+              {pictureNumber === undefined ? null : (
+                <PictureNumberButton
                   value={pictureNumber}
-                  className="pointer-events-none absolute start-0 top-0"
+                  onName={ready && onNameImage ? () => onNameImage(ready) : undefined}
                 />
               )}
               {nonPersistedImageIdSet.has(image.id) && (
@@ -801,7 +818,9 @@ export function ComposerRestingImagePreviews({
 /** Attachments of the queued message being edited; they are already uploaded. */
 export function ComposerQueuedAttachmentRow({
   attachments,
+  pictureNumbers,
   environmentId,
+  onNameImage,
   onOpen,
   onRemove,
 }: {
@@ -810,13 +829,26 @@ export function ComposerQueuedAttachmentRow({
   readonly attachments: ReadonlyArray<{
     readonly attachment: ChatAttachment;
     readonly url: string | null;
+    readonly contextIds?: ReadonlyArray<ComposerContextId> | undefined;
   }>;
+  readonly pictureNumbers: ReadonlyMap<string, number>;
+  /** Puts the picture's label into the text once more, where the caret is. */
+  readonly onNameImage:
+    | ((attachment: ChatImageAttachment, contextId: ComposerContextId) => void)
+    | undefined;
   readonly onRemove: (attachmentId: string) => void;
 }) {
   const gt = useGT();
   return (
     <div className="mb-3 flex flex-wrap gap-2">
-      {attachments.map(({ attachment, url }) => {
+      {attachments.map(({ attachment, url, contextIds }) => {
+        const contextId = contextIds?.[0];
+        const isAlone = attachments.length === 1 && pictureNumbers.size === 0;
+        const number =
+          pictureNumbers.get(attachment.id) ??
+          (isAlone && onNameImage && contextId && isQueuedImageAttachment(attachment)
+            ? 1
+            : undefined);
         if (isQueuedFileAttachment(attachment)) {
           const duration = voiceMessageDuration(attachment);
           if (duration !== null) {
@@ -855,6 +887,16 @@ export function ComposerQueuedAttachmentRow({
               <div className="flex h-full w-full items-center justify-center px-1 text-center text-3xs text-secondary-label">
                 {attachment.name}
               </div>
+            )}
+            {number === undefined ? null : (
+              <PictureNumberButton
+                value={number}
+                onName={
+                  onNameImage && contextId && isQueuedImageAttachment(attachment)
+                    ? () => onNameImage(attachment, contextId)
+                    : undefined
+                }
+              />
             )}
             <Button
               variant="media-close"

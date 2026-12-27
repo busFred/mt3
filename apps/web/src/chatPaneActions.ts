@@ -190,7 +190,7 @@ function routeTargetOf(router: AnyRouter) {
 
 // The layout saved by the last run shows as it was; later mounts follow the URL they come from.
 let restoresSavedLayout = true;
-let resumedSavedTab = false;
+let resumedTabKey: string | null = null;
 
 export function takesSavedLayout() {
   const takes = restoresSavedLayout;
@@ -199,15 +199,16 @@ export function takesSavedLayout() {
 }
 
 /**
- * Goes to the tab that was in front of the main window when the app was last closed. Only for the
- * first page of a run, and once: a tab whose chat is gone leads back to the page that asks.
+ * Goes to the tab in front of the main window, at the start the one of the last run. Not twice in a
+ * row to the same one: a tab whose chat cannot show leads back to the page that asks.
  */
-export function resumeSavedTab(router: AnyRouter): boolean {
+export function resumeShownTab(router: AnyRouter): boolean {
   const pane = focusedChatPane(currentChatPaneLayout());
   const tab = pane && activeChatTab(pane);
-  const location = tab && paneTabLocation(tab);
-  if (!restoresSavedLayout || resumedSavedTab || !location) return false;
-  resumedSavedTab = true;
+  if (!tab || (isChatTab(tab) && isChatGone(resolvedChatTarget(tab)))) return false;
+  const location = paneTabLocation(tab);
+  if (!location || resumedTabKey === chatTabKey(tab)) return false;
+  resumedTabKey = chatTabKey(tab);
   void router.navigate({ ...location, replace: true });
   return true;
 }
@@ -220,8 +221,13 @@ export function followPaneFocus(
   const router = mainRouter ?? anyRouter;
   const route = routeTargetOf(router);
   const pane = focusedChatPane(currentChatPaneLayout());
-  if (!route || !pane) return Promise.resolve();
+  if (!pane) return Promise.resolve();
   const tab = activeChatTab(pane);
+  if (!route) {
+    const location =
+      router.state.location.pathname === "/" && isChatTab(tab) ? paneTabLocation(tab) : null;
+    return location ? router.navigate(location) : Promise.resolve();
+  }
   const destination = (tab && paneTabLocation(tab)) ?? {
     ...chatPaneRoute(route),
     state: { chatPaneFocus: tab ? chatTabKey(tab) : `group:${pane.id}` },

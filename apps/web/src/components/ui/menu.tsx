@@ -262,6 +262,7 @@ function MenuRadioItem({
   className,
   children,
   hideIndicator: _hideIndicator = false,
+  closeOnClick = true,
   ...props
 }: MenuPrimitive.RadioItem.Props & {
   hideIndicator?: boolean;
@@ -274,6 +275,7 @@ function MenuRadioItem({
         menuClasses.forcedColorsHighlight,
       )}
       data-slot="menu-radio-item"
+      closeOnClick={closeOnClick}
       {...props}
     >
       <span className="min-w-0 flex-1">{children}</span>

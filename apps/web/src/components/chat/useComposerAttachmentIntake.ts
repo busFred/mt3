@@ -98,6 +98,8 @@ export function useComposerAttachmentIntake(input: {
   readonly indirectUploadRoute: IndirectUploadRoute | null;
   /** Attachments the message keeps outside the draft, such as a queued message's while it is edited. */
   readonly existingAttachmentNames?: ReadonlyArray<string> | undefined;
+  /** The pictures the message had before it was edited, which come first. */
+  readonly existingImageCount?: number | undefined;
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly composerImagesRef: ChatComposerProps["composerImagesRef"];
   readonly composerFilesRef: ChatComposerProps["composerFilesRef"];
@@ -161,6 +163,7 @@ export function useComposerAttachmentIntake(input: {
     fileStagingLimit,
     indirectUploadRoute,
     existingAttachmentNames,
+    existingImageCount = 0,
     promptRef,
     composerImagesRef,
     composerFilesRef,
@@ -608,7 +611,9 @@ export function useComposerAttachmentIntake(input: {
       if (!storedImageIds.has(image.id)) URL.revokeObjectURL(image.previewUrl);
     }
     if (storedImages.length > 0 && imageAttachmentsGetChips && !movedThread) {
-      const earlier = composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
+      const earlier =
+        existingImageCount +
+        composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
       insertedAny =
         joinPreparedImagesToDraft(() =>
           insertAttachmentReferences(

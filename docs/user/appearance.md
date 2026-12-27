@@ -40,7 +40,7 @@ Click a chat to preview it. The next preview replaces the italic tab. Double-cli
 
 The tabs are in the title bar, over the session list too. Groups side by side each have theirs over themselves, and a group below another one keeps its own row. Drag the window by the free room beside the tabs; a double-click there maximizes it. The arrow at the right end of a group's tabs lists all of them, with the choices to split, maximize, or close the group. Click **×**, middle-click, or press `Delete` to close a tab in that list. Search (the command palette) is the button after it, at the right of the title bar; **Settings → Keyboard** can hide it.
 
-The bar below the session list has a gear with a menu for the command palette, Settings, shortcuts, themes and updates; your usage limits; a clock for the **Scheduled tasks** tab; a bell for what is new, such as a ready update or a machine in trouble; and, at its right end, a button that shows and hides the terminal below the chat. While the session list is hidden, a small handle at the left edge of the window unfolds the same buttons. A mark on the handle says that the gear or the bell has something, in red after a failed update.
+The bar below the session list has a gear with a menu for the command palette, Settings, shortcuts, themes and updates; your usage limits; a clock for the **Scheduled tasks** tab; a bell for what is new, such as a ready update or a machine in trouble; and, at its right end, a button that shows and hides the terminal below the chat. While the session list is hidden, a small handle at the left edge of the window unfolds the same buttons. Drag it up or down to put it elsewhere on that edge; a double-click on the grip below its buttons puts it back. A mark on the handle says that the gear or the bell has something, in red after a failed update.
 
 Close a notice under the bell with its **×**, or all of them with **Dismiss all**. They move to **Dismissed** at the bottom, which keeps the last 50, also over a restart. **Show again** brings back one that is still true. The number on the bell counts the notices you have not seen yet. A notice goes away by itself once its matter is over, and a dismissed one returns only when it happens again.
 
@@ -65,7 +65,7 @@ In the desktop app, drag a tab onto **New window**, which shows at the bottom of
 - Drag tabs between windows, onto a tab bar or the edge of a group. **Move to main window** in the tab's menu brings one back.
 - A chat or tool is open in one place. Opening it again brings its window forward. Tools you open from a chat go to that chat's window.
 - Closing a window returns its tabs to the main window. Chats and terminals keep running, and unsaved edits are kept. A window also closes with its last tab.
-- Windows come back when you restart the app, with their tabs, size, and position. The tab you used last is in front. On Linux with Wayland, the system decides the position.
+- Windows come back when you restart the app, with their tabs, size, and position. The tab you used last is in front. With no tab open, the app starts empty instead of with a new thread. On Linux with Wayland, the system decides the position.
 - Browser tabs stay in the main window. Settings open in a window of their own. The command palette opens in the window you use, and its actions apply to that window's chat.
 
 ### Workspace windows
