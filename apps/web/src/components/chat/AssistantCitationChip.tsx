@@ -211,8 +211,16 @@ export function ResponseReplyCard({
     <ResponseCard
       citation={record.citation}
       copyMarkdown={copyMarkdown}
-      label={gt`Go to the response this replies to: ${{ label: record.label }}`}
-      title={record.subagents?.map((subagent) => subagent.title).join(", ")}
+      label={
+        record.from === "user"
+          ? gt`Go to your message: ${{ label: record.label }}`
+          : gt`Go to the response this replies to: ${{ label: record.label }}`
+      }
+      title={
+        record.from === "user"
+          ? gt({ context: "who wrote the quoted message" })`You`
+          : record.subagents?.map((subagent) => subagent.title).join(", ")
+      }
       preview={flat(record.citation.text)}
       leading={leading}
       trailing={trailing}
