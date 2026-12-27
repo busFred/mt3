@@ -61,7 +61,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 ## Custom models and defaults
 
 - **Remembered defaults**: T3 Code remembers your last provider, model, and options for new threads. A project's configured model overrides this. Leaving reasoning level or service tier unset uses the provider's default.
-- **Custom models**: Open the agent in **Settings → Agents → Accounts and models** and choose **Add a model by name** (web and desktop; not supported for Antigravity, which uses its account catalog).
+- **Custom models**: Open the agent in **Settings → Agents / Providers → Accounts and models** and choose **Add a model by name** (web and desktop; not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
 
 ```json
@@ -77,7 +77,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Quote a message
 
-- **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
+- **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. Click the pencil on the chip, or `Ctrl`+click (macOS: `Cmd`+click) the chip, to add or edit a comment; click the chip to jump back to the source.
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. In an HTML preview in the chat, select text and tap the **Cite** button that appears. Tap a quote chip to edit its comment, remove it, or jump to the source.
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
@@ -92,7 +92,7 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
-- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update it in **Settings → Agents → Accounts and models**).
+- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update it in **Settings → Agents / Providers → Accounts and models**).
 
 ## Edit an earlier prompt
 
@@ -243,7 +243,7 @@ Select an image or video attachment or link to preview it.
 
 In the VS Code-like layout, several images in a sent message stand in one numbered row, and each image's name in the text has the same number. Scroll the row with a trackpad, with `Shift` and the mouse wheel, or by its scrollbar; the arrow keys move from one image to the next.
 
-- **Web and desktop**: Right-click media to save it or copy its path/URL. In a conversation, choose **Add to chat** to put it into your next message.
+- **Web and desktop**: Right-click media to save it or copy its path/URL. In a conversation, choose **Cite** on an image to put it into your next message and describe it, or **Add to chat** on a video.
 - **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to T3 Code if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 

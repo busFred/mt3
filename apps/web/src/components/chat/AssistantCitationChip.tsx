@@ -328,6 +328,12 @@ export function AssistantCitationChip({
   const composerSourceLink = (
     <Link
       {...sourceLinkProps}
+      onClick={(event) => {
+        if (commentEditor && event.button === 0 && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          commentEditor.onOpenChange(true);
+        } else sourceLinkProps.onClick(event);
+      }}
       className="inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm"
       aria-label={gt`View cited text: ${{ label }}`}
     >

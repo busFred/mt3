@@ -3,7 +3,11 @@ import { type M, getMessages, msg } from "gt-react";
 import { translatableError } from "@t3tools/client-runtime/errors";
 import { base64Bytes } from "~/lib/base64";
 
-export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<void>;
+export type AttachPreviewFile = (
+  readFile: () => Promise<File>,
+  /** `cite` opens the window for the picture's description once it is in the message. */
+  options?: { readonly cite: boolean },
+) => Promise<void>;
 
 /** Resolves web references without inheriting the desktop renderer's custom app scheme. */
 export function resolveProtocolRelativeMediaUrl(src: string): string {

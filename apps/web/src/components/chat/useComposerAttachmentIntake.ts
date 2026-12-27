@@ -32,6 +32,7 @@ import {
   classifyComposerAttachmentFile,
   composerFileAttachmentMimeType,
   composerFilesHaveSameBytes,
+  composerImageDedupKey,
   composerImageSourceKey,
   readComposerImageBytes,
   normalizeComposerImageFileMimeType,
@@ -189,12 +190,19 @@ export function useComposerAttachmentIntake(input: {
       readonly selection?: { start: number; end: number };
       readonly skipImageInlineChip?: boolean;
       readonly focus?: boolean;
+      /** The picture gets its label even in an empty message, because the user writes on it next. */
+      readonly describe?: boolean;
       /** Another text of the same answer, which gets the labels of the pictures. */
       readonly note?: ComposerPromptEditorHandle | undefined;
       /** Opened by a caller whose own preparation (a recording, a file read) came first. */
       readonly addition?: AttachmentAddition;
     },
-  ): Promise<{ readonly inserted: boolean; readonly staged: number }> => {
+  ): Promise<{
+    readonly inserted: boolean;
+    readonly staged: number;
+    /** The picture the message already held when the same one came again. */
+    readonly repeated?: ComposerImageAttachment | undefined;
+  }> => {
     const notStaged = { inserted: false, staged: 0 };
     if (!activeThreadId || files.length === 0 || isRevertingCheckpointRef.current) return notStaged;
     if (
@@ -216,6 +224,7 @@ export function useComposerAttachmentIntake(input: {
     const imageAttachmentsGetChips =
       !options?.skipImageInlineChip &&
       (options?.note !== undefined ||
+        options?.describe === true ||
         options?.selection !== undefined ||
         projectSelectionRequired ||
         stripInlineContextReferences(promptRef.current).trim().length > 0);
@@ -642,7 +651,16 @@ export function useComposerAttachmentIntake(input: {
       const serialized = await serializeComposerImages(storedImages, []);
       await draftStore.appendPersistedAttachments(movedThread, storedImages, serialized);
     }
-    return { inserted: insertedAny, staged: stagedCount };
+    const refusedKeys = new Set(
+      nextImages.filter(({ id }) => !storedImageIds.has(id)).map(composerImageDedupKey),
+    );
+    return {
+      inserted: insertedAny,
+      staged: stagedCount,
+      repeated: composerImagesRef.current.find((image) =>
+        refusedKeys.has(composerImageDedupKey(image)),
+      ),
+    };
   };
 
   /** Resolves with whether inline references were inserted and how many attachments the draft took. */

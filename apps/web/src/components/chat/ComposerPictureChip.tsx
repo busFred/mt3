@@ -2,6 +2,8 @@ import { T, useGT } from "gt-react";
 import { type ComponentProps, use, useId, useRef, useState } from "react";
 
 import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
+import { useAtomValue } from "@effect/atom-react";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { ImageChipButton } from "../contextChipParts";
 import { Button } from "../ui/button";
@@ -9,6 +11,7 @@ import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
+import { pictureToDescribeAtom } from "./pictureToDescribe";
 
 export interface ComposerLabelEdits {
   readonly editable: () => boolean;
@@ -40,7 +43,13 @@ export function ComposerPictureChip({
   const gt = useGT();
   const actions = use(ComposerContextActionsContext);
   const { replacePicture } = actions;
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const isCited = useAtomValue(pictureToDescribeAtom) === imageId;
+  const open = opened || (isCited && edits !== undefined);
+  const setOpen = (next: boolean) => {
+    setOpened(next);
+    if (isCited) appAtomRegistry.set(pictureToDescribeAtom, null);
+  };
   // The large picture lies over this window, which stays as it is until that one closes.
   const [enlarged, setEnlarged] = useState(false);
   const [words, setWords] = useState(label);

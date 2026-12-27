@@ -443,6 +443,7 @@ import type {
   TimelineTurnNavigation,
 } from "./chat/MessagesTimeline";
 import { AddMediaToChatContext } from "./media/MediaActions";
+import type { AttachPreviewFile } from "./media/mediaContent";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
@@ -3963,7 +3964,7 @@ export default function ChatView(props: ChatViewProps) {
     supportsAttachmentUploads &&
     !isProviderSubagent &&
     activeThreadRef !== null;
-  const onAttachPreviewFile = useStableCallback(async (readFile: () => Promise<File>) => {
+  const onAttachPreviewFile: AttachPreviewFile = useStableCallback(async (readFile, options) => {
     const composer = composerRef.current;
     if (!canAttachPreviewFile) return;
     if (!composer?.acceptsNewAttachments) {
@@ -3989,6 +3990,7 @@ export default function ChatView(props: ChatViewProps) {
       const staging = composerRef.current?.attachFilesToThread(routeThreadRef, [file], {
         focus: false,
         reservedDraftKey: draftKey,
+        describe: options?.cite === true,
       });
       if (staging) {
         staged = await staging;
