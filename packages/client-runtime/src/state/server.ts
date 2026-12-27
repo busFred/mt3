@@ -283,7 +283,7 @@ export function hydrateUsageSummary(reply: UsageSummary, base: UsageSummary | nu
   return hydrated;
 }
 
-export type ServerUpdateStage = "downloading" | "installing" | "resuming";
+export type ServerUpdateStage = "downloading" | "installing" | "waiting" | "resuming";
 
 export type ServerUpdateState =
   | { readonly status: "idle" }
@@ -294,6 +294,8 @@ export type ServerUpdateState =
       readonly targetVersion: string;
       /** The service launcher's id for an accepted update, used to find its outcome later. */
       readonly updateId?: string;
+      /** While "waiting": how many sessions still finish the step they are in. */
+      readonly sessions?: number;
     }
   | {
       readonly status: "failed";
@@ -569,6 +571,7 @@ function serverUpdateStateForProgressEvent(
           : "resuming",
     fromVersion,
     targetVersion,
+    ...(event.type === "progress" && event.stage === "waiting" ? { sessions: event.sessions } : {}),
     ...(event.type === "complete" && event.result.updateId !== undefined
       ? { updateId: event.result.updateId }
       : {}),
@@ -815,11 +818,10 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
             Stream.unwrap(
               acceptingSession.pipe(
                 Effect.map((session) =>
-                  runStreamInSession(
-                    session,
-                    WS_METHODS.serverUpdateServerWithProgress,
-                    target.input,
-                  ),
+                  runStreamInSession(session, WS_METHODS.serverUpdateServerWithProgress, {
+                    ...target.input,
+                    showsWaiting: true,
+                  }),
                 ),
               ),
             ),
@@ -2029,6 +2031,10 @@ export function createServerEnvironmentAtoms<R, E>(
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:stage-update",
       tag: WS_METHODS.serverUpdateServer,
+    }),
+    updateServerNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-now",
+      tag: WS_METHODS.serverUpdateNow,
     }),
     upsertKeybinding: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:upsert-keybinding",
