@@ -5,7 +5,12 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts/chatAttachment";
-import type { EnvironmentContextRecord, MachineFile } from "@t3tools/contracts/composerContext";
+import type {
+  ComposerContextId,
+  ComposerContextRecord,
+  EnvironmentContextRecord,
+  MachineFile,
+} from "@t3tools/contracts/composerContext";
 import type { FilesystemEntryMetadata } from "@t3tools/contracts/filesystem";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
@@ -37,7 +42,36 @@ export function machineFileCopyLimit(
 }
 
 export const isMachineFileCopied = (metadata: FilesystemEntryMetadata, limit: number): boolean =>
-  metadata.kind === "file" && (metadata.byteLength ?? 0) <= limit;
+  metadata.kind === "file" && metadata.byteLength !== 0 && (metadata.byteLength ?? 0) <= limit;
+
+const isMachineConnected = (environmentId: EnvironmentId): boolean =>
+  appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)?.connection
+    .phase === "connected";
+
+const readMachineFileMetadata = (environmentId: EnvironmentId, { cwd, path }: MachineFile) =>
+  executeAtomQuery(
+    appAtomRegistry,
+    filesystemEnvironment.getMetadata({ environmentId, input: { paths: [joinedPath(cwd, path)] } }),
+    { reportFailure: false, refresh: true },
+  );
+
+/** The records whose file can no longer be read there, so the copy a message has is all there is. */
+export async function machineFilesOutOfReach(
+  records: ReadonlyArray<ComposerContextRecord>,
+): Promise<ReadonlyMap<string, ComposerContextId>> {
+  const found = await Promise.all(
+    records.map(async (record) => {
+      if (record.kind !== "environment" || !("file" in record) || !record.file?.copy) return [];
+      const metadata = isMachineConnected(record.environmentId)
+        ? await readMachineFileMetadata(record.environmentId, record.file)
+        : null;
+      return metadata?._tag === "Success" && metadata.value.entries[0]?.kind === "file"
+        ? []
+        : [[record.contextId, record.file.copy.contextId] as const];
+    }),
+  );
+  return new Map(found.flat());
+}
 
 /** Says which machine and folder it is from, so it stays apart from a file of the same name here. */
 function copyName({ machine, path }: MachineFile): string {
@@ -73,10 +107,7 @@ export async function readMachineFileCopies(input: {
       const { cwd, path, machine } = file;
       const name = fileBasename(path);
       const connection = readPreparedConnection(environmentId);
-      const isConnected =
-        appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)
-          ?.connection.phase === "connected";
-      if (!connection || !isConnected) {
+      if (!connection || !isMachineConnected(environmentId)) {
         throw new Error(
           m(
             msg`${{ machine }} is not connected, so ${{ name }} cannot be copied. Connect it or remove the file, then send again.`,
@@ -86,14 +117,7 @@ export async function readMachineFileCopies(input: {
       if (!readEnvironmentScope(environmentId, AuthFilesystemReadScope)) {
         throw new Error(m(msg`This connection cannot read files on ${{ machine }}.`));
       }
-      const metadata = await executeAtomQuery(
-        appAtomRegistry,
-        filesystemEnvironment.getMetadata({
-          environmentId,
-          input: { paths: [joinedPath(cwd, path)] },
-        }),
-        { reportFailure: false, refresh: true },
-      );
+      const metadata = await readMachineFileMetadata(environmentId, file);
       if (metadata._tag === "Failure") throw squashAtomCommandFailure(metadata);
       const entry = metadata.value.entries[0];
       if (!entry) throw new Error(m(msg`${{ name }} is no longer on ${{ machine }}.`));

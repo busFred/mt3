@@ -275,8 +275,9 @@ export function useQueuedRunEdit(input: {
   const attachmentContextIds = (attachment: ChatAttachment) =>
     editing === null
       ? []
-      : attachmentContextIdsForRecord(editing.context, attachment).filter((contextId) =>
-          originalReferencedContextIds!.has(contextId),
+      : attachmentContextIdsForRecord(editing.context, attachment).filter(
+          (contextId) =>
+            attachment.type === "image" || originalReferencedContextIds!.has(contextId),
         );
   // A stash entry holds only the draft, so it must hold everything a save would keep: thread and
   // machine records and the referenced reply live in the draft; any other kept record does not.

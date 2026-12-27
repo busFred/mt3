@@ -7,6 +7,7 @@ import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { randomUUID } from "~/lib/utils";
+import { isMachineTerminals } from "../../machineTerminals";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { useProject, useThreadWorkspace } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
@@ -67,6 +68,8 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     const canReuse =
       knownSessions !== null &&
       threadRef !== null &&
+      // Several apps use a machine's own terminals, and they stand below chats beside the chats' own.
+      !isMachineTerminals(threadRef) &&
       readEnvironmentScope(threadRef.environmentId, AuthTerminalReadScope);
     return nextTerminalId([...ids], canReuse ? undefined : randomUUID());
   };

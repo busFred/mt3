@@ -63,6 +63,7 @@ import {
   terminalContextDraftFromRecord,
   terminalContextReference,
 } from "../../lib/composerContextRecords";
+import { machineFilesOutOfReach } from "../../lib/machineFileCopies";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import {
@@ -255,7 +256,12 @@ export async function restoreMessageToDraft(input: {
 }): Promise<RestoredMessage> {
   const m = await getMessages();
   const { environmentId, draftTarget } = input;
-  const copyIds = machineFileCopyIds(input.message.context?.records);
+  const sentRecords = input.message.context?.records ?? [];
+  // Such a file goes back as the copy the message has: it could not be copied again.
+  const outOfReach = await machineFilesOutOfReach(sentRecords);
+  const copyIds = machineFileCopyIds(
+    sentRecords.filter(({ contextId }) => !outOfReach.has(contextId)),
+  );
   const message = {
     ...input.message,
     attachments: input.message.attachments?.filter(({ id }) => !copyIds.has(id)),
@@ -366,6 +372,12 @@ export async function restoreMessageToDraft(input: {
         if (chip === undefined) return [];
         const label = sentLabels.get(record.contextId) ?? chip.label;
         return [[record.contextId, formatInlineContextReference({ ...chip, label })] as const];
+      }),
+      ...[...outOfReach].flatMap(([contextId, copyContextId]) => {
+        const copy = records.find((record) => record.contextId === copyContextId);
+        const chip =
+          copy && "attachmentId" in copy ? chipsByAttachmentId.get(copy.attachmentId) : undefined;
+        return chip ? [[contextId, formatInlineContextReference(chip)] as const] : [];
       }),
     ]);
     // Terminal excerpts go back as drafts; one the draft already holds keeps its chip.

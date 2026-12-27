@@ -94,7 +94,9 @@ function MachineFileChip(props: {
     : file.kind === "directory"
       ? gt`A folder is not copied. The agent gets its path.`
       : isPathOnly
-        ? gt`Too large to copy. The agent gets its path.`
+        ? metadata?.byteLength === 0
+          ? gt`Empty, so it is not copied. The agent gets its path.`
+          : gt`Too large to copy. The agent gets its path.`
         : isConnected
           ? gt`The agent gets a copy when you send the message.`
           : gt`${{ machine }} is not connected. It must be when you send the message.`;
