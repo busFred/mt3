@@ -28,6 +28,7 @@ export {
   moveTabToMainWindow,
   moveTabToNewWindow,
   openInPane,
+  openListTab,
   openMachineTerminal,
   paneIdInUse,
   setThreadDrawerOpen,

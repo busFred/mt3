@@ -42,7 +42,7 @@ Click a chat to preview it. The next preview replaces the italic tab. Double-cli
 
 The tabs are in the title bar, over the session list too. Groups side by side each have theirs over themselves, and a group below another one keeps its own row. Drag the window by the free room beside the tabs; a double-click there maximizes it. The arrow at the right end of a group's tabs lists all of them, with the choices to split, maximize, or close the group. Click **×**, middle-click, or press `Delete` to close a tab in that list. Search (the command palette) is the first icon at the bottom of the session list.
 
-Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. An empty group lists the same choices. Closing a chat leaves its tools open.
+Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. **Pull requests** and **Issues** belong to no chat, and a window has one tab of each. An empty group lists the same choices. Closing a chat leaves its tools open.
 
 A thread has the same menu wherever you right-click it: in the sessions list, on its tab, or on its header. To cite selected text or ask about it in a side chat, right-click the selection.
 

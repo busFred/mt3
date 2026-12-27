@@ -22,6 +22,7 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentCatalog } from "../connection/catalog";
 import { effectiveShortcutsForCommand, resolveShortcutCommand } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
+import { isListTabs } from "../listTabs";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
@@ -163,11 +164,12 @@ export function ReopenClosedViewShortcut() {
     const panelsByThread = useRightPanelStore.getState().byThreadKey;
     const entries = useClosedViewStore
       .getState()
-      // The native layout has no chat tabs to put back.
+      // The native layout has no chat tabs or list tabs to put back.
       .entries.filter(
         (entry) =>
           requested.has(entry.id) &&
-          (entry.kind !== "chat" || getClientSettings().layoutMode === "vscode"),
+          ((entry.kind !== "chat" && !isListTabs(entry.threadRef)) ||
+            getClientSettings().layoutMode === "vscode"),
       );
     return planNextReopen(entries, (entry) => {
       const ref = entry.threadRef;
@@ -187,7 +189,7 @@ export function ReopenClosedViewShortcut() {
           panel,
         };
       }
-      if (isGlobalPullRequests(ref) || isGlobalIssues(ref)) {
+      if (isGlobalPullRequests(ref) || isGlobalIssues(ref) || isListTabs(ref)) {
         return {
           environmentKnown: true,
           catalogReady: true,
@@ -244,6 +246,7 @@ export function ReopenClosedViewShortcut() {
         if (
           isGlobalPullRequests(ref) ||
           isGlobalIssues(ref) ||
+          isListTabs(ref) ||
           ownerFamilies.has(key) ||
           readThreadShell(ref) !== null ||
           useComposerDraftStore.getState().getDraftThreadByRef(ref) !== null
@@ -263,6 +266,14 @@ export function ReopenClosedViewShortcut() {
     }
     const drafts = useComposerDraftStore.getState();
     const ref = restore.threadRef;
+    if (restore.kind === "panel-tab" && isListTabs(ref)) {
+      const { kind } = restore.surface;
+      if (kind === "pull-request-list" || kind === "issue-list") {
+        await loadedVscodeLayout()?.openListTab({ kind });
+      }
+      useClosedViewStore.getState().remove(restore.id);
+      return;
+    }
     const globalPullRequests = isGlobalPullRequests(ref);
     const globalIssues = isGlobalIssues(ref);
     const workflowRun =

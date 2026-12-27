@@ -37,7 +37,7 @@ import type {
 } from "@t3tools/contracts/pullRequest";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -119,7 +119,9 @@ import { isRightPanelShortcutBlockedByContextMenu } from "~/shortcuts/rightPanel
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
 import { Button } from "../ui/button";
-import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
+import { useMobileSidebarSheetMounted } from "../ui/sidebar";
+import { PageFrame, type PageSearch, usePagePlace } from "../pageTab";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
@@ -156,9 +158,9 @@ import { getSourceControlPresentationForKind } from "~/sourceControlPresentation
 
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "../chat/composerFocusRedirect";
 
-function getShortcutContext() {
+function shortcutContextIn(doc: Document) {
   return {
-    terminalFocus: isTerminalFocused(),
+    terminalFocus: isTerminalFocused(doc),
     terminalOpen: false,
     previewFocus: false,
     previewOpen: false,
@@ -221,14 +223,15 @@ function usePendingListEntries(
   );
 }
 
-export function PullRequestsPage() {
+export function PullRequestsPage({ search, setSearch }: PageSearch<PullRequestsSearch>) {
   const gt = useGT();
   const resolve = useMessages();
-  const search = useSearch({ from: "/_chat/pull-requests" });
+  const view = useOwnerWindow();
+  const { isTab, takesKeys } = usePagePlace();
+  const getShortcutContext = useStableCallback(() => shortcutContextIn(view.document));
   const sort = search.sort ?? "ready";
   const statsPolicy: PullRequestStatsPolicy =
     sort === "ready" || sort === "largest" || sort === "smallest" ? "eager" : "visible";
-  const navigate = useNavigate({ from: "/pull-requests" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [hostReads, setHostReads] = useState<ReadonlyMap<EnvironmentId, PullRequestHostRead>>(
@@ -300,8 +303,8 @@ export function PullRequestsPage() {
   const updateSearch = (patch: {
     [Key in keyof PullRequestsSearch]?: PullRequestsSearch[Key] | undefined;
   }) =>
-    void navigate({
-      search: (previous: PullRequestsSearch): PullRequestsSearch => {
+    setSearch(
+      (previous) => {
         const next = { ...previous, ...patch };
         return {
           involvement: next.involvement ?? previous.involvement,
@@ -326,8 +329,8 @@ export function PullRequestsPage() {
           ...(next.labels && next.labels.length > 0 ? { labels: next.labels } : {}),
         };
       },
-      replace: true,
-    });
+      { replace: true },
+    );
 
   const clearedSelection = {
     repository: undefined,
@@ -1377,7 +1380,7 @@ export function PullRequestsPage() {
     <div
       className={cn(
         "absolute top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
-        mobileSidebarSheetMounted && "hidden",
+        mobileSidebarSheetMounted && !isTab && "hidden",
       )}
       data-workspace-titlebar-controls
     >
@@ -1712,25 +1715,28 @@ export function PullRequestsPage() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- document keydown listener for the right panel and copy-reference shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isCommandPaletteOpen()) return;
+      if (event.defaultPrevented || !takesKeys || isCommandPaletteOpen(view)) return;
       const command = resolveShortcutCommand(event, keybindings, {
         context: getShortcutContext(),
       });
       if (isRightPanelShortcutBlockedByContextMenu(command)) return;
       const isCloseOrToggle = command === "rightPanel.close" || command === "rightPanel.toggle";
-      if (isCloseOrToggle && document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+      if (
+        isCloseOrToggle &&
+        view.document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null
+      )
         return;
       if (command === "rightPanel.close") closeActiveSurfaceFromShortcut(event);
       if (command === "rightPanel.toggle") toggleRightPanelFromShortcut(event);
       if (command === "rightPanel.toggleMaximized") toggleRightPanelMaximizedFromShortcut(event);
       if (command === "thread.copyReference") copyPullRequestFromShortcut(event);
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [keybindings]);
+    view.document.addEventListener("keydown", onKeyDown);
+    return () => view.document.removeEventListener("keydown", onKeyDown);
+  }, [getShortcutContext, keybindings, takesKeys, view]);
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <PageFrame>
       <div className="relative flex min-h-0 flex-1">
         {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
         <PullRequestsColumn {...columnProps} />
@@ -1744,7 +1750,7 @@ export function PullRequestsPage() {
             keybindings={keybindings}
             getShortcutContext={getShortcutContext}
             widthStorageKey="t3code:pull-request-panel-width"
-            defaultWidth={typeof window === "undefined" ? 640 : Math.floor(window.innerWidth / 2)}
+            defaultWidth={Math.floor(view.innerWidth / 2)}
             surfaces={renderedRightPanelSurfaces}
             environmentId={panelEnvironmentId}
             activeSurfaceId={renderedPullRequestSurface.id}
@@ -1788,7 +1794,9 @@ export function PullRequestsPage() {
           >
             <PullRequestDetailPanel
               getShortcutContext={getShortcutContext}
-              shortcutsEnabled={activePullRequestSurface?.id === renderedPullRequestSurface.id}
+              shortcutsEnabled={
+                takesKeys && activePullRequestSurface?.id === renderedPullRequestSurface.id
+              }
               key={renderedPullRequestSurface.id}
               revealUrl={renderedPullRequestSurface.revealUrl}
               onRevealSettled={(revealUrl) => {
@@ -1865,7 +1873,7 @@ export function PullRequestsPage() {
           </RightPanelTabs>
         ) : null}
       </div>
-    </SidebarInset>
+    </PageFrame>
   );
 }
 

@@ -50,7 +50,6 @@ const connections = Atom.make<ReadonlyArray<Partial<WorkspaceEnvironment>>>([]);
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: (() => state.navigate) as never,
-  useSearch: (() => state.search ?? selectedIssue) as never,
 }));
 vi.mock(import("~/state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
@@ -142,7 +141,7 @@ import {
   useRightPanelStore,
 } from "~/rightPanelStore";
 import { LIVE_REFRESH_MIN_INTERVAL_MS } from "~/hooks/useLiveRefresh";
-import { IssuesPage } from "./IssuesPage";
+import { IssuesPage, type IssuesSearch } from "./IssuesPage";
 
 function setup() {
   state.navigate.mockReset();
@@ -203,15 +202,24 @@ function issuePage(key: string, title: string, next: string): IssueListResult {
   };
 }
 
+/** The page as its route shows it. */
+function issuesPage() {
+  const search = (state.search ?? selectedIssue) as IssuesSearch;
+  return (
+    <IssuesPage
+      search={search}
+      setSearch={(update, options) => state.navigate({ search: update(search), ...options })}
+    />
+  );
+}
+
 describe("IssuesPage selection", () => {
   it("names issues, not pull requests, when the issue list cannot load", async () => {
     using setupState = setup();
     state.search = { who: "all", status: "open" };
     state.listError = "The server could not be reached.";
     await using screen = await render(
-      <RegistryContext value={setupState.registry}>
-        <IssuesPage />
-      </RegistryContext>,
+      <RegistryContext value={setupState.registry}>{issuesPage()}</RegistryContext>,
     );
     await expect.element(screen.getByText("Could not load issues")).toBeVisible();
     expect(screen.container.textContent).not.toContain("pull requests");
@@ -225,11 +233,7 @@ describe("IssuesPage selection", () => {
     setupState.registry.set(answers, [[environmentId, issuePage("7", "Selected issue", "next")]]);
     const listOnly = { who: "all", status: "open" };
     state.search = listOnly;
-    const ui = () => (
-      <RegistryContext value={setupState.registry}>
-        <IssuesPage />
-      </RegistryContext>
-    );
+    const ui = () => <RegistryContext value={setupState.registry}>{issuesPage()}</RegistryContext>;
     await using screen = await render(ui());
     const row = screen.getByRole("button", { name: /Selected issue/ });
     const panelOpen = () =>
@@ -257,11 +261,7 @@ describe("IssuesPage selection", () => {
   it("does not add a history entry for every character typed into the search", async () => {
     using setupState = setup();
     setupState.registry.set(answers, [[environmentId, issuePage("7", "Selected issue", "next")]]);
-    const ui = () => (
-      <RegistryContext value={setupState.registry}>
-        <IssuesPage />
-      </RegistryContext>
-    );
+    const ui = () => <RegistryContext value={setupState.registry}>{issuesPage()}</RegistryContext>;
     state.search = selectedIssue;
     await using screen = await render(ui());
     const input = screen.getByRole("searchbox", { name: "Search issues" });
@@ -283,11 +283,7 @@ describe("IssuesPage selection", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     using _clipboard = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(writeText);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    const ui = () => (
-      <RegistryContext value={setupState.registry}>
-        <IssuesPage />
-      </RegistryContext>
-    );
+    const ui = () => <RegistryContext value={setupState.registry}>{issuesPage()}</RegistryContext>;
     await using screen = await render(ui());
     const row = screen.getByRole("button", { name: /Selected issue/ });
     await act(() => (row.element() as HTMLButtonElement).click());
@@ -322,7 +318,7 @@ describe("IssuesPage selection", () => {
     await using screen = await render(
       <RegistryContext value={setupState.registry}>
         <Profiler id="issues-page" onRender={() => (renderCount += 1)}>
-          <IssuesPage />
+          {issuesPage()}
         </Profiler>
       </RegistryContext>,
     );
@@ -354,9 +350,7 @@ describe("IssuesPage selection", () => {
     const saved = { ...live, saved: true };
     using _timers = fakeTimers();
     await using screen = await render(
-      <RegistryContext value={registry}>
-        <IssuesPage />
-      </RegistryContext>,
+      <RegistryContext value={registry}>{issuesPage()}</RegistryContext>,
     );
     const button = screen.getByRole("button", { name: "Refresh issues" });
     const cases: ReadonlyArray<

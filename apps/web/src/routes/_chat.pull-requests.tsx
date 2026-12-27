@@ -11,6 +11,9 @@ import { SORT_OPTIONS } from "../components/pullRequest/pullRequestListOptions";
 import { type PullRequestsSearch } from "../components/pullRequest/usePullRequestListView";
 import { repositoryFilterFromUrl } from "../components/repositoryFilter/repositoryFilter.logic";
 import { PullRequestsPage } from "../components/pullRequest/PullRequestsPage";
+import { ListTabRedirect } from "../components/ListTabRedirect";
+import { useLayoutMode } from "../hooks/useSettings";
+import { useVscodeLayout } from "../vscodeLayout";
 
 const MAX_SEARCH_LABEL_CANDIDATES = 100;
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -87,5 +90,18 @@ export const Route = createFileRoute("/_chat/pull-requests")({
         : undefined,
     labels: pullRequestSearchLabels(raw.labels),
   }),
-  component: PullRequestsPage,
+  component: PullRequestsRoute,
 });
+
+function PullRequestsRoute() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const layout = useVscodeLayout(useLayoutMode() === "vscode");
+  if (layout) return <ListTabRedirect layout={layout} kind="pull-request-list" search={search} />;
+  return (
+    <PullRequestsPage
+      search={search}
+      setSearch={(update, options) => void navigate({ search: update, ...options })}
+    />
+  );
+}

@@ -328,6 +328,15 @@ git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- ap
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```
 
+**Pull requests and issues are tabs of the "+" menu in the VS Code-like layout,** R and I there, and never
+pages over the window. The palette, a link and their addresses open the same tab in the window that asked;
+a window has one of each, and a second opening only shows it, with its filters as they are. The other
+layouts keep the pages. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests as one tab'
+```
+
 **A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
 chat: the chat's machine first, then the others with the folder each starts in, those not connected listed
 but off, and last the drawer. A click on Terminal, or T, still opens one in the chat's folder. The tab names
@@ -987,8 +996,8 @@ and saving the dialog never removes it.
 
 **What a window asks for happens in that window:** a click on a tab, a row, a link, a helper, a task's last
 session, a new chat, a dropped file or a dialog there never brings the main window forward or changes its
-tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, pull
-requests, issues, browser tabs) goes there. Expect a passing test and nothing from the second line:
+tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, browser
+tabs) goes there. Expect a passing test and nothing from the second line:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'

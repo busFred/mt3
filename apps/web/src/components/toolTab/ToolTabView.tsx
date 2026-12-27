@@ -39,7 +39,7 @@ import {
   focusTerminal,
   getTerminalFocusOwner,
 } from "../../lib/terminalFocus";
-import { isMachineTerminals } from "../../machineTerminals";
+import { hasNoThread } from "../../machineTerminals";
 import {
   type FileTabMode,
   type RightPanelSurface,
@@ -68,6 +68,7 @@ import { usePreviewSession } from "../preview/usePreviewSession";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { toastManager } from "../ui/toast";
+import { ListTab } from "./ListTab";
 import { addTerminalContextToDraft, DetachedComposerDraftContext } from "./detachedComposer";
 import { useMountedThreadChat, useOwnsThreadUpkeep } from "./threadToolHost";
 import { useTerminalLaunchContext, useUnsavedFileSurfaces } from "./threadSurfaceState";
@@ -103,6 +104,9 @@ export function ToolTabView({ threadRef, surfaceId, visible, focused }: ToolTabV
   if (current !== null && current !== last) setLast(current);
   const surface = current ?? (last?.id === surfaceId ? last : null);
   if (surface === null) return null;
+  if (surface.kind === "pull-request-list" || surface.kind === "issue-list") {
+    return <ListTab kind={surface.kind} focused={focused} />;
+  }
   return (
     <ToolSurface threadRef={threadRef} surface={surface} visible={visible} focused={focused} />
   );
@@ -118,7 +122,7 @@ export function useToolThread(threadRef: ScopedThreadRef) {
   // The shell leaves older settled threads out until something holds them open.
   useOpenThreadFamily(
     threadRef,
-    shellReady && shell === null && draft === null && !isMachineTerminals(threadRef),
+    shellReady && shell === null && draft === null && !hasNoThread(threadRef),
   );
   const projectId = shell?.projectId ?? draft?.projectId ?? null;
   const project = useProject(projectId === null ? null : scopeProjectRef(environmentId, projectId));
@@ -182,7 +186,7 @@ function ToolSurface({
   const hasSubagents = useThreadHasSubagents(isLinkedThread ? thread.serverThreadRef : null);
 
   const sideThreadKind = sideThreadKindOf(shell);
-  const hasChat = !isMachineTerminals(threadRef);
+  const hasChat = !hasNoThread(threadRef);
   const takesMessages =
     hasChat &&
     canOperateThread &&

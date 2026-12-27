@@ -460,6 +460,8 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "files":
     case "file":
+    case "pull-request-list":
+    case "issue-list":
       return null;
   }
 }

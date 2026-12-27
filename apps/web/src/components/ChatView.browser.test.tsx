@@ -1808,6 +1808,26 @@ it("opens tools as tabs beside the chat", async () => {
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Diff]`, "[tool.ts]"]));
 });
 
+it("shows pull requests as one tab, from the menu and from a link", async () => {
+  const { app, editor } = await openChatWithFileLink();
+  await using _app = app;
+  await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await userEvent.keyboard("r");
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Pull requests]`]));
+  const search = page.getByRole("searchbox", { name: "Search pull requests" });
+  await search.fill("mine");
+
+  // A link leads to the open tab, which keeps its filters, and the address stays the chat's.
+  await userEvent.click(page.getByRole("tab", { name: TABS_CHAT }));
+  await act(() =>
+    editor.router.navigate({ to: "/pull-requests", search: { state: "open" } as never }),
+  );
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Pull requests]`]));
+  await expect.element(search).toHaveValue("mine");
+  expect(editor.router.state.location.pathname).not.toBe("/pull-requests");
+});
+
 it("opens the first match of the tab search with Enter", async () => {
   const { app, threadRef } = await openChatWithFileLink();
   await using _app = app;
