@@ -112,8 +112,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     );
   }
   const terminals = useDrawerTerminals(threadRef, terminalUiState);
-  for (const [terminalId, { label, notice }] of terminals)
+  terminals.forEach(({ label, notice }, terminalId) => {
     terminalLabelsById.set(terminalId, notice === null ? label : `${label} · ${notice}`);
+  });
   const terminalLaunchLocationsById = new Map<string, TerminalLaunchLocationWithEnv>();
   for (const session of drawerTerminalSessions) {
     const summary = session.state.summary;

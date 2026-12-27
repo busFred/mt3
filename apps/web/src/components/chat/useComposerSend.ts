@@ -2090,16 +2090,12 @@ export function useComposerSend(input: ComposerSendInput) {
     ...args: Parameters<typeof send> extends [unknown, ...infer Rest] ? Rest : never
   ) => {
     let copies: ReadonlyArray<ComposerFileAttachment> = [];
-    try {
-      await send(
-        (read) => {
-          copies = read;
-        },
-        ...args,
-      );
-    } finally {
-      releaseDraftAttachments(copies);
-    }
+    await send(
+      (read) => {
+        copies = read;
+      },
+      ...args,
+    ).finally(() => releaseDraftAttachments(copies));
   };
   const onSendLatest = useStableCallback(onSend);
   const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
