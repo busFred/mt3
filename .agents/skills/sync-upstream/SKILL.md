@@ -1199,13 +1199,24 @@ git grep -nE 'closedWorkspaces|workspaceWindow' -- packages/contracts/src packag
 git grep -lE 'orkspaceEntry|@t3tools/shared/workspaces' -- apps/server/src
 ```
 
-**`@` in a workspace offers to add a project that is only on another machine:** it never copies a file
-at sending or lets an agent read the other machine, and the main window's `@` menu has no such rows.
+**`@` in a workspace offers to add a project that is only on another machine:** adding it copies no file and
+lets no agent read the other machine, and the main window's `@` menu has no such rows.
 The path goes only where the `@` text still stands, never into another draft, and no chat opens.
 Expect passing tests:
 
 ```bash
 vp test run apps/web/src/workspaces/mentionPlace.test.ts apps/web/src/workspaces/projectsElsewhere.logic.test.ts
+```
+
+**The `@` menu has a row on top: All, Files, Sessions, Projects, Models, and at the right the machine** whose
+files it searches, those not connected in gray. Clicking there and typing `@:file{machine}` are one thing. A file of
+another machine is a chip with the machine's name. The agent gets a copy made when the message is sent, or only
+the path of a folder or a file that is too large, which the chip says before. If that machine is off, the message
+is not sent and stays. Expect passing tests and one line:
+
+```bash
+vp test run packages/shared/src/composerTrigger.test.ts -t 'parseMentionFilter'
+grep -n 'readMachineFileCopies({' apps/web/src/components/chat/useComposerSend.ts
 ```
 
 **The message box has the theme's input color** in the VS Code-like layout: `input.background`, else VS

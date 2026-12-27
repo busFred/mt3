@@ -28,6 +28,7 @@ import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  machineFileCopyIds,
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
@@ -116,6 +117,7 @@ interface QueuedRunEditContent {
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly machineFileCopies: ReadonlyArray<ComposerFileAttachment>;
   readonly replyTo?: ResponseContextRecord | null;
 }
 
@@ -134,7 +136,8 @@ async function submitQueuedRunEdit(input: {
   const m = await getMessages();
   const { environmentId, draftTarget, editing, content } = input;
   const editText = trimMessageText(content.prompt);
-  const newAttachments = [...content.images, ...content.files];
+  const files = [...content.files, ...content.machineFileCopies];
+  const newAttachments = [...content.images, ...files];
   const uploadFiles = async (files: ReadonlyArray<ComposerFileAttachment>) => {
     const m = await getMessages();
     const validateFiles = () => {
@@ -165,7 +168,7 @@ async function submitQueuedRunEdit(input: {
     const uploads = await prepareQueuedEditAttachments({
       existingAttachments: editing.existingAttachments,
       images: content.images,
-      files: content.files,
+      files,
       readImage: readFileAsDataUrl,
       uploadFiles,
     });
@@ -387,6 +390,9 @@ export function useQueuedRunEdit(input: {
             );
             return chips.length === 0 || chips.some((contextId) => savedChipIds.has(contextId));
           });
+    // Saving copies the files of other machines anew, so their copies are not attachments to keep.
+    const copyIds = machineFileCopyIds(context?.records);
+    const isOwn = ({ id }: ChatAttachment) => !copyIds.has(id);
     const threadRef = { environmentId, threadId: activeThreadId };
     queuedRunEdits.begin(
       editKey,
@@ -397,8 +403,8 @@ export function useQueuedRunEdit(input: {
         originalText: text,
         followsThreadSelection,
         ...(originalModelSelection ? { originalModelSelection } : {}),
-        originalAttachments: request.attachments,
-        existingAttachments,
+        originalAttachments: request.attachments.filter(isOwn),
+        existingAttachments: existingAttachments.filter(isOwn),
         context,
         originalReplyContextId: reply?.contextId,
       },
@@ -610,7 +616,7 @@ export function useQueuedRunEdit(input: {
     },
   ) => {
     if (editing === null || isSaving) return;
-    const newAttachments = [...content.images, ...content.files];
+    const newAttachments = [...content.images, ...content.files, ...content.machineFileCopies];
     if (
       editing.existingAttachments.length + newAttachments.length >
       PROVIDER_SEND_TURN_MAX_ATTACHMENTS

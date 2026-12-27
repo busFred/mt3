@@ -219,7 +219,17 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 - **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server (or on a linked machine when Linked environments is enabled). You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand. Dropping a thread from an unlinked environment attaches a snapshot transcript file instead.
 - **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the thread's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the thread's workspace; the agent's file access permissions still apply.
 - **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model.
+- **Narrow the `@` list**: The row on top of the list shows only **Files**, **Sessions**, **Projects** or **Models**. Typing does the same: `@:file`, `@:session`, `@:project` or `@:model`, a space, then what you look for. `@:` lists the filters.
+- **Files of another machine (`@`)**: On web and desktop, choose the machine at the right end of that row, or type `@:file{` and pick it. The list then searches the folder of the same project on that machine. See [below](#files-of-another-machine).
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
+
+### Files of another machine
+
+The chip names the file and its machine. When you send the message, T3 Code copies the file as it is then, and tells the agent the machine and the full path. The copy is an attachment, so changing it does not change the original.
+
+- A folder, or a file over the attachment limit (50 MB, or less if this chat's server allows less), is not copied. The chip says **path only**, and the agent gets only the machine and the path.
+- The machine must be connected when you send. Otherwise T3 Code says so and the message stays in the box. A message [saved as a draft](#drafts-and-sending-at-a-time) takes its copy when you save it.
+- Your connection to that machine must be allowed to read its files, as for opening them in the file list.
 
 ## Attached files
 

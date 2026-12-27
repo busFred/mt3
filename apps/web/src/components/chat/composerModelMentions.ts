@@ -7,11 +7,12 @@ import { getDisplayModelName, type ModelEsque } from "./providerIconUtils";
 
 type ComposerModelItem = Extract<ComposerCommandItem, { type: "model" }>;
 
-export function matchComposerModelItems(input: {
+interface ComposerModels {
   readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
-  readonly query: string;
-}): ComposerModelItem[] {
+}
+
+function mentionableModels(input: ComposerModels) {
   const candidates: Array<{ entry: ProviderInstanceEntry; option: ModelEsque }> = [];
   for (const entry of input.instanceEntries) {
     if (!isProviderInstancePickerReady(entry)) continue;
@@ -22,14 +23,31 @@ export function matchComposerModelItems(input: {
     }
   }
 
-  return rankComposerModelMentions(candidates, input.query, ({ entry, option }) => ({
-    name: option.name,
-    slug: option.slug,
-    ...(option.shortName ? { shortName: option.shortName } : {}),
-    ...(option.subProvider ? { subProvider: option.subProvider } : {}),
-    driverKind: entry.driverKind,
-    providerDisplayName: entry.displayName,
-  })).map(({ entry, option }) => ({
+  return candidates;
+}
+
+export const hasMentionableModels = (input: ComposerModels) => mentionableModels(input).length > 0;
+
+export function matchComposerModelItems(
+  input: ComposerModels & {
+    readonly query: string;
+    /** Only models are listed, so they show before anything is typed. */
+    readonly isFiltered: boolean;
+  },
+): ComposerModelItem[] {
+  return rankComposerModelMentions(
+    mentionableModels(input),
+    input.query,
+    ({ entry, option }) => ({
+      name: option.name,
+      slug: option.slug,
+      ...(option.shortName ? { shortName: option.shortName } : {}),
+      ...(option.subProvider ? { subProvider: option.subProvider } : {}),
+      driverKind: entry.driverKind,
+      providerDisplayName: entry.displayName,
+    }),
+    input.isFiltered,
+  ).map(({ entry, option }) => ({
     id: `model:${entry.instanceId}:${option.slug}`,
     type: "model",
     instanceId: entry.instanceId,

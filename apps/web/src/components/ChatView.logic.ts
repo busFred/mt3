@@ -1489,6 +1489,8 @@ export interface ComposerSendContents {
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  /** Files of other machines, read for this message only. A failed send does not put them back. */
+  readonly machineFileCopies: ReadonlyArray<ComposerFileAttachment>;
   /** The response the message replies to. `prompt` already leads with its reference. */
   readonly replyTo: ResponseContextRecord | null;
 }
@@ -1514,7 +1516,8 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
   return {
     images,
     files,
-    attachments: [...images, ...files],
+    sentFiles: [...files, ...contents.machineFileCopies],
+    attachments: [...images, ...files, ...contents.machineFileCopies],
     terminalContexts,
     previewAnnotations: [...contents.previewAnnotations],
     reviewComments: [...contents.reviewComments],

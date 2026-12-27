@@ -22,7 +22,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { filesystemEnvironment } from "../state/filesystem";
 import { holdMentionPlace } from "./mentionPlace";
 import type { TextRange } from "./mentionPlace.logic";
-import { joinedPath } from "./joinedPath";
+import { joinedPath } from "@t3tools/shared/path";
 
 /** A mention in the draft it was typed in. */
 export interface DraftMention {

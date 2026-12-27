@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  joinedPath,
   workspaceRelativeFilePath,
   newProjectFolderName,
   normalizeProjectPathForComparison,
@@ -94,4 +95,12 @@ describe("workspaceRelativeFilePath", () => {
   ])("relates %s to %s", (path, workspaceRoot, relativePath) => {
     expect(workspaceRelativeFilePath(path, workspaceRoot)).toBe(relativePath);
   });
+});
+
+it.each([
+  ["/home/user/notes", "docs/a.md", "/home/user/notes/docs/a.md"],
+  ["C:\\Users\\user\\notes", "docs/a.md", "C:\\Users\\user\\notes\\docs\\a.md"],
+  ["C:\\", "docs/a.md", "C:\\docs\\a.md"],
+])("writes a path below %s as that machine does", (folder, path, expected) => {
+  expect(joinedPath(folder, path)).toBe(expected);
 });

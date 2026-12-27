@@ -82,6 +82,7 @@ import { createPortal, flushSync } from "react-dom";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import {
   environmentContextRecord,
+  machineFileContextRecord,
   formatComposerContextReference,
   threadContextRecord,
   toKindScopedComposerContextId,
@@ -1670,12 +1671,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     settledTrigger: settledComposerTrigger,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
+    mentionFilterRow,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
     linkedEnvironments,
     gitCwd,
     activeThreadId,
+    activeProjectId,
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
@@ -2896,6 +2899,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         setComposerHighlightedItemId(null);
     },
   );
+  const onMentionQueryStable = useStableCallback((query: string) => {
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    if (trigger?.kind !== "path") return;
+    const replacement = `@${query}`;
+    const rangeEnd = extendReplacementRangeForTrailingSpace(
+      snapshot.value,
+      trigger.rangeEnd,
+      replacement,
+    );
+    applyPromptReplacement(trigger.rangeStart, rangeEnd, replacement, {
+      expectedText: snapshot.value.slice(trigger.rangeStart, rangeEnd),
+    });
+    setComposerHighlightedItemId(null);
+  });
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (speechInput.freezesEditor || composerSelectLockRef.current) return;
     composerSelectLockRef.current = true;
@@ -2906,10 +2923,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       item.run();
       return;
     }
+    if (item.type === "filter") {
+      onMentionQueryStable(item.query);
+      return;
+    }
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
     if (item.type === "path") {
-      if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
+      const { environmentId: searchedId, cwd: searchedCwd } = item.onMachine ?? {
+        environmentId,
+        cwd: gitCwd,
+      };
+      if (!isPathSuggestionCurrent(item.searchTarget, trigger, searchedId, searchedCwd)) return;
       if (item.elsewhere) {
         item.elsewhere.add({
           target: composerDraftTarget,
@@ -2918,7 +2943,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
         return;
       }
-      const replacement = `${serializeComposerFileLink(item.path)} `;
+      const machineFile = item.onMachine
+        ? machineFileContextRecord(item.onMachine.environmentId, {
+            cwd: item.onMachine.cwd,
+            path: item.path,
+            kind: item.pathKind,
+            machine: item.onMachine.label,
+          })
+        : null;
+      const replacement = machineFile
+        ? `${formatInlineContextReference(environmentContextReference(machineFile))} `
+        : `${serializeComposerFileLink(item.path)} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,
@@ -2928,6 +2963,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
       });
       if (applied) {
+        if (machineFile) {
+          addComposerDraftEnvironmentContexts(composerDraftTarget, [machineFile], {
+            appendReference: false,
+          });
+        }
         setComposerHighlightedItemId(null);
       }
       return;
@@ -3166,6 +3206,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setComposerHighlightedSearchKey(composerMenuSearchKey);
   };
   const onComposerMenuItemHighlightedStable = useStableCallback(onComposerMenuItemHighlighted);
+  const onRefocusEditorStable = useStableCallback(() => composerEditorRef.current?.focus());
   const onDismissComposerMenuStable = useStableCallback(() => {
     dismissComposerTrigger(composerTrigger);
   });
@@ -5658,6 +5699,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 onHighlightedItemChange={onComposerMenuItemHighlightedStable}
                 onSelect={onSelectComposerItemStable}
                 onDismiss={onDismissComposerMenuStable}
+                mentionFilter={mentionFilterRow}
+                onMentionQuery={onMentionQueryStable}
+                onRefocus={onRefocusEditorStable}
               />
             </DeferredComposerCommandMenuLayer>
 

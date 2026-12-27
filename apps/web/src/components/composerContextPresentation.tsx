@@ -577,6 +577,11 @@ function ComposerThreadContextChip(props: { record: ThreadContextRecord }) {
   );
 }
 
+function ComposerEnvironmentContextChip(props: { record: EnvironmentContextRecord }) {
+  const { environmentId } = use(ComposerContextActionsContext);
+  return <EnvironmentContextChip record={props.record} draftEnvironmentId={environmentId} />;
+}
+
 function UnresolvedContextChip(props: { label: string }) {
   const gt = useGT();
   return (
@@ -706,7 +711,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       canRender: (entry) => entry.kind === "environment",
       render: (entry, context) =>
         entry.kind === "environment" ? (
-          <EnvironmentContextChip record={entry.record} />
+          <ComposerEnvironmentContextChip record={entry.record} />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),

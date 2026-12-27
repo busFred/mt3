@@ -125,6 +125,22 @@ everything, so a failure can leave a message in two places, never in none:
   only when that has nothing to do, so other layouts, new sessions and older servers keep the stash.
 - "Send at" reads its box with the snooze code, which knows the hour a clock change skips.
 
+## Files of other machines in a message
+
+The `@` menu's filter lives only in the text. The row on top rewrites `@:file{Work server} rep`, and
+[`parseMentionFilter`](../../packages/shared/src/composerTrigger.ts) reads it. Keep no second state for it.
+
+A file of another machine is an `environment` context record with a `file`, not a record kind of its own:
+apps that do not know the field still show the machine's chip. The traps:
+
+- The copy is made in the client while sending ([`machineFileCopies.ts`](../../apps/web/src/lib/machineFileCopies.ts)),
+  with the client's own access to that machine (`filesystem:read`). The chat's server never reaches the other one.
+- The copy is an ordinary attachment. `file.copy` names it, so the timeline hides its tile and an edit does
+  not bring it back as a second attachment. A draft's record never has `copy`: the next send reads the file anew.
+- A saved draft gets its copy when it is saved, because the server may send it while no client is there.
+- Agents cannot attach a file of another machine with a tool: not supported for any provider. An agent works on a
+  linked machine under that link's access; a copy made with the person's access would pass that by.
+
 ## Timeline columns
 
 With several message columns, the timeline is still one list with one scroll position, in the last
