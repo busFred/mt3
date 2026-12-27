@@ -360,6 +360,14 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the term
 grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
+**Pulling the terminals up shortens the message box** above them, down to one line of text and its rows, in the VS
+Code-like layout. It comes back while they are pulled down in the same drag, and keeps the size it has at the
+end; a double-click on its edge resets it. Expect one line:
+
+```bash
+grep -n 'composerRoom(chatColumnOf' apps/web/src/components/ThreadTerminalDrawer.tsx
+```
+
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
 desktop app only: Linux's own file manager, or WinSCP on Windows, which the entry asks for when it is not
 there. A machine that does not answer over SSH gets one plain line, and Windows shares are never tried. The
