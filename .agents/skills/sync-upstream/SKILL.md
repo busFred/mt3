@@ -605,6 +605,17 @@ grep -n 'module.ScheduledTaskEditorDialog' apps/web/src/components/scheduledTask
 grep -n 'last_thread_id = COALESCE\|AS last_thread_id\|last_thread_id TEXT' apps/server/src/scheduledTasks/ScheduledTaskService.ts apps/server/src/persistence/Migrations/ForkAuthLifetimes.ts
 ```
 
+**All scheduled tasks are one tab** of the VS Code-like layout, opened like Pull requests and Issues; the
+main window and each workspace have one. It lists the tasks of all connected machines by project, in the
+order of the session list, "No project" last, each project's next run first and paused ones last. The
+machine's name stands at a row only where its project is on several; a line names each machine that is not
+connected. A workspace's window lists its own projects' tasks until "All projects" is pressed. The settings
+page stays. A narrow tab drops the column Session, then When. Expect eight files:
+
+```bash
+git grep -l '"scheduled-task-list"' -- apps/web/src/rightPanelStore.ts apps/web/src/listTabs.ts apps/web/src/closedViewStore.ts apps/web/src/components/ReopenClosedViewShortcut.tsx apps/web/src/components/RightPanelTabs.tsx apps/web/src/components/toolTab
+```
+
 **Titles get the room in the session list:** no agent icon in any row (hover card and screen readers
 name it), a time that takes room from the title's first line only, an icon with a hint instead of a
 state word, and a line from each section's arrow to its last row. Expect no line from the first command and three `RowState` icons from the second:

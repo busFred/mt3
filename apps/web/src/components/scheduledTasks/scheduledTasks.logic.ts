@@ -29,6 +29,22 @@ export function taskSession({ environmentId, task }: MachineTask): ScopedThreadR
     : scopeThreadRef(maker.environmentId ?? environmentId, maker.threadId);
 }
 
+/** What the tab with every task shows. */
+export interface ScheduledTasksSearch {
+  readonly q?: string | undefined;
+  readonly show?: TaskGroup | undefined;
+  /** In a workspace's window also the tasks of the projects it does not hold. */
+  readonly allProjects?: boolean | undefined;
+}
+
+export type TaskGroup = "active" | "failed" | "paused";
+
+/** Every task counts once. A paused one stays paused whatever its last run came to. */
+export function taskGroup(task: ScheduledTask): TaskGroup {
+  if (isPaused(task)) return "paused";
+  return reportedScheduledRunStatus(task) === "failed" ? "failed" : "active";
+}
+
 const isPaused = (task: ScheduledTask) => !task.enabled || task.blockedByPolicy !== undefined;
 
 /** Next run first; then what has no time of its own, such as a webhook; what is held back last. */

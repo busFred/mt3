@@ -10,6 +10,8 @@ export function attachSidebarTree(element: HTMLElement | null) {
  * Rows stay ordinary buttons in the Tab order so screen readers can browse the list.
  */
 export function installSidebarTree(root: HTMLElement) {
+  // The list can stand in another window, whose focus this page's own document does not know.
+  const { ownerDocument: document } = root;
   let focusedId: string | undefined;
   let focusedParent: string | undefined;
   let focusedIndex = -1;

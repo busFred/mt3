@@ -268,7 +268,7 @@ export function ReopenClosedViewShortcut() {
     const ref = restore.threadRef;
     if (restore.kind === "panel-tab" && isListTabs(ref)) {
       const { kind } = restore.surface;
-      if (kind === "pull-request-list" || kind === "issue-list") {
+      if (kind === "pull-request-list" || kind === "issue-list" || kind === "scheduled-task-list") {
         await loadedVscodeLayout()?.openListTab({ kind });
       }
       useClosedViewStore.getState().remove(restore.id);

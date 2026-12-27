@@ -42,7 +42,9 @@ The tabs are in the title bar, over the session list too. Groups side by side ea
 
 The bar below the session list has a gear with a menu for the command palette, Settings, shortcuts, themes and updates; your usage limits; a bell for what is new, such as a ready update or a machine in trouble; and, at its right end, a button that shows and hides the terminal below the chat. While the session list is hidden, a small handle at the left edge of the window unfolds the same buttons. A mark on the handle says that the gear or the bell has something, in red after a failed update.
 
-Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. **Pull requests** and **Issues** belong to no chat, and a window has one tab of each. An empty group lists the same choices. Closing a chat leaves its tools open.
+Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. **Pull requests**, **Issues** and **Scheduled tasks** belong to no chat, and a window has one tab of each. An empty group lists the same choices. Closing a chat leaves its tools open.
+
+The **Scheduled tasks** tab lists the [tasks](./project-settings.md#scheduled-tasks-and-webhooks) of all connected machines by project. A green dot says that the last run went well, a red one that it failed; point at the task to see why. Click a task to edit it, or its session to open that. Right-click it for **Run now**, **Pause**, **Open last session** and **Delete…**. **＋** beside a project adds a task there. A workspace's window lists the tasks of its own projects; **All projects** adds the others.
 
 A thread has the same menu wherever you right-click it: in the sessions list, on its tab, or on its header. To cite selected text or ask about it in a side chat, right-click the selection.
 
