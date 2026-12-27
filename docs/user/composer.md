@@ -28,7 +28,7 @@ Attach up to **100 files** per message:
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
-- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Click the label to change the words, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one. To speak of the same image again later in the message, click the number on its small picture in the VS Code-like layout: its label goes in where the cursor is, or takes the words you marked.
+- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Turn on **Settings → Sessions → Sending messages → Describe new pictures** to be asked for the words each time you add one. Click the label to change the words, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one. To speak of the same image again later in the message, click the number on its small picture in the VS Code-like layout: its label goes in where the cursor is, or takes the words you marked.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
 
 In the desktop app, when the thread's environment runs on this computer, drag a

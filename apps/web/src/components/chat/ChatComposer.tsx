@@ -181,7 +181,7 @@ import {
 } from "../../questionAttachments";
 import { questionDraftKey, usePendingUserInputAnswers } from "../../questionAnswers";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { pictureToDescribeAtom } from "./pictureToDescribe";
+import { picturesToDescribeAtom } from "./picturesToDescribe";
 import { projectEnvironment } from "../../state/projects";
 import {
   canFallbackLocalFileToPath,
@@ -4167,7 +4167,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
     nameImageInText(reference);
     if (isNamed) (noteTarget?.editorRef.current ?? composerEditorRef.current)?.focus();
-    else appAtomRegistry.set(pictureToDescribeAtom, image.id);
+    else appAtomRegistry.set(picturesToDescribeAtom, [image.id]);
   };
   const nameImageInTextStable = useStableCallback((image: ComposerImageAttachment) =>
     nameImageInText(imageContextReference(image, pictureNumbers.get(image.id))),
@@ -4334,6 +4334,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       attachmentDraftTarget,
       fileStagingLimit,
       indirectUploadRoute,
+      describesNewPictures: settings.composerDescribePictures,
       existingImageCount: activeEditingQueuedAttachments?.filter(({ attachment }) =>
         isQueuedImageAttachment(attachment),
       ).length,
@@ -4360,7 +4361,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     retirePictures([contextId], []),
   );
   const replacePictureStable = useStableCallback(
-    (file: File) => void addComposerAttachments([file]),
+    (file: File) => void addComposerAttachments([file], { describe: false }),
   );
   const composerContextActions = {
     ...composerContextActionsBase,
@@ -4766,7 +4767,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       if (imagesBesideText.length > 0) {
         if (appendAtEnd) composerEditorRef.current?.focusAtEnd();
-        void addComposerAttachments(imagesBesideText, { note });
+        void addComposerAttachments(imagesBesideText, { note, describe: false });
       }
     }
     return handledKeys ? { handled: true } : { handled: false, paste };
@@ -5127,17 +5128,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const draftKey = attachmentTargetKeyRef.current;
         // A preview read already claimed this draft before dictation locked new edits.
         if (speechInput.freezesEditor && options?.reservedDraftKey !== draftKey) return null;
-        const held = new Set(composerImagesRef.current.map(({ id }) => id));
         return stageComposerAttachments(files, options).then(({ inserted, staged, repeated }) => {
           // Intake can finish after a switch to another chat; leave that chat's caret alone.
           const sameDraft =
             composerMountedRef.current && attachmentTargetKeyRef.current === draftKey;
           if (!inserted && sameDraft && options?.focus !== false) focusComposer();
-          if (!options?.describe || !sameDraft) return staged > 0;
-          const added = composerImagesRef.current.find(({ id }) => !held.has(id));
-          if (added) appAtomRegistry.set(pictureToDescribeAtom, added.id);
-          else if (repeated) citeHeldImage(repeated);
-          return staged > 0 || repeated !== undefined;
+          if (!options?.describe || !sameDraft || staged > 0 || !repeated) return staged > 0;
+          citeHeldImage(repeated);
+          return true;
         });
       },
       getAttachmentTargetKey: () => attachmentTargetKeyRef.current,

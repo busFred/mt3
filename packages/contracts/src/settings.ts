@@ -729,6 +729,8 @@ export const ClientSettingsFields = Schema.Struct({
   composerFormattingButtons: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   stopNeedsSecondClick: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   composerListAssist: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** A picture that joins the message opens the window for its description at once. */
+  composerDescribePictures: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** How the tray icon says that sessions wait: all of it in the color, or a dot at its corner. */
   trayIconMark: Schema.Literals(["icon", "dot"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("icon")),

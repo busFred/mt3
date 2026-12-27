@@ -225,6 +225,7 @@ export const CLIENT_SETTING_TRAVEL = {
   composerRichTextEnabled: "shared",
   composerFormattingButtons: "shared",
   composerListAssist: "shared",
+  composerDescribePictures: "shared",
   stopNeedsSecondClick: "shared",
   sendShortcut: "shared",
   followUpBehavior: "shared",

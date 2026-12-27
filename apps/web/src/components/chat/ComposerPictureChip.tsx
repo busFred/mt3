@@ -11,7 +11,7 @@ import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
-import { pictureToDescribeAtom } from "./pictureToDescribe";
+import { picturesToDescribeAtom } from "./picturesToDescribe";
 
 export interface ComposerLabelEdits {
   readonly editable: () => boolean;
@@ -44,11 +44,12 @@ export function ComposerPictureChip({
   const actions = use(ComposerContextActionsContext);
   const { replacePicture } = actions;
   const [opened, setOpened] = useState(false);
-  const isCited = useAtomValue(pictureToDescribeAtom) === imageId;
+  const [described, ...others] = useAtomValue(picturesToDescribeAtom);
+  const isCited = described === imageId;
   const open = opened || (isCited && edits !== undefined);
-  const setOpen = (next: boolean) => {
+  const setOpen = (next: boolean, skipOthers = false) => {
     setOpened(next);
-    if (isCited) appAtomRegistry.set(pictureToDescribeAtom, null);
+    if (isCited) appAtomRegistry.set(picturesToDescribeAtom, skipOthers ? [] : others);
   };
   // The large picture lies over this window, which stays as it is until that one closes.
   const [enlarged, setEnlarged] = useState(false);
@@ -102,7 +103,7 @@ export function ComposerPictureChip({
               return;
             }
             if (!next && reason !== "escape-key") rename();
-            setOpen(next);
+            setOpen(next, reason === "escape-key");
           }}
         >
           <PopoverPopup

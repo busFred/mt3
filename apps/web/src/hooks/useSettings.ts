@@ -916,6 +916,7 @@ const shareableClientSettings = Struct.pick(ClientSettingsFields.fields, [
   "composerRichTextEnabled",
   "composerFormattingButtons",
   "composerListAssist",
+  "composerDescribePictures",
   "confirmQuit",
   "confirmTerminalClose",
   "confirmThreadArchive",

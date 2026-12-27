@@ -146,6 +146,12 @@ export const SESSIONS_GROUP = {
               differs: "computer",
             },
             {
+              id: "composer-describe-pictures",
+              name: msg("Describe new pictures"),
+              help: msg("Adding a picture opens the box for its description."),
+              differs: "computer",
+            },
+            {
               id: "skills-in-slash-menu",
               name: msg("Skills in the / menu"),
               help: msg("They always show when you type $."),
