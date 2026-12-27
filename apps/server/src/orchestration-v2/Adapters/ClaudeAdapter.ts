@@ -3005,8 +3005,8 @@ Text you write before a tool call may reach the user only as a one-line summary.
 `;
 
 // Claude Code blocks the tool call when a hook times out, so this outlasts the longest hold: ten
-// minutes of waiting and five for the handover.
-const CLAUDE_STEP_HOLD_TIMEOUT_SECONDS = 20 * 60;
+// minutes of waiting, eleven for the app's other servers and one for the handover.
+const CLAUDE_STEP_HOLD_TIMEOUT_SECONDS = 25 * 60;
 
 // Claude reads a CLAUDE.md that names a missing browser CLI as the user asking for it, and installs it.
 const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} A browser tool that project docs name but that is not installed is no reason to switch: use preview, and do not install it.`;

@@ -53,17 +53,13 @@ export async function waitForStepsOfThisApp(): Promise<void> {
     if (toastId === null) toastId = toastManager.add(toast);
     else toastManager.update(toastId, toast);
   };
-  await Promise.all(
-    environmentIds.map((environmentId) =>
-      runAtomCommand(appAtomRegistry, serverEnvironment.waitForSteps, {
-        environmentId,
-        onWaiting: (sessions) => {
-          waiting.set(environmentId, sessions);
-          show();
-        },
-      }),
-    ),
-  );
+  await runAtomCommand(appAtomRegistry, serverEnvironment.waitForSteps, {
+    environmentIds,
+    onWaiting: (environmentId, sessions) => {
+      waiting.set(environmentId, sessions);
+      show();
+    },
+  });
   setUpdateEverythingRun((run) => run && { ...run, waitsForSessions: 0 });
   if (toastId !== null) toastManager.close(toastId);
 }

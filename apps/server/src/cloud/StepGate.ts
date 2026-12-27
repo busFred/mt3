@@ -32,24 +32,25 @@ export class StepGate extends Context.Service<
     /** Returns at once, or when the gate opens again. `onHold` runs only for a step that waits. */
     readonly awaitStart: (step: StepStart, onHold?: Effect.Effect<void>) => Effect.Effect<void>;
     /**
-     * Closes the gate and waits until none of the counted `steps` runs, the wait is skipped or it has lasted
-     * ten minutes. It then stays closed for the handover, for at most `closedFor`. A failure or
-     * an interruption opens it.
+     * Closes the gate and waits until none of the counted `steps` runs, the wait is skipped or it
+     * has lasted ten minutes. It then stays closed for the handover, until the returned effect
+     * runs or `closedFor` is over. A failure or an interruption ends it too. With several drains
+     * the gate opens after the last one.
      */
     readonly drain: <E>(input: {
       readonly steps: Effect.Effect<ReadonlyArray<RunningStep>>;
       readonly closedFor: Duration.Input;
       readonly onWaiting: (sessions: number) => Effect.Effect<void, E>;
-    }) => Effect.Effect<void, E>;
-    /** Ends the running wait. */
+    }) => Effect.Effect<Effect.Effect<void>, E>;
+    /** Ends the running waits. */
     readonly skipWait: Effect.Effect<void>;
-    readonly open: Effect.Effect<void>;
   }
 >()("t3/cloud/StepGate") {}
 
 interface Closed {
   readonly opened: Deferred.Deferred<void>;
-  readonly skipped: Deferred.Deferred<void>;
+  /** One per drain, from its wait to the end of its handover. Completing it skips the wait. */
+  readonly drains: Set<Deferred.Deferred<void>>;
   readonly held: Set<StepStart>;
 }
 
@@ -58,9 +59,13 @@ export const make = Effect.fn("StepGate.make")(function* () {
   const closed = yield* Ref.make<Closed | null>(null);
   let lastStartAt = -Infinity;
 
-  const openGate = (gate: Closed) =>
-    Ref.update(closed, (current) => (current === gate ? null : current)).pipe(
-      Effect.andThen(Deferred.succeed(gate.opened, undefined)),
+  const endDrain = (gate: Closed, drain: Deferred.Deferred<void>) =>
+    Ref.modify(closed, (current) => {
+      gate.drains.delete(drain);
+      const opens = gate.drains.size === 0;
+      return [opens, opens && current === gate ? null : current] as const;
+    }).pipe(
+      Effect.flatMap((opens) => (opens ? Deferred.succeed(gate.opened, undefined) : Effect.void)),
       Effect.asVoid,
     );
 
@@ -89,15 +94,12 @@ export const make = Effect.fn("StepGate.make")(function* () {
     drain: Effect.fn("StepGate.drain")(function* (input) {
       const next: Closed = {
         opened: yield* Deferred.make<void>(),
-        skipped: yield* Deferred.make<void>(),
+        drains: new Set(),
         held: new Set(),
       };
-      const gate = yield* Ref.modify(closed, (current) => {
-        const kept = current ?? next;
-        return [kept, kept] as const;
-      });
+      const skipped = yield* Deferred.make<void>();
       let reported = 0;
-      const drained = Effect.gen(function* () {
+      const drained = Effect.fnUntraced(function* (gate: Closed) {
         const steps = yield* input.steps;
         const now = yield* Clock.currentTimeMillis;
         const counted = steps.filter(
@@ -110,22 +112,32 @@ export const make = Effect.fn("StepGate.make")(function* () {
         }
         return sessions === 0 && now - lastStartAt >= PROJECTION_LAG_MS;
       });
-      yield* drained.pipe(
-        Effect.repeat({ until: (done) => done, schedule: Schedule.spaced("1 second") }),
-        Effect.raceFirst(Deferred.await(gate.skipped)),
-        Effect.timeoutOption(MAX_WAIT),
-        Effect.onError(() => openGate(gate)),
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const gate = yield* Ref.modify(closed, (current) => {
+            const kept = current ?? next;
+            kept.drains.add(skipped);
+            return [kept, kept] as const;
+          });
+          const end = endDrain(gate, skipped);
+          yield* restore(
+            drained(gate).pipe(
+              Effect.repeat({ until: (done) => done, schedule: Schedule.spaced("1 second") }),
+              Effect.raceFirst(Deferred.await(skipped)),
+              Effect.timeoutOption(MAX_WAIT),
+            ),
+          ).pipe(Effect.onError(() => end));
+          yield* end.pipe(Effect.delay(input.closedFor), Effect.forkIn(scope));
+          return end;
+        }),
       );
-      yield* openGate(gate).pipe(Effect.delay(input.closedFor), Effect.forkIn(scope));
     }),
     skipWait: Ref.get(closed).pipe(
       Effect.flatMap((gate) =>
-        gate === null ? Effect.void : Deferred.succeed(gate.skipped, undefined),
+        Effect.forEach(gate?.drains ?? [], (drain) => Deferred.succeed(drain, undefined), {
+          discard: true,
+        }),
       ),
-      Effect.asVoid,
-    ),
-    open: Ref.get(closed).pipe(
-      Effect.flatMap((gate) => (gate === null ? Effect.void : openGate(gate))),
     ),
   });
 });

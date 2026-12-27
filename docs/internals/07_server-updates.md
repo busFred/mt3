@@ -79,8 +79,11 @@ this work: on a busy machine some step always runs, so only waiting for a quiet 
 - **An app that hosts its server and updates from its own window** asks that server first
   (`server.waitForSteps`, from [updateStepWait](../../apps/web/src/components/updateStepWait.ts)), for
   each server it runs. The server answers "0" at once and then waits as for its own update. Without an
-  answer in five seconds the app installs: an update must never hang on the server it stops. If the app
-  goes away meanwhile, the held steps go on.
+  answer in five seconds the app installs: an update must never hang on the server it stops. A server
+  that is ready holds new steps for as long as the app stays with it, because another one may still
+  wait. If the app goes away meanwhile, the held steps go on.
+- **Several waits can run at once.** The gate opens after the last one, so whoever closed it ends only
+  its own part.
 - **Not covered:** an app beside an older background service that updates both from its own install
   (`coordinateServiceUpdate`). It asks the user, then restarts the service without this wait.
 - The desktop app's own "Check for updates" menu hands the install to the main page for this. Where

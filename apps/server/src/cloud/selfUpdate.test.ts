@@ -543,15 +543,23 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         const startAppWait = Effect.fn("test.start_app_wait")(function* (options: HarnessOptions) {
           const waiting = yield* Deferred.make<void>();
           const { selfUpdate, stepGate } = yield* makeHarness(options);
-          const seen = yield* ServerSelfUpdate.stepWaitStream(selfUpdate).pipe(
-            Stream.tap(({ sessions }) =>
-              sessions > 0 ? Deferred.succeed(waiting, undefined) : Effect.void,
-            ),
-            Stream.map(({ sessions }) => sessions),
-            Stream.runCollect,
+          const ready = yield* Deferred.make<void>();
+          const seen: number[] = [];
+          const stream = yield* ServerSelfUpdate.stepWaitStream(selfUpdate).pipe(
+            Stream.runForEach((answer) => {
+              seen.push(answer.sessions);
+              return answer.ready
+                ? Deferred.succeed(ready, undefined)
+                : answer.sessions > 0
+                  ? Deferred.succeed(waiting, undefined)
+                  : Effect.void;
+            }),
             Effect.forkChild,
           );
-          return { seen, stepGate, waiting };
+          const hold = stepGate
+            .awaitStart({ nativeItemId: "held" })
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          return { seen, stream, hold, waiting, ready };
         });
 
         let steps = [step("a", "a1"), step("b", "b1")];
@@ -559,23 +567,32 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         yield* Deferred.await(app.waiting);
         steps = [];
         yield* TestClock.adjust("2 seconds");
-        expect(Array.from(yield* Fiber.join(app.seen))).toEqual([0, 2]);
+        yield* Deferred.await(app.ready);
+        expect(app.seen).toEqual([0, 2, 0]);
+        const heldForApp = yield* app.hold;
+        yield* TestClock.adjust("9 minutes");
+        expect(heldForApp.pollUnsafe()).toBeUndefined();
+        yield* Fiber.interrupt(app.stream);
+        yield* TestClock.adjust("59 seconds");
+        expect(heldForApp.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(heldForApp);
 
+        const later = stepAt(yield* Clock.currentTimeMillis);
         const left = yield* startAppWait({
           mode: "desktop",
           managed: false,
-          steps: () => [step("a", "a1")],
+          steps: () => [later("a", "a1")],
         });
         yield* Deferred.await(left.waiting);
-        const held = yield* left.stepGate
-          .awaitStart({ nativeItemId: "held" })
-          .pipe(Effect.forkChild({ startImmediately: true }));
+        const held = yield* left.hold;
         expect(held.pollUnsafe()).toBeUndefined();
-        yield* Fiber.interrupt(left.seen);
+        yield* Fiber.interrupt(left.stream);
         yield* Fiber.join(held);
 
-        const service = yield* startAppWait({ steps: () => [step("a", "a1")] });
-        expect(Array.from(yield* Fiber.join(service.seen))).toEqual([0]);
+        const service = yield* startAppWait({ steps: () => [later("a", "a1")] });
+        yield* Fiber.join(service.stream);
+        expect(service.seen).toEqual([0]);
       }),
   );
 

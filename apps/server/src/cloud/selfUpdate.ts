@@ -60,6 +60,8 @@ import packageJson from "../../package.json" with { type: "json" };
 const SERVICE_HANDOVER = Duration.minutes(5);
 /** The client answers a prepared desktop update at once, or it is gone. */
 const DESKTOP_HANDOVER = Duration.minutes(1);
+/** An app may host several servers, and each of the others can take ten minutes. */
+const OTHER_SERVERS_WAIT = Duration.minutes(11);
 /** The desktop app forgets a prepared update after five minutes. */
 const DESKTOP_PREPARED_FOR = Duration.minutes(4);
 
@@ -87,9 +89,14 @@ export class ServerSelfUpdate extends Context.Service<
     ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
     /** Ends the wait for running steps: the update goes on at once. */
     readonly updateNow: Effect.Effect<void>;
-    /** The same wait, for a desktop app that restarts for its own update and takes this server along. */
+    /**
+     * The same wait, for a desktop app that restarts for its own update and takes this server
+     * along. After `onReady` it holds the next steps for as long as the app stays with it, and
+     * for the handover once the app left.
+     */
     readonly waitForSteps: (
       onWaiting: (sessions: number) => Effect.Effect<void>,
+      onReady: Effect.Effect<void>,
     ) => Effect.Effect<void>;
     readonly commitDesktopUpdate: (
       requestId: string,
@@ -188,6 +195,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const stepGate = yield* StepGate.StepGate;
   const steps = (yield* RunningSteps.RunningSteps).list;
+  const scope = yield* Effect.scope;
+  /** Ends the handover of the desktop update prepared last. */
+  const endDesktopHandover = yield* Ref.make<Effect.Effect<void>>(Effect.void);
   const installing = yield* Ref.make<"server" | "app" | null>(null);
   // An open app may take as long as its own download, quit and restart are given.
   const busyReason = (busy: "server" | "app") =>
@@ -240,17 +250,18 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         const prepared = yield* desktopAppUpdate.run(reportProgress, target);
         if (prepared.desktopUpdateToken === undefined) return prepared;
         const preparedAt = yield* Clock.currentTimeMillis;
-        yield* stepGate.drain({
+        const endHandover = yield* stepGate.drain({
           steps,
           closedFor: DESKTOP_HANDOVER,
           onWaiting: reportWaiting,
         });
+        yield* Ref.set(endDesktopHandover, endHandover);
         const waited = (yield* Clock.currentTimeMillis) - preparedAt;
         return waited < Duration.toMillis(DESKTOP_PREPARED_FOR)
           ? prepared
           : yield* desktopAppUpdate
               .run(() => Effect.void, target)
-              .pipe(Effect.onError(() => stepGate.open));
+              .pipe(Effect.onError(() => endHandover));
       }
       return yield* failWith(
         "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",
@@ -328,7 +339,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         return { targetVersion, method: "boot-service" as const };
       }
       yield* reportProgress("installing");
-      yield* stepGate.drain({
+      const endHandover = yield* stepGate.drain({
         steps,
         closedFor: SERVICE_HANDOVER,
         onWaiting: reportWaiting,
@@ -351,6 +362,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
             ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
           ),
           Effect.tap(() => onHandoffAccepted()),
+          Effect.onError(() => endHandover),
         ),
       );
 
@@ -360,11 +372,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         runtimePath: paths.entryPath,
       });
       return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(
-      Effect.onError(() =>
-        stageOnly ? Effect.void : Ref.set(installing, null).pipe(Effect.andThen(stepGate.open)),
-      ),
-    );
+    }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, null))));
   });
 
   const channel = cliReleaseChannelOf(packageJson.version);
@@ -418,9 +426,19 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   return ServerSelfUpdate.of({
     update,
     updateNow: stepGate.skipWait,
-    waitForSteps: Effect.fn("ServerSelfUpdate.waitForSteps")(function* (onWaiting) {
+    waitForSteps: Effect.fn("ServerSelfUpdate.waitForSteps")(function* (onWaiting, onReady) {
       if (capability !== "desktop-managed") return;
-      yield* stepGate.drain({ steps, closedFor: DESKTOP_HANDOVER, onWaiting });
+      const endHandover = yield* stepGate.drain({
+        steps,
+        closedFor: OTHER_SERVERS_WAIT,
+        onWaiting,
+      });
+      return yield* onReady.pipe(
+        Effect.andThen(Effect.never),
+        Effect.ensuring(
+          endHandover.pipe(Effect.delay(DESKTOP_HANDOVER), Effect.forkIn(scope), Effect.asVoid),
+        ),
+      );
     }),
     exclusive: Effect.fn("ServerSelfUpdate.exclusive")((effect) =>
       Effect.acquireUseRelease(
@@ -435,7 +453,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       function (requestId, onHandoffAccepted) {
         return desktopAppUpdate
           .commit(requestId, onHandoffAccepted)
-          .pipe(Effect.tapError(() => stepGate.open));
+          .pipe(Effect.tapError(() => Effect.flatten(Ref.get(endDesktopHandover))));
       },
     ),
   });
@@ -445,12 +463,13 @@ export const layer = Layer.effect(ServerSelfUpdate, make()).pipe(
   Layer.provide(ProcessRunner.layer),
 );
 
-/** Answers with 0 at once, so the app knows that this server can wait. Held steps go on when it leaves. */
+/** Answers with 0 at once, so the app knows that this server can wait. */
 export const stepWaitStream = (selfUpdate: ServerSelfUpdate["Service"]) =>
-  Stream.callback<{ readonly sessions: number }>((queue) => {
+  Stream.callback<{ readonly sessions: number; readonly ready?: boolean }>((queue) => {
     const offer = (sessions: number) => Queue.offer(queue, { sessions }).pipe(Effect.asVoid);
+    const ready = Queue.offer(queue, { sessions: 0, ready: true }).pipe(Effect.asVoid);
     return offer(0).pipe(
-      Effect.andThen(selfUpdate.waitForSteps(offer)),
+      Effect.andThen(selfUpdate.waitForSteps(offer, ready)),
       Effect.andThen(Queue.end(queue)),
     );
   });

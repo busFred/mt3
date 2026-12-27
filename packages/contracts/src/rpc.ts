@@ -1109,10 +1109,13 @@ const WsServerUpdateNowRpc = Rpc.make(WS_METHODS.serverUpdateNow, {
   error: EnvironmentAuthorizationError,
 });
 
-/** For a desktop app that hosts the server and is about to restart; it ends when nothing runs. */
+/**
+ * For a desktop app that hosts the server and is about to restart. After `ready` nothing runs, and
+ * nothing new starts for as long as the app keeps the stream open.
+ */
 const WsServerWaitForStepsRpc = Rpc.make(WS_METHODS.serverWaitForSteps, {
   payload: Schema.Struct({}),
-  success: Schema.Struct({ sessions: Schema.Int }),
+  success: Schema.Struct({ sessions: Schema.Int, ready: Schema.optional(Schema.Boolean) }),
   error: EnvironmentAuthorizationError,
   stream: true,
 });
