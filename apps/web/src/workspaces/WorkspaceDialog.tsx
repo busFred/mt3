@@ -28,7 +28,7 @@ import { Input } from "../components/ui/input";
 import { cn } from "../lib/utils";
 import { useQuietThreadShells } from "../state/entities";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
-import { createWorkspace, editWorkspace, freeWorkspaceColor, useWorkspace } from "./data";
+import { createWorkspace, freeWorkspaceColor, useWorkspace } from "./data";
 import {
   addThreadChanges,
   projectChanges,
@@ -38,6 +38,7 @@ import {
   noProjectChanges,
   threadKeysOfProjects,
 } from "./members";
+import { editWorkspaceMembers } from "./pins";
 import { awayRows, type Difference, type ProjectRow, projectRows } from "./projectRows";
 import { listedId } from "./sameProject";
 import { SessionPicker } from "./SessionPicker";
@@ -216,7 +217,7 @@ export function WorkspaceDialog({
         .filter((key) => workspace.threads.has(key))
         .map((threadKey) => ({ kind: "removeThread" as const, threadKey })),
     ];
-    if (changes.length > 0) editWorkspace(workspace.id, ...changes);
+    if (changes.length > 0) editWorkspaceMembers(workspace.id, ...changes);
     onClose();
   };
 

@@ -45,5 +45,11 @@ export type WorkspaceChange =
       readonly threadKey: string;
     }
   | { readonly kind: "copiesPinsBefore"; readonly time: string }
-  | { readonly kind: "pinThread"; readonly threadKey: string; readonly orderKey: string | null }
+  | {
+      readonly kind: "pinThread";
+      readonly threadKey: string;
+      readonly orderKey: string | null;
+      /** When the main window's pin was set, on a copy of it. */
+      readonly copiedFrom?: string;
+    }
   | { readonly kind: "unpinThread"; readonly threadKey: string; readonly keepsNote: boolean };

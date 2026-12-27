@@ -8,6 +8,7 @@ import {
   type EverywhereSettings,
   MAX_WORKSPACE_ENTRIES,
 } from "@t3tools/contracts/everywhereSettings";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
@@ -182,4 +183,20 @@ it("keeps a workspace's pins under keys that a version without pins accepts too"
   expect(readWorkspaceRecords(unpinned)[0]?.pins).toEqual(new Map([["pgx/bell", null]]));
   expect(threadsPinnedInWorkspaces(unpinned).size).toBe(0);
   expect(readWorkspaceRecords(forgetThread(pinned, "pgx/bell", START + 2))[0]?.pins.size).toBe(0);
+});
+
+it("a copy of the main window's pin loses against an unpin on another computer", () => {
+  const pin = { kind: "pin", item: "pgx/bell", orderKey: "a1" } as const;
+  const unpinned = changeWorkspace(
+    changeWorkspace(created, "one", pin, START + 1),
+    "one",
+    { kind: "unpin", item: pin.item, keepsNote: true },
+    START + 2,
+  );
+  // This computer was off, so it has not heard of the unpin when it copies.
+  const copiedFrom = DateTime.formatIso(DateTime.makeUnsafe(START - DAY));
+  const copied = changeWorkspace(created, "one", { ...pin, copiedFrom }, START + 3);
+  expect(threadsPinnedInWorkspaces(copied)).toEqual(new Set(["bell"]));
+  expect(threadsPinnedInWorkspaces(mergeEverywhere(copied, unpinned, START + 4)).size).toBe(0);
+  expect(threadsPinnedInWorkspaces(mergeEverywhere(unpinned, copied, START + 4)).size).toBe(0);
 });

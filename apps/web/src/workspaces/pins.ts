@@ -11,12 +11,13 @@ import { environmentThreadShells } from "../state/threads";
 import {
   areWorkspacesLoaded,
   editWorkspace,
+  readWorkspace,
   readWorkspaces,
   subscribeWorkspaces,
   workspacesHaveRoom,
 } from "./data";
 import { workspaceThreads } from "./members";
-import type { Workspace, WorkspaceChange } from "./types";
+import type { Workspace, WorkspaceChange, WorkspaceId } from "./types";
 
 const shown = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
 
@@ -38,14 +39,13 @@ export function withWorkspacePin(
   return next;
 }
 
-/** Whether the main window's pin is one the workspace would get a copy of. */
+/** Whether the main window's pin is one the workspace would get a copy of. Unread, it may be. */
 export const isCopiedPin = (
   { copiesPinsBefore }: Pick<Workspace, "copiesPinsBefore">,
   thread: Pick<EnvironmentThreadShell, "pinnedAt"> | null,
 ): boolean =>
   typeof copiesPinsBefore === "string" &&
-  thread?.pinnedAt != null &&
-  thread.pinnedAt < copiesPinsBefore;
+  (thread === null || (thread.pinnedAt != null && thread.pinnedAt < copiesPinsBefore));
 
 /**
  * What a workspace from before workspaces had pins still has to take over: every pin of that time
@@ -73,9 +73,49 @@ export function pinsToCopy(
             kind: "pinThread" as const,
             threadKey: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
             orderKey: thread.pinOrderKey ?? null,
+            ...(thread.pinnedAt != null && { copiedFrom: thread.pinnedAt }),
           }))
       : []),
   ];
+}
+
+/** A session that is no longer in a workspace is not pinned there: the pin would keep it open. */
+export function pinsToDrop(
+  before: Workspace,
+  after: Workspace,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  projects: ReadonlyArray<EnvironmentProject>,
+): ReadonlyArray<WorkspaceChange> {
+  const held = (workspace: Workspace) => {
+    const { shown, hidden } = workspaceThreads(workspace, threads, projects);
+    return new Map(
+      [...shown, ...hidden].map((thread) => [
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        thread,
+      ]),
+    );
+  };
+  if (![...after.pins.values()].some((pin) => pin !== null)) return [];
+  const stays = held(after);
+  return [...held(before)].flatMap(([threadKey, thread]) =>
+    after.pins.get(threadKey) == null || stays.has(threadKey)
+      ? []
+      : [{ kind: "unpinThread" as const, threadKey, keepsNote: isCopiedPin(after, thread) }],
+  );
+}
+
+/** `editWorkspace` for changes that can take sessions out of the workspace. */
+export function editWorkspaceMembers(
+  id: WorkspaceId,
+  ...changes: ReadonlyArray<WorkspaceChange>
+): void {
+  const before = readWorkspace(id);
+  editWorkspace(id, ...changes);
+  const after = readWorkspace(id);
+  if (before === null || after === null) return;
+  const threads = appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom);
+  const unpins = pinsToDrop(before, after, threads, readProjects());
+  if (unpins.length > 0) editWorkspace(id, ...unpins);
 }
 
 const COPY_DELAY_MS = 1_000;

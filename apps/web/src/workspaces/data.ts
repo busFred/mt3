@@ -147,7 +147,12 @@ function entryChange(change: WorkspaceChange): WorkspaceEntryChange | null {
     case "showThread":
       return { kind: "remove", member: "hidden", item };
     case "pinThread":
-      return { kind: "pin", item, orderKey: change.orderKey };
+      return {
+        kind: "pin",
+        item,
+        orderKey: change.orderKey,
+        ...(change.copiedFrom !== undefined && { copiedFrom: change.copiedFrom }),
+      };
     case "unpinThread":
       return { kind: "unpin", item, keepsNote: change.keepsNote };
   }

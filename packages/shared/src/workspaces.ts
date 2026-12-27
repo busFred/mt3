@@ -82,7 +82,16 @@ export type WorkspaceEntryChange =
   | { readonly kind: "project"; readonly project: WorkspaceProjectRecord }
   | { readonly kind: "thread" | "hidden"; readonly item: string }
   | { readonly kind: "copiesPinsBefore"; readonly time: string | null }
-  | { readonly kind: "pin"; readonly item: string; readonly orderKey: string | null }
+  | {
+      readonly kind: "pin";
+      readonly item: string;
+      readonly orderKey: string | null;
+      /**
+       * On a copy of the main window's pin: when that one was set. The copy is dated then, so it
+       * loses against whatever a person did in the workspace since, on any computer.
+       */
+      readonly copiedFrom?: string;
+    }
   | {
       readonly kind: "unpin";
       readonly item: string;
@@ -100,6 +109,20 @@ export const workspaceAppLink = (scheme: string, id: string) => `${scheme}://wor
 /** The workspace an app link opens; null for any other link. */
 export const readWorkspaceAppLink = (value: string): string | null =>
   /^t3code(?:-[a-z]+)?:\/\/workspace\/([a-zA-Z0-9-]{1,64})\/?$/i.exec(value)?.[1] ?? null;
+
+/** The app link that opens a session, such as `t3code://session/<scoped thread key>`. */
+export const sessionAppLink = (scheme: string, threadKey: string) =>
+  `${scheme}://session/${encodeURIComponent(threadKey)}`;
+
+/** The scoped thread key of the session an app link opens; null for any other link. */
+export function readSessionAppLink(value: string): string | null {
+  const key = /^t3code(?:-[a-z]+)?:\/\/session\/([^/?#]{1,600})\/?$/i.exec(value)?.[1];
+  try {
+    return key === undefined ? null : decodeURIComponent(key);
+  } catch {
+    return null;
+  }
+}
 
 /** How a workspace is told apart at a glance: its color, and two letters to put on it. */
 export function workspaceMark({
@@ -239,19 +262,18 @@ export function changeWorkspace(
     case "pin":
     case "unpin": {
       const { item } = change;
+      const key = `workspace.${id}.pin.${pinToken(item)}`;
+      const copiedFrom = change.kind === "pin" ? change.copiedFrom : undefined;
+      if (copiedFrom !== undefined && entries[key] !== undefined) return entries;
       const value =
         change.kind === "pin"
           ? { item, orderKey: change.orderKey }
           : change.keepsNote
             ? { item, orderKey: null, unpinned: true }
             : undefined;
-      return setEverywhereEntry(
-        entries,
-        `workspace.${id}.pin.${pinToken(item)}`,
-        EVERYWHERE,
-        value,
-        { now },
-      );
+      return setEverywhereEntry(entries, key, EVERYWHERE, value, {
+        now: copiedFrom === undefined ? now : Math.min(now, Date.parse(copiedFrom)),
+      });
     }
     case "remove":
       return set(change.member, change.item, undefined);

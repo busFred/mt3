@@ -6,8 +6,9 @@ import { type M, msg } from "gt-react";
 import { toastManager } from "../components/ui/toast";
 import { readProjects, readThreadShell, readThreadShells } from "../state/entities";
 import { threadPopoutsSupported } from "../threadPopoutStore";
-import { editWorkspace, readWorkspaces, workspacesHaveRoom } from "./data";
+import { readWorkspaces, workspacesHaveRoom } from "./data";
 import { openNewWorkspaceDialog } from "./newWorkspaceDialog";
+import { editWorkspaceMembers } from "./pins";
 import {
   buildWorkspaceMenuItems,
   NEW_WORKSPACE,
@@ -62,5 +63,5 @@ export function runWorkspaceMenuItem(
   }
   const change = workspaceMenuChanges(input, action);
   if (change === null || !checkRoom(change.remembered, m)) return;
-  editWorkspace(change.id, ...change.changes);
+  editWorkspaceMembers(change.id, ...change.changes);
 }
