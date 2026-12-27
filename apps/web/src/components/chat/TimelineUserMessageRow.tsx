@@ -109,8 +109,9 @@ import {
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
 import { SavedSecretChip } from "./SavedSecretChip";
+import { AssistantCitationSource } from "./AssistantCitationSource";
 import { SentPictures } from "./SentPictures";
-import { numberedPictures, pictureNumbers } from "./sentPictures.logic";
+import { smallPictures, pictureNumbers } from "./sentPictures.logic";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
   LONE_IMAGE_MIN_SIDE_PX,
@@ -778,12 +779,12 @@ function UserTimelineRow({
     attachmentReferences.map((reference) => reference.attachmentId),
   );
   const regularImages = userImages.filter((image) => !isAnnotationScreenshot(image));
-  // The VS Code-like layout shows several pictures small, whole and numbered.
-  const numbered = numberedPictures(
+  // The VS Code-like layout shows pictures small and whole, and numbers several.
+  const smallImages = smallPictures(
     inEditorLayout ? regularImages : [],
     attachmentReferences.map((reference) => reference.attachmentId),
   );
-  const numbers = pictureNumbers(numbered);
+  const numbers = pictureNumbers(smallImages);
   const unchippedFiles = otherUserFiles.filter((file) => !chippedAttachmentIds.has(file.id));
   // Images or videos sent without words show as media, not as a bubble around them.
   const mediaOnly =
@@ -979,7 +980,9 @@ function UserTimelineRow({
           attachment={attachment}
           pictureNumber={attachment ? numbers.get(attachment.id) : undefined}
           onExpandImage={(image) => {
-            const gallery = numbers.has(image.id) ? numbered : userImages;
+            const gallery = smallImages.some(({ id }) => id === image.id)
+              ? smallImages
+              : userImages;
             const preview = buildExpandedImagePreview(gallery, image.id, copySnapshot);
             if (preview) onImageExpand(preview);
           }}
@@ -994,12 +997,12 @@ function UserTimelineRow({
   };
 
   const mediaBlock =
-    numbered.length > 0 ? (
+    smallImages.length > 0 ? (
       <div className={cn("flex min-w-0 max-w-full", !standaloneMedia && "mb-2")}>
         <SentPictures
-          pictures={numbered}
+          pictures={smallImages}
           onOpen={(image) => {
-            const preview = buildExpandedImagePreview(numbered, image.id, copySnapshot);
+            const preview = buildExpandedImagePreview(smallImages, image.id, copySnapshot);
             if (preview) onImageExpand(preview);
           }}
         >
@@ -1432,14 +1435,22 @@ function UserTimelineRow({
                 />
               ) : (
                 <div onCopyCapture={onBodyCopyCapture}>
-                  <CollapsibleUserMessageBody
-                    text={body.text}
-                    quotes={body.quotes}
-                    renderContextReference={renderContextReference}
-                    skills={ctx.skills}
-                    markdownCwd={ctx.markdownCwd}
-                    collapsible={!folded}
-                  />
+                  <AssistantCitationSource
+                    messageId={row.message.id}
+                    {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+                    itemKey={row.id}
+                    request={ctx.citationRequest}
+                    listRef={ctx.listRef}
+                  >
+                    <CollapsibleUserMessageBody
+                      text={body.text}
+                      quotes={body.quotes}
+                      renderContextReference={renderContextReference}
+                      skills={ctx.skills}
+                      markdownCwd={ctx.markdownCwd}
+                      collapsible={!folded}
+                    />
+                  </AssistantCitationSource>
                 </div>
               )}
             </div>

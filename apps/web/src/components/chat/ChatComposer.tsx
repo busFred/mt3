@@ -257,6 +257,11 @@ import {
   useComposerHeight,
 } from "./ComposerResizeHandle";
 import { ComposerFormatBar, useShowsComposerFormatBar } from "./ComposerFormatBar";
+import {
+  type OptionNoteTarget,
+  type OptionNoteTools,
+  OptionNoteToolsContext,
+} from "./OptionNoteBox";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
 import {
@@ -455,6 +460,8 @@ const EDITOR_COMPOSER_TOOLS_CLASS = cn(
 );
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
+
+const NO_OPTION_NOTES: Readonly<Record<string, { readonly text: string }>> = {};
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -1546,6 +1553,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerFormRef = useRef<HTMLFormElement>(null);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
   const showsComposerFormatBar = useShowsComposerFormatBar();
+  const [noteTarget, setNoteTarget] = useState<OptionNoteTarget | null>(null);
+  const closeNoteTarget = (note: OptionNoteTarget) =>
+    setNoteTarget((current) => (current === note ? null : current));
   const plainMessageActions = usePlainMessageActions();
   const [formattedEditor, setFormattedEditor] = useState<Editor | null>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
@@ -1813,6 +1823,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       appendReference: questionAttachmentTarget === null,
     });
 
+  const optionNotes = activePendingProgress?.activeDraft?.optionNotes ?? NO_OPTION_NOTES;
+  const contextIdsInNotes = Object.values(optionNotes).flatMap(({ text }) =>
+    collectInlineContextIds(text),
+  );
   const removeComposerImageFromDraft = (imageId: string) => {
     if (questionAttachmentTarget && activePendingIsResponding) return;
     releaseAttachmentUpload(imageId);
@@ -1820,10 +1834,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const question = activePendingProgress?.activeQuestion;
     if (!questionAttachmentTarget || !question) return;
     // An answer is no prompt of its draft, so its label goes from here.
-    const { prompt: answer } = removeInlineContextReference(
-      promptRef.current,
-      toKindScopedComposerContextId("image", imageId),
-    );
+    const contextId = toKindScopedComposerContextId("image", imageId);
+    for (const [optionValue, { text }] of Object.entries(optionNotes)) {
+      const { prompt: note } = removeInlineContextReference(text, contextId);
+      if (note !== text) onNoteActivePendingUserInputOption(question.id, optionValue, note);
+    }
+    const { prompt: answer } = removeInlineContextReference(promptRef.current, contextId);
     if (answer === promptRef.current) return;
     onChangeActivePendingUserInputCustomAnswer(
       question.id,
@@ -2363,7 +2379,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
 
     const attachmentChanges = reconcileAttachmentContextReferences({
-      referencedContextIds: referenced,
+      referencedContextIds: new Set([...referenced, ...contextIdsInNotes]),
       files: composerFiles,
       queuedAttachments: (activeEditingQueuedAttachments ?? []).map(
         ({ attachment, contextIds }) => ({
@@ -2401,6 +2417,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const onPromptChangeStable = useStableCallback(onPromptChange);
+  const onNoteHistoryStable = useStableCallback(
+    (...[before, contextIds]: Parameters<OptionNoteTools["onHistory"]>) =>
+      swapPictures(
+        reconcileAttachmentContextReferences({
+          referencedContextIds: new Set([
+            ...contextIds,
+            ...collectInlineContextIds(promptRef.current),
+            ...Object.values(optionNotes).flatMap(({ text }) =>
+              text === before ? [] : collectInlineContextIds(text),
+            ),
+          ]),
+          files: [],
+          queuedAttachments: [],
+          removedQueuedAttachments: [],
+          fromHistory: true,
+          images: composerImages,
+          previewAnnotations: [],
+          retained: retainedContextPayloads,
+        }),
+      ),
+  );
 
   const pendingPromptCursorRef = useRef<{
     targetKey: string;
@@ -3983,7 +4020,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     added: ReadonlyArray<ComposerContextReference>,
   ) => {
     const { images, queuedIds } = retireReplacedPictures({
-      replaced,
+      replaced: replaced.filter((contextId) => !contextIdsInNotes.includes(contextId)),
       added,
       prompt: promptRef.current,
       images: composerImagesRef.current,
@@ -4227,6 +4264,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerAttachmentsAndFocus = (files: File[]) => {
     if (speechInput.freezesEditor) return;
+    const note = noteTarget?.editorRef.current ?? undefined;
+    if (note) {
+      void addComposerAttachments(files, { note });
+      return;
+    }
     const draftKey = attachmentTargetKeyRef.current;
     // Inserting a chip refocuses the editor after the draft renders. Intake can finish after a
     // switch to another chat; leave that chat's focus alone.
@@ -4526,9 +4568,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     clipboardData: DataTransfer,
     bypassAutoAttachment: boolean,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
-    options: { readonly appendAtEnd?: boolean; readonly trusted: boolean },
+    options: {
+      readonly appendAtEnd?: boolean;
+      readonly trusted: boolean;
+      readonly note?: ComposerPromptEditorHandle;
+    },
   ): { handled: true } | { handled: false; paste: PastedComposerClipboard } => {
-    const appendAtEnd = options.appendAtEnd ?? false;
+    const { appendAtEnd = false, note } = options;
     const takeImage = !bypassAutoAttachment && wslImagePasteReader(clipboardData, options.trusted);
     if (takeImage) {
       const draftKey = attachmentTargetKeyRef.current;
@@ -4540,7 +4586,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           return false;
         if (appendAtEnd) composerEditorRef.current?.focusAtEnd();
         const file = new File([Uint8Array.from(png)], "image.png", { type: "image/png" });
-        const result = await stageComposerAttachments([file]);
+        const result = await stageComposerAttachments([file], { note });
         return result.staged > 0;
       });
       return { handled: true };
@@ -4583,6 +4629,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const draftKey = attachmentTargetKeyRef.current;
         void addComposerAttachments(files, {
           skipImageInlineChip: bypassAutoAttachment,
+          note,
         }).then((inserted) => {
           if (!appendAtEnd || inserted) return;
           const sameDraft =
@@ -4593,6 +4640,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return { handled: true };
     }
     const handledKeys =
+      note === undefined &&
       !bypassAutoAttachment &&
       offerToStorePastedSecret(
         paste,
@@ -4611,7 +4659,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       if (imagesBesideText.length > 0) {
         if (appendAtEnd) composerEditorRef.current?.focusAtEnd();
-        void addComposerAttachments(imagesBesideText);
+        void addComposerAttachments(imagesBesideText, { note });
       }
     }
     return handledKeys ? { handled: true } : { handled: false, paste };
@@ -4646,6 +4694,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // The editor is memoized; fresh closures here re-render it on every parent
   // render, which during a stream is every delta.
   const onComposerPasteStable = useStableCallback(onComposerPaste);
+  const onNotePasteStable = useStableCallback(
+    (...[event, readClipboard, note]: Parameters<OptionNoteTools["onPaste"]>) => {
+      const { handled } = routeComposerPaste(
+        event.clipboardData,
+        consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef),
+        readClipboard,
+        { trusted: event.isTrusted, note },
+      );
+      if (!handled) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  );
+  const addPictureToNoteStable = useStableCallback(
+    (...[file, note]: Parameters<OptionNoteTools["addPicture"]>) =>
+      void addComposerAttachments([file], { note }),
+  );
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
     options?: { readonly focus?: boolean | undefined },
@@ -5333,6 +5398,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;
+  const optionNoteTools: OptionNoteTools = {
+    contextRecords: composerContextRecords,
+    contextActions: composerContextActions,
+    richTextEnabled: settings.composerRichTextEnabled,
+    listAssist: settings.composerListAssist,
+    onPaste: onNotePasteStable,
+    addPicture: addPictureToNoteStable,
+    onHistory: onNoteHistoryStable,
+    onFocus: setNoteTarget,
+    onClose: closeNoteTarget,
+  };
   const openAttachPicker = useStableCallback(() => composerAttachInputRef.current?.click());
   const addSecretFromMenu = useStableCallback(() => openAddSecret());
   const composerAttachActions =
@@ -5391,6 +5467,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <div className="relative">
       <div
         data-chat-composer-main-surface="true"
+        data-outlined={
+          showFormatBar && answerSwitch ? (answerSwitch.isOpen ? "answer" : "message") : undefined
+        }
         className={composerMainSurfaceClassName(composerProviderState.composerFrameClassName)}
         ref={composerMainSurfaceRef}
         style={composerHeightStyle(chosenHeight)}
@@ -5497,8 +5576,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
           {showFormatBar ? (
             <ComposerFormatBar
-              editor={isLiteralPendingAnswer ? null : formattedEditor}
-              editorRef={composerEditorRef}
+              editor={isLiteralPendingAnswer ? null : (noteTarget?.editor ?? formattedEditor)}
+              editorRef={noteTarget?.editorRef ?? composerEditorRef}
               attach={composerAttachActions}
               disabled={composerEditorDisabled || isLiteralPendingAnswer}
               answer={answerSwitch}
@@ -5920,6 +5999,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           activeElement instanceof Element &&
           activeElement.closest('[data-testid="composer-editor"]')
         ) {
+          setNoteTarget(null);
           onTypingGuardFocus();
         }
         if (composerControlsCollapsed && isInsideRestingComposerControlScope(activeElement)) {
@@ -5976,31 +6056,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ReadAloudBar />
           {props.queuedRuns}
           {showComposerTopDrawer ? (
-            <FileLinkOpenerContext value={openFileLinkFromChat}>
-              <ComposerPendingUserInputPanel
-                pendingUserInputs={incomingPendingUserInputs}
-                activeRequestId={activePendingUserInput?.requestId ?? null}
-                cwd={gitCwd ?? undefined}
-                threadRef={routeThreadRef}
-                disabled={!canOperateThread}
-                respondingRequestIds={
-                  activePendingIsResponding && activePendingUserInput
-                    ? [...respondingRequestIds, activePendingUserInput.requestId]
-                    : respondingRequestIds
-                }
-                answers={activePendingDraftAnswers}
-                questionIndex={activePendingQuestionIndex}
-                onToggleOption={onSelectActivePendingUserInputOption}
-                onNoteOption={onNoteActivePendingUserInputOption}
-                onDismiss={onDismissActivePendingUserInput}
-                onToggle={toggleQuestion}
-                onCite={citeAssistantTextStable}
-                onPasteOutside={pasteOutsideStable}
-                onShowQuestion={onShowActivePendingUserInputQuestion}
-                onAnswerSlot={setAnswerSlot}
-                onFocusAnswer={focusAnswerStable}
-              />
-            </FileLinkOpenerContext>
+            <OptionNoteToolsContext value={optionNoteTools}>
+              <FileLinkOpenerContext value={openFileLinkFromChat}>
+                <ComposerPendingUserInputPanel
+                  pendingUserInputs={incomingPendingUserInputs}
+                  activeRequestId={activePendingUserInput?.requestId ?? null}
+                  cwd={gitCwd ?? undefined}
+                  threadRef={routeThreadRef}
+                  disabled={!canOperateThread}
+                  respondingRequestIds={
+                    activePendingIsResponding && activePendingUserInput
+                      ? [...respondingRequestIds, activePendingUserInput.requestId]
+                      : respondingRequestIds
+                  }
+                  answers={activePendingDraftAnswers}
+                  questionIndex={activePendingQuestionIndex}
+                  onToggleOption={onSelectActivePendingUserInputOption}
+                  onNoteOption={onNoteActivePendingUserInputOption}
+                  onDismiss={onDismissActivePendingUserInput}
+                  onToggle={toggleQuestion}
+                  onCite={citeAssistantTextStable}
+                  onPasteOutside={pasteOutsideStable}
+                  onShowQuestion={onShowActivePendingUserInputQuestion}
+                  onAnswerSlot={setAnswerSlot}
+                  onFocusAnswer={focusAnswerStable}
+                />
+              </FileLinkOpenerContext>
+            </OptionNoteToolsContext>
           ) : null}
         </ComposerBanner.Column>
         <ComposerStashBadge

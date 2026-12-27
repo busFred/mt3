@@ -183,9 +183,8 @@ import {
   SIDEBAR_ROW_OPEN_CLASS_NAME,
   sidebarRowLineClassName,
 } from "./SidebarSectionLine";
-import { type NeedsYouKind, needsYouTone } from "./needsYouKind";
+import type { NeedsYouKind } from "./needsYouKind";
 import {
-  needsYouDot,
   resolveSidebarStatusDot,
   SidebarRowEnd,
   type SidebarStatusDot,
@@ -1469,7 +1468,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.isActive &&
       "forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
     needsYou
-      ? needsYouSurfaceClassName(needsYou, props.isActive || isSelected)
+      ? needsYouSurfaceClassName(props.isActive || isSelected)
       : props.isActive
         ? cn(
             "text-sidebar-foreground",
@@ -2033,7 +2032,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
   const sessionDot = needsYou
-    ? needsYouDot(needsYou)
+    ? "attention"
     : (props.sectionDot ??
       (pendingSync ? "waiting" : resolveSidebarStatusDot({ ...thread, lastVisitedAt }, isUnread)));
   const NeedsYouIcon = needsYou ? NEEDS_YOU_ICONS[needsYou] : null;
@@ -2044,9 +2043,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "size-3.5 shrink-0",
         !props.SessionControls && "absolute start-1.25 top-1.75",
-        needsYou && needsYouTone(needsYou) === "beside"
-          ? "text-info-foreground"
-          : "text-attention-foreground",
+        "text-attention-foreground",
       )}
     />
   ) : null;
