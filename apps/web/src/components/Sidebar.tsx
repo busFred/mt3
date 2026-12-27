@@ -3011,11 +3011,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeRows = folderRows?.flat() ?? rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
+    if (vscodeLayout) return items;
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
-    if (vscodeLayout) return items;
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
@@ -3054,7 +3054,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const draggingShelfRow =
     vscodeLayout &&
     dragState !== null &&
-    (dragState.activeSection === "snoozed" || dragState.activeSection === "settled") &&
+    (dragState.activeSection === "working" ||
+      dragState.activeSection === "snoozed" ||
+      dragState.activeSection === "settled") &&
     (threadByKey.has(dragState.activeKey) || groupOutlines.has(dragState.activeKey));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
@@ -5333,6 +5335,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <layout.SidebarSessionShelves
                           slot={shelfSlot}
                           preferences={shelfPreferences}
+                          working={
+                            workingShelfEnabled
+                              ? {
+                                  count: workingThreads.length,
+                                  expanded: workingShelfExpanded,
+                                  onToggle: toggleWorkingShelf,
+                                  rows: visibleWorkingThreads.map((thread) =>
+                                    renderThreadRow(thread, "working"),
+                                  ),
+                                }
+                              : null
+                          }
                           snoozed={{
                             folders: snoozedFolders,
                             expanded: snoozedShelfExpanded,

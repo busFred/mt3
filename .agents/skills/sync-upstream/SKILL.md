@@ -1058,6 +1058,15 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
+**"Working" is a fixed row above Snoozed in the VS Code-like layout,** never a heading inside the projects,
+where it scrolled away. It stays with a count of 0, and closed it still lists the open session. The rows'
+right-click menu turns it off through its setting, which puts its sessions back into their projects.
+Expect one line:
+
+```bash
+grep -n 'shelf="working"' apps/web/src/components/sidebar/SidebarSessionShelves.tsx
+```
+
 **The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a clock, a bell
 and, at its right end, the terminal. The clock opens the tab with all scheduled tasks and is pressed while
 that tab is in front; then no session is marked as open in the list. Search, pull requests, issues, Wrapped

@@ -3,7 +3,14 @@ import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/pro
 import { presentThreadShell, scopeProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, useMessages } from "gt-react";
-import { AlarmClockIcon, ArchiveIcon, ChevronDownIcon, CheckIcon, EyeOffIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  AlarmClockIcon,
+  ArchiveIcon,
+  ChevronDownIcon,
+  CheckIcon,
+  EyeOffIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -33,6 +40,7 @@ type ArchiveScope = {
   environmentLabels: ReadonlyMap<EnvironmentId, string>;
 };
 const icons = {
+  working: ActivityIcon,
   hidden: EyeOffIcon,
   snoozed: AlarmClockIcon,
   settled: CheckIcon,
@@ -41,11 +49,13 @@ const icons = {
 
 export function SessionShelfBar(props: {
   /** `hidden` is a workspace's own, so it needs a `label`. */
-  shelf: SessionShelf | "hidden";
+  shelf: SessionShelf | "hidden" | "working";
   label?: string;
   preferences: Preferences;
   count: number | null;
   expanded: boolean;
+  /** Lists the children of a closed shelf too: the row of the open session. */
+  keepsRows?: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
@@ -77,10 +87,10 @@ export function SessionShelfBar(props: {
           )}
         />
       </button>
-      {expanded ? (
+      {expanded || props.keepsRows ? (
         <ul
           role="presentation"
-          className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]"
+          className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain pb-px [overflow-anchor:none]"
         >
           {count === 0 ? (
             <li className="px-5 py-1 text-xs text-sidebar-muted-foreground">
@@ -323,6 +333,12 @@ type ParkedShelf = {
 export function SidebarSessionShelves(props: {
   slot: HTMLElement | null;
   preferences: Preferences;
+  working: {
+    count: number;
+    expanded: boolean;
+    onToggle: () => void;
+    rows: readonly ReactNode[];
+  } | null;
   snoozed: ParkedShelf;
   settled: ParkedShelf;
   archive: ArchiveScope;
@@ -331,10 +347,22 @@ export function SidebarSessionShelves(props: {
   /** A shelf above the others, in a workspace. */
   first?: ReactNode;
 }) {
-  const { preferences } = props;
+  const { preferences, working } = props;
   if (!props.slot) return null;
   return createPortal(
     <>
+      {working ? (
+        <SessionShelfBar
+          shelf="working"
+          preferences={preferences}
+          count={working.count}
+          expanded={working.expanded}
+          keepsRows={working.rows.length > 0}
+          onToggle={working.onToggle}
+        >
+          {working.rows}
+        </SessionShelfBar>
+      ) : null}
       {props.first}
       {(["snoozed", "settled"] as const).map((shelf) => {
         if (preferences.hidden.includes(shelf)) return null;

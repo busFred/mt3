@@ -7,6 +7,7 @@ import type { MouseEvent } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { readLocalApi } from "../../localApi";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { groupSidebarThreadsByProject } from "../Sidebar.logic";
@@ -28,7 +29,10 @@ export function useSessionShelfPreferences() {
     [],
     CollapsedFolders,
   );
+  // Its sessions list in their projects while the shelf is off, so it is the setting, not `hidden`.
+  const workingShown = useClientSettings((settings) => settings.sidebarWorkingShelfEnabled);
   const labels = {
+    working: gt({ context: "sidebar section" })`Working`,
     snoozed: gt({ context: "sidebar section" })`Snoozed`,
     settled: gt({ context: "sidebar section" })`Settled`,
     archive: gt`Archive`,
@@ -37,11 +41,17 @@ export function useSessionShelfPreferences() {
     if (event.defaultPrevented) return;
     event.preventDefault();
     const selected = await readLocalApi()?.contextMenu.show(
-      shelfNames.map((id) => ({ id, label: labels[id], checked: !hidden.includes(id) })),
+      (["working", ...shelfNames] as const).map((id) => ({
+        id,
+        label: labels[id],
+        checked: id === "working" ? workingShown : !hidden.includes(id),
+      })),
       { x: event.clientX, y: event.clientY },
       contextMenuSourceOf(event),
     );
-    if (selected)
+    if (selected === "working")
+      void updateClientSettings({ sidebarWorkingShelfEnabled: !workingShown });
+    else if (selected)
       setHidden((current) =>
         current.includes(selected)
           ? current.filter((id) => id !== selected)
