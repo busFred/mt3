@@ -1145,10 +1145,10 @@ const make = Effect.gen(function* () {
                 projectId: null,
                 reason:
                   link.status === "expired"
-                    ? "The link expired."
+                    ? "Link expired"
                     : link.status !== "reachable"
-                      ? "Not answering right now."
-                      : "This link is read-only, so nothing can be moved over it.",
+                      ? "Offline"
+                      : "Read-only link",
               };
             }
             if (scratch) return { ...destination, projectId: null, reason: null };
