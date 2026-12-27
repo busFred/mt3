@@ -55,6 +55,7 @@ import {
   withI18nMessage,
 } from "../errors/translatable.ts";
 import { type MachineAppUpdateTarget, updateMachineApp } from "./machineAppUpdate.ts";
+import { type StepWaitTarget, waitForSteps } from "./stepWait.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -2035,6 +2036,10 @@ export function createServerEnvironmentAtoms<R, E>(
     updateServerNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:update-now",
       tag: WS_METHODS.serverUpdateNow,
+    }),
+    waitForSteps: createRuntimeCommand(runtime, {
+      label: "environment-data:server:wait-for-steps",
+      execute: (target: StepWaitTarget) => waitForSteps(target),
     }),
     upsertKeybinding: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:upsert-keybinding",

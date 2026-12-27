@@ -4459,6 +4459,7 @@ const layerWsRpc = (
           [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
             serverSelfUpdate.commitDesktopUpdate(input.requestId),
           [WS_METHODS.serverUpdateNow]: () => serverSelfUpdate.updateNow,
+          [WS_METHODS.serverWaitForSteps]: () => ServerSelfUpdate.stepWaitStream(serverSelfUpdate),
           [WS_METHODS.serverGetDesktopApp]: () => machineAppUpdate.report,
           [WS_METHODS.serverUpdateDesktopApp]: () => machineAppUpdate.update,
           [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,

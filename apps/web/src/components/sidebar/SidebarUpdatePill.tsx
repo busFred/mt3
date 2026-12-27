@@ -42,6 +42,7 @@ import {
   shouldShowArm64IntelBuildWarning,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import { waitForStepsOfThisApp } from "../updateStepWait";
 import { providerUpdateCheckFailedAtom, useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -212,6 +213,7 @@ export async function installLocalUpdate(
   reportError: ReportLocalUpdateError = toastUpdateError,
 ): Promise<boolean> {
   try {
+    await waitForStepsOfThisApp();
     const result = await installDesktopUpdate(bridge, expectedVersion);
     if (result.completed && result.accepted) return true;
     const m = await getMessages();
@@ -229,6 +231,13 @@ export async function installLocalUpdate(
     );
     return false;
   }
+}
+
+/** From the desktop app's own menu, whose dialog asked already. */
+export async function installDownloadedUpdate(): Promise<void> {
+  const bridge = window.desktopBridge;
+  const version = (await bridge?.getUpdateState())?.downloadedVersion;
+  if (bridge && version) await installLocalUpdate(bridge, version);
 }
 
 export async function confirmAndInstallLocalUpdate(

@@ -76,8 +76,15 @@ this work: on a busy machine some step always runs, so only waiting for a quiet 
 - **The "waiting" stage is sent only on request** (`showsWaiting`). Older apps and phones decode a
   closed list of stages and would report the whole update as failed.
 - **A desktop app forgets a prepared update after five minutes**, so a longer wait prepares again.
-- **Not covered:** an app that hosts the server itself and restarts from its own window. It installs
-  without asking the server. An update another device starts does wait.
+- **An app that hosts its server and updates from its own window** asks that server first
+  (`server.waitForSteps`, from [updateStepWait](../../apps/web/src/components/updateStepWait.ts)), for
+  each server it runs. The server answers "0" at once and then waits as for its own update. Without an
+  answer in five seconds the app installs: an update must never hang on the server it stops. If the app
+  goes away meanwhile, the held steps go on.
+- **Not covered:** an app beside an older background service that updates both from its own install
+  (`coordinateServiceUpdate`). It asks the user, then restarts the service without this wait.
+- The desktop app's own "Check for updates" menu hands the install to the main page for this. Where
+  that page does not run, as in the recovery window, the update installs at once.
 - `t3 update` in a shell does not wait, and no agent tool starts an update or skips the wait.
 
 ## The desktop app beside a service

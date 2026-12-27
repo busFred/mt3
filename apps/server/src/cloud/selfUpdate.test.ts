@@ -535,6 +535,50 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
+  it.effect(
+    "a desktop app that restarts waits for its server's steps, a service's app does not",
+    () =>
+      Effect.gen(function* () {
+        const step = stepAt(yield* Clock.currentTimeMillis);
+        const startAppWait = Effect.fn("test.start_app_wait")(function* (options: HarnessOptions) {
+          const waiting = yield* Deferred.make<void>();
+          const { selfUpdate, stepGate } = yield* makeHarness(options);
+          const seen = yield* ServerSelfUpdate.stepWaitStream(selfUpdate).pipe(
+            Stream.tap(({ sessions }) =>
+              sessions > 0 ? Deferred.succeed(waiting, undefined) : Effect.void,
+            ),
+            Stream.map(({ sessions }) => sessions),
+            Stream.runCollect,
+            Effect.forkChild,
+          );
+          return { seen, stepGate, waiting };
+        });
+
+        let steps = [step("a", "a1"), step("b", "b1")];
+        const app = yield* startAppWait({ mode: "desktop", managed: false, steps: () => steps });
+        yield* Deferred.await(app.waiting);
+        steps = [];
+        yield* TestClock.adjust("2 seconds");
+        expect(Array.from(yield* Fiber.join(app.seen))).toEqual([0, 2]);
+
+        const left = yield* startAppWait({
+          mode: "desktop",
+          managed: false,
+          steps: () => [step("a", "a1")],
+        });
+        yield* Deferred.await(left.waiting);
+        const held = yield* left.stepGate
+          .awaitStart({ nativeItemId: "held" })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        expect(held.pollUnsafe()).toBeUndefined();
+        yield* Fiber.interrupt(left.seen);
+        yield* Fiber.join(held);
+
+        const service = yield* startAppWait({ steps: () => [step("a", "a1")] });
+        expect(Array.from(yield* Fiber.join(service.seen))).toEqual([0]);
+      }),
+  );
+
   it.effect("does not wait for a step that has run for more than ten minutes", () =>
     Effect.gen(function* () {
       const step = stepAt(yield* Clock.currentTimeMillis);

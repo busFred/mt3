@@ -600,6 +600,8 @@ export interface UpdateEverythingRun {
   readonly localVersion: string | null;
   readonly phase: "updating" | "countdown" | "installing";
   readonly restartAt: number | null;
+  /** While "installing": the sessions of this app that finish their step first. */
+  readonly waitsForSessions?: number;
   readonly machines: ReadonlyArray<UpdateRunMachine>;
 }
 
@@ -741,7 +743,13 @@ export function describeUpdateCapsule(
     };
   }
   if (run.phase === "installing") {
-    return { tone: "default", label: resolve(msg("Restarting…")), action: null };
+    return {
+      tone: "default",
+      label: run.waitsForSessions
+        ? waitingForStepsLabel(run.waitsForSessions, resolve)
+        : resolve(msg("Restarting…")),
+      action: null,
+    };
   }
   const sessions = machines.reduce((sum, machine) => sum + (machine.sessions ?? 0), 0);
   if (sessions > 0) {

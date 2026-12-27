@@ -67,6 +67,8 @@ import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startWorkspacePinCopy } from "./workspaces/pins";
+import { installDownloadedUpdate } from "./components/sidebar/SidebarUpdatePill";
+import { registerMenuAction } from "./shortcuts/dispatcher";
 import { openTraySession } from "./trayWindow/openTraySession";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
@@ -332,6 +334,7 @@ function startMainWindowServices(router: AppRouter): void {
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startWorkspacePinCopy();
+  registerMenuAction("update.install", () => void installDownloadedUpdate());
   if (window.desktopBridge?.setTrayMark)
     void import("./trayWindow/startTrayData").then(({ startTrayData }) => startTrayData());
   startThreadVisitedMigration(appAtomRegistry);

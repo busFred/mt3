@@ -721,6 +721,7 @@ export const WS_METHODS = {
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
   serverUpdateNow: "server.updateNow",
+  serverWaitForSteps: "server.waitForSteps",
   serverGetDesktopApp: "server.getDesktopApp",
   serverUpdateDesktopApp: "server.updateDesktopApp",
   serverUpsertKeybinding: "server.upsertKeybinding",
@@ -1106,6 +1107,14 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
 const WsServerUpdateNowRpc = Rpc.make(WS_METHODS.serverUpdateNow, {
   payload: Schema.Struct({}),
   error: EnvironmentAuthorizationError,
+});
+
+/** For a desktop app that hosts the server and is about to restart; it ends when nothing runs. */
+const WsServerWaitForStepsRpc = Rpc.make(WS_METHODS.serverWaitForSteps, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ sessions: Schema.Int }),
+  error: EnvironmentAuthorizationError,
+  stream: true,
 });
 
 const WsServerGetDesktopAppRpc = Rpc.make(WS_METHODS.serverGetDesktopApp, {
@@ -3107,6 +3116,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
   WsServerUpdateNowRpc,
+  WsServerWaitForStepsRpc,
   WsServerGetDesktopAppRpc,
   WsServerUpdateDesktopAppRpc,
   WsServerUpsertKeybindingRpc,

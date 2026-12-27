@@ -47,6 +47,7 @@ export class DesktopApplicationMenu extends Context.Service<
 >()("@t3tools/desktop/window/DesktopApplicationMenu") {}
 
 type DesktopApplicationMenuRuntimeServices =
+  | DesktopCustomFrontend.DesktopCustomFrontend
   | DesktopUpdates.DesktopUpdates
   | DesktopWindow.DesktopWindow
   | ElectronShell.ElectronShell
@@ -86,6 +87,20 @@ const trackLabel = (channel: DesktopUpdateChannel) =>
     ? m(msg({ context: "release track" })`Nightly`)
     : m(msg({ context: "release track" })`Stable`);
 
+/** The page lets the agents finish their step first. Without it the update installs at once. */
+const INSTALL_UPDATE_ACTION = "update.install";
+const mainPageRuns = Effect.gen(function* () {
+  // Somebody else's page does not know the action.
+  if ((yield* DesktopCustomFrontend.DesktopCustomFrontend).current() !== undefined) return false;
+  const window = Option.getOrNull(yield* (yield* ElectronWindow.ElectronWindow).main);
+  return (
+    window !== null &&
+    !window.isDestroyed() &&
+    !window.webContents.isCrashed() &&
+    !window.webContents.isLoadingMainFrame()
+  );
+});
+
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
@@ -106,6 +121,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     });
     if (response !== 0) return;
     if (version === null) return yield* updates.install.pipe(Effect.asVoid);
+    if (yield* mainPageRuns) return yield* dispatchMenuAction(INSTALL_UPDATE_ACTION);
     const result = yield* updates.installPrepared(version);
     if (result.accepted || result.state.downloadedVersion === version) return;
     updateState = result.state;
