@@ -9,6 +9,7 @@ import {
   DesktopRemoteFolderInputSchema,
   DesktopRemoteFolderResultSchema,
   DesktopVsCodeThemeSchema,
+  DesktopTextMenuChoice,
   DesktopThemeSchema,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
@@ -730,6 +731,26 @@ export const fitLimitsWindow = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.fitLimitsWindow")(function* (pageHeight) {
     yield* (yield* DesktopWindow.DesktopWindow).fitLimits(pageHeight);
+  }),
+});
+
+export const setDrawsTextMenu = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_DRAWS_TEXT_MENU_CHANNEL,
+  payload: Schema.Boolean,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setDrawsTextMenu")(function* (draws, event) {
+    if (event === undefined) return;
+    yield* (yield* DesktopWindow.DesktopWindow).setDrawsTextMenu(event.sender.id, draws);
+  }),
+});
+
+export const chooseFromTextMenu = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CHOOSE_FROM_TEXT_MENU_CHANNEL,
+  payload: DesktopTextMenuChoice,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.chooseFromTextMenu")(function* (choice, event) {
+    if (event === undefined) return;
+    yield* (yield* DesktopWindow.DesktopWindow).chooseFromTextMenu(event.sender.id, choice);
   }),
 });
 

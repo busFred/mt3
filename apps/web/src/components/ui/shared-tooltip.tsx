@@ -1,4 +1,5 @@
 import {
+  Fragment,
   cloneElement,
   isValidElement,
   createContext,
@@ -101,13 +102,64 @@ function isLikePlacement(a: SharedTooltipContent, b: SharedTooltipContent) {
   return a.side === b.side && a.align === b.align && a.variant === b.variant;
 }
 
-function createPositionAnchor(anchor: HTMLElement) {
+/** The list at a window's side in the VS Code-like layout. */
+function listAround(anchor: HTMLElement) {
+  return anchor.ownerDocument.documentElement.dataset.layoutMode === "vscode"
+    ? anchor.closest<HTMLElement>('[data-sidebar="sidebar"]')
+    : null;
+}
+
+/** A hint in the list opens beside the list, at the height of its trigger: it never covers a row. */
+const BESIDE_LIST = {
+  side: "right",
+  collisionAvoidance: { side: "flip", align: "shift", fallbackAxisSide: "none" },
+} as const satisfies Partial<SharedTooltipContent>;
+
+/** The texts of a hint, or null when a component in it hides what it says. */
+function textsOf(node: ReactNode): string[] | null {
+  if (typeof node === "string" || typeof node === "number") return [String(node).trim()];
+  if (node === null || node === undefined || typeof node === "boolean") return [];
+  if (Array.isArray(node)) {
+    const texts = node.map(textsOf);
+    return texts.includes(null) ? null : texts.flatMap((entry) => entry ?? []);
+  }
+  if (!isValidElement<{ children?: ReactNode }>(node)) return null;
+  return node.type === Fragment || typeof node.type === "string"
+    ? textsOf(node.props.children)
+    : null;
+}
+
+function isShownInFull(anchor: HTMLElement, text: string) {
+  return [anchor, ...anchor.querySelectorAll<HTMLElement>("*")].some((element) => {
+    if (element.textContent.trim() !== text) return false;
+    for (let at: HTMLElement | null = element; at; at = at.parentElement) {
+      if (at.offsetWidth <= 1) return false;
+      if (at.clientWidth > 0 && at.scrollWidth > at.clientWidth) return false;
+      if (at.clientHeight > 0 && at.scrollHeight > at.clientHeight + 1) return false;
+      if (at === anchor) break;
+    }
+    return true;
+  });
+}
+
+function repeatsShownText(anchor: HTMLElement, content: SharedTooltipContent) {
+  const texts = textsOf(content.render())?.filter((text) => text !== "");
+  return texts?.length ? texts.every((text) => isShownInFull(anchor, text)) : false;
+}
+
+function createPositionAnchor(anchor: HTMLElement, list: HTMLElement | null) {
   let rect: DOMRect | undefined;
   let frozen = false;
   return {
     contextElement: anchor,
     getBoundingClientRect() {
-      if (!frozen || !rect) rect = anchor.getBoundingClientRect();
+      if (!frozen || !rect) {
+        rect = anchor.getBoundingClientRect();
+        if (list) {
+          const { left, width } = list.getBoundingClientRect();
+          rect = new DOMRect(left, rect.top, width, rect.height);
+        }
+      }
       return rect;
     },
     freeze() {
@@ -180,14 +232,21 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
     return null;
   };
   const [api] = useState<SharedTooltipApi>(() => {
-    const show: SharedTooltipApi["show"] = (anchor, content, immediate) => {
+    const show: SharedTooltipApi["show"] = (anchor, given, immediate) => {
       stopSafePolygon();
       clearTimer();
+      const list = listAround(anchor);
+      const content = list ? { ...given, ...BESIDE_LIST } : given;
+      if (list && repeatsShownText(anchor, content)) {
+        if (current.current) closeNow(current.current.anchor);
+        return;
+      }
       const active = current.current?.open ? current.current : null;
       const next = {
         ...content,
         anchor,
-        positionAnchor: content.holdPositionOnExit ? createPositionAnchor(anchor) : undefined,
+        positionAnchor:
+          list || content.holdPositionOnExit ? createPositionAnchor(anchor, list) : undefined,
         open: true,
         instant: active !== null && active.anchor !== anchor && !isLikePlacement(active, content),
       };
@@ -308,7 +367,8 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         hide(anchor);
       },
       show,
-      refresh(anchor, content) {
+      refresh(anchor, given) {
+        const content = listAround(anchor) ? { ...given, ...BESIDE_LIST } : given;
         const existingHover = hovered.current.get(anchor);
         if (existingHover) hovered.current.set(anchor, { ...existingHover, content });
         if (pending.current?.anchor === anchor) {

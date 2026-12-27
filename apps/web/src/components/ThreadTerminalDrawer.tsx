@@ -120,6 +120,7 @@ import {
 } from "../appearanceFonts";
 import { isPressMove } from "~/lib/pressPointer";
 import { useVscodeLayout } from "../vscodeLayout";
+import { composerRoom, useComposerHeight } from "./chat/ComposerResizeHandle";
 import { TERMINAL_DRAWER_ATTRIBUTE } from "./chat/threadContextDrag";
 
 const MIN_DRAWER_HEIGHT = 180;
@@ -1835,7 +1836,11 @@ export default function ThreadTerminalDrawer({
     height: number;
     folded: boolean;
     drawer: HTMLElement | null;
+    /** The message box above gives way, from the height it has as the drag starts. */
+    composer: ReturnType<typeof composerRoom>;
+    composerHeight: number;
   } | null>(null);
+  const [, setComposerHeight] = useComposerHeight();
 
   const normalizedTerminalIds = (() => {
     const normalizedIds: string[] = [];
@@ -2037,6 +2042,23 @@ export default function ThreadTerminalDrawer({
       height: drawerHeight,
       folded,
       drawer: drawerRef.current,
+      composer: layout ? composerRoom(chatColumnOf(drawerRef.current)) : null,
+      composerHeight,
+    };
+  };
+
+  /** The most the drawer can take in this drag, and what the message box gives to a height. */
+  const roomInDrag = (
+    { composer, composerHeight }: NonNullable<typeof resizeStateRef.current>,
+    layout: Omit<DrawerLayout, "composerHeight">,
+  ) => {
+    const free = resolveTerminalDrawerMaxHeight({ ...layout, composerHeight });
+    return {
+      max: resolveTerminalDrawerMaxHeight({
+        ...layout,
+        composerHeight: composerHeight - (composer?.most ?? 0),
+      }),
+      giveTo: (height: number) => composer?.give(height - free),
     };
   };
 
@@ -2051,11 +2073,14 @@ export default function ThreadTerminalDrawer({
       resizeState.folded = folds;
       onFoldedChange?.(folds);
     }
+    const room = roomInDrag(resizeState, drawerLayout);
     if (folds) {
+      room.giveTo(0);
       if (foldChanged) resizeState.drawer?.style.removeProperty(DRAG_HEIGHT_PROPERTY);
       return;
     }
-    const clampedHeight = clampDrawerHeight(pulledHeight, maxDrawerHeight);
+    const clampedHeight = clampDrawerHeight(pulledHeight, room.max);
+    room.giveTo(clampedHeight);
     if (clampedHeight === resizeState.height && !foldChanged) {
       return;
     }
@@ -2071,6 +2096,8 @@ export default function ThreadTerminalDrawer({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     resizeState.drawer?.style.removeProperty(DRAG_HEIGHT_PROPERTY);
+    const leftToComposer = resizeState.composer?.height() ?? null;
+    if (leftToComposer !== null) setComposerHeight(leftToComposer);
     // A drag that ends where it started keeps the stored preference, which may
     // be taller than the capped height the drag started from.
     if (
@@ -2097,10 +2124,9 @@ export default function ThreadTerminalDrawer({
       drawerLayoutRef.current = layout;
       const resizeState = resizeStateRef.current;
       if (resizeState && !resizeState.folded) {
-        const liveHeight = clampDrawerHeight(
-          resizeState.height,
-          resolveTerminalDrawerMaxHeight({ ...layout, composerHeight }),
-        );
+        const room = roomInDrag(resizeState, layout);
+        const liveHeight = clampDrawerHeight(resizeState.height, room.max);
+        room.giveTo(liveHeight);
         if (liveHeight !== resizeState.height) {
           resizeState.height = liveHeight;
           resizeState.drawer?.style.setProperty(DRAG_HEIGHT_PROPERTY, `${liveHeight}px`);

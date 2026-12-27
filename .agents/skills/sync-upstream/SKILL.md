@@ -350,11 +350,22 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a termin
 **The terminals below a chat have a title row in the VS Code-like layout**: the fold arrow at the left, a tab per
 terminal, "+", and at the right the two splits and hiding. The arrow or pulling the top edge down folds the drawer
 to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
-back by dragging or "Move below the chat". No bin button stands there: a tab's own X ends its terminal, after
-asking. The other layouts keep upstream's drawer. Expect a passing test:
+back by dragging or "Move below the chat". It can be dropped on the drawer, also folded, and where a chat shows
+none on a "Terminal bar" strip at the bottom edge, which opens it below the terminal's own chat. No bin button
+stands there: a tab's own X ends its terminal, after asking. The other layouts keep upstream's drawer. Expect a
+passing test and one line:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal below the chat'
+grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhost.tsx
+```
+
+**Pulling the terminals up shortens the message box** above them, down to one line of text and its rows, in the VS
+Code-like layout. It comes back while they are pulled down in the same drag, and keeps the size it has at the
+end; a double-click on its edge resets it. Expect one line:
+
+```bash
+grep -n 'composerRoom(chatColumnOf' apps/web/src/components/ThreadTerminalDrawer.tsx
 ```
 
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
@@ -838,14 +849,35 @@ grep -n 'isOverNewWindowSpot\|newWindowSpot' apps/web/src/components/chat/thread
 grep -c 'tabDrag(view' apps/web/src/components/chat/threadContextDrag.ts
 ```
 
+**Only the top row of a window moves it** in the VS Code-like layout. The strip with the gear at the lower left
+is no drag region, or the desktop's own window menu opens there; a right-click on it opens the menu of the rows
+above. Expect one line:
+
+```bash
+grep -n 'isElectron && !layout && "drag-region"' apps/web/src/components/sidebar/SidebarChrome.tsx
+```
+
+**A hint never covers what it explains.** In the VS Code-like layout every hint in the session list, its bottom
+strip too, opens beside the list at the height of its row, at the other side when there is no room. A hint
+that only repeats text shown in full is not opened. Expect three lines:
+
+```bash
+grep -n 'BESIDE_LIST' apps/web/src/components/ui/shared-tooltip.tsx
+```
+
 **A right-click opens a menu only where there is something for it.** In the app's own windows: a text
 field (spelling, Cut, Copy, Paste, Select All), selected text (Copy), a link, an e-mail address or a
 picture. Pages in the built-in browser keep the full menu. Ctrl/Cmd+A outside a field, terminal or file
-never selects the text of the whole window. Expect passing tests and one line:
+never selects the text of the whole window.
+**In the VS Code-like layout the app draws every one of these menus itself** on Windows and Linux, in the look of
+its other menus: `menu-styles.ts` is the one place for both. The desktop app sends its menu for text, links and
+pictures to the page (`textMenu.ts`) and runs what was chosen there. The system's menu stays on macOS, in the
+native layout and for pages in the built-in browser. Expect passing tests, one line and one line:
 
 ```bash
 vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'only where there is something for it'
 grep -n 'keepSelectAllInFields();' apps/web/src/appInit.tsx
+grep -n 'startTextMenu();' apps/web/src/appInit.tsx
 ```
 
 **No tab disappears:** when a split half has no room, its tabs stay in the strip of the shown half.

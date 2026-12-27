@@ -91,6 +91,7 @@ import { isLimitsWindowPath } from "./limitsWindow/openLimits";
 import { isOwnWindowPage } from "./ownWindowPage";
 import { loadVscodeLayout } from "./vscodeLayout";
 import { keepSelectAllInFields } from "./lib/selectAll";
+import { startTextMenu } from "./textMenu";
 
 function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
   const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
@@ -256,6 +257,7 @@ export function startAppServices(): AppRouter {
   installDesktopPasteAsText(window.desktopBridge, window);
   guardDomAgainstPageTranslation();
   keepSelectAllInFields();
+  startTextMenu();
   installSettingsNavigation(router);
 
   startClientAppearance(() => {

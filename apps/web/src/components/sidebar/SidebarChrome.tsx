@@ -383,7 +383,8 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarUpdateArchitectureWarning />
       </div>
-      <div className={cn(isElectron && "drag-region")}>
+      {/* The desktop's own window menu would open there. */}
+      <div className={cn(isElectron && !layout && "drag-region")}>
         {layout ? <layout.FrameBarRow /> : <SidebarUtilityMenu />}
       </div>
     </SidebarFooter>

@@ -14,6 +14,7 @@ export { FrameBarProvider } from "./frameBar/FrameBarProvider";
 export { FrameBarRow } from "./frameBar/FrameBarRow";
 export { TerminalDrawerTitleRow } from "./TerminalDrawerTitleRow";
 export {
+  canMoveToDrawer,
   canMoveToNewWindow,
   closeMissingChatTab,
   isChatOpenInPanes,
@@ -27,6 +28,7 @@ export {
   openThreadToSide,
   dropChatPaneTab,
   dropDrawerTerminal,
+  groupsForTerminalBar,
   hasRoomForDrop,
   moveDrawerTerminalToNewWindow,
   moveTerminalToDrawer,

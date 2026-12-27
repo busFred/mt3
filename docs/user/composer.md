@@ -15,7 +15,7 @@ The composer renders Markdown live as you type and reveals raw markers when your
 - Disable live styling, list continuation and nesting, and wrapping of selected text in **Settings → Sessions → Sending messages → Format as you type**.
 - Standard Markdown triggers (`- `, `1. `, `- [ ] `, `> `, `# `, `---`, and ` ``` ` + Enter) create lists, quotes, headings, rules, and code blocks.
 - In lists/quotes, `Shift+Enter` continues (or exits on an empty line), and `Tab` / `Shift+Tab` indents or outdents.
-- On web and desktop, drag the top edge of the message box to make it taller. It keeps that height; double-click the edge to fit it to the text again.
+- On web and desktop, drag the top edge of the message box to make it taller. It keeps that height; double-click the edge to fit it to the text again. In the VS Code-like layout, pulling the terminal up makes a tall message box lower, down to one line.
 - In code blocks, `Enter` keeps indentation, `Tab` / `Shift+Tab` indents selected lines, and closing ` ``` ` + Enter (or two blank lines) exits the block.
 
 ## Attach files

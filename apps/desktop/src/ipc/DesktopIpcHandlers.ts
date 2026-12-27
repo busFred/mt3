@@ -67,6 +67,8 @@ import {
   restartAudioService,
   openSystemSettings,
   checkSystemPermission,
+  chooseFromTextMenu,
+  setDrawsTextMenu,
   pasteAsText,
   openRemoteFolder,
   readVsCodeTheme,
@@ -221,6 +223,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(appleSpeechPrepare);
   yield* ipc.handle(appleSpeechTranscribe);
   yield* ipc.handle(pasteAsText);
+  yield* ipc.handle(setDrawsTextMenu);
+  yield* ipc.handle(chooseFromTextMenu);
   yield* ipc.handle(flushLocalStorage);
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(allowThreadPopout);
