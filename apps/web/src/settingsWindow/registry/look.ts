@@ -78,13 +78,19 @@ export const LOOK_GROUP = {
             {
               id: "interface-font",
               name: msg("Interface"),
-              help: msg("Menus, lists and messages."),
+              help: msg("Menus, lists and buttons."),
+              differs: "computer",
+            },
+            {
+              id: "chat-font",
+              name: msg("Chat"),
+              help: msg("Messages, questions and the box you type in."),
               differs: "computer",
             },
             {
               id: "separate-fonts",
-              name: msg("Separate fonts for code"),
-              help: msg("Pick the prompt, code and terminal fonts one by one."),
+              name: msg("Separate fonts for each part"),
+              help: msg("Pick the prompt, code, file and terminal fonts one by one."),
               differs: "computer",
             },
             {
@@ -97,7 +103,14 @@ export const LOOK_GROUP = {
             {
               id: "code-font",
               name: msg("Code"),
-              help: msg("Code blocks and diffs."),
+              help: msg("Code in messages. Without separate fonts also files and the terminal."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "files-font",
+              name: msg("Files and changes"),
+              help: msg("Open files and diffs."),
               differs: "computer",
               indent: true,
             },

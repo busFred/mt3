@@ -202,6 +202,9 @@ The layout has its own default font and sizes (`appearanceFonts.ts`, mirrored in
   `interfaceFontSize` or `promptFontSize`, never from the setting itself.
 - Versions before 0.1.18-rev.1 noted no choice, only an entry in the settings for everywhere. That
   entry becomes the note once (`noteOlderSizeChoices`).
+- The chat's own size works through the `chat-text` class: it scales the text sizes (`text-sm` and the
+  rest) of everything inside by `--chat-text-scale`. Put it on whatever shows a message or a question.
+  In plain CSS there, multiply a `rem` text size by `var(--text-scale, 1)`. Code keeps its pixel size.
 - Neither font has a medium weight, and the browser would draw 500 as regular. `font-medium` is 600
   there through `--font-weight-medium`. A raw `font-weight: 500` misses that.
 - Selawik has Latin letters only. `ascent-override` in `selawik.css` gives it Segoe UI's line box, so

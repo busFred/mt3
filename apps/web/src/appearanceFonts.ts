@@ -2,12 +2,12 @@ import {
   DEFAULT_CODE_FONT_SIZE,
   DEFAULT_INTERFACE_FONT_SIZE,
   DEFAULT_PROMPT_FONT_SIZE,
+  MAX_CHAT_FONT_SIZE,
   MAX_CODE_FONT_SIZE,
   MAX_INTERFACE_FONT_SIZE,
-  MAX_PROMPT_FONT_SIZE,
+  MIN_CHAT_FONT_SIZE,
   MIN_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
-  MIN_PROMPT_FONT_SIZE,
   type ClientSettings,
   type LayoutMode,
 } from "@t3tools/contracts/settings";
@@ -52,6 +52,7 @@ export type FontSizeSettings = Pick<
   | "fontSizeInterfaceChosen"
   | "fontSizePrompt"
   | "fontSizePromptChosen"
+  | "fontSizeChat"
 >;
 
 /** VS Code draws its lists at 13 px, which is what small text has at 15. */
@@ -70,10 +71,13 @@ export const interfaceFontSize = (settings: FontSizeSettings): number =>
   isInterfaceSizeChosen(settings)
     ? settings.fontSizeInterface
     : defaultFontSizes(settings.layoutMode).interface;
+export const inheritedPromptFontSize = (settings: FontSizeSettings): number =>
+  settings.fontSizeChat ?? defaultFontSizes(settings.layoutMode).prompt;
 export const promptFontSize = (settings: FontSizeSettings): number =>
-  isPromptSizeChosen(settings)
-    ? settings.fontSizePrompt
-    : defaultFontSizes(settings.layoutMode).prompt;
+  isPromptSizeChosen(settings) ? settings.fontSizePrompt : inheritedPromptFontSize(settings);
+
+/** Text of the size `text-sm`, which messages have, in an interface of this size. */
+export const inheritedChatFontSize = (interfaceSize: number): number => interfaceSize * 0.875;
 
 // Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
 export const DEFAULT_CODE_FONT_STACK =
@@ -123,10 +127,14 @@ export function appearanceFontStack(custom: string, defaultStack: string): strin
 export interface AppearanceFontPreferences {
   readonly sans: string;
   readonly code: string;
+  readonly chat: string;
+  readonly files: string;
   readonly composer: string;
   readonly sizeInterface: number;
   readonly sizePrompt: number;
+  readonly sizeChat: number | null;
   readonly sizeCode: number;
+  readonly sizeFiles: number | null;
   readonly smoothing: boolean;
   readonly separate: boolean;
   readonly layoutMode: LayoutMode;
@@ -142,10 +150,18 @@ export function applyAppearanceFontVariables(
     "data-no-medium-weight",
     lacksMediumWeight(preferences.sans, preferences.layoutMode),
   );
+  const chatFamilies = cssFontFamilies(preferences.chat);
   const families: ReadonlyArray<readonly [variable: string, custom: string, fallback: string]> = [
     ["--font-sans", preferences.sans, defaultSans],
     ["--font-mono", preferences.code, DEFAULT_CODE_FONT_STACK],
-    ["--font-composer", preferences.separate ? preferences.composer : "", "var(--font-sans)"],
+    ["--font-chat", preferences.chat, "var(--font-sans)"],
+    ["--font-files", preferences.separate ? preferences.files : "", "var(--font-mono)"],
+    // The box you type in goes with the chat until it has a font of its own.
+    [
+      "--font-composer",
+      (preferences.separate && preferences.composer.trim()) || preferences.chat,
+      "var(--font-sans)",
+    ],
   ];
   for (const [variable, custom, fallback] of families) {
     const list = cssFontFamilies(custom);
@@ -156,24 +172,46 @@ export function applyAppearanceFontVariables(
     }
   }
 
-  const markerWidth = probeWidth(
-    appearanceFontStack(preferences.sans, defaultSans),
-    LIST_MARKER_PROBE_TEXT,
-  );
-  if (markerWidth === null) {
-    root.style.removeProperty("--list-marker-sans");
-  } else {
-    root.style.setProperty("--list-marker-sans", `${(markerWidth / PROBE_FONT_SIZE).toFixed(3)}em`);
+  const sans = appearanceFontStack(preferences.sans, defaultSans);
+  for (const [variable, stack] of [
+    ["--list-marker-sans", sans],
+    ["--list-marker-chat", chatFamilies === null ? null : `${chatFamilies}, ${sans}`],
+  ] as const) {
+    const markerWidth = stack === null ? null : probeWidth(stack, LIST_MARKER_PROBE_TEXT);
+    if (markerWidth === null) {
+      root.style.removeProperty(variable);
+    } else {
+      root.style.setProperty(variable, `${(markerWidth / PROBE_FONT_SIZE).toFixed(3)}em`);
+    }
   }
 
-  root.style.fontSize = `${clampInterfaceFontSize(preferences.sizeInterface)}px`;
+  const sizeInterface = clampInterfaceFontSize(preferences.sizeInterface);
+  root.style.fontSize = `${sizeInterface}px`;
+  const inheritedChat = inheritedChatFontSize(sizeInterface);
+  const chat =
+    preferences.sizeChat === null
+      ? null
+      : clampFontSize(preferences.sizeChat, MIN_CHAT_FONT_SIZE, MAX_CHAT_FONT_SIZE, inheritedChat);
+  if (chat === null) {
+    root.style.removeProperty("--chat-text-scale");
+  } else {
+    root.style.setProperty("--chat-text-scale", (chat / inheritedChat).toFixed(4));
+  }
   root.style.setProperty(
     "--font-size-prompt",
-    preferences.separate ? `${clampPromptFontSize(preferences.sizePrompt)}px` : "var(--text-sm)",
+    preferences.separate
+      ? `${clampPromptFontSize(preferences.sizePrompt)}px`
+      : chat === null
+        ? "var(--text-sm)"
+        : `${chat}px`,
   );
   const code = clampCodeFontSize(preferences.sizeCode);
   root.style.setProperty("--font-size-code", `${code}px`);
-  root.style.setProperty("--diffs-font-size", `${code}px`);
+  const files = preferences.separate ? preferences.sizeFiles : null;
+  root.style.setProperty(
+    "--diffs-font-size",
+    `${files === null ? code : clampCodeFontSize(files)}px`,
+  );
 
   if (preferences.smoothing) {
     root.style.setProperty("-webkit-font-smoothing", "antialiased");
@@ -196,8 +234,9 @@ function clampInterfaceFontSize(value: number): number {
   );
 }
 
+/** Within the chat's limits, which are wider: without a size of its own it has the chat's. */
 function clampPromptFontSize(value: number): number {
-  return clampFontSize(value, MIN_PROMPT_FONT_SIZE, MAX_PROMPT_FONT_SIZE, DEFAULT_PROMPT_FONT_SIZE);
+  return clampFontSize(value, MIN_CHAT_FONT_SIZE, MAX_CHAT_FONT_SIZE, DEFAULT_PROMPT_FONT_SIZE);
 }
 
 function clampCodeFontSize(value: number): number {

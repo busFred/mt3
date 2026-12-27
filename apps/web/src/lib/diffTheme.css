@@ -4,7 +4,7 @@
 [data-error-wrapper],
 [data-virtualizer-buffer] {
   --diffs-header-font-family: var(--font-sans) !important;
-  --diffs-font-family: var(--font-mono) !important;
+  --diffs-font-family: var(--font-files) !important;
   --diffs-bg: var(--code-background) !important;
   --diffs-light-bg: var(--code-background) !important;
   --diffs-dark-bg: var(--code-background) !important;

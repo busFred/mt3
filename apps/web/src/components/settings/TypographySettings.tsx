@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   DEFAULT_UNIFIED_SETTINGS,
+  MAX_CHAT_FONT_SIZE,
   MAX_CODE_FONT_SIZE,
   MAX_INTERFACE_FONT_SIZE,
   MAX_PROMPT_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
+  MIN_CHAT_FONT_SIZE,
   MIN_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
   MIN_PROMPT_FONT_SIZE,
@@ -22,6 +24,8 @@ import {
   DEFAULT_CODE_FONT_STACK,
   defaultFontSizes,
   defaultSansFontStack,
+  inheritedChatFontSize,
+  inheritedPromptFontSize,
   interfaceFontSize,
   isInterfaceSizeChosen,
   isPromptSizeChosen,
@@ -118,6 +122,78 @@ export function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
   );
 }
 
+export function ChatFontRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const defaults = useFontDefaultFamilies();
+  const inherited = Math.round(inheritedChatFontSize(interfaceFontSize(settings)));
+  return (
+    <FontFamilySettingsRow
+      {...searchableSetting("chat-font")}
+      shareDeviceSettings={["fontFamilyChat", "fontSizeChat"]}
+      resetLabel={gt`Reset chat font to default`}
+      description={gt`Messages, questions and the box you write in.`}
+      defaultFamily={defaults.interfaceFamily}
+      defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyChat}
+      value={settings.fontFamilyChat}
+      onValueChange={(fontFamilyChat) => updateSettings({ fontFamilyChat })}
+      onReset={() =>
+        updateSettings({
+          fontFamilyChat: DEFAULT_UNIFIED_SETTINGS.fontFamilyChat,
+          fontSizeChat: DEFAULT_UNIFIED_SETTINGS.fontSizeChat,
+        })
+      }
+      size={{
+        label: gt`Chat font size`,
+        min: MIN_CHAT_FONT_SIZE,
+        max: MAX_CHAT_FONT_SIZE,
+        value: settings.fontSizeChat ?? inherited,
+        defaultValue: inherited,
+        chosen: settings.fontSizeChat !== null,
+        onChange: (fontSizeChat) => updateSettings({ fontSizeChat }),
+      }}
+    />
+  );
+}
+
+export function FilesFontRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const defaults = useFontDefaultFamilies();
+  return (
+    <FontFamilySettingsRow
+      {...searchableSetting("files-font")}
+      shareDeviceSettings={["fontFamilyFiles", "fontSizeFiles"]}
+      resetLabel={gt`Reset files font to default`}
+      description={gt`File previews and diffs.`}
+      defaultFamily={settings.fontFamilyCode.trim() || defaults.code}
+      defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyFiles}
+      value={settings.fontFamilyFiles}
+      onValueChange={(fontFamilyFiles) => updateSettings({ fontFamilyFiles })}
+      onReset={() =>
+        updateSettings({
+          fontFamilyFiles: DEFAULT_UNIFIED_SETTINGS.fontFamilyFiles,
+          fontSizeFiles: DEFAULT_UNIFIED_SETTINGS.fontSizeFiles,
+        })
+      }
+      requireMonospace
+      size={{
+        label: gt`Files font size`,
+        min: MIN_CODE_FONT_SIZE,
+        max: MAX_CODE_FONT_SIZE,
+        value: settings.fontSizeFiles ?? settings.fontSizeCode,
+        defaultValue: settings.fontSizeCode,
+        chosen: settings.fontSizeFiles !== null,
+        onChange: (fontSizeFiles) => updateSettings({ fontSizeFiles }),
+      }}
+    />
+  );
+}
+
 export function PromptFontRow() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
@@ -130,7 +206,7 @@ export function PromptFontRow() {
       shareDeviceSettings={["fontFamilyComposer", "fontSizePrompt"]}
       resetLabel={gt`Reset prompt font to default`}
       description={gt`Only the box you write prompts in. Mono works well here.`}
-      defaultFamily={defaults.interfaceFamily}
+      defaultFamily={settings.fontFamilyChat.trim() || defaults.interfaceFamily}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer}
       value={settings.fontFamilyComposer}
       onValueChange={(fontFamilyComposer) => updateSettings({ fontFamilyComposer })}
@@ -146,7 +222,7 @@ export function PromptFontRow() {
         min: MIN_PROMPT_FONT_SIZE,
         max: MAX_PROMPT_FONT_SIZE,
         value: promptFontSize(settings),
-        defaultValue: defaultFontSizes(settings.layoutMode).prompt,
+        defaultValue: inheritedPromptFontSize(settings),
         chosen: isPromptSizeChosen(settings),
         onChange: (fontSizePrompt) =>
           updateSettings({ fontSizePrompt, fontSizePromptChosen: true }),
@@ -310,11 +386,14 @@ function WordWrapRow() {
 }
 
 function FontSettingsGroup() {
+  const gt = useGT();
   return (
     <>
       <InterfaceFontRow />
+      <ChatFontRow />
       <PromptFontRow />
-      <CodeFontRow />
+      <CodeFontRow description={gt`Code blocks and commands in messages.`} />
+      <FilesFontRow />
       <TerminalFontRow />
     </>
   );
@@ -333,7 +412,7 @@ function SeparateFontsRow({
     <SettingsRow
       {...searchableSetting("separate-fonts")}
       shareDeviceSettings="typographyAdvanced"
-      description={gt`Set the prompt, code, and terminal fonts separately instead of one monospace font.`}
+      description={gt`Set the prompt, code, file, and terminal fonts one by one.`}
       control={
         <Switch
           checked={checked}
@@ -350,7 +429,8 @@ function SimpleFontRows() {
   const settings = useScopedSettings();
   return (
     <>
-      <InterfaceFontRow preview={<PromptFontPreview />} />
+      <InterfaceFontRow />
+      <ChatFontRow />
       <CodeFontRow
         title={gt`Monospace font`}
         resetLabel={gt`Reset monospace font to default`}

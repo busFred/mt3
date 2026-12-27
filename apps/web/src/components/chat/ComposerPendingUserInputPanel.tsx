@@ -430,7 +430,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             scrollFade
           >
             <CitableCardText prompt={prompt} threadRef={threadRef} onCite={onCite}>
-              <div className="flex flex-col gap-3 px-3 py-2.5">
+              <div className="chat-text flex flex-col gap-3 px-3 py-2.5">
                 <QuestionContext
                   prompt={prompt}
                   question={activeQuestion}
@@ -449,7 +449,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         key={activeQuestion.id}
         className={showsContext ? "max-h-[min(20rem,34dvh,calc(var(--card-room)*0.6))]" : undefined}
       >
-        <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-break-word sm:ps-5.5 @max-[24rem]/composer-surface:px-3 @max-[16rem]/composer-surface:px-2">
+        <ComposerBanner.Body className="chat-text ps-6 pe-4 pb-1 wrap-break-word sm:ps-5.5 @max-[24rem]/composer-surface:px-3 @max-[16rem]/composer-surface:px-2">
           <div id={questionTextId}>
             <ChatMarkdown
               text={activeQuestion.question}

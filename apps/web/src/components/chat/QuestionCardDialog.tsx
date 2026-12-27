@@ -229,7 +229,7 @@ export function QuestionCardDialog({
               radius="none"
               className="min-h-0 min-w-0 flex-1"
             >
-              <div className="px-5 py-4">
+              <div className="chat-text px-5 py-4">
                 {citable(
                   <QuestionContext
                     prompt={prompt}
@@ -254,7 +254,7 @@ export function QuestionCardDialog({
           >
             {frozen?.showsContext === false ? null : frame.line}
             <ScrollArea key={question.id} radius="none" className="min-h-0 flex-1" observeContent>
-              <div className="flex flex-col gap-2 px-4 py-4">
+              <div className="chat-text flex flex-col gap-2 px-4 py-4">
                 <ChatMarkdown
                   text={question.question}
                   cwd={cwd}

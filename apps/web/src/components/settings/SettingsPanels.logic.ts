@@ -79,6 +79,10 @@ type TypographySettings = Pick<
   UnifiedSettings,
   | "fontFamilySans"
   | "fontFamilyComposer"
+  | "fontFamilyChat"
+  | "fontSizeChat"
+  | "fontFamilyFiles"
+  | "fontSizeFiles"
   | "fontFamilyCode"
   | "fontFamilyTerminal"
   | "fontSizeInterface"
@@ -99,6 +103,14 @@ export function getChangedTypographySettingLabels(
     ...(settings.fontFamilySans !== DEFAULT_UNIFIED_SETTINGS.fontFamilySans ||
     isInterfaceSizeChosen(settings)
       ? [resolve(msg("Interface font"))]
+      : []),
+    ...(settings.fontFamilyChat !== DEFAULT_UNIFIED_SETTINGS.fontFamilyChat ||
+    settings.fontSizeChat !== DEFAULT_UNIFIED_SETTINGS.fontSizeChat
+      ? [resolve(msg("Chat font"))]
+      : []),
+    ...(settings.fontFamilyFiles !== DEFAULT_UNIFIED_SETTINGS.fontFamilyFiles ||
+    settings.fontSizeFiles !== DEFAULT_UNIFIED_SETTINGS.fontSizeFiles
+      ? [resolve(msg("Files font"))]
       : []),
     ...(settings.fontFamilyComposer !== DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer ||
     isPromptSizeChosen(settings)

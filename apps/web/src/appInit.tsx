@@ -179,16 +179,24 @@ function startClientAppearance(router: AppRouter): void {
       previous.fontSizePrompt !== settings.fontSizePrompt ||
       previous.fontSizePromptChosen !== settings.fontSizePromptChosen ||
       previous.fontSizeCode !== settings.fontSizeCode ||
+      previous.fontFamilyChat !== settings.fontFamilyChat ||
+      previous.fontSizeChat !== settings.fontSizeChat ||
+      previous.fontFamilyFiles !== settings.fontFamilyFiles ||
+      previous.fontSizeFiles !== settings.fontSizeFiles ||
       previous.fontSmoothing !== settings.fontSmoothing ||
       previousSeparateFonts !== separateFonts
     ) {
       applyAppearanceFontVariables(root, {
         sans: settings.fontFamilySans,
         code: settings.fontFamilyCode,
+        chat: settings.fontFamilyChat,
+        files: settings.fontFamilyFiles,
         composer: settings.fontFamilyComposer,
         sizeInterface: interfaceFontSize(settings),
         sizePrompt: promptFontSize(settings),
+        sizeChat: settings.fontSizeChat,
         sizeCode: settings.fontSizeCode,
+        sizeFiles: settings.fontSizeFiles,
         smoothing: settings.fontSmoothing,
         separate: separateFonts,
         layoutMode: settings.layoutMode,

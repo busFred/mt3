@@ -465,6 +465,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("typography family size system sans")],
   },
   {
+    id: "chat-font",
+    title: msg("Chat font"),
+    to: "/settings/appearance",
+    searchTerms: [msg("typography family text size bigger messages answers questions")],
+  },
+  {
+    id: "files-font",
+    title: msg("Files font"),
+    to: "/settings/appearance",
+    searchTerms: [msg("typography family size monospace diffs changes file previews")],
+  },
+  {
     id: "prompt-font",
     title: msg("Prompt font"),
     to: "/settings/appearance",
@@ -2066,6 +2078,7 @@ export function searchSettings(
 
 // These rows only exist with separate fonts on, so a search jump to one turns them on.
 const ADVANCED_TYPOGRAPHY_TARGET_IDS: ReadonlySet<string> = new Set([
+  "files-font",
   "prompt-font",
   "terminal-font",
 ]);

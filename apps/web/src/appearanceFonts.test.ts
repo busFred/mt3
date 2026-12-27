@@ -20,3 +20,8 @@ it("takes the layout's font sizes until someone chooses one, also the other layo
     18, 12,
   ]);
 });
+
+it("gives the message box the chat's size until it has its own", () => {
+  expect(sizes({ layoutMode: "vscode", fontSizeChat: 17 })).toEqual([15, 17]);
+  expect(sizes({ layoutMode: "vscode", fontSizeChat: 17, fontSizePrompt: 16 })).toEqual([15, 16]);
+});

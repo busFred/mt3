@@ -12,6 +12,8 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 The VS Code-like layout uses Segoe UI at size 15, as VS Code does; where Segoe UI is not installed, T3 Code brings a free font that looks like it. A font or size you pick in **Settings → Look → Text** stays in both layouts, and the reset button beside it goes back to the layout's own.
 
+**Settings → Look → Text** has a size and a font for the interface, for the chat (messages, questions and the message box) and for code. Turn on **Separate fonts for each part** to set the message box, code in messages, files and diffs, and the terminal one by one. A part you never set follows the one it belongs to: the message box follows the chat, files and diffs follow code.
+
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
 ## Layout

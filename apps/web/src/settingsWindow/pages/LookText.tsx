@@ -8,7 +8,9 @@ import {
   revealSettingsSearchTarget,
 } from "~/components/settings/settingsSearch";
 import {
+  ChatFontRow,
   CodeFontRow,
+  FilesFontRow,
   InterfaceFontRow,
   PromptFontRow,
   TerminalFontRow,
@@ -23,7 +25,14 @@ import { Page } from "../ui/Page";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 
-const FONT_ROWS = ["interface-font", "prompt-font", "code-font", "terminal-font"];
+const FONT_ROWS = [
+  "interface-font",
+  "chat-font",
+  "prompt-font",
+  "code-font",
+  "files-font",
+  "terminal-font",
+];
 
 export default function LookText() {
   const gt = useGT();
@@ -43,6 +52,7 @@ export default function LookText() {
       <Section id="text-fonts">
         <PanelRows ids={FONT_ROWS} bare keepReset>
           <InterfaceFontRow />
+          <ChatFontRow />
         </PanelRows>
         <Row
           id="separate-fonts"
@@ -53,6 +63,7 @@ export default function LookText() {
             <>
               <PromptFontRow />
               <CodeFontRow />
+              <FilesFontRow />
               <TerminalFontRow />
             </>
           ) : (

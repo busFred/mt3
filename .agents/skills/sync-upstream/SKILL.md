@@ -378,6 +378,14 @@ git grep -n 'Selawik, "Inter Variable"' -- apps/web/index.html apps/web/src/inde
 vp test run apps/web/src/appearanceFonts.test.ts apps/web/src/settingsWindow/everywhere/olderSizeChoices.browser.test.ts
 ```
 
+**The chat has its own size and font**, also files and diffs, and the interface keeps its size. Upstream has
+one size for both. Messages, tool rows, question cards and the message box follow it. Expect at least four
+files, one with the message list:
+
+```bash
+git grep -lE '"([^"]* )?chat-text[ "]|`chat-text' -- apps/web/src/components
+```
+
 **Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside
 an edge that resized the window. Since Electron 42 that edge lies outside the page. Expect no line:
 

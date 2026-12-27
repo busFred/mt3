@@ -152,6 +152,8 @@ export const ROW_BINDINGS: Readonly<Partial<Record<SettingId, RowBinding>>> = {
   },
   "interface-font": { setting: "client.fontFamilySans", kind: FONT },
   "separate-fonts": { setting: "client.typographyAdvanced", kind: SWITCH },
+  "chat-font": { setting: "client.fontFamilyChat", kind: FONT },
+  "files-font": { setting: "client.fontFamilyFiles", kind: FONT },
   "prompt-font": { setting: "client.fontFamilyComposer", kind: FONT },
   "code-font": { setting: "client.fontFamilyCode", kind: FONT },
   "terminal-font": { setting: "client.fontFamilyTerminal", kind: FONT },

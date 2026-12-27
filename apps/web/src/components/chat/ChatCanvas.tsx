@@ -318,7 +318,7 @@ export function ChatCanvas({
           className="pointer-events-none invisible absolute h-0 w-(--thread-details-panel-width)"
         />
         <div aria-hidden className="pointer-events-none invisible absolute size-0 overflow-hidden">
-          <span ref={lineWidthProbeRef} className="inline-block whitespace-pre text-sm">
+          <span ref={lineWidthProbeRef} className="chat-text inline-block whitespace-pre text-sm">
             {LINE_WIDTH_SAMPLE}
           </span>
         </div>
