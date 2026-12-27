@@ -17,13 +17,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useNavigate } from "@tanstack/react-router";
 import {
   BanIcon,
   BotIcon,
@@ -55,6 +53,12 @@ import { environmentThreadDetails, environmentThreadShells, threadFamilies } fro
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 import { useUiStateStore } from "~/uiStateStore";
+import {
+  compareTaskRows,
+  type MachineTask,
+  taskSession,
+} from "../scheduledTasks/scheduledTasks.logic";
+import { useTaskMenu } from "../scheduledTasks/useTaskMenu";
 import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { TASK_STEP_STATUS_LABEL } from "../chat/ThreadDetailsTasks";
 import { startSidebarChatDrag } from "../chat/threadContextDrag";
@@ -113,25 +117,30 @@ export const sessionChildrenAtom = Atom.make((get) => {
   return next;
 });
 export const sessionTasksAtom = Atom.make((get) => {
-  const previous = Option.getOrUndefined(get.self<ReadonlyMap<string, readonly ScheduledTask[]>>());
-  const tasksBySession = new Map<string, ScheduledTask[]>();
+  const { sessionByChild } = get(sessionChildrenAtom);
+  const tasksBySession = new Map<string, MachineTask[]>();
   for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
     const result = get(serverEnvironment.scheduledTasksLive({ environmentId, input: {} }));
     const data = AsyncResult.getOrElse(result, () => null);
     for (const task of data?.tasks ?? []) {
-      if (task.threadId === null) continue;
-      const key = scopedThreadKey(scopeThreadRef(environmentId, task.threadId));
+      const entry = { environmentId, task };
+      const thread = taskSession(entry);
+      if (thread === null) continue;
+      const threadKey = scopedThreadKey(thread);
+      const key = sessionByChild.get(threadKey) ?? threadKey;
       const tasks = tasksBySession.get(key);
-      if (tasks) tasks.push(task);
-      else tasksBySession.set(key, [task]);
+      if (tasks) tasks.push(entry);
+      else tasksBySession.set(key, [entry]);
     }
   }
-  const stableTasks = new Map<string, readonly ScheduledTask[]>();
-  for (const [key, tasks] of tasksBySession) {
-    const prior = previous?.get(key);
-    stableTasks.set(key, prior && arrayElementsEqual(prior, tasks) ? prior : tasks);
+  for (const tasks of tasksBySession.values()) {
+    tasks.sort((left, right) => compareTaskRows(left.task, right.task));
   }
-  return stableTasks;
+  return reuseUnchangedLists(
+    Option.getOrUndefined(get.self<ReadonlyMap<string, readonly MachineTask[]>>()),
+    tasksBySession,
+    (left, right) => left.environmentId === right.environmentId && left.task === right.task,
+  );
 });
 const sessionBrowserTabsAtom = Atom.make((get) =>
   reuseUnchangedLists(
@@ -225,7 +234,7 @@ function useSidebarSessionFamily(sessionKey: string | null) {
 export type SidebarSessionChildrenProps = {
   sessionKey: string;
   threads: readonly EnvironmentThreadShell[];
-  tasks: readonly ScheduledTask[];
+  tasks: readonly MachineTask[];
   browserTabs: readonly SessionBrowserTab[];
   servers: readonly SessionServer[];
   taskSteps: readonly SessionTaskStep[];
@@ -362,6 +371,7 @@ type SessionItemRowProps = {
   /** Why the row cannot act; it stays focusable so its tooltip can say so. */
   disabledReason?: string | undefined;
   onClick?: (event: MouseEvent) => void;
+  onContextMenu?: (event: MouseEvent) => void;
 };
 
 // Each server's machine grants preview access separately, so each row reads its own.
@@ -377,6 +387,36 @@ function SessionServerRow(props: SessionItemRowProps & { environmentId: Environm
           ? undefined
           : gt`Pair this client again with preview access to control browser previews.`
       }
+    />
+  );
+}
+
+function SessionTaskRow({ environmentId, task, groupKey }: MachineTask & { groupKey: string }) {
+  const gt = useGT();
+  const { edit, openMenu } = useTaskMenu(environmentId, task);
+  return (
+    <SessionItemRow
+      rowKey={`${groupKey}:task:${environmentId}:${task.id}`}
+      groupKey={groupKey}
+      title={task.title}
+      status={
+        task.blockedByPolicy !== undefined ? (
+          <RowState icon={BanIcon} label={task.blockedByPolicy} />
+        ) : !task.enabled ? (
+          <RowState
+            icon={PauseIcon}
+            label={
+              task.pausedWhileSettled === true
+                ? gt({ context: "automation state" })`paused while the thread is settled`
+                : gt({ context: "automation state" })`paused`
+            }
+          />
+        ) : task.nextRunAt ? (
+          <ScheduledRelativeLabel value={task.nextRunAt} />
+        ) : null
+      }
+      onClick={edit}
+      onContextMenu={(event) => void openMenu(event)}
     />
   );
 }
@@ -412,6 +452,7 @@ function SessionItemRow(props: SessionItemRowProps) {
               aria-disabled={props.disabledReason ? true : undefined}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={props.disabledReason ? undefined : props.onClick}
+              onContextMenu={props.onContextMenu}
               className={cn(
                 CHILD_ROW_CLASS,
                 "aria-disabled:cursor-default aria-disabled:opacity-60",
@@ -734,7 +775,6 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
   const { openSideChatMenu } = useSideChatMenu();
   useSidebarSessionFamily(props.familyMounted ? null : props.sessionKey);
   const gt = useGT();
-  const navigate = useNavigate();
   const session = parseScopedThreadKey(props.sessionKey);
   const canOperatePreview = useEnvironmentScope(
     session?.environmentId ?? null,
@@ -917,7 +957,7 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
         <SessionSection
           {...sectionProps("tasks")}
           icon={ListTodoIcon}
-          label={gt`Tasks`}
+          label={gt`To-do`}
           items={props.taskSteps}
           badge={`${doneSteps}/${props.taskSteps.length}`}
           badgeClassName={
@@ -945,39 +985,10 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
         <SessionSection
           {...sectionProps("automations")}
           icon={CalendarClockIcon}
-          label={gt`Automations`}
+          label={gt`Scheduled tasks`}
           items={props.tasks}
-          itemKey={(task) => task.id}
-          renderItem={(task, groupKey) => (
-            <SessionItemRow
-              rowKey={`${groupKey}:task:${task.id}`}
-              groupKey={groupKey}
-              title={task.title}
-              status={
-                task.blockedByPolicy !== undefined ? (
-                  <RowState icon={BanIcon} label={task.blockedByPolicy} />
-                ) : !task.enabled ? (
-                  <RowState
-                    icon={PauseIcon}
-                    label={
-                      task.pausedWhileSettled === true
-                        ? gt({ context: "automation state" })`paused while the thread is settled`
-                        : gt({ context: "automation state" })`paused`
-                    }
-                  />
-                ) : task.nextRunAt ? (
-                  <ScheduledRelativeLabel value={task.nextRunAt} />
-                ) : null
-              }
-              onClick={() =>
-                session &&
-                void navigate({
-                  to: "/settings/scheduled-tasks",
-                  search: { environmentId: session.environmentId, taskId: task.id },
-                })
-              }
-            />
-          )}
+          itemKey={({ environmentId, task }) => `${environmentId}:${task.id}`}
+          renderItem={(entry, groupKey) => <SessionTaskRow {...entry} groupKey={groupKey} />}
         />
       </ul>
     </div>

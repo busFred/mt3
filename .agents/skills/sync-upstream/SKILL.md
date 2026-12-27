@@ -589,6 +589,22 @@ grep -n 'Alt+ArrowUp Alt+ArrowDown' apps/web/src/components/sidebar/SidebarThrea
 grep -nE '"pin-(up|down)" as const' apps/web/src/components/threadActionMenu.logic.ts
 ```
 
+**A session lists its own scheduled tasks** under "Scheduled tasks", and the agent's own checklist under
+"To-do", so nobody mixes them up. A task belongs to the session it sends into, or else to the one whose
+agent made it, never to two; a session it once started does not count. A click opens the form of the
+settings page, a right-click has Run now, Pause, Edit…, Open last session and, apart from them, Delete….
+The open form outlives a lost connection and a closed tab, and saving it takes back nothing another device
+changed meanwhile. Nothing polls. "Open last session" needs the fork's own column `last_thread_id`. Expect
+passing tests, one line for each name, one for the form and four for the column:
+
+```bash
+vp test run apps/web/src/components/scheduledTasks/scheduledTasks.logic.test.ts
+vp test run apps/server/src/scheduledTasks/ScheduledTaskService.test.ts -t 'fresh-session task launches'
+grep -nE 'label=\{gt`(To-do|Scheduled tasks)`\}' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
+grep -n 'module.ScheduledTaskEditorDialog' apps/web/src/components/scheduledTasks/TaskEditorHost.tsx
+grep -n 'last_thread_id = COALESCE\|AS last_thread_id\|last_thread_id TEXT' apps/server/src/scheduledTasks/ScheduledTaskService.ts apps/server/src/persistence/Migrations/ForkAuthLifetimes.ts
+```
+
 **Titles get the room in the session list:** no agent icon in any row (hover card and screen readers
 name it), a time that takes room from the title's first line only, an icon with a hint instead of a
 state word, and a line from each section's arrow to its last row. Expect no line from the first command and three `RowState` icons from the second:

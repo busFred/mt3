@@ -70,6 +70,7 @@ import { readProject } from "../state/entities";
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
+import { TaskEditorHost } from "../components/scheduledTasks/TaskEditorHost";
 import { NewWorkspaceDialogHost } from "../workspaces/NewWorkspaceDialogHost";
 import { SecretCopyDialogHost } from "../components/settings/SecretCopyDialogHost";
 import { AppInvitePickupCoordinator } from "../components/desktop/AppInvitePickupCoordinator";
@@ -260,6 +261,7 @@ function RootRouteBranch() {
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <NewWorkspaceDialogHost />
+      <TaskEditorHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <LinkedEnvironmentAutoAdd />
