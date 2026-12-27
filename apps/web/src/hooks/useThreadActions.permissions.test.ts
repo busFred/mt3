@@ -67,6 +67,7 @@ vi.mock("gt-react", async (importOriginal) => {
 });
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  use: () => null,
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
   useRef: (current: unknown) => ({ current }),

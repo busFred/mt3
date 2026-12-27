@@ -1835,10 +1835,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (!questionAttachmentTarget || !question) return;
     // An answer is no prompt of its draft, so its label goes from here.
     const contextId = toKindScopedComposerContextId("image", imageId);
-    for (const [optionValue, { text }] of Object.entries(optionNotes)) {
+    Object.entries(optionNotes).forEach(([optionValue, { text }]) => {
       const { prompt: note } = removeInlineContextReference(text, contextId);
       if (note !== text) onNoteActivePendingUserInputOption(question.id, optionValue, note);
-    }
+    });
     const { prompt: answer } = removeInlineContextReference(promptRef.current, contextId);
     if (answer === promptRef.current) return;
     onChangeActivePendingUserInputCustomAnswer(

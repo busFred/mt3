@@ -8,7 +8,10 @@ import type { Workspace, WorkspaceChange, WorkspaceId } from "./types";
 export type WorkspaceMenuId = `workspace:${string}`;
 export const NEW_WORKSPACE = "workspace:new";
 
-type Kind = Extract<WorkspaceChange, { readonly threadKey: string }>["kind"];
+type Kind = Exclude<
+  Extract<WorkspaceChange, { readonly threadKey: string }>["kind"],
+  "pinThread" | "unpinThread"
+>;
 const isKind = (value: string): value is Kind =>
   value === "addThread" ||
   value === "removeThread" ||

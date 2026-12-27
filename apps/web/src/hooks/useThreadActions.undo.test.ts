@@ -47,6 +47,7 @@ vi.mock("../state/session", async (original) => ({
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  use: () => null,
   useCallback: (callback: unknown) => callback,
   useMemo: (create: () => unknown) => create(),
   useRef: (value: unknown) => ({ current: value }),
