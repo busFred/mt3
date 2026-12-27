@@ -218,11 +218,11 @@ export function getDesktopUpdateInstallConfirmationMessage(
     ? resolve(
         msg`Install update ${{ version }} and restart T3 Code?
 
-Agents first finish the command or edit they are in, for ten minutes at most. Then everything that still runs is interrupted.`,
+Agents that run in this app itself first finish the command or edit they are in, for ten minutes at most, and are then interrupted.`,
       )
     : resolve(
         msg(
-          "Install update and restart T3 Code?\n\nAgents first finish the command or edit they are in, for ten minutes at most. Then everything that still runs is interrupted.",
+          "Install update and restart T3 Code?\n\nAgents that run in this app itself first finish the command or edit they are in, for ten minutes at most, and are then interrupted.",
         ),
       );
 }

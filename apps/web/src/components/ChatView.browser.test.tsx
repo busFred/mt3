@@ -2164,6 +2164,36 @@ it("closes only the focused group's shown tab, wherever the keyboard is, and reo
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`, "[tool.ts] Diff"]));
 });
 
+/** Drags a tab of this window over the top left of an element in another one; the result drops it. */
+function dragToWindow(tab: Element, view: Window, target: Element) {
+  const from = tab.getBoundingClientRect();
+  const to = target.getBoundingClientRect();
+  const side = Math.max(0, (view.outerWidth - view.innerWidth) / 2);
+  const top = Math.max(0, view.outerHeight - view.innerHeight - side);
+  const drag = (on: EventTarget, type: string, point: Partial<PointerEventInit>) =>
+    on.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        isPrimary: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        button: type === "pointermove" ? -1 : 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        view: window,
+        ...point,
+      }),
+    );
+  const over = {
+    clientX: -5000,
+    clientY: -5000,
+    screenX: Math.round(view.screenX + side + to.left + 4),
+    screenY: Math.round(view.screenY + top + to.top + 4),
+  };
+  drag(tab, "pointerdown", { clientX: from.left + 20, clientY: from.top + 10 });
+  drag(document, "pointermove", over);
+  return () => void drag(document, "pointerup", over);
+}
+
 it("gives a window its own tabs, takes tabs dragged to it, and returns them when it closes", async () => {
   const { app, threadRef } = await openChatWithFileLink();
   await using _app = app;
@@ -2217,38 +2247,12 @@ it("gives a window its own tabs, takes tabs dragged to it, and returns them when
   await vi.waitFor(() => expect(view.document.title).toMatch(TERMINAL_TAB));
 
   // A file dropped on the window's tabs keeps the edit made here.
-  const tab = page.getByRole("tab", { name: /tool\.ts/ }).element();
-  const from = tab.getBoundingClientRect();
   const strip = view.document.querySelector('[data-chat-pane-tabs] [role="tab"]')!;
-  const to = strip.getBoundingClientRect();
-  const side = Math.max(0, (view.outerWidth - view.innerWidth) / 2);
-  const top = Math.max(0, view.outerHeight - view.innerHeight - side);
-  const drag = (on: EventTarget, type: string, point: Partial<PointerEventInit>) =>
-    on.dispatchEvent(
-      new PointerEvent(type, {
-        bubbles: true,
-        isPrimary: true,
-        pointerId: 1,
-        pointerType: "mouse",
-        button: type === "pointermove" ? -1 : 0,
-        buttons: type === "pointerup" ? 0 : 1,
-        view: window,
-        ...point,
-      }),
-    );
-  // Outside this window, over the left half of the other one's first tab.
-  const over = {
-    clientX: -5000,
-    clientY: -5000,
-    screenX: Math.round(view.screenX + side + to.left + 4),
-    screenY: Math.round(view.screenY + top + to.top + 4),
-  };
-  drag(tab, "pointerdown", { clientX: from.left + 20, clientY: from.top + 10 });
-  drag(document, "pointermove", over);
+  const drop = dragToWindow(page.getByRole("tab", { name: /tool\.ts/ }).element(), view, strip);
   await vi.waitFor(() =>
     expect(view.document.querySelector('[data-chat-pane-insert="before"]')).not.toBeNull(),
   );
-  await act(() => void drag(document, "pointerup", over));
+  await act(drop);
   await vi.waitFor(() => {
     expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]);
     expect(shownGroups(view.document)).toEqual(["*[tool.ts] Terminal"]);
@@ -2610,11 +2614,22 @@ it("shows one thread in the main window and in a workspace, each with its own li
     await vi.waitFor(() => expect(drawers()).toEqual([0, 1]), FIRST_DRAW);
     await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(1));
   }
-  // Dropped on the drawer of another window, it stays there.
-  await use(view);
-  await act(() => moveDrawerTerminalToNewWindow(terminal));
-  await act(() => moveTerminalToDrawer(terminal, 0));
-  await vi.waitFor(() => expect(drawers()).toEqual([1, 0]), FIRST_DRAW);
+  // A terminal tab of the main window stays in the workspace when it is dropped on the drawer there.
+  await use(window);
+  const mainTabs = () => [...document.querySelectorAll('[data-chat-pane-tabs] [role="tab"]')];
+  const tabsBefore = mainTabs();
+  await act(() => useRightPanelStore.getState().openTerminal(threadRef, "third"));
+  const third = await vi.waitFor(() => {
+    const opened = mainTabs().find((tab) => !tabsBefore.includes(tab));
+    expect(opened).toBeDefined();
+    return opened!;
+  });
+  const drawer = view.document.querySelector('[data-terminal-owner="drawer"]')!;
+  const drop = dragToWindow(third, view, drawer);
+  await vi.waitFor(() => expect(drawer.hasAttribute("data-terminal-drawer-over")).toBe(true));
+  await act(drop);
+  await vi.waitFor(() => expect(mainTabs()).toHaveLength(tabsBefore.length));
+  expect(drawers()).toEqual([0, 1]);
   await act(() => useTerminalUiStateStore.getState().setTerminalOpen(threadRef, false));
 
   // Both windows host the thread's dialogs; only the one it was opened in shows it.
