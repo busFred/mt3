@@ -5,6 +5,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 
 import type { IssuesSearch } from "./components/issue/IssuesPage";
+import type { ScheduledTasksSearch } from "./components/scheduledTasks/scheduledTasks.logic";
 import type { PullRequestsSearch } from "./components/pullRequest/usePullRequestListView";
 import { getClientSettings } from "./hooks/useSettings";
 
@@ -12,13 +13,14 @@ import { getClientSettings } from "./hooks/useSettings";
 interface ListTabSearches {
   readonly "pull-request-list": PullRequestsSearch;
   readonly "issue-list": IssuesSearch;
+  readonly "scheduled-task-list": ScheduledTasksSearch;
 }
 export type ListTabKind = keyof ListTabSearches;
 
 const LIST_TABS = EnvironmentId.make("list-tabs");
 
 /**
- * Whose the tabs with every pull request and every issue are: no chat's, and no machine's. The main
+ * Whose the tabs with every pull request, every issue and every scheduled task are: no chat's, and no machine's. The main
  * window and each workspace have their own, so opening one never takes it from another window.
  */
 export const listTabsRef = (workspaceId: string | null): ScopedThreadRef =>
@@ -52,6 +54,7 @@ const NO_ROW = {
     scope: undefined,
     key: undefined,
   },
+  "scheduled-task-list": {},
 } as const;
 
 type SearchesOfTabs = Partial<ListTabSearches>;

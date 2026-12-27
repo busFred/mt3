@@ -6,8 +6,8 @@ const NOT_EMPTY = "[data-sidebar-row],button,a,input,textarea,[role=button],[rol
 
 /**
  * The list of the VS Code-like layout in two parts with one keyboard order: sessions and workspaces
- * stay, projects or tasks scroll. The upper part takes at most half the height and then scrolls on
- * its own. Its rows and the tab row are drawn from the list below through the slots.
+ * stay, projects scroll. The upper part takes at most half the height and then scrolls on
+ * its own. Its rows and the Projects heading are drawn from the list below through the slots.
  */
 export function SidebarListParts(props: {
   readonly label: string;

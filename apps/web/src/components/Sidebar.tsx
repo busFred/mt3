@@ -83,7 +83,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
-  useId,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useStore } from "zustand";
@@ -352,13 +351,7 @@ import {
 import { WorkspaceDialog } from "../workspaces/WorkspaceDialog";
 import { HiddenShelf, UnreachableProjects } from "../workspaces/WorkspaceListParts";
 import { hidePinnedRowDrag, PINNED_ROW_COPY, showPinnedRowDrag } from "./sidebar/pinnedRowDrag";
-import {
-  SidebarProjectsHeading,
-  sidebarListTabId,
-  type SidebarListTab,
-  sidebarListPanelId,
-} from "./sidebar/SidebarProjectsHeading";
-import { SidebarTaskList, type OpenTaskEditor, SidebarTaskEditor } from "./sidebar/SidebarTaskList";
+import { SidebarProjectsHeading } from "./sidebar/SidebarProjectsHeading";
 import { SidebarProjectLine, sidebarRowLineClassName } from "./sidebar/SidebarSectionLine";
 import { WorkspaceHeading, WorkspaceSection } from "../workspaces/WorkspaceList";
 
@@ -467,8 +460,6 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
-const LIST_TAB_KEY = "t3code:sidebar:list-tab";
-const ListTab = Schema.Literals(["projects", "tasks"]);
 const WORKSPACES_EXPANDED_KEY = "t3code:sidebar:workspaces-expanded";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
@@ -1322,12 +1313,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const acknowledgeWoke = useMarkThreadVisited();
   // A Settings or Usage modal keeps the thread behind it current.
   const { shownTarget } = useShownThreadRouteTarget();
-  const routeChatClosed = useSyncExternalStore(
+  const routeChatAside = useSyncExternalStore(
     layout?.subscribeChatPanes ?? subscribeNothing,
     () =>
-      view === window && shownTarget !== null && (layout?.isRouteChatClosed(shownTarget) ?? false),
+      view === window && shownTarget !== null && (layout?.isRouteChatAside(shownTarget) ?? false),
   );
-  const routeTarget = routeChatClosed ? null : shownTarget;
+  const routeTarget = routeChatAside ? null : shownTarget;
   // Read matches, not location, so this agrees with the params routeTarget reads.
   const routeUtilityPathname = useMatches({
     select: (matches) =>
@@ -2924,52 +2915,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     () => (vscodeLayout ? onCollapseSessionListRequested(collapseSessionList) : undefined),
     [collapseSessionList, vscodeLayout],
   );
-  const listId = useId();
   const listsWorkspaces = vscodeLayout && workspaceId === null && workspacesOffered && !isMobile;
   const [workspacesExpanded, setWorkspacesExpanded] = useLocalStorage(
     WORKSPACES_EXPANDED_KEY,
     true,
     Schema.Boolean,
   );
-  const listTabs: ReadonlyArray<SidebarListTab> =
-    !vscodeLayout || isMobile ? ["projects"] : ["projects", "tasks"];
-  const [mainListTab, setMainListTab] = useLocalStorage(LIST_TAB_KEY, "projects", ListTab);
-  // A workspace's window has its own open tab.
-  const [windowListTab, setWindowListTab] = useState<SidebarListTab>("projects");
-  const [taskEditor, setTaskEditor] = useState<OpenTaskEditor | null>(null);
-  const chosenListTab = workspaceId === null ? mainListTab : windowListTab;
-  const setListTab = workspaceId === null ? setMainListTab : setWindowListTab;
-  const listTab = listTabs.includes(chosenListTab) ? chosenListTab : "projects";
-  // Both tabs scroll in one place, so each keeps its own position.
-  const tabScrollRef = useRef(new Map<SidebarListTab, number>());
-  const openListTab = (tab: SidebarListTab) => {
-    tabScrollRef.current.set(listTab, sidebarViewport(sidebarContentRef.current)?.scrollTop ?? 0);
-    setListTab(tab);
-  };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scroll position of the opened tab back before paint
-  useLayoutEffect(() => {
-    sidebarViewport(sidebarContentRef.current)?.scrollTo({
-      top: tabScrollRef.current.get(listTab) ?? 0,
-    });
-  }, [listTab, tabScrollRef]);
-  // A session opened from elsewhere shows its row. The one the app starts with leaves the tab alone.
-  const routeRowInProjects =
-    routeListedThreadKey !== null &&
-    [...(projectFolders?.flatMap((folder) => folder.threads) ?? []), ...workingThreads].some(
-      (thread) => threadShellKey(thread) === routeListedThreadKey,
-    );
-  const tabRevealRef = useRef<{ key: string | null; owed: boolean }>({ key: null, owed: false });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the saved tab that lists a newly opened session
-  useEffect(() => {
-    const reveal = tabRevealRef.current;
-    if (routeRevealKey !== null && routeRevealKey !== reveal.key) {
-      reveal.owed = reveal.key !== null && !routeKeyInPlace;
-      reveal.key = routeRevealKey;
-    }
-    if (!reveal.owed || !routeRowInProjects) return;
-    reveal.owed = false;
-    setListTab("projects");
-  }, [routeKeyInPlace, routeRevealKey, routeRowInProjects, setListTab]);
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
@@ -3137,7 +3088,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
-    listTab,
     workspacesExpanded,
     topSlot !== null,
   ].join(":");
@@ -4548,9 +4498,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             {editingWorkspace && workspace !== null ? (
               <WorkspaceDialog workspace={workspace} onClose={() => setEditingWorkspace(false)} />
             ) : null}
-            {taskEditor === null ? null : (
-              <SidebarTaskEditor open={taskEditor} onClose={() => setTaskEditor(null)} />
-            )}
             {vscodeLayout ? null : (
               <SidebarThreadHeader
                 hasProjects={projects.length > 0 || excludedIds.length > 0}
@@ -4707,7 +4654,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 snoozedThreadCount={snoozedThreads.length}
               >
                 <ul
-                  id={listId}
                   ref={vscodeLayout ? attachPartRef : attachTreeRef}
                   // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
                   // controls.
@@ -4955,33 +4901,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           collapseSessionList();
                         }}
-                        listId={listId}
-                        tabs={
-                          listTabs.length > 1
-                            ? { offered: listTabs, open: listTab, onOpen: openListTab }
-                            : null
-                        }
-                        workspace={workspace}
-                        onOpenTaskEditor={setTaskEditor}
                       />
                     );
-                    const belowHeading =
-                      listTab === "tasks" ? (
-                        <li key="tasks" className="list-none">
-                          <SidebarTaskList
-                            id={sidebarListPanelId(listId, "tasks")}
-                            labelledBy={sidebarListTabId(listId, "tasks")}
-                            workspace={workspace}
-                            excludedEnvironmentIds={excludedEnvironmentIds}
-                            onOpenEditor={setTaskEditor}
-                          />
-                        </li>
-                      ) : emptyState ? (
-                        <li key="empty-state" className="list-none">
-                          {emptyState}
-                        </li>
-                      ) : null;
-                    /** What the list has so far stays above the tabs, and the rest scrolls below them. */
+                    const belowHeading = emptyState ? (
+                      <li key="empty-state" className="list-none">
+                        {emptyState}
+                      </li>
+                    ) : null;
+                    /** What the list has so far stays above the Projects heading, and the rest scrolls below it. */
                     const endTopPart = () => {
                       const top = items.splice(0);
                       items.push(
@@ -5097,17 +5024,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         />
                       );
                     };
-                    // The project folders and what follows them stand behind the first tab.
-                    const shownItems =
-                      listTab !== "projects"
-                        ? sidebarListItems.slice(
-                            0,
-                            sidebarListItems.findIndex(
-                              (item) => item.kind === "marker" && item.marker === "pinned-divider",
-                            ) + 1,
-                          )
-                        : sidebarListItems;
-                    for (const item of shownItems) {
+                    for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         if (projectFolders === null || item.section !== "active") {
                           items.push(renderGroupRow(item.key));

@@ -18,7 +18,7 @@ export {
   canMoveToNewWindow,
   closeMissingChatTab,
   isChatOpenInPanes,
-  isRouteChatClosed,
+  isRouteChatAside,
   subscribeChatPanes,
   draftsApartFrom,
   restoreClosedTab,

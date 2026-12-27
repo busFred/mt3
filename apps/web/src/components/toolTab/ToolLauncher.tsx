@@ -13,6 +13,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import {
+  CalendarClockIcon,
   CheckIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
@@ -52,6 +53,7 @@ import {
   useThreadHasSubagents,
 } from "../../state/entities";
 import {
+  useConnectedEnvironmentIds,
   useEnvironment,
   useIssuesSupported,
   usePullRequestsSupported,
@@ -112,7 +114,7 @@ import { useAddBrowserTab } from "./useAddBrowserTab";
 const NO_THREAD = scopeThreadRef(EnvironmentId.make("none"), ThreadId.make("none"));
 
 /** Tools in the order the menu lists them, after the chats. */
-const MENU_ORDER = "NSFTBDPLMARI";
+const MENU_ORDER = "NSFTBDPLMARIC";
 
 /** What a group can open, for `owner`'s thread. Nothing here needs that thread's chat mounted. */
 function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
@@ -282,6 +284,14 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
       available: useIssuesSupported(),
       disabledReason: gt`Update a machine's T3 Code server to browse issues.`,
       onClick: () => void openListTab({ kind: "issue-list" }, paneId),
+    },
+    {
+      label: msg("Scheduled tasks"),
+      icon: CalendarClockIcon,
+      shortcut: "C",
+      available: useConnectedEnvironmentIds().length > 0,
+      disabledReason: gt`No machine is connected.`,
+      onClick: () => void openListTab({ kind: "scheduled-task-list" }, paneId),
     },
   ];
   const actions = [newChat, ...surfaceLauncherActions(launcher, m), ...lists]

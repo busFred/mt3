@@ -19,7 +19,7 @@ import { useFrameBar } from "./frameBarContext";
 
 /** A running or failed update in words, so nobody has to open the bell to learn of it. */
 function StatusText() {
-  const { status, setPopup } = useFrameBar();
+  const { status } = useFrameBar();
   if (status === null) return null;
   return (
     <SidebarMenuItem className="min-w-0 flex-1">
@@ -30,7 +30,7 @@ function StatusText() {
             "min-w-0 flex-1 cursor-pointer truncate text-start tabular-nums outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
             status.failed ? "font-medium text-destructive" : "text-sidebar-foreground",
           )}
-          onClick={() => setPopup("bell", true)}
+          onClick={status.show}
         >
           {status.label}
         </button>

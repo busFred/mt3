@@ -89,6 +89,7 @@ import {
   ArchiveIcon,
   PlusIcon,
   BookmarkIcon,
+  CalendarClockIcon,
   Clock3Icon,
 } from "lucide-react";
 import {
@@ -316,6 +317,7 @@ import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
+import { loadedVscodeLayout } from "../vscodeLayout";
 import { useThreadRouteTarget, WindowThreadContext } from "../hooks/useThreadRouteTarget";
 import { SharedTooltipTrigger, SharedTooltipProvider } from "./ui/shared-tooltip";
 import { openLimitsWindow } from "../limitsWindow/openLimits";
@@ -2228,6 +2230,16 @@ function OpenCommandPaletteDialog(props: {
       icon: <CopyMinusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         requestCollapseSessionList();
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:scheduled-tasks",
+      title: gt`Open scheduled tasks`,
+      searchTerms: ["scheduled tasks", "automations", "schedule", "timer", "cron", "webhook"],
+      icon: <CalendarClockIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await loadedVscodeLayout()?.openListTab({ kind: "scheduled-task-list" });
       },
     });
   }

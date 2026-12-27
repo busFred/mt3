@@ -85,8 +85,8 @@ those inputs.
 
 In the VS Code-like layout the list is one for the keyboard and two for the wheel
 ([`SidebarListParts.tsx`](../../apps/web/src/components/sidebar/SidebarListParts.tsx)): sessions and
-workspaces stay, projects or tasks scroll. `Sidebar.tsx` draws both from one list and puts the upper part
-and the tabs in their place with portals, so drag, focus and contexts see one tree.
+workspaces stay, projects scroll. `Sidebar.tsx` draws both from one list and puts the upper part
+and the Projects heading in their place with portals, so drag, focus and contexts see one tree.
 
 - Each part has its own scroll area, list motion and guard against misplaced clicks. Code that needs "the
   list" uses `threadListRef`, the frame around both; code that scrolls asks the row for its scroll area.
@@ -231,8 +231,8 @@ The layout has its own default font and sizes (`appearanceFonts.ts`, mirrored in
 
 A VS Code theme's tab, title bar and message box colors are in `workbench` of a theme, not in its color roles:
 an older version refuses a whole theme over one role it does not know. `index.css` uses them only
-under `[data-workbench-colors]`, so other themes keep their look. The tabs of the session list
-(`data-sidebar-list-tab`) use the same ones. A theme imported before the message
+under `[data-workbench-colors]`, so other themes keep their look. The tabs of the question box
+(`data-composer-answer-tab`) use the same ones. A theme imported before the message
 box had colors gets them when it is applied (`withComposerThemeColors`), so nobody imports again.
 
 ## Windows in the VS Code-like layout
@@ -290,6 +290,18 @@ below. The traps:
 - A drag's pointer events stay with the window it began in, so the target window comes from screen
   coordinates. Wayland does not give those. There a drop waits for the window the released pointer
   enters, and no window shows drop marks for a drag from another one.
+
+## Notices under the bell
+
+- Each window builds its notices from the state they are about, so one goes away with its cause. What is
+  stored (`noticeStore.ts`) are the user's answers: matters seen, and dismissed notices with the matters
+  they named. A notice names its matters in `FrameBarProvider`; it stays away while all of them are in
+  dismissed notices.
+- A matter whose name can come again (a machine, a check) must be ended with `endMatter` once it is over,
+  or its next notice never shows. [`noticeWatch.ts`](../../apps/web/src/components/frameBar/noticeWatch.ts)
+  does that, and watches for offline machines, once for the app and not per window.
+- A notice with a dismissal of its own (host trouble, a manual update) stores no matter, as two memories
+  of one answer would keep it away after its own has ended.
 
 ## Thread pop-out windows
 

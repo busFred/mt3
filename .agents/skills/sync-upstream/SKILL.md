@@ -459,14 +459,12 @@ git grep -nE 'rounded(-[a-z]+)?-\[[0-9.]+(rem|px|%)\]' -- 'apps/web/src/**/*.tsx
 ```
 
 **One list, in this order, without the headings "Needs you", "Pinned" and "Sessions":** sessions that
-wait for the owner, unsent drafts, pinned sessions, the section **Workspaces**, then one row with the
-tabs **Projects** and **Tasks** and, beside them, the buttons of the open tab. Workspaces open and close
+wait for the owner, unsent drafts, pinned sessions, the section **Workspaces**, then the
+heading **Projects** with its buttons, a band like the one of Workspaces. Workspaces open and close
 like a project, remembered per device; closed, the dot of the most urgent one stands beside the word. The
-section is not there where there are no workspaces to offer (a workspace's own window, a browser). The
-tab is remembered per device; opening a session from elsewhere goes back to Projects. The least width of
-the list shows both tabs and both buttons whole. Each waiting session is moved to the top, also a pinned
-one or one in a closed project: in yellow, no state word, one flash
-when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
+section is not there where there are no workspaces to offer (a workspace's own window, a browser). Each
+waiting session is moved to the top, also a pinned one or one in a closed project: in yellow, no state
+word, one flash when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
 and the flash, the section and the heading, the dot, and nothing from the last line:
 
 ```bash
@@ -477,9 +475,9 @@ grep -n '<WorkspacesDot />' apps/web/src/workspaces/WorkspaceList.tsx
 grep -nE 'needs-you-header|"pinned-group"' apps/web/src/components/Sidebar.tsx
 ```
 
-**Only projects or tasks scroll.** Waiting sessions, drafts, pins, Workspaces and the row of tabs stay, in
+**Only projects scroll.** Waiting sessions, drafts, pins, Workspaces and the Projects heading stay, in
 workspace windows too. They take at most half of the list; if there are more, they scroll on their own, with
-the Workspaces heading and the tabs always in sight, and three rows below stay visible in a low window. Arrow
+the headings Workspaces and Projects always in sight, and three rows below stay visible in a low window. Arrow
 keys, Home and End go through both parts. Expect the limit and a passing test:
 
 ```bash
@@ -518,10 +516,9 @@ grep -n 'window.setIcon(picture)' apps/desktop/src/window/workspaceTaskbar.ts
 grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
 ```
 
-**Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open
-one, flush with the left edge. The rest of their row, the Workspaces band and a workspace's name are one
-darker gray made from the list's color (`sidebar-divider-ground`); the lighter band is for projects and
-groups alone. In a narrow list the room beside the words goes, not the words. Expect four lines:
+**The headings Projects and Workspaces and a workspace's name are one darker gray** made from the list's
+color (`sidebar-divider-ground`); the lighter band is for projects and groups alone. Projects has no tabs
+beside it. Expect four lines:
 
 ```bash
 grep -rn 'sidebar-divider-ground' apps/web/src/index.css apps/web/src/components/sidebar/SidebarProjectsHeading.tsx apps/web/src/workspaces/WorkspaceList.tsx
@@ -567,12 +564,12 @@ grep -n 'storedTabIndex(pane.tabs' apps/web/src/chatPaneActions.ts
 grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 ```
 
-**"Collapse all"** stands left of the filter in the row Projects | Tasks: it closes all listed projects and
+**"Collapse all"** stands left of the filter in the Projects heading: it closes all listed projects and
 every session's items, waiting and pinned ones too, in one write (`closeAll`). Workspaces and the shelves
 below stay. A project's band has the same button left of **＋** only while one of its sessions is open and
 the pointer or the keyboard is on it, for touch only in its menu as "Collapse sessions". What is closed is
 closed as by hand, with the groups inside kept, and the clicked button stays under the mouse. The command
-palette has it without a shortcut. The Tasks tab has no groups, so no button. Expect a passing test and
+palette has it without a shortcut. Expect a passing test and
 two lines each:
 
 ```bash
@@ -603,18 +600,31 @@ grep -n 'Alt+ArrowUp Alt+ArrowDown' apps/web/src/components/sidebar/SidebarThrea
 grep -nE '"pin-(up|down)" as const' apps/web/src/components/threadActionMenu.logic.ts
 ```
 
-**Scheduled tasks are a tab beside Projects,** in the VS Code-like layout and in workspace windows, which
-list only their own projects' tasks. All connected machines, next run first, paused last; the machine's
-name only with several. A click opens the form of the settings page, never a second one, and that page
-stays. Filter and Add project show only on Projects. The open form outlives a lost connection
-and a changed tab, and saving it takes back nothing another device changed meanwhile. Nothing polls. "Open last session" needs the fork's
-own column `last_thread_id`. Expect passing tests, one line for the form and four for the column:
+**A session lists its own scheduled tasks** under "Scheduled tasks", and the agent's own checklist under
+"To-do", so nobody mixes them up. A task belongs to the session it sends into, or else to the one whose
+agent made it, never to two; a session it once started does not count. A click opens the form of the
+settings page, a right-click has Run now, Pause, Edit…, Open last session and, apart from them, Delete….
+The open form outlives a lost connection and a closed tab, and saving it takes back nothing another device
+changed meanwhile. Nothing polls. "Open last session" needs the fork's own column `last_thread_id`. Expect
+passing tests, one line for each name, one for the form and four for the column:
 
 ```bash
-vp test run apps/web/src/components/sidebar/scheduledTasks.logic.test.ts
+vp test run apps/web/src/components/scheduledTasks/scheduledTasks.logic.test.ts
 vp test run apps/server/src/scheduledTasks/ScheduledTaskService.test.ts -t 'fresh-session task launches'
-grep -n 'module.ScheduledTaskEditorDialog' apps/web/src/components/sidebar/SidebarTaskList.tsx
+grep -nE 'label=\{gt`(To-do|Scheduled tasks)`\}' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
+grep -n 'module.ScheduledTaskEditorDialog' apps/web/src/components/scheduledTasks/TaskEditorHost.tsx
 grep -n 'last_thread_id = COALESCE\|AS last_thread_id\|last_thread_id TEXT' apps/server/src/scheduledTasks/ScheduledTaskService.ts apps/server/src/persistence/Migrations/ForkAuthLifetimes.ts
+```
+
+**All scheduled tasks are one tab** of the VS Code-like layout, opened like Pull requests and Issues; the
+main window and each workspace have one. It lists the tasks of all connected machines by project, in the
+order of the session list, "No project" last, each project's next run first and paused ones last. The
+machine's name stands at a row only where its project is on several; a line names each machine that is not
+connected. A workspace's window lists its own projects' tasks until "All projects" is pressed. The settings
+page stays. A narrow tab drops the column Session, then When. Expect eight files:
+
+```bash
+git grep -l '"scheduled-task-list"' -- apps/web/src/rightPanelStore.ts apps/web/src/listTabs.ts apps/web/src/closedViewStore.ts apps/web/src/components/ReopenClosedViewShortcut.tsx apps/web/src/components/RightPanelTabs.tsx apps/web/src/components/toolTab
 ```
 
 **Titles get the room in the session list:** no agent icon in any row (hover card and screen readers
@@ -1045,18 +1055,29 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
-**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a bell and, at its
-right end, the terminal. Search, pull requests, issues, Wrapped and the update button are not there. The gear
-opens a menu like VS Code's, whose last line checks for updates or opens the update window. The bell lists
-what else stood there as a pill or a button: a ready, running or failed update, agent updates, host trouble,
-a broken tool server, Wrapped. New things upstream puts in the footer go into the bell, never into the row. A
-running or failed update also shows in words in the row, without opening anything. The terminal button shows
-and hides the drawer of the chat the window is on; its shells run on. Expect passing tests and one line each:
+**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a clock, a bell
+and, at its right end, the terminal. The clock opens the tab with all scheduled tasks and is pressed while
+that tab is in front; then no session is marked as open in the list. Search, pull requests, issues, Wrapped
+and the update button are not there. The gear opens a menu like VS Code's, whose last line checks for
+updates or opens the update window. The bell lists what else stood there as a pill or a button: a ready,
+running or failed update, agent updates, host trouble, a broken tool server, Wrapped; and a machine that
+was connected and is offline for two minutes, or all of them at once in one notice. Each has a Dismiss at
+its right, apart from its other button, and "Dismiss all" is at the top. Dismissed ones stay under
+"Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
+puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
+box can be closed in this layout. A running or failed update also shows in words in
+the row, without opening anything. The terminal button shows and hides the drawer of the chat the window is
+on; its shells run on. Expect passing tests and one line each:
 
 ```bash
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'
 grep -n '<layout.FrameBarRow />' apps/web/src/components/sidebar/SidebarChrome.tsx
 grep -n '<StatusText />' apps/web/src/components/frameBar/FrameBarRow.tsx
+grep -n '<TasksButton along' apps/web/src/components/frameBar/FrameBarButtons.tsx
+grep -n 'isListInFront(MAIN_PANE_WINDOW' apps/web/src/chatPaneActions.ts
+vp test run apps/web/src/components/frameBar/offlineMachines.logic.test.ts
+grep -n 'data-dismiss-notice=""' apps/web/src/components/frameBar/NoticeRow.tsx
+grep -n 'quietBanner(' apps/web/src/components/chat/useSystemComposerBanners.tsx
 ```
 
 **With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a
