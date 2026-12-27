@@ -39,6 +39,8 @@ import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
+import { waitForAtomValue } from "../../state/waitForAtomValue";
+import { readOpenedAt, rememberOpenedAt } from "./openedQueuedMessage";
 import {
   composerDraftHasUserContent,
   queuedRunEditDraftId,
@@ -96,7 +98,7 @@ interface EditingQueuedRun {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
-  /** Unknown once this edit has saved and goes on: the write to build on is its own. */
+  /** When the message was last written as this edit opened or saved it. */
   readonly openedMessageUpdatedAt?: DateTime.Utc | undefined;
   readonly originalModelSelection?: ModelSelection;
   readonly followsThreadSelection: boolean;
@@ -131,6 +133,18 @@ interface QueuedRunEditContent {
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
   record.kind === "thread" || record.kind === "environment";
 
+const OWN_WRITE_TIMEOUT_MS = 5_000;
+
+const textToSave = (editing: EditingQueuedRun, content: QueuedRunEditContent) =>
+  restoreAttachmentOnlyBootstrapPrompt(
+    trimMessageText(content.prompt),
+    editing.existingAttachments.length +
+      content.images.length +
+      content.files.length +
+      content.machineFileCopies.length >
+      0,
+  );
+
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
   readonly draftTarget: ComposerThreadTarget;
@@ -142,7 +156,6 @@ async function submitQueuedRunEdit(input: {
 }): Promise<string | null> {
   const m = await getMessages();
   const { environmentId, draftTarget, editing, content } = input;
-  const editText = trimMessageText(content.prompt);
   const files = [...content.files, ...content.machineFileCopies];
   const newAttachments = [...content.images, ...files];
   const uploadFiles = async (files: ReadonlyArray<ComposerFileAttachment>) => {
@@ -208,7 +221,7 @@ async function submitQueuedRunEdit(input: {
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
+        text: textToSave(editing, content),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
@@ -451,6 +464,8 @@ export function useQueuedRunEdit(input: {
     const copyIds = machineFileCopyIds(context?.records);
     const isOwn = ({ id }: ChatAttachment) => !copyIds.has(id);
     const threadRef = { environmentId, threadId: activeThreadId };
+    const openedMessageUpdatedAt = resume ? readOpenedAt(target) : message?.updatedAt;
+    if (!resume) rememberOpenedAt(target, openedMessageUpdatedAt);
     queuedRunEdits.begin(
       editKey,
       {
@@ -458,7 +473,7 @@ export function useQueuedRunEdit(input: {
         runId: request.runId,
         messageId: request.messageId,
         originalText: text,
-        openedMessageUpdatedAt: message?.updatedAt,
+        openedMessageUpdatedAt,
         followsThreadSelection,
         ...(originalModelSelection ? { originalModelSelection } : {}),
         originalAttachments: request.attachments.filter(isOwn),
@@ -724,6 +739,34 @@ export function useQueuedRunEdit(input: {
     });
   };
 
+  const readOwnWrite = async (edited: EditingQueuedRun, content: QueuedRunEditContent) => {
+    const thread = environmentThreadDetails.quietThreadAtom({
+      environmentId,
+      threadId: edited.threadId,
+    });
+    const messageOf = (value: Atom.Type<typeof thread>) =>
+      value?.projection.messages.find((message) => message.id === edited.messageId);
+    const isSaved = (value: Atom.Type<typeof thread>) => {
+      const updatedAt = messageOf(value)?.updatedAt;
+      return (
+        updatedAt !== undefined &&
+        (edited.openedMessageUpdatedAt === undefined ||
+          !DateTime.Equivalence(updatedAt, edited.openedMessageUpdatedAt))
+      );
+    };
+    if (messageOf(appAtomRegistry.get(thread)) === undefined) return undefined;
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: thread,
+      predicate: isSaved,
+      timeoutMs: OWN_WRITE_TIMEOUT_MS,
+    });
+    const message = messageOf(appAtomRegistry.get(thread));
+    return message !== undefined && message.text === textToSave(edited, content)
+      ? message.updatedAt
+      : undefined;
+  };
+
   const saveEdit = async (
     content: QueuedRunEditContent,
     setThreadError: (threadId: ThreadId, error: string | null) => void,
@@ -782,6 +825,11 @@ export function useQueuedRunEdit(input: {
     });
     const changedAfterSave = error === null && draftChanged();
     if (error === null) markHoldEnded(editing.runId);
+    // The edit goes on from its own write, which another device may already have replaced.
+    const ownWrite =
+      changedAfterSave && queuedRunEdits.get(editKey)?.runId === editing.runId
+        ? await readOwnWrite(editing, content)
+        : undefined;
     const current = finishSave(error === null && !changedAfterSave);
     const activeEdit = appAtomRegistry.get(queuedRunEdits.atom)[editKey];
     const replacedByAnotherEdit = activeEdit !== undefined && activeEdit !== editing;
@@ -818,7 +866,10 @@ export function useQueuedRunEdit(input: {
     }
     if (error !== null) return;
     if (changedAfterSave) {
-      queuedRunEdits.update(editKey, (edit) => ({ ...edit, openedMessageUpdatedAt: undefined }));
+      if (ownWrite !== undefined) {
+        rememberOpenedAt(queuedRunEditDraftId(routeThreadRef, editing.runId), ownWrite);
+        queuedRunEdits.update(editKey, (edit) => ({ ...edit, openedMessageUpdatedAt: ownWrite }));
+      }
       // The save ended the hold, and the edit goes on.
       if (editing.held) {
         setOpeningRunId(editing.runId);

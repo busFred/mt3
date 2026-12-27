@@ -145,7 +145,7 @@ tool for it: it is the person who decides that waiting messages of several autho
 
 An agent's write to a queued message (`unlessEdited`) is refused inside the thread's lock while its edit
 is open. A person's save names the write it opened (`openedMessageUpdatedAt`), so of two edits of the same
-message the second does not replace the first unseen.
+message the second does not replace the first unseen. The browser keeps that time beside the edit's saved draft.
 
 ## Questions without a card
 
