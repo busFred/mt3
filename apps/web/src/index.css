@@ -3612,29 +3612,39 @@ code {
 }
 
 /*
- * While a question waits, one line goes round what the user is writing: the question, the Answer tab
- * and the box in yellow, or the My message tab and the box in the accent color. The tool row stays
- * outside, and the open tab has a bold upper edge and no line below it.
+ * While a question waits, a line goes round what the user is writing: the box and its open tab, like
+ * the character 凸, in yellow for the answer and in the accent color for the own message. The tool
+ * row and the other tab stay outside. The question is a box of its own, clearly apart, as two lines
+ * side by side look like a mistake.
  */
 :root[data-layout-mode="vscode"] [data-slot="composer-shell"] {
+  form > [data-slot="composer-banner-attachment"]:has([data-question-card]) {
+    --chat-composer-drawer-inset: 0px;
+
+    /* The stash button beside it stays on the box, so the row's own overlap stays. */
+    & [data-slot="composer-banner-attachment"]:has([data-question-card]) {
+      margin-bottom: calc(1rem + 1px + var(--spacing) * 3);
+    }
+  }
+
   [data-composer-banner-surface]:has([data-question-card]) {
     &::before {
       border: 2px solid var(--attention-edge) !important;
+      mask-image: none;
     }
 
     &::after {
-      box-sizing: border-box;
-      height: calc(
-        var(--chat-composer-attachment-overlap) - var(--composer-banner-padding-block) + 4px
-      );
-      z-index: 22;
-      margin-inline: calc(-1 * var(--spacing));
-      border-top: 2px solid var(--attention-edge);
+      display: none;
     }
 
     [data-question-title] {
       border-width: 2px 2px 1px;
     }
+  }
+
+  /* Its window is open: a yellow line that looks out from behind it belongs to nothing. */
+  [data-composer-banner-surface]:has([data-question-large]) {
+    --attention-edge: var(--contrast-border);
   }
 }
 
@@ -3662,9 +3672,9 @@ code {
       position: relative;
       z-index: 1;
       height: auto;
-      margin-bottom: -2px;
+      margin-block: -1px -2px;
       border: solid var(--box-line);
-      border-width: 6px 2px 0;
+      border-width: 2px 2px 0;
       background-color: var(--chat-composer-glass-surface);
       color: var(--contrast-foreground);
     }
@@ -3672,15 +3682,12 @@ code {
 
   [data-outlined="message"] {
     --box-line: var(--primary);
-  }
-}
 
-:root[data-layout-mode="vscode"]
-  [data-slot="composer-shell"]
-  [data-outlined="answer"]
-  [data-composer-answer-tab][aria-selected="true"] {
-  margin-top: -3px;
-  border-top-width: 9px;
+    /* The open tab is the last one, so its line is the row's edge. */
+    [data-composer-format-bar] {
+      border-inline-end-width: 0;
+    }
+  }
 }
 
 [data-composer-format-bar] {

@@ -398,6 +398,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       className="[--card-room:calc(100dvh-20.5rem)]"
       dir={promptDirection}
       data-question-card=""
+      data-question-large={large ? "" : undefined}
       data-pending-user-input-options={
         shortcutOptionCount > 0 && !boxHasText ? shortcutOptionCount : undefined
       }
