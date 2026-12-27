@@ -1813,9 +1813,8 @@ export default function ThreadTerminalDrawer({
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const terminalArea = workspaceAreaProps("terminal", 5, gt`Terminal`);
   const isPanel = mode === "panel";
-  const layout = useVscodeLayout(
-    useClientSettings((settings) => settings.layoutMode === "vscode") && !isPanel,
-  );
+  const hasTabs = useClientSettings((settings) => settings.layoutMode === "vscode");
+  const layout = useVscodeLayout(hasTabs && !isPanel);
   const showsTerminals = visible && !folded;
   const [advancedTypography] = useLocalStorage(
     TYPOGRAPHY_ADVANCED_STORAGE_KEY,
@@ -2275,15 +2274,20 @@ export default function ThreadTerminalDrawer({
           >
             <Plus className="size-3.25" />
           </TerminalActionButton>
-          <div className="h-4 w-px bg-border/80" />
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
-            onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
-            label={closeTerminalActionLabel}
-          >
-            <Trash2 className="size-3.25" />
-          </TerminalActionButton>
+          {/* The X of its tab does the same. */}
+          {hasTabs && isPanel && visibleTerminalIds.length === 1 ? null : (
+            <>
+              <div className="h-4 w-px bg-border/80" />
+              <TerminalActionButton
+                disabled={!canOperateTerminal}
+                className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+                onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
+                label={closeTerminalActionLabel}
+              >
+                <Trash2 className="size-3.25" />
+              </TerminalActionButton>
+            </>
+          )}
           {hideTerminalButton && <div className="h-4 w-px bg-border/80" />}
           {hideTerminalButton}
         </FloatingTerminalToolbar>
