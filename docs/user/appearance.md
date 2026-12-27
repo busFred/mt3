@@ -125,7 +125,7 @@ Web and desktop render LaTeX by default in agent replies and Markdown previews. 
 
 - Supports `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, and fenced `math` blocks outside of code.
 - Currency like `$5 and $10` stays plain text; use `\$` to escape other literal dollar signs.
-- Copying a formula or exporting a table preserves the raw TeX. The composer and sent prompts do not typeset math.
+- Copying a formula or exporting a table preserves the raw TeX. Right-click a formula to enlarge it, or to copy its LaTeX (with or without the `$` signs) or MathML. The composer and sent prompts do not typeset math.
 
 ## Motion
 
