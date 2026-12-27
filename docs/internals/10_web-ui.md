@@ -85,8 +85,8 @@ those inputs.
 
 In the VS Code-like layout the list is one for the keyboard and two for the wheel
 ([`SidebarListParts.tsx`](../../apps/web/src/components/sidebar/SidebarListParts.tsx)): sessions and
-workspaces stay, projects or tasks scroll. `Sidebar.tsx` draws both from one list and puts the upper part
-and the tabs in their place with portals, so drag, focus and contexts see one tree.
+workspaces stay, projects scroll. `Sidebar.tsx` draws both from one list and puts the upper part
+and the Projects heading in their place with portals, so drag, focus and contexts see one tree.
 
 - Each part has its own scroll area, list motion and guard against misplaced clicks. Code that needs "the
   list" uses `threadListRef`, the frame around both; code that scrolls asks the row for its scroll area.
@@ -231,8 +231,8 @@ The layout has its own default font and sizes (`appearanceFonts.ts`, mirrored in
 
 A VS Code theme's tab, title bar and message box colors are in `workbench` of a theme, not in its color roles:
 an older version refuses a whole theme over one role it does not know. `index.css` uses them only
-under `[data-workbench-colors]`, so other themes keep their look. The tabs of the session list
-(`data-sidebar-list-tab`) use the same ones. A theme imported before the message
+under `[data-workbench-colors]`, so other themes keep their look. The tabs of the question box
+(`data-composer-answer-tab`) use the same ones. A theme imported before the message
 box had colors gets them when it is applied (`withComposerThemeColors`), so nobody imports again.
 
 ## Windows in the VS Code-like layout

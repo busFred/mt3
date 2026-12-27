@@ -3675,7 +3675,7 @@ code {
   background-color: color-mix(in srgb, var(--foreground) 5%, transparent);
 }
 
-/* Under what divides the session list: the row of its tabs, Workspaces and a workspace's name. */
+/* Under what divides the session list: Projects, Workspaces and a workspace's name. */
 @utility sidebar-divider-ground {
   --divider-ink: color-mix(
     in oklab,
@@ -3827,19 +3827,19 @@ code {
     color: inherit;
   }
 
-  :is([data-sidebar-list-tab], [data-composer-answer-tab]) {
+  [data-composer-answer-tab] {
     background-color: var(--workbench-tab-inactive-background);
     color: var(--workbench-tab-inactive-foreground);
   }
 
-  :is([data-sidebar-list-tab], [data-composer-answer-tab]):hover {
+  [data-composer-answer-tab]:hover {
     background-color: var(
       --workbench-tab-hover-background,
       var(--workbench-tab-inactive-background)
     );
   }
 
-  :is([data-sidebar-list-tab], [data-composer-answer-tab])[aria-selected="true"] {
+  [data-composer-answer-tab][aria-selected="true"] {
     border-top-color: var(--workbench-tab-active-border-top, var(--primary));
     background-color: var(--workbench-tab-active-background);
     color: var(--workbench-tab-active-foreground);
