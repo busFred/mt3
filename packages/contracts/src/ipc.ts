@@ -50,6 +50,14 @@ export const ThreadPopoutBounds = Schema.Struct({
 });
 export type ThreadPopoutBounds = typeof ThreadPopoutBounds.Type;
 
+/** What the taskbar shows for a workspace: its name, and one square picture for each size. */
+export const WorkspaceTaskbarMark = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/)),
+  name: Schema.String,
+  icons: Schema.Array(Schema.Struct({ size: Schema.Number, png: Schema.Uint8Array })),
+});
+export type WorkspaceTaskbarMark = typeof WorkspaceTaskbarMark.Type;
+
 export type QuitShortcutHintEvent =
   | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }
   | { readonly state: "up" };
@@ -1251,6 +1259,11 @@ export interface DesktopBridge {
    * where to open it; without a place on a connected screen it opens on this window's screen.
    */
   allowThreadPopout: (name: string, bounds?: ThreadPopoutBounds) => Promise<void>;
+  /**
+   * Gives a pop-out, open or allowed, a taskbar button of its workspace. Missing in older versions,
+   * and on macOS, whose Dock has one icon for an app.
+   */
+  setThreadPopoutWorkspace?: (name: string, workspace: WorkspaceTaskbarMark) => Promise<void>;
   revealThreadPopout: (name: string) => Promise<void>;
   /** Hears where each pop-out is: once as it opens, then after the user moves or resizes it. */
   onThreadPopoutBounds?: (

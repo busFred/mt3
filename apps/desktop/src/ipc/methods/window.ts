@@ -16,6 +16,7 @@ import {
   type DesktopEnvironmentBootstrap,
   type PickedThemeFile,
   ThreadPopoutBounds,
+  WorkspaceTaskbarMark,
 } from "@t3tools/contracts/ipc";
 import { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { PROJECT_FAVICON_EXTENSIONS } from "@t3tools/shared/projectFavicon";
@@ -68,6 +69,7 @@ import {
   wslUncPathToLinuxPath,
 } from "../../wsl/wslPathParsing.ts";
 import * as DesktopSaveWork from "../../window/DesktopSaveWork.ts";
+import { workspaceTaskbarButton } from "../../window/workspaceTaskbar.ts";
 
 const ContextMenuPosition = Schema.Struct({
   x: Schema.Number,
@@ -676,6 +678,19 @@ export const allowThreadPopout = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.allowThreadPopout")(function* ({ name, bounds }) {
     yield* (yield* DesktopWindow.DesktopWindow).allowThreadPopout(name, bounds);
+  }),
+});
+
+export const setThreadPopoutWorkspace = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_THREAD_POPOUT_WORKSPACE_CHANNEL,
+  payload: Schema.Struct({ name: Schema.String, workspace: WorkspaceTaskbarMark }),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setThreadPopoutWorkspace")(function* ({
+    name,
+    workspace,
+  }) {
+    const button = yield* workspaceTaskbarButton(workspace);
+    yield* (yield* DesktopWindow.DesktopWindow).setThreadPopoutButton(name, button);
   }),
 });
 

@@ -467,6 +467,16 @@ vp test run packages/shared/src/workspaces.test.ts -t 'chosen color'
 grep -n 'data-workspace-line' apps/web/src/components/ChatPaneTitleBar.tsx
 ```
 
+**A workspace has its own taskbar button on Windows,** with the T3 mark, its color and its letters, and it
+can be pinned. The main window, Settings and windows without a workspace keep the app's button. Linux
+shows only the picture. Expect one line each:
+
+```bash
+grep -n 'appId: `${environment.appUserModelId}.${id}`' apps/desktop/src/window/workspaceTaskbar.ts
+grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
+grep -n 'readWorkspaceAppLink(value) === null' apps/desktop/src/app/DesktopClerk.ts
+```
+
 **Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open
 one, flush with the left edge. The rest of their row, the Workspaces band and a workspace's name are one
 darker gray made from the list's color (`sidebar-divider-ground`); the lighter band is for projects and

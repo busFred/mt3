@@ -254,6 +254,10 @@ below. The traps:
 - A workspace's own window has a session list and stays without tabs. Closing it keeps its tabs in
   `closedWorkspaces`; they never go to the main window. Workspace windows are saved apart from
   `windows`, so an older version reads past them.
+- The taskbar button of a workspace's window is set before the window opens, or it would move out of the
+  app's group in front of the user. The main page draws the picture, since the desktop process cannot draw.
+  A pinned button opens the app link `t3code://workspace/<id>`. Linux groups windows by one class for the
+  whole app (`app.setDesktopName`), and Electron has none for a single window, so only the picture differs there.
 - What a workspace holds goes by `workspaceMembership`, not by a project's key: `matchProjectsByName` also
   joins a copy without a repository, such as one whose folder is gone, by its name. The session list
   groups by the same rule, but leaves apart what the user separated. Entries keep their old form, which older versions read.

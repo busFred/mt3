@@ -43,6 +43,7 @@ import {
   subscribeWorkspaces,
 } from "./workspaces/data";
 import { workspaceThreads } from "./workspaces/members";
+import { workspaceTaskbarMark } from "./workspaces/picture";
 import type { Workspace } from "./workspaces/types";
 
 /**
@@ -86,6 +87,16 @@ function closeChatsTakenOut(before: Workspace, after: Workspace) {
   if (keys.size > 0) updatePaneLayouts((layouts) => closeWorkspaceChats(layouts, after.id, keys));
 }
 
+/** Gives a workspace's window a taskbar button of its own. Not worth a window that fails to open. */
+function markTaskbarButton(name: string, workspaceId: string | undefined) {
+  const workspace = workspaceId === undefined ? null : readWorkspace(workspaceId);
+  const mark = window.desktopBridge?.setThreadPopoutWorkspace;
+  if (workspace === null || mark === undefined) return undefined;
+  return workspaceTaskbarMark(workspace)
+    .then((picture) => mark(name, picture))
+    .catch(() => undefined);
+}
+
 /** Keeps the native windows in step with the store until it is stopped, which closes them. */
 export function startPaneWindows(
   View: PoppedOutPanes["View"],
@@ -109,7 +120,7 @@ export function startPaneWindows(
     }));
   };
 
-  const open = async ({ id, bounds, isHome = false }: PaneWindow) => {
+  const open = async ({ id, bounds, isHome = false, workspaceId }: PaneWindow) => {
     opening.add(id);
     const opened = await openPanePopout(
       {
@@ -123,6 +134,7 @@ export function startPaneWindows(
       },
       ensurePierreIconSprite,
       bounds,
+      (name) => markTaskbarButton(name, workspaceId),
     ).catch(() => false);
     opening.delete(id);
     if (isLeaving()) return;
@@ -186,6 +198,12 @@ export function startPaneWindows(
     for (const workspace of known) {
       const old = before.find(({ id }) => id === workspace.id);
       if (old) closeChatsTakenOut(old, workspace);
+      if (old?.name !== workspace.name || old.color !== workspace.color) {
+        for (const { id, workspaceId } of useChatPaneStore.getState().windows) {
+          const popout = workspaceId === workspace.id ? findPanePopout(id) : undefined;
+          if (popout) void markTaskbarButton(popout.name, workspaceId);
+        }
+      }
     }
     const { windows, closedWorkspaces = {} } = useChatPaneStore.getState();
     const open = windows.flatMap(({ workspaceId }) => workspaceId ?? []);

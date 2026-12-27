@@ -211,6 +211,11 @@ export class DesktopWindow extends Context.Service<
     readonly zoomMain: (direction: MainWindowZoomDirection) => Effect.Effect<void>;
     /** Lets the app's next `window.open("about:blank", name)` become a thread pop-out window. */
     readonly allowThreadPopout: (name: string, bounds?: ThreadPopoutBounds) => Effect.Effect<void>;
+    /** Puts a taskbar button on the pop-out `name`, now or as soon as it opens. */
+    readonly setThreadPopoutButton: (
+      name: string,
+      putOn: (window: Electron.BrowserWindow) => void,
+    ) => Effect.Effect<void>;
     readonly revealThreadPopout: (name: string) => Effect.Effect<void>;
     /** The open thread pop-out window that was admitted under `name`. */
     readonly threadPopout: (name: string) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
@@ -740,6 +745,7 @@ export const make = Effect.gen(function* () {
   // process and state. One IPC call from the app's top frame buys one window with that name.
   const allowedThreadPopouts = new Map<string, ThreadPopoutBounds | undefined>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
+  const threadPopoutButtons = new Map<string, (window: Electron.BrowserWindow) => void>();
   // The theme as of the last sync, for the title bar of a pop-out opened after it.
   let shouldUseDarkColors = false;
   let lowTitleBar = false;
@@ -1237,6 +1243,7 @@ export const make = Effect.gen(function* () {
     };
     window.webContents.on("did-create-window", (popout, { frameName, options }) => {
       threadPopouts.set(frameName, popout);
+      threadPopoutButtons.get(frameName)?.(popout);
       const { x, y, width = 0, height = 0 } = options;
       const requested = { ...(x === undefined || y === undefined ? {} : { x, y }), width, height };
       // Electron sets a new window's bounds several times, and at a scale like 125 % each round
@@ -1308,6 +1315,7 @@ export const make = Effect.gen(function* () {
       });
       popout.once("closed", () => {
         threadPopouts.delete(frameName);
+        threadPopoutButtons.delete(frameName);
         if (threadPopouts.size === 0 && !window.isDestroyed()) {
           holdBackgroundThrottlingOff(window.webContents, "thread-popouts", false);
         }
@@ -2075,6 +2083,16 @@ export const make = Effect.gen(function* () {
         allowedThreadPopouts.set(name, bounds);
       });
     }),
+    setThreadPopoutButton: Effect.fn("desktop.window.setThreadPopoutButton")(
+      function* (name, putOn) {
+        yield* Effect.sync(() => {
+          const popout = threadPopouts.get(name);
+          if (popout === undefined && !allowedThreadPopouts.has(name)) return;
+          threadPopoutButtons.set(name, putOn);
+          if (popout !== undefined && !popout.isDestroyed()) putOn(popout);
+        });
+      },
+    ),
     revealThreadPopout: Effect.fn("desktop.window.revealThreadPopout")(function* (name) {
       const popout = threadPopouts.get(name);
       if (popout && !popout.isDestroyed()) yield* electronWindow.reveal(popout);

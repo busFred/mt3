@@ -8,6 +8,7 @@ import type {
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
   ThreadPopoutBounds,
+  WorkspaceTaskbarMark,
 } from "@t3tools/contracts/ipc";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -163,6 +164,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       name,
       ...(bounds === undefined ? {} : { bounds }),
     }),
+  ...(clientPlatform === "darwin"
+    ? {}
+    : {
+        setThreadPopoutWorkspace: (name: string, workspace: WorkspaceTaskbarMark) =>
+          ipcRenderer.invoke(IpcChannels.SET_THREAD_POPOUT_WORKSPACE_CHANNEL, { name, workspace }),
+      }),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   openSettingsWindow: (path) => ipcRenderer.invoke(IpcChannels.OPEN_SETTINGS_WINDOW_CHANNEL, path),
   openLimitsWindow: () => ipcRenderer.invoke(IpcChannels.OPEN_LIMITS_WINDOW_CHANNEL),

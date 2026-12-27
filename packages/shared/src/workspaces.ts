@@ -63,6 +63,13 @@ export type WorkspaceEntryChange =
   | { readonly kind: "thread" | "hidden"; readonly item: string }
   | { readonly kind: "remove"; readonly member: WorkspaceMember; readonly item: string };
 
+/** The app link that opens a workspace's window, such as `t3code://workspace/<id>`. */
+export const workspaceAppLink = (scheme: string, id: string) => `${scheme}://workspace/${id}`;
+
+/** The workspace an app link opens; null for any other link. */
+export const readWorkspaceAppLink = (value: string): string | null =>
+  /^t3code(?:-[a-z]+)?:\/\/workspace\/([a-zA-Z0-9-]{1,64})\/?$/i.exec(value)?.[1] ?? null;
+
 /** How a workspace is told apart at a glance: its color, and two letters to put on it. */
 export function workspaceMark({
   id,
