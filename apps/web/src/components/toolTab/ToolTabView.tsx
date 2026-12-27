@@ -34,12 +34,12 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import type { TerminalContextSelection } from "../../lib/terminalContext";
+import { hasNoThread } from "../../listTabs";
 import {
   focusActivePanelTerminal,
   focusTerminal,
   getTerminalFocusOwner,
 } from "../../lib/terminalFocus";
-import { hasNoThread } from "../../machineTerminals";
 import {
   type FileTabMode,
   type RightPanelSurface,

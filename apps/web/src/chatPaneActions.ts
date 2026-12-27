@@ -69,8 +69,14 @@ import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
 import { focusActiveDrawerTerminal, focusTerminal } from "./lib/terminalFocus";
 import { requestWorkspaceFocus } from "./lib/workspaceFocus";
 import { readLocalApi } from "./localApi";
-import { followListLink, listTabsRef, type ListLink, type ListTabKind } from "./listTabs";
-import { hasNoThread, isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
+import {
+  followListLink,
+  hasNoThread,
+  listTabsRef,
+  type ListLink,
+  type ListTabKind,
+} from "./listTabs";
+import { isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
 import { readThreadPreviewState } from "./previewStateStore";
 import {
   type RightPanelSurface,

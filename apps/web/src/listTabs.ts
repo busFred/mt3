@@ -8,6 +8,7 @@ import type { IssuesSearch } from "./components/issue/IssuesPage";
 import type { ScheduledTasksSearch } from "./components/scheduledTasks/scheduledTasks.logic";
 import type { PullRequestsSearch } from "./components/pullRequest/usePullRequestListView";
 import { getClientSettings } from "./hooks/useSettings";
+import { isMachineTerminals } from "./machineTerminals";
 
 /** What each list shows: its filters, and the row whose details are open. */
 interface ListTabSearches {
@@ -31,6 +32,10 @@ export const listTabsRef = (workspaceId: string | null): ScopedThreadRef =>
 
 export const isListTabs = (ref: ScopedThreadRef | null | undefined): boolean =>
   ref?.environmentId === LIST_TABS;
+
+/** Whether a tool with this ref belongs to no thread. */
+export const hasNoThread = (ref: ScopedThreadRef | null | undefined): boolean =>
+  isMachineTerminals(ref) || isListTabs(ref);
 
 const PATHS = {
   "/pull-requests": "pull-request-list",
