@@ -1432,9 +1432,10 @@ function UserTimelineRow({
                 <CarriedMessages
                   messages={carried}
                   renderText={(text) => (
-                    <div data-thread-find-text="true">
+                    <div data-thread-find-text="true" onCopyCapture={onBodyCopyCapture}>
                       <UserMessageBody
                         text={text}
+                        renderContextReference={renderContextReference}
                         skills={ctx.skills}
                         markdownCwd={ctx.markdownCwd}
                       />

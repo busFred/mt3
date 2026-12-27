@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2Command,
   isListedThreadLineage,
+  isRunBeingEdited,
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
@@ -17,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
+import { runsHeldByEdit } from "@t3tools/shared/queuedRunEditHold";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { sectionTagChanges } from "@t3tools/contracts/threadTags";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -65,8 +67,27 @@ export function queueEntry(
           },
         }),
     ...cutQueuedText(message.text, limit),
+    ...(isRunBeingEdited(run)
+      ? { heldBy: "being_edited" as const }
+      : runsHeldByEdit(projection).has(run.id)
+        ? { heldBy: "edit_before_it" as const }
+        : {}),
   };
 }
+
+/** A person's open edit is theirs to end: a write here would send a text they are still changing. */
+const refuseWhileEdited = Effect.fn("mcp.refuseWhileEdited")(function* (
+  threadId: ThreadId | undefined,
+  runId: RunId,
+) {
+  const { projection } = yield* readThread(threadId, ["runs"], { runIds: [runId] });
+  if (!projection.runs.some((run) => run.id === runId && isRunBeingEdited(run))) return;
+  return yield* new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message:
+      "Someone is editing this queued message, so it waits. Leave it; it is sent once they save or stop editing.",
+  });
+});
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
   command: (common: { commandId: CommandId; threadId: ThreadId }) => OrchestrationV2Command,
@@ -499,6 +520,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     writesThread((input) =>
       Effect.gen(function* () {
         const runId = yield* required(input.queuedRunId, "queuedRunId");
+        if (input.action !== "reorder") yield* refuseWhileEdited(input.threadId, runId);
         switch (input.action) {
           case "edit": {
             const text = yield* required(input.text, "text");

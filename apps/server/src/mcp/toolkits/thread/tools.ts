@@ -131,6 +131,8 @@ const queueEntry = Schema.Struct({
   ),
   text: Schema.String,
   truncated: Schema.Boolean,
+  /** Someone has this message, or an earlier one of the user's, open for editing. */
+  heldBy: Schema.optional(Schema.Literals(["being_edited", "edit_before_it"])),
 });
 const QUEUE_READ_ACTIONS = ["list", "read"] as const;
 const QueueTool = Tool.make("t3_queue", {

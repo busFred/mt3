@@ -7571,6 +7571,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
+    // A queued run nothing starts by itself, as latestUnheldRun leaves out.
+    const restsInQueue = (alias: string) => {
+      const run = sql.literal(alias);
+      return sql`(
+        ${run}.status = 'queued'
+        AND (json_extract(${run}.payload_json, '$.queueHeld') IS 1 OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs edited
+          WHERE edited.thread_id = ${run}.thread_id AND edited.status = 'queued'
+            AND json_extract(edited.payload_json, '$.editingSince') IS NOT NULL
+        ))
+      )`;
+    };
+
     // The latest run's usage-limit reset is after the run ended.
     const laterReset = sql`COALESCE(julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, r.requested_at)), 0)`;
     const refusedContinuation = sql`(
@@ -7609,6 +7622,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   json_extract(queued.payload_json, '$.queueHeld') IS NOT 1
                   OR json_extract(queued.payload_json, '$.heldUntil') IS NOT NULL
                 )
+                AND json_extract(queued.payload_json, '$.editingSince') IS NULL
                 AND (
                   json_extract(message.payload_json, '$.createdBy') <> 'user'
                   OR json_extract(message.payload_json, '$.scheduledTaskId') IS NOT NULL
@@ -7955,10 +7969,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         AND target_thread_id = json_extract(child.payload_json, '$.lineage.parentThreadId')
                         AND type = 'subagent_result'
                     )
-                    AND (SELECT status FROM orchestration_v2_projection_runs
-                         WHERE thread_id = child.thread_id
-                           AND NOT (status = 'queued' AND json_extract(payload_json, '$.queueHeld') IS 1)
-                         ORDER BY ordinal DESC LIMIT 1
+                    AND (SELECT latest.status FROM orchestration_v2_projection_runs AS latest
+                         WHERE latest.thread_id = child.thread_id
+                           AND NOT ${restsInQueue("latest")}
+                         ORDER BY latest.ordinal DESC LIMIT 1
                     ) IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                   ))
               `;
@@ -13211,10 +13225,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       SELECT candidate.run_id
       FROM orchestration_v2_projection_runs candidate
       WHERE candidate.thread_id = ${threadId}
-        AND NOT (
-          candidate.status = 'queued'
-          AND json_extract(candidate.payload_json, '$.queueHeld') IS 1
-        )
+        AND NOT ${restsInQueue("candidate")}
         AND NOT ${isBatchedAwayRun("candidate")}
         AND NOT (
           candidate.status = 'cancelled'

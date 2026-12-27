@@ -23,6 +23,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2QuestionContextPart,
   OrchestrationV2UserInputQuestion,
+  QueuedSendChoice,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
   ProviderApprovalDecision,
@@ -440,6 +441,39 @@ export const Thread = {
         ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
       };
     }),
+  }),
+
+  /** Opens (or closes, with `held: false`) the edit that keeps a queued message back. */
+  holdForEdit: (threadId: ThreadId, indexOrRunId: number | RunId, held = true): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `queued-run.hold-for-edit (${String(indexOrRunId)}, ${String(held)})`,
+    threadId,
+    build: Effect.fn("Story.Thread.holdForEdit")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        queuedRunId(yield* projectionOf(ctx.orchestrator, tid), indexOrRunId),
+        `Thread.holdForEdit: no queued run ${String(indexOrRunId)} on ${tid}`,
+      );
+      return {
+        type: "queued-run.hold-for-edit" as const,
+        commandId: ctx.nextCommandId("hold-for-edit"),
+        threadId: tid,
+        runId,
+        held,
+      };
+    }),
+  }),
+
+  sendTogether: (threadId: ThreadId, choice: QueuedSendChoice): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `queue.send-together (${choice})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "queue.send-together",
+        commandId: ctx.nextCommandId("send-together"),
+        threadId: tid,
+        choice,
+      }),
   }),
 
   cancelQueued: (threadId: ThreadId, indexOrRunId: number | RunId = 0): CommandBuilder => ({

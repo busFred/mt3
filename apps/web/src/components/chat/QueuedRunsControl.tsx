@@ -1,11 +1,21 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { closestCenter, DndContext, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  arrayMove,
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
+import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
   deriveThreadQueueWorkflowState,
-  queuedRunMoves,
+  queuedSendChoices,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   assistantCitationsToPlainText,
@@ -29,32 +39,49 @@ import {
   isAnswerMessageId,
 } from "@t3tools/shared/agentText";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type EnvironmentId,
+  type MessageId,
+  RunId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
-import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
+import { parseGoalCommand, type QueuedSendChoice } from "@t3tools/contracts/orchestrationV2";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
+  BotIcon,
   Clock3Icon,
+  GripVerticalIcon,
   PencilIcon,
   XIcon,
   ImageIcon,
   SendHorizontalIcon,
   SquareArrowOutUpRightIcon,
+  UserRoundIcon,
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import { cn } from "~/lib/utils";
+import { WindowPointerSensor } from "~/lib/windowPointerSensor";
 import { markdownProseDirection } from "~/textDirection";
 import { trimMessageText } from "@t3tools/shared/model";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { environmentPresentations } from "../../state/presentation";
 import { useEnvironment } from "../../state/environments";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { threadEnvironment } from "../../state/threads";
@@ -74,6 +101,8 @@ import { buildExpandedImagePreview, type ExpandedImagePreview } from "./Expanded
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ComposerBanner } from "./ComposerBanner";
+import { registerQueueSender } from "./queueSender";
+import { SendQueueTogether } from "./SendQueueTogether";
 import { SecondClickHint, useSecondClick } from "./SecondClick";
 import { markdownPlainText } from "./timelineMinimapItems";
 import { hoverPreviewProps } from "../media/hoverPreview";
@@ -88,9 +117,13 @@ export interface EditQueuedRunRequest {
 export interface QueuedRunsControlHandle {
   steerNext: (repeat: boolean) => boolean;
   editLatest: (repeat: boolean) => boolean;
+  sendAll: (repeat: boolean) => boolean;
 }
 
 export const QUEUED_LIST_OPEN_STORAGE_KEY = "t3code:queued-list-open:v1";
+
+const queueOrder = (queued: ReadonlyArray<{ readonly run: { readonly id: RunId } }>) =>
+  queued.map(({ run }) => run.id).join();
 
 type ThreadQueueProjection = Parameters<typeof deriveThreadQueueWorkflowState>[0];
 
@@ -140,6 +173,7 @@ export function QueuedRunsControl({
   readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
+  readonly sendAllShortcutLabel?: string | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly optimisticMessages: ReadonlyArray<
@@ -147,6 +181,10 @@ export function QueuedRunsControl({
   >;
   readonly editingRunId: RunId | null;
   readonly isSavingEdit?: boolean;
+  /** The open edit no longer keeps its message back. */
+  readonly editHoldEnded?: boolean;
+  /** This run's hold began or ended here, and the thread still reports the state before. */
+  readonly settlingHoldRunId?: RunId | null;
   /** Set while something else holds the composer, such as an open question. */
   readonly workspaceMissing?: boolean;
   readonly editBlockedReason: string | null;
@@ -171,10 +209,20 @@ export function QueuedRunsControl({
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
+  const sendTogether = useAtomCommand(threadEnvironment.sendQueueTogether);
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
+  const hold = useAtomCommand(threadEnvironment.holdQueuedRunForEdit);
   const [open, setOpen] = useLocalStorage(QUEUED_LIST_OPEN_STORAGE_KEY, false, Schema.Boolean);
   const queueListId = useId();
-  const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
+  const [busyRunId, setBusyRunId] = useState<RunId | "together" | null>(null);
+  // The order a move asks for, shown until the thread reports another one than before it.
+  const [moved, setMoved] = useState<{
+    readonly from: string;
+    readonly order: ReadonlyArray<RunId>;
+  } | null>(null);
+  const sensors = useSensors(
+    useSensor(WindowPointerSensor, { activationConstraint: { distance: 4 } }),
+  );
   const steerInFlightRef = useRef(false);
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
   const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
@@ -184,7 +232,11 @@ export function QueuedRunsControl({
     queuedImageAttachmentResources,
   );
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
-  const queued = workflow?.queuedRuns ?? [];
+  const serverQueue = workflow?.queuedRuns ?? [];
+  const queued =
+    moved !== null && moved.from === queueOrder(serverQueue)
+      ? moved.order.flatMap((id) => serverQueue.find(({ run }) => run.id === id) ?? [])
+      : serverQueue;
   const activeRun = workflow?.activeRun ?? null;
   const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>
     !props.workspaceMissing &&
@@ -192,6 +244,16 @@ export function QueuedRunsControl({
       (workflow?.canPromoteToSteer === true &&
         !stopBlocksPromotion &&
         (!startsOwnTurn || workflow.promoteSkipsCompaction === true)));
+  const canSendTogether = canSendRun(
+    false,
+    queued.some(({ stopBlocksPromotion }) => stopBlocksPromotion),
+  );
+  const takesTogether = useAtomValue(
+    environmentPresentations.serverConfigsAtom,
+    (configs) =>
+      configs.get(props.environmentId)?.environment.capabilities.queueSendTogether === true,
+  );
+  const sendChoices = takesTogether && props.canOperateThread ? queuedSendChoices(queued) : [];
   const queuedImageUrlById = new Map(
     queuedImageAttachmentUrls.flatMap((url, index) => {
       const resource = queuedImageAttachmentResources[index];
@@ -209,6 +271,7 @@ export function QueuedRunsControl({
       messageId: run.userMessageId,
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+      editHold: run.id === props.settlingHoldRunId ? null : queued[serverIndex]!.editHold,
       serverIndex,
       text,
       answered: answeredCardOfMessage(
@@ -239,6 +302,7 @@ export function QueuedRunsControl({
       messageId: null,
       startsOwnTurn: false,
       stopBlocksPromotion: false,
+      editHold: null,
       serverIndex: null,
       text: message.text,
       answered: null,
@@ -250,6 +314,42 @@ export function QueuedRunsControl({
       pending: true,
     })),
   ];
+
+  const reportSendFailure = (result: Parameters<typeof squashAtomCommandFailure>[0]) => {
+    const error = squashAtomCommandFailure(result);
+    toastManager.add({
+      type: "error",
+      title: messages(msg("Could not send queued message")),
+      description:
+        error instanceof Error
+          ? (thrownErrorMessage(error, messages) ?? error.message)
+          : messages(msg("An error occurred.")),
+    });
+  };
+
+  const sendQueueTogether = async (choice: QueuedSendChoice) => {
+    if (!canSendTogether || !sendChoices.includes(choice) || steerInFlightRef.current) return;
+    steerInFlightRef.current = true;
+    setBusyRunId("together");
+    const result = await sendTogether({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, choice },
+    });
+    steerInFlightRef.current = false;
+    setBusyRunId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) reportSendFailure(result);
+  };
+  const readSendChoices = useStableCallback(() => (canSendTogether ? sendChoices : []));
+  const sendQueueTogetherStable = useStableCallback(
+    (choice: QueuedSendChoice) => void sendQueueTogether(choice),
+  );
+  const threadKey = scopedThreadKey(scopeThreadRef(props.environmentId, props.threadId));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- offers this queue to the command palette, which lives outside it
+  useEffect(
+    () =>
+      registerQueueSender(threadKey, { choices: readSendChoices, send: sendQueueTogetherStable }),
+    [threadKey, readSendChoices, sendQueueTogetherStable],
+  );
 
   const sendQueuedMessage = async (queuedRunId: RunId) => {
     const startsOwnTurn = queued.some(
@@ -271,17 +371,7 @@ export function QueuedRunsControl({
         : null;
     steerInFlightRef.current = false;
     setBusyRunId(null);
-    if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title: messages(msg("Could not send queued message")),
-        description:
-          error instanceof Error
-            ? (thrownErrorMessage(error, messages) ?? error.message)
-            : messages(msg("An error occurred.")),
-      });
-    }
+    if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) reportSendFailure(result);
   };
 
   useImperativeHandle(ref, () => ({
@@ -292,11 +382,17 @@ export function QueuedRunsControl({
       // so it cannot fall through to submit the composer draft or insert a line break.
       if (
         next.run.id === props.editingRunId ||
+        next.editHold === "edited" ||
         !canSendRun(next.startsOwnTurn, next.stopBlocksPromotion)
       ) {
         return true;
       }
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
+      return true;
+    },
+    sendAll(repeat) {
+      if (sendChoices.length === 0) return false;
+      if (!repeat) void sendQueueTogether("all");
       return true;
     },
     // Leave the key to caret navigation while editing.
@@ -336,14 +432,34 @@ export function QueuedRunsControl({
     setBusyRunId(null);
   };
 
-  const move = async (runId: RunId, beforeRunId: RunId | null) => {
+  const stopEditing = async (runId: RunId) => {
     setBusyRunId(runId);
+    await hold({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId, held: false },
+    });
+    setBusyRunId(null);
+  };
+
+  const moveTo = async (runId: RunId, to: number) => {
+    const from = queued.findIndex(({ run }) => run.id === runId);
+    if (from === -1 || to < 0 || to >= queued.length || to === from || busyRunId !== null) return;
+    const order = arrayMove(
+      queued.map(({ run }) => run.id),
+      from,
+      to,
+    );
+    const beforeRunId = order[to + 1] ?? null;
+    setBusyRunId(runId);
+    setMoved({ from: queueOrder(serverQueue), order });
     const result = await reorder({
       environmentId: props.environmentId,
       input: { threadId: props.threadId, runId, beforeRunId },
     });
     setBusyRunId(null);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    if (result._tag !== "Failure") return;
+    setMoved(null);
+    if (!isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
         title:
@@ -471,7 +587,7 @@ export function QueuedRunsControl({
 
   const messageButtons = (item: QueueItem) => (
     <>
-      {sendNowButton(item)}
+      {item.editHold === "edited" ? null : sendNowButton(item)}
       {item.answered === null ? editButton(item) : openAnswerButton(item.answered)}
       {item.answered === null ? (
         <RemoveQueuedButton
@@ -510,7 +626,11 @@ export function QueuedRunsControl({
       return (
         <>
           <span className="px-1 text-foreground">
-            <T>Editing in the composer</T>
+            {props.editHoldEnded === true ? (
+              <T>Editing, but it can be sent before you save</T>
+            ) : (
+              <T>Editing in the composer</T>
+            )}
           </span>
           <Button
             size="xs"
@@ -523,37 +643,47 @@ export function QueuedRunsControl({
         </>
       );
     }
+    if (item.editHold === "edited") {
+      return (
+        <>
+          <span className="px-1 text-muted-foreground">
+            <T>Being edited</T>
+          </span>
+          {props.canOperateThread ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busyRunId !== null}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    if (item.runId !== null) void stopEditing(item.runId);
+                  }}
+                />
+              }
+              label={<T>Edited in another window or device. Stop to send it as it reads here</T>}
+            >
+              <T>Stop editing</T>
+            </SharedTooltipTrigger>
+          ) : null}
+          {messageButtons(item)}
+        </>
+      );
+    }
     return (
       <>
+        {item.editHold === "behind" ? (
+          <span className="px-1 text-muted-foreground">
+            <T>Waits for the edit above</T>
+          </span>
+        ) : null}
         {item.pending ? (
           <span className="flex items-center gap-1 px-1 text-muted-foreground">
             <Clock3Icon aria-hidden className="size-3" />
             <T>Saving</T>
           </span>
         ) : null}
-        {props.canOperateThread && item.serverIndex !== null && queued.length > 1
-          ? queuedRunMoves(queued, item.serverIndex, messages).map(({ id, title, beforeRunId }) => (
-              <SharedTooltipTrigger
-                key={id}
-                render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    aria-label={title}
-                    disabled={busyRunId !== null || beforeRunId === undefined}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      if (item.runId === null || beforeRunId === undefined) return;
-                      void move(item.runId, beforeRunId);
-                    }}
-                  />
-                }
-                label={title}
-              >
-                {id === "moveUp" ? <ChevronUpIcon /> : <ChevronDownIcon />}
-              </SharedTooltipTrigger>
-            ))
-          : null}
         {messageButtons(item)}
       </>
     );
@@ -566,11 +696,26 @@ export function QueuedRunsControl({
       other: part`${{ count: items.length }} queued`,
     },
   )}`;
-  const next = items[0]!;
+  const nextToSend = items.find(
+    (item) => item.editHold !== "edited" && item.editHold !== "behind" && !isEditingItem(item),
+  );
+  const next = nextToSend ?? items[0]!;
   const nextPreview = firstLine(modelMentionsAsSlugs(previewTextOf(next)));
   const laterAt = workflow?.laterAt ?? null;
   // Pure: a row's sender title needs a thread subscription, which the folded line avoids.
   const nextSender = next.message ? resolveUserMessagePresentation(next.message) : null;
+
+  const sendAllShortcut = props.sendAllShortcutLabel;
+  const sendTogetherWords = !canSendTogether
+    ? gt`Can't be sent right now`
+    : workflow?.canSendNow
+      ? gt`Start a turn with these messages`
+      : workflow?.promoteSkipsCompaction
+        ? gt`Skip compaction and send these messages`
+        : gt`Send these messages into the current turn`;
+  const sendTogetherHint = sendAllShortcut
+    ? `${sendTogetherWords} (${sendAllShortcut})`
+    : sendTogetherWords;
 
   const card = (
     <ComposerBanner.Root
@@ -612,7 +757,11 @@ export function QueuedRunsControl({
               <ComposerBanner.Separator />
               <span className="flex-none text-muted-foreground">
                 {laterAt === null ? (
-                  <T>Next:</T>
+                  nextToSend === undefined ? (
+                    <T>Being edited:</T>
+                  ) : (
+                    <T>Next:</T>
+                  )
                 ) : (
                   gt`Waiting until ${{
                     time: formatUpcomingTimestamp(
@@ -644,34 +793,71 @@ export function QueuedRunsControl({
             </>
           )}
         </ComposerBanner.Content>
-        <ComposerBanner.Actions className="flex-nowrap">
-          {open || isEditingItem(next) ? null : (
+        <ComposerBanner.Actions className="flex-nowrap gap-2">
+          {sendChoices.length === 0 ? null : (
+            // Not above the first row's remove button.
+            <span className={cn("relative z-10 flex", open && "me-7")}>
+              <SendQueueTogether
+                choices={sendChoices}
+                hint={sendTogetherHint}
+                disabled={!canSendTogether || busyRunId !== null}
+                onSend={(choice) => void sendQueueTogether(choice)}
+              />
+            </span>
+          )}
+          {open || nextToSend === undefined ? null : (
             <span className="relative z-10 flex items-center gap-1">{messageButtons(next)}</span>
           )}
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       {open ? (
         <ComposerBanner.Scroll className="max-h-[min(18rem,40dvh)]">
-          <ComposerBanner.Children render={<ol id={queueListId} />}>
-            {items.map((item, position) => (
-              <QueuedRow
-                key={item.key}
-                environmentId={props.environmentId}
-                message={item.message}
-                position={position + 1}
-                total={items.length}
-                previewText={previewTextOf(item)}
-                thumbnails={item.thumbnails}
-                fileCount={item.fileCount}
-                isEditing={isEditingItem(item)}
-                timestampFormat={props.timestampFormat}
-                onOpenThread={props.onOpenThread}
-                onImageExpand={props.onImageExpand}
-              >
-                {rowActions(item)}
-              </QueuedRow>
-            ))}
-          </ComposerBanner.Children>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+            onDragEnd={({ active, over }) => {
+              if (over === null) return;
+              const to = queued.findIndex(({ run }) => run.id === over.id);
+              void moveTo(RunId.make(String(active.id)), to);
+            }}
+          >
+            <SortableContext
+              items={queued.map(({ run }) => run.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              <ComposerBanner.Children render={<ol id={queueListId} />}>
+                {items.map((item, position) => (
+                  <QueuedRow
+                    key={item.key}
+                    id={item.key}
+                    onMove={
+                      props.canOperateThread &&
+                      item.runId !== null &&
+                      queued.length > 1 &&
+                      item.editHold !== "edited" &&
+                      !isEditingItem(item)
+                        ? (steps) => void moveTo(item.runId, position + steps)
+                        : undefined
+                    }
+                    environmentId={props.environmentId}
+                    message={item.message}
+                    position={position + 1}
+                    total={items.length}
+                    previewText={previewTextOf(item)}
+                    thumbnails={item.thumbnails}
+                    fileCount={item.fileCount}
+                    isEditing={isEditingItem(item)}
+                    timestampFormat={props.timestampFormat}
+                    onOpenThread={props.onOpenThread}
+                    onImageExpand={props.onImageExpand}
+                  >
+                    {rowActions(item)}
+                  </QueuedRow>
+                ))}
+              </ComposerBanner.Children>
+            </SortableContext>
+          </DndContext>
         </ComposerBanner.Scroll>
       ) : null}
       <span className="sr-only" aria-live="polite">
@@ -834,8 +1020,44 @@ function QueuedSenderLabels({
   );
 }
 
+/** Who wrote a queued message: a person, or a machine. The labels beside it name others. */
+function QueuedAuthorIcon({
+  attribution,
+}: {
+  readonly attribution: ReturnType<typeof resolveUserMessagePresentation>["attribution"];
+}) {
+  const gt = useGT();
+  const [Icon, hint] =
+    attribution === null
+      ? ([UserRoundIcon, gt`Written by you`] as const)
+      : attribution === "guest"
+        ? ([UserRoundIcon, gt`Written by a guest`] as const)
+        : attribution === "agent"
+          ? ([BotIcon, gt`Written by an agent`] as const)
+          : attribution === "automation"
+            ? ([BotIcon, gt`Sent by an automation`] as const)
+            : ([BotIcon, gt`Sent by T3 Code`] as const);
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={hint}
+          className="relative z-10 flex flex-none text-muted-foreground [&>svg]:size-3.5"
+        />
+      }
+      label={hint}
+    >
+      <Icon aria-hidden />
+    </SharedTooltipTrigger>
+  );
+}
+
 /** One queued message: a line that opens in place to its full text, images and sender. */
 function QueuedRow(props: {
+  readonly id: string;
+  /** Moves the message by so many places; missing on one that cannot move, which has no grip. */
+  readonly onMove: ((steps: -1 | 1) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly message: QueuedRunMessage | undefined;
   readonly position: number;
@@ -852,6 +1074,12 @@ function QueuedRow(props: {
   const gt = useGT();
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
+  const { onMove } = props;
+  const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({
+      id: props.id,
+      disabled: { draggable: onMove === undefined, droppable: props.message === undefined },
+    });
   const presentation = props.message ? resolveUserMessagePresentation(props.message) : null;
   const attribution = presentation?.attribution ?? null;
   const scheduledTaskId = presentation?.scheduledTaskId;
@@ -875,6 +1103,9 @@ function QueuedRow(props: {
 
   return (
     <li
+      ref={setNodeRef}
+      style={{ transform: DndCSS.Translate.toString(transform), transition }}
+      className={cn(isDragging && "relative z-20 rounded-lg bg-background shadow-sm")}
       aria-label={gt`Queued message ${{ position: props.position }} of ${{ total: props.total }}, not sent`}
       aria-posinset={props.position}
       aria-setsize={props.total}
@@ -887,10 +1118,39 @@ function QueuedRow(props: {
           props.isEditing && "ring-1 ring-primary/60 ring-inset",
         )}
       >
-        <ComposerBanner.Icon className="text-muted-foreground tabular-nums">
-          {props.position}
+        <ComposerBanner.Icon aria-hidden={undefined} className="relative z-10">
+          {onMove ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  ref={setActivatorNodeRef}
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  className="touch-none"
+                  aria-label={gt`Move queued message ${{ position: props.position }} of ${{ total: props.total }}`}
+                  onPointerDown={(event) => {
+                    // The sensor ignores a press that something has already claimed.
+                    listeners?.onPointerDown?.(event);
+                    event.preventDefault();
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                    event.preventDefault();
+                    onMove(event.key === "ArrowUp" ? -1 : 1);
+                  }}
+                />
+              }
+              label={<T>Drag to move, or press the up and down arrow keys</T>}
+            >
+              <GripVerticalIcon aria-hidden />
+            </SharedTooltipTrigger>
+          ) : null}
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
+          <span aria-hidden className="me-0.5 flex-none text-muted-foreground tabular-nums">
+            {props.position}
+          </span>
+          {presentation ? <QueuedAuthorIcon attribution={presentation.attribution} /> : null}
           <QueuedSenderLabels presentation={presentation} agentTitle={senderTitle} />
           {props.thumbnails.length > 0 && line ? (
             <ImageIcon aria-hidden className="size-3 flex-none text-muted-foreground" />

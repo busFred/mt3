@@ -130,6 +130,18 @@ Accepted limits:
 - Phone apps without `heldUntil` show a held message or result as a paused queue. Resuming it there
   only starts it early.
 
+## A queued message that is being edited
+
+`editingSince` on a queued run keeps its text back, and a person's own messages after it
+(`runsHeldByEdit`). It has no timer, so whatever reads "queued" as "will run soon" must ask for it, or
+one forgotten edit holds up a restart, an update or a parent that waits for its children. The delivery
+order itself does not know about it: a new place that picks the next run has to skip these runs too.
+
+"Send all" (`queue.send-together`) writes the joined message and takes the others out in one step, so a
+refusal leaves the queue as it was. The run of the person's last message carries the rest: its model
+counts for all of them. A kind of message that needs a turn of its own must be refused in
+`queuedSendAuthor`, which the client asks too, so both agree on what the button sends.
+
 ## Questions without a card
 
 A turn that ends with a question no card asks gets one more turn that says so

@@ -23,6 +23,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
+  type QueuedSendChoice,
   type ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
@@ -313,6 +314,15 @@ export interface PromoteQueuedRunInput extends ThreadCommandInput {
 
 export interface CancelQueuedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
+}
+
+export interface HoldQueuedRunForEditInput extends ThreadCommandInput {
+  readonly runId: RunId;
+  readonly held: boolean;
+}
+
+export interface SendQueueTogetherInput extends ThreadCommandInput {
+  readonly choice: QueuedSendChoice;
 }
 
 export interface ReorderQueuedRunInput extends ThreadCommandInput {
@@ -1374,6 +1384,33 @@ export const cancelQueuedRun = Effect.fn("EnvironmentCommands.cancelQueuedRun")(
     threadId: input.threadId,
     runId: input.runId,
   });
+});
+
+export const holdQueuedRunForEdit = Effect.fn("EnvironmentCommands.holdQueuedRunForEdit")(
+  function* (input: HoldQueuedRunForEditInput) {
+    return yield* resendAfterSocketLoss(
+      dispatch({
+        type: "queued-run.hold-for-edit",
+        commandId: yield* allocateCommandId(input),
+        threadId: input.threadId,
+        runId: input.runId,
+        held: input.held,
+      }),
+    );
+  },
+);
+
+export const sendQueueTogether = Effect.fn("EnvironmentCommands.sendQueueTogether")(function* (
+  input: SendQueueTogetherInput,
+) {
+  return yield* resendAfterSocketLoss(
+    dispatch({
+      type: "queue.send-together",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      choice: input.choice,
+    }),
+  );
 });
 
 export const reorderQueuedRun = Effect.fn("EnvironmentCommands.reorderQueuedRun")(function* (

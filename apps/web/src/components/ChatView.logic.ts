@@ -1572,6 +1572,8 @@ export function planComposerTurn(input: {
   readonly dispatchMode: ComposerDispatchMode;
   /** The turn starts a new provider session, so it neither compacts first nor steers. */
   readonly freshContext: boolean;
+  /** A queued message is being edited, elsewhere, so a new one waits behind it. */
+  readonly queueWaitsForEdit?: boolean;
 }) {
   const isFirstMessage =
     !input.sendQueuesBehindSetup && (!input.isServerThread || input.activeMessageCount === 0);
@@ -1612,6 +1614,8 @@ export function planComposerTurn(input: {
     shouldQueueBehindActiveRun:
       compactBeforeSend ||
       input.sendQueuesBehindSetup ||
+      (input.queueWaitsForEdit === true &&
+        (input.phase === "ready" || input.phase === "disconnected")) ||
       ((input.phase === "running" || input.phase === "connecting") && dispatchMode === "queue"),
   };
 }

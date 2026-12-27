@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ScheduledTaskId, RuntimeRequestId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
@@ -249,6 +250,141 @@ describe("Spec: Queue and Holds", () => {
       );
     },
   );
+
+  it.effect.each(["save", "cancel", "remove", "move"] as const)(
+    "keeps a message being edited and the user's later ones until %s, while agents' go on",
+    (end) => {
+      const story = Story.make({ name: `queue-edit-hold-${end}` });
+      const t1 = Thread.ref(`edit-hold-${end}`);
+      const fromLead = {
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: Thread.ref("lead"),
+      } as const;
+      return story(
+        Story.runningTurn(t1, "active"),
+        Story.when(
+          Thread.queue(t1, "OLD"),
+          Thread.queue(t1, "ALPHA", fromLead),
+          Thread.queue(t1, "SECOND"),
+          Thread.queue(t1, "BRAVO", fromLead),
+        ),
+        Story.when(Thread.holdForEdit(t1, 0)),
+        Story.emit(Provider.turnCompleted(t1)),
+        // The user's messages do not part the agents' ones they let pass.
+        Story.turnStarts(t1, /2 queued messages[\s\S]*ALPHA[\s\S]*BRAVO/),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed", "queued", "completed", "queued", "cancelled"]),
+
+        // Another window's message keeps its place too, on an idle thread.
+        Story.when(Thread.send(t1, "THIRD")),
+        Story.runs(t1, ["completed", "queued", "completed", "queued", "cancelled", "queued"]),
+
+        Story.when(
+          end === "save"
+            ? Thread.editQueued(t1, 0, { text: "NEW" })
+            : end === "cancel"
+              ? Thread.holdForEdit(t1, 0, false)
+              : end === "remove"
+                ? Thread.cancelQueued(t1, 0)
+                : Thread.reorderQueued(t1, 1, 0),
+        ),
+        ...(end === "save" || end === "cancel"
+          ? [
+              Story.turnStarts(t1, end === "save" ? "NEW" : "OLD"),
+              Story.emit(Provider.turnCompleted(t1)),
+            ]
+          : []),
+        Story.turnStarts(t1, "SECOND"),
+        Story.emit(Provider.turnCompleted(t1)),
+        ...(end === "move"
+          ? [
+              Story.runs(t1, [
+                "completed",
+                "queued",
+                "completed",
+                "completed",
+                "cancelled",
+                "queued",
+              ]),
+            ]
+          : [Story.turnStarts(t1, "THIRD"), Story.emit(Provider.turnCompleted(t1))]),
+      );
+    },
+  );
+
+  it.effect.each(
+    (["running", "stopped"] as const).flatMap((state) =>
+      (["all", "mine", "agents"] as const).map((choice) => [choice, state] as const),
+    ),
+  )("sends %s waiting messages as one while the turn is %s", ([choice, state]) => {
+    const name = `queue-send-together-${choice}-${state}`;
+    const t1 = Thread.ref(name);
+    const fromLead = {
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: Thread.ref("lead"),
+    } as const;
+    const text = {
+      all: /4 queued messages that the user sent together[\s\S]*by the user\.\]\nFIRST[\s\S]*ALPHA[\s\S]*by the user\.\]\nSECOND[\s\S]*BRAVO$/,
+      mine: /^FIRST\n\nSECOND$/,
+      agents: /^\[T3 Code: 2 queued messages[\s\S]*ALPHA[\s\S]*BRAVO$/,
+    }[choice];
+    const left = {
+      all: ["cancelled", "cancelled", "queued", "cancelled", "cancelled"],
+      mine: ["cancelled", "queued", "queued", "cancelled", "queued"],
+      agents: ["queued", "cancelled", "queued", "queued", "cancelled"],
+    }[choice] as ReadonlyArray<"cancelled" | "queued">;
+    const sent = { all: 3, mine: 3, agents: 4 }[choice];
+    return Story.make({ name })(
+      Story.runningTurn(t1, "active"),
+      Story.when(
+        Thread.queue(t1, "FIRST"),
+        Thread.queue(t1, "ALPHA", fromLead),
+        Thread.queue(t1, "EDITED"),
+        Thread.queue(t1, "SECOND"),
+        Thread.queue(t1, "BRAVO", fromLead),
+      ),
+      Story.when(Thread.holdForEdit(t1, 2)),
+      ...(state === "running"
+        ? [
+            Story.when(Thread.sendTogether(t1, choice)),
+            Story.call(Provider.steerTurn, { threadId: t1, text }),
+            Story.succeed(Provider.steerTurn),
+            Story.runs(t1, ["running", ...left]),
+          ]
+        : [
+            Story.when(Thread.stop(t1)),
+            Story.turnInterrupts(t1),
+            Story.when(Thread.sendTogether(t1, choice)),
+            Story.turnStarts(t1, text),
+            Story.runs(t1, [
+              "interrupted",
+              ...left.map((status, index) =>
+                index === sent
+                  ? ("running" as const)
+                  : status === "cancelled"
+                    ? ("cancelled:held" as const)
+                    : status,
+              ),
+            ]),
+          ]),
+    );
+  });
+
+  it.effect("keeps every waiting message when they are too long to go out as one", () => {
+    const t1 = Thread.ref("queue-send-together-refused");
+    const long = "x".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS - 1);
+    return Story.make({ name: "queue-send-together-refused" })(
+      Story.runningTurn(t1, "active"),
+      Story.when(Thread.queue(t1, long), Thread.queue(t1, "SECOND")),
+      Story.when(Thread.sendTogether(t1, "all")),
+      Story.rejected("OrchestratorDispatchError", /too long/),
+      Story.runs(t1, ["running", "queued", "queued"]),
+      Story.when(Thread.sendTogether(t1, "agents")),
+      Story.rejected("OrchestratorDispatchError", /No queued message/),
+    );
+  });
 
   it.effect("edits, re-targets provider/model, and removes queued runs", () => {
     const story = Story.make({

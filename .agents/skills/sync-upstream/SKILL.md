@@ -921,6 +921,43 @@ appears or moves on hover, and shortcuts are only in the hints. Expect `0`:
 grep -cE 'group-hover/queued|<Kbd' apps/web/src/components/chat/QueuedRunsControl.tsx
 ```
 
+**A queue row starts with its grip**, then the number, a person or a robot for who wrote it, and the text. Only the
+six dots drag, by mouse and touch, and the arrow keys on them move the row by one. There are no arrow buttons.
+A message that cannot move has no grip. Expect a passing test, then `0` and `2`:
+
+```bash
+vp test run apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx -t 'on its grip'
+grep -cE 'ChevronUpIcon|queuedRunMoves' apps/web/src/components/chat/QueuedRunsControl.tsx
+grep -c 'QueuedAuthorIcon' apps/web/src/components/chat/QueuedRunsControl.tsx
+```
+
+**A queued message that is being edited is not sent** ("mine wait, agents' go on"): the person's own messages
+after it wait too, agents' go on, bundled as always. The hold is on the server and has no timer. It ends with
+save, cancel, Send now or remove, by whoever does it, and an idle session goes on at once. Saving and letting
+go are one write, so the old text never goes out. A row edited elsewhere says so and has **Stop editing**. An
+agent sees the state in `t3_queue` and cannot change a message that is being edited. A server without
+`queuedRunEditHold` sends it as before. Expect passing tests, then `5` and `2`:
+
+```bash
+vp test run packages/shared/src/queuedRunEditHold.test.ts
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'message being edited'
+grep -n 'runsHeldByEdit(' apps/server/src/orchestration-v2/Orchestrator.ts packages/client-runtime/src/state/threadWorkflows.ts | grep -c .
+grep -rn 'queuedRunEditHold: true\|\.queuedRunEditHold === true' apps/server/src apps/web/src | grep -c .
+```
+
+**One button sends the queue**: "Send all" at the top right of the queue, with an arrow for "Send mine" and
+"Send agents'" only when both kinds wait. The menu has these three plain lines and nothing else, no item
+deletes anything, nothing is called "clear", and the button does not stand above the first row's ✕. The chosen
+messages go out as one, in one server write. Each part says who wrote it, for the agent and in the chat. What is
+being edited stays. Expect passing tests, then `3` and `0`:
+
+```bash
+vp test run packages/shared/src/queuedSendTogether.test.ts
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'waiting messages as one|too long to go out'
+grep -cE '(all|mine|agents): gt`Send ' apps/web/src/components/chat/SendQueueTogether.tsx
+grep -ciE 'clear|remove|MenuItemDetail' apps/web/src/components/chat/SendQueueTogether.tsx
+```
+
 **Drafts and timed messages belong to a session** and stand in a bar above the message box, below the
 queue, in the VS Code-like layout. The arrow right of Send, Ctrl+S and the command palette save the
 message, now or with a time; "Send at" has one box for date and time that also works by typing. Ctrl+S in
