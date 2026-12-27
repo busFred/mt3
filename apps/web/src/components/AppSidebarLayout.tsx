@@ -543,13 +543,14 @@ export function AppSidebarLayout({
         style={sidebarProviderStyle}
       >
         {layout ? (
-          <>
+          <layout.FrameBarProvider windowId={0}>
             <layout.ChatPaneTitleBar tabsRef={setTabsSlot} settingsOpen={settingsOpen} />
             <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background) [&>[data-slot=sidebar-inset]]:h-auto">
               {sidebar}
+              {settingsOpen ? null : <layout.FrameBarHandle />}
               <layout.ChatPaneTabsSlot value={tabsSlot}>{children}</layout.ChatPaneTabsSlot>
             </div>
-          </>
+          </layout.FrameBarProvider>
         ) : (
           <>
             {sidebar}

@@ -25,6 +25,8 @@ import {
   hasRoomForThreads,
   readWorkspaceRecords,
   removeWorkspace,
+  WORKSPACE_COLORS,
+  workspaceMark,
   writeWorkspace,
 } from "./workspaces.ts";
 
@@ -140,4 +142,14 @@ it("drops a deleted thread, and later the mark that it was there", () => {
   );
   const merged = mergeEverywhere(forgotten, later, START + 100 * DAY);
   expect(merged["workspace.one.hidden@item:pgx/proxy"]).toBeUndefined();
+});
+
+it("keeps a chosen color, and gives the others one that never changes", () => {
+  const [plain] = readWorkspaceRecords(created);
+  expect(workspaceMark(plain!)).toEqual(workspaceMark({ ...plain!, name: "Settings redesign v2" }));
+  expect(Object.values(WORKSPACE_COLORS)).toContain(workspaceMark(plain!).color);
+  const chosen = changeWorkspace(created, "one", { kind: "color", color: "rose" }, START + 1);
+  const server = onServer(DEFAULT_SERVER_SETTINGS, chosen, START + 1);
+  const [workspace] = readWorkspaceRecords(server.everywhere);
+  expect(workspaceMark(workspace!)).toEqual({ color: WORKSPACE_COLORS.rose, letters: "SE" });
 });

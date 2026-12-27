@@ -263,6 +263,7 @@ export const CLIENT_SETTING_TRAVEL = {
   snapShotFlash: "shared",
   snapShotAnimations: "shared",
   wordWrap: "shared",
+  titleBarSearch: "shared",
   // Hides emails and keys on screen.
   broadcastMode: "power",
   mathRenderingEnabled: "shared",

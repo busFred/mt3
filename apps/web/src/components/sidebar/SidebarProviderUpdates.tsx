@@ -23,7 +23,8 @@ import { CircleDoneIcon } from "~/components/ui/done-icon";
 const DONE_VISIBLE_MS = 3_000;
 
 const isActive = ({ status }: ProviderUpdateRow) => status === "running" || status === "waiting";
-const needsUser = ({ status }: ProviderUpdateRow) => status === "failed" || status === "unchanged";
+export const needsUser = ({ status }: ProviderUpdateRow) =>
+  status === "failed" || status === "unchanged";
 
 /** This machine's agent updates: the ones going on, and results the user has not seen or dismissed. */
 export function useProviderUpdates() {
@@ -107,36 +108,86 @@ function UpdateRow({ row }: { readonly row: ProviderUpdateRow }) {
   );
 }
 
-/** Stands in for the update button while agents update; a failure keeps it until it is dismissed. */
-export function SidebarProviderUpdateButton({
-  rows,
-  updating,
-  dismiss,
-}: ReturnType<typeof useProviderUpdates>) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const problems = rows.filter(needsUser);
-  const doneKeys = rows
-    .filter(({ status }) => status === "done")
-    .map(({ dismissKey }) => dismissKey);
-  const donePassed = !updating && !open && doneKeys.length > 0 ? doneKeys.join("|") : null;
-  const dismissDone = useEffectEvent(() => dismiss(rows.filter(({ status }) => status === "done")));
+type ProviderUpdates = ReturnType<typeof useProviderUpdates>;
+
+/** Takes finished updates off once the user could see them. */
+export function usePassedUpdates(
+  { rows, updating, dismiss }: ProviderUpdates,
+  /** False while the user reads them. */
+  canPass: boolean,
+) {
+  const done = rows.filter(({ status }) => status === "done");
+  const donePassed =
+    !updating && canPass && done.length > 0
+      ? done.map(({ dismissKey }) => dismissKey).join("|")
+      : null;
+  const dismissDone = useEffectEvent(() => dismiss(done));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timer that takes finished updates off the button after the user could see them
   useEffect(() => {
     if (donePassed === null) return;
     const timer = window.setTimeout(dismissDone, DONE_VISIBLE_MS);
     return () => window.clearTimeout(timer);
   }, [donePassed]);
+}
 
-  if (rows.length === 0) return null;
+export function useProviderUpdateLabel({
+  rows,
+  updating,
+}: Pick<ProviderUpdates, "rows" | "updating">) {
+  const gt = useGT();
   const names = (some: ReadonlyArray<ProviderUpdateRow>) => some.map(({ name }) => name).join(", ");
-  const failedNames = names(problems);
-  const label = updating
+  const failedNames = names(rows.filter(needsUser));
+  return updating
     ? gt`Updating ${{ agents: names(rows.filter(isActive)) }}`
-    : problems.length > 0
+    : failedNames !== ""
       ? gt`Not updated: ${{ agents: failedNames }}`
       : gt`Updated ${{ agents: names(rows) }}`;
+}
+
+/** The agents one by one, and what can be done about those that did not update. */
+export function ProviderUpdateDetails({
+  rows,
+  dismiss,
+  onLeave,
+}: Pick<ProviderUpdates, "rows" | "dismiss"> & { readonly onLeave: () => void }) {
+  const navigate = useNavigate();
+  const problems = rows.filter(needsUser);
+  return (
+    <>
+      <ul className="flex flex-col gap-2 py-1">
+        {rows.map((row) => (
+          <UpdateRow key={row.key} row={row} />
+        ))}
+      </ul>
+      {problems.length > 0 ? (
+        <div className="mt-2 flex justify-end gap-1">
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              onLeave();
+              void navigate({ to: "/settings/providers" });
+            }}
+          >
+            <T>Open settings</T>
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => dismiss(problems)}>
+            <T>Dismiss</T>
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** Stands in for the update button while agents update; a failure keeps it until it is dismissed. */
+export function SidebarProviderUpdateButton({ rows, updating, dismiss }: ProviderUpdates) {
+  const [open, setOpen] = useState(false);
+  const problems = rows.filter(needsUser);
+  usePassedUpdates({ rows, updating, dismiss }, !open);
+  const label = useProviderUpdateLabel({ rows, updating });
+
+  if (rows.length === 0) return null;
   // An update tells no percentage, so one going on counts as half.
   const progress = rows.reduce(
     (sum, row) => sum + (row.status === "running" ? 0.5 : isActive(row) ? 0 : 1),
@@ -181,28 +232,7 @@ export function SidebarProviderUpdateButton({
           ) : null}
         </PopoverTrigger>
         <PopoverPopup side="top" align="end" width="md" padding="compact" aria-label={label}>
-          <ul className="flex flex-col gap-2 py-1">
-            {rows.map((row) => (
-              <UpdateRow key={row.key} row={row} />
-            ))}
-          </ul>
-          {problems.length > 0 ? (
-            <div className="mt-2 flex justify-end gap-1">
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  setOpen(false);
-                  void navigate({ to: "/settings/providers" });
-                }}
-              >
-                <T>Open settings</T>
-              </Button>
-              <Button size="xs" variant="ghost" onClick={() => dismiss(problems)}>
-                <T>Dismiss</T>
-              </Button>
-            </div>
-          ) : null}
+          <ProviderUpdateDetails rows={rows} dismiss={dismiss} onLeave={() => setOpen(false)} />
         </PopoverPopup>
       </Popover>
     </SidebarMenuItem>

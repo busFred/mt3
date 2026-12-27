@@ -61,7 +61,7 @@ import {
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
-import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
+import { SidebarUpdateCapsule, useUpdateRunView } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import { machineWorkAtom } from "./machineWork";
 import {
@@ -262,6 +262,8 @@ export async function confirmAndInstallLocalUpdate(
   await installLocalUpdate(bridge, version);
 }
 
+export const DISMISSED_MANUAL_UPDATE_KEY = "t3code:dismissed-manual-update";
+
 function ManualUpdateNotice({
   version,
   channel,
@@ -271,7 +273,7 @@ function ManualUpdateNotice({
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const [dismissed, dismiss] = useLocalStorage("t3code:dismissed-manual-update", "", Schema.String);
+  const [dismissed, dismiss] = useLocalStorage(DISMISSED_MANUAL_UPDATE_KEY, "", Schema.String);
   if (dismissed === version) return null;
   const title = gt`Update ${{ version }} available`;
   return (
@@ -312,7 +314,8 @@ export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
 
-function SidebarUpdateControl() {
+/** Everything about updates that a window shows. Mounted once in a window, as it holds the dialog. */
+export function useUpdateControl(progressPlace: string, answersSettings = true) {
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
@@ -324,10 +327,6 @@ function SidebarUpdateControl() {
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [updateChoice, setUpdateChoice] = useState<UpdateChoice | null>(null);
   const [checkAnimationKey, setCheckAnimationKey] = useState(0);
-  const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
-  const suppressReleaseNotesFocusOpen = useRef(false);
-  const releaseNotesPopupRef = useRef<HTMLDivElement>(null);
-  const releaseNotesTriggerId = useId();
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
   const updateStatus = state?.enabled ? state.status : undefined;
@@ -416,24 +415,9 @@ function SidebarUpdateControl() {
         ? isDesktopUpdateButtonDisabled(state)
         : !canCheckForUpdate(state);
   const isInteractionDisabled = disabled || isActionPending || isRunningEverything;
-  const showReleaseNotesPopover =
-    !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
-
-  const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
-  const [releaseNotesTriggerFocusVisible, setReleaseNotesTriggerFocusVisible] = useState(false);
-  // Release notes close when they stop applying, and open when they start
-  // applying while the trigger already holds keyboard focus.
-  const [releaseNotesShownBefore, setReleaseNotesShownBefore] = useState(showReleaseNotesPopover);
-  if (releaseNotesShownBefore !== showReleaseNotesPopover) {
-    setReleaseNotesShownBefore(showReleaseNotesPopover);
-    setReleaseNotesOpen(showReleaseNotesPopover && releaseNotesTriggerFocusVisible);
-  }
-
   const openUpdateWindow = () => {
     const bridge = window.desktopBridge;
     setUpdateChoice(NO_UPDATE_CHOICE);
-    // A screen reader's press can move focus to the dialog without Base UI closing the popover.
-    setReleaseNotesOpen(false);
     setIsConfirmingEverything(true);
     refreshMachineAppReports(everything.machines);
     // Machines that still cache an older latest version add their rows while the dialog is open.
@@ -466,7 +450,6 @@ function SidebarUpdateControl() {
     }
 
     if (action === "install") {
-      setReleaseNotesOpen(false);
       void confirmAndInstallLocalUpdate(bridge, state).finally(() => setIsActionPending(false));
       return;
     }
@@ -505,19 +488,23 @@ function SidebarUpdateControl() {
   };
 
   // Unlike the button, this always answers: with the window, also when there is nothing to update.
-  const chooseUpdates = useEffectEvent(() => {
+  const chooseUpdates = () => {
     if (isRunningEverything || isDownloading) {
       toastManager.add({
         type: "info",
         title: isRunningEverything ? gt`An update is running` : tooltip,
-        description: gt`The update button in the sidebar shows how far it is.`,
+        description: progressPlace,
       });
       return;
     }
     openUpdateWindow();
-  });
+  };
+  const onRequested = useEffectEvent(chooseUpdates);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the settings window's "Choose what to update" arrives from another window
-  useEffect(() => onUpdateChoiceRequested(() => chooseUpdates()), []);
+  useEffect(
+    () => (answersSettings ? onUpdateChoiceRequested(() => onRequested()) : undefined),
+    [answersSettings],
+  );
 
   const runEverything = async () => {
     if (!everything.hasUpdates && localUpdateVersion === null) return;
@@ -624,55 +611,127 @@ function SidebarUpdateControl() {
     (state.status === "error" || providerCheckFailed) &&
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
+  const local: UpdateRunLocalState =
+    run === null || run.localVersion === null
+      ? null
+      : state?.status === "downloading"
+        ? { status: "downloading", percent: state.downloadPercent }
+        : { status: "waiting" };
+  const restartsLocal =
+    run !== null &&
+    run.localVersion === null &&
+    action === "install" &&
+    localUpdateVersion !== null &&
+    window.desktopBridge !== undefined;
+  const onRestart = restartsLocal
+    ? async () => {
+        saveUpdateEverythingResult({
+          localVersion: localUpdateVersion,
+          updatedServers: 0,
+          updatedProviders: 0,
+          failures: [],
+          restarting: [],
+        });
+        if (!(await installLocalUpdate(window.desktopBridge!, localUpdateVersion))) {
+          clearSavedUpdateEverythingResult();
+        }
+      }
+    : undefined;
+
+  return {
+    state,
+    run,
+    runView: useUpdateRunView(run, everything.machines, local),
+    onRestart,
+    summary: everything.summary,
+    version: everything.version ?? localUpdateVersion,
+    providerUpdates,
+    manualVersion,
+    canRetryUpdateCheck,
+    checkFailure:
+      state?.status === "error"
+        ? (state.message ?? gt`Update check failed.`)
+        : gt`Some agents could not be checked.`,
+    confirmDialog,
+    chooseUpdates,
+    handleAction,
+    disabled,
+    isInteractionDisabled,
+    isDownloading,
+    /** Whether something can be installed now. */
+    isReady: run === null && !isDownloading && (action !== "none" || everything.hasUpdates),
+    showUpdateDetails,
+    showUpdateIconState,
+    showCheckIcon,
+    isCheckAnimating: showCheckIcon && !prefersReducedMotion,
+    checkAnimationKey,
+    handleCheckAnimationIteration,
+    iconStatus,
+    idleTooltip,
+    tooltip,
+  };
+}
+
+function SidebarUpdateControl() {
+  const gt = useGT();
+  const {
+    state,
+    run,
+    runView,
+    onRestart,
+    providerUpdates,
+    manualVersion,
+    canRetryUpdateCheck,
+    confirmDialog,
+    handleAction,
+    disabled,
+    isInteractionDisabled,
+    showUpdateDetails,
+    showUpdateIconState,
+    showCheckIcon,
+    isCheckAnimating,
+    checkAnimationKey,
+    handleCheckAnimationIteration,
+    iconStatus,
+    idleTooltip,
+    tooltip,
+  } = useUpdateControl(gt`The update button in the sidebar shows how far it is.`);
+  const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
+  const suppressReleaseNotesFocusOpen = useRef(false);
+  const releaseNotesPopupRef = useRef<HTMLDivElement>(null);
+  const releaseNotesTriggerId = useId();
+  const showReleaseNotesPopover =
+    run === null && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
+
+  const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
+  const [releaseNotesTriggerFocusVisible, setReleaseNotesTriggerFocusVisible] = useState(false);
+  // Release notes close when they stop applying, and open when they start
+  // applying while the trigger already holds keyboard focus.
+  const [releaseNotesShownBefore, setReleaseNotesShownBefore] = useState(showReleaseNotesPopover);
+  if (releaseNotesShownBefore !== showReleaseNotesPopover) {
+    setReleaseNotesShownBefore(showReleaseNotesPopover);
+    setReleaseNotesOpen(showReleaseNotesPopover && releaseNotesTriggerFocusVisible);
+  }
+
   let control: ReactNode = null;
   if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
         downloadPercent={state?.downloadPercent ?? null}
-        isCheckAnimating={showCheckIcon && !prefersReducedMotion}
+        isCheckAnimating={isCheckAnimating}
         onCheckAnimationIteration={handleCheckAnimationIteration}
         status={iconStatus}
       />
     );
 
-    if (run !== null) {
-      const local: UpdateRunLocalState =
-        run.localVersion === null
-          ? null
-          : state?.status === "downloading"
-            ? { status: "downloading", percent: state.downloadPercent }
-            : { status: "waiting" };
+    if (runView !== null) {
       control = (
         <SidebarMenuItem
           data-sidebar-update=""
           className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
         >
-          <SidebarUpdateCapsule
-            run={run}
-            current={everything.machines}
-            local={local}
-            icon={statusIcon}
-            {...(run.localVersion === null &&
-            action === "install" &&
-            localUpdateVersion !== null &&
-            window.desktopBridge
-              ? {
-                  onRestart: async () => {
-                    saveUpdateEverythingResult({
-                      localVersion: localUpdateVersion,
-                      updatedServers: 0,
-                      updatedProviders: 0,
-                      failures: [],
-                      restarting: [],
-                    });
-                    if (!(await installLocalUpdate(window.desktopBridge!, localUpdateVersion))) {
-                      clearSavedUpdateEverythingResult();
-                    }
-                  },
-                }
-              : {})}
-          />
+          <SidebarUpdateCapsule view={runView} icon={statusIcon} onRestart={onRestart} />
         </SidebarMenuItem>
       );
     } else {
@@ -698,7 +757,11 @@ function SidebarUpdateControl() {
                 ),
             disabled && !showUpdateIconState && "opacity-60",
           )}
-          onClick={handleAction}
+          onClick={() => {
+            // A press can move focus to the dialog without Base UI closing the popover.
+            setReleaseNotesOpen(false);
+            void handleAction();
+          }}
           onBlur={() => {
             suppressReleaseNotesFocusOpen.current = false;
             setReleaseNotesTriggerFocusVisible(false);

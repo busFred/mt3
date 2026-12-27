@@ -9,7 +9,9 @@ export {
   SidebarSessionFamily,
 } from "./sidebar/SidebarSessionChildren";
 export { sessionScopeKey } from "./sidebar/sidebarSessionChildren.logic";
-export { UsageLimitsHover } from "./usage/UsageLimitsHover";
+export { FrameBarHandle } from "./frameBar/FrameBarHandle";
+export { FrameBarProvider } from "./frameBar/FrameBarProvider";
+export { FrameBarRow } from "./frameBar/FrameBarRow";
 export {
   canMoveToNewWindow,
   closeMissingChatTab,
@@ -28,6 +30,7 @@ export {
   moveTabToMainWindow,
   moveTabToNewWindow,
   openInPane,
+  openListTab,
   openMachineTerminal,
   paneIdInUse,
   setThreadDrawerOpen,

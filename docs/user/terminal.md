@@ -7,7 +7,7 @@ T3 Code includes integrated terminals running on the environment's host machine,
 In the VS Code-like layout, **Terminal** in a group's **+** menu opens a terminal in the chat's folder, as a tab. Rest on it to pick another place:
 
 - **One of your machines.** The chat's machine is first. On another machine the terminal starts in the same project if that machine has it, otherwise in your home folder. Machines that are not connected are listed but off. The tab names the machine.
-- **Drawer below the chat**, which has a tick while it is open.
+- **Drawer below the chat**, which has a tick while it is open. The terminal button at the bottom right of the session list shows and hides the same drawer; what runs in it goes on.
 
 **New terminal…** in the command palette lists the same places. It works without a chat too.
 

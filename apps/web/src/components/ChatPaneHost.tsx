@@ -55,7 +55,9 @@ import {
   openChatInWindow,
   openChatPaneTarget,
   openDraftToSide,
+  openListTab,
   ownerChatKeys,
+  paneIdInUse,
   paneTabThreadRef,
   readToolSurface,
   registerToolTabCloser,
@@ -114,7 +116,8 @@ import { useResizeDrag } from "../hooks/useResizeDrag";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
-import { isMachineTerminals } from "../machineTerminals";
+import { isListTabs, listLinkOf } from "../listTabs";
+import { hasNoThread } from "../machineTerminals";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
@@ -725,7 +728,7 @@ function ToolPaneTab({
         label={
           <div className="flex flex-col gap-0.5">
             <span>{surface?.kind === "file" ? surface.relativePath : title}</span>
-            {scopedThreadKey(threadRef) === lastChatThreadKey ? null : (
+            {scopedThreadKey(threadRef) === lastChatThreadKey || isListTabs(threadRef) ? null : (
               <span className="text-muted-foreground">
                 <ToolTabOwner tab={tab} />
               </span>
@@ -1672,6 +1675,7 @@ export function PaneWindow({
             <ComposerHandleContext value={composerRef}>
               <WorkspaceFrame
                 workspaceId={workspaceId}
+                windowId={windowId}
                 named={named}
                 target={
                   tab && isChatTab(tab) ? tab : threadRef ? { kind: "server", threadRef } : null
@@ -1714,6 +1718,8 @@ function PaneWindowTitle({ tab }: { readonly tab: PaneTab }) {
  */
 function createPaneWindowRouter(router: AppRouter, windowId: number): AppRouter {
   const navigate = (options: NavigateOptions) => {
+    const list = listLinkOf(router, options);
+    if (list) return openListTab(list, paneIdInUse(windowId));
     const location = router.buildLocation(options);
     const target = resolveThreadRouteTarget(router.matchRoutes(location).at(-1)?.params ?? {});
     if (target === null || findChatWindow(target, windowId) === MAIN_PANE_WINDOW) {
@@ -1799,7 +1805,7 @@ function PaneGrid({
   const isLive = (pane: ChatPane) => pane.activeTabKey !== null && liveKeys.has(pane.activeTabKey);
   const tabOwners = new Map<string, { threadRef: ScopedThreadRef; hasTools: boolean }>();
   for (const tab of panes.flatMap((pane) => pane.tabs)) {
-    if (tab.kind === "draft" || isMachineTerminals(tab.threadRef)) continue;
+    if (tab.kind === "draft" || hasNoThread(tab.threadRef)) continue;
     const key = scopedThreadKey(tab.threadRef);
     const hasTools = tab.kind === "tool" || tabOwners.get(key)?.hasTools === true;
     tabOwners.set(key, { threadRef: tab.threadRef, hasTools });

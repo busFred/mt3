@@ -40,9 +40,11 @@ Every session starts closed. Only its arrow opens or closes it, and T3 Code reme
 
 Click a chat to preview it. The next preview replaces the italic tab. Double-click the row or tab, or send a message, to keep it. Double-click a tab you already keep to give its group most of the window; double-click again to share the space evenly. Ctrl-click (Command-click on macOS) or middle-click to open a tab and keep it immediately.
 
-The tabs are in the title bar, over the session list too. Groups side by side each have theirs over themselves, and a group below another one keeps its own row. Drag the window by the free room beside the tabs; a double-click there maximizes it. The arrow at the right end of a group's tabs lists all of them, with the choices to split, maximize, or close the group. Click **×**, middle-click, or press `Delete` to close a tab in that list. Search (the command palette) is the first icon at the bottom of the session list.
+The tabs are in the title bar, over the session list too. Groups side by side each have theirs over themselves, and a group below another one keeps its own row. Drag the window by the free room beside the tabs; a double-click there maximizes it. The arrow at the right end of a group's tabs lists all of them, with the choices to split, maximize, or close the group. Click **×**, middle-click, or press `Delete` to close a tab in that list. Search (the command palette) is the button after it, at the right of the title bar; **Settings → Keyboard** can hide it.
 
-Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. An empty group lists the same choices. Closing a chat leaves its tools open.
+The bar below the session list has a gear with a menu for the command palette, Settings, shortcuts, themes and updates; your usage limits; a bell for what is new, such as a ready update or a machine in trouble; and, at its right end, a button that shows and hides the terminal below the chat. While the session list is hidden, a small handle at the left edge of the window unfolds the same buttons. A mark on the handle says that the gear or the bell has something, in red after a failed update.
+
+Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. **Pull requests** and **Issues** belong to no chat, and a window has one tab of each. An empty group lists the same choices. Closing a chat leaves its tools open.
 
 A thread has the same menu wherever you right-click it: in the sessions list, on its tab, or on its header. To cite selected text or ask about it in a side chat, right-click the selection.
 
@@ -64,7 +66,7 @@ In the desktop app, drag a tab onto **New window**, which shows at the bottom of
 
 ### Workspace windows
 
-A workspace has a window of its own with a session list. Its name stands above the list; **⋯** beside it has **Edit** and **Delete workspace**. While the list is closed, point at the button that opens it to read the name. A session can be open there and in the main window at once: both show the same messages and unsent text.
+A workspace has a window of its own with a session list. Its name stands above the list; **⋯** beside it has **Edit** and **Delete workspace**. While the list is closed, point at the button that opens it to read the name. The line along the top edge and the button of the list have the workspace's color; change it with **Edit**. A session can be open there and in the main window at once: both show the same messages and unsent text.
 
 - Make one with **＋** beside **Workspaces** in the session list. Tick its projects: a project is one row, and ticking it covers its copies on all your machines, also ones you add later. Two different repositories with the same name show their owner. The suggested name follows the ticked projects until you type one.
 - Tick **No project**, the last row, for every session without a project, on all your machines and also later ones. Without it, such a session joins only when you add it or start it in the workspace's window.

@@ -50,9 +50,9 @@ type Strained = {
 
 const DISMISSALS_KEY = "t3code:host-pressure-dismissals";
 
-export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarning() {
+/** The machines that run short of memory, processor or disk, without the warnings the user hid. */
+export function useHostPressure() {
   const m = useMessages();
-  const dismissLabelId = useId();
   const configs = useServerConfigs();
   const pressures = useAtomValue(environmentHostPressureAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -71,14 +71,22 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
   });
   const only = strained.length === 1 ? strained[0]! : null;
   if (strained.length === 0) return null;
-  // One icon in the footer utility row, so warnings never shift the thread list above.
-  const fullTitle = m(
+  const title = m(
     only === null ? hostPressureSummary(strained) : hostPressureTitle(only.kinds[0]!, only.label),
   );
   // The click time, not the minute tick, so an hour is a full hour.
   const hide = (choice: HostPressureHide) =>
     setDismissals((current) => hideHostPressure(current, strained, choice, Date.now()));
-  const canHideUntilClear = canHideHostPressureUntilClear(strained);
+  return { strained, only, title, hide };
+}
+
+type HostPressureView = NonNullable<ReturnType<typeof useHostPressure>>;
+
+export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarning() {
+  const pressure = useHostPressure();
+  if (pressure === null) return null;
+  const { strained, title } = pressure;
+  // One icon in the footer utility row, so warnings never shift the thread list above.
   return (
     <SidebarMenuItem className="ms-auto shrink-0 [&+[data-sidebar-update]]:ms-0 @max-[14.5rem]:[&+[data-sidebar-update]]:-ms-0.5">
       <Popover>
@@ -89,67 +97,75 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
                 <SidebarMenuButton
                   size="icon"
                   type="button"
-                  aria-label={fullTitle}
+                  aria-label={title}
                   data-host-pressure={strained.map((entry) => entry.environmentId).join(" ")}
                 />
               }
             />
           }
-          label={fullTitle}
+          label={title}
         >
           <span className="inline-flex text-warning-foreground">
             <TriangleAlertIcon className="size-4" />
           </span>
         </SharedTooltipTrigger>
         <PopoverPopup side="top" align="end" padding="compact" width="md">
-          {only === null ? (
-            <MachinesDetails strained={strained} />
-          ) : (
-            <>
-              <KindExplanations
-                kinds={only.kinds}
-                pressure={only.pressure}
-                machineName={only.label}
-              />
-              <AgentList environmentId={only.environmentId} pressure={only.pressure} />
-            </>
-          )}
-          <div
-            role="group"
-            aria-labelledby={dismissLabelId}
-            className="mt-3 border-t border-border/60 pt-2"
-          >
-            <p id={dismissLabelId} className="text-xs text-muted-foreground">
-              <T>Dismiss notice</T>
-            </p>
-            <div className="-mx-2 mt-1 flex flex-col">
-              {canHideUntilClear ? (
-                <Button variant="ghost" size="compact" onClick={() => hide("untilClear")}>
-                  <CircleCheckIcon />
-                  <span className="me-auto">
-                    <T>Until it clears</T>
-                  </span>
-                </Button>
-              ) : null}
-              <Button variant="ghost" size="compact" onClick={() => hide("hour")}>
-                <ClockIcon />
-                <span className="me-auto">
-                  <T>For 1 hour</T>
-                </span>
-              </Button>
-              <Button variant="ghost" size="compact" onClick={() => hide("tomorrow")}>
-                <CalendarClockIcon />
-                <span className="me-auto">
-                  <T>Until tomorrow</T>
-                </span>
-              </Button>
-            </div>
-          </div>
+          <HostPressureDetails pressure={pressure} />
         </PopoverPopup>
       </Popover>
     </SidebarMenuItem>
   );
 });
+
+/** What runs short and why, the agents that use most of it, and how long to hide it. */
+export function HostPressureDetails({ pressure }: { readonly pressure: HostPressureView }) {
+  const { strained, only, hide } = pressure;
+  const dismissLabelId = useId();
+  const canHideUntilClear = canHideHostPressureUntilClear(strained);
+  return (
+    <>
+      {only === null ? (
+        <MachinesDetails strained={strained} />
+      ) : (
+        <>
+          <KindExplanations kinds={only.kinds} pressure={only.pressure} machineName={only.label} />
+          <AgentList environmentId={only.environmentId} pressure={only.pressure} />
+        </>
+      )}
+      <div
+        role="group"
+        aria-labelledby={dismissLabelId}
+        className="mt-3 border-t border-border/60 pt-2"
+      >
+        <p id={dismissLabelId} className="text-xs text-muted-foreground">
+          <T>Dismiss notice</T>
+        </p>
+        <div className="-mx-2 mt-1 flex flex-col">
+          {canHideUntilClear ? (
+            <Button variant="ghost" size="compact" onClick={() => hide("untilClear")}>
+              <CircleCheckIcon />
+              <span className="me-auto">
+                <T>Until it clears</T>
+              </span>
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="compact" onClick={() => hide("hour")}>
+            <ClockIcon />
+            <span className="me-auto">
+              <T>For 1 hour</T>
+            </span>
+          </Button>
+          <Button variant="ghost" size="compact" onClick={() => hide("tomorrow")}>
+            <CalendarClockIcon />
+            <span className="me-auto">
+              <T>Until tomorrow</T>
+            </span>
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
 
 function KindExplanations(props: {
   readonly kinds: ReadonlyArray<HostPressureKind>;

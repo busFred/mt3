@@ -322,6 +322,8 @@ export function resolveActiveReferenceCopyTarget(
         );
       }
       case "pull-requests":
+      case "pull-request-list":
+      case "issue-list":
       case "subagents":
       case "device":
       case "terminal":

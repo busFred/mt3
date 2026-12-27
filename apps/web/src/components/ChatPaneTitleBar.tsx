@@ -1,13 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
+import { workspaceMark } from "@t3tools/shared/workspaces";
 import { useGT } from "gt-react";
 import * as Atom from "effect/reactivity/Atom";
+import { SearchIcon } from "lucide-react";
 import { createContext, useLayoutEffect, useRef } from "react";
+import { openCommandPalette } from "../commandPaletteBus";
+import { useClientSettings } from "../hooks/useSettings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarTrigger, useSidebar } from "./ui/sidebar";
 import { observeResize } from "../lib/observeResize";
+import { useWorkspace } from "../workspaces/data";
+import { useWorkspaceWindow } from "../workspaces/windows";
 
 export const EMPTY_CHAT_PANE_ATOM = Atom.make(null);
 
@@ -36,7 +43,7 @@ export function titleBarStripStyle(
   };
 }
 
-function SidebarToggle({ name }: { name: string | undefined }) {
+function SidebarToggle({ name, fill }: { name: string | undefined; fill: string | undefined }) {
   const gt = useGT();
   const { open } = useSidebar();
   const shortcut = shortcutLabelForCommand(
@@ -46,7 +53,12 @@ function SidebarToggle({ name }: { name: string | undefined }) {
   return (
     <SharedTooltipTrigger
       render={
-        <SidebarTrigger variant="ghost" className="me-1.5" aria-label={gt`Toggle main sidebar`} />
+        <SidebarTrigger
+          variant="ghost"
+          fill={fill}
+          className="me-1.5"
+          aria-label={gt`Toggle main sidebar`}
+        />
       }
       label={
         <>
@@ -60,6 +72,31 @@ function SidebarToggle({ name }: { name: string | undefined }) {
       }
       side="bottom"
     />
+  );
+}
+
+function SearchButton() {
+  const gt = useGT();
+  const shortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "commandPalette.toggle",
+  );
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="me-1.5 [-webkit-app-region:no-drag]"
+          aria-label={gt`Command Palette`}
+          onClick={() => openCommandPalette()}
+        />
+      }
+      label={shortcut ? gt`Command Palette (${{ shortcut }})` : gt`Command Palette`}
+      side="bottom"
+    >
+      <SearchIcon />
+    </SharedTooltipTrigger>
   );
 }
 
@@ -77,6 +114,9 @@ export function ChatPaneTitleBar({
   /** What the list is about, which its button tells while the list is closed. */
   name?: string | undefined;
 }) {
+  const workspace = useWorkspace(useWorkspaceWindow());
+  const hasSearch = useClientSettings((settings) => settings.titleBarSearch);
+  const color = workspace === null ? undefined : workspaceMark(workspace).color;
   const bar = useRef<HTMLElement>(null);
   const left = useRef<HTMLDivElement>(null);
   const right = useRef<HTMLDivElement>(null);
@@ -114,7 +154,7 @@ export function ChatPaneTitleBar({
         {hasSidebar ? (
           <>
             <span className="w-(--workspace-controls-left) shrink-0" />
-            <SidebarToggle name={name} />
+            <SidebarToggle name={name} fill={color} />
           </>
         ) : (
           <span className="shrink-0 [[data-popout-window-buttons]_&]:w-[var(--desktop-window-controls-inset,90px)]" />
@@ -122,13 +162,27 @@ export function ChatPaneTitleBar({
       </div>
       <div
         ref={right}
-        className={cn(
-          "absolute top-(--workspace-controls-top) right-0 bottom-0",
-          hasSidebar
-            ? "w-(--workspace-controls-right)"
-            : "w-3 wco:w-(--workspace-native-controls-inset)",
-        )}
-      />
+        dir="ltr"
+        className="absolute top-(--workspace-controls-top) right-0 bottom-0 flex items-center"
+      >
+        {hasSearch ? <SearchButton /> : null}
+        <span
+          className={cn(
+            "shrink-0",
+            hasSidebar
+              ? "w-(--workspace-controls-right)"
+              : "w-3 wco:w-(--workspace-native-controls-inset)",
+          )}
+        />
+      </div>
+      {color === undefined ? null : (
+        <div
+          aria-hidden
+          data-workspace-line=""
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1 forced-color-adjust-none"
+          style={{ backgroundColor: color }}
+        />
+      )}
     </header>
   );
 }

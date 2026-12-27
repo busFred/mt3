@@ -21,6 +21,20 @@ const ProjectValue = Schema.Struct({
 });
 const decodeProject = Schema.decodeUnknownOption(ProjectValue);
 
+/** Dark enough for white letters and icons on all of them. */
+export const WORKSPACE_COLORS = {
+  teal: "#1f6f73",
+  plum: "#7a3b77",
+  clay: "#96502f",
+  olive: "#666a24",
+  slate: "#4d5b6b",
+  rose: "#a03a5e",
+} as const;
+export type WorkspaceColor = keyof typeof WORKSPACE_COLORS;
+const COLOR_NAMES = Object.keys(WORKSPACE_COLORS) as ReadonlyArray<WorkspaceColor>;
+
+const isColor = Schema.is(Schema.Literals(COLOR_NAMES));
+
 export interface WorkspaceProjectRecord {
   /** `everywhereProjectKey` when it was added. */
   readonly key: string;
@@ -32,6 +46,8 @@ export interface WorkspaceProjectRecord {
 export interface WorkspaceRecord {
   readonly id: string;
   readonly name: string;
+  /** Only once somebody chose one; `workspaceMark` tells the color of any workspace. */
+  readonly color?: WorkspaceColor;
   readonly projects: ReadonlyArray<WorkspaceProjectRecord>;
   readonly threads: ReadonlySet<string>;
   readonly hidden: ReadonlySet<string>;
@@ -42,9 +58,29 @@ export type WorkspaceMember = "project" | "thread" | "hidden";
 /** One fact at a time, so two computers that change different things both win. */
 export type WorkspaceEntryChange =
   | { readonly kind: "name"; readonly name: string }
+  | { readonly kind: "color"; readonly color: WorkspaceColor }
   | { readonly kind: "project"; readonly project: WorkspaceProjectRecord }
   | { readonly kind: "thread" | "hidden"; readonly item: string }
   | { readonly kind: "remove"; readonly member: WorkspaceMember; readonly item: string };
+
+/** How a workspace is told apart at a glance: its color, and two letters to put on it. */
+export function workspaceMark({
+  id,
+  name,
+  color,
+}: Pick<WorkspaceRecord, "id" | "name" | "color">): {
+  readonly color: string;
+  readonly letters: string;
+} {
+  let index = 0;
+  for (const letter of id) {
+    index = (index * 31 + (letter.codePointAt(0) ?? 0)) % COLOR_NAMES.length;
+  }
+  return {
+    color: WORKSPACE_COLORS[color ?? COLOR_NAMES[index] ?? "slate"],
+    letters: (name.match(/[\p{L}\p{N}]\p{M}*/gu) ?? []).slice(0, 2).join("").toUpperCase(),
+  };
+}
 
 /** The workspaces nobody deleted, by name. */
 export function readWorkspaceRecords(entries: EverywhereSettings): ReadonlyArray<WorkspaceRecord> {
@@ -52,6 +88,7 @@ export function readWorkspaceRecords(entries: EverywhereSettings): ReadonlyArray
     string,
     {
       name?: string;
+      color?: WorkspaceColor;
       projects: Array<WorkspaceProjectRecord>;
       threads: Set<string>;
       hidden: Set<string>;
@@ -70,6 +107,7 @@ export function readWorkspaceRecords(entries: EverywhereSettings): ReadonlyArray
     }
     if ("fact" in parsed) {
       if (parsed.fact === "name" && typeof value === "string") workspace.name = value;
+      if (parsed.fact === "color" && isColor(value)) workspace.color = value;
     } else if (parsed.member === "project") {
       const project = Option.getOrUndefined(decodeProject(value));
       if (project !== undefined) workspace.projects.push({ key: parsed.item, ...project });
@@ -112,6 +150,10 @@ export function changeWorkspace(
         change.name.slice(0, MAX_NAME_LENGTH),
         { now },
       );
+    case "color":
+      return setEverywhereEntry(entries, `workspace.${id}.color`, EVERYWHERE, change.color, {
+        now,
+      });
     case "project": {
       const { key, name, copies } = change.project;
       return set("project", key, {
@@ -138,6 +180,7 @@ export function writeWorkspace(
   const { id } = workspace;
   const changes: ReadonlyArray<WorkspaceEntryChange> = [
     { kind: "name", name: workspace.name },
+    ...(workspace.color === undefined ? [] : [{ kind: "color" as const, color: workspace.color }]),
     ...workspace.projects.map((project) => ({ kind: "project" as const, project })),
     ...[...workspace.threads].map((item) => ({ kind: "thread" as const, item })),
     ...[...workspace.hidden].map((item) => ({ kind: "hidden" as const, item })),

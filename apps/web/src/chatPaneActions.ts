@@ -66,7 +66,8 @@ import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
 import { focusActiveDrawerTerminal, focusTerminal } from "./lib/terminalFocus";
 import { requestWorkspaceFocus } from "./lib/workspaceFocus";
 import { readLocalApi } from "./localApi";
-import { isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
+import { followListLink, LIST_TABS_REF, type ListLink, type ListTabKind } from "./listTabs";
+import { hasNoThread, machineTerminalsRef } from "./machineTerminals";
 import { randomUUID } from "./lib/utils";
 import { readThreadPreviewState } from "./previewStateStore";
 import {
@@ -119,11 +120,11 @@ function chatPaneRoute(target: ThreadRouteTarget) {
       };
 }
 
-const isMachineTab = (tab: PaneTab) => tab.kind === "tool" && isMachineTerminals(tab.threadRef);
+const hasNoChat = (tab: PaneTab) => tab.kind === "tool" && hasNoThread(tab.threadRef);
 
-/** The thread a tab belongs to. Null for a terminal without a chat. */
+/** The thread a tab belongs to. Null for a terminal without a chat, and a list. */
 export function paneTabThreadRef(tab: PaneTab): ScopedThreadRef | null {
-  if (isMachineTab(tab)) return null;
+  if (hasNoChat(tab)) return null;
   if (tab.kind !== "draft") return tab.threadRef;
   const drafts = useComposerDraftStore.getState();
   const draft = drafts.getDraftSession(tab.draftId);
@@ -161,18 +162,18 @@ export function chatPaneOwner(
   fallback: PaneTab | null,
 ): ScopedThreadRef | null {
   const tab = [activeChatTab(pane), lastFocusedChatTab(layout), fallback].find(
-    (candidate) => candidate && !isMachineTab(candidate),
+    (candidate) => candidate && !hasNoChat(candidate),
   );
   return tab ? paneTabThreadRef(tab) : null;
 }
 
 /**
- * The main window's URL for a tab. A URL names a chat, so a terminal without one keeps the chat
- * last used beside it. Null when there is none.
+ * The main window's URL for a tab. A URL names a chat, so a tool without one keeps the chat last
+ * used beside it. Null when there is none.
  */
 function paneTabLocation(tab: PaneTab, layout: ChatPaneLayout = currentChatPaneLayout()) {
   if (isChatTab(tab)) return { ...chatPaneRoute(tab), state: {} };
-  const chat = isMachineTab(tab)
+  const chat = hasNoChat(tab)
     ? (lastFocusedChatTab(layout) ?? (mainRouter ? routeTargetOf(mainRouter) : null))
     : threadChatTarget(tab.threadRef);
   return chat && { ...chatPaneRoute(chat), state: { chatPaneFocus: chatTabKey(tab) } };
@@ -371,8 +372,8 @@ export function openInPane(
 }
 
 /** The group an action goes to that names none: the focused one of the window in use. */
-export const paneIdInUse = () =>
-  focusedChatPane(currentChatPaneLayout(paneWindowInUse()))?.id ?? null;
+export const paneIdInUse = (windowId = paneWindowInUse()) =>
+  focusedChatPane(currentChatPaneLayout(windowId))?.id ?? null;
 
 /**
  * Opens a terminal without a chat on a machine, in `paneId` or else the group in use. Its viewport
@@ -401,6 +402,23 @@ export function openMachineTerminal(
   const tab: ToolTab = { kind: "tool", threadRef, surfaceId: `terminal:${terminalId}` };
   // Another page of the main window can be on screen, which hides the groups.
   if (mainRouter) void showPaneTab(mainRouter, tab, { windowId: paneWindowId(paneId) });
+}
+
+/**
+ * Shows the tab with every pull request or issue, in `paneId` or else the group in use. The one tab
+ * a window has is shown again, with the row a link names.
+ */
+export function openListTab(
+  { kind, search }: { readonly kind: ListTabKind; readonly search?: ListLink["search"] },
+  paneId = paneIdInUse(),
+): Promise<void> {
+  const tab: ToolTab = { kind: "tool", threadRef: LIST_TABS_REF, surfaceId: kind };
+  if (search) followListLink(kind, search, readToolSurface(tab) !== null);
+  const open = () => useRightPanelStore.getState().open(LIST_TABS_REF, kind);
+  if (paneId === null) open();
+  else openInPane(paneId, LIST_TABS_REF, open);
+  const windowId = paneId === null ? paneWindowInUse() : paneWindowId(paneId);
+  return mainRouter ? showPaneTab(mainRouter, tab, { windowId }) : Promise.resolve();
 }
 
 /** The terminals a thread has in its tabs. */

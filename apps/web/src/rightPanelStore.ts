@@ -34,6 +34,8 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "pull-request-list",
+  "issue-list",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -96,6 +98,9 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  /** Every pull request and every issue: tabs without a chat, see `listTabs.ts`. */
+  | { id: "pull-request-list"; kind: "pull-request-list" }
+  | { id: "issue-list"; kind: "issue-list" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -372,6 +377,10 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "pull-request-list":
+      return { id: "pull-request-list", kind };
+    case "issue-list":
+      return { id: "issue-list", kind };
     case "device":
       return { id: "device", kind };
   }

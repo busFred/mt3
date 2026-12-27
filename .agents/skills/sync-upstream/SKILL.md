@@ -313,9 +313,9 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as
 ```
 
 **Tabs are in the title bar in the VS Code-like layout,** in one row of 40 px over the whole window, with
-the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, nothing else.
-Search is the first icon at the bottom of the session list, before Settings, and the terminal drawer has no
-button: the "+" menu opens it. No name in the middle, no "New session", "New project" or clock there. Groups
+the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, then the
+search, then the window's own buttons, nothing else. The search is the window's, not a group's, and
+Settings, Keyboard can take it away; the shortcut stays. No name in the middle, no "New session", "New project" or clock there. Groups
 side by side each have their tabs over themselves; a lower group keeps its row. Some of the bar always stays free to drag the
 window by, and the session list never moves a tab. The group's menu is a down arrow, "All tabs and layout",
 as Firefox has it: it always lists the group's tabs first, also when all fit, with a field to find one from
@@ -324,8 +324,17 @@ and a passing test:
 
 ```bash
 git grep -nE 'TAB_FILTER_THRESHOLD = 8|label=\{gt`All tabs and layout`\}' -- apps/web/src/components/ChatPaneHost.tsx
-git grep -nE 'createPortal\(tabBar, titleBar\)|icon=\{<SearchIcon />\}' -- apps/web/src/components/ChatPaneHost.tsx apps/web/src/components/sidebar/SidebarChrome.tsx
+git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- apps/web/src/components/ChatPaneHost.tsx apps/web/src/components/ChatPaneTitleBar.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
+```
+
+**Pull requests and issues are tabs of the "+" menu in the VS Code-like layout,** R and I there, and never
+pages over the window. The palette, a link and their addresses open the same tab in the window that asked;
+a window has one of each, and a second opening only shows it, with its filters as they are. The other
+layouts keep the pages. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests as one tab'
 ```
 
 **A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
@@ -454,6 +463,17 @@ projects, then "a + 3 more". Expect one line each:
 ```bash
 grep -n '<WorkspaceHeading' apps/web/src/components/Sidebar.tsx
 grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
+```
+
+**A workspace has a color,** one of six dark ones, chosen where it is edited: a line along the top edge of
+its windows and the ground of the button for its list, nothing else in the window. A workspace nobody
+gave a color gets one from its id, the same on every computer. A window without a workspace has neither.
+The taskbar and the tray take the color and the two letters from `workspaceMark`. Expect a passing test
+and one line:
+
+```bash
+vp test run packages/shared/src/workspaces.test.ts -t 'chosen color'
+grep -n 'data-workspace-line' apps/web/src/components/ChatPaneTitleBar.tsx
 ```
 
 **Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open
@@ -590,7 +610,7 @@ vp test run apps/web/src/components/sidebar/threadSections.logic.test.ts apps/we
 vp test run apps/server/stories/ThreadFork.story.ts -t 'settles idle side chats|turns a side chat into a listed fork'
 vp test run apps/server/stories/QueueAndHolds.story.ts -t 'Messages held for later|does not wait on'
 vp test run apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx -t 'set aside'
-vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'after Choose'
+vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'answers the settings window'
 ```
 
 **A session opens only by its arrow,** never because a chat inside is shown or a session moves in the
@@ -946,8 +966,31 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
-**Agent updates** show on the update button, never as a bar over it. Expect no file from the first
-line, and passing tests:
+**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a bell and, at its
+right end, the terminal. Search, pull requests, issues, Wrapped and the update button are not there. The gear
+opens a menu like VS Code's, whose last line checks for updates or opens the update window. The bell lists
+what else stood there as a pill or a button: a ready, running or failed update, agent updates, host trouble,
+a broken tool server, Wrapped. New things upstream puts in the footer go into the bell, never into the row. A
+running or failed update also shows in words in the row, without opening anything. The terminal button shows
+and hides the drawer of the chat the window is on; its shells run on. Expect passing tests and one line each:
+
+```bash
+vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'
+grep -n '<layout.FrameBarRow />' apps/web/src/components/sidebar/SidebarChrome.tsx
+grep -n '<StatusText />' apps/web/src/components/frameBar/FrameBarRow.tsx
+```
+
+**With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a
+narrow strip of its own, so it covers no text. It unfolds when pointed at, focused or clicked, and its menus
+keep it open. A mark on it says that the bell or the gear has something, in red after a failed update. Main
+window and workspaces have one each. Expect these two files:
+
+```bash
+git grep -l '<layout.FrameBarHandle />\|<FrameBarHandle />' -- apps/web/src
+```
+
+**Agent updates** show on the update button, or in the bell of the VS Code-like layout, never as a bar over
+the footer. Expect no file from the first line, and passing tests:
 
 ```bash
 git ls-files 'apps/web/src/components/sidebar/SidebarProviderUpdatePill*'
@@ -991,8 +1034,8 @@ and saving the dialog never removes it.
 
 **What a window asks for happens in that window:** a click on a tab, a row, a link, a helper, a task's last
 session, a new chat, a dropped file or a dialog there never brings the main window forward or changes its
-tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, pull
-requests, issues, browser tabs) goes there. Expect a passing test and nothing from the second line:
+tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, browser
+tabs) goes there. Expect a passing test and nothing from the second line:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
@@ -1055,8 +1098,8 @@ vp test run apps/web/src/workspaces/members.test.ts -t 'without a project'
 grep -n 'key: "no-project//all"' apps/web/src/workspaces/members.ts
 ```
 
-**Workspaces are the same on all the owner's computers**, and the newest change of each name, project
-or thread wins, so two edits at once both stay. Open tabs and window positions stay per computer.
+**Workspaces are the same on all the owner's computers**, and the newest change of each name, color,
+project or thread wins, so two edits at once both stay. Open tabs and window positions stay per computer.
 Agents are not restricted by a workspace. Expect passing tests, and nothing from the other two lines:
 
 ```bash

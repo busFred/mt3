@@ -37,17 +37,19 @@ function useNow(intervalMs: number | null): number {
   return useSyncExternalStore(subscribe, () => Math.floor(Date.now() / step) * step);
 }
 
+const NO_MACHINES: UpdateEverythingRun["machines"] = [];
+
 function useUpdateRunMachineViews(
-  run: UpdateEverythingRun,
+  { machines }: Pick<UpdateEverythingRun, "machines">,
   current: ReadonlyArray<UpdateEverythingMachine>,
 ): ReadonlyArray<UpdateRunMachineView> {
   const m = useMessages();
   const updateStates = useAtomValue(
     environmentUpdateStatesAtom(
-      environmentIdsKey(run.machines.map(({ environmentId }) => environmentId)),
+      environmentIdsKey(machines.map(({ environmentId }) => environmentId)),
     ),
   );
-  return run.machines.map((machine, index) => {
+  return machines.map((machine, index) => {
     const updateState = updateStates[index]!;
     const status = resolveUpdateRunMachineStatus(machine, updateState);
     return {
@@ -86,50 +88,66 @@ function localStatusLabel(
   return resolve(msg("restarts after the servers"));
 }
 
-export function SidebarUpdateCapsule({
-  run,
-  current,
-  local,
-  icon,
-  onRestart,
-}: {
-  readonly run: UpdateEverythingRun;
+/** An update that runs, or its outcome until it is dismissed. */
+export function useUpdateRunView(
+  run: UpdateEverythingRun | null,
   /** Every server as it is now, to rebuild the retry of a row restored after a relaunch. */
-  readonly current: ReadonlyArray<UpdateEverythingMachine>;
-  readonly local: UpdateRunLocalState;
-  readonly icon: ReactNode;
-  readonly onRestart?: () => Promise<void>;
-}) {
-  const machines = useUpdateRunMachineViews(run, current);
+  current: ReadonlyArray<UpdateEverythingMachine>,
+  local: UpdateRunLocalState,
+) {
+  const machines = useUpdateRunMachineViews(run ?? { machines: NO_MACHINES }, current);
   const hasActiveMachine = machines.some(
     ({ status }) => status !== "done" && status !== "failed" && status !== "waiting",
   );
-  const now = useNow(run.phase === "countdown" ? 1_000 : hasActiveMachine ? 30_000 : null);
+  const now = useNow(run?.phase === "countdown" ? 1_000 : hasActiveMachine ? 30_000 : null);
   const gt = useGT();
   const m = useMessages();
-  const view = describeUpdateCapsule(run, machines, local, now, m);
   const updateServer = useServerUpdate();
+  if (run === null) return null;
+  const view = describeUpdateCapsule(run, machines, local, now, m);
   const failed = machines.some(({ status }) => status === "failed");
-  const settled = !hasActiveMachine && run.localVersion === null;
+  return {
+    run,
+    local,
+    machines,
+    now,
+    ...view,
+    failed,
+    settled: !hasActiveMachine && run.localVersion === null,
+    actionLabel:
+      view.action === "later" ? gt`Later` : view.action === "retry" ? gt`Retry` : gt`Dismiss`,
+    runAction: () => {
+      if (view.action === "later") postponeUpdateRestart();
+      else if (view.action === "retry") {
+        retryFailedUpdateRunServers(
+          updateServer,
+          new Map(
+            machines.flatMap(({ machine, restoredRetry }) =>
+              restoredRetry === null ? [] : [[machine.environmentId, restoredRetry] as const],
+            ),
+          ),
+          m,
+        );
+      } else dismissSettledUpdateRunMachines();
+    },
+  };
+}
+
+type UpdateRunView = NonNullable<ReturnType<typeof useUpdateRunView>>;
+
+export function SidebarUpdateCapsule({
+  view,
+  icon,
+  onRestart,
+}: {
+  readonly view: UpdateRunView;
+  readonly icon: ReactNode;
+  readonly onRestart?: (() => Promise<void>) | undefined;
+}) {
+  const m = useMessages();
+  const { run, now, actionLabel, runAction } = view;
   const restartSeconds = restartSecondsLeft(run, now);
   const compactCountdown = restartSeconds === null ? null : m(msg`${{ seconds: restartSeconds }}s`);
-
-  const actionLabel =
-    view.action === "later" ? gt`Later` : view.action === "retry" ? gt`Retry` : gt`Dismiss`;
-  const runAction = () => {
-    if (view.action === "later") postponeUpdateRestart();
-    else if (view.action === "retry") {
-      retryFailedUpdateRunServers(
-        updateServer,
-        new Map(
-          machines.flatMap(({ machine, restoredRetry }) =>
-            restoredRetry === null ? [] : [[machine.environmentId, restoredRetry] as const],
-          ),
-        ),
-        m,
-      );
-    } else dismissSettledUpdateRunMachines();
-  };
 
   return (
     <Popover>
@@ -194,76 +212,91 @@ export function SidebarUpdateCapsule({
         </span>
       </div>
       <PopoverPopup side="top" align="end" padding="compact" width="sm">
-        <div className="flex flex-col gap-1 text-xs">
-          {run.localVersion !== null ? (
-            <div className="flex items-center justify-between gap-3">
-              <span>
-                <T>This app</T>
-              </span>
-              <span className="text-muted-foreground tabular-nums">
-                {localStatusLabel(run, local, now, m)}
-              </span>
-            </div>
-          ) : onRestart ? (
-            <div className="flex items-center justify-between gap-3">
-              <span>
-                <T>This app</T>
-              </span>
-              <Button size="xs" variant="outline" onClick={() => void onRestart()}>
-                <T>Restart to update</T>
-              </Button>
-            </div>
-          ) : null}
-          {machines.map(({ machine, status, sessions }) => (
-            <div key={machine.environmentId} className="flex min-w-0 flex-col">
-              <div className="flex items-center justify-between gap-3">
-                <span dir="auto" className="truncate">
-                  {machine.label}
-                </span>
-                <span
-                  className={cn(
-                    "shrink-0 tabular-nums",
-                    status === "failed" ? "text-destructive" : "text-muted-foreground",
-                  )}
-                >
-                  {m(RUN_STATUS_LABELS[status])}
-                  {status !== "done" && status !== "failed" && status !== "waiting"
-                    ? ` ${formatUpdateElapsed(now - machine.startedAt, m)}`
-                    : ""}
-                </span>
-              </div>
-              {sessions !== undefined ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 text-muted-foreground">
-                    {waitingForStepsLabel(sessions, m)}
-                  </span>
-                  <UpdateNowButton environmentId={machine.environmentId} />
-                </div>
-              ) : null}
-              {machine.failure !== null ? (
-                <span className="break-words text-muted-foreground">
-                  <ServerUpdateErrorText message={machine.failure} />
-                </span>
-              ) : null}
-              {machine.note ? (
-                <span className="break-words text-muted-foreground">{machine.note}</span>
-              ) : null}
-            </div>
-          ))}
-          {view.action !== null ? (
-            <div className="mt-1 flex justify-end gap-1">
-              <Button size="xs" variant="outline" onClick={runAction}>
-                {actionLabel}
-              </Button>
-              {settled && failed && view.action !== "dismiss" ? (
-                <Button size="xs" variant="ghost" onClick={dismissSettledUpdateRunMachines}>
-                  <T>Dismiss</T>
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+        <UpdateRunDetails view={view} onRestart={onRestart} />
       </PopoverPopup>
     </Popover>
+  );
+}
+
+/** What an update does on each machine, with what can be done about it. */
+export function UpdateRunDetails({
+  view,
+  onRestart,
+}: {
+  readonly view: UpdateRunView;
+  readonly onRestart: (() => Promise<void>) | undefined;
+}) {
+  const m = useMessages();
+  const { run, local, machines, now, failed, settled, actionLabel, runAction } = view;
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      {run.localVersion !== null ? (
+        <div className="flex items-center justify-between gap-3">
+          <span>
+            <T>This app</T>
+          </span>
+          <span className="text-muted-foreground tabular-nums">
+            {localStatusLabel(run, local, now, m)}
+          </span>
+        </div>
+      ) : onRestart ? (
+        <div className="flex items-center justify-between gap-3">
+          <span>
+            <T>This app</T>
+          </span>
+          <Button size="xs" variant="outline" onClick={() => void onRestart()}>
+            <T>Restart to update</T>
+          </Button>
+        </div>
+      ) : null}
+      {machines.map(({ machine, status, sessions }) => (
+        <div key={machine.environmentId} className="flex min-w-0 flex-col">
+          <div className="flex items-center justify-between gap-3">
+            <span dir="auto" className="truncate">
+              {machine.label}
+            </span>
+            <span
+              className={cn(
+                "shrink-0 tabular-nums",
+                status === "failed" ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {m(RUN_STATUS_LABELS[status])}
+              {status !== "done" && status !== "failed" && status !== "waiting"
+                ? ` ${formatUpdateElapsed(now - machine.startedAt, m)}`
+                : ""}
+            </span>
+          </div>
+          {sessions !== undefined ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0 text-muted-foreground">
+                {waitingForStepsLabel(sessions, m)}
+              </span>
+              <UpdateNowButton environmentId={machine.environmentId} />
+            </div>
+          ) : null}
+          {machine.failure !== null ? (
+            <span className="break-words text-muted-foreground">
+              <ServerUpdateErrorText message={machine.failure} />
+            </span>
+          ) : null}
+          {machine.note ? (
+            <span className="break-words text-muted-foreground">{machine.note}</span>
+          ) : null}
+        </div>
+      ))}
+      {view.action !== null ? (
+        <div className="mt-1 flex justify-end gap-1">
+          <Button size="xs" variant="outline" onClick={runAction}>
+            {actionLabel}
+          </Button>
+          {settled && failed && view.action !== "dismiss" ? (
+            <Button size="xs" variant="ghost" onClick={dismissSettledUpdateRunMachines}>
+              <T>Dismiss</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }

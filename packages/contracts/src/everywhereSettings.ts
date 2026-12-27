@@ -50,10 +50,10 @@ const KEY = /^[a-z][a-zA-Z0-9._-]{0,95}(@(machine|project):.+)?$/s;
  * project's key, or `<machine>/<thread>`.
  */
 const WORKSPACE_KEY =
-  /^workspace\.([a-zA-Z0-9-]{1,64})\.(?:(name|deleted)|(project|thread|hidden)@item:(.+))$/s;
+  /^workspace\.([a-zA-Z0-9-]{1,64})\.(?:(name|color|deleted)|(project|thread|hidden)@item:(.+))$/s;
 
 export type WorkspaceEntryKey =
-  | { readonly workspaceId: string; readonly fact: "name" | "deleted" }
+  | { readonly workspaceId: string; readonly fact: "name" | "color" | "deleted" }
   | {
       readonly workspaceId: string;
       readonly member: "project" | "thread" | "hidden";
@@ -66,7 +66,7 @@ export function parseWorkspaceEntryKey(key: string): WorkspaceEntryKey | null {
   const [, workspaceId = "", fact, member, item = ""] = match;
   return fact === undefined
     ? { workspaceId, member: member as "project" | "thread" | "hidden", item }
-    : { workspaceId, fact: fact as "name" | "deleted" };
+    : { workspaceId, fact: fact as "name" | "color" | "deleted" };
 }
 export const isWorkspaceEntry = (key: string) => WORKSPACE_KEY.test(key);
 /**

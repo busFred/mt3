@@ -1,4 +1,4 @@
-import type { AnyRouter } from "@tanstack/react-router";
+import type { AnyRouter, NavigateOptions } from "@tanstack/react-router";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
@@ -38,6 +38,7 @@ import {
   chatPaneGridSize,
   followPaneFocus,
   forgetClosedPlaces,
+  openListTab,
   ownerChatKeys,
   paneTabThreadRef,
   readToolSurface,
@@ -50,6 +51,7 @@ import { panelSurfaceMiniPlayerSource } from "./components/preview/agentOpenedPr
 import { useComposerDraftStore } from "./composerDraftStore";
 import { getClientSettings } from "./hooks/useSettings";
 import { isEditableFocused } from "./lib/editableFocus";
+import { listLinkOf } from "./listTabs";
 import { resolveStorage } from "./lib/storage";
 import { isTerminalFocused } from "./lib/terminalFocus";
 import { previewMiniPlayerSourceKey, usePreviewMiniPlayerStore } from "./previewMiniPlayerStore";
@@ -742,7 +744,15 @@ let uninstall: (() => void) | undefined;
 export function installChatPaneNavigation(router: AnyRouter) {
   uninstall?.();
   setChatPaneRouter(router);
+  const { navigate } = router;
+  router.navigate = ((options: NavigateOptions) => {
+    const link = listLinkOf(router, options);
+    return link ? openListTab(link) : navigate(options as never);
+  }) as typeof navigate;
   const stops = [
+    () => {
+      router.navigate = navigate;
+    },
     useRightPanelStore.subscribe((state, previous) => followPanels(router, state, previous)),
     useChatPaneStore.subscribe((state, previous) => {
       if (state.windows !== previous.windows) {
