@@ -419,6 +419,9 @@ export const Thread = {
     indexOrRunId: number | RunId,
     input: {
       readonly text: string;
+      readonly unlessEdited?: boolean;
+      /** As if the edit had opened before the message was last written. */
+      readonly opened?: "now" | "before";
       readonly modelSelection?: ModelSelection;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
     },
@@ -431,12 +434,22 @@ export const Thread = {
         queuedRunId(yield* projectionOf(ctx.orchestrator, tid), indexOrRunId),
         `Thread.editQueued: no queued run ${String(indexOrRunId)} on ${tid}`,
       );
+      const projection = yield* projectionOf(ctx.orchestrator, tid);
+      const messageId = projection?.runs.find((run) => run.id === runId)?.userMessageId;
+      const written = projection?.messages.find((message) => message.id === messageId)?.updatedAt;
       return {
         type: "queued-run.edit" as const,
         commandId: ctx.nextCommandId("edit-queued"),
         threadId: tid,
         runId,
         text: input.text,
+        ...(input.unlessEdited === undefined ? {} : { unlessEdited: input.unlessEdited }),
+        ...(input.opened === undefined || written === undefined
+          ? {}
+          : {
+              openedMessageUpdatedAt:
+                input.opened === "now" ? written : DateTime.subtract(written, { seconds: 1 }),
+            }),
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
       };

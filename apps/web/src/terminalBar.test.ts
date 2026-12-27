@@ -6,6 +6,7 @@ import {
   EMPTY_CHAT_PANE_LAYOUT,
   openChatTab,
   openPaneWindow,
+  openWorkspaceWindows,
   paneWindowBar,
 } from "./chatPaneLayout.logic";
 import { updatePaneLayouts, useChatPaneStore } from "./chatPaneStore";
@@ -100,6 +101,14 @@ it("puts a terminal in the bar of the window that shows its chat, or in the one 
   // The window named takes it, whatever that one shows.
   moveTerminalToBar(terminal, 0);
   expect(terminalsOf("c")).toEqual(["term-1 in main"]);
+
+  // A chat that only another workspace has open keeps its terminals with it there.
+  updatePaneLayouts((layouts) => openWorkspaceWindows(layouts, "w"));
+  const { id } = useChatPaneStore.getState().windows.at(-1)!;
+  updatePaneLayouts((layouts) => openPaneWindow(layouts, tab("elsewhere"), null, id));
+  expect(chatTerminalBar(chat("elsewhere"))).toEqual(
+    terminalBarRef(paneWindowBar(useChatPaneStore.getState(), id + 1)),
+  );
 
   // A window that closes leaves its terminals to the main one.
   moveTerminalToBar(terminal);

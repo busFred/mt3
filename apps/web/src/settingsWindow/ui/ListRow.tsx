@@ -109,12 +109,15 @@ export function ListRow({
       ) : null}
     </>
   );
+  const isStatic = onOpen === undefined && children === undefined;
   const row = (
     <HintRow
       info={info}
+      // Without a button in it, the row itself is what the keyboard reaches to open the hint.
+      {...(info && isStatic ? { tabIndex: 0 } : {})}
       data-slot="setting-list-row"
       className={cn(
-        "flex w-full items-center border-b border-border px-1.5 text-sm",
+        "flex w-full items-center border-b border-border px-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         indent && "ps-11",
         onOpen
           ? "h-8.75 has-[[data-slot=setting-list-row-open]:hover]:bg-foreground/6 pointer-coarse:h-11"

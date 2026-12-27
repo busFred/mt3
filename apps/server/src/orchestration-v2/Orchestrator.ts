@@ -16502,6 +16502,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** An open edit is its person's to end: an agent's write would send a text they still change. */
+  const refuseWhileEdited = Effect.fn("Orchestrator.refuseWhileEdited")(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      {
+        readonly type: "queued-run.edit" | "queued-run.cancel" | "queued-message.promote-to-steer";
+      }
+    >,
+  ) {
+    if (command.unlessEdited !== true) return;
+    const runId = "runId" in command ? command.runId : command.queuedRunId;
+    const {
+      runs: [run],
+    } = yield* loadProjectionForCommand(command, ["runs"], { runIds: [runId] });
+    if (run === undefined || !isRunBeingEdited(run)) return;
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause:
+        "Someone is editing this queued message, so it waits. Leave it; it is sent once they save or stop editing.",
+    });
+  });
+
   const dispatchQueuedRunEdit = Effect.fn("Orchestrator.dispatchQueuedRunEdit")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "queued-run.edit" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -16537,6 +16560,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: `Queued run ${queuedRun.id} has no user message.`,
+      });
+    }
+    if (
+      command.openedMessageUpdatedAt !== undefined &&
+      !DateTime.Equivalence(command.openedMessageUpdatedAt, queuedMessage.updatedAt)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This message was changed since it was opened for editing.",
       });
     }
     if (
@@ -21265,6 +21298,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
         break;
       case "queued-message.promote-to-steer":
+        yield* refuseWhileEdited(command);
         cancelUnsettledEffects = yield* dispatchQueuedMessagePromoteToSteer(
           command,
           events,
@@ -21383,7 +21417,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           selectedRun !== undefined &&
           isRunHeldForLater(selectedRun) &&
           isAutomaticCompletionRun(projection, selectedRun);
-        for (const run of sendsHeldWake ? queued.filter(isRunHeldForLater) : queued) {
+        // The chosen run is written first: `startSentTogether` finds it by the position it gets, which
+        // a waiting result can hold as well.
+        const written = sendsHeldWake
+          ? queued.filter(isRunHeldForLater)
+          : selectedRun === undefined
+            ? queued
+            : [selectedRun, ...queued.filter((run) => run !== selectedRun)];
+        for (const run of written) {
           if (sendsHeldWake) {
             yield* emit(
               events,
@@ -21438,6 +21479,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchQueuedRunReorder(command, events);
         break;
       case "queued-run.cancel":
+        yield* refuseWhileEdited(command);
         updateDelegatedCompletionOnlyRunId = yield* dispatchQueuedRunCancel(command, events);
         yield* reopenQuestionOfCancelledAnswer(command, events);
         break;
@@ -21445,6 +21487,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchQueuedRunHoldForEdit(command, events);
         break;
       case "queued-run.edit":
+        yield* refuseWhileEdited(command);
         yield* dispatchQueuedRunEdit(command, events, effects);
         break;
       case "run.output.submit":

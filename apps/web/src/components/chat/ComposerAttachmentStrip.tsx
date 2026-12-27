@@ -839,11 +839,13 @@ export function ComposerQueuedAttachmentRow({
   readonly onRemove: (attachmentId: string) => void;
 }) {
   const gt = useGT();
+  const isAlone =
+    pictureNumbers.size === 0 &&
+    attachments.filter(({ attachment }) => isQueuedImageAttachment(attachment)).length === 1;
   return (
     <div className="mb-3 flex flex-wrap gap-2">
       {attachments.map(({ attachment, url, contextIds }) => {
         const contextId = contextIds?.[0];
-        const isAlone = attachments.length === 1 && pictureNumbers.size === 0;
         const number =
           pictureNumbers.get(attachment.id) ??
           (isAlone && onNameImage && contextId && isQueuedImageAttachment(attachment)

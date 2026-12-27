@@ -399,6 +399,10 @@ export function buildMachineList(input: {
   return { rows: [...rows, ...clientRows], links, outsideAgents };
 }
 
+/** Goes by `name`, and no computer it could be listed under says it is its own. */
+export const isLooseLink = (link: LinkSignIn, name: string) =>
+  link.saysFrom === name && (link.claimedBy === null || link.under === null);
+
 /** The names of link sign-ins that fit no computer in the list. */
 export const unknownLinkNames = (links: ReadonlyArray<LinkSignIn>) => [
   ...new Set(links.filter(({ under }) => under === null).map(({ saysFrom }) => saysFrom)),

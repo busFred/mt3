@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { at, env, link, linkSession, session, source } from "./fixtures.testkit";
 import {
   buildMachineList,
+  isLooseLink,
   type ClientRow,
   type ComputerRow,
   type MachineList,
@@ -160,6 +161,10 @@ it("lists a renamed machine's links under it, but not a claim on another machine
     ["left", env("pgx"), false],
     ["taken", null, false],
   ]);
+  // Ending a left-over sign-in leaves the working one of the same name alone.
+  expect(
+    links.filter((entry) => isLooseLink(entry, "box-pgx")).map(({ session }) => session.sessionId),
+  ).toEqual(["left"]);
 });
 
 it("keeps only proven apps and ticked phones signed in, and only on confirmed machines", () => {

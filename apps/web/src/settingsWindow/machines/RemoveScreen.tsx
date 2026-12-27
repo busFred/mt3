@@ -15,7 +15,7 @@ import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
 import { SelectAllButton, TickRow } from "../ui/TickRow";
 import { findClient } from "./ClientScreen";
-import { cameThrough, type ComputerRow, type MachineClient } from "./machineList";
+import { cameThrough, isLooseLink, type ComputerRow, type MachineClient } from "./machineList";
 import { OpenRemovalScreenBody } from "./MachineListSection";
 import { useKeepReason } from "./MachineScreen";
 import { nameList, useOnMachines } from "./machineNames";
@@ -58,7 +58,7 @@ export function RemoveClientScreen({ id }: { readonly id: string }) {
   );
 }
 
-/** A link whose machine is not in the list: all that is known of it is the name it gave. */
+/** Sign-ins that no machine of the list has as its own: all that is known is the name they gave. */
 export function RemoveLinkScreen({ name }: { readonly name: string }) {
   return <RemoveForm name={name} computer={null} own={[]} linkOnly />;
 }
@@ -89,7 +89,7 @@ function RemoveForm({
   const linkSignIns = links.filter(
     (link) =>
       (link.claimedBy === null || link.claimedBy.environmentId !== computer?.environmentId) &&
-      (link.saysFrom === name || !linkOnly),
+      (!linkOnly || isLooseLink(link, name)),
   );
   const linkNames =
     computer === null && !linkOnly ? [] : [...new Set(linkSignIns.map(({ saysFrom }) => saysFrom))];
@@ -125,12 +125,19 @@ function RemoveForm({
       : [],
   );
   const others = sources.filter((source) => source.environmentId !== computer?.environmentId);
-  const off = others.filter((source) => !source.online);
+  // What such a sign-in may also have on a machine that is off shows up once that one is on.
+  const off = linkOnly ? [] : others.filter((source) => !source.online);
   const refused = others.filter(
-    (source) => source.online && !canFinishRemovalOn(source.environmentId),
+    (source) =>
+      source.online &&
+      !canFinishRemovalOn(source.environmentId) &&
+      (!linkOnly || linkSignIns.some((link) => link.environmentId === source.environmentId)),
   );
   const notSaved = rows.flatMap((row) =>
-    row.type === "computer" && !row.saved && row.environmentId !== computer?.environmentId
+    !linkOnly &&
+    row.type === "computer" &&
+    !row.saved &&
+    row.environmentId !== computer?.environmentId
       ? [row.name]
       : [],
   );
@@ -190,16 +197,25 @@ function RemoveForm({
           <Button
             size="sm"
             variant="destructive"
-            disabled={blocked || isReading || own.some((device) => device.thisClient)}
+            disabled={
+              blocked ||
+              isReading ||
+              own.some((device) => device.thisClient) ||
+              (linkOnly && !isPicked(name))
+            }
             onClick={() => {
               const isMarked = startRemoval({
                 name,
                 computer,
                 clients: [...own, ...through.filter((device) => also.has(device.id))],
                 // Its own name goes along unasked: a machine that has not answered may know it too.
-                linkNames: [
-                  ...new Set([...linkNames, ...(computer === null && !linkOnly ? [] : [name])]),
-                ].filter(isPicked),
+                linkNames: linkOnly
+                  ? []
+                  : [...new Set([...linkNames, ...(computer === null ? [] : [name])])].filter(
+                      isPicked,
+                    ),
+                // Not by name: a machine that works can go by the same one.
+                onlyLinks: linkOnly ? linkSignIns : null,
                 askConnect: askConnect && openToConnect.length > 0,
               });
               if (!isMarked) sayNotMarked(name, m);
@@ -248,7 +264,11 @@ function RemoveForm({
         )}
         <ListRow
           name={gt`Codes that were not used yet`}
-          detail={gt`All of them, on every machine`}
+          detail={
+            linkOnly
+              ? onMachines([...new Set(linkSignIns.map((link) => labelOf(link.environmentId)))])
+              : gt`All of them, on every machine`
+          }
           info={gt`Which device asked for a code is not known, so none of them works any more.`}
         />
       </Section>

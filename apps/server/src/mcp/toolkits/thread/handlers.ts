@@ -75,19 +75,6 @@ export function queueEntry(
   };
 }
 
-/** A person's open edit is theirs to end: a write here would send a text they are still changing. */
-const refuseWhileEdited = Effect.fn("mcp.refuseWhileEdited")(function* (
-  threadId: ThreadId | undefined,
-  runId: RunId,
-) {
-  const { projection } = yield* readThread(threadId, ["runs"], { runIds: [runId] });
-  if (!projection.runs.some((run) => run.id === runId && isRunBeingEdited(run))) return;
-  return yield* new OrchestratorMcpFailure({
-    code: "invalid_request",
-    message:
-      "Someone is editing this queued message, so it waits. Leave it; it is sent once they save or stop editing.",
-  });
-});
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
   command: (common: { commandId: CommandId; threadId: ThreadId }) => OrchestrationV2Command,
@@ -520,7 +507,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     writesThread((input) =>
       Effect.gen(function* () {
         const runId = yield* required(input.queuedRunId, "queuedRunId");
-        if (input.action !== "reorder") yield* refuseWhileEdited(input.threadId, runId);
         switch (input.action) {
           case "edit": {
             const text = yield* required(input.text, "text");
@@ -532,6 +518,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               threadId: projection.thread.id,
               runId,
               text,
+              unlessEdited: true,
             }).pipe(
               Effect.mapError((error) =>
                 error._tag === "EnvironmentAuthorizationError"
@@ -561,6 +548,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               type: "queued-message.promote-to-steer",
               queuedRunId: runId,
               targetRunId,
+              unlessEdited: true,
             }));
           }
           default:
@@ -568,6 +556,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               ...common,
               type: "queued-run.cancel",
               runId,
+              unlessEdited: true,
             }));
         }
       }),

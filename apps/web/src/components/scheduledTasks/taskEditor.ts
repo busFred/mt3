@@ -12,19 +12,23 @@ export interface TaskEditorRequest {
   readonly projectId?: ProjectId | undefined;
 }
 
-export const taskEditorRequestAtom = Atom.make<TaskEditorRequest | null>(null).pipe(
+/** One form per window at most, as each covers its window: opening one leaves the others alone. */
+export const taskEditorRequestsAtom = Atom.make<ReadonlyArray<TaskEditorRequest>>([]).pipe(
   Atom.keepAlive,
-  Atom.withLabel("web-task-editor-request"),
+  Atom.withLabel("web-task-editor-requests"),
 );
 
 let nextRequestId = 0;
 
 export function openTaskEditor(request: Omit<TaskEditorRequest, "id">): void {
-  appAtomRegistry.set(taskEditorRequestAtom, { ...request, id: ++nextRequestId });
+  appAtomRegistry.update(taskEditorRequestsAtom, (open) => [
+    ...open,
+    { ...request, id: ++nextRequestId },
+  ]);
 }
 
 export function closeTaskEditor(request: TaskEditorRequest): void {
-  if (appAtomRegistry.get(taskEditorRequestAtom) === request) {
-    appAtomRegistry.set(taskEditorRequestAtom, null);
-  }
+  appAtomRegistry.update(taskEditorRequestsAtom, (open) =>
+    open.filter((other) => other.id !== request.id),
+  );
 }

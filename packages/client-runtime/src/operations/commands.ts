@@ -42,6 +42,7 @@ import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullReque
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
@@ -344,6 +345,8 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
    */
   readonly edit?: {
     readonly messageId: MessageId;
+    /** When the message was last written as the edit opened it, so a later write is kept. */
+    readonly openedMessageUpdatedAt?: DateTime.Utc;
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
     readonly context?: import("@t3tools/contracts/composerContext").OrchestrationMessageContext;
   };
@@ -1459,6 +1462,9 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     runId: input.runId,
     text: input.text,
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+    ...(input.edit?.openedMessageUpdatedAt
+      ? { openedMessageUpdatedAt: input.edit.openedMessageUpdatedAt }
+      : {}),
     ...(attachments === undefined ? {} : { attachments }),
     ...(input.edit?.context && attachments
       ? {

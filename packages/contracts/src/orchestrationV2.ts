@@ -3727,6 +3727,9 @@ export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJs
 export const QueuedSendChoice = Schema.Literals(["all", "mine", "agents"]);
 export type QueuedSendChoice = typeof QueuedSendChoice.Type;
 
+/** An agent's write: refused while a person has the message open for editing. */
+const QueuedWriteUnlessEdited = Schema.optional(Schema.Boolean);
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
@@ -4184,6 +4187,7 @@ export const OrchestrationV2Command = Schema.Union([
     targetRunId: RunId,
     /** A scheduled task's own promotion: refused unless it steers the turn as is. */
     unattended: Schema.optional(Schema.Boolean),
+    unlessEdited: QueuedWriteUnlessEdited,
   }),
   Schema.Struct({
     type: Schema.Literal("queue.resume"),
@@ -4215,6 +4219,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+    unlessEdited: QueuedWriteUnlessEdited,
   }),
   Schema.Struct({
     /** Keeps a queued message back while its edit is open. A saved edit ends the hold itself. */
@@ -4234,6 +4239,9 @@ export const OrchestrationV2Command = Schema.Union([
     text: Schema.String,
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
+    unlessEdited: QueuedWriteUnlessEdited,
+    /** When the message was last written as the edit opened it: a later write is not overwritten. */
+    openedMessageUpdatedAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),

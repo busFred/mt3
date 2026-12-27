@@ -102,7 +102,7 @@ function useRestHint() {
     onFocus: (event: FocusEvent<HTMLElement>) => {
       const row = event.currentTarget;
       const target = event.target;
-      if (target === row || !row.contains(target)) return;
+      if (!row.contains(target)) return;
       if (target.matches("input, textarea") || !target.matches(":focus-visible")) return;
       openLater(row, () => row.getBoundingClientRect());
     },

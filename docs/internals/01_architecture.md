@@ -140,7 +140,12 @@ order itself does not know about it: a new place that picks the next run has to 
 "Send all" (`queue.send-together`) writes the joined message and takes the others out in one step, so a
 refusal leaves the queue as it was. The run of the person's last message carries the rest: its model
 counts for all of them. A kind of message that needs a turn of its own must be refused in
-`queuedSendAuthor`, which the client asks too, so both agree on what the button sends.
+`queuedSendAuthor`, which the client asks too, so both agree on what the button sends. Agents have no
+tool for it: it is the person who decides that waiting messages of several authors become one.
+
+An agent's write to a queued message (`unlessEdited`) is refused inside the thread's lock while its edit
+is open. A person's save names the write it opened (`openedMessageUpdatedAt`), so of two edits of the same
+message the second does not replace the first unseen.
 
 ## Questions without a card
 

@@ -24,7 +24,6 @@ export {
   isRouteChatAside,
   subscribeChatPanes,
   draftsApartFrom,
-  reopenThreadChat,
   restoreClosedTab,
   resumeShownTab,
   canOpenThreadToSide,

@@ -96,6 +96,8 @@ interface EditingQueuedRun {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
+  /** Unknown once this edit has saved and goes on: the write to build on is its own. */
+  readonly openedMessageUpdatedAt?: DateTime.Utc | undefined;
   readonly originalModelSelection?: ModelSelection;
   readonly followsThreadSelection: boolean;
   readonly originalAttachments: ReadonlyArray<ChatAttachment>;
@@ -210,6 +212,9 @@ async function submitQueuedRunEdit(input: {
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
+          ...(editing.openedMessageUpdatedAt
+            ? { openedMessageUpdatedAt: editing.openedMessageUpdatedAt }
+            : {}),
           attachments: uploads,
           context: {
             version: 1,
@@ -224,7 +229,19 @@ async function submitQueuedRunEdit(input: {
         },
       },
     });
-    return result._tag === "Failure" ? m(msg("Could not save the edited queued message.")) : null;
+    if (result._tag !== "Failure") return null;
+    const written = appAtomRegistry
+      .get(environmentThreadDetails.quietThreadAtom({ environmentId, threadId: editing.threadId }))
+      ?.projection.messages.find((message) => message.id === editing.messageId)?.updatedAt;
+    return editing.openedMessageUpdatedAt !== undefined &&
+      written !== undefined &&
+      !DateTime.Equivalence(written, editing.openedMessageUpdatedAt)
+      ? m(
+          msg(
+            "This message was changed in another window or device. Copy what you want to keep, cancel, and edit it again.",
+          ),
+        )
+      : m(msg("Could not save the edited queued message."));
   } catch (error) {
     return thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message."));
   }
@@ -441,6 +458,7 @@ export function useQueuedRunEdit(input: {
         runId: request.runId,
         messageId: request.messageId,
         originalText: text,
+        openedMessageUpdatedAt: message?.updatedAt,
         followsThreadSelection,
         ...(originalModelSelection ? { originalModelSelection } : {}),
         originalAttachments: request.attachments.filter(isOwn),
@@ -800,6 +818,7 @@ export function useQueuedRunEdit(input: {
     }
     if (error !== null) return;
     if (changedAfterSave) {
+      queuedRunEdits.update(editKey, (edit) => ({ ...edit, openedMessageUpdatedAt: undefined }));
       // The save ended the hold, and the edit goes on.
       if (editing.held) {
         setOpeningRunId(editing.runId);

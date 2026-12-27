@@ -233,6 +233,8 @@ export function QueuedRunsControl({
   );
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
   const serverQueue = workflow?.queuedRuns ?? [];
+  // The server's own order has the last word once it changed, also when it changes back later.
+  if (moved !== null && moved.from !== queueOrder(serverQueue)) setMoved(null);
   const queued =
     moved !== null && moved.from === queueOrder(serverQueue)
       ? moved.order.flatMap((id) => serverQueue.find(({ run }) => run.id === id) ?? [])
@@ -402,6 +404,7 @@ export function QueuedRunsControl({
         !latest ||
         latest.context?.guest !== undefined ||
         isAnswerMessageId(latest.run.userMessageId) ||
+        latest.editHold === "edited" ||
         props.editingRunId !== null ||
         props.isSavingEdit === true ||
         props.editBlockedReason !== null ||
@@ -587,7 +590,7 @@ export function QueuedRunsControl({
 
   const messageButtons = (item: QueueItem) => (
     <>
-      {item.editHold === "edited" ? null : sendNowButton(item)}
+      {sendNowButton(item)}
       {item.answered === null ? editButton(item) : openAnswerButton(item.answered)}
       {item.answered === null ? (
         <RemoveQueuedButton
@@ -667,7 +670,6 @@ export function QueuedRunsControl({
               <T>Stop editing</T>
             </SharedTooltipTrigger>
           ) : null}
-          {messageButtons(item)}
         </>
       );
     }

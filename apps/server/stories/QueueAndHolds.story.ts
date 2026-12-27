@@ -372,6 +372,61 @@ describe("Spec: Queue and Holds", () => {
     );
   });
 
+  it.effect("sends the waiting messages as one also when a result waits before them", () => {
+    const t1 = Thread.ref("queue-send-together-wake");
+    return Story.make({
+      name: "queue-send-together-wake",
+      defaultModel: codexModel,
+      providers: { codex: { driver: "codex" }, claude: { driver: "claudeAgent" } },
+    })(
+      Story.runningTurn(t1, "active"),
+      Story.when(
+        Thread.queue(t1, "provider-wake", {
+          createdBy: "agent",
+          creationSource: "provider",
+          notification: {
+            source: { kind: "background_task" },
+            outcome: "updated",
+            summary: "Background activity updated",
+          },
+        }),
+        Thread.queue(t1, "FIRST", { modelSelection: claudeModel }),
+        Thread.queue(t1, "SECOND", { modelSelection: claudeModel }),
+      ),
+      Story.emit(
+        Provider.turnFailed(t1, {
+          message: "Usage limit reached",
+          class: "usage_limit",
+          code: "usage_limit",
+          resetInMs: 86_400_000,
+        }),
+      ),
+      // The other model has no limit. The result keeps the first place and waits.
+      Story.when(Thread.sendTogether(t1, "all")),
+      Story.call(Provider.unloadThread, { threadId: t1 }),
+      Story.succeed(Provider.unloadThread),
+      Story.turnStarts(t1, /FIRST\n\nSECOND$/),
+      Story.runs(t1, ["failed", "queued", "cancelled", "running"]),
+    );
+  });
+
+  it.effect("keeps an open edit from an agent's write, and a saved one from a later save", () => {
+    const t1 = Thread.ref("queue-edit-guards");
+    return Story.make({ name: "queue-edit-guards" })(
+      Story.runningTurn(t1, "active"),
+      Story.when(Thread.queue(t1, "OLD")),
+      Story.when(Thread.holdForEdit(t1, 0)),
+      Story.when(Thread.editQueued(t1, 0, { text: "AGENT", unlessEdited: true })),
+      Story.rejected("OrchestratorCommandRejectedError", /is editing this queued message/),
+      Story.when(Thread.editQueued(t1, 0, { text: "NEW", opened: "now" })),
+      Story.when(Thread.editQueued(t1, 0, { text: "STALE", opened: "before" })),
+      Story.rejected("OrchestratorCommandRejectedError", /was changed since it was opened/),
+      Story.when(Thread.editQueued(t1, 0, { text: "AGENT", unlessEdited: true })),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "AGENT"),
+    );
+  });
+
   it.effect("keeps every waiting message when they are too long to go out as one", () => {
     const t1 = Thread.ref("queue-send-together-refused");
     const long = "x".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS - 1);

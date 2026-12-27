@@ -22,6 +22,6 @@ export async function closeDoneSessionTab(
   action: DoneAction,
 ) {
   const layout = closesSessionTab(action) ? loadedVscodeLayout() : undefined;
-  if (!layout || !(await layout.closeThreadChat(router, threadRef))) return () => {};
-  return () => void layout.reopenThreadChat(router, threadRef);
+  const reopen = await layout?.closeThreadChat(router, threadRef);
+  return () => void reopen?.();
 }

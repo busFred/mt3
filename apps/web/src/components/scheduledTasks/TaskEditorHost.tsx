@@ -3,7 +3,7 @@ import { lazy, Suspense } from "react";
 
 import { DialogWindow } from "../DialogWindow";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
-import { closeTaskEditor, taskEditorRequestAtom } from "./taskEditor";
+import { closeTaskEditor, type TaskEditorRequest, taskEditorRequestsAtom } from "./taskEditor";
 
 // The form belongs to the settings page, which is not part of the first download.
 const TaskEditorDialog = lazy(() =>
@@ -20,12 +20,16 @@ const keepScope = () => {};
  * come and go with a machine's connection, and what was typed would go with them.
  */
 export function TaskEditorHost() {
-  const request = useAtomValue(taskEditorRequestAtom);
-  if (request === null) return null;
+  return useAtomValue(taskEditorRequestsAtom).map((request) => (
+    <TaskEditor key={request.id} request={request} />
+  ));
+}
+
+function TaskEditor({ request }: { readonly request: TaskEditorRequest }) {
   const { environmentId, task, projectId } = request;
   const close = () => closeTaskEditor(request);
   return (
-    <DialogWindow key={request.id} onWindowClosed={close}>
+    <DialogWindow onWindowClosed={close}>
       <SettingsScopeProvider search={ALL_PLACES} onChange={keepScope}>
         <Suspense fallback={null}>
           <TaskEditorDialog

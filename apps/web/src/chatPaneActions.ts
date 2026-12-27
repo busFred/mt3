@@ -18,6 +18,7 @@ import {
   closeWorkspaceWindows,
   dropPaneTab,
   findChatPane,
+  findBarWindow,
   findPaneTabWindow,
   focusChatPane,
   focusedChatPane,
@@ -512,7 +513,9 @@ function chatWindow(threadRef: ScopedThreadRef, from: number): number | undefine
       chatPanes(windowPaneLayout(layouts, id).root).some((pane) =>
         pane.tabs.some((tab) => tab.kind === "tool" && scopedThreadKey(tab.threadRef) === key),
       ),
-    )
+    ) ??
+    // Open only in another workspace.
+    paneTabWindows(layouts, threadChatTarget(threadRef))[0]
   );
 }
 
@@ -1491,22 +1494,47 @@ export async function closeChatTab(
   requestPaneFocus(windowId);
 }
 
-/** Closes a session's chat in every window, once the user is done with it. False without a tab. */
+/**
+ * Closes a session's chat in every window, once the user is done with it. Returns what puts its tabs
+ * back, or null without a tab.
+ */
 export async function closeThreadChat(router: AnyRouter, threadRef: ScopedThreadRef) {
   const target = threadChatTarget(threadRef);
-  let closed = false;
+  const key = chatTabKey(target);
+  // A window's bar names it for good, while a later window can get the id of one that closed.
+  const places: { readonly bar: string; readonly place: ClosedPaneTab }[] = [];
   for (const windowId of paneWindowIds(currentPaneLayouts())) {
     const pane = findChatPane(currentChatPaneLayout(windowId), target);
     if (!pane) continue;
-    closed = true;
-    if (pane.activeTabKey === chatTabKey(target)) await closeChatTab(router, pane, target);
+    const bar = paneWindowBar(currentPaneLayouts(), windowId);
+    if (pane.activeTabKey === key) await closeChatTab(router, pane, target);
     else closeHiddenChats(pane.id, [target]);
+    const place = closedPlaces.get(key);
+    if (place?.paneId === pane.id) places.push({ bar, place });
   }
-  return closed;
+  if (places.length === 0) return null;
+  return () => reopenThreadChat(router, threadRef, places.slice(0, -1));
 }
 
-/** Undoes `closeThreadChat`. */
-export async function reopenThreadChat(router: AnyRouter, threadRef: ScopedThreadRef) {
+/** Puts a chat back where it was closed last, and in the `others` whose windows are still open. */
+async function reopenThreadChat(
+  router: AnyRouter,
+  threadRef: ScopedThreadRef,
+  others: ReadonlyArray<{ readonly bar: string; readonly place: ClosedPaneTab }>,
+) {
+  for (const { bar, place } of others) {
+    const windowId = findBarWindow(currentPaneLayouts(), bar);
+    if (windowId === undefined || windowId !== paneWindowId(place.paneId)) continue;
+    updatePaneLayouts((layouts) =>
+      findPaneTabWindow(layouts, place.tab, windowId) === undefined
+        ? setWindowPaneLayout(
+            layouts,
+            windowId,
+            reopenPaneTab(windowPaneLayout(layouts, windowId), place, chatPaneGridSize(windowId)),
+          )
+        : layouts,
+    );
+  }
   if (isChatOpenInPanes(threadRef)) return;
   const state = restoreClosedTab(router, { kind: "chat", threadRef });
   if (state === null) return;
