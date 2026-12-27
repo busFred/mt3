@@ -868,11 +868,16 @@ grep -n 'BESIDE_LIST' apps/web/src/components/ui/shared-tooltip.tsx
 **A right-click opens a menu only where there is something for it.** In the app's own windows: a text
 field (spelling, Cut, Copy, Paste, Select All), selected text (Copy), a link, an e-mail address or a
 picture. Pages in the built-in browser keep the full menu. Ctrl/Cmd+A outside a field, terminal or file
-never selects the text of the whole window. Expect passing tests and one line:
+never selects the text of the whole window.
+**In the VS Code-like layout the app draws every one of these menus itself** on Windows and Linux, in the look of
+its other menus: `menu-styles.ts` is the one place for both. The desktop app sends its menu for text, links and
+pictures to the page (`textMenu.ts`) and runs what was chosen there. The system's menu stays on macOS, in the
+native layout and for pages in the built-in browser. Expect passing tests, one line and one line:
 
 ```bash
 vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'only where there is something for it'
 grep -n 'keepSelectAllInFields();' apps/web/src/appInit.tsx
+grep -n 'startTextMenu();' apps/web/src/appInit.tsx
 ```
 
 **No tab disappears:** when a split half has no room, its tabs stay in the strip of the shown half.
