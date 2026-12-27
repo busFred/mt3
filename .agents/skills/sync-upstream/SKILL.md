@@ -975,11 +975,13 @@ has one row there too; "Keep separate" and a copy shown as its own project still
 that joined without a repository never gives the row its name or icon, and no new thread starts in it
 while another copy works; its pin counts, as unpinning reaches every copy. Single sessions, with or without a
 project, are added in the dialog or with **Add to workspace** in the menu of one or several sessions.
-Expect passing tests:
+Unticking a project takes its single sessions out too, so nothing of it stays listed. Expect passing
+tests and one line:
 
 ```bash
 vp test run packages/client-runtime/src/state/projectGrouping.test.ts -t 'copy without a repository'
 vp test run apps/web/src/workspaces/members.test.ts apps/web/src/workspaces/projectRows.test.ts apps/web/src/workspaces/threadMenu.logic.test.ts
+grep -n 'threadKeysOfProjects(sessions' apps/web/src/workspaces/WorkspaceDialog.tsx
 ```
 
 **Where a person picks a project, it is one row for all machines,** and the machine is asked for next:

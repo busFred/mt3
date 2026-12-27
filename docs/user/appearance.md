@@ -68,7 +68,7 @@ A workspace has a window of its own with a session list. Its name stands above t
 
 - Make one with **＋** beside **Workspaces** in the session list. Tick its projects: a project is one row, and ticking it covers its copies on all your machines, also ones you add later. Two different repositories with the same name show their owner. The suggested name follows the ticked projects until you type one.
 - Tick **No project**, the last row, for every session without a project, on all your machines and also later ones. Without it, such a session joins only when you add it or start it in the workspace's window.
-- **Add a session…** in the same window adds single sessions, of any project or none. Or right-click a session, or several selected ones, and choose **Add to workspace**. **Remove from** the workspace takes such a session out again. A session that is there through its project leaves only with that project; you can hide it instead.
+- **Add a session…** in the same window adds single sessions, of any project or none. Or right-click a session, or several selected ones, and choose **Add to workspace**. **Remove from** the workspace takes such a session out again. A session that is there through its project leaves only with that project; you can hide it instead. Taking a project out also takes out its sessions that were added one by one.
 - A project or session on a machine that isn't connected stays in the workspace, in gray.
 - A file, diff, or terminal opens in the window where you ask for it. If it is open in the other one, it moves. Browser tabs stay in the main window.
 - The terminal at the bottom is in one of the windows. **Show here** brings it over.

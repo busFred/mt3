@@ -251,6 +251,37 @@ export function projectChanges(
   return [...written, ...outdated];
 }
 
+/** Which of these threads are of one of these projects. */
+export const threadKeysOfProjects = (
+  threadKeys: ReadonlyArray<string>,
+  threads: ReadonlyArray<Pick<Thread, "environmentId" | "id" | "projectId">>,
+  projects: ReadonlyArray<Pick<Project, "environmentId" | "id">>,
+): ReadonlyArray<string> => {
+  const projectIds = new Set(projects.map(listedId));
+  const theirs = new Set(
+    threads
+      .filter(({ environmentId, projectId }) =>
+        projectIds.has(listedId({ environmentId, id: projectId })),
+      )
+      .map(threadKeyOf),
+  );
+  return threadKeys.filter((key) => theirs.has(key));
+};
+
+/** Whether a project's folder stays in the list with no session in it. */
+export const keepsEmptyFolder = (
+  workspace: Pick<Workspace, "projects"> | null,
+  group: {
+    readonly pinned: boolean;
+    readonly archived: boolean;
+    readonly isScratch?: boolean | undefined;
+  },
+): boolean => {
+  const isPinned = group.pinned && !group.archived;
+  if (workspace === null) return isPinned;
+  return group.isScratch === true ? isPinned && holdsNoProject(workspace) : true;
+};
+
 /** What ticking or unticking "No project" changes. */
 export const noProjectChanges = (
   workspace: Pick<Workspace, "projects">,

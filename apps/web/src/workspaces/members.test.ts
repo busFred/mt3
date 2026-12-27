@@ -2,7 +2,9 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { expect, it } from "vite-plus/test";
 import {
   entriesOfProjects,
+  keepsEmptyFolder,
   projectChanges,
+  threadKeysOfProjects,
   unreachableProjects,
   workspaceHasProject,
   workspaceProjectsOf,
@@ -193,4 +195,17 @@ it("handles two copies that became two projects as two, whatever comes first", (
       ["github.com/me/app", "app"],
     ]);
   }
+});
+
+it("leaves nothing of a project that was taken out", () => {
+  const portal = project("portal");
+  const added = ["here:service", "here:draft", "pgx:away"];
+  const threads = [thread("service", "portal"), thread("draft", "paper"), thread("run", "portal")];
+  expect(threadKeysOfProjects(added, threads, [portal])).toEqual(["here:service"]);
+  expect(threadKeysOfProjects(added, threads, [project("portal", { on: PGX })])).toEqual([]);
+
+  const scratch = { pinned: true, archived: false, isScratch: true };
+  expect(keepsEmptyFolder({ projects: [] }, scratch)).toBe(false);
+  expect(keepsEmptyFolder({ projects: [NO_PROJECT_ENTRY] }, scratch)).toBe(true);
+  expect(keepsEmptyFolder(null, scratch)).toBe(true);
 });

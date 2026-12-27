@@ -341,6 +341,7 @@ import {
   sessionShelfFolders,
   useSessionShelfPreferences,
 } from "./sidebar/sessionShelves";
+import { keepsEmptyFolder } from "../workspaces/members";
 import { useWorkspaceList } from "../workspaces/useWorkspaceList";
 import {
   isWorkspaceMenuItem,
@@ -1811,9 +1812,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           : scopedProjectGroups
         : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 ||
-      (group.pinned && !group.archived) ||
-      (workspace !== null && !group.isScratch),
+      scopedProjectGroups.length > 0 || keepsEmptyFolder(workspace, group),
   });
 
   const setThreadGroups = useSetThreadGroups();

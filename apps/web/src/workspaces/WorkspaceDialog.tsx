@@ -1,5 +1,8 @@
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import {
   parseScopedThreadKey,
   scopedThreadKey,
@@ -32,6 +35,7 @@ import {
   holdsNoProject,
   NO_PROJECT_ENTRY,
   noProjectChanges,
+  threadKeysOfProjects,
 } from "./members";
 import { awayRows, type Difference, type ProjectRow, projectRows } from "./projectRows";
 import { listedId } from "./sameProject";
@@ -112,9 +116,10 @@ export function WorkspaceDialog({
     }
     return { name: gt`No project`, icon: <AwayProjectIcon name="–" /> };
   };
+  const scratchProjects = projects.filter((project) => project.isScratch === true);
   const tickedProjects = new Set([
     ...tickedRows.flatMap((row) => row.projects.map(listedId)),
-    ...(noProject ? projects.filter((project) => project.isScratch === true).map(listedId) : []),
+    ...(noProject ? scratchProjects.map(listedId) : []),
   ]);
 
   const projectNames = [
@@ -131,8 +136,22 @@ export function WorkspaceDialog({
   const nameField = workspaceNameField(typedName ?? workspace?.name ?? null, suggestedName);
   const name = nameField.saved;
 
+  // A session that was also added by itself would keep its project in the list. Only for a project
+  // that was in it: ticking one and unticking it again must not lose a session.
+  const removeSessionsOf = (removedProjects: ReadonlyArray<EnvironmentProject>) => {
+    const out = threadKeysOfProjects(sessions, threads, removedProjects);
+    setAdded((current) => current.filter((key) => !out.includes(key)));
+    setRemoved((current) => new Set([...current, ...out]));
+  };
+  const toggleNoProject = () => {
+    setChangedNoProject(!noProject);
+    if (noProject && workspace !== null && holdsNoProject(workspace)) {
+      removeSessionsOf(scratchProjects);
+    }
+  };
   const toggle = (row: ProjectRow<SidebarProjectSnapshot>) => {
     const ticked = !isTicked(row);
+    if (!ticked && row.held) removeSessionsOf(row.projects);
     setChanged((current) => {
       const next = new Map(current);
       for (const { projectKey } of row.groups) {
@@ -280,7 +299,7 @@ export function WorkspaceDialog({
                 }
                 note={<T>every session without one</T>}
                 checked={noProject}
-                onToggle={() => setChangedNoProject(!noProject)}
+                onToggle={toggleNoProject}
               />
             </ul>
             <h3 className="mt-4 mb-1 text-sm font-medium">
