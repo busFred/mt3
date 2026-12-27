@@ -2,8 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
-  ChevronRightIcon,
-  PanelBottomCloseIcon,
+  ChevronUpIcon,
   PlusIcon,
   SquareSplitHorizontalIcon,
   SquareSplitVerticalIcon,
@@ -138,14 +137,12 @@ export function TerminalDrawerTitleRow({
   splitDownLabel,
   splitDisabled,
   newLabel,
-  hideLabel,
   onFoldedChange,
   onSelect,
   onClose,
   onSplit,
   onSplitDown,
   onNew,
-  onHide,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly groups: ReadonlyArray<ThreadTerminalGroup>;
@@ -158,14 +155,12 @@ export function TerminalDrawerTitleRow({
   readonly splitDownLabel: string;
   readonly splitDisabled: boolean;
   readonly newLabel: string;
-  readonly hideLabel: string;
   readonly onFoldedChange: (folded: boolean) => void;
   readonly onSelect: (terminalId: string) => void;
   readonly onClose: (terminalId: string) => void;
   readonly onSplit: () => void;
   readonly onSplitDown: () => void;
   readonly onNew: () => void;
-  readonly onHide: (() => void) | undefined;
 }) {
   const gt = useGT();
   return (
@@ -182,7 +177,7 @@ export function TerminalDrawerTitleRow({
           expanded={!folded}
           onClick={() => onFoldedChange(!folded)}
         >
-          {folded ? <ChevronRightIcon className="rtl:-scale-x-100" /> : <ChevronDownIcon />}
+          {folded ? <ChevronUpIcon /> : <ChevronDownIcon />}
         </RowButton>
       </div>
       {groups.length === 0 ? null : (
@@ -242,11 +237,6 @@ export function TerminalDrawerTitleRow({
             </RowButton>
           </>
         )}
-        {onHide ? (
-          <RowButton label={hideLabel} onClick={onHide}>
-            <PanelBottomCloseIcon />
-          </RowButton>
-        ) : null}
       </div>
     </div>
   );

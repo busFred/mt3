@@ -1,3 +1,4 @@
+import { cn } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -54,11 +55,20 @@ function useCloseMobileSidebar() {
   };
 }
 
-function CountMark({ count }: { readonly count: number }) {
+function CountMark({
+  count,
+  className = "absolute end-0 top-0",
+}: {
+  readonly count: number;
+  readonly className?: string;
+}) {
   return count === 0 ? null : (
     <span
       aria-hidden
-      className="absolute end-0 top-0 grid h-3.5 min-w-3.5 place-items-center bg-notice px-0.5 text-3xs leading-none font-semibold text-white forced-color-adjust-none"
+      className={cn(
+        "grid h-3.5 min-w-3.5 place-items-center bg-notice px-0.5 text-3xs leading-none font-semibold text-white forced-color-adjust-none",
+        className,
+      )}
     >
       {count}
     </span>
@@ -157,13 +167,16 @@ function GearMenu({ along }: { readonly along: Along }) {
             else update.chooseUpdates();
           }}
         >
-          {runs
-            ? gt`Show the running update`
-            : !isReady
-              ? gt`Check for updates…`
-              : version === null
-                ? gt`Install updates…`
-                : gt`Update to ${{ version }}…`}
+          <span className={isReady ? "font-semibold" : undefined}>
+            {runs
+              ? gt`Show the running update`
+              : !isReady
+                ? gt`Check for updates…`
+                : version === null
+                  ? gt`Install updates…`
+                  : gt`Update to ${{ version }}…`}
+          </span>
+          <CountMark count={isReady ? 1 : 0} className="ms-auto" />
         </MenuItem>
       </MenuPopup>
     </Menu>

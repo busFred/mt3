@@ -2160,18 +2160,12 @@ export default function ThreadTerminalDrawer({
       splitDownLabel={splitTerminalVerticalActionLabel}
       splitDisabled={hasReachedSplitLimit}
       newLabel={newTerminalActionLabel}
-      hideLabel={
-        toggleShortcutLabel
-          ? gt`Hide Terminal (${{ shortcut: toggleShortcutLabel }})`
-          : gt`Hide Terminal`
-      }
       onFoldedChange={onFoldedChange}
       onSelect={onActiveTerminalChange}
       onClose={confirmCloseTerminal}
       onSplit={onSplitTerminalAction}
       onSplitDown={onSplitTerminalVerticalAction}
       onNew={onNewTerminalAction}
-      onHide={onHideTerminal}
     />
   );
   const drawerStyle = isPanel
