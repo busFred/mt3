@@ -10,7 +10,7 @@ import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef, Profiler, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT as ATTACHMENT_ONLY_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { act, render as renderUi } from "../../../test/render";
@@ -254,10 +254,22 @@ it("keeps the send shortcut without sending while editing the first queued messa
     expect(ref.current?.steerNext(false)).toBe(true);
   });
   expect(state.commandCalls).toBe(1);
-  const moveDown = page.getByRole("button", { name: "Move down" });
-  await expect.element(moveDown).toBeEnabled();
+});
+
+it("moves a message with the arrow keys on its grip, and gives none to the one being edited", async () => {
+  setupQueue("First", "Second");
+  localStorage.setItem(QUEUED_LIST_OPEN_STORAGE_KEY, "true");
+  state.commandResult = { _tag: "Success" };
+  await using screen = await renderQueue({ editingRunId: RunId.make("run:2") });
+  const grip = page.getByRole("button", { name: /^Move queued message/ });
+  await expect.element(grip).toHaveAccessibleName("Move queued message 1 of 2");
+  act(() => (grip.element() as HTMLElement).focus());
+  await userEvent.keyboard("{ArrowUp}{ArrowDown}");
+  expect(state.commandCalls).toBe(1);
+  await expect.element(grip).toHaveAccessibleName("Move queued message 2 of 2");
+  await expect.element(grip).toHaveFocus();
   await screen.rerender(<QueuedRunsControl {...baseProps} canOperateThread={false} />);
-  await expect.element(moveDown).not.toBeInTheDocument();
+  await expect.element(grip).not.toBeInTheDocument();
 });
 
 it("shows a queued code fragment with its first line's indentation", async () => {

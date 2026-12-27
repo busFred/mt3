@@ -1,3 +1,12 @@
+import { closestCenter, DndContext, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  arrayMove,
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -6,7 +15,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   deriveThreadQueueWorkflowState,
-  queuedRunMoves,
   queuedSendChoices,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -31,21 +39,27 @@ import {
   isAnswerMessageId,
 } from "@t3tools/shared/agentText";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type EnvironmentId,
+  type MessageId,
+  RunId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 import { parseGoalCommand, type QueuedSendChoice } from "@t3tools/contracts/orchestrationV2";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
+  BotIcon,
   Clock3Icon,
+  GripVerticalIcon,
   PencilIcon,
   XIcon,
   ImageIcon,
   SendHorizontalIcon,
   SquareArrowOutUpRightIcon,
+  UserRoundIcon,
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -61,6 +75,7 @@ import {
 } from "react";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import { cn } from "~/lib/utils";
+import { WindowPointerSensor } from "~/lib/windowPointerSensor";
 import { markdownProseDirection } from "~/textDirection";
 import { trimMessageText } from "@t3tools/shared/model";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -106,6 +121,9 @@ export interface QueuedRunsControlHandle {
 }
 
 export const QUEUED_LIST_OPEN_STORAGE_KEY = "t3code:queued-list-open:v1";
+
+const queueOrder = (queued: ReadonlyArray<{ readonly run: { readonly id: RunId } }>) =>
+  queued.map(({ run }) => run.id).join();
 
 type ThreadQueueProjection = Parameters<typeof deriveThreadQueueWorkflowState>[0];
 
@@ -197,6 +215,14 @@ export function QueuedRunsControl({
   const [open, setOpen] = useLocalStorage(QUEUED_LIST_OPEN_STORAGE_KEY, false, Schema.Boolean);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | "together" | null>(null);
+  // The order a move asks for, shown until the thread reports another one than before it.
+  const [moved, setMoved] = useState<{
+    readonly from: string;
+    readonly order: ReadonlyArray<RunId>;
+  } | null>(null);
+  const sensors = useSensors(
+    useSensor(WindowPointerSensor, { activationConstraint: { distance: 4 } }),
+  );
   const steerInFlightRef = useRef(false);
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
   const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
@@ -206,7 +232,11 @@ export function QueuedRunsControl({
     queuedImageAttachmentResources,
   );
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
-  const queued = workflow?.queuedRuns ?? [];
+  const serverQueue = workflow?.queuedRuns ?? [];
+  const queued =
+    moved !== null && moved.from === queueOrder(serverQueue)
+      ? moved.order.flatMap((id) => serverQueue.find(({ run }) => run.id === id) ?? [])
+      : serverQueue;
   const activeRun = workflow?.activeRun ?? null;
   const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>
     !props.workspaceMissing &&
@@ -411,14 +441,25 @@ export function QueuedRunsControl({
     setBusyRunId(null);
   };
 
-  const move = async (runId: RunId, beforeRunId: RunId | null) => {
+  const moveTo = async (runId: RunId, to: number) => {
+    const from = queued.findIndex(({ run }) => run.id === runId);
+    if (from === -1 || to < 0 || to >= queued.length || to === from || busyRunId !== null) return;
+    const order = arrayMove(
+      queued.map(({ run }) => run.id),
+      from,
+      to,
+    );
+    const beforeRunId = order[to + 1] ?? null;
     setBusyRunId(runId);
+    setMoved({ from: queueOrder(serverQueue), order });
     const result = await reorder({
       environmentId: props.environmentId,
       input: { threadId: props.threadId, runId, beforeRunId },
     });
     setBusyRunId(null);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    if (result._tag !== "Failure") return;
+    setMoved(null);
+    if (!isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
         title:
@@ -643,29 +684,6 @@ export function QueuedRunsControl({
             <T>Saving</T>
           </span>
         ) : null}
-        {props.canOperateThread && item.serverIndex !== null && queued.length > 1
-          ? queuedRunMoves(queued, item.serverIndex, messages).map(({ id, title, beforeRunId }) => (
-              <SharedTooltipTrigger
-                key={id}
-                render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    aria-label={title}
-                    disabled={busyRunId !== null || beforeRunId === undefined}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      if (item.runId === null || beforeRunId === undefined) return;
-                      void move(item.runId, beforeRunId);
-                    }}
-                  />
-                }
-                label={title}
-              >
-                {id === "moveUp" ? <ChevronUpIcon /> : <ChevronDownIcon />}
-              </SharedTooltipTrigger>
-            ))
-          : null}
         {messageButtons(item)}
       </>
     );
@@ -794,26 +812,52 @@ export function QueuedRunsControl({
       </ComposerBanner.Row>
       {open ? (
         <ComposerBanner.Scroll className="max-h-[min(18rem,40dvh)]">
-          <ComposerBanner.Children render={<ol id={queueListId} />}>
-            {items.map((item, position) => (
-              <QueuedRow
-                key={item.key}
-                environmentId={props.environmentId}
-                message={item.message}
-                position={position + 1}
-                total={items.length}
-                previewText={previewTextOf(item)}
-                thumbnails={item.thumbnails}
-                fileCount={item.fileCount}
-                isEditing={isEditingItem(item)}
-                timestampFormat={props.timestampFormat}
-                onOpenThread={props.onOpenThread}
-                onImageExpand={props.onImageExpand}
-              >
-                {rowActions(item)}
-              </QueuedRow>
-            ))}
-          </ComposerBanner.Children>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+            onDragEnd={({ active, over }) => {
+              if (over === null) return;
+              const to = queued.findIndex(({ run }) => run.id === over.id);
+              void moveTo(RunId.make(String(active.id)), to);
+            }}
+          >
+            <SortableContext
+              items={queued.map(({ run }) => run.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              <ComposerBanner.Children render={<ol id={queueListId} />}>
+                {items.map((item, position) => (
+                  <QueuedRow
+                    key={item.key}
+                    id={item.key}
+                    onMove={
+                      props.canOperateThread &&
+                      item.runId !== null &&
+                      queued.length > 1 &&
+                      item.editHold !== "edited" &&
+                      !isEditingItem(item)
+                        ? (steps) => void moveTo(item.runId, position + steps)
+                        : undefined
+                    }
+                    environmentId={props.environmentId}
+                    message={item.message}
+                    position={position + 1}
+                    total={items.length}
+                    previewText={previewTextOf(item)}
+                    thumbnails={item.thumbnails}
+                    fileCount={item.fileCount}
+                    isEditing={isEditingItem(item)}
+                    timestampFormat={props.timestampFormat}
+                    onOpenThread={props.onOpenThread}
+                    onImageExpand={props.onImageExpand}
+                  >
+                    {rowActions(item)}
+                  </QueuedRow>
+                ))}
+              </ComposerBanner.Children>
+            </SortableContext>
+          </DndContext>
         </ComposerBanner.Scroll>
       ) : null}
       <span className="sr-only" aria-live="polite">
@@ -976,8 +1020,44 @@ function QueuedSenderLabels({
   );
 }
 
+/** Who wrote a queued message: a person, or a machine. The labels beside it name others. */
+function QueuedAuthorIcon({
+  attribution,
+}: {
+  readonly attribution: ReturnType<typeof resolveUserMessagePresentation>["attribution"];
+}) {
+  const gt = useGT();
+  const [Icon, hint] =
+    attribution === null
+      ? ([UserRoundIcon, gt`Written by you`] as const)
+      : attribution === "guest"
+        ? ([UserRoundIcon, gt`Written by a guest`] as const)
+        : attribution === "agent"
+          ? ([BotIcon, gt`Written by an agent`] as const)
+          : attribution === "automation"
+            ? ([BotIcon, gt`Sent by an automation`] as const)
+            : ([BotIcon, gt`Sent by T3 Code`] as const);
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={hint}
+          className="relative z-10 flex flex-none text-muted-foreground [&>svg]:size-3.5"
+        />
+      }
+      label={hint}
+    >
+      <Icon aria-hidden />
+    </SharedTooltipTrigger>
+  );
+}
+
 /** One queued message: a line that opens in place to its full text, images and sender. */
 function QueuedRow(props: {
+  readonly id: string;
+  /** Moves the message by so many places; missing on one that cannot move, which has no grip. */
+  readonly onMove: ((steps: -1 | 1) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly message: QueuedRunMessage | undefined;
   readonly position: number;
@@ -994,6 +1074,12 @@ function QueuedRow(props: {
   const gt = useGT();
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
+  const { onMove } = props;
+  const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({
+      id: props.id,
+      disabled: { draggable: onMove === undefined, droppable: props.message === undefined },
+    });
   const presentation = props.message ? resolveUserMessagePresentation(props.message) : null;
   const attribution = presentation?.attribution ?? null;
   const scheduledTaskId = presentation?.scheduledTaskId;
@@ -1017,6 +1103,9 @@ function QueuedRow(props: {
 
   return (
     <li
+      ref={setNodeRef}
+      style={{ transform: DndCSS.Translate.toString(transform), transition }}
+      className={cn(isDragging && "relative z-20 rounded-lg bg-background shadow-sm")}
       aria-label={gt`Queued message ${{ position: props.position }} of ${{ total: props.total }}, not sent`}
       aria-posinset={props.position}
       aria-setsize={props.total}
@@ -1029,10 +1118,39 @@ function QueuedRow(props: {
           props.isEditing && "ring-1 ring-primary/60 ring-inset",
         )}
       >
-        <ComposerBanner.Icon className="text-muted-foreground tabular-nums">
-          {props.position}
+        <ComposerBanner.Icon aria-hidden={undefined} className="relative z-10">
+          {onMove ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  ref={setActivatorNodeRef}
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  className="touch-none"
+                  aria-label={gt`Move queued message ${{ position: props.position }} of ${{ total: props.total }}`}
+                  onPointerDown={(event) => {
+                    // The sensor ignores a press that something has already claimed.
+                    listeners?.onPointerDown?.(event);
+                    event.preventDefault();
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                    event.preventDefault();
+                    onMove(event.key === "ArrowUp" ? -1 : 1);
+                  }}
+                />
+              }
+              label={<T>Drag to move, or press the up and down arrow keys</T>}
+            >
+              <GripVerticalIcon aria-hidden />
+            </SharedTooltipTrigger>
+          ) : null}
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
+          <span aria-hidden className="me-0.5 flex-none text-muted-foreground tabular-nums">
+            {props.position}
+          </span>
+          {presentation ? <QueuedAuthorIcon attribution={presentation.attribution} /> : null}
           <QueuedSenderLabels presentation={presentation} agentTitle={senderTitle} />
           {props.thumbnails.length > 0 && line ? (
             <ImageIcon aria-hidden className="size-3 flex-none text-muted-foreground" />

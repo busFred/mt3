@@ -921,6 +921,16 @@ appears or moves on hover, and shortcuts are only in the hints. Expect `0`:
 grep -cE 'group-hover/queued|<Kbd' apps/web/src/components/chat/QueuedRunsControl.tsx
 ```
 
+**A queue row starts with its grip**, then the number, a person or a robot for who wrote it, and the text. Only the
+six dots drag, by mouse and touch, and the arrow keys on them move the row by one. There are no arrow buttons.
+A message that cannot move has no grip. Expect a passing test, then `0` and `2`:
+
+```bash
+vp test run apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx -t 'on its grip'
+grep -cE 'ChevronUpIcon|queuedRunMoves' apps/web/src/components/chat/QueuedRunsControl.tsx
+grep -c 'QueuedAuthorIcon' apps/web/src/components/chat/QueuedRunsControl.tsx
+```
+
 **A queued message that is being edited is not sent** ("mine wait, agents' go on"): the person's own messages
 after it wait too, agents' go on, bundled as always. The hold is on the server and has no timer. It ends with
 save, cancel, Send now or remove, by whoever does it, and an idle session goes on at once. Saving and letting

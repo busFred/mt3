@@ -179,6 +179,9 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
+- **Move**: On web and desktop, drag the six dots at the start of the row, or focus them and press the up or down arrow key. A message that is being edited has no dots and stays where it is.
+
+On web and desktop, a small picture after the number shows who wrote the message: a person, or a robot for agents, automations and T3 Code.
 
 With two or more messages waiting, **Send all** at the top of the queue sends them together as one message, in the order of the queue: into the running turn, or as a new turn when the agent is idle. When both you and agents have messages there, the arrow beside it also offers **Send mine** and **Send agents'**. The agent and the chat show who wrote which part. A message you are editing stays in the queue, and so do commands and skills, messages sent for later, guests' messages, answers to questions, and messages that start a fresh session or ask for a result. The command palette has the same choices, and you can give `thread.sendQueuedMessages` a shortcut in **Settings → Keyboard → All shortcuts**. If the messages are too long or have too many files for one message, nothing is sent.
 
