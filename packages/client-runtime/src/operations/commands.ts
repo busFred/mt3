@@ -1402,10 +1402,19 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,
 ) {
+  // The server names an uploaded picture by this id, its place among the uploads and its bytes, so
+  // a second edit that adds the same picture must not share the id with the first.
+  const kept = input.edit?.attachments.findLast((attachment) => !("dataUrl" in attachment));
   const attachments =
     input.edit === undefined
       ? undefined
-      : yield* persistAttachments(input.threadId, input.edit.messageId, input.edit.attachments);
+      : yield* persistAttachments(
+          input.threadId,
+          kept && "id" in kept
+            ? MessageId.make(`${input.edit.messageId}:${kept.id}`)
+            : input.edit.messageId,
+          input.edit.attachments,
+        );
   return yield* dispatch({
     type: "queued-run.edit",
     commandId: yield* allocateCommandId(input),
