@@ -25,6 +25,7 @@ import {
   pullRequestContextDisplayState,
   pullRequestContextKindLabel,
   reviewCommentContextLabel,
+  isPictureName,
 } from "~/lib/composerContextRecords";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
@@ -468,6 +469,10 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             render={
               <ImageChipButton
                 name={context.reference.label || record.name}
+                inFull={
+                  context.reference.label !== "" &&
+                  !isPictureName(context.reference.label, record.name)
+                }
                 size={formatAttachmentSize(record.sizeBytes, context.m, context.locale)}
                 number={context.pictureNumber}
                 data-markdown-copy={context.copyMarkdown}

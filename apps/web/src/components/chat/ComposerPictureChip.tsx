@@ -1,13 +1,14 @@
 import { T, useGT } from "gt-react";
 import { type ComponentProps, use, useId, useRef, useState } from "react";
 
+import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { ImageChipButton } from "../contextChipParts";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Textarea } from "../ui/textarea";
 
 export interface ComposerLabelEdits {
   readonly editable: () => boolean;
@@ -22,6 +23,7 @@ export interface ComposerLabelEdits {
 export function ComposerPictureChip({
   imageId,
   label,
+  hasOwnWords,
   previewUrl,
   edits,
   tooltip,
@@ -29,6 +31,8 @@ export function ComposerPictureChip({
 }: {
   imageId: string;
   label: string;
+  /** The label is what the user wrote, not the name of the file. */
+  hasOwnWords: boolean;
   previewUrl: string | null;
   edits: ComposerLabelEdits | undefined;
   tooltip: string;
@@ -37,10 +41,12 @@ export function ComposerPictureChip({
   const actions = use(ComposerContextActionsContext);
   const { replacePicture } = actions;
   const [open, setOpen] = useState(false);
+  // The large picture lies over this window, which stays as it is until that one closes.
+  const [enlarged, setEnlarged] = useState(false);
   const [words, setWords] = useState(label);
   const inputId = useId();
   const chipRef = useRef<HTMLButtonElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const rename = () => {
@@ -60,6 +66,7 @@ export function ComposerPictureChip({
             {...chip}
             ref={chipRef}
             name={label}
+            inFull={hasOwnWords}
             aria-haspopup={edits ? "dialog" : undefined}
             aria-expanded={edits ? open : undefined}
             onClick={() => {
@@ -68,6 +75,7 @@ export function ComposerPictureChip({
                 return;
               }
               setWords(label);
+              setEnlarged(false);
               setOpen(true);
             }}
           />
@@ -77,13 +85,32 @@ export function ComposerPictureChip({
         disabled={open}
       />
       {edits ? (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover
+          open={open}
+          onOpenChange={(next, { reason, cancel }) => {
+            if (enlarged) {
+              cancel();
+              return;
+            }
+            if (!next && reason !== "escape-key") rename();
+            setOpen(next);
+          }}
+        >
           <PopoverPopup
             anchor={chipRef}
             align="start"
             padding="compact"
-            data-picture-label=""
-            initialFocus={inputRef}
+            data-picture-label={enlarged ? "behind" : ""}
+            onFocusCapture={() => {
+              if (enlarged) setEnlarged(false);
+            }}
+            initialFocus={() => {
+              const input = inputRef.current;
+              // A file name is there to be typed over, words are there to go on with.
+              if (hasOwnWords) input?.setSelectionRange(label.length, label.length);
+              else input?.select();
+              return input;
+            }}
             finalFocus={() => {
               edits.focusText();
               return false;
@@ -93,13 +120,16 @@ export function ComposerPictureChip({
             <PopoverTitle className="sr-only">
               <T>Picture</T>
             </PopoverTitle>
-            <div className="flex w-112 max-w-full gap-3 py-1 max-sm:flex-col">
+            <div className="flex w-128 max-w-full gap-3 py-1 max-sm:flex-col">
               <button
                 type="button"
                 className="flex h-24 w-32 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden border border-border bg-muted"
                 aria-label={gt`Preview ${{ name: label }}`}
                 onClick={() => {
-                  setOpen(false);
+                  if (!previewUrl) return;
+                  // The large picture gives the focus back to where it was.
+                  inputRef.current?.focus();
+                  setEnlarged(true);
                   actions.expandImage(imageId);
                 }}
               >
@@ -112,13 +142,14 @@ export function ComposerPictureChip({
                   <Label htmlFor={inputId}>
                     <T>Description</T>
                   </Label>
-                  <Input
+                  <Textarea
                     id={inputId}
                     ref={inputRef}
                     size="sm"
+                    rows={2}
+                    style={{ resize: "vertical" }}
                     value={words}
-                    maxLength={200}
-                    onFocus={(event) => event.currentTarget.select()}
+                    maxLength={PICTURE_WORDS_MAX_CHARS}
                     onChange={(event) => setWords(event.currentTarget.value)}
                     onKeyDown={(event) => {
                       if (event.key === "Escape" || event.nativeEvent.isComposing) return;

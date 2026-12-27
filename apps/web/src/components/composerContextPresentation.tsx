@@ -48,6 +48,7 @@ import {
   reviewCommentSectionText,
   terminalContextReference,
   uploadedAttachmentContextRecord,
+  isPictureName,
 } from "~/lib/composerContextRecords";
 import type { TerminalContextDraft } from "~/lib/terminalContext";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
@@ -268,6 +269,7 @@ function ImageContextChip(props: {
     <ComposerPictureChip
       imageId={props.record.id}
       label={props.label || props.record.name}
+      hasOwnWords={props.label !== "" && !isPictureName(props.label, props.record.name)}
       previewUrl={props.record.previewUrl || null}
       edits={props.edits}
       size={formatAttachmentSize(props.record.sizeBytes, messages, locale)}

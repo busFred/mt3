@@ -144,7 +144,7 @@ import {
   type ComposerContextReference,
   formatInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { sanitizeComposerContextLabel } from "@t3tools/shared/composerContextReferences";
+import { sanitizeInlineContextLabel } from "@t3tools/shared/composerContextReferences";
 import type { ComposerLabelEdits } from "./chat/ComposerPictureChip";
 import { isPictureName } from "~/lib/composerContextRecords";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
@@ -834,7 +834,7 @@ function ComposerContextReferenceNodeView({
   const edits: ComposerLabelEdits = {
     editable: () => editor.isEditable,
     rename: (words) => {
-      const label = sanitizeComposerContextLabel(words, attrs.kind);
+      const label = sanitizeInlineContextLabel(words, attrs.kind);
       updateAttributes({ label, source: formatInlineContextReference({ ...attrs, label }) });
     },
     select: () => {

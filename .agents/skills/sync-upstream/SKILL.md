@@ -1063,7 +1063,10 @@ vp test run apps/web/src/components/chat/composerFormatFit.test.ts apps/web/src/
 **A picture keeps the words it was put on:** marked words become the label of a pasted, dropped or
 attached picture (of the first, when there are several), before and after sending. Its click opens a small
 window with the picture, Description, Replace picture…, Remove and Save, without explaining text. A
-picture put over a marked label takes over the words, and one undo brings the old picture back. A file
+picture put over a marked label takes over the words, and one undo brings the old picture back. The words
+may be 500 characters long, wrap in a field that grows and can be dragged larger, and stand in full in the
+message box and the sent message; only a long file name is cut. Opening the picture large, or a click
+elsewhere, never loses what was typed; Escape leaves the old words. A file
 name that is only an id reads "Picture 1". The agent reads the words and the picture's number, and gets the
 pictures in that order. In the answer to a question too, where the agent reads the words and which attached
 image they mean (`namePicturesInAnswer`). Expect passing tests:

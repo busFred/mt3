@@ -149,10 +149,16 @@ export function PullRequestChip(props: {
 }
 
 /** An attachment where it was placed in the text: its name in the text's own color. */
-function AttachmentReferenceLabel(props: { name: string; suffix?: string | null | undefined }) {
+function AttachmentReferenceLabel(props: {
+  name: string;
+  suffix?: string | null | undefined;
+  inFull?: boolean | undefined;
+}) {
   return (
-    <ContextChipLabel>
-      {middleTruncateAttachmentName(props.name)}
+    <ContextChipLabel
+      className={props.inFull ? "text-start whitespace-normal wrap-anywhere" : undefined}
+    >
+      {props.inFull ? props.name : middleTruncateAttachmentName(props.name)}
       {props.suffix ? <span className="ms-[0.33em] text-3xs">{props.suffix}</span> : null}
     </ContextChipLabel>
   );
@@ -163,6 +169,7 @@ export function ImageChipButton({
   size,
   suffix,
   number,
+  inFull,
   disabled,
   ...props
 }: Omit<ComponentProps<typeof ContextChip>, "kind" | "render"> & {
@@ -170,6 +177,8 @@ export function ImageChipButton({
   size: string;
   /** Its number among the message's pictures, shown instead of the icon. */
   number?: number | undefined;
+  /** The user's own words, which are never cut, unlike a long file name. */
+  inFull?: boolean | undefined;
   suffix?: string | null | undefined;
   disabled?: boolean | undefined;
 }) {
@@ -178,7 +187,7 @@ export function ImageChipButton({
   const label = suffix
     ? gt`Image attachment, ${{ name }}, ${{ size }}, ${{ status: suffix }}`
     : gt`Image attachment, ${{ name }}, ${{ size }}`;
-  const reference = <AttachmentReferenceLabel name={name} suffix={suffix} />;
+  const reference = <AttachmentReferenceLabel name={name} suffix={suffix} inFull={inFull} />;
   const button = <button type="button" disabled={disabled} />;
   if (number !== undefined || inEditorLayout)
     return (

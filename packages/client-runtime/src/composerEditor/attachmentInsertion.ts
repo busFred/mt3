@@ -1,6 +1,6 @@
 import type { CommandProps, Editor, EditorEvents } from "@tiptap/core";
 import { Selection, TextSelection } from "@tiptap/pm/state";
-import { COMPOSER_CONTEXT_LABEL_MAX_CHARS } from "@t3tools/contracts/composerContext";
+import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
 import { collapseShownMarkdownSource } from "./markdownSource.ts";
 import {
   flatToMarkdown,
@@ -38,7 +38,7 @@ function readPictureWords(editor: Editor, from: number, to: number): PictureWord
       return typeof leaf.attrs.label === "string" ? leaf.attrs.label : "\n";
     })
     .trim();
-  return words === "" || words.includes("\n") || words.length > COMPOSER_CONTEXT_LABEL_MAX_CHARS
+  return words === "" || words.includes("\n") || words.length > PICTURE_WORDS_MAX_CHARS
     ? null
     : { words, pictures };
 }

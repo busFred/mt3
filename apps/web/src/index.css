@@ -3530,10 +3530,16 @@ code {
 
 :root[data-layout-mode="vscode"]
   :is([data-picture-label], [data-plain-buttons])
-  [data-slot="input-control"] {
+  :is([data-slot="input-control"], [data-slot="textarea-control"]) {
   --tw-ring-shadow: 0 0 #0000;
   --tw-inset-ring-shadow: 0 0 #0000;
   box-shadow: none;
+}
+
+/* It would lie over the large picture; closing that needs it to take the focus back, so it stays. */
+[data-slot="popover-positioner"]:has(> [data-picture-label="behind"]) {
+  pointer-events: none;
+  opacity: 0;
 }
 
 /* Whole pixels, or the line is 1 px wide in one bar and 2 px in the next. */

@@ -15,6 +15,7 @@ import {
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap,
 } from "../ComposerPromptEditorTiptap";
+import { ExpandedImageDialog } from "./ExpandedImageDialog";
 
 const picture = (id: string, name: string): ComposerImageAttachment => ({
   type: "image",
@@ -25,6 +26,7 @@ const picture = (id: string, name: string): ComposerImageAttachment => ({
   previewUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
   file: new File(["x"], name, { type: "image/png" }),
 });
+const LONG_WORDS = "why the date and the time do not have to stand in two boxes ".repeat(6).trim();
 const PICTURES = [picture("one", "one.png"), picture("two", "image.png")];
 const records = composerContextRecordsFromDraft({ terminalContexts: [], images: PICTURES });
 const link = (words: string, id: string) => `![${words}](t3-context://v1/image/image_${id})`;
@@ -33,7 +35,7 @@ function setup(value: string) {
   const editorRef: { current: ComposerPromptEditorHandle | null } = { current: null };
   const actions = {
     environmentId: null,
-    expandImage: vi.fn(),
+    expandImage: vi.fn((_imageId: string) => {}),
     replacePicture: vi.fn(),
     retirePicture: vi.fn(),
     expandVideo: () => {},
@@ -43,6 +45,8 @@ function setup(value: string) {
   };
   function MessageBox() {
     const [prompt, setPrompt] = useState({ value, cursor: value.length });
+    const [isLarge, setIsLarge] = useState(false);
+    actions.expandImage.mockImplementation(() => setIsLarge(true));
     return (
       <ComposerContextActionsContext value={actions}>
         <ComposerPromptEditorTiptap
@@ -58,6 +62,12 @@ function setup(value: string) {
           onPaste={() => {}}
         />
         <output>{prompt.value}</output>
+        {isLarge ? (
+          <ExpandedImageDialog
+            preview={{ images: [{ src: PICTURES[0]!.previewUrl, name: "one.png" }], index: 0 }}
+            onClose={() => setIsLarge(false)}
+          />
+        ) : null}
       </ComposerContextActionsContext>
     );
   }
@@ -126,8 +136,8 @@ it("changes the words in the label's window with Enter, and not with Escape", as
   await expect.element(field).not.toBeInTheDocument();
   await chip("button").click();
   await expect.element(field).toHaveValue("button");
-  await userEvent.keyboard("close button{Enter}");
-  await markdown().toBe(`the ${link("close button", "one")} here`);
+  await userEvent.keyboard(" that closes{Enter}");
+  await markdown().toBe(`the ${link("button that closes", "one")} here`);
   await expect.element(text()).toHaveFocus();
   await undo();
   await markdown().toBe(`the ${link("button", "one")} here`);
@@ -136,4 +146,33 @@ it("changes the words in the label's window with Enter, and not with Escape", as
   await markdown().toBe("the button here");
   expect(actions.retirePicture).toHaveBeenCalledWith("image_one" as ComposerContextId);
   expect(actions.expandImage).not.toHaveBeenCalled();
+});
+
+it("keeps the words that are being typed while the picture is large, and shows them in full", async () => {
+  const { MessageBox } = setup(`the ${link("one.png", "one")}`);
+  await using _view = await render(<MessageBox />);
+  const field = page.getByRole("textbox", { name: "Description", includeHidden: true });
+  await page.getByRole("button", { name: "Image attachment, one.png", exact: false }).click();
+  await field.fill(LONG_WORDS);
+
+  for (const close of [
+    () => userEvent.keyboard("{Escape}"),
+    () => page.getByRole("button", { name: "Close image preview" }).click(),
+  ]) {
+    await page.getByRole("button", { name: "Preview one.png" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Close image preview" }))
+      .toBeInTheDocument();
+    await close();
+    await expect.element(field).toHaveFocus();
+    await expect.element(field).toHaveValue(LONG_WORDS);
+  }
+
+  await userEvent.keyboard("!");
+  await page.elementLocator(document.body).click({ position: { x: 2, y: 2 } });
+  await markdown().toBe(`the ${link(`${LONG_WORDS}!`, "one")}`);
+  const chip = page.getByRole("button", { name: LONG_WORDS, exact: false });
+  await expect.element(chip).toHaveTextContent(`${LONG_WORDS}!`);
+  const name = chip.element().querySelector('[data-slot="context-chip-label"]')!;
+  expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
 });
