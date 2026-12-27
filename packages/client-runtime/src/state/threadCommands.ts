@@ -36,6 +36,7 @@ import {
   confirmSideChatTurn,
   deleteThread,
   editQueuedRun,
+  holdQueuedRunForEdit,
   interruptThreadTurn,
   leaveThreadSection,
   forkSideChat,
@@ -328,6 +329,7 @@ export function createThreadEnvironmentAtoms<R, E>(
       "retry-workspace-preparation",
       retryWorkspacePreparation,
     ),
+    holdQueuedRunForEdit: threadCommand("hold-queued-run-for-edit", holdQueuedRunForEdit),
     editQueuedRun: threadCommand("edit-queued-run", editQueuedRun),
     // One page at a time per environment, so a burst of finished threads cannot crowd the socket.
     saveLatestPage: createEnvironmentCommand(runtime, {

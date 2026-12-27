@@ -921,6 +921,20 @@ appears or moves on hover, and shortcuts are only in the hints. Expect `0`:
 grep -cE 'group-hover/queued|<Kbd' apps/web/src/components/chat/QueuedRunsControl.tsx
 ```
 
+**A queued message that is being edited is not sent** ("mine wait, agents' go on"): the person's own messages
+after it wait too, agents' go on, bundled as always. The hold is on the server and has no timer. It ends with
+save, cancel, Send now or remove, by whoever does it, and an idle session goes on at once. Saving and letting
+go are one write, so the old text never goes out. A row edited elsewhere says so and has **Stop editing**. An
+agent sees the state in `t3_queue` and cannot change a message that is being edited. A server without
+`queuedRunEditHold` sends it as before. Expect passing tests, then `5` and `2`:
+
+```bash
+vp test run packages/shared/src/queuedRunEditHold.test.ts
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'message being edited'
+grep -n 'runsHeldByEdit(' apps/server/src/orchestration-v2/Orchestrator.ts packages/client-runtime/src/state/threadWorkflows.ts | grep -c .
+grep -rn 'queuedRunEditHold: true\|\.queuedRunEditHold === true' apps/server/src apps/web/src | grep -c .
+```
+
 **Drafts and timed messages belong to a session** and stand in a bar above the message box, below the
 queue, in the VS Code-like layout. The arrow right of Send, Ctrl+S and the command palette save the
 message, now or with a time; "Send at" has one box for date and time that also works by typing. Ctrl+S in

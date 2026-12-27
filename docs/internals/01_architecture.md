@@ -130,6 +130,13 @@ Accepted limits:
 - Phone apps without `heldUntil` show a held message or result as a paused queue. Resuming it there
   only starts it early.
 
+## A queued message that is being edited
+
+`editingSince` on a queued run keeps its text back, and a person's own messages after it
+(`runsHeldByEdit`). It has no timer, so whatever reads "queued" as "will run soon" must ask for it, or
+one forgotten edit holds up a restart, an update or a parent that waits for its children. The delivery
+order itself does not know about it: a new place that picks the next run has to skip these runs too.
+
 ## Questions without a card
 
 A turn that ends with a question no card asks gets one more turn that says so

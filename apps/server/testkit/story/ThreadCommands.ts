@@ -442,6 +442,26 @@ export const Thread = {
     }),
   }),
 
+  /** Opens (or closes, with `held: false`) the edit that keeps a queued message back. */
+  holdForEdit: (threadId: ThreadId, indexOrRunId: number | RunId, held = true): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `queued-run.hold-for-edit (${String(indexOrRunId)}, ${String(held)})`,
+    threadId,
+    build: Effect.fn("Story.Thread.holdForEdit")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        queuedRunId(yield* projectionOf(ctx.orchestrator, tid), indexOrRunId),
+        `Thread.holdForEdit: no queued run ${String(indexOrRunId)} on ${tid}`,
+      );
+      return {
+        type: "queued-run.hold-for-edit" as const,
+        commandId: ctx.nextCommandId("hold-for-edit"),
+        threadId: tid,
+        runId,
+        held,
+      };
+    }),
+  }),
+
   cancelQueued: (threadId: ThreadId, indexOrRunId: number | RunId = 0): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `queued-run.cancel (${String(indexOrRunId)})`,

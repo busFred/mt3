@@ -1214,6 +1214,7 @@ export function useComposerSend(input: ComposerSendInput) {
       phase,
       dispatchMode,
       freshContext: freshArm !== undefined,
+      queueWaitsForEdit: queuedRunEdit.queueWaitsForEdit,
     });
     if (missingWorktreeBaseBranch) {
       setThreadError(

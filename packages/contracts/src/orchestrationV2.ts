@@ -1037,6 +1037,8 @@ export const OrchestrationV2Run = Schema.Struct({
   queueStandalone: Schema.optional(Schema.Boolean),
   /** Never ran: its message started with others as one turn in this run. */
   batchedIntoRunId: Schema.optional(RunId),
+  /** While queued: someone has the message open for editing, so its text must not go out. */
+  editingSince: Schema.optional(Schema.DateTimeUtc),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 
@@ -1045,6 +1047,12 @@ export function isRunHeldForLater(
   run: Pick<OrchestrationV2Run, "status" | "queueHeld" | "heldUntil">,
 ): boolean {
   return run.status === "queued" && run.queueHeld === true && run.heldUntil !== undefined;
+}
+
+export function isRunBeingEdited(
+  run: Pick<OrchestrationV2Run, "status" | "editingSince">,
+): boolean {
+  return run.status === "queued" && run.editingSince !== undefined;
 }
 
 export const OrchestrationV2RunOutputSubmitted = Schema.Struct({
@@ -3323,6 +3331,7 @@ export const OrchestrationV2RunJson = OrchestrationV2Run.mapFields((fields) => (
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   workStartedAt: Schema.optional(Schema.DateTimeUtcFromString),
   heldUntil: Schema.optional(Schema.DateTimeUtcFromString),
+  editingSince: Schema.optional(Schema.DateTimeUtcFromString),
 }));
 export type OrchestrationV2RunJson = typeof OrchestrationV2RunJson.Type;
 
@@ -4195,6 +4204,14 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+  }),
+  Schema.Struct({
+    /** Keeps a queued message back while its edit is open. A saved edit ends the hold itself. */
+    type: Schema.Literal("queued-run.hold-for-edit"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    held: Schema.Boolean,
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.edit"),

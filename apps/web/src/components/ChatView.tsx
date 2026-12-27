@@ -4133,6 +4133,8 @@ export default function ChatView(props: ChatViewProps) {
             optimisticMessages={optimisticUserMessages}
             editingRunId={queuedRunEdit.editingRunId}
             isSavingEdit={queuedRunEdit.isSaving}
+            editHoldEnded={queuedRunEdit.editHoldEnded}
+            settlingHoldRunId={queuedRunEdit.settlingHoldRunId}
             workspaceMissing={missingWorkspace !== null}
             editBlockedReason={queuedRunEditBlockedReason(
               { openQuestionCount: activePendingUserInput === null ? 0 : 1 },

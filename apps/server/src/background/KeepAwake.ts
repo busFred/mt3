@@ -230,11 +230,17 @@ export const hasProviderWork = Effect.gen(function* () {
   const rows = yield* sql<{ readonly active: number }>`
     SELECT (
       EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_runs
-        WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-          -- A held message waits until the queue resumes.
-          AND NOT (status = 'queued' AND json_valid(payload_json)
-            AND json_extract(payload_json, '$.queueHeld') IS 1)
+        SELECT 1 FROM orchestration_v2_projection_runs AS run
+        WHERE run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+          -- A held message waits until the queue resumes, one behind an open edit for the person.
+          AND NOT (run.status = 'queued' AND json_valid(run.payload_json)
+            AND (json_extract(run.payload_json, '$.queueHeld') IS 1 OR EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs AS edited
+              WHERE edited.thread_id = run.thread_id AND edited.status = 'queued'
+                AND CASE WHEN json_valid(edited.payload_json)
+                  THEN json_extract(edited.payload_json, '$.editingSince') IS NOT NULL
+                  ELSE 0 END
+            )))
       )
       OR ${pendingBackgroundWork(sql)}
     ) AS active

@@ -106,6 +106,7 @@ function runJoinsBatch(run: OrchestrationV2Run): boolean {
   return (
     run.status === "queued" &&
     run.queueHeld !== true &&
+    run.editingSince === undefined &&
     run.queueStandalone !== true &&
     run.steerWhenReadyRunId === undefined &&
     run.freshContext !== true &&

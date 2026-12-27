@@ -147,6 +147,10 @@ export function QueuedRunsControl({
   >;
   readonly editingRunId: RunId | null;
   readonly isSavingEdit?: boolean;
+  /** The open edit no longer keeps its message back. */
+  readonly editHoldEnded?: boolean;
+  /** This run's hold began or ended here, and the thread still reports the state before. */
+  readonly settlingHoldRunId?: RunId | null;
   /** Set while something else holds the composer, such as an open question. */
   readonly workspaceMissing?: boolean;
   readonly editBlockedReason: string | null;
@@ -172,6 +176,7 @@ export function QueuedRunsControl({
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
+  const hold = useAtomCommand(threadEnvironment.holdQueuedRunForEdit);
   const [open, setOpen] = useLocalStorage(QUEUED_LIST_OPEN_STORAGE_KEY, false, Schema.Boolean);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
@@ -209,6 +214,7 @@ export function QueuedRunsControl({
       messageId: run.userMessageId,
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+      editHold: run.id === props.settlingHoldRunId ? null : queued[serverIndex]!.editHold,
       serverIndex,
       text,
       answered: answeredCardOfMessage(
@@ -239,6 +245,7 @@ export function QueuedRunsControl({
       messageId: null,
       startsOwnTurn: false,
       stopBlocksPromotion: false,
+      editHold: null,
       serverIndex: null,
       text: message.text,
       answered: null,
@@ -292,6 +299,7 @@ export function QueuedRunsControl({
       // so it cannot fall through to submit the composer draft or insert a line break.
       if (
         next.run.id === props.editingRunId ||
+        next.editHold === "edited" ||
         !canSendRun(next.startsOwnTurn, next.stopBlocksPromotion)
       ) {
         return true;
@@ -333,6 +341,15 @@ export function QueuedRunsControl({
     const takeOut = () =>
       cancel({ environmentId: props.environmentId, input: { threadId: props.threadId, runId } });
     await (answered === null ? takeOut() : props.onTakeAnswerBack(answered, takeOut));
+    setBusyRunId(null);
+  };
+
+  const stopEditing = async (runId: RunId) => {
+    setBusyRunId(runId);
+    await hold({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId, held: false },
+    });
     setBusyRunId(null);
   };
 
@@ -471,7 +488,7 @@ export function QueuedRunsControl({
 
   const messageButtons = (item: QueueItem) => (
     <>
-      {sendNowButton(item)}
+      {item.editHold === "edited" ? null : sendNowButton(item)}
       {item.answered === null ? editButton(item) : openAnswerButton(item.answered)}
       {item.answered === null ? (
         <RemoveQueuedButton
@@ -510,7 +527,11 @@ export function QueuedRunsControl({
       return (
         <>
           <span className="px-1 text-foreground">
-            <T>Editing in the composer</T>
+            {props.editHoldEnded === true ? (
+              <T>Editing, but it can be sent before you save</T>
+            ) : (
+              <T>Editing in the composer</T>
+            )}
           </span>
           <Button
             size="xs"
@@ -523,8 +544,41 @@ export function QueuedRunsControl({
         </>
       );
     }
+    if (item.editHold === "edited") {
+      return (
+        <>
+          <span className="px-1 text-muted-foreground">
+            <T>Being edited</T>
+          </span>
+          {props.canOperateThread ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busyRunId !== null}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    if (item.runId !== null) void stopEditing(item.runId);
+                  }}
+                />
+              }
+              label={<T>Edited in another window or device. Stop to send it as it reads here</T>}
+            >
+              <T>Stop editing</T>
+            </SharedTooltipTrigger>
+          ) : null}
+          {messageButtons(item)}
+        </>
+      );
+    }
     return (
       <>
+        {item.editHold === "behind" ? (
+          <span className="px-1 text-muted-foreground">
+            <T>Waits for the edit above</T>
+          </span>
+        ) : null}
         {item.pending ? (
           <span className="flex items-center gap-1 px-1 text-muted-foreground">
             <Clock3Icon aria-hidden className="size-3" />
@@ -566,7 +620,10 @@ export function QueuedRunsControl({
       other: part`${{ count: items.length }} queued`,
     },
   )}`;
-  const next = items[0]!;
+  const nextToSend = items.find(
+    (item) => item.editHold !== "edited" && item.editHold !== "behind" && !isEditingItem(item),
+  );
+  const next = nextToSend ?? items[0]!;
   const nextPreview = firstLine(modelMentionsAsSlugs(previewTextOf(next)));
   const laterAt = workflow?.laterAt ?? null;
   // Pure: a row's sender title needs a thread subscription, which the folded line avoids.
@@ -612,7 +669,11 @@ export function QueuedRunsControl({
               <ComposerBanner.Separator />
               <span className="flex-none text-muted-foreground">
                 {laterAt === null ? (
-                  <T>Next:</T>
+                  nextToSend === undefined ? (
+                    <T>Being edited:</T>
+                  ) : (
+                    <T>Next:</T>
+                  )
                 ) : (
                   gt`Waiting until ${{
                     time: formatUpcomingTimestamp(
@@ -645,7 +706,7 @@ export function QueuedRunsControl({
           )}
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="flex-nowrap">
-          {open || isEditingItem(next) ? null : (
+          {open || nextToSend === undefined ? null : (
             <span className="relative z-10 flex items-center gap-1">{messageButtons(next)}</span>
           )}
         </ComposerBanner.Actions>

@@ -24,6 +24,7 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   isDelegatedAppThread,
+  isRunBeingEdited,
   isRunHeldForLater,
   isBlockingRuntimeRequest,
 } from "@t3tools/contracts/orchestrationV2";
@@ -809,10 +810,11 @@ function hasPendingChildRuns(
   childProjection: Pick<OrchestrationV2ThreadProjection, "runs">,
   delegatedRun: OrchestrationV2Run | undefined,
 ): boolean {
+  const editing = childProjection.runs.some(isRunBeingEdited);
   return childProjection.runs.some(
     (run) =>
       !ThreadManagementService.isTerminalRunStatus(run.status) &&
-      !(run.status === "queued" && run.queueHeld === true) &&
+      !(run.status === "queued" && (run.queueHeld === true || editing)) &&
       (delegatedRun === undefined || run.ordinal > delegatedRun.ordinal),
   );
 }

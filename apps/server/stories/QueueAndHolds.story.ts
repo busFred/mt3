@@ -250,6 +250,68 @@ describe("Spec: Queue and Holds", () => {
     },
   );
 
+  it.effect.each(["save", "cancel", "remove", "move"] as const)(
+    "keeps a message being edited and the user's later ones until %s, while agents' go on",
+    (end) => {
+      const story = Story.make({ name: `queue-edit-hold-${end}` });
+      const t1 = Thread.ref(`edit-hold-${end}`);
+      const fromLead = {
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: Thread.ref("lead"),
+      } as const;
+      return story(
+        Story.runningTurn(t1, "active"),
+        Story.when(
+          Thread.queue(t1, "OLD"),
+          Thread.queue(t1, "ALPHA", fromLead),
+          Thread.queue(t1, "SECOND"),
+          Thread.queue(t1, "BRAVO", fromLead),
+        ),
+        Story.when(Thread.holdForEdit(t1, 0)),
+        Story.emit(Provider.turnCompleted(t1)),
+        // The user's messages do not part the agents' ones they let pass.
+        Story.turnStarts(t1, /2 queued messages[\s\S]*ALPHA[\s\S]*BRAVO/),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed", "queued", "completed", "queued", "cancelled"]),
+
+        // Another window's message keeps its place too, on an idle thread.
+        Story.when(Thread.send(t1, "THIRD")),
+        Story.runs(t1, ["completed", "queued", "completed", "queued", "cancelled", "queued"]),
+
+        Story.when(
+          end === "save"
+            ? Thread.editQueued(t1, 0, { text: "NEW" })
+            : end === "cancel"
+              ? Thread.holdForEdit(t1, 0, false)
+              : end === "remove"
+                ? Thread.cancelQueued(t1, 0)
+                : Thread.reorderQueued(t1, 1, 0),
+        ),
+        ...(end === "save" || end === "cancel"
+          ? [
+              Story.turnStarts(t1, end === "save" ? "NEW" : "OLD"),
+              Story.emit(Provider.turnCompleted(t1)),
+            ]
+          : []),
+        Story.turnStarts(t1, "SECOND"),
+        Story.emit(Provider.turnCompleted(t1)),
+        ...(end === "move"
+          ? [
+              Story.runs(t1, [
+                "completed",
+                "queued",
+                "completed",
+                "completed",
+                "cancelled",
+                "queued",
+              ]),
+            ]
+          : [Story.turnStarts(t1, "THIRD"), Story.emit(Provider.turnCompleted(t1))]),
+      );
+    },
+  );
+
   it.effect("edits, re-targets provider/model, and removes queued runs", () => {
     const story = Story.make({
       name: "queue-edit-remove",

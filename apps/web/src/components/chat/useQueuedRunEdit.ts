@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/queued-run-edit";
 import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -26,6 +27,7 @@ import type {
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isRunBeingEdited } from "@t3tools/contracts/orchestrationV2";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   machineFileCopyIds,
@@ -33,8 +35,9 @@ import {
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
 import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
+import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
 import {
   composerDraftHasUserContent,
@@ -99,6 +102,8 @@ interface EditingQueuedRun {
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
   readonly originalReplyContextId?: ResponseContextRecord["contextId"] | undefined;
+  /** The server keeps the message back for this edit. An older one sends it all the same. */
+  readonly held: boolean;
 }
 
 // Keyed by the route thread, so an edit survives navigating away and back.
@@ -256,12 +261,42 @@ export function useQueuedRunEdit(input: {
   const editQueuedRunCommand = useEditQueuedRunCommand();
   const promoteQueuedRun = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const cancelQueuedRun = useAtomCommand(threadEnvironment.cancelQueuedRun);
+  const holdQueuedRun = useAtomCommand(threadEnvironment.holdQueuedRunForEdit, {
+    reportFailure: false,
+  });
   const editKey = scopedThreadKey(routeThreadRef);
   const storedEdit = useAtomValue(queuedRunEdits.atom)[editKey] ?? null;
   const editing = activeThreadId === null ? null : storedEdit;
   const isSaving = useAtomValue(queuedRunEdits.savingAtom)[editKey] === true;
   const draftTarget =
     editing === null ? threadDraftTarget : queuedRunEditDraftId(routeThreadRef, editing.runId);
+
+  // The projection reports a hold a moment after it began or ended here. Until then its row must
+  // not read as an edit somebody else has open.
+  const [openingRunId, setOpeningRunId] = useState<RunId | null>(null);
+  const [endedHold, setEndedHold] = useState<{
+    readonly runId: RunId;
+    readonly since: DateTime.Utc;
+  } | null>(null);
+  const holdStartRef = useRef<RunId | null>(null);
+  const holdSince = (runId: RunId | undefined) =>
+    serverProjection?.runs.find((run) => run.id === runId && isRunBeingEdited(run))?.editingSince;
+  const editingSince = holdSince(editing?.runId);
+  if (openingRunId !== null && openingRunId === editing?.runId && editingSince !== undefined) {
+    setOpeningRunId(null);
+  }
+  const endedHoldSince = holdSince(endedHold?.runId);
+  const settlingHoldRunId =
+    openingRunId ??
+    (endedHold !== null &&
+    endedHoldSince !== undefined &&
+    DateTime.toEpochMillis(endedHoldSince) === DateTime.toEpochMillis(endedHold.since)
+      ? endedHold.runId
+      : null);
+  const markHoldEnded = (runId: RunId) => {
+    const since = holdSince(runId);
+    if (since !== undefined) setEndedHold({ runId, since });
+  };
 
   const imageResources = (editing?.existingAttachments ?? [])
     .filter((attachment) => attachment.type === "image")
@@ -327,8 +362,12 @@ export function useQueuedRunEdit(input: {
 
   const isSaveInFlight = () => editKey in appAtomRegistry.get(queuedRunEdits.savingAtom);
 
+  const holdsEdits = () =>
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .queuedRunEditHold === true;
+
   // `resume` reopens an edit whose draft outlived it, keeping what the draft holds.
-  const openEdit = (request: EditQueuedRunRequest, resume: boolean) => {
+  const openEdit = (request: EditQueuedRunRequest, resume: boolean, held: boolean) => {
     if (activeThreadId === null || isSaveInFlight()) return;
     const target = queuedRunEditDraftId(routeThreadRef, request.runId);
     const savedDraft = useComposerDraftStore.getState().getComposerDraft(target);
@@ -407,6 +446,7 @@ export function useQueuedRunEdit(input: {
         existingAttachments: existingAttachments.filter(isOwn),
         context,
         originalReplyContextId: reply?.contextId,
+        held,
       },
       {
         runs: makeQueuedRunsAtom({
@@ -462,8 +502,64 @@ export function useQueuedRunEdit(input: {
     );
     if (!resume) focusComposerSoon();
   };
-  const beginEdit = useStableCallback((request: EditQueuedRunRequest) => openEdit(request, false));
-  const resumeEdit = useStableCallback((request: EditQueuedRunRequest) => openEdit(request, true));
+  const endHold = async (runId: RunId) => {
+    if (activeThreadId === null) return;
+    markHoldEnded(runId);
+    const result = await holdQueuedRun({
+      environmentId,
+      input: { threadId: activeThreadId, runId, held: false },
+    });
+    if (result._tag === "Success") return;
+    setEndedHold(null);
+    toastManager.add({
+      type: "error",
+      title: m(msg("The queued message still waits")),
+      description: m(msg("Choose “Stop editing” on it to have it sent.")),
+    });
+  };
+  const beginEdit = useStableCallback(async (request: EditQueuedRunRequest) => {
+    if (!holdsEdits()) {
+      openEdit(request, false, false);
+      return;
+    }
+    if (activeThreadId === null || isSaveInFlight() || holdStartRef.current !== null) return;
+    const { runId } = request;
+    const threadId = activeThreadId;
+    const replaced = editing;
+    holdStartRef.current = runId;
+    setOpeningRunId(runId);
+    const result = await holdQueuedRun({ environmentId, input: { threadId, runId, held: true } });
+    holdStartRef.current = null;
+    if (result._tag === "Failure") {
+      setOpeningRunId(null);
+      if (isAtomCommandInterrupted(result)) return;
+      const status = appAtomRegistry
+        .get(environmentThreadDetails.quietThreadAtom({ environmentId, threadId }))
+        ?.projection.runs.find((run) => run.id === runId)?.status;
+      toastManager.add({
+        type: status === "queued" ? "error" : "info",
+        title:
+          status === "queued"
+            ? m(msg("Could not open the message for editing"))
+            : status === undefined || status === "cancelled"
+              ? m(msg("This message is no longer queued"))
+              : m(msg("This message is already being sent")),
+      });
+      return;
+    }
+    openEdit(request, false, true);
+    if (queuedRunEdits.get(editKey)?.runId !== runId) {
+      setOpeningRunId(null);
+      void endHold(runId);
+      return;
+    }
+    if (replaced !== null && replaced.held && replaced.runId !== runId) {
+      void endHold(replaced.runId);
+    }
+  });
+  const resumeEdit = useStableCallback((request: EditQueuedRunRequest) =>
+    openEdit(request, true, holdsEdits()),
+  );
 
   // The open edit lives in memory but its draft is saved, so after a reload or crash only the
   // draft is left. Reopen its edit; a run that left the queue meanwhile settles it as usual.
@@ -502,7 +598,9 @@ export function useQueuedRunEdit(input: {
     if (editing === null || isSaveInFlight()) return;
     clearEditDraft(editing.runId);
     queuedRunEdits.end(editKey);
+    setOpeningRunId(null);
     focusComposerSoon();
+    if (editing.held) void endHold(editing.runId);
   });
   /** Cancels the queued run of an edit already written to the stash. */
   const removeEditedRun = useStableCallback(async (move: QueuedMessageStashMove) => {
@@ -664,6 +762,7 @@ export function useQueuedRunEdit(input: {
       draftChanged,
     });
     const changedAfterSave = error === null && draftChanged();
+    if (error === null) markHoldEnded(editing.runId);
     const current = finishSave(error === null && !changedAfterSave);
     const activeEdit = appAtomRegistry.get(queuedRunEdits.atom)[editKey];
     const replacedByAnotherEdit = activeEdit !== undefined && activeEdit !== editing;
@@ -699,7 +798,17 @@ export function useQueuedRunEdit(input: {
       return;
     }
     if (error !== null) return;
-    if (changedAfterSave) return;
+    if (changedAfterSave) {
+      // The save ended the hold, and the edit goes on.
+      if (editing.held) {
+        setOpeningRunId(editing.runId);
+        await holdQueuedRun({
+          environmentId,
+          input: { threadId: editing.threadId, runId: editing.runId, held: true },
+        });
+      }
+      return;
+    }
     releaseDraftAttachments(newAttachments);
     clearEditDraft(editing.runId);
     if (currentRouteThreadKeyRef.current === editKey) {
@@ -717,6 +826,12 @@ export function useQueuedRunEdit(input: {
     editingRunId: editing?.runId ?? null,
     isEditing: editing !== null,
     isSaving,
+    /** The open edit no longer keeps its message back: it was ended in another window or device. */
+    editHoldEnded: editing?.held === true && editingSince === undefined && openingRunId === null,
+    /** A hold that just began or ended here, which the projection does not show as such yet. */
+    settlingHoldRunId,
+    /** A new message waits too, behind the one that is being edited. */
+    queueWaitsForEdit: serverProjection?.runs.some(isRunBeingEdited) === true,
     draftTarget,
     editingAttachments,
     removedEditingAttachments,
