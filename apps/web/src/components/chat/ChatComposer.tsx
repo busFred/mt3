@@ -175,6 +175,7 @@ import {
   trackPendingUserInputRequest,
   useQuestionAttachmentPreparation,
 } from "../../questionAttachments";
+import { questionDraftKey, usePendingUserInputAnswers } from "../../questionAnswers";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { projectEnvironment } from "../../state/projects";
 import {
@@ -1827,6 +1828,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const contextIdsInNotes = Object.values(optionNotes).flatMap(({ text }) =>
     collectInlineContextIds(text),
   );
+  /** As they are now: a picture that was just put in a note is not drawn yet. */
+  const readOptionNotes = () => {
+    const question = activePendingProgress?.activeQuestion;
+    const request = pendingUserInputs[0];
+    if (!question || !request || !activeThreadId) return NO_OPTION_NOTES;
+    const key = questionDraftKey(environmentId, activeThreadId, request.requestId);
+    return (
+      usePendingUserInputAnswers.getState()[key]?.[question.id]?.optionNotes ?? NO_OPTION_NOTES
+    );
+  };
   const removeComposerImageFromDraft = (imageId: string) => {
     if (questionAttachmentTarget && activePendingIsResponding) return;
     releaseAttachmentUpload(imageId);
@@ -1835,7 +1846,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (!questionAttachmentTarget || !question) return;
     // An answer is no prompt of its draft, so its label goes from here.
     const contextId = toKindScopedComposerContextId("image", imageId);
-    Object.entries(optionNotes).forEach(([optionValue, { text }]) => {
+    Object.entries(readOptionNotes()).forEach(([optionValue, { text }]) => {
       const { prompt: note } = removeInlineContextReference(text, contextId);
       if (note !== text) onNoteActivePendingUserInputOption(question.id, optionValue, note);
     });
@@ -4019,8 +4030,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     replaced: ReadonlyArray<string>,
     added: ReadonlyArray<ComposerContextReference>,
   ) => {
+    const inNotes = new Set(
+      Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
+    );
     const { images, queuedIds } = retireReplacedPictures({
-      replaced: replaced.filter((contextId) => !contextIdsInNotes.includes(contextId)),
+      replaced: replaced.filter((contextId) => !inNotes.has(contextId)),
       added,
       prompt: promptRef.current,
       images: composerImagesRef.current,
