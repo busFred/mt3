@@ -96,7 +96,7 @@ t3 service protect
 It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `t3 service restart` for OOM-killer protection to take effect, or `t3 service protect --undo` to remove it.
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
-list on mobile) says so: **Low on memory** (this can happen before
+list on mobile, or the bell in the VS Code-like layout) says so: **Low on memory** (this can happen before
 memory runs out), **Almost out of disk space** (where T3 Code keeps its data and
 worktrees), **Machine overloaded** (work waiting for a CPU), or **Disk I/O waits**
 (some tasks are waiting for disk reads or writes).

@@ -11,7 +11,7 @@ Use the composer to send prompts, attach files, reference threads or pull reques
 
 The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed.
 
-- In the [VS Code-like layout](./appearance.md#layout), a row of buttons on top of the message box does the same, and holds the attach button. What does not fit is in **…**. **List assist** at its end decides whether a new line in a list starts the next item. Hide the row in **Settings → Sessions → Sending messages → Formatting buttons**.
+- In the [VS Code-like layout](./appearance.md#layout), a row of buttons on top of the message box does the same, and holds the attach button. What does not fit is in **…**. **List assist**, the lines with an arrow beside the lists, decides whether a new line in a list starts the next item. Hide the row in **Settings → Sessions → Sending messages → Formatting buttons**.
 - Disable live styling, list continuation and nesting, and wrapping of selected text in **Settings → Sessions → Sending messages → Format as you type**.
 - Standard Markdown triggers (`- `, `1. `, `- [ ] `, `> `, `# `, `---`, and ` ``` ` + Enter) create lists, quotes, headings, rules, and code blocks.
 - In lists/quotes, `Shift+Enter` continues (or exits on an empty line), and `Tab` / `Shift+Tab` indents or outdents.
@@ -75,9 +75,9 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 }
 ```
 
-## Quote an assistant response
+## Quote a message
 
-- **Web and desktop**: Select text in an assistant message, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
+- **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. In an HTML preview in the chat, select text and tap the **Cite** button that appears. Tap a quote chip to edit its comment, remove it, or jump to the source.
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).

@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -118,6 +119,8 @@ import {
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
 } from "../appearanceFonts";
 import { isPressMove } from "~/lib/pressPointer";
+import { useVscodeLayout } from "../vscodeLayout";
+import { TERMINAL_DRAWER_ATTRIBUTE } from "./chat/threadContextDrag";
 
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT_RATIO = 0.75;
@@ -142,6 +145,11 @@ function resolveTerminalDrawerMaxHeight(input: DrawerLayout): number {
     Math.max(0, input.chatColumnHeight - (input.headerHeight ?? 0) - (input.composerHeight ?? 0)),
   );
 }
+
+/** The height of the drawer's title row, which is all of a folded drawer. */
+const TITLE_ROW_HEIGHT = "2.1875rem";
+/** Pulled lower than this, the drawer folds to its title row. */
+const FOLD_BELOW = 110;
 
 const DRAG_HEIGHT_PROPERTY = "--terminal-drawer-drag-height";
 
@@ -1503,6 +1511,11 @@ interface ThreadTerminalDrawerProps {
   onSplitTerminalVertical: () => void;
   onNewTerminal: () => void;
   onHideTerminal?: () => void;
+  /** Only the title row shows. For the VS Code-like layout, like the two after it. */
+  folded?: boolean;
+  onFoldedChange?: (folded: boolean) => void;
+  /** Whether a command still runs in one of the terminals. */
+  isRunning?: boolean;
   toggleShortcutLabel?: string | undefined;
   splitShortcutLabel?: string | undefined;
   splitVerticalShortcutLabel?: string | undefined;
@@ -1778,6 +1791,9 @@ export default function ThreadTerminalDrawer({
   onSplitTerminalVertical,
   onNewTerminal,
   onHideTerminal,
+  folded = false,
+  onFoldedChange,
+  isRunning = false,
   toggleShortcutLabel,
   splitShortcutLabel,
   splitVerticalShortcutLabel,
@@ -1797,6 +1813,10 @@ export default function ThreadTerminalDrawer({
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const terminalArea = workspaceAreaProps("terminal", 5, gt`Terminal`);
   const isPanel = mode === "panel";
+  const layout = useVscodeLayout(
+    useClientSettings((settings) => settings.layoutMode === "vscode") && !isPanel,
+  );
+  const showsTerminals = visible && !folded;
   const [advancedTypography] = useLocalStorage(
     TYPOGRAPHY_ADVANCED_STORAGE_KEY,
     false,
@@ -1814,6 +1834,7 @@ export default function ThreadTerminalDrawer({
     startY: number;
     startHeight: number;
     height: number;
+    folded: boolean;
     drawer: HTMLElement | null;
   } | null>(null);
 
@@ -2013,8 +2034,11 @@ export default function ThreadTerminalDrawer({
       pointerId: event.pointerId,
       pointerType: event.pointerType,
       startY: event.clientY,
-      startHeight: drawerHeight,
+      startHeight: folded
+        ? (event.currentTarget.parentElement?.offsetHeight ?? drawerHeight)
+        : drawerHeight,
       height: drawerHeight,
+      folded,
       drawer: event.currentTarget.parentElement,
     };
   };
@@ -2023,11 +2047,19 @@ export default function ThreadTerminalDrawer({
     const resizeState = resizeStateRef.current;
     if (!resizeState || !isPressMove(resizeState, event)) return;
     event.preventDefault();
-    const clampedHeight = clampDrawerHeight(
-      resizeState.startHeight + (resizeState.startY - event.clientY),
-      maxDrawerHeight,
-    );
-    if (clampedHeight === resizeState.height) {
+    const pulledHeight = resizeState.startHeight + (resizeState.startY - event.clientY);
+    const folds = layout !== null && onFoldedChange !== undefined && pulledHeight < FOLD_BELOW;
+    const foldChanged = folds !== resizeState.folded;
+    if (foldChanged) {
+      resizeState.folded = folds;
+      onFoldedChange?.(folds);
+    }
+    if (folds) {
+      if (foldChanged) resizeState.drawer?.style.removeProperty(DRAG_HEIGHT_PROPERTY);
+      return;
+    }
+    const clampedHeight = clampDrawerHeight(pulledHeight, maxDrawerHeight);
+    if (clampedHeight === resizeState.height && !foldChanged) {
       return;
     }
     resizeState.height = clampedHeight;
@@ -2044,7 +2076,12 @@ export default function ThreadTerminalDrawer({
     resizeState.drawer?.style.removeProperty(DRAG_HEIGHT_PROPERTY);
     // A drag that ends where it started keeps the stored preference, which may
     // be taller than the capped height the drag started from.
-    if (resizeState.height === resizeState.startHeight || resizeState.height === height) return;
+    if (
+      resizeState.folded ||
+      resizeState.height === resizeState.startHeight ||
+      resizeState.height === height
+    )
+      return;
     onHeightChange(resizeState.height);
   };
 
@@ -2062,7 +2099,7 @@ export default function ThreadTerminalDrawer({
       if (!heightBudgetChanged && source === "column") return;
       drawerLayoutRef.current = layout;
       const resizeState = resizeStateRef.current;
-      if (resizeState) {
+      if (resizeState && !resizeState.folded) {
         const liveHeight = clampDrawerHeight(
           resizeState.height,
           resolveTerminalDrawerMaxHeight({ ...layout, composerHeight }),
@@ -2109,9 +2146,48 @@ export default function ThreadTerminalDrawer({
     />
   );
 
+  const titleRow = layout && onFoldedChange && (
+    <layout.TerminalDrawerTitleRow
+      threadRef={threadRef}
+      groups={resolvedTerminalGroups}
+      activeTerminalId={resolvedActiveTerminalId}
+      labels={terminalLabelById}
+      folded={folded}
+      isRunning={isRunning}
+      canOperate={canOperateTerminal}
+      splitLabel={splitTerminalActionLabel}
+      splitDownLabel={splitTerminalVerticalActionLabel}
+      splitDisabled={hasReachedSplitLimit}
+      newLabel={newTerminalActionLabel}
+      hideLabel={
+        toggleShortcutLabel
+          ? gt`Hide Terminal (${{ shortcut: toggleShortcutLabel }})`
+          : gt`Hide Terminal`
+      }
+      onFoldedChange={onFoldedChange}
+      onSelect={onActiveTerminalChange}
+      onClose={confirmCloseTerminal}
+      onSplit={onSplitTerminalAction}
+      onSplitDown={onSplitTerminalVerticalAction}
+      onNew={onNewTerminalAction}
+      onHide={onHideTerminal}
+    />
+  );
+  const drawerStyle = isPanel
+    ? undefined
+    : {
+        height: `var(${DRAG_HEIGHT_PROPERTY}, ${titleRow && folded ? TITLE_ROW_HEIGHT : `${drawerHeight}px`})`,
+      };
+  // What the title row leaves; folded it keeps its size below the edge, so no shell is resized.
+  const contentHeight = titleRow
+    ? `max(100%, calc(${folded ? drawerHeight : MIN_DRAWER_HEIGHT}px - ${TITLE_ROW_HEIGHT}))`
+    : "100%";
+
   const drawerClassName = cn(
     "relative flex min-w-0 flex-col overflow-hidden bg-background",
     isPanel ? "h-full flex-1" : "z-45 shrink-0 border-t border-foreground/17",
+    titleRow &&
+      "border-border data-terminal-drawer-over:after:pointer-events-none data-terminal-drawer-over:after:absolute data-terminal-drawer-over:after:inset-0 data-terminal-drawer-over:after:z-40 data-terminal-drawer-over:after:border-2 data-terminal-drawer-over:after:border-primary/70 data-terminal-drawer-over:after:bg-primary/20",
   );
 
   if (normalizedTerminalIds.length === 0) {
@@ -2122,13 +2198,18 @@ export default function ThreadTerminalDrawer({
         data-thread-terminal-drawer
         data-terminal-owner={isPanel ? "right-panel" : "drawer"}
         className={drawerClassName}
-        style={isPanel ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
+        {...(titleRow ? { [TERMINAL_DRAWER_ATTRIBUTE]: scopedThreadKey(threadRef) } : {})}
+        style={drawerStyle}
       >
         {resizeHandle}
-        {hideTerminalButton && (
+        {titleRow}
+        {!titleRow && hideTerminalButton && (
           <FloatingTerminalToolbar>{hideTerminalButton}</FloatingTerminalToolbar>
         )}
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 py-6 text-center text-sm text-muted-foreground">
+        <div
+          inert={folded}
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 py-6 text-center text-sm text-muted-foreground"
+        >
           <p>
             <T>No terminal sessions for this thread yet.</T>
           </p>
@@ -2152,11 +2233,13 @@ export default function ThreadTerminalDrawer({
       data-thread-terminal-drawer
       data-terminal-owner={isPanel ? "right-panel" : "drawer"}
       className={drawerClassName}
-      style={isPanel ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
+      {...(titleRow ? { [TERMINAL_DRAWER_ATTRIBUTE]: scopedThreadKey(threadRef) } : {})}
+      style={drawerStyle}
     >
       {resizeHandle}
+      {titleRow}
 
-      {!hasTerminalSidebar && (
+      {!titleRow && !hasTerminalSidebar && (
         <FloatingTerminalToolbar>
           <TerminalActionButton
             disabled={!canOperateTerminal}
@@ -2206,12 +2289,13 @@ export default function ThreadTerminalDrawer({
         </FloatingTerminalToolbar>
       )}
 
-      <div className="min-h-0 w-full flex-1">
+      <div inert={folded} className="min-h-0 w-full flex-1">
         <div
           className={cn(
-            "flex h-full min-h-0 bg-(--terminal-background)",
-            hasTerminalSidebar && "gap-1.5",
+            "flex min-h-0 bg-(--terminal-background)",
+            hasTerminalSidebar && !titleRow && "gap-1.5",
           )}
+          style={{ height: contentHeight }}
         >
           <div className="min-w-0 flex-1">
             <TerminalSplitPanes
@@ -2226,12 +2310,12 @@ export default function ThreadTerminalDrawer({
               threadRef={threadRef}
               threadId={threadId}
               onAddTerminalContext={onAddTerminalContext}
-              visible={visible}
+              visible={showsTerminals}
               keybindings={keybindings}
             />
           </div>
 
-          {hasTerminalSidebar && (
+          {hasTerminalSidebar && !titleRow && (
             <aside className="flex w-36 min-w-36 flex-col border border-border/70 bg-muted/10">
               <div className="flex h-[22px] items-stretch justify-end border-b border-border/70">
                 {/* Sits above the taller touch resize handle so its buttons keep their taps. */}

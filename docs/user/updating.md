@@ -1,12 +1,14 @@
 # Updating T3 Code
 
-T3 Code clients and servers can run on different machines and must share a compatible orchestration protocol. When a server or provider is behind, the sidebar update button and **Settings → Updates** handle updates.
+T3 Code clients and servers can run on different machines and must share a compatible orchestration protocol. When a server or provider is behind, the sidebar update button (in the VS Code-like layout the gear and the bell below the session list) and **Settings → Updates** handle updates.
 
 ## Update everything at once
 
 On a machine that is always on (up about 22 hours a day for two of the last three days), the desktop app and the T3 Code background service download updates for their current track in advance. On other machines, such as laptops and new installs, updates download when you choose to update. Preparing an update leaves the app and server running. Choose when to install it, since restarting can interrupt work. The desktop app also waits for you when Windows or NetworkManager marks the connection as metered.
 
 Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step. While agents update, the button shows the progress; point at it, or tap it, to see each one. A failed update stays on the button until you dismiss it.
+
+In the VS Code-like layout, choose **Update to …** in the menu of the gear at the bottom of the session list, or **Update…** under the bell beside it. A number on the gear says that an update is ready. The row says in words how far a running update is, or what failed; click it, or the bell, for each machine and to retry.
 
 - Hover to preview what will update; click while running to view per-machine progress or retry failures.
 - The window is a table: a row for each machine, a column for T3 Code and one for each agent program with an update. Tick what you want, cell by cell, or with the tick of a machine, a column or everything (upper left). The computer you are on can be left out too; the others still get the new version. Updating only agent programs restarts no server.

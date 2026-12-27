@@ -6,6 +6,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { useHiddenNavigationEntries } from "~/hooks/useHiddenNavigationEntries";
 
+import { useLayoutMode } from "~/hooks/useSettings";
 import { useSettingsWindowLocation } from "../location";
 import { SelectRow, SwitchRow } from "../rows";
 import { ProjectColorRow } from "../rows/ProjectColorRow";
@@ -63,10 +64,14 @@ function LinksScreen() {
   const gt = useGT();
   const m = useMessages();
   const [hidden, setHidden] = useHiddenNavigationEntries();
+  const layoutMode = useLayoutMode();
   return (
     <SubScreen title={gt`Small buttons under the list`}>
       <Section title={gt`Show`}>
-        {OPTIONAL_NAVIGATION_ENTRIES.map((entry) => (
+        {OPTIONAL_NAVIGATION_ENTRIES.filter(
+          // The VS Code-like layout has the lists in the "+" menu instead.
+          (entry) => layoutMode !== "vscode" || entry === "usage",
+        ).map((entry) => (
           <Row
             key={entry}
             name={m(NAVIGATION_ENTRY_LABELS[entry])}

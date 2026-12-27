@@ -10,6 +10,7 @@ import {
   EllipsisIcon,
   ItalicIcon,
   LinkIcon,
+  ListEndIcon,
   ListIcon,
   ListOrderedIcon,
   ListTodoIcon,
@@ -20,8 +21,12 @@ import {
 import { Fragment, type RefObject, useRef, useState } from "react";
 
 import { updateClientSettings, useClientSettings, useLayoutMode } from "~/hooks/useSettings";
-import { formatShortcutLabel, resolveShortcutCommand } from "~/keybindings";
-import { isMacPlatform } from "~/lib/utils";
+import {
+  formatShortcutLabel,
+  resolveShortcutCommand,
+  shortcutLabelForCommand,
+} from "~/keybindings";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { observeResize } from "~/lib/observeResize";
 
@@ -47,7 +52,7 @@ import { composerFloatingLayerProps } from "./composerEventScope";
 import { type ComposerFormat, readComposerFormats } from "./composerFormatCommands";
 import { countFittingFormatItems, type FormatBarSizes } from "./composerFormatFit";
 
-type Item = { format: ComposerFormat | "attach"; group: number };
+type Item = { format: ComposerFormat | "attach" | "listAssist"; group: number };
 
 const ITEMS: readonly Item[] = [
   { format: "bold", group: 0 },
@@ -61,6 +66,7 @@ const ITEMS: readonly Item[] = [
   { format: "bulletList", group: 3 },
   { format: "orderedList", group: 3 },
   { format: "taskList", group: 3 },
+  { format: "listAssist", group: 3 },
 ];
 const ICONS = {
   bold: BoldIcon,
@@ -126,11 +132,14 @@ export function ComposerFormatBar({
   editorRef,
   attach,
   disabled,
+  answer,
 }: {
   readonly editor: Editor | null;
   readonly editorRef: RefObject<ComposerPromptEditorHandle | null>;
   readonly attach: ComposerAttachActions | null;
   readonly disabled: boolean;
+  /** While a question waits: whether the box holds its answer or the user's own message. */
+  readonly answer: { readonly isOpen: boolean; readonly onSwitch: () => void } | null;
 }) {
   const gt = useGT();
   const listAssist = useClientSettings((settings) => settings.composerListAssist);
@@ -148,6 +157,7 @@ export function ComposerFormatBar({
   const active = text?.formats ?? NO_FORMATS;
   const hasMarkedText = text?.hasMarkedText ?? false;
   const [sizes, setSizes] = useState<FormatBarSizes | null>(null);
+  const [tabsWidth, setTabsWidth] = useState(0);
   const formattedRef = useRef(false);
 
   const labels: Record<ComposerFormat, string> = {
@@ -163,45 +173,76 @@ export function ComposerFormatBar({
     taskList: gt`Task list`,
   };
   const items = ITEMS.filter((item) => item.format !== "attach" || attach !== null);
-  const fit = countFittingFormatItems(
+  const count = countFittingFormatItems(
     items.map((item) => item.group),
-    sizes,
+    sizes === null ? null : { ...sizes, width: sizes.width - tabsWidth },
   );
-  const shown = items.slice(0, fit.count);
-  const hidden = items.slice(fit.count);
+  const shown = items.slice(0, count);
+  const hidden = items.slice(count);
   const inCode = active.includes("codeBlock");
   const isDisabled = (format: ComposerFormat) => disabled || (inCode && format !== "codeBlock");
   const run = (format: ComposerFormat) => editorRef.current?.format(format);
   const toggleListAssist = () => void updateClientSettings({ composerListAssist: !listAssist });
   const listAssistHint = listAssist
-    ? gt`A new line in a list starts the next item`
-    : gt`A new line in a list is plain text`;
+    ? gt`List assist is on: a new line in a list starts the next item`
+    : gt`List assist is off: a new line in a list is plain text`;
 
   const observe = (node: HTMLDivElement | null) => {
     if (!node) return;
     const measure = () => {
       const button = node.querySelector<HTMLElement>("[data-format-item]");
-      const assist = node.querySelector<HTMLElement>("[data-list-assist]");
       const style = getComputedStyle(node);
       const width =
         node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       if (width <= 0 || !button) return;
       setSizes((previous) => {
-        const next = {
-          width,
-          item: button.offsetWidth,
-          assist: assist?.offsetWidth ?? previous?.assist ?? 0,
-        };
-        return previous &&
-          previous.width === next.width &&
-          previous.item === next.item &&
-          previous.assist === next.assist
+        const next = { width, item: button.offsetWidth };
+        return previous && previous.width === next.width && previous.item === next.item
           ? previous
           : next;
       });
     };
     measure();
     return observeResize(node, measure);
+  };
+  const observeTabs = (node: HTMLDivElement) => {
+    const measure = () => setTabsWidth(node.offsetWidth);
+    measure();
+    const stop = observeResize(node, measure);
+    return () => {
+      stop();
+      setTabsWidth(0);
+    };
+  };
+  const switchShortcut = shortcutLabelForCommand(keybindings, "composer.toggleQuestion");
+  const answerTab = (selected: boolean, label: string) => {
+    const tab = (
+      <Toolbar.Button
+        render={
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            data-composer-answer-tab=""
+            className={cn(
+              "flex h-full min-w-0 cursor-pointer items-center border-s border-t-2 border-s-(--chat-composer-contrast-outline) px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @max-[24rem]/composer-surface:px-2",
+              selected
+                ? "border-t-primary bg-(--surface-raised) font-semibold text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+                : "border-t-transparent font-medium text-muted-foreground hover:bg-(--surface-raised) forced-colors:border-t-0",
+            )}
+            onClick={selected ? undefined : answer?.onSwitch}
+          />
+        }
+      />
+    );
+    return (
+      <SharedTooltipTrigger
+        render={tab}
+        label={switchShortcut ? `${label} (${switchShortcut})` : label}
+      >
+        <span className="min-w-0 truncate">{label}</span>
+      </SharedTooltipTrigger>
+    );
   };
 
   return (
@@ -214,19 +255,47 @@ export function ComposerFormatBar({
       onMouseDown={(event) => event.preventDefault()}
     >
       {shown.map(({ format, group }, index) => {
-        const Icon = format === "attach" ? null : ICONS[format];
-        const shortcut =
-          format === "attach" ? null : shortcutOf(format, keybindings, hasMarkedText);
+        const divider =
+          index > 0 && shown[index - 1]!.group !== group ? (
+            <Toolbar.Separator className="mx-1 h-4 w-px shrink-0 bg-foreground/25" />
+          ) : null;
+        if (format === "attach") {
+          return (
+            <Fragment key={format}>
+              {divider}
+              {attach ? <ComposerAttachButton {...attach} inToolbar /> : null}
+            </Fragment>
+          );
+        }
+        if (format === "listAssist") {
+          return (
+            <SharedTooltipTrigger
+              key={format}
+              render={
+                <Toolbar.Button
+                  aria-label={gt`List assist`}
+                  render={
+                    <Toggle
+                      variant="ghost"
+                      size="sm"
+                      pressed={listAssist}
+                      onPressedChange={toggleListAssist}
+                    />
+                  }
+                />
+              }
+              label={listAssistHint}
+            >
+              <ListEndIcon className="opacity-100" />
+            </SharedTooltipTrigger>
+          );
+        }
+        const Icon = ICONS[format];
+        const shortcut = shortcutOf(format, keybindings, hasMarkedText);
         return (
           <Fragment key={format}>
-            {index > 0 && shown[index - 1]!.group !== group ? (
-              <Toolbar.Separator className="mx-1 h-4 w-px shrink-0 bg-foreground/25" />
-            ) : null}
-            {format === "attach" || Icon === null ? (
-              attach ? (
-                <ComposerAttachButton {...attach} inToolbar />
-              ) : null
-            ) : (
+            {divider}
+            {
               <SharedTooltipTrigger
                 render={
                   <Toolbar.Button
@@ -256,11 +325,11 @@ export function ComposerFormatBar({
               >
                 <Icon className="opacity-100" />
               </SharedTooltipTrigger>
-            )}
+            }
           </Fragment>
         );
       })}
-      {hidden.length > 0 || !fit.assist ? (
+      {hidden.length > 0 ? (
         <Menu>
           <SharedTooltipTrigger
             render={
@@ -292,6 +361,21 @@ export function ComposerFormatBar({
                     {divider ? <MenuSeparator /> : null}
                     {attach ? <ComposerAttachMenuItems {...attach} /> : null}
                   </Fragment>
+                );
+              }
+              if (format === "listAssist") {
+                return (
+                  <MenuCheckboxItem
+                    key={format}
+                    indicatorPlacement="end"
+                    checked={listAssist}
+                    onCheckedChange={toggleListAssist}
+                  >
+                    <span className="flex items-center gap-2">
+                      <ListEndIcon className="-mx-0.5" />
+                      {gt`List assist`}
+                    </span>
+                  </MenuCheckboxItem>
                 );
               }
               const Icon = ICONS[format];
@@ -326,42 +410,20 @@ export function ComposerFormatBar({
                 </Fragment>
               );
             })}
-            {fit.assist ? null : (
-              <>
-                {hidden.length > 0 ? <MenuSeparator /> : null}
-                <MenuCheckboxItem
-                  indicatorPlacement="end"
-                  checked={listAssist}
-                  onCheckedChange={toggleListAssist}
-                >
-                  {gt`List assist`}
-                </MenuCheckboxItem>
-              </>
-            )}
           </MenuPopup>
         </Menu>
       ) : null}
-      {fit.assist ? (
-        <SharedTooltipTrigger
-          render={
-            <Toolbar.Button
-              data-list-assist=""
-              className="ms-auto"
-              render={
-                <Toggle
-                  variant="framed"
-                  size="compact"
-                  pressed={listAssist}
-                  onPressedChange={toggleListAssist}
-                />
-              }
-            />
-          }
-          label={listAssistHint}
+      {answer === null ? null : (
+        <div
+          ref={observeTabs}
+          role="tablist"
+          aria-label={gt`What the message box holds`}
+          className="ms-auto -me-2 -my-1 flex min-w-0 self-stretch"
         >
-          <span className="px-1">{gt`List assist`}</span>
-        </SharedTooltipTrigger>
-      ) : null}
+          {answerTab(answer.isOpen, gt({ context: "noun, the answer to a question" })`Answer`)}
+          {answerTab(!answer.isOpen, gt`My message`)}
+        </div>
+      )}
     </Toolbar.Root>
   );
 }

@@ -23,7 +23,6 @@ import type {
   IssueTrackerKind,
   IssueTrackerSummary,
 } from "@t3tools/contracts/issue";
-import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowDownUpIcon,
   AtSignIcon,
@@ -88,9 +87,10 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
-import { SidebarInset } from "~/components/ui/sidebar";
+import { PageFrame, type PageSearch, usePagePlace } from "~/components/pageTab";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { copyActiveReference } from "~/lib/copyThreadReference";
@@ -169,9 +169,9 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 const EMPTY_RECORD = {} as const;
 const EMPTY_MAP = new Map<string, string>();
 
-function getShortcutContext() {
+function shortcutContextIn(doc: Document) {
   return {
-    terminalFocus: isTerminalFocused(),
+    terminalFocus: isTerminalFocused(doc),
     terminalOpen: false,
     previewFocus: false,
     previewOpen: false,
@@ -221,11 +221,12 @@ function hostOptionsFor(
   ];
 }
 
-export function IssuesPage() {
+export function IssuesPage({ search, setSearch }: PageSearch<IssuesSearch>) {
   const gt = useGT();
   const resolve = useMessages();
-  const navigate = useNavigate({ from: "/issues" });
-  const search = useSearch({ from: "/_chat/issues" });
+  const view = useOwnerWindow();
+  const { ownsTitleBar, takesKeys } = usePagePlace();
+  const getShortcutContext = () => shortcutContextIn(view.document);
   const { environments } = useEnvironments();
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -447,7 +448,7 @@ export function IssuesPage() {
       ...(merged.key ? { key: merged.key } : {}),
     };
     writeIssueListPreferences(issueListPreferences(next));
-    void navigate({ search: next, ...options });
+    setSearch(() => next, options);
   };
   const repositoryFilter = {
     value: search.repos,
@@ -612,7 +613,8 @@ export function IssuesPage() {
 
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const onRightPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isCommandPaletteOpen() || panelSurface === null) return;
+    if (event.defaultPrevented || !takesKeys || panelSurface === null) return;
+    if (isCommandPaletteOpen(view)) return;
     const command = resolveShortcutCommand(event, keybindings, {
       context: getShortcutContext(),
     });
@@ -627,7 +629,7 @@ export function IssuesPage() {
     if (command === "rightPanel.close" && !rightPanelState.isOpen) return;
     if (command !== "rightPanel.toggle" && command !== "rightPanel.close") return;
     if (isRightPanelShortcutBlockedByContextMenu(command)) return;
-    if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return;
+    if (view.document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
@@ -638,9 +640,9 @@ export function IssuesPage() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the document right panel shortcut
   useEffect(() => {
-    document.addEventListener("keydown", onRightPanelKeyDown);
-    return () => document.removeEventListener("keydown", onRightPanelKeyDown);
-  }, []);
+    view.document.addEventListener("keydown", onRightPanelKeyDown);
+    return () => view.document.removeEventListener("keydown", onRightPanelKeyDown);
+  }, [view]);
 
   // Every writable scope the workspace has, for the composer.
 
@@ -808,14 +810,11 @@ export function IssuesPage() {
   );
 
   return (
-    <SidebarInset
-      {...workspaceAreaProps("issues", 1)}
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
-    >
+    <PageFrame {...workspaceAreaProps("issues", 1)}>
       <div className="relative flex min-h-0 flex-1">
         <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
           <WorkspacePageHeader
-            electron={isElectron}
+            electron={ownsTitleBar}
             reserveNativeControls={!rightPanelState.isOpen}
             className="relative bg-background"
           >
@@ -966,7 +965,7 @@ export function IssuesPage() {
             keybindings={keybindings}
             getShortcutContext={getShortcutContext}
             widthStorageKey="t3code:issue-panel-width"
-            defaultWidth={typeof window === "undefined" ? 640 : Math.floor(window.innerWidth / 2)}
+            defaultWidth={Math.floor(view.innerWidth / 2)}
             surfaces={presence.value?.surfaces ?? []}
             environmentId={panelEnvironmentId}
             activeSurfaceId={renderedSurface.id}
@@ -1052,7 +1051,7 @@ export function IssuesPage() {
                 <PullRequestDetailPanel
                   key={renderedSurface.id}
                   getShortcutContext={getShortcutContext}
-                  shortcutsEnabled={panelSurface?.id === renderedSurface.id}
+                  shortcutsEnabled={takesKeys && panelSurface?.id === renderedSurface.id}
                   environmentId={panelEnvironmentId}
                   reference={{
                     projectId: (renderedSurface as PullRequestSurface).projectId as ProjectId,
@@ -1068,7 +1067,7 @@ export function IssuesPage() {
           </RightPanelTabs>
         ) : null}
       </div>
-    </SidebarInset>
+    </PageFrame>
   );
 }
 

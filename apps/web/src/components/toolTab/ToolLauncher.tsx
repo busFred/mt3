@@ -26,6 +26,7 @@ import { isPreviewSupportedInRuntime } from "../../previewStateStore";
 import {
   openDraftInPane,
   openInPane,
+  openListTab,
   openMachineTerminal,
   openSideChatInPane,
   openTerminalIds,
@@ -51,18 +52,28 @@ import {
   useThreadCheckpointSummaries,
   useThreadHasSubagents,
 } from "../../state/entities";
-import { useEnvironment } from "../../state/environments";
+import {
+  useEnvironment,
+  useIssuesSupported,
+  usePullRequestsSupported,
+} from "../../state/environments";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../../state/vcs";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
+import {
+  isDrawerTerminalShown,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "../../terminalUiStateStore";
 import { textDirection } from "../../textDirection";
 import { openDeviceSetupDialog } from "../chat/ChatOverlayHosts";
 import { needsDeviceSetup } from "../chat/useRightPanelActions";
 import { useSideChat } from "../chat/useSideChat";
 import { recallCheckoutIsRepo } from "../ChatView.logic";
+import { IssueGlyph } from "../issue/issuePresentation";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { threadPullRequestPanelTarget } from "../pullRequest/pullRequestDetail.logic";
 import {
   RightPanelEmptyState,
@@ -101,7 +112,7 @@ import { useAddBrowserTab } from "./useAddBrowserTab";
 const NO_THREAD = scopeThreadRef(EnvironmentId.make("none"), ThreadId.make("none"));
 
 /** Tools in the order the menu lists them, after the chats. */
-const MENU_ORDER = "NSFTBDPLMA";
+const MENU_ORDER = "NSFTBDPLMARI";
 
 /** What a group can open, for `owner`'s thread. Nothing here needs that thread's chat mounted. */
 function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
@@ -255,7 +266,25 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
     disabledReason: "",
     onClick: () => openDraftInPane(router, paneId, owner),
   };
-  const actions = [newChat, ...surfaceLauncherActions(launcher, m)]
+  const lists = [
+    {
+      label: msg("Pull requests"),
+      icon: PullRequestGlyph.pullRequest,
+      shortcut: "R",
+      available: usePullRequestsSupported(),
+      disabledReason: gt`No machine is connected.`,
+      onClick: () => void openListTab({ kind: "pull-request-list" }, paneId),
+    },
+    {
+      label: msg("Issues"),
+      icon: IssueGlyph.issue,
+      shortcut: "I",
+      available: useIssuesSupported(),
+      disabledReason: gt`Update a machine's T3 Code server to browse issues.`,
+      onClick: () => void openListTab({ kind: "issue-list" }, paneId),
+    },
+  ];
+  const actions = [newChat, ...surfaceLauncherActions(launcher, m), ...lists]
     .map((action) => (action.shortcut === "S" ? { ...action, icon: MessageSquareIcon } : action))
     .toSorted(
       (left, right) => MENU_ORDER.indexOf(left.shortcut) - MENU_ORDER.indexOf(right.shortcut),
@@ -324,7 +353,8 @@ export function ToolLauncherMenu({
     <MenuPopup align="end" onKeyDownCapture={onKeyDownCapture}>
       {actions.map((action) => {
         const Icon = action.icon;
-        const separator = action.shortcut === "F" ? <MenuSeparator /> : null;
+        const separator =
+          action.shortcut === "F" || action.shortcut === "R" ? <MenuSeparator /> : null;
         if (action.shortcut === "B" && action.available) {
           return (
             <MenuSub key={action.shortcut}>
@@ -439,9 +469,10 @@ function TerminalPlaces({
     useAtomValue(primaryServerKeybindingsAtom),
     "terminal.toggle",
   );
-  const drawerOpen = useTerminalUiStateStore(
-    (state) =>
-      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, drawerOwner).terminalOpen,
+  const drawerOpen = useTerminalUiStateStore((state) =>
+    isDrawerTerminalShown(
+      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, drawerOwner),
+    ),
   );
   return (
     <MenuSubPopup className="max-w-md">

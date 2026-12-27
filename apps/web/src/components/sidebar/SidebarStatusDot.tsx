@@ -7,8 +7,6 @@ import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
-import { type NeedsYouKind, needsYouKindOf, needsYouTone } from "./needsYouKind";
-
 export type SidebarStatusDot = "attention" | "failed" | "working" | "unread" | "waiting";
 
 const DOT_CLASS_NAME = {
@@ -50,17 +48,11 @@ function statusDot(status: ThreadListStatus, isUnread: boolean): SidebarStatusDo
   }
 }
 
-export const needsYouDot = (kind: NeedsYouKind): SidebarStatusDot =>
-  needsYouTone(kind) === "waits" ? "attention" : "working";
-
 export function resolveSidebarStatusDot(
   thread: ThreadListRowStatusInput,
   isUnread: boolean,
 ): SidebarStatusDot | null {
-  const needsYou = needsYouKindOf(thread);
-  return needsYou === null
-    ? statusDot(resolveThreadListRowStatus(thread), isUnread)
-    : needsYouDot(needsYou);
+  return statusDot(resolveThreadListRowStatus(thread), isUnread);
 }
 
 export function mostUrgentSidebarDot(

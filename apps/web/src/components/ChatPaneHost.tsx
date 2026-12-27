@@ -55,7 +55,9 @@ import {
   openChatInWindow,
   openChatPaneTarget,
   openDraftToSide,
+  openListTab,
   ownerChatKeys,
+  paneIdInUse,
   paneTabThreadRef,
   readToolSurface,
   registerToolTabCloser,
@@ -114,7 +116,8 @@ import { useResizeDrag } from "../hooks/useResizeDrag";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
-import { isMachineTerminals } from "../machineTerminals";
+import { isListTabs, listLinkOf } from "../listTabs";
+import { hasNoThread } from "../machineTerminals";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
@@ -222,11 +225,7 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarInset } from "./ui/sidebar";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
-import {
-  needsYouDot,
-  resolveSidebarStatusDot,
-  SidebarDottedIcon,
-} from "./sidebar/SidebarStatusDot";
+import { resolveSidebarStatusDot, SidebarDottedIcon } from "./sidebar/SidebarStatusDot";
 import { needsYouSurfaceClassName } from "./sidebar/needsYouSurface";
 import { useHeldTabRows, useTabFront } from "./useTabFront";
 import { useTabNeedsYou, WaitingTabMark } from "./WaitingTabs";
@@ -284,7 +283,7 @@ function RecentTabOption({
       onClick={onSelect}
       className={cn(
         "relative flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground",
-        needsYou && needsYouSurfaceClassName(needsYou, false),
+        needsYou && needsYouSurfaceClassName(false),
       )}
     >
       <PaneTabIcon tab={tab} />
@@ -457,7 +456,7 @@ function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
     (shell) => (shell ? resolveSidebarStatusDot(shell, isUnread) : null),
   );
   const needsYou = useTabNeedsYou(tab);
-  const dot = needsYou ? needsYouDot(needsYou) : ownDot;
+  const dot = needsYou ? "attention" : ownDot;
   const statusLabel = {
     connecting: gt`Connecting`,
     reconnecting: gt`Reconnecting`,
@@ -585,7 +584,7 @@ function PaneTabFrame({
         "group/chat-tab flex min-w-0 max-w-56 shrink-0 items-center rounded-t-md pe-1 text-muted-foreground hover:bg-(--surface-raised)",
         selected &&
           "bg-(--surface-raised) text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
-        needsYou && needsYouSurfaceClassName(needsYou, selected, "tab"),
+        needsYou && needsYouSurfaceClassName(selected, "tab"),
       )}
     >
       {nameInput ?? (
@@ -729,7 +728,7 @@ function ToolPaneTab({
         label={
           <div className="flex flex-col gap-0.5">
             <span>{surface?.kind === "file" ? surface.relativePath : title}</span>
-            {scopedThreadKey(threadRef) === lastChatThreadKey ? null : (
+            {scopedThreadKey(threadRef) === lastChatThreadKey || isListTabs(threadRef) ? null : (
               <span className="text-muted-foreground">
                 <ToolTabOwner tab={tab} />
               </span>
@@ -842,7 +841,7 @@ function OtherPaneTab({ pane, tab }: { pane: ChatPane; tab: PaneTab }) {
       onPointerDown={(event) => startChatPaneTabDrag(event.nativeEvent, tab, title)}
       className={cn(
         "relative flex min-h-7 min-w-0 max-w-56 shrink-0 cursor-pointer select-none items-center gap-1.5 px-2 text-sm text-muted-foreground hover:bg-(--surface-raised) focus-visible:outline-2 focus-visible:outline-ring",
-        needsYou && needsYouSurfaceClassName(needsYou, false, "tab"),
+        needsYou && needsYouSurfaceClassName(false, "tab"),
       )}
     >
       {isChatTab(tab) ? <ChatTabStatusIcon tab={tab} /> : <ToolTabIcon tab={tab} />}
@@ -935,10 +934,7 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
   return (
     <div
       ref={row}
-      className={cn(
-        "group/menu-tab relative",
-        needsYou && needsYouSurfaceClassName(needsYou, false),
-      )}
+      className={cn("group/menu-tab relative", needsYou && needsYouSurfaceClassName(false))}
       onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onAuxClick={(event) => {
         if (event.button === 1) close();
@@ -1679,6 +1675,7 @@ export function PaneWindow({
             <ComposerHandleContext value={composerRef}>
               <WorkspaceFrame
                 workspaceId={workspaceId}
+                windowId={windowId}
                 named={named}
                 target={
                   tab && isChatTab(tab) ? tab : threadRef ? { kind: "server", threadRef } : null
@@ -1721,6 +1718,8 @@ function PaneWindowTitle({ tab }: { readonly tab: PaneTab }) {
  */
 function createPaneWindowRouter(router: AppRouter, windowId: number): AppRouter {
   const navigate = (options: NavigateOptions) => {
+    const list = listLinkOf(router, options);
+    if (list) return openListTab(list, paneIdInUse(windowId));
     const location = router.buildLocation(options);
     const target = resolveThreadRouteTarget(router.matchRoutes(location).at(-1)?.params ?? {});
     if (target === null || findChatWindow(target, windowId) === MAIN_PANE_WINDOW) {
@@ -1806,7 +1805,7 @@ function PaneGrid({
   const isLive = (pane: ChatPane) => pane.activeTabKey !== null && liveKeys.has(pane.activeTabKey);
   const tabOwners = new Map<string, { threadRef: ScopedThreadRef; hasTools: boolean }>();
   for (const tab of panes.flatMap((pane) => pane.tabs)) {
-    if (tab.kind === "draft" || isMachineTerminals(tab.threadRef)) continue;
+    if (tab.kind === "draft" || hasNoThread(tab.threadRef)) continue;
     const key = scopedThreadKey(tab.threadRef);
     const hasTools = tab.kind === "tool" || tabOwners.get(key)?.hasTools === true;
     tabOwners.set(key, { threadRef: tab.threadRef, hasTools });

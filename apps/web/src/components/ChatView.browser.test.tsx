@@ -1808,6 +1808,26 @@ it("opens tools as tabs beside the chat", async () => {
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Diff]`, "[tool.ts]"]));
 });
 
+it("shows pull requests as one tab, from the menu and from a link", async () => {
+  const { app, editor } = await openChatWithFileLink();
+  await using _app = app;
+  await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await userEvent.keyboard("r");
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Pull requests]`]));
+  const search = page.getByRole("searchbox", { name: "Search pull requests" });
+  await search.fill("mine");
+
+  // A link leads to the open tab, which keeps its filters, and the address stays the chat's.
+  await userEvent.click(page.getByRole("tab", { name: TABS_CHAT }));
+  await act(() =>
+    editor.router.navigate({ to: "/pull-requests", search: { state: "open" } as never }),
+  );
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Pull requests]`]));
+  await expect.element(search).toHaveValue("mine");
+  expect(editor.router.state.location.pathname).not.toBe("/pull-requests");
+});
+
 it("opens the first match of the tab search with Enter", async () => {
   const { app, threadRef } = await openChatWithFileLink();
   await using _app = app;
@@ -1979,6 +1999,61 @@ it("gives a terminal tab dragged to an edge its own group", async () => {
     () => expect(document.querySelectorAll('[data-terminal-owner="right-panel"]')).toHaveLength(1),
     FIRST_DRAW,
   );
+});
+
+it("folds the terminal below the chat to its title row, and moves it to the side and back", async () => {
+  const { app, threadRef } = await openChatWithFileLink();
+  await using _app = app;
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  const { ensureTerminal } = useTerminalUiStateStore.getState();
+  await act(() => ensureTerminal(threadRef, TOOL_TERMINAL_ID, { open: true }));
+  const drawer = () => document.querySelector<HTMLElement>('[data-terminal-owner="drawer"]')!;
+  const drawerTabs = page.getByRole("tablist", { name: "Terminals" });
+  await vi.waitFor(() => expect(drawer().offsetHeight).toBeGreaterThan(150), FIRST_DRAW);
+  const pointer = (on: EventTarget, type: string, x: number, y: number) =>
+    on.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        isPrimary: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        button: type === "pointermove" ? -1 : 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+
+  // Pulled down to its title row, and opened again by its tab.
+  const edge = drawer().querySelector<HTMLElement>(".cursor-row-resize")!;
+  edge.setPointerCapture = () => {};
+  const top = drawer().getBoundingClientRect().top;
+  pointer(edge, "pointerdown", 500, top);
+  pointer(edge, "pointermove", 500, top + 20);
+  pointer(edge, "pointermove", 500, window.innerHeight - 20);
+  await vi.waitFor(() => expect(drawer().offsetHeight).toBeLessThan(50));
+  pointer(edge, "pointerup", 500, window.innerHeight - 20);
+  await expect.element(page.getByRole("button", { name: "Unfold the terminal" })).toBeVisible();
+  await userEvent.click(drawerTabs.getByRole("tab", { name: TERMINAL_TAB }));
+  await vi.waitFor(() => expect(drawer().offsetHeight).toBeGreaterThan(150));
+
+  // Dropped on the right edge of the chat it is a tab there, and the chat has no drawer.
+  const tab = drawerTabs.getByRole("tab", { name: TERMINAL_TAB }).element();
+  const from = tab.getBoundingClientRect();
+  const chat = group(0).getBoundingClientRect();
+  const side = [chat.right - 20, chat.top + 100] as const;
+  pointer(tab, "pointerdown", from.left + 20, from.top + 10);
+  pointer(document, "pointermove", from.left + 40, from.top - 60);
+  pointer(document, "pointermove", ...side);
+  await vi.waitFor(() => expect(group(0).dataset.chatPaneDrop).toBe("right"));
+  pointer(document, "pointerup", ...side);
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`[${TABS_CHAT}]`, "*[Terminal]"]));
+  await vi.waitFor(() => expect(drawer()).toBeNull());
+
+  await userEvent.click(page.getByRole("tab", { name: TERMINAL_TAB }), { button: "right" });
+  await userEvent.click(page.getByText("Move below the chat"));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  await expect.element(drawerTabs.getByRole("tab", { name: TERMINAL_TAB })).toBeVisible();
 });
 
 it("opens a tab's menu for a right-click on it, not for one on the title bar", async () => {
@@ -2399,7 +2474,10 @@ it("shows one thread in the main window and in a workspace, each with its own li
       const row = [...doc.querySelectorAll<HTMLElement>("[data-sidebar-row]")].find((entry) =>
         entry.textContent.includes(thread.title),
       )!;
-      (row.querySelector<HTMLElement>("a, button, [role=button]") ?? row).click();
+      const target = row.querySelector<HTMLElement>("a, button, [role=button]") ?? row;
+      // Without a press, a drag of an earlier test takes this for the click that ends it.
+      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+      target.click();
     });
   // Opening it there opens nothing here, and the other way round.
   await clickRow(view.document, other);
@@ -2889,59 +2967,62 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await expect.element(search).not.toBeInTheDocument();
 });
 
+/** A question the agent stands still for. */
+function askQuestion(thread: FakeThread, id: string) {
+  const item = thread.items[0]!;
+  const at = item.updatedAt;
+  const requestId = RuntimeRequestId.make(id);
+  const nodeId = NodeId.make(id);
+  pushThreadEvent({
+    id: EventId.make(`item-${id}`),
+    type: "turn-item.updated",
+    threadId: thread.id,
+    occurredAt: at,
+    payload: {
+      ...item,
+      id: TurnItemId.make(id),
+      nodeId,
+      ordinal: 9,
+      status: "waiting",
+      completedAt: null,
+      type: "user_input_request",
+      requestId,
+      questions: [
+        {
+          id: "0",
+          header: id,
+          question: `${id}?`,
+          options: [{ label: "Yes", description: "Yes" }],
+        },
+      ],
+    } as never,
+  } as never);
+  pushThreadEvent({
+    id: EventId.make(`request-${id}`),
+    type: "runtime-request.updated",
+    threadId: thread.id,
+    occurredAt: at,
+    payload: {
+      id: requestId,
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId: "session" },
+      createdAt: at,
+      resolvedAt: null,
+    },
+  } as never);
+}
+
 it("a question never takes the message box from a message or from another answer", async () => {
   const history = threadWithHistory("asks", 1);
   const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
   const thread = { ...history, runs: [run] };
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const at = history.items[0]!.updatedAt;
-  /** A question the agent stands still for. */
-  const ask = (id: string) => {
-    const requestId = RuntimeRequestId.make(id);
-    const nodeId = NodeId.make(id);
-    pushThreadEvent({
-      id: EventId.make(`item-${id}`),
-      type: "turn-item.updated",
-      threadId: thread.id,
-      occurredAt: at,
-      payload: {
-        ...history.items[0]!,
-        id: TurnItemId.make(id),
-        nodeId,
-        ordinal: 9,
-        status: "waiting",
-        completedAt: null,
-        type: "user_input_request",
-        requestId,
-        questions: [
-          {
-            id: "0",
-            header: id,
-            question: `${id}?`,
-            options: [{ label: "Yes", description: "Yes" }],
-          },
-        ],
-      } as never,
-    } as never);
-    pushThreadEvent({
-      id: EventId.make(`request-${id}`),
-      type: "runtime-request.updated",
-      threadId: thread.id,
-      occurredAt: at,
-      payload: {
-        id: requestId,
-        nodeId,
-        providerTurnId: null,
-        nativeRequestRef: null,
-        kind: "user_input",
-        status: "pending",
-        responseCapability: { type: "live", providerSessionId: "session" },
-        createdAt: at,
-        resolvedAt: null,
-      },
-    } as never);
-  };
+  const ask = (id: string) => askQuestion(thread, id);
   const box = page.getByTestId("composer-editor");
   const answer = page.getByRole("button", { name: "Answer", exact: true });
   await userEvent.click(box);
@@ -2963,7 +3044,7 @@ it("a question never takes the message box from a message or from another answer
     .element(page.getByRole("button", { name: /^Yes/ }))
     .toHaveAttribute("aria-pressed", "true");
 
-  await userEvent.click(page.getByRole("button", { name: "Back to my message" }));
+  await userEvent.click(page.getByRole("button", { name: "Fold the question" }));
   await expect.element(box).toHaveTextContent("Hello");
   await expect.element(box).toHaveFocus();
   await userEvent.keyboard("{Enter}");
@@ -2976,7 +3057,52 @@ it("a question never takes the message box from a message or from another answer
       }),
     ),
   );
-  expect(answer.all()).toHaveLength(2);
+  expect(answer.all()).toHaveLength(1);
+  await expect
+    .element(page.getByRole("button", { name: "Question Color?" }))
+    .toHaveAttribute("aria-expanded", "false");
+});
+
+it("a picture pasted into an option's note goes out with the answer, named where it stands", async () => {
+  const history = threadWithHistory("note", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [run] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Answer 0 for note.")).toBeVisible();
+  askQuestion(thread, "Color");
+  await userEvent.click(page.getByRole("button", { name: "Add a note to Yes" }));
+  const note = page.getByRole("textbox", { name: "Note on Yes" });
+  await expect.element(note).toHaveFocus();
+  await userEvent.keyboard("like ");
+
+  const canvas = new OffscreenCanvas(4, 4);
+  canvas.getContext("2d");
+  const png = await canvas.convertToBlob({ type: "image/png" });
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([png], "shot.png", { type: "image/png" }));
+  note
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(note).toHaveTextContent("like shot.png");
+  await userEvent.keyboard("but red");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        answers: {
+          "0": expect.stringMatching(
+            /^Note on "Yes" \(not chosen\): like shot\.png \(attached image: "shot\.png"\)\s+but red$/,
+          ),
+        },
+        attachmentsByQuestionId: { "0": [expect.objectContaining({ name: "shot.png" })] },
+      }),
+    ),
+  );
 });
 
 it("a draft that could not be saved leaves the message box as it was", async () => {

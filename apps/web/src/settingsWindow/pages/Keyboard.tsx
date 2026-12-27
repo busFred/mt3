@@ -4,15 +4,18 @@ import { msg, T, useGT, useMessages } from "gt-react";
 
 import { KeybindingsSettingsPanel } from "~/components/settings/KeybindingsSettings";
 import { isElectron } from "~/env";
-import { shortcutContextForCommand, shortcutLabelForCommand } from "~/keybindings";
-import { isMacPlatform } from "~/lib/utils";
+import {
+  settingsShortcutLabel,
+  shortcutContextForCommand,
+  shortcutLabelForCommand,
+} from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { useSettingsWindowLocation } from "../location";
 import { Panel } from "../PanelRows";
 import { EverywhereRow } from "../everywhere/EverywhereRow";
 import { OwnShortcuts } from "../everywhere/OwnShortcuts";
-import { SelectRow } from "../rows";
+import { SelectRow, SwitchRow } from "../rows";
 import { KeybindingPresetRow, SaveKeybindingProfileRow } from "../rows/KeyboardRows";
 import { ButtonControl, ValueText } from "../ui/controls";
 import { Page } from "../ui/Page";
@@ -67,11 +70,9 @@ export default function Keyboard() {
           />
         ))}
         {isElectron ? (
-          <Row
-            name={gt`Settings`}
-            control={<ValueText>{isMacPlatform(navigator.platform) ? "⌘," : "Ctrl+,"}</ValueText>}
-          />
+          <Row name={gt`Settings`} control={<ValueText>{settingsShortcutLabel()}</ValueText>} />
         ) : null}
+        <SwitchRow id="title-bar-search" setting="titleBarSearch" />
         <Row
           id="keybindings"
           control={

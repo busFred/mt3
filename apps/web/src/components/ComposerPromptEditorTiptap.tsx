@@ -231,6 +231,8 @@ export interface ComposerPromptEditorHandle {
 
 export interface ComposerPromptEditorProps {
   draftKey?: string;
+  /** Shortcuts and focus take only "composer-editor" for the message box. */
+  testId?: string;
   /** The value is a question answer that temporarily replaces the draft. */
   answeringQuestion?: boolean;
   value: string;
@@ -1433,6 +1435,7 @@ function ComposerPromptEditorTiptapInner(
     listAssist = true,
     onEditor,
     literalText = false,
+    testId = "composer-editor",
     contextRecords,
     buildContextClipboardFragment,
     importContextFragment,
@@ -1617,7 +1620,7 @@ function ComposerPromptEditorTiptapInner(
       "composer-tiptap -m-1 block max-h-[var(--composer-height,13rem)] min-h-[max(round(up,calc(2lh+--spacing(2)),1px),var(--composer-height,0px))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none data-idle-caret:[caret-animation:manual]",
       className,
     ),
-    "data-testid": "composer-editor",
+    "data-testid": testId,
     "data-composer-rich-text": richText ? "true" : "false",
     role: "textbox",
     "aria-multiline": "true",

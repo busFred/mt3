@@ -14,7 +14,6 @@ import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useState } 
 
 import { APP_BASE_NAME } from "../branding";
 import { NEEDS_YOU_ICONS } from "../components/sidebar/needsYouIcons";
-import { needsYouTone } from "../components/sidebar/needsYouKind";
 import { needsYouSurfaceClassName } from "../components/sidebar/needsYouSurface";
 import { SIDEBAR_BAND_TINT_CLASS_NAME } from "../components/sidebar/SidebarSectionLine";
 import { Button } from "../components/ui/button";
@@ -504,7 +503,7 @@ function SessionRow({
       className={cn(
         ROW_CLASS_NAME,
         "items-start gap-2 px-3 py-1.5",
-        kind === "finished" ? "hover:bg-sidebar-row-hover" : needsYouSurfaceClassName(kind, false),
+        kind === "finished" ? "hover:bg-sidebar-row-hover" : needsYouSurfaceClassName(false),
       )}
       onClick={() => void openSession(session)}
     >
@@ -512,11 +511,7 @@ function SessionRow({
         aria-hidden
         className={cn(
           "mt-0.5 size-4 shrink-0",
-          kind === "finished"
-            ? "text-success-foreground"
-            : needsYouTone(kind) === "beside"
-              ? "text-info-foreground"
-              : "text-attention-foreground",
+          kind === "finished" ? "text-success-foreground" : "text-attention-foreground",
         )}
       />
       <span className="min-w-0 flex-1">

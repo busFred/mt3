@@ -477,7 +477,6 @@ export function FrozenQuestionCard(props: {
       }
       onAnswerSlot={nothing}
       onDismiss={undefined}
-      onBack={nothing}
       onClose={onClose}
       frozen={{
         answered:

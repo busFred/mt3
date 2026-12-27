@@ -26,6 +26,15 @@ export const KEYBOARD_GROUP = {
               help: msg("Keeps your changes, also on your other computers."),
             },
             {
+              id: "title-bar-search",
+              name: msg("Search button in the title bar"),
+              help: msg(
+                "In the VS Code layout. The shortcut opens the command palette without it.",
+              ),
+              differs: "computer",
+              keywords: [msg("Command palette")],
+            },
+            {
               id: "keybindings",
               name: msg("All shortcuts"),
               help: msg("Search and change every shortcut."),

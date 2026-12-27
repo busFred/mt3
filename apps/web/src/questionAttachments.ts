@@ -59,10 +59,11 @@ import {
 import { toastManager } from "./components/ui/toast";
 
 /**
- * Whether a waiting question has the message box (open) or is a band above it (closed), by
- * `questionDraftKey`. One without a place came while another was open.
+ * Whether a waiting question has the message box (open), is a band above it that the user has not
+ * opened yet (closed) or has folded away (folded), by `questionDraftKey`. One without a place came
+ * while another was open.
  */
-export const useQuestionPlaces = create<Record<string, "open" | "closed">>(() => ({}));
+export const useQuestionPlaces = create<Record<string, "open" | "closed" | "folded">>(() => ({}));
 
 // Tracks pending question requests observed open so off-screen voice commits ignore requests
 // that resolved after the user switched threads.

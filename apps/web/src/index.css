@@ -321,6 +321,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --animate-check-draw: check-draw 200ms ease-out;
   /* The voice level's bars grow in once when its capsule appears. */
   --animate-voice-level-in: voice-level-in 240ms ease-out;
+  /* Solid and the same in every theme, so a new notice reads on each of them. */
+  --color-notice: var(--color-orange-700);
   --color-attention: var(--attention);
   --color-attention-edge: var(--attention-edge);
   --color-attention-foreground: var(--attention-foreground);
@@ -3504,8 +3506,8 @@ code {
 }
 
 :root[data-layout-mode="vscode"] [data-slot="composer-shell"] {
-  /* What stands on the message box is as wide as the box. */
-  --chat-composer-drawer-inset: 0rem;
+  /* What stands on the message box is a little narrower, so it reads as a thing of its own. */
+  --chat-composer-drawer-inset: 0.75rem;
 }
 
 /* The VS Code-like layout has a plain message box: nothing in it is filled with the accent color. */
@@ -3570,25 +3572,102 @@ code {
   }
 }
 
-/* Its title is a bar of its own from edge to edge, so the card stands apart from the bars above it. */
+/* Its title is a bar of its own from edge to edge, in the yellow of what waits for the user. */
 :root[data-layout-mode="vscode"] [data-question-title] {
   width: auto;
   min-height: 2rem;
   margin: calc(-1 * var(--composer-banner-padding-block)) calc(-1 * var(--spacing)) var(--spacing);
   padding-block: 0;
+  padding-inline-start: var(--spacing);
   /* Its last button stands under those of the bars above. */
   padding-inline-end: calc(var(--spacing) - 1px);
-  border: 1px solid
-    color-mix(in srgb, var(--chat-composer-attached-surface), var(--contrast-foreground) 40%);
-  background-color: color-mix(
-    in srgb,
-    var(--chat-composer-attached-surface),
-    var(--contrast-foreground) 16%
-  );
+  border: 1px solid var(--attention-edge);
 
   [data-slot="composer-banner-separator"] {
     color: inherit;
   }
+}
+
+:root[data-layout-mode="vscode"] :is([data-question-title], [data-question-window-title]) {
+  --contrast-muted-foreground: var(--contrast-foreground);
+  --primary: var(--contrast-foreground);
+  border-color: var(--attention-edge);
+  background-color: color-mix(
+    in srgb,
+    var(--chat-composer-attached-surface, var(--app-theme-surface-raised, var(--card))),
+    var(--attention) 50%
+  );
+}
+
+/*
+ * While a question waits, one line goes round what the user is writing: the question, the Answer tab
+ * and the box in yellow, or the My message tab and the box in the accent color. The tool row stays
+ * outside, and the open tab has a bold upper edge and no line below it.
+ */
+:root[data-layout-mode="vscode"] [data-slot="composer-shell"] {
+  [data-composer-banner-surface]:has([data-question-card]) {
+    &::before {
+      border: 2px solid var(--attention-edge) !important;
+    }
+
+    &::after {
+      box-sizing: border-box;
+      height: calc(
+        var(--chat-composer-attachment-overlap) - var(--composer-banner-padding-block) + 2px
+      );
+      margin-inline: calc(-1 * var(--spacing));
+      border-top: 2px solid var(--attention-edge);
+    }
+
+    [data-question-title] {
+      border-width: 2px 2px 1px;
+    }
+  }
+}
+
+:root[data-layout-mode="vscode"]
+  :is([data-slot="composer-shell"], [data-slot="composer-answer-slot"]) {
+  [data-outlined] {
+    --box-line: var(--attention-edge);
+
+    &::after {
+      display: block;
+      border: 2px solid var(--box-line);
+    }
+
+    [data-composer-format-bar] {
+      position: relative;
+      z-index: 21;
+      margin: -1px -1px 0;
+      overflow: clip visible;
+      border: 1px solid var(--chat-composer-contrast-outline);
+      border-bottom: 2px solid var(--box-line);
+      background-clip: padding-box;
+    }
+
+    [data-composer-answer-tab][aria-selected="true"] {
+      position: relative;
+      z-index: 1;
+      height: auto;
+      margin-bottom: -2px;
+      border: solid var(--box-line);
+      border-width: 6px 2px 0;
+      background-color: var(--chat-composer-glass-surface);
+      color: var(--contrast-foreground);
+    }
+  }
+
+  [data-outlined="message"] {
+    --box-line: var(--primary);
+  }
+}
+
+:root[data-layout-mode="vscode"]
+  [data-slot="composer-shell"]
+  [data-outlined="answer"]
+  [data-composer-answer-tab][aria-selected="true"] {
+  margin-top: -3px;
+  border-top-width: 9px;
 }
 
 [data-composer-format-bar] {
@@ -3700,6 +3779,28 @@ code {
     background-color: var(--workbench-tabs-background);
   }
 
+  [data-terminal-drawer-tab] {
+    background-color: var(--workbench-tab-inactive-background);
+    color: var(--workbench-tab-inactive-foreground);
+
+    &:hover {
+      background-color: var(
+        --workbench-tab-hover-background,
+        var(--workbench-tab-inactive-background)
+      );
+    }
+
+    &:has([aria-selected="true"]) {
+      border-top-color: var(--workbench-tab-active-border-top, var(--primary));
+      background-color: var(--workbench-tab-active-background);
+      color: var(--workbench-tab-active-foreground);
+    }
+
+    button {
+      color: inherit;
+    }
+  }
+
   [data-chat-pane-title-bar] [data-chat-pane-tab-bar] {
     background-color: transparent;
   }
@@ -3726,19 +3827,19 @@ code {
     color: inherit;
   }
 
-  [data-sidebar-list-tab] {
+  :is([data-sidebar-list-tab], [data-composer-answer-tab]) {
     background-color: var(--workbench-tab-inactive-background);
     color: var(--workbench-tab-inactive-foreground);
   }
 
-  [data-sidebar-list-tab]:hover {
+  :is([data-sidebar-list-tab], [data-composer-answer-tab]):hover {
     background-color: var(
       --workbench-tab-hover-background,
       var(--workbench-tab-inactive-background)
     );
   }
 
-  [data-sidebar-list-tab][aria-selected="true"] {
+  :is([data-sidebar-list-tab], [data-composer-answer-tab])[aria-selected="true"] {
     border-top-color: var(--workbench-tab-active-border-top, var(--primary));
     background-color: var(--workbench-tab-active-background);
     color: var(--workbench-tab-active-foreground);

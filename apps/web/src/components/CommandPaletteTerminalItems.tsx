@@ -10,7 +10,11 @@ import { useLayoutMode } from "../hooks/useSettings";
 import { focusTerminal } from "../lib/terminalFocus";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useProject } from "../state/entities";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import {
+  isDrawerTerminalShown,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "../terminalUiStateStore";
 import { useVscodeLayout } from "../vscodeLayout";
 import {
   ADDON_ICON_CLASS,
@@ -42,9 +46,8 @@ export function useCommandPaletteTerminalItem(
   );
   const startLabel = useTerminalStartLabel();
   const { launchTerminal } = useThreadTerminalActions(threadRef);
-  const drawerOpen = useTerminalUiStateStore(
-    (state) =>
-      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef).terminalOpen,
+  const drawerOpen = useTerminalUiStateStore((state) =>
+    isDrawerTerminalShown(selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef)),
   );
   if (!layout || machines.length === 0) return null;
 

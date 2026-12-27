@@ -12,6 +12,3 @@ export function needsYouKindOf(thread: ThreadListStatusInput): NeedsYouKind | nu
   const request = resolveThreadRequest(thread);
   return request === "input" && worksBesideQuestion(thread) ? "beside" : request;
 }
-
-/** The one place that picks the color: yellow where the agent stands still, blue where it goes on. */
-export const needsYouTone = (kind: NeedsYouKind) => (kind === "beside" ? "beside" : "waits");

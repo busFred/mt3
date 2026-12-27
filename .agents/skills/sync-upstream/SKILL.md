@@ -313,9 +313,9 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as
 ```
 
 **Tabs are in the title bar in the VS Code-like layout,** in one row of 40 px over the whole window, with
-the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, nothing else.
-Search is the first icon at the bottom of the session list, before Settings, and the terminal drawer has no
-button: the "+" menu opens it. No name in the middle, no "New session", "New project" or clock there. Groups
+the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, then the
+search, then the window's own buttons, nothing else. The search is the window's, not a group's, and
+Settings, Keyboard can take it away; the shortcut stays. No name in the middle, no "New session", "New project" or clock there. Groups
 side by side each have their tabs over themselves; a lower group keeps its row. Some of the bar always stays free to drag the
 window by, and the session list never moves a tab. The group's menu is a down arrow, "All tabs and layout",
 as Firefox has it: it always lists the group's tabs first, also when all fit, with a field to find one from
@@ -324,8 +324,17 @@ and a passing test:
 
 ```bash
 git grep -nE 'TAB_FILTER_THRESHOLD = 8|label=\{gt`All tabs and layout`\}' -- apps/web/src/components/ChatPaneHost.tsx
-git grep -nE 'createPortal\(tabBar, titleBar\)|icon=\{<SearchIcon />\}' -- apps/web/src/components/ChatPaneHost.tsx apps/web/src/components/sidebar/SidebarChrome.tsx
+git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- apps/web/src/components/ChatPaneHost.tsx apps/web/src/components/ChatPaneTitleBar.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
+```
+
+**Pull requests and issues are tabs of the "+" menu in the VS Code-like layout,** R and I there, and never
+pages over the window. The palette, a link and their addresses open the same tab in the window that asked;
+a window has one of each, and a second opening only shows it, with its filters as they are. The other
+layouts keep the pages. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests as one tab'
 ```
 
 **A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
@@ -336,6 +345,16 @@ the machine. No thread is made for it, on any server. Expect passing tests:
 ```bash
 vp test run apps/web/src/components/terminal/terminalMachines.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
+```
+
+**The terminals below a chat have a title row in the VS Code-like layout**: the fold arrow at the left, a tab per
+terminal, "+", and at the right the two splits and hiding. The arrow or pulling the top edge down folds the drawer
+to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
+back by dragging or "Move below the chat". No bin button stands there: a tab's own X ends its terminal, after
+asking. The other layouts keep upstream's drawer. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal below the chat'
 ```
 
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
@@ -435,7 +454,7 @@ like a project, remembered per device; closed, the dot of the most urgent one st
 section is not there where there are no workspaces to offer (a workspace's own window, a browser). The
 tab is remembered per device; opening a session from elsewhere goes back to Projects. The least width of
 the list shows both tabs and both buttons whole. Each waiting session is moved to the top, also a pinned
-one or one in a closed project: standing still in yellow, going on in blue, no state word, one flash
+one or one in a closed project: in yellow, no state word, one flash
 when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
 and the flash, the section and the heading, the dot, and nothing from the last line:
 
@@ -550,15 +569,12 @@ grep -rn 'keepUnderPointer(' apps/web/src/components/Sidebar.tsx apps/web/src/co
 grep -rn 'requestCollapseSessionList()' apps/web/src/components
 ```
 
-**One meaning, one color for what waits:** yellow is an agent that stands still, blue one that goes on
-without the answer. `needsYouTone` decides it for the row, the tab, the dots of tab, project and
-workspace, the arrow's list and the mark at the row's end (yellow if any hidden tab is). Nothing else
-compares with `"beside"` for a color. Expect three files: `needsYouSurface.ts`,
-`SidebarStatusDot.tsx` and, for the icon, `SidebarThreadRow.tsx`; then two lines:
+**Everything that asks the owner is yellow,** also a question the agent does not wait for: the row, the tab,
+the dots of tab, project and workspace, the arrow's list and the mark at the row's end. Only the row's
+label and the order in the list still tell the two apart (`"beside"`). Expect no line:
 
 ```bash
-grep -rl 'needsYouTone(' apps/web/src/components/sidebar
-grep -n 'needsYouTone(' apps/web/src/components/WaitingTabs.tsx
+grep -rnE '"beside".*(info|working)|needsYou.*info' apps/web/src/components --include=*.ts --include=*.tsx
 ```
 
 **Pinned and waiting sessions** show the title over the full width, up to two lines, and below it one
@@ -638,7 +654,7 @@ vp test run apps/web/src/components/sidebar/threadSections.logic.test.ts apps/we
 vp test run apps/server/stories/ThreadFork.story.ts -t 'settles idle side chats|turns a side chat into a listed fork'
 vp test run apps/server/stories/QueueAndHolds.story.ts -t 'Messages held for later|does not wait on'
 vp test run apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx -t 'set aside'
-vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'after Choose'
+vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'answers the settings window'
 ```
 
 **A session opens only by its arrow,** never because a chat inside is shown or a session moves in the
@@ -683,8 +699,8 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's contex
 grep -n 'opens it the next morning and remembers nothing' apps/server/src/mcp/toolkits/message/tools.ts
 ```
 
-**A question is never closed by accident.** No X on a question card: **Back to my message** closes it to
-a band, and a red **Dismiss** stands beside it and asks first. Esc never dismisses. A question that closed without an answer
+**A question is never closed by accident.** No X on a question card: the arrow at its left folds it to one
+row, away from the red **Dismiss** at the right, which asks first. Esc never dismisses. A question that closed without an answer
 keeps a row in the chat with **Answer after all**, which opens it again with what was typed; one the
 agent stood still for is then answered by a message. Phones read a reopened question like a new one: it
 is a new request, whose id starts with the first one's, so a late answer to the closed one is refused.
@@ -712,7 +728,7 @@ grep -n 'data-question-title' apps/web/src/components/chat/ComposerPendingUserIn
 ```
 
 **A question card in a narrow group** keeps its heading on one line, cut with "…", its buttons beside it
-as icons (the red Dismiss too), is as wide as the message box and has no box inside the box. Expect one
+as icons (the red Dismiss too), and has no box inside the box. Expect one
 line:
 
 ```bash
@@ -748,12 +764,15 @@ git grep -n 'typed text was set aside\|togglePendingUserInputOptionSelection\|se
 ```
 
 **Each option can have a note,** picked or not, in the card and in the large view, but not where only an exact
-value counts. Notes stay through picks, **Next**, **Back to my message** and a restart, and go to the message
+value counts. Notes stay through picks, **Next**, folding the question and a restart, and go to the message
 box with the other words when the question is lost. They are sent inside the words, one line each before the
 words for the whole question, such as `Note on "Skills page" (not chosen): not yet`, so no server or agent
-needs a new field. `questionAnswers.ts` alone writes and reads them. Expect passing tests and one file:
+needs a new field. `questionAnswers.ts` alone writes and reads them. A note is a small message box
+(`OptionNoteBox`): the tool row acts on it, and a picture pasted there stands in its words and goes along with the
+answer. Expect passing tests and one file:
 
 ```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pasted into an option"
 vp test run packages/shared/src/questionAnswers.test.ts apps/web/src/questionAnswers.test.ts apps/web/src/questionAttachments.test.ts
 git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 ```
@@ -769,10 +788,17 @@ vp test run apps/web/src/components/chat/questionWindow.logic.test.ts apps/web/s
 
 **A question never takes the box away from a message being written.** With a draft or a file in the box, or
 just after typing, it comes in as a yellow band with a plain **Answer** button, and no timer or send opens it.
-**Back to my message** and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the
+In the VS Code-like layout the tool row of the message box has the tabs **Answer** and **My message** at its
+right end while a question waits, also in the large view; the box then says "Comment on the whole question".
+Folding the card is the same as **My message**, and a folded question is a yellow row without a button. Every
+question is yellow here, also one the agent does not wait for. One line, 2 px, goes round what the user is
+writing: the question, the Answer tab and the box in yellow, or the My message tab and the box in the accent
+color; the tool row stays outside, and the open tab has a bold upper edge (`data-outlined`). The
+tabs, the arrow and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the
 box: an open question stays open when another arrives, also a blocking one (`useQuestionPlaces`). A message
 sent while a blocking question waits is queued, never steered. An answered question's tab has a solid green
-mark. The band and the card are as wide as the message box in the VS Code-like layout, and the box in the large
+mark. In the VS Code-like layout everything that stands on the message box is 12 px narrower at each side, so it
+reads as a thing of its own, and no corner is round. The box in the large
 view has the box's own colors (`composerColorsClassName`). Upstream shows the question after 1.5 s without typing and has no way back. Expect passing tests and
 no line:
 
@@ -951,11 +977,19 @@ git grep -nE '^const MAX_GROW(TH|N_PX) =' -- apps/web/src/components/media/hover
 git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/components/chat
 ```
 
-**Several pictures of a sent message stand small, whole and numbered in one row** (VS Code-like layout):
+**The user can cite their own messages,** as they can the agent's. A click on the quote goes back to the
+message, and the agent is told that a quote can be either's words. Expect two lines:
+
+```bash
+git grep -n '<AssistantCitationSource$' -- apps/web/src/components/chat/TimelineUserMessageRow.tsx
+git grep -n 'readonly found: boolean' -- apps/web/src/components/chat/citationProcedure.ts
+```
+
+**The pictures of a sent message stand small and whole in one row, all of one size** (VS Code-like layout):
 frames of 106×80 px on white with the quiet border of the message box, never black, right-aligned, starting at picture 1; the row scrolls sideways when
 they don't fit, fades where it is cut, and a plain wheel still scrolls the chat. The order is that of the
 text, the same number stands on the picture's name in the text and in the message box, and a line below
-says "5 pictures". One picture alone and snapshots look as before. Upstream's cropped collage stays only in
+says "5 pictures". One picture alone has the same frame, without a number. Snapshots look as before. Upstream's cropped collage stays only in
 its own layout. Numbers and names are light blue with dark blue text, solid at every contrast setting, from
 one component (`PictureLabel.tsx`) for the text and the message box. Expect passing tests and two lines:
 
@@ -976,8 +1010,31 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
-**Agent updates** show on the update button, never as a bar over it. Expect no file from the first
-line, and passing tests:
+**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a bell and, at its
+right end, the terminal. Search, pull requests, issues, Wrapped and the update button are not there. The gear
+opens a menu like VS Code's, whose last line checks for updates or opens the update window. The bell lists
+what else stood there as a pill or a button: a ready, running or failed update, agent updates, host trouble,
+a broken tool server, Wrapped. New things upstream puts in the footer go into the bell, never into the row. A
+running or failed update also shows in words in the row, without opening anything. The terminal button shows
+and hides the drawer of the chat the window is on; its shells run on. Expect passing tests and one line each:
+
+```bash
+vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'
+grep -n '<layout.FrameBarRow />' apps/web/src/components/sidebar/SidebarChrome.tsx
+grep -n '<StatusText />' apps/web/src/components/frameBar/FrameBarRow.tsx
+```
+
+**With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a
+narrow strip of its own, so it covers no text. It unfolds when pointed at, focused or clicked, and its menus
+keep it open. A mark on it says that the bell or the gear has something, in red after a failed update. Main
+window and workspaces have one each. Expect these two files:
+
+```bash
+git grep -l '<layout.FrameBarHandle />\|<FrameBarHandle />' -- apps/web/src
+```
+
+**Agent updates** show on the update button, or in the bell of the VS Code-like layout, never as a bar over
+the footer. Expect no file from the first line, and passing tests:
 
 ```bash
 git ls-files 'apps/web/src/components/sidebar/SidebarProviderUpdatePill*'
@@ -1030,8 +1087,8 @@ grep -n '!pinnedInWorkspaces.has(thread.id)' apps/server/src/orchestration-v2/Th
 
 **What a window asks for happens in that window:** a click on a tab, a row, a link, a helper, a task's last
 session, a new chat, a dropped file or a dialog there never brings the main window forward or changes its
-tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, pull
-requests, issues, browser tabs) goes there. Expect a passing test and nothing from the second line:
+tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, browser
+tabs) goes there. Expect a passing test and nothing from the second line:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'

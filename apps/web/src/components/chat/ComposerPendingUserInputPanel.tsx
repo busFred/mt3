@@ -21,11 +21,12 @@ import { isInSideChatPane } from "~/lib/sideChatPane";
 import { CircleHelpIcon, Maximize2Icon } from "lucide-react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { PendingUserInput } from "../../session-logic";
+import { questionDraftKey } from "../../questionAnswers";
+import { useQuestionPlaces } from "../../questionAttachments";
 import { derivePendingUserInputProgress, takesOptionNotes } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
-import { Textarea } from "../ui/textarea";
 import { useCardRoom } from "./cardRoom";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -41,7 +42,8 @@ import {
   CitableCardText,
   type CiteText,
 } from "./QuestionCardContext";
-import { BackToMessageButton, DismissQuestionButton } from "./QuestionButtons";
+import { isOptionNote, OptionNoteBox } from "./OptionNoteBox";
+import { DismissQuestionButton, FoldQuestionButton } from "./QuestionButtons";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -108,6 +110,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
         <QuestionBand
           key={prompt.requestId}
           prompt={prompt}
+          threadRef={threadRef}
           disabled={disabled}
           onAnswer={onToggle}
         />
@@ -144,15 +147,49 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
 /** A question that waits while the message box holds a message. */
 function QuestionBand({
   prompt,
+  threadRef,
   disabled,
   onAnswer,
 }: {
   prompt: PendingUserInput;
+  threadRef: ScopedThreadRef;
   disabled: boolean;
   onAnswer: (requestId: RuntimeRequestId) => void;
 }) {
   const [question] = prompt.questions;
+  const isFolded = useQuestionPlaces(
+    (places) =>
+      places[questionDraftKey(threadRef.environmentId, threadRef.threadId, prompt.requestId)] ===
+      "folded",
+  );
   if (question === undefined) return null;
+  const text = (
+    <span className="min-w-0 flex-1 truncate" dir={markdownProseDirection(question.question)}>
+      {question.question}
+    </span>
+  );
+  if (isFolded) {
+    return (
+      <ComposerBanner.Attachment data-question-band="folded">
+        <ComposerBanner.Root variant="attention">
+          <ComposerBanner.Row
+            render={<button type="button" disabled={disabled} />}
+            aria-expanded="false"
+            className="text-foreground"
+            onClick={() => onAnswer(prompt.requestId)}
+          >
+            <ComposerBanner.LeadingToggle expanded={false} />
+            <ComposerBanner.Content className="gap-2">
+              <span className="shrink-0 font-semibold">
+                <T context="noun, title of a card that asks the user something">Question</T>
+              </span>{" "}
+              {text}
+            </ComposerBanner.Content>
+          </ComposerBanner.Row>
+        </ComposerBanner.Root>
+      </ComposerBanner.Attachment>
+    );
+  }
   return (
     <ComposerBanner.Attachment data-question-band="">
       <ComposerBanner.Root variant="attention">
@@ -160,19 +197,14 @@ function QuestionBand({
           <ComposerBanner.Icon>
             <CircleHelpIcon className="text-attention-foreground" />
           </ComposerBanner.Icon>
-          <ComposerBanner.Content className="gap-2">
+          <ComposerBanner.Content className="gap-2 text-foreground">
             <span
               className="max-w-1/2 shrink-0 truncate font-semibold text-foreground"
               dir={textDirection(question.header)}
             >
               {question.header}
             </span>
-            <span
-              className="min-w-0 flex-1 truncate text-foreground"
-              dir={markdownProseDirection(question.question)}
-            >
-              {question.question}
-            </span>
+            {text}
           </ComposerBanner.Content>
           <ComposerBanner.Actions>
             <Button
@@ -371,11 +403,11 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       }
     >
       <ComposerBanner.Row
-        className="px-4 py-1.5 @max-[24rem]/composer-surface:px-2"
+        className="py-1.5 pe-4 @max-[24rem]/composer-surface:pe-2"
         data-question-title=""
       >
-        <ComposerBanner.Icon>
-          <CircleHelpIcon className={plain ? "text-foreground" : "text-primary"} />
+        <ComposerBanner.Icon aria-hidden={false}>
+          <FoldQuestionButton onFold={() => onToggle(prompt.requestId)} />
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
           {plain ? (
@@ -415,7 +447,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               <Maximize2Icon className="size-3.5" />
             </ComposerBanner.Dismiss>
           ) : null}
-          <BackToMessageButton onBack={() => onToggle(prompt.requestId)} />
           {prompt.dismissible ? (
             <DismissQuestionButton
               disabled={disabled || isResponding}
@@ -483,11 +514,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           </div>
         </ComposerBanner.Body>
       </ComposerBanner.Scroll>
-      {takesNotes ? (
-        <p className="ps-6 pe-4 pt-1 pb-1.5 text-xs text-muted-foreground sm:ps-5.5 @max-[24rem]/composer-surface:px-3 @max-[16rem]/composer-surface:px-2">
-          <T>Words for the whole question</T>
-        </p>
-      ) : null}
       {large ? (
         <QuestionCardDialog
           prompt={prompt}
@@ -508,7 +534,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           options={<QuestionOptions {...options} shortcutPrefix={shortcutBadgePrefix} />}
           onAnswerSlot={onAnswerSlot}
           onDismiss={prompt.dismissible ? () => onDismiss(prompt.requestId) : undefined}
-          onBack={() => onToggle(prompt.requestId)}
           onClose={() => setLarge(false)}
         />
       ) : null}
@@ -651,11 +676,15 @@ export function QuestionOptions({
           />
         ) : null}
         {showsNote && readOnly ? (
-          <p className="ms-9 mb-1.5 border border-border bg-background px-2 py-1 text-sm whitespace-pre-wrap wrap-anywhere select-text sm:ms-8">
-            {note}
-          </p>
+          <ChatMarkdown
+            text={note}
+            cwd={cwd}
+            threadRef={threadRef}
+            lineBreaks
+            className="ms-9 mb-1.5 border border-border bg-background px-2 py-1 text-sm wrap-anywhere select-text sm:ms-8"
+          />
         ) : showsNote ? (
-          <OptionNoteField
+          <OptionNoteBox
             option={option.label}
             text={note}
             focus={writing === key}
@@ -672,58 +701,6 @@ export function QuestionOptions({
     );
   });
 }
-
-/** The user's words on one option. Empty again and left, it is gone. */
-function OptionNoteField({
-  option,
-  text,
-  focus,
-  disabled,
-  onChange,
-  onLeave,
-  onDone,
-}: {
-  option: string;
-  text: string;
-  focus: boolean;
-  disabled: boolean;
-  onChange: (text: string) => void;
-  onLeave: () => void;
-  onDone: () => void;
-}) {
-  const gt = useGT();
-  return (
-    <Textarea
-      rows={1}
-      size="sm"
-      autoFocus={focus}
-      disabled={disabled}
-      value={text}
-      data-option-note=""
-      aria-label={gt`Note on ${{ option }}`}
-      className="mb-1.5 ms-9 w-[calc(100%---spacing(9))] sm:ms-8 sm:w-[calc(100%---spacing(8))]"
-      onChange={(event) => onChange(event.currentTarget.value)}
-      onBlur={onLeave}
-      // Text goes into the note. A picture or a file goes on, into the answer.
-      onPaste={(event) => {
-        if (event.clipboardData.files.length === 0) event.stopPropagation();
-      }}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        const isDone = event.key === "Enter" && !event.shiftKey;
-        if (!isDone && (event.key !== "Escape" || text !== "")) return;
-        event.preventDefault();
-        // The card is in the message box's form, and Escape would close the large window.
-        event.stopPropagation();
-        onLeave();
-        onDone();
-      }}
-    />
-  );
-}
-
-const isOptionNote = (target: EventTarget | null) =>
-  target instanceof Element && target.matches("[data-option-note]");
 
 const NO_NOTES: Readonly<Record<string, OptionNote>> = {};
 

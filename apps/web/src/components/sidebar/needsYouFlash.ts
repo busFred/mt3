@@ -20,12 +20,11 @@ export function createNeedsYouFlash() {
     if (list === null || arrived.length === 0) return;
     const view = list.ownerDocument.defaultView;
     if (view?.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    for (const { key, kind } of arrived) {
-      const color = kind === "beside" ? "var(--info)" : "var(--attention)";
+    for (const { key } of arrived) {
       list.querySelector(`[data-sidebar-row="${CSS.escape(key)}"]`)?.animate(
         [
-          { backgroundColor: `color-mix(in srgb, ${color} 80%, transparent)`, offset: 0 },
-          { backgroundColor: `color-mix(in srgb, ${color} 80%, transparent)`, offset: 0.3 },
+          { backgroundColor: "color-mix(in srgb, var(--attention) 80%, transparent)", offset: 0 },
+          { backgroundColor: "color-mix(in srgb, var(--attention) 80%, transparent)", offset: 0.3 },
         ],
         { duration: 1000, easing: "ease-out" },
       );

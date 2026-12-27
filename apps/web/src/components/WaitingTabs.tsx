@@ -8,7 +8,7 @@ import { chatTabKey, type PaneTab } from "../chatPaneLayout.logic";
 import { cn } from "../lib/utils";
 import { environmentThreadShells } from "../state/threads";
 import { chatsNeedingYou } from "./sidebar/needsYou.logic";
-import { type NeedsYouKind, needsYouTone } from "./sidebar/needsYouKind";
+import type { NeedsYouKind } from "./sidebar/needsYouKind";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const chatsNeedingYouAtom = Atom.make((get) => {
@@ -53,12 +53,7 @@ export function WaitingTabMark({
   readonly end: boolean;
 }) {
   const waiting = useAtomValue(chatsNeedingYouAtom, (chats) =>
-    tabs
-      .flatMap((tab) => {
-        const kind = kindOf(tab, chats);
-        return kind === undefined ? [] : [`${chatTabKey(tab)}:${needsYouTone(kind)}`];
-      })
-      .join(" "),
+    tabs.flatMap((tab) => (kindOf(tab, chats) === undefined ? [] : [chatTabKey(tab)])).join(" "),
   );
   return waiting === "" ? null : <Mark key={`${waiting}:${tabs.length}`} end={end} />;
 }
@@ -66,10 +61,7 @@ export function WaitingTabMark({
 function Mark({ end }: { readonly end: boolean }) {
   const gt = useGT();
   const [place, setPlace] = useState<HTMLElement | null>(null);
-  const [hidden, setHidden] = useState<{
-    readonly nearest: Element;
-    readonly beside: boolean;
-  } | null>(null);
+  const [nearest, setNearest] = useState<Element | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser tells which waiting tabs are scrolled out of the strip
   useEffect(() => {
     const strip = place?.closest<HTMLElement>("[data-chat-pane-tabs]");
@@ -89,11 +81,7 @@ function Mark({ end }: { readonly end: boolean }) {
         const inOrder = [...strip.querySelectorAll<HTMLElement>("[data-needs-you]")].filter((tab) =>
           out.has(tab),
         );
-        const nearest = end ? inOrder[0] : inOrder.at(-1);
-        const beside = inOrder.every(
-          (tab) => needsYouTone(tab.dataset.needsYou as NeedsYouKind) === "beside",
-        );
-        setHidden(nearest === undefined ? null : { nearest, beside });
+        setNearest((end ? inOrder[0] : inOrder.at(-1)) ?? null);
       },
       { root: strip, threshold: 0.25 },
     );
@@ -102,7 +90,7 @@ function Mark({ end }: { readonly end: boolean }) {
   }, [place, end]);
   return (
     <span ref={setPlace} className={cn("sticky z-20 w-0 self-stretch", end ? "end-0" : "start-0")}>
-      {hidden === null ? null : (
+      {nearest === null ? null : (
         <SharedTooltipTrigger
           render={
             <button
@@ -110,11 +98,10 @@ function Mark({ end }: { readonly end: boolean }) {
               data-waiting-tab-mark={end ? "end" : "start"}
               aria-label={gt`Show the tab that waits for you`}
               className={cn(
-                "absolute inset-y-0 w-2.5 cursor-pointer border-y-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                hidden.beside ? "border-info bg-info" : "border-attention-edge bg-attention",
+                "absolute inset-y-0 w-2.5 cursor-pointer border-y-0 border-attention-edge bg-attention outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 end ? "end-0" : "start-0",
               )}
-              onClick={() => hidden.nearest.scrollIntoView({ block: "nearest", inline: "center" })}
+              onClick={() => nearest.scrollIntoView({ block: "nearest", inline: "center" })}
             />
           }
           label={gt`Show the tab that waits for you`}
