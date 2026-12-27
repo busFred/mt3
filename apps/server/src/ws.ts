@@ -127,6 +127,7 @@ import {
   encodeSparseServerSettings,
   type ServerSettings as ContractServerSettings,
 } from "@t3tools/contracts/settings";
+import { SessionDraftError } from "@t3tools/contracts/sessionDrafts";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
 import { WorkflowRequestError } from "@t3tools/contracts/workflow";
@@ -1315,6 +1316,10 @@ const ORCHESTRATION_READ_WS_RPC_TAGS = [
 ] as const;
 export const OrchestrationReadWsRpcGroup = pickServerWsRpcGroup(ORCHESTRATION_READ_WS_RPC_TAGS);
 
+const draftsNotReady = new SessionDraftError({
+  message: "This server does not keep drafts yet.",
+  reason: "failed",
+});
 const ORCHESTRATION_DISPATCH_WS_RPC_TAGS = [ORCHESTRATION_V2_WS_METHODS.dispatchCommand] as const;
 export const OrchestrationDispatchWsRpcGroup = pickServerWsRpcGroup(
   ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
@@ -4154,6 +4159,12 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(
               Effect.andThen(homeWidgets.delete(input.id)),
             ),
+          [WS_METHODS.sessionDraftsSubscribe]: () => Stream.fail(draftsNotReady),
+          [WS_METHODS.sessionDraftsSave]: () => Effect.fail(draftsNotReady),
+          [WS_METHODS.sessionDraftsOpen]: () => Effect.fail(draftsNotReady),
+          [WS_METHODS.sessionDraftsSetTime]: () => Effect.fail(draftsNotReady),
+          [WS_METHODS.sessionDraftsSendNow]: () => Effect.fail(draftsNotReady),
+          [WS_METHODS.sessionDraftsRemove]: () => Effect.fail(draftsNotReady),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.delete(input)),
