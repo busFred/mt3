@@ -638,8 +638,8 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's contex
 grep -n 'opens it the next morning and remembers nothing' apps/server/src/mcp/toolkits/message/tools.ts
 ```
 
-**A question is never closed by accident.** No X on a question card: **Back to my message** closes it to
-a band, and a red **Dismiss** stands beside it and asks first. Esc never dismisses. A question that closed without an answer
+**A question is never closed by accident.** No X on a question card: the arrow at its left folds it to one
+row, away from the red **Dismiss** at the right, which asks first. Esc never dismisses. A question that closed without an answer
 keeps a row in the chat with **Answer after all**, which opens it again with what was typed; one the
 agent stood still for is then answered by a message. Phones read a reopened question like a new one: it
 is a new request, whose id starts with the first one's, so a late answer to the closed one is refused.
@@ -703,7 +703,7 @@ git grep -n 'typed text was set aside\|togglePendingUserInputOptionSelection\|se
 ```
 
 **Each option can have a note,** picked or not, in the card and in the large view, but not where only an exact
-value counts. Notes stay through picks, **Next**, **Back to my message** and a restart, and go to the message
+value counts. Notes stay through picks, **Next**, folding the question and a restart, and go to the message
 box with the other words when the question is lost. They are sent inside the words, one line each before the
 words for the whole question, such as `Note on "Skills page" (not chosen): not yet`, so no server or agent
 needs a new field. `questionAnswers.ts` alone writes and reads them. Expect passing tests and one file:
@@ -724,7 +724,10 @@ vp test run apps/web/src/components/chat/questionWindow.logic.test.ts apps/web/s
 
 **A question never takes the box away from a message being written.** With a draft or a file in the box, or
 just after typing, it comes in as a yellow band with a plain **Answer** button, and no timer or send opens it.
-**Back to my message** and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the
+In the VS Code-like layout the tool row of the message box has the tabs **Answer** and **My message** at its
+right end while a question waits, also in the large view; the box then says "Comment on the whole question".
+Folding the card is the same as **My message**, and a folded question is a quiet row, not a yellow band. The
+tabs, the arrow and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the
 box: an open question stays open when another arrives, also a blocking one (`useQuestionPlaces`). A message
 sent while a blocking question waits is queued, never steered. An answered question's tab has a solid green
 mark. The band and the card are as wide as the message box in the VS Code-like layout, and the box in the large

@@ -19,8 +19,7 @@ import {
   CitableCardText,
   type CiteText,
 } from "./QuestionCardContext";
-import { BackToMessageButton, DismissQuestionButton } from "./QuestionButtons";
-import { takesOptionNotes } from "~/pendingUserInput";
+import { DismissQuestionButton } from "./QuestionButtons";
 import { useQuestionWindow } from "./useQuestionWindow";
 import { DoneIcon } from "~/components/ui/done-icon";
 
@@ -53,7 +52,6 @@ export function QuestionCardDialog({
   options,
   onAnswerSlot,
   onDismiss,
-  onBack,
   onClose,
   frozen,
 }: {
@@ -74,8 +72,6 @@ export function QuestionCardDialog({
   /** Gets the element the composer's message box moves into while this is open. */
   readonly onAnswerSlot: (slot: HTMLElement | null) => void;
   readonly onDismiss: (() => void) | undefined;
-  /** Gives the message box back to the message, which closes this window too. */
-  readonly onBack: () => void;
   readonly onClose: () => void;
   /** An answered card, to read. The callbacks for an answer are not called then. */
   readonly frozen?: FrozenCard | undefined;
@@ -85,7 +81,6 @@ export function QuestionCardDialog({
   const askedBy = useQuietThreadShellSelector(threadRef, (shell) => shell?.title ?? null);
 
   const frame = useQuestionWindow();
-  const takesNotes = takesOptionNotes(question);
   const takesWords = frozen === undefined && question.allowCustomAnswer !== false;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the keyboard to the window for a question without a box; the composer moves it to its box for the others
   useEffect(() => {
@@ -213,7 +208,6 @@ export function QuestionCardDialog({
               >
                 <Minimize2Icon />
               </SharedTooltipTrigger>
-              <BackToMessageButton onBack={onBack} />
               {onDismiss === undefined ? null : (
                 <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
               )}
@@ -272,11 +266,6 @@ export function QuestionCardDialog({
                 {frozen?.words}
               </div>
             </ScrollArea>
-            {takesNotes && !frozen ? (
-              <p className="shrink-0 px-4 pt-2 text-xs text-muted-foreground">
-                <T>Words for the whole question</T>
-              </p>
-            ) : null}
             {/* The message box itself, so an answer can hold whatever a message can. */}
             {frozen ? null : (
               <div
@@ -284,8 +273,7 @@ export function QuestionCardDialog({
                 data-slot="composer-answer-slot"
                 className={cn(
                   composerColorsClassName,
-                  !takesNotes && "border-t border-border",
-                  "@container/composer-surface shrink-0 p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",
+                  "@container/composer-surface shrink-0 border-t border-border p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",
                 )}
               />
             )}
