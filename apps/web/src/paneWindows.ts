@@ -87,8 +87,8 @@ function closeChatsTakenOut(before: Workspace, after: Workspace) {
   if (keys.size > 0) updatePaneLayouts((layouts) => closeWorkspaceChats(layouts, after.id, keys));
 }
 
-/** Gives a workspace's window a taskbar button of its own. Not worth a window that fails to open. */
-function markTaskbarButton(name: string, workspaceId: string | undefined) {
+/** Gives a workspace's window a picture of its own. Not worth a window that fails to open. */
+function markWindow(name: string, workspaceId: string | undefined) {
   const workspace = workspaceId === undefined ? null : readWorkspace(workspaceId);
   const mark = window.desktopBridge?.setThreadPopoutWorkspace;
   if (workspace === null || mark === undefined) return undefined;
@@ -134,7 +134,7 @@ export function startPaneWindows(
       },
       ensurePierreIconSprite,
       bounds,
-      (name) => markTaskbarButton(name, workspaceId),
+      (name) => markWindow(name, workspaceId),
     ).catch(() => false);
     opening.delete(id);
     if (isLeaving()) return;
@@ -211,7 +211,7 @@ export function startPaneWindows(
       if (old?.name !== workspace.name || old.color !== workspace.color) {
         for (const { id, workspaceId } of useChatPaneStore.getState().windows) {
           const popout = workspaceId === workspace.id ? findPanePopout(id) : undefined;
-          if (popout) void markTaskbarButton(popout.name, workspaceId);
+          if (popout) void markWindow(popout.name, workspaceId);
         }
       }
     }

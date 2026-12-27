@@ -69,7 +69,7 @@ import {
   wslUncPathToLinuxPath,
 } from "../../wsl/wslPathParsing.ts";
 import * as DesktopSaveWork from "../../window/DesktopSaveWork.ts";
-import { workspaceTaskbarButton } from "../../window/workspaceTaskbar.ts";
+import { workspaceWindowPicture } from "../../window/workspaceTaskbar.ts";
 
 const ContextMenuPosition = Schema.Struct({
   x: Schema.Number,
@@ -689,8 +689,8 @@ export const setThreadPopoutWorkspace = DesktopIpc.makeIpcMethod({
     name,
     workspace,
   }) {
-    const button = yield* workspaceTaskbarButton(workspace);
-    yield* (yield* DesktopWindow.DesktopWindow).setThreadPopoutButton(name, button);
+    const putOn = yield* workspaceWindowPicture(workspace);
+    yield* (yield* DesktopWindow.DesktopWindow).setThreadPopoutPicture(name, putOn);
   }),
 });
 

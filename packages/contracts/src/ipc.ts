@@ -1292,7 +1292,7 @@ export interface DesktopBridge {
    */
   allowThreadPopout: (name: string, bounds?: ThreadPopoutBounds) => Promise<void>;
   /**
-   * Gives a pop-out, open or allowed, a taskbar button of its workspace. Missing in older versions,
+   * Gives a pop-out, open or allowed, the picture of its workspace. Missing in older versions,
    * and on macOS, whose Dock has one icon for an app.
    */
   setThreadPopoutWorkspace?: (name: string, workspace: WorkspaceTaskbarMark) => Promise<void>;

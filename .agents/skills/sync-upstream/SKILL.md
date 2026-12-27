@@ -497,16 +497,14 @@ vp test run packages/shared/src/workspaces.test.ts -t 'chosen color'
 grep -n 'data-workspace-line' apps/web/src/components/ChatPaneTitleBar.tsx
 ```
 
-**A workspace has its own panel button on Linux, never on Windows,** with the T3 mark, its color and its
-letters. The owner saw separate buttons on Windows and found them scattered: there every window shares the
-app's button, and only the window's own picture differs. The main window, Settings and windows without a
-workspace keep the app's button everywhere. Expect one line each, and no `setAppDetails` in the first file:
+**All windows share one taskbar button, on Windows and on Linux.** The owner tried a button for each
+workspace and found them scattered. Only the window's own picture differs: the T3 mark with the
+workspace's color and letters. Expect one line each from the last two, and nothing from the first:
 
 ```bash
-grep -n 'StartupWMClass=' apps/desktop/src/window/workspaceTaskbar.ts
-grep -n 'setDesktopName(desktopName)' apps/desktop/src/window/DesktopWindow.ts
+grep -rn 'setAppDetails\|StartupWMClass' apps/desktop/src/window
+grep -n 'window.setIcon(picture)' apps/desktop/src/window/workspaceTaskbar.ts
 grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
-grep -n 'readWorkspaceAppLink(value) === null' apps/desktop/src/app/DesktopClerk.ts
 ```
 
 **Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open

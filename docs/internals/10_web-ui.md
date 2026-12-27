@@ -255,13 +255,10 @@ below. The traps:
 - A workspace's own window has a session list and stays without tabs. Closing it keeps its tabs in
   `closedWorkspaces`; they never go to the main window. Workspace windows are saved apart from
   `windows`, so an older version reads past them.
-- A workspace's window looks different in each taskbar. On Windows all windows share the app's button, as
-  separate ones looked scattered, and the picture stands beside the name in its list. On Linux each has a
-  button of its own: Cinnamon's list shows no pictures. The button comes from a hidden desktop entry, which
-  must be there about a second before the window opens, or the window joins the app's group for good.
-  Electron takes a window's class from `app.setDesktopName` at the moment it is made, so `DesktopWindow`
-  changes that name around the constructor. The main page draws the picture, since the desktop process
-  cannot draw.
+- All windows share the app's one taskbar button. The owner tried a button for each workspace on Windows
+  and on Linux and found them scattered. A workspace's window still has its own picture, set as it opens,
+  which Windows shows beside its name in the button's list. The main page draws it, since the desktop
+  process cannot draw.
 - What a workspace holds goes by `workspaceMembership`, not by a project's key: `matchProjectsByName` also
   joins a copy without a repository, such as one whose folder is gone, by its name. The session list
   groups by the same rule, but leaves apart what the user separated. Entries keep their old form, which older versions read.

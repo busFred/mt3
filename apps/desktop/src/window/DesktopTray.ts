@@ -1,7 +1,6 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -31,7 +30,6 @@ import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { linuxTrayHostAvailable } from "./LinuxTrayHost.ts";
 import { trayIcon } from "./trayIcon.ts";
-import { forgetWorkspaceButton } from "./workspaceTaskbar.ts";
 import { makeTrayWindow } from "./TrayWindow.ts";
 
 export class DesktopTray extends Context.Service<
@@ -77,7 +75,6 @@ export const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
-  const fileSystem = yield* FileSystem.FileSystem;
   const context = yield* Effect.context<never>();
   const runPromise = Effect.runPromiseWith(context);
   const configureMutex = yield* Semaphore.make(1);
@@ -236,24 +233,6 @@ export const make = Effect.gen(function* () {
       (!hasWindow() && !Equal.equals(before.sessions, next.sessions))
     )
       refreshMenu();
-    // Another layout has no workspaces to show, but they are still there.
-    const showsWorkspaces = yield* clientSettings.get.pipe(
-      Effect.map((stored) => Option.getOrNull(stored)?.layoutMode === "vscode"),
-      Effect.orElseSucceed(() => false),
-    );
-    if (showsWorkspaces && before !== null && next !== null) {
-      const left = new Set(next.workspaces.map(({ id }) => id));
-      yield* Effect.forEach(
-        before.workspaces.filter(({ id }) => !left.has(id)),
-        ({ id }) =>
-          forgetWorkspaceButton(id).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
-            Effect.ignore,
-          ),
-        { discard: true },
-      );
-    }
     if ((before === null) !== (next === null)) yield* trayWindow.setRunning(next !== null);
   });
 

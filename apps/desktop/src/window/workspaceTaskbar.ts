@@ -2,15 +2,12 @@
 import * as NodeCrypto from "node:crypto";
 
 import type { WorkspaceTaskbarMark } from "@t3tools/contracts/ipc";
-import { escapeDesktopEntryString } from "@t3tools/shared/linuxAppImage";
-import { workspaceAppLink } from "@t3tools/shared/workspaces";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Electron from "electron";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import { getDesktopScheme } from "../electron/ElectronProtocol.ts";
 
 const HEADER_BYTES = 6;
 const ENTRY_BYTES = 16;
@@ -38,30 +35,17 @@ function packIco(icons: WorkspaceTaskbarMark["icons"]): Uint8Array {
   return file;
 }
 
-export interface WorkspaceTaskbarButton {
-  readonly putOn: (window: Electron.BrowserWindow) => void;
-  /** The desktop entry that gives a window a panel button of its own on Linux. */
-  readonly desktopName?: string;
-}
-
-/** Desktops read a new entry after a moment, and leave a window that opens sooner in the app's group. */
-const ENTRY_READ_AFTER = "1 second";
-
-const entryNameOf = (appEntryName: string, id: string) =>
-  `${appEntryName.replace(/\.desktop$/u, "")}.workspace-${id}.desktop`;
-
-const writeIcon = Effect.fn("desktop.workspaceTaskbar.writeIcon")(function* (
+const writeIconFile = Effect.fn("desktop.workspaceTaskbar.writeIconFile")(function* (
   id: string,
   file: Uint8Array,
-  extension: string,
 ) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const hash = NodeCrypto.createHash("sha256").update(file).digest("hex");
   const directory = path.join(environment.stateDir, "workspace-icons");
-  // A new picture gets a new file, as desktops cache icons by path.
-  const name = `${id}-${hash.slice(0, 12)}.${extension}`;
+  // A new picture gets a new file, as Windows caches icons by path.
+  const name = `${id}-${hash.slice(0, 12)}.ico`;
   const iconPath = path.join(directory, name);
   if (yield* fileSystem.exists(iconPath)) return iconPath;
   yield* fileSystem.makeDirectory(directory, { recursive: true });
@@ -75,80 +59,22 @@ const writeIcon = Effect.fn("desktop.workspaceTaskbar.writeIcon")(function* (
   return iconPath;
 });
 
-/** Writes the entry of a workspace and gives its name, or null where the app has none itself. */
-const writeEntry = Effect.fn("desktop.workspaceTaskbar.writeEntry")(function* (
-  { id, name }: WorkspaceTaskbarMark,
-  iconPath: string,
-) {
-  const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const read = (entry: string) =>
-    fileSystem
-      .readFileString(path.join(environment.linuxApplicationsDir, entry))
-      .pipe(Effect.orElseSucceed(() => null));
-  const appEntry = yield* read(environment.linuxDesktopEntryName);
-  const start = appEntry === null ? undefined : /^Exec=(.*) %U$/mu.exec(appEntry)?.[1];
-  if (start === undefined) return null;
-  const desktopName = entryNameOf(environment.linuxDesktopEntryName, id);
-  const content = [
-    "[Desktop Entry]",
-    "Type=Application",
-    `Name=${escapeDesktopEntryString(`${name} - ${environment.displayName}`)}`,
-    `Exec=${start} ${workspaceAppLink(getDesktopScheme(environment.isDevelopment), id)}`,
-    `Icon=${escapeDesktopEntryString(iconPath)}`,
-    "Terminal=false",
-    "NoDisplay=true",
-    "StartupNotify=false",
-    `StartupWMClass=${desktopName.replace(/\.desktop$/u, "")}`,
-    "",
-  ].join("\n");
-  const existing = yield* read(desktopName);
-  if (existing !== content) {
-    yield* fileSystem.writeFileString(
-      path.join(environment.linuxApplicationsDir, desktopName),
-      content,
-    );
-  }
-  if (existing === null) yield* Effect.sleep(ENTRY_READ_AFTER);
-  return desktopName;
-});
-
 /**
- * How a window shows its workspace in the taskbar. On Windows all windows share the app's button,
- * and the picture stands beside the window's name in its list. On Linux, where such a list shows
- * no pictures, each workspace has a button of its own.
+ * How to give a window the picture of its workspace. Every window stays behind the app's one
+ * taskbar button, and the picture stands where a desktop shows a window's own.
  */
-export const workspaceTaskbarButton = Effect.fn("desktop.workspaceTaskbar.button")(function* (
-  mark: WorkspaceTaskbarMark,
-) {
+export const workspaceWindowPicture = Effect.fn("desktop.workspaceTaskbar.picture")(function* ({
+  id,
+  icons,
+}: WorkspaceTaskbarMark) {
   const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
-  if (platform === "win32") {
-    const iconPath = yield* writeIcon(mark.id, packIco(mark.icons), "ico");
-    return { putOn: (window) => window.setIcon(iconPath) } satisfies WorkspaceTaskbarButton;
-  }
-  if (platform !== "linux") return { putOn: () => {} } satisfies WorkspaceTaskbarButton;
-  const { png } = mark.icons.reduce((best, icon) => (icon.size > best.size ? icon : best));
-  const image = Electron.nativeImage.createFromBuffer(Buffer.from(png));
-  const desktopName = yield* writeIcon(mark.id, png, "png").pipe(
-    Effect.flatMap((iconPath) => writeEntry(mark, iconPath)),
-    Effect.orElseSucceed(() => null),
-  );
-  return {
-    putOn: (window) => window.setIcon(image),
-    ...(desktopName === null ? {} : { desktopName }),
-  } satisfies WorkspaceTaskbarButton;
-});
-
-/** Takes the entry of a deleted workspace away. */
-export const forgetWorkspaceButton = Effect.fn("desktop.workspaceTaskbar.forget")(function* (
-  id: string,
-) {
-  const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  if (environment.platform !== "linux") return;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const entry = entryNameOf(environment.linuxDesktopEntryName, id);
-  yield* fileSystem.remove(environment.path.join(environment.linuxApplicationsDir, entry), {
-    force: true,
-  });
+  if (platform === "darwin") return () => {};
+  // Windows takes the sharp picture for each size from a file.
+  const picture =
+    platform === "win32"
+      ? yield* writeIconFile(id, packIco(icons))
+      : Electron.nativeImage.createFromBuffer(
+          Buffer.from(icons.reduce((best, icon) => (icon.size > best.size ? icon : best)).png),
+        );
+  return (window: Electron.BrowserWindow) => window.setIcon(picture);
 });

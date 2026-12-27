@@ -126,7 +126,7 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     setSettingsUnsaved: () => Effect.void,
     answerSettingsClose: () => Effect.void,
     confirmSettingsClose: Effect.succeed(true),
-    setThreadPopoutButton: () => Effect.void,
+    setThreadPopoutPicture: () => Effect.void,
     revealThreadPopout: () => Effect.void,
     threadPopout: () => Effect.succeedNone,
     zoomMain: (direction) =>

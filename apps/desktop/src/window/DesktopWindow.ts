@@ -77,7 +77,6 @@ import {
   SETTINGS_WINDOW_SIZE,
 } from "./SettingsWindow.ts";
 import { canPrepareWindows } from "./preparedWindows.ts";
-import type { WorkspaceTaskbarButton } from "./workspaceTaskbar.ts";
 
 const LOW_TITLEBAR_HEIGHT = 40;
 /** The title bar the settings and limits pages draw themselves, in apps/web/src. */
@@ -212,10 +211,10 @@ export class DesktopWindow extends Context.Service<
     readonly zoomMain: (direction: MainWindowZoomDirection) => Effect.Effect<void>;
     /** Lets the app's next `window.open("about:blank", name)` become a thread pop-out window. */
     readonly allowThreadPopout: (name: string, bounds?: ThreadPopoutBounds) => Effect.Effect<void>;
-    /** Puts a taskbar button on the pop-out `name`, now or as soon as it opens. */
-    readonly setThreadPopoutButton: (
+    /** Gives the pop-out `name` a picture of its own, now or as soon as it opens. */
+    readonly setThreadPopoutPicture: (
       name: string,
-      button: WorkspaceTaskbarButton,
+      putOn: (window: Electron.BrowserWindow) => void,
     ) => Effect.Effect<void>;
     readonly revealThreadPopout: (name: string) => Effect.Effect<void>;
     /** The open thread pop-out window that was admitted under `name`. */
@@ -750,10 +749,10 @@ export const make = Effect.gen(function* () {
   // process and state. One IPC call from the app's top frame buys one window with that name.
   const allowedThreadPopouts = new Map<string, ThreadPopoutBounds | undefined>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
-  const threadPopoutButtons = new Map<string, WorkspaceTaskbarButton>();
-  const putOnButton = (name: string, popout: Electron.BrowserWindow) => {
+  const threadPopoutPictures = new Map<string, (window: Electron.BrowserWindow) => void>();
+  const putOnPicture = (name: string, popout: Electron.BrowserWindow) => {
     try {
-      threadPopoutButtons.get(name)?.putOn(popout);
+      threadPopoutPictures.get(name)?.(popout);
     } catch (cause) {
       // The window is worth more than its picture.
       runFork(logWindowWarning("failed to set a workspace window's picture", { cause }));
@@ -1153,25 +1152,8 @@ export const make = Effect.gen(function* () {
         return openWebLink(details);
       }
       const { workArea } = Electron.screen.getDisplayMatching(window.getBounds());
-      const desktopName = threadPopoutButtons.get(details.frameName)?.desktopName;
       return {
         action: "allow",
-        ...(desktopName === undefined
-          ? {}
-          : {
-              // Electron gives a new window the class of the app's desktop name at that moment,
-              // and does not report a window made here.
-              createWindow: (options: Electron.BrowserWindowConstructorOptions) => {
-                Electron.app.setDesktopName(desktopName);
-                try {
-                  const popout = new Electron.BrowserWindow(options);
-                  onPopoutCreated(popout, { frameName: details.frameName, options });
-                  return popout.webContents;
-                } finally {
-                  Electron.app.setDesktopName(environment.linuxDesktopEntryName);
-                }
-              },
-            }),
         overrideBrowserWindowOptions: {
           ...resolveThreadPopoutBounds(
             requested,
@@ -1271,15 +1253,9 @@ export const make = Effect.gen(function* () {
       appWindow.webContents.setWindowOpenHandler(openWebLink);
       appWindow.webContents.on("before-input-event", appShortcuts);
     };
-    const onPopoutCreated = (
-      popout: Electron.BrowserWindow,
-      {
-        frameName,
-        options,
-      }: { frameName: string; options: Electron.BrowserWindowConstructorOptions },
-    ) => {
+    window.webContents.on("did-create-window", (popout, { frameName, options }) => {
       threadPopouts.set(frameName, popout);
-      putOnButton(frameName, popout);
+      putOnPicture(frameName, popout);
       const { x, y, width = 0, height = 0 } = options;
       const requested = { ...(x === undefined || y === undefined ? {} : { x, y }), width, height };
       // Electron sets a new window's bounds several times, and at a scale like 125 % each round
@@ -1351,13 +1327,12 @@ export const make = Effect.gen(function* () {
       });
       popout.once("closed", () => {
         threadPopouts.delete(frameName);
-        threadPopoutButtons.delete(frameName);
+        threadPopoutPictures.delete(frameName);
         if (threadPopouts.size === 0 && !window.isDestroyed()) {
           holdBackgroundThrottlingOff(window.webContents, "thread-popouts", false);
         }
       });
-    };
-    window.webContents.on("did-create-window", onPopoutCreated);
+    });
     // A pop-out is empty once the page that draws it reloads, crashes or closes.
     const closeThreadPopouts = () => {
       for (const popout of threadPopouts.values()) popout.destroy();
@@ -2131,13 +2106,13 @@ export const make = Effect.gen(function* () {
         allowedThreadPopouts.set(name, bounds);
       });
     }),
-    setThreadPopoutButton: Effect.fn("desktop.window.setThreadPopoutButton")(
-      function* (name, button) {
+    setThreadPopoutPicture: Effect.fn("desktop.window.setThreadPopoutPicture")(
+      function* (name, putOn) {
         yield* Effect.sync(() => {
           const popout = threadPopouts.get(name);
           if (popout === undefined && !allowedThreadPopouts.has(name)) return;
-          threadPopoutButtons.set(name, button);
-          if (popout !== undefined && !popout.isDestroyed()) putOnButton(name, popout);
+          threadPopoutPictures.set(name, putOn);
+          if (popout !== undefined && !popout.isDestroyed()) putOnPicture(name, popout);
         });
       },
     ),
