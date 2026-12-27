@@ -6,7 +6,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { BellIcon, ChartNoAxesColumnIcon, SettingsIcon, SquareTerminalIcon } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { MouseEvent, ReactElement, ReactNode } from "react";
 
 import { setThreadDrawerOpen } from "../../chatPaneActions";
 import {
@@ -30,6 +30,7 @@ import {
   useTerminalUiStateStore,
 } from "../../terminalUiStateStore";
 import { isSidebarUtilityPage } from "../sidebar/mainAppLocation";
+import { TerminalButtonMenu } from "../terminal/TerminalMachineMenu";
 import { useToolThread } from "../toolTab/ToolTabView";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -90,6 +91,7 @@ function BarButton({
   readonly isActive?: boolean;
   readonly children: ReactNode;
   readonly onClick?: () => void;
+  readonly onContextMenu?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
   readonly disabled?: boolean;
   readonly "aria-pressed"?: boolean;
 }) {
@@ -281,9 +283,10 @@ export function TerminalButton({ along }: { readonly along: Along }) {
   );
   const name = isShown ? gt`Hide the terminal` : gt`Show the terminal`;
   const isUsable = threadRef !== null && project !== null && canOperate;
-  return (
+  const button = (openMenu?: (event: MouseEvent<HTMLElement>) => void) => (
     <BarButton
       along={along}
+      onContextMenu={openMenu}
       label={
         !isUsable
           ? gt`Terminal: open a chat of a project first`
@@ -302,6 +305,20 @@ export function TerminalButton({ along }: { readonly along: Along }) {
     >
       <SquareTerminalIcon />
     </BarButton>
+  );
+  return isUsable ? (
+    <TerminalButtonMenu
+      threadRef={threadRef}
+      {...popupPlace(along)}
+      onOpened={() => {
+        closeMobileSidebar();
+        setThreadDrawerOpen(router, threadRef, windowId, true);
+      }}
+    >
+      {button}
+    </TerminalButtonMenu>
+  ) : (
+    button()
   );
 }
 

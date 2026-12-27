@@ -340,7 +340,9 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests 
 **A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
 chat: the chat's machine first, then the others with the folder each starts in, those not connected listed
 but off, and last the drawer. A click on Terminal, or T, still opens one in the chat's folder. The tab names
-the machine. No thread is made for it, on any server. Expect passing tests:
+the machine. No thread is made for it, on any server. Such a terminal can also stand in the bar below a chat: from
+the arrow beside "+" there, a right-click on the terminal button, or dropped on it. With one machine connected
+there is no arrow. Expect passing tests:
 
 ```bash
 vp test run apps/web/src/components/terminal/terminalMachines.test.ts
@@ -351,7 +353,8 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a termin
 terminal, "+", and at the right the two splits and hiding. The arrow or pulling the top edge down folds the drawer
 to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
 back by dragging or "Move below the chat". It can be dropped on the drawer, also folded, and where a chat shows
-none on a "Terminal bar" strip at the bottom edge, which opens it below the terminal's own chat. No bin button
+none on a "Terminal bar" strip at the bottom edge, which opens it below the terminal's own chat, or for another
+machine's terminal below the chat it is dropped on. No bin button
 stands there: a tab's own X ends its terminal, after asking. The other layouts keep upstream's drawer. Expect a
 passing test and one line:
 

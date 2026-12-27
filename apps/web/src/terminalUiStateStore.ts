@@ -1,4 +1,5 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -10,7 +11,15 @@ import {
   type ThreadTerminalGroup,
 } from "./types";
 
-interface ThreadTerminalUiState {
+/** Where a terminal of the drawer runs that is one of a machine's own, not the chat's. */
+export interface DrawerMachineTerminal {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  /** The listing that last had it. One that lacks it then tells that the terminal ended. */
+  readonly seenIn?: string | symbol;
+}
+
+export interface ThreadTerminalUiState {
   terminalOpen: boolean;
   /** An open drawer shows only its title row. For the VS Code-like layout. */
   terminalFolded?: boolean;
@@ -19,6 +28,8 @@ interface ThreadTerminalUiState {
   activeTerminalId: string;
   terminalGroups: ThreadTerminalGroup[];
   activeTerminalGroupId: string;
+  /** By terminal id. Their ids are unique on every machine; the others are the chat's. */
+  machineTerminals?: Readonly<Record<string, DrawerMachineTerminal>>;
 }
 
 const TERMINAL_UI_STATE_STORAGE_KEY = "t3code:terminal-state:v1";
@@ -170,6 +181,7 @@ function threadTerminalUiStateEqual(
     left.terminalHeight === right.terminalHeight &&
     left.activeTerminalId === right.activeTerminalId &&
     left.activeTerminalGroupId === right.activeTerminalGroupId &&
+    left.machineTerminals === right.machineTerminals &&
     arraysEqual(left.terminalIds, right.terminalIds) &&
     terminalGroupsEqual(left.terminalGroups, right.terminalGroups)
   );
@@ -196,6 +208,16 @@ function getDefaultThreadTerminalUiState(): ThreadTerminalUiState {
   return DEFAULT_THREAD_TERMINAL_UI_STATE;
 }
 
+function machineTerminalsOf(
+  machineTerminals: ThreadTerminalUiState["machineTerminals"],
+  terminalIds: ReadonlyArray<string>,
+): ThreadTerminalUiState["machineTerminals"] {
+  const entries = Object.entries(machineTerminals ?? {});
+  const kept = entries.filter(([id]) => terminalIds.includes(id));
+  if (kept.length === entries.length && kept.length > 0) return machineTerminals;
+  return kept.length === 0 ? undefined : Object.fromEntries(kept);
+}
+
 function normalizeThreadTerminalUiState(state: ThreadTerminalUiState): ThreadTerminalUiState {
   const nextTerminalIds = normalizeTerminalIds(state.terminalIds);
   const activeTerminalId = nextTerminalIds.includes(state.activeTerminalId)
@@ -210,7 +232,9 @@ function normalizeThreadTerminalUiState(state: ThreadTerminalUiState): ThreadTer
   const activeGroupIdFromTerminal =
     terminalGroups.find((group) => group.terminalIds.includes(activeTerminalId))?.id ?? null;
 
+  const machineTerminals = machineTerminalsOf(state.machineTerminals, nextTerminalIds);
   const normalized: ThreadTerminalUiState = {
+    ...(machineTerminals ? { machineTerminals } : {}),
     terminalOpen: state.terminalOpen,
     ...(state.terminalFolded ? { terminalFolded: true } : {}),
     terminalHeight:
@@ -380,6 +404,16 @@ function newThreadTerminal(
   return upsertTerminalIntoGroups(state, terminalId, "new");
 }
 
+/** Notes which machine a terminal just placed runs on; none for one of the chat's own. */
+const onMachine = (
+  state: ThreadTerminalUiState,
+  terminalId: string,
+  machine: DrawerMachineTerminal | undefined,
+): ThreadTerminalUiState =>
+  machine === undefined || !state.terminalIds.includes(terminalId)
+    ? state
+    : { ...state, machineTerminals: { ...state.machineTerminals, [terminalId]: machine } };
+
 function setThreadActiveTerminal(
   state: ThreadTerminalUiState,
   terminalId: string,
@@ -446,6 +480,7 @@ function closeThreadTerminal(
     fallbackGroupId(nextActiveTerminalId);
 
   return normalizeThreadTerminalUiState({
+    ...(normalized.machineTerminals ? { machineTerminals: normalized.machineTerminals } : {}),
     terminalOpen: normalized.terminalOpen,
     ...(normalized.terminalFolded ? { terminalFolded: true } : {}),
     terminalHeight: normalized.terminalHeight,
@@ -483,6 +518,28 @@ function reconcileThreadTerminalSessionIds(
     previousServerIds.includes(normalized.activeTerminalId)
   ) {
     next = closeThreadTerminal(next, normalized.activeTerminalId);
+  }
+  return next;
+}
+
+/** Follows a machine's list of its own terminals, as the above does for the chat's. */
+function reconcileMachineTerminals(
+  state: ThreadTerminalUiState,
+  environmentId: EnvironmentId,
+  serverIds: ReadonlyArray<string>,
+  snapshotId: string | symbol,
+): ThreadTerminalUiState {
+  let next = state;
+  for (const [id, terminal] of Object.entries(state.machineTerminals ?? {})) {
+    if (terminal.environmentId !== environmentId) continue;
+    if (!serverIds.includes(id)) {
+      if (terminal.seenIn === snapshotId) next = closeThreadTerminal(next, id);
+    } else if (terminal.seenIn !== snapshotId) {
+      next = {
+        ...next,
+        machineTerminals: { ...next.machineTerminals, [id]: { ...terminal, seenIn: snapshotId } },
+      };
+    }
   }
   return next;
 }
@@ -603,9 +660,21 @@ interface TerminalUiStateStoreState {
   setTerminalOpen: (threadRef: ScopedThreadRef, open: boolean) => void;
   setTerminalFolded: (threadRef: ScopedThreadRef, folded: boolean) => void;
   setTerminalHeight: (threadRef: ScopedThreadRef, height: number) => void;
-  splitTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
-  splitTerminalVertical: (threadRef: ScopedThreadRef, terminalId: string) => void;
-  newTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
+  splitTerminal: (
+    threadRef: ScopedThreadRef,
+    terminalId: string,
+    machine?: DrawerMachineTerminal,
+  ) => void;
+  splitTerminalVertical: (
+    threadRef: ScopedThreadRef,
+    terminalId: string,
+    machine?: DrawerMachineTerminal,
+  ) => void;
+  newTerminal: (
+    threadRef: ScopedThreadRef,
+    terminalId: string,
+    machine?: DrawerMachineTerminal,
+  ) => void;
   ensureTerminal: (
     threadRef: ScopedThreadRef,
     terminalId: string,
@@ -617,6 +686,12 @@ interface TerminalUiStateStoreState {
     threadRef: ScopedThreadRef,
     serverIds: string[],
     snapshotId?: string | symbol,
+  ) => void;
+  reconcileMachineTerminals: (
+    threadRef: ScopedThreadRef,
+    environmentId: EnvironmentId,
+    serverIds: ReadonlyArray<string>,
+    snapshotId: string | symbol,
   ) => void;
   clearTerminalUiState: (threadRef: ScopedThreadRef) => void;
   removeTerminalUiState: (threadRef: ScopedThreadRef) => void;
@@ -724,21 +799,25 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
           ),
         setTerminalHeight: (threadRef, height) =>
           updateTerminal(threadRef, (state) => setThreadTerminalHeight(state, height)),
-        splitTerminal: (threadRef, terminalId) =>
-          updateTerminal(threadRef, (state) => splitThreadTerminal(state, terminalId), {
-            terminalId,
-            suppressed: false,
-          }),
-        splitTerminalVertical: (threadRef, terminalId) =>
-          updateTerminal(threadRef, (state) => splitThreadTerminal(state, terminalId, "vertical"), {
-            terminalId,
-            suppressed: false,
-          }),
-        newTerminal: (threadRef, terminalId) =>
-          updateTerminal(threadRef, (state) => newThreadTerminal(state, terminalId), {
-            terminalId,
-            suppressed: false,
-          }),
+        splitTerminal: (threadRef, terminalId, machine) =>
+          updateTerminal(
+            threadRef,
+            (state) => onMachine(splitThreadTerminal(state, terminalId), terminalId, machine),
+            { terminalId, suppressed: false },
+          ),
+        splitTerminalVertical: (threadRef, terminalId, machine) =>
+          updateTerminal(
+            threadRef,
+            (state) =>
+              onMachine(splitThreadTerminal(state, terminalId, "vertical"), terminalId, machine),
+            { terminalId, suppressed: false },
+          ),
+        newTerminal: (threadRef, terminalId, machine) =>
+          updateTerminal(
+            threadRef,
+            (state) => onMachine(newThreadTerminal(state, terminalId), terminalId, machine),
+            { terminalId, suppressed: false },
+          ),
         ensureTerminal: (threadRef, terminalId, options) =>
           updateTerminal(
             threadRef,
@@ -813,6 +892,10 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
             set({ terminalUiStateByThreadKey, serverObservationsByThreadKey });
           }
         },
+        reconcileMachineTerminals: (threadRef, environmentId, serverIds, snapshotId) =>
+          updateTerminal(threadRef, (state) =>
+            reconcileMachineTerminals(state, environmentId, serverIds, snapshotId),
+          ),
         clearTerminalUiState: removeTerminalUiState,
         removeTerminalUiState,
         removeOrphanedTerminalUiStates: (activeThreadKeys) =>

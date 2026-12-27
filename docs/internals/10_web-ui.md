@@ -197,6 +197,9 @@ call is checked for `terminal:operate` on the machine it runs on. The traps:
 - No project says where it started. The folder is saved in the surface (`cwd`), and its viewport opens a new
   shell there when the server has restarted.
 - Several apps share the id on one machine, so terminal ids end in a random part.
+- One can stand in a chat's drawer. The drawer's state then notes its machine and folder by terminal id
+  (`machineTerminals`), so code that turns a drawer's id into a session asks `drawerTerminalOwner`. The
+  keyboard focus still goes by the chat.
 - Agents cannot open terminals, on any machine: not supported for any provider. They run commands in their
   own session, under its permission mode; a terminal on another machine would pass that by.
 

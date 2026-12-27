@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 
 import { randomUUID } from "../../lib/utils";
+import { isMachineTerminals } from "../../machineTerminals";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentScope } from "../../state/session";
@@ -10,12 +11,21 @@ import { knownTerminalSessionsAtom } from "../../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { closingTerminalIds } from "./closingTerminals";
 
-/** The terminals a thread has in its tabs. */
-export const openTerminalIds = (threadRef: ScopedThreadRef): ReadonlyArray<string> =>
-  selectThreadRightPanelState(
+/** The terminals a thread has in its tabs. For a machine's own, also those below any chat. */
+export const openTerminalIds = (threadRef: ScopedThreadRef): ReadonlyArray<string> => [
+  ...selectThreadRightPanelState(
     useRightPanelStore.getState().byThreadKey,
     threadRef,
-  ).surfaces.flatMap((surface) => (surface.kind === "terminal" ? surface.terminalIds : []));
+  ).surfaces.flatMap((surface) => (surface.kind === "terminal" ? surface.terminalIds : [])),
+  ...(isMachineTerminals(threadRef)
+    ? Object.values(useTerminalUiStateStore.getState().terminalUiStateByThreadKey).flatMap(
+        ({ machineTerminals = {} }) =>
+          Object.keys(machineTerminals).filter(
+            (id) => machineTerminals[id]?.environmentId === threadRef.environmentId,
+          ),
+      )
+    : []),
+];
 
 /**
  * Opens or closes the drawer below a thread's chat. An empty one starts with a shell that already

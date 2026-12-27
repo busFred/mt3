@@ -26,6 +26,10 @@ import {
 } from "../../terminalUiStateStore";
 import { getClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import {
+  drawerTerminalOwner,
+  splitDrawerMachineTerminal,
+} from "../terminal/drawerMachineTerminals";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { MAX_TERMINALS_PER_GROUP } from "../../types";
 import {
@@ -54,6 +58,7 @@ import {
   makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { previewEnvironment } from "../../state/preview";
+import { readEnvironment } from "../../state/environments";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
@@ -188,6 +193,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const toggleTerminalVisibilityStable = useStableCallback(toggleTerminalVisibility);
   const splitTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {
     if (!activeThreadRef || hasReachedSplitLimit) return;
+    if (splitDrawerMachineTerminal(activeThreadRef, direction)) return;
     const launched = terminalActions.launchTerminal({
       place: (terminalId) =>
         direction === "vertical"
@@ -211,7 +217,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const createNewTerminalStable = useStableCallback(createNewTerminal);
   const closeTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess() || !activeThreadRef) return;
-    terminalActions.closeTerminalSession(terminalId, activeThreadRef);
+    terminalActions.closeTerminalSession(
+      terminalId,
+      drawerTerminalOwner(terminalUiState, activeThreadRef, terminalId),
+    );
     storeCloseTerminal(activeThreadRef, terminalId);
     focusActiveDrawerTerminal(activeThreadRef);
   };
@@ -244,7 +253,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
             // Server sessions cover drawer terminals this client has not opened yet, such as one
             // another window started; the helper drops panel-owned and setup-script shells.
             drawerTerminalIds: [
-              ...new Set([...terminalUiState.terminalIds, ...activeServerOrderedTerminalIds]),
+              ...new Set([
+                ...terminalUiState.terminalIds.filter(
+                  (id) => terminalUiState.machineTerminals?.[id] === undefined,
+                ),
+                ...activeServerOrderedTerminalIds,
+              ]),
             ],
             activeTerminalId: terminalUiState.activeTerminalId,
             panelTerminalIds,
@@ -401,7 +415,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const closePanelTerminalStable = useStableCallback(closePanelTerminal);
   const requestCloseTerminal = (terminalId: string) => {
     if (!hasTerminalWriteAccess()) return;
-    const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
+    const machine = terminalUiState.machineTerminals?.[terminalId];
+    const name = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
+    const machineLabel = machine && readEnvironment(machine.environmentId)?.label;
+    const label = machineLabel ? `${name} · ${machineLabel}` : name;
     void confirmTerminalClose([label], view).then((confirmed) => {
       if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
         closeTerminal(terminalId);

@@ -3,7 +3,6 @@ import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/enviro
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { getMessages, msg } from "gt-react";
 import {
   activeChatTab,
@@ -59,7 +58,11 @@ import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "./cha
 import { type ClosedView, useClosedViewStore } from "./closedViewStore";
 import { openCommandPalette } from "./commandPaletteBus";
 import { agentControlledBrowserCloseConfirmation } from "./components/ChatView.logic";
-import { openTerminalIds, setDrawerOpen } from "./components/terminal/threadDrawer";
+import {
+  drawerWithMachineTerminal,
+  nextMachineTerminalId,
+} from "./components/terminal/drawerMachineTerminals";
+import { setDrawerOpen } from "./components/terminal/threadDrawer";
 import { toastManager } from "./components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
@@ -69,8 +72,7 @@ import { focusActiveDrawerTerminal, focusTerminal } from "./lib/terminalFocus";
 import { requestWorkspaceFocus } from "./lib/workspaceFocus";
 import { readLocalApi } from "./localApi";
 import { followListLink, listTabsRef, type ListLink, type ListTabKind } from "./listTabs";
-import { hasNoThread, machineTerminalsRef } from "./machineTerminals";
-import { randomUUID } from "./lib/utils";
+import { hasNoThread, isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
 import { readThreadPreviewState } from "./previewStateStore";
 import {
   type RightPanelSurface,
@@ -83,7 +85,6 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readThreadShell } from "./state/entities";
 import { leaveTabFront, readShownTabs, readTabFront } from "./tabFront";
 import { storedTabIndex } from "./tabFront.logic";
-import { knownTerminalSessionsAtom } from "./state/terminalSessions";
 import { environmentThreadShells } from "./state/threads";
 import { useTerminalUiStateStore } from "./terminalUiStateStore";
 import {
@@ -391,14 +392,7 @@ export function openMachineTerminal(
 ) {
   if (paneId === null) return;
   const threadRef = machineTerminalsRef(environmentId);
-  // Several apps use one machine, so the number is only a name and the rest keeps shells apart.
-  const known = appAtomRegistry.get(knownTerminalSessionsAtom(environmentId, threadRef.threadId));
-  const terminalId =
-    running ??
-    nextTerminalId(
-      [...(known ?? []).map(({ target }) => target.terminalId), ...openTerminalIds(threadRef)],
-      randomUUID(),
-    );
+  const terminalId = running ?? nextMachineTerminalId(environmentId);
   openInPane(paneId, threadRef, () =>
     useRightPanelStore.getState().openTerminal(threadRef, terminalId, cwd),
   );
@@ -942,10 +936,11 @@ export function dropChatPaneTab(target: PaneTab, drop: ChatPaneDrop, dragged?: n
 function takeTerminalFromDrawer(tab: ToolTab, paneId: number) {
   const terminalId = drawerTerminalId(tab);
   if (terminalId === null) return;
+  const from = isMachineTerminals(tab.threadRef) ? drawerWithMachineTerminal(terminalId) : null;
   openInPane(paneId, tab.threadRef, () =>
-    useRightPanelStore.getState().openTerminal(tab.threadRef, terminalId),
+    useRightPanelStore.getState().openTerminal(tab.threadRef, terminalId, from?.machine.cwd),
   );
-  useTerminalUiStateStore.getState().closeTerminal(tab.threadRef, terminalId);
+  useTerminalUiStateStore.getState().closeTerminal(from?.chatRef ?? tab.threadRef, terminalId);
   focusTerminal(tab.threadRef, terminalId);
 }
 
@@ -973,10 +968,33 @@ export function moveDrawerTerminalToNewWindow(
   moveTabToNewWindow(tab, at);
 }
 
-/** Whether a tab is a terminal that can go below its chat. One without a chat has no drawer. */
+/**
+ * The chat a terminal tab goes below: its own, or for one without a chat the chat of the group it
+ * is dropped on, else the one last used in its window.
+ */
+function chatForTerminal(tab: ToolTab, onPaneId?: number): ScopedThreadRef | null {
+  if (!isMachineTerminals(tab.threadRef)) return tab.threadRef;
+  const layouts = currentPaneLayouts();
+  const from = findPaneTabWindow(layouts, tab, paneWindowInUse()) ?? paneWindowInUse();
+  const windowIds =
+    onPaneId === undefined ? [from, paneWindowHome(layouts, from)] : [paneWindowId(onPaneId)];
+  for (const windowId of windowIds) {
+    const layout = currentChatPaneLayout(windowId);
+    const pane = chatPanes(layout.root).find(({ id }) => id === onPaneId);
+    const chat = [pane && activeChatTab(pane), lastFocusedChatTab(layout)].find(
+      (candidate) => candidate && isChatTab(candidate),
+    );
+    if (chat) return paneTabThreadRef(chat);
+  }
+  return null;
+}
+
+/** Whether a tab is a terminal that can go below a chat. */
 export function canMoveToDrawer(tab: PaneTab): tab is ToolTab {
   return (
-    !isChatTab(tab) && readToolSurface(tab)?.kind === "terminal" && !hasNoThread(tab.threadRef)
+    !isChatTab(tab) &&
+    readToolSurface(tab)?.kind === "terminal" &&
+    (!hasNoThread(tab.threadRef) || chatForTerminal(tab) !== null)
   );
 }
 
@@ -987,7 +1005,9 @@ export function canMoveToDrawer(tab: PaneTab): tab is ToolTab {
 export function groupsForTerminalBar(tab: PaneTab, windowId: number): ReadonlyArray<number> {
   if (!canMoveToDrawer(tab)) return [];
   const layout = currentChatPaneLayout(windowId);
-  const own = findChatPane(layout, threadChatTarget(tab.threadRef));
+  const own = isMachineTerminals(tab.threadRef)
+    ? null
+    : findChatPane(layout, threadChatTarget(tab.threadRef));
   return chatPanes(layout.root).flatMap((pane) =>
     pane.id === own?.id || isChatTab(activeChatTab(pane)) ? [pane.id] : [],
   );
@@ -1000,8 +1020,8 @@ export function groupsForTerminalBar(tab: PaneTab, windowId: number): ReadonlyAr
 export function moveTerminalToDrawer(tab: PaneTab, onPaneId?: number) {
   if (!mainRouter || !canMoveToDrawer(tab)) return;
   const surface = readToolSurface(tab);
-  if (surface?.kind !== "terminal") return;
-  const { threadRef } = tab;
+  const threadRef = chatForTerminal(tab, onPaneId);
+  if (surface?.kind !== "terminal" || threadRef === null) return;
   const layouts = currentPaneLayouts();
   const from = findPaneTabWindow(layouts, tab, paneWindowInUse()) ?? paneWindowInUse();
   const into = onPaneId === undefined ? undefined : paneWindowId(onPaneId);
@@ -1010,13 +1030,17 @@ export function moveTerminalToDrawer(tab: PaneTab, onPaneId?: number) {
   const drawer = useTerminalUiStateStore.getState();
   const split =
     surface.splitDirection === "vertical" ? drawer.splitTerminalVertical : drawer.splitTerminal;
+  const machine =
+    isMachineTerminals(tab.threadRef) && surface.cwd !== undefined
+      ? { environmentId: tab.threadRef.environmentId, cwd: surface.cwd }
+      : undefined;
   surface.terminalIds.forEach((terminalId, index) =>
-    index === 0 ? drawer.newTerminal(threadRef, terminalId) : split(threadRef, terminalId),
+    (index === 0 ? drawer.newTerminal : split)(threadRef, terminalId, machine),
   );
   drawer.setActiveTerminal(threadRef, surface.activeTerminalId);
   // What opens next opens in the window in use, and one it was alone in closes behind it.
   if (windowId !== from) continueInPaneWindow(windowId);
-  useRightPanelStore.getState().closeSurface(threadRef, surface.id);
+  useRightPanelStore.getState().closeSurface(tab.threadRef, surface.id);
   if (onPaneId !== undefined && windowId === into)
     updateChatPaneLayout((layout) => focusChatPane(reconciled(layout), onPaneId), windowId);
   setThreadDrawerOpen(mainRouter, threadRef, windowId, true);
