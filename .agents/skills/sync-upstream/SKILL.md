@@ -802,6 +802,24 @@ appears or moves on hover, and shortcuts are only in the hints. Expect `0`:
 grep -cE 'group-hover/queued|<Kbd' apps/web/src/components/chat/QueuedRunsControl.tsx
 ```
 
+**Drafts and timed messages belong to a session** and stand in a bar above the message box, below the
+queue, in the VS Code-like layout. The arrow right of Send, Ctrl+S and the command palette save the
+message, now or with a time; "Send at" has one box for date and time that also works by typing. Ctrl+S in
+an empty box opens the bar. The pencil takes a draft off the list, with its time, until Ctrl+S puts it
+back, so a half-corrected text never goes out. It goes out as an ordinary message behind a running turn,
+with the model the session has then. A failed save leaves the message box as it was; one that could not
+go out stays, in red, without its time. **No agent sees a draft or can make one,** on purpose. A new
+session without a first message, a server without `sessionDrafts` and the other layouts keep the list of
+this computer on Ctrl+S. Expect passing tests and one line:
+
+```bash
+vp test run apps/web/src/components/chat/DraftsControl.browser.test.tsx apps/web/src/components/chat/draftTime.test.ts
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'could not be saved'
+vp test run apps/server/src/sessionDrafts/SessionDraftService.test.ts
+vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'before it is sent'
+grep -n '<SendOptions' apps/web/src/components/chat/ChatComposer.tsx
+```
+
 **`t3 update` asks one question** for the service and the desktop app together. Expect one line:
 
 ```bash
@@ -1100,14 +1118,14 @@ vp test run apps/server/stories/DelegatedTasks.story.ts -t 'alone'
 ```
 
 **Stop and remove need a second click** in the VS Code-like layout (setting `stopNeedsSecondClick`, on at
-first): Stop in the message box and in the waiting bar, ✕ of a queued message and of a stashed prompt,
+first): Stop in the message box and in the waiting bar, ✕ of a queued message, of a draft and of a stashed prompt,
 "Clear" of a goal, "Remove" of a pasted key, "Remove project" of a failed clone, the trash of pending review
 comments, stopping one or all devices, and "Power off device" and "Clear cookies" (their menus stay open). At rest they are red;
 the first click turns them solid red and says at once that nothing happened yet, for four seconds, until
 Escape or a click elsewhere. A double click does it, but never one that began on another button. "Force
 stop" and "Take the answer back" are one click: nothing is lost there unasked. In a list the question
 belongs to one row. A later harmful button uses `HarmButton`, `HarmMenuItem` or `useSecondClick` too. Expect passing tests
-and ten files besides `SecondClick.tsx`:
+and eleven files besides `SecondClick.tsx`:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx apps/web/src/components/chat/SecondClick.browser.test.tsx -t 'click'

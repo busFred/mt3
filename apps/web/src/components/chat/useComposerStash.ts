@@ -130,6 +130,8 @@ export function useComposerStash(input: {
     threadDraftTarget?: ChatComposerProps["composerDraftTarget"],
   ) => ReadonlyMap<string, string>;
   readonly expandMobileComposer: () => void;
+  /** Keeps the message as a draft of the session instead. False when it has nothing to do. */
+  readonly saveOrShowDrafts?: (() => boolean) | null;
   /** Set while the composer edits a queued message: stashing moves that message to the stash. */
   readonly editingQueuedMessage?: {
     /** False when the queued message has attachments or context records the stash cannot hold. */
@@ -960,6 +962,7 @@ export function useComposerStash(input: {
     }
     if (projectSelectionRequired || activePendingProgress !== null) return;
     if (editingQueuedMessage && !editingQueuedMessage.canMoveToStash) return;
+    if (input.saveOrShowDrafts?.()) return;
     void stashCurrentPromptStable();
   });
   // Capture phase while the composer is mounted, so Mod+S never reaches the browser's save

@@ -108,6 +108,22 @@ asked shows on the card's own item; one that started a later turn is a message, 
 it. The chat gets a closed card without its texts and pictures, so opening it loads the item. It opens in
 `QuestionCardDialog` with `frozen`, the same window as an open card.
 
+## Drafts and the message box
+
+[`useSessionDrafts.ts`](../../apps/web/src/components/chat/useSessionDrafts.ts) moves a message between the
+box and the session's drafts. In both directions the old place is emptied only after the new one holds
+everything, so a failure can leave a message in two places, never in none:
+
+- Saving clears the box only if nothing in it changed since. If the answer got lost, the same text goes
+  out again under the same id, which the server answers with the draft it has.
+- The pencil fills the box, waits until its files are stored on this computer, then removes the draft with
+  the revision it opened. The draft's time waits in browser storage until the box is empty.
+- `/fork`, `/side`, `/btw` and `/usage-limits` act in the app, so they are refused here: the server would
+  send them to the agent as text.
+- Ctrl+S has one owner, `useComposerStash`. It asks `saveOrShowDrafts` first and stashes on this computer
+  only when that has nothing to do, so other layouts, new sessions and older servers keep the stash.
+- "Send at" reads its box with the snooze code, which knows the hour a clock change skips.
+
 ## Timeline columns
 
 With several message columns, the timeline is still one list with one scroll position, in the last

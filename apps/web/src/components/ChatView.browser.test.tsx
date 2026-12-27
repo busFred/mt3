@@ -29,6 +29,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { SessionDraftError, type SessionDraftSaveInput } from "@t3tools/contracts/sessionDrafts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -2976,4 +2977,66 @@ it("a question never takes the message box from a message or from another answer
     ),
   );
   expect(answer.all()).toHaveLength(2);
+});
+
+it("a draft that could not be saved leaves the message box as it was", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("draft-save-fails", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread], { sessionDrafts: true });
+  using _uploads = acceptAttachmentUploads();
+  const saves: SessionDraftSaveInput[] = [];
+  using _save = answerRpc(WS_METHODS.sessionDraftsSave, (input: SessionDraftSaveInput) => {
+    saves.push(input);
+    return saves.length === 1
+      ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
+      : Effect.succeed({
+          id: input.id,
+          preview: "Idea for later",
+          fileCount: 1,
+          sendAt: input.sendAt,
+          isSending: false,
+          error: null,
+          revision: 1,
+          createdAt: "2026-03-17T19:12:28.000Z",
+        });
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("Idea for later");
+  useComposerDraftStore.getState().addFiles(threadRef, [
+    {
+      type: "file",
+      id: "draft-file",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 5,
+      file: new File(["notes"], "notes.txt", { type: "text/plain" }),
+    },
+  ]);
+  const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  await expect.element(page.getByRole("button", { name: "More ways to send" })).toBeEnabled();
+  await userEvent.click(editor);
+
+  await userEvent.keyboard("{Control>}s{/Control}");
+  await expect.element(page.getByText("The disk is full.").first()).toBeVisible();
+  expect(box()?.prompt).toContain("Idea for later");
+  expect(box()?.files.map(({ id }) => id)).toEqual(["draft-file"]);
+
+  await userEvent.keyboard("{Control>}s{/Control}");
+  await vi.waitFor(() => expect(box()?.prompt ?? "").toBe(""));
+  expect(box()?.files ?? []).toEqual([]);
+  // The first try may have reached the server, so the second must not add another draft.
+  expect(saves.map(({ id }) => id)).toEqual([saves[0]!.id, saves[0]!.id]);
+  expect(saves[1]).toMatchObject({
+    text: expect.stringContaining("Idea for later"),
+    attachments: [{ id: "upload-1" }],
+    sendAt: null,
+  });
 });

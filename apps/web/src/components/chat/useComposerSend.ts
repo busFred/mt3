@@ -193,7 +193,7 @@ function readEnvironmentPresentation(environmentId: EnvironmentId) {
   return appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId);
 }
 
-function liveAttachmentCapabilities(
+export function liveAttachmentCapabilities(
   environmentId: EnvironmentId,
   files: ReadonlyArray<ComposerFileAttachment>,
   m: M,
@@ -217,7 +217,7 @@ function liveAttachmentCapabilities(
 
 // The reply leads the message, so its card sits above the text it is about. Text that
 // already points at that response, from a pasted card, keeps its one reference.
-function withReplyReference(prompt: string, replyTo: ResponseContextRecord | null) {
+export function withReplyReference(prompt: string, replyTo: ResponseContextRecord | null) {
   return replyTo && !collectInlineContextIds(prompt).includes(replyTo.contextId)
     ? `${formatInlineContextReference(responseContextReference(replyTo))} ${prompt}`
     : prompt;

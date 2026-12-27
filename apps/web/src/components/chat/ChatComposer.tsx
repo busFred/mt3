@@ -141,6 +141,8 @@ import { followCaret } from "~/workspaces/mentionPlace.logic";
 import { copySnapshot } from "./copySnapshot";
 import { recordingFile } from "../files/voiceWaveform";
 import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
+import { SendOptions } from "./SendOptions";
+import type { ComposerDrafts } from "./useSessionDrafts";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { forgetTyping, noteTyping } from "./composerTypingGuard";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -557,6 +559,8 @@ export interface ChatComposerHandle {
     shownPendingApprovalIds: ReadonlyArray<RuntimeRequestId>;
   };
   validateProviderInput: (providerInput: string) => boolean;
+  /** Null where the message cannot be kept as a draft of the session. */
+  getDrafts: () => ComposerDrafts | null;
   setMultipleModelSelections: (selections: ReadonlyArray<ModelSelection>) => void;
 }
 
@@ -601,6 +605,7 @@ export interface ChatComposerProps {
   scrollToEndShown?: boolean;
   /** The thread's queued messages, attached above the composer. */
   queuedRuns?: ReactNode;
+  drafts?: ComposerDrafts | null;
   contextMeter?: ReactNode;
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
@@ -3632,6 +3637,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setComposerTrigger,
     importContextRecords,
     expandMobileComposer: expandMobileComposerStable,
+    saveOrShowDrafts: props.drafts?.saveOrShow ?? null,
     editingQueuedMessage:
       activeEditingQueuedAttachments !== null && onMoveEditingQueuedMessageToStash
         ? {
@@ -5181,6 +5187,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedProviderModels,
       }),
       setMultipleModelSelections,
+      getDrafts: () => props.drafts ?? null,
       validateProviderInput: (providerInput: string) => {
         const validationMessage = getComposerSubmissionValidationMessage(
           {
@@ -5353,6 +5360,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingIsResponding ||
     speechInput.freezesEditor;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
+  const enterSends = !composerRequiresModifier(settings.sendShortcut, prompt);
+  const stashShortcutLabel = shortcutLabelForCommand(keybindings, "composer.stash", {
+    context: { terminalFocus: false, terminalOpen, modelPickerOpen: false },
+  });
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
     "composer.sendAlternate",
@@ -5508,13 +5519,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   environmentId={environmentId}
                   composerFormRef={composerFormRef}
                   entries={stashQueue}
-                  stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
-                    context: {
-                      terminalFocus: false,
-                      terminalOpen,
-                      modelPickerOpen: false,
-                    },
-                  })}
+                  stashShortcutLabel={stashShortcutLabel}
                   onRestore={restoreStashEntryStable}
                   onDelete={deleteStashEntryStable}
                   onClose={closeStashMenu}
@@ -5810,6 +5815,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   hideCompactToggle={false}
                   keepFullHistory={props.keepFullHistory}
                   onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+                  sendOptions={
+                    props.drafts ? (
+                      <SendOptions
+                        key={`${environmentId}:${activeThreadId ?? "new"}`}
+                        drafts={props.drafts}
+                        hasMessage={hasMessageToSend}
+                        canSend={
+                          !isSendBusy &&
+                          !composerSendHeld &&
+                          primaryActionSendDisabledReason === null &&
+                          !primaryActionEnvironmentUnavailable
+                        }
+                        sends={
+                          phase !== "running" && phase !== "connecting"
+                            ? "now"
+                            : canSteer && followUpBehavior === "steer"
+                              ? "steer"
+                              : "queue"
+                        }
+                        enterSends={enterSends}
+                        saveShortcutLabel={stashShortcutLabel}
+                        onSend={submitCitationAndSendStable}
+                        onFocusComposer={focusComposer}
+                      />
+                    ) : null
+                  }
                 >
                   {speechControls}
                   <VoiceInputSetup

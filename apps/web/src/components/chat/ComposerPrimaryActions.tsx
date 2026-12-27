@@ -89,6 +89,8 @@ interface ComposerPrimaryActionsProps {
   hideCompactToggle?: boolean;
   keepFullHistory?: boolean;
   onToggleKeepFullHistory?: () => void;
+  /** The arrow joined to the right of Send. */
+  sendOptions?: ReactNode;
 }
 
 const formatPendingPrimaryActionLabel = (
@@ -221,6 +223,8 @@ function SendPlace({
       style={heldWidth === null ? undefined : { minWidth: heldWidth }}
       onKeyDownCapture={preventRepeatedEnter}
       onClickCapture={(event) => {
+        // A popup's clicks come through here too, though it stands elsewhere on the page.
+        if (!event.currentTarget.contains(event.target as Node)) return;
         // The second click of a double click would answer the next question or send the message.
         if (event.detail > 1) {
           event.preventDefault();
@@ -386,6 +390,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   hideCompactToggle = false,
   keepFullHistory = false,
   onToggleKeepFullHistory,
+  sendOptions = null,
 }: ComposerPrimaryActionsProps) {
   const gt = useGT();
   const m = useMessages();
@@ -611,7 +616,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       type={showResume ? "button" : "submit"}
       className={cn(
         plain
-          ? PLAIN_SEND_CLASS
+          ? cn(PLAIN_SEND_CLASS, sendOptions !== null && "rounded-e-none")
           : "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-circle shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
         !plain &&
           (stageBackdropVariant
@@ -674,6 +679,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
           <TooltipPopup>{submitTooltip}</TooltipPopup>
         </Tooltip>
+        {sendOptions}
       </SendPlace>
     </>
   );

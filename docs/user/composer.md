@@ -103,9 +103,20 @@ On web and desktop, select **Edit from here** under a sent message to rewind the
 
 Rewinding removes later messages from the active thread and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory.
 
+## Drafts and sending at a time
+
+In the VS Code-like layout, a message can wait on its session. The agent does not see it until it is sent.
+
+- Select the arrow right of **Send**, then **Save as draft** (`Cmd+S` or `Ctrl+S`) or **Send at a time…**. Both are also in the command palette.
+- Drafts stand in a bar above the message box, on every computer connected to the session. Open it to send a draft now, edit it, set a time or remove it.
+- **Edit** takes the draft, and its time, off the list and into the message box. Save it again to put it back.
+- A timed message goes out like any other message: it waits behind a running turn. If T3 Code was not running at that time, it goes out when T3 Code is back.
+- If a draft could not be sent, it stays in the bar with the reason and without its time.
+- `/fork`, `/side`, `/btw` and `/usage-limits` cannot be saved.
+
 ## Prompt stash
 
-On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
+In other layouts, and in a new session before its first message, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
 
 - Holds up to 100 prompts in browser storage; stashes are never auto-deleted.
 - Stashes with uploaded files must be restored in their original environment. Uploads expire after 24 hours; use **Attach again** or remove expired files before sending.
@@ -169,7 +180,7 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
 
-In the VS Code-like layout, **Stop**, the **×** of a queued message and other buttons that stop, remove, delete or clear at once (a stashed prompt, a goal, a pasted key, pending review comments, devices, powering off an open device, a failed clone, browser cookies) need a second click within four seconds; the first one only asks. To act with one click, turn off **Settings → Sessions → Sending messages → Stop and remove need a second click**.
+In the VS Code-like layout, **Stop**, the **×** of a queued message and other buttons that stop, remove, delete or clear at once (a draft, a stashed prompt, a goal, a pasted key, pending review comments, devices, powering off an open device, a failed clone, browser cookies) need a second click within four seconds; the first one only asks. To act with one click, turn off **Settings → Sessions → Sending messages → Stop and remove need a second click**.
 
 Stop ends only the agent's own turn. Subagents and other work it still waits for go on, and the line above the composer says how many, with **Stop them too**; their results still reach the thread. Claude ends its own subagents with its turn.
 

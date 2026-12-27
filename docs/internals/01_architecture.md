@@ -140,6 +140,23 @@ with waiting results. It is dropped once the user writes, and recovery starts it
 it, because nobody would resume it. Its message id marks it, so the answer to it, also after a
 restart or in a joined turn, is never reminded again.
 
+## Drafts kept on a session
+
+A draft is a message a person keeps on a session, with or without a time
+([`SessionDraftService`](../../apps/server/src/sessionDrafts/SessionDraftService.ts)). It is in no event
+and no projection, and its files are outside `attachments/`, because agents read all three. So it has
+its own table and subscription, and no MCP tool, for any provider. Never put its text in a log, a trace
+or an error. An agent with a free shell can still open the database file; that can't be closed here.
+
+- Sending marks the row, dispatches with an id made from the draft and its attempt, then deletes the
+  row. After a crash in between, the same id finds its receipt. A refused id stays refused, so only a
+  refusal starts a new attempt.
+- At its time a draft goes out as `server`, by hand as `web`: a `web` message releases a queue the
+  person paused.
+- Changes name the revision they saw, so the slower of two computers is refused, not merged.
+- The table is made beside the fork's other tables, outside upstream's numbered migrations. An older
+  version leaves it alone, and overdue drafts go out after the next update.
+
 ## Desktop process isolation
 
 Native modules never load on the Electron main process startup path. Native capabilities that can
