@@ -39,16 +39,16 @@ const onlyWaits = (toolName: string) => {
   return t3Tool === null ? WAITING_AGENT_TOOLS.has(toolName) : WAITING_T3_TOOLS.has(t3Tool);
 };
 
+const isRequest = (type: string) => type === "approval_request" || type === "user_input_request";
+
 interface OpenItemRow {
   readonly itemId: string;
   readonly threadId: string;
-  readonly runId: string;
   readonly sessionId: string;
   readonly type: string;
   readonly status: string;
   readonly nativeItemId: string | null;
   readonly toolName: string | null;
-  readonly requestKind: string | null;
   readonly monitor: number | null;
   readonly startedAt: number;
 }
@@ -56,34 +56,42 @@ interface OpenItemRow {
 export const make = Effect.fn("RunningSteps.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
 
+  // A subagent of some providers has no run, so its steps belong to its session's.
   // The status and CASE conditions repeat the ones of the partial indexes, or SQLite ignores them.
   const openItems = sql<OpenItemRow>`
     SELECT
       item.turn_item_id AS "itemId",
       item.thread_id AS "threadId",
-      item.run_id AS "runId",
       coalesce(json_extract(thread.payload_json, '$.lineage.rootThreadId'), item.thread_id)
         AS "sessionId",
       item.type AS "type",
       item.status AS "status",
       json_extract(item.payload_json, '$.nativeItemRef.nativeId') AS "nativeItemId",
       json_extract(item.payload_json, '$.toolName') AS "toolName",
-      json_extract(item.payload_json, '$.requestKind') AS "requestKind",
       json_extract(item.payload_json, '$.monitor') AS "monitor",
       unixepoch(coalesce(json_extract(item.payload_json, '$.startedAt'), item.updated_at)) * 1000
         AS "startedAt"
     FROM orchestration_v2_projection_turn_items AS item
       INDEXED BY orchestration_v2_projection_turn_items_active_run_idx
-    CROSS JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
     CROSS JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = item.thread_id
     WHERE item.status IN ('pending', 'running', 'waiting')
       AND item.type IN (
         'command_execution', 'dynamic_tool', 'file_change', 'web_search', 'file_search',
         'approval_request', 'user_input_request'
       )
-      AND run.status IN ('preparing', 'starting', 'running', 'waiting')
       AND thread.deleted_at IS NULL
       AND json_valid(item.payload_json) AND json_valid(thread.payload_json)
+      AND CASE WHEN item.run_id IS NOT NULL
+        THEN EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs AS run
+          WHERE run.run_id = item.run_id
+            AND run.status IN ('preparing', 'starting', 'running', 'waiting')
+        )
+        ELSE EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs AS run
+          WHERE run.thread_id = json_extract(thread.payload_json, '$.lineage.rootThreadId')
+            AND run.status IN ('preparing', 'starting', 'running', 'waiting')
+        ) END
   `;
   const backgroundTasks = sql<{
     readonly itemId: string | null;
@@ -112,38 +120,23 @@ export const make = Effect.fn("RunningSteps.make")(function* () {
       const background = new Set(
         tasks.flatMap((task) => [task.itemId, task.nativeItemId, task.taskId]),
       );
-      const requests = items.filter(
-        ({ type, status }) =>
-          status === "waiting" && (type === "approval_request" || type === "user_input_request"),
+      // A question that does not name its call leaves every call counted: waiting for too much costs
+      // a few minutes, while too little cuts off a call at work.
+      const asked = new Set(
+        items
+          .filter(({ type, status }) => status === "waiting" && isRequest(type))
+          .map(({ nativeItemId }) => nativeItemId),
       );
-      const asked = new Set(requests.map(({ nativeItemId }) => nativeItemId));
-      const steps = items.filter(
+      return items.filter(
         (item) =>
           item.status === "running" &&
-          item.type !== "approval_request" &&
-          item.type !== "user_input_request" &&
+          !isRequest(item.type) &&
           item.monitor !== 1 &&
           !background.has(item.itemId) &&
           (item.nativeItemId === null ||
             (!background.has(item.nativeItemId) && !asked.has(item.nativeItemId))) &&
           (item.toolName === null || !onlyWaits(item.toolName)),
       );
-      // A tool's own request names itself, not the call that waits for the answer. Only when its run
-      // has a single call is it sure which one that is. Otherwise all count: waiting for too much
-      // costs a few minutes, while too little cuts off a call at work.
-      const askingRuns = new Set(
-        requests.flatMap(({ requestKind, runId }) =>
-          requestKind === "mcp-elicitation" ? [runId] : [],
-        ),
-      );
-      const isTheOneThatAsks = ({ type, runId }: OpenItemRow) =>
-        type === "dynamic_tool" &&
-        askingRuns.has(runId) &&
-        items.filter(
-          (item) =>
-            item.type === "dynamic_tool" && item.status === "running" && item.runId === runId,
-        ).length === 1;
-      return steps.filter((step) => !isTheOneThatAsks(step));
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not read the running steps; the update does not wait for them.", {
