@@ -27,7 +27,10 @@ import * as DesktopServiceConnection from "../backend/DesktopServiceConnection.t
 import { parseServiceEnv, readServiceEnv, updateServiceEnv } from "../backend/DesktopServiceEnv.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import { probeRemoteFileManager } from "../shell/RemoteFolder.ts";
+import * as DesktopTray from "../window/DesktopTray.ts";
+import { linuxTrayHostAvailable } from "../window/LinuxTrayHost.ts";
 import { EXIT_INSTALL_FAILED, LINUX_ELEVATED } from "./linuxScripts.ts";
+import { changeStartAtSignIn, readStartAtSignIn } from "./StartAtSignIn.ts";
 import {
   EXIT_PROMPT_CLOSED,
   type FirewallStep,
@@ -252,6 +255,8 @@ const readLinux = Effect.fn("ComputerSetup.readLinux")(function* () {
     sandbox: readSandbox(),
     canAsk: has(PKEXEC),
     running: readRunning,
+    signIn: readStartAtSignIn,
+    hasTray: linuxTrayHostAvailable,
     release: fs.readFileString("/etc/os-release").pipe(Effect.orElseSucceed(() => "")),
   };
   const found = yield* Effect.all(read, { concurrency: "unbounded" });
@@ -260,6 +265,8 @@ const readLinux = Effect.fn("ComputerSetup.readLinux")(function* () {
     system: "linux",
     systemName: /^NAME="?([^"\n]{1,60})"?$/m.exec(found.release)?.[1] ?? "Linux",
     canAsk: found.canAsk,
+    signIn: found.signIn,
+    hasTray: found.hasTray,
     // Without a service nothing of T3 Code goes on, and without lingering it ends with the session.
     background:
       service === true && found.linger !== true
@@ -319,6 +326,8 @@ const readWindows = Effect.fn("ComputerSetup.readWindows")(function* () {
     system: "windows",
     systemName: state.systemName.replace(/^Microsoft /, "").slice(0, 60) || "Windows",
     canAsk: true,
+    signIn: yield* readStartAtSignIn,
+    hasTray: true,
     background: service,
     added: yield* readAdded,
     service,
@@ -353,6 +362,8 @@ export const readComputerSetup = Effect.fn("ComputerSetup.read")(function* () {
         system: "mac",
         systemName: "macOS",
         canAsk: false,
+        signIn: null,
+        hasTray: false,
         background: service,
         added: yield* readAdded,
         service,
@@ -518,6 +529,12 @@ const run = Effect.fn("ComputerSetup.run")(function* (
         on: change.on,
         program: (yield* networkPrograms)[before.server],
       });
+    case "signIn":
+      if (typeof before.signIn !== "boolean") return "failed";
+      yield* changeStartAtSignIn(change.on);
+      // Closing the window would otherwise end what started without one.
+      if (change.on) yield* (yield* DesktopTray.DesktopTray).keepRunning;
+      return "done";
     case "background":
       return typeof before.background !== "boolean"
         ? "failed"

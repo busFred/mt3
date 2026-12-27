@@ -30,6 +30,8 @@ import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { startsInTray } from "./startInTray.ts";
 
 declare const __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
@@ -77,6 +79,7 @@ export class DesktopClerk extends Context.Service<
       | ElectronWindow.ElectronWindow
       | DesktopState.DesktopState
       | DesktopWebLinks.DesktopWebLinks
+      | DesktopWindow.DesktopWindow
       | Scope.Scope
     >;
   }
@@ -212,6 +215,7 @@ export const make = Effect.gen(function* () {
       const electronDialog = yield* ElectronDialog.ElectronDialog;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
+      const desktopWindow = yield* DesktopWindow.DesktopWindow;
       const { quitClosedWindows } = yield* DesktopState.DesktopState;
       const context = yield* Effect.context<ElectronWindow.ElectronWindow>();
       const runPromise = Effect.runPromiseWith(context);
@@ -362,6 +366,7 @@ export const make = Effect.gen(function* () {
         // dev-electron.mjs tags its launches. One that lost the single-instance lock to a
         // window still running must not pull that window forward.
         if (argv?.includes(DEV_SUPERVISED_LAUNCH_FLAG)) return;
+        if (argv !== undefined && startsInTray(argv)) return;
         // Quit has closed every window but still holds the lock, so this launch already quit.
         // Electron starts it again once this process exits.
         if (Ref.getUnsafe(quitClosedWindows)) {
@@ -395,6 +400,7 @@ export const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;
             if (Option.isSome(mainWindow)) yield* electronWindow.reveal(mainWindow.value);
+            else yield* desktopWindow.activate.pipe(Effect.ignore);
           }),
         );
       };

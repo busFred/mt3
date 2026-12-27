@@ -794,6 +794,14 @@ export const isMainWindowShown = DesktopIpc.makeSyncIpcMethod({
   }),
 });
 
+export const startsInTray = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.STARTS_IN_TRAY_CHANNEL,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.startsInTray")(function* () {
+    return yield* Ref.get((yield* DesktopState.DesktopState).startsInTray);
+  }),
+});
+
 export const isQuitting = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.IS_QUITTING_CHANNEL,
   result: Schema.Boolean,

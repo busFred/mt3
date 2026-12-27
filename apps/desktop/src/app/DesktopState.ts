@@ -36,6 +36,8 @@ export class DesktopState extends Context.Service<
     readonly quitReason: Ref.Ref<"user" | "update">;
     // Set by DesktopUpdates.configure, which runs before the first backend start.
     readonly canInstallUpdates: Ref.Ref<boolean>;
+    /** Started at sign-in, and the user has not opened the app since: no window comes by itself. */
+    readonly startsInTray: Ref.Ref<boolean>;
     /** True only while keepRunningInTray is on and a tray icon exists. */
     readonly closeToTray: Ref.Ref<boolean>;
     readonly primaryBackendStartup: SubscriptionRef.SubscriptionRef<PrimaryBackendStartup>;
@@ -53,6 +55,7 @@ const make = Effect.all({
   pendingQuitChoice: Ref.make(Option.none<"app-only" | "app-and-service">()),
   quitReason: Ref.make<"user" | "update">("user"),
   canInstallUpdates: Ref.make(false),
+  startsInTray: Ref.make(false),
   closeToTray: Ref.make(false),
   primaryBackendStartup: SubscriptionRef.make<PrimaryBackendStartup>({ _tag: "Starting" }),
   databaseMigrationProgress: Ref.make<DatabaseMigrationProgress | null>(null),

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
@@ -20,16 +21,28 @@ import { m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { linuxTrayHostAvailable } from "./LinuxTrayHost.ts";
 
 export class DesktopTray extends Context.Service<
   DesktopTray,
   {
     readonly initialize: Effect.Effect<void>;
+    /** As `initialize`, for a start without a window. Opens the window where no tray appears. */
+    readonly initializeAtSignIn: Effect.Effect<void>;
     readonly configure: (enabled: boolean) => Effect.Effect<void>;
+    /** Turns on "Keep running" for the closed main window, as the settings page does. */
+    readonly keepRunning: Effect.Effect<
+      void,
+      | DesktopClientSettings.DesktopClientSettingsReadError
+      | DesktopClientSettings.DesktopClientSettingsWriteError
+    >;
     /** Applies a changed close window behavior: asking offers the tray, so it needs the icon too. */
     readonly sync: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/window/DesktopTray") {}
+
+/** One a second. A desktop that has none after that shows no tray icons. */
+const TRAY_HOST_TRIES = 20;
 
 const { logWarning } = makeComponentLogger("desktop-tray");
 
@@ -154,7 +167,9 @@ export const make = Effect.gen(function* () {
 
   const apply = Effect.gen(function* () {
     const { closeWindowBehavior } = yield* desktopSettings.get;
-    yield* keepsRunning || closeWindowBehavior === "ask" ? applyEnabled : applyDisabled;
+    const isNeeded =
+      keepsRunning || closeWindowBehavior === "ask" || (yield* Ref.get(state.startsInTray));
+    yield* isNeeded ? applyEnabled : applyDisabled;
   });
 
   /** An earlier version kept this choice among the desktop app's own settings. */
@@ -176,22 +191,52 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  return DesktopTray.of({
-    initialize: moveSavedChoice.pipe(
-      Effect.andThen(clientSettings.get),
-      Effect.flatMap((stored) => {
-        keepsRunning = Option.isSome(stored) && stored.value.keepRunningInTray;
-        return apply;
+  const initialize = moveSavedChoice.pipe(
+    Effect.andThen(clientSettings.get),
+    Effect.flatMap((stored) => {
+      keepsRunning = Option.isSome(stored) && stored.value.keepRunningInTray;
+      return apply;
+    }),
+    // Covers the read too, so a toggle made meanwhile is applied after it, not overwritten.
+    configureMutex.withPermits(1),
+    Effect.catch((error) =>
+      logWarning("could not read client settings for the tray toggle", {
+        message: error.message,
       }),
-      // Covers the read too, so a toggle made meanwhile is applied after it, not overwritten.
-      configureMutex.withPermits(1),
-      Effect.catch((error) =>
-        logWarning("could not read client settings for the tray toggle", {
-          message: error.message,
-        }),
-      ),
-      Effect.withSpan("desktop.tray.initialize"),
     ),
+    Effect.withSpan("desktop.tray.initialize"),
+  );
+
+  return DesktopTray.of({
+    initialize,
+    initializeAtSignIn: Effect.gen(function* () {
+      // Signing in can start the app before the desktop shows tray icons, and an icon made then
+      // never appears.
+      const hasHost =
+        environment.platform !== "linux" ||
+        (yield* linuxTrayHostAvailable.pipe(
+          Effect.repeat({
+            until: (available) => available,
+            schedule: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(TRAY_HOST_TRIES)]),
+          }),
+        ));
+      yield* initialize;
+      if (hasHost && (yield* Ref.get(state.trayActive))) return;
+      yield* logWarning("there is no tray to start in; the window opens");
+      yield* desktopWindow.activate;
+    }).pipe(
+      Effect.catchCause((cause) => logWarning("failed to start in the tray", { cause })),
+      Effect.withSpan("desktop.tray.initializeAtSignIn"),
+    ),
+    keepRunning: Effect.gen(function* () {
+      const stored = Option.getOrElse(yield* clientSettings.get, () => DEFAULT_CLIENT_SETTINGS);
+      keepsRunning = true;
+      if (!stored.keepRunningInTray) {
+        yield* clientSettings.set({ ...stored, keepRunningInTray: true });
+        yield* electronWindow.sendAll(CLIENT_SETTINGS_SAVED_CHANNEL);
+      }
+      yield* apply;
+    }).pipe(configureMutex.withPermits(1), Effect.withSpan("desktop.tray.keepRunning")),
     configure: Effect.fn("desktop.tray.configure")(function* (enabled) {
       yield* configureMutex
         .withPermits(1)(

@@ -1296,6 +1296,8 @@ export interface DesktopBridge {
    * when the app cannot answer any more.
    */
   isQuitting?: () => boolean;
+  /** Whether the app started at sign-in and the user has not opened its main window since. */
+  startsInTray?: () => boolean;
   /**
    * Whether the main window is on screen. `document.hidden` cannot tell while it draws other
    * windows: Electron reports a page without background throttling as visible.

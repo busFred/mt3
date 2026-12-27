@@ -53,6 +53,9 @@ export class ElectronApp extends Context.Service<
     readonly quit: Effect.Effect<void>;
     readonly exit: (code: number) => Effect.Effect<void>;
     readonly relaunch: (options: Electron.RelaunchOptions) => Effect.Effect<void>;
+    /** Whether Windows starts this program with `args` when the user signs in. */
+    readonly startsAtSignIn: (args: ReadonlyArray<string>) => Effect.Effect<boolean>;
+    readonly setStartsAtSignIn: (on: boolean, args: ReadonlyArray<string>) => Effect.Effect<void>;
     readonly setPath: (
       name: Parameters<Electron.App["setPath"]>[0],
       path: string,
@@ -175,6 +178,18 @@ export const make = ElectronApp.of({
   relaunch: Effect.fn("ElectronApp.relaunch")(function (options) {
     return Effect.sync(() => {
       Electron.app.relaunch(options);
+    });
+  }),
+  startsAtSignIn: Effect.fn("ElectronApp.startsAtSignIn")(function (args) {
+    return Effect.sync(() => {
+      const found = Electron.app.getLoginItemSettings({ args: [...args] });
+      // An entry that is there can be turned off in Task Manager, which only the second one says.
+      return found.openAtLogin && found.executableWillLaunchAtLogin;
+    });
+  }),
+  setStartsAtSignIn: Effect.fn("ElectronApp.setStartsAtSignIn")(function (on, args) {
+    return Effect.sync(() => {
+      Electron.app.setLoginItemSettings({ openAtLogin: on, args: [...args] });
     });
   }),
   setPath: Effect.fn("ElectronApp.setPath")(function (name, path) {

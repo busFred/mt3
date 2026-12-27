@@ -215,6 +215,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   // Quitting destroys the windows, and then no window is left that main answers. So only a plain
   // "no" means the app goes on.
   isQuitting: () => ipcRenderer.sendSync(IpcChannels.IS_QUITTING_CHANNEL) !== false,
+  startsInTray: () => ipcRenderer.sendSync(IpcChannels.STARTS_IN_TRAY_CHANNEL) === true,
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);

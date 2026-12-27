@@ -359,6 +359,16 @@ grep -n 'customFrontend !== null' apps/desktop/src/ipc/methods/computerSetup.ts
 git grep -lE 'changeComputerSetup|setup/ComputerSetup' -- apps/server packages/client-runtime
 ```
 
+**"Start T3 Code when I sign in"** is a row of that page, off at first, on Windows and Linux. The app then
+starts in the tray without any window, also not a splash, a workspace's or one that waits for the background
+service. Turning it on also turns on "Keep running" for the closed main window, and the row says so. Expect
+passing tests:
+
+```bash
+vp test run apps/desktop/src/setup/StartAtSignIn.test.ts
+vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'started at sign-in'
+```
+
 **Tabs in the VS Code-like layout** take their colors from the imported VS Code theme, also in what the
 theme leaves to VS Code. The tab of a chat that waits for the owner has the color and edge of its row in
 the list, by the same rule, in every window; one scrolled out of sight leaves a mark at the strip's end.

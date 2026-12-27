@@ -152,6 +152,13 @@ export function startPaneWindows(
     void sync();
   };
 
+  // Started at sign-in, the app shows no window by itself. A workspace opens from the tray as it
+  // was, and the main window's others come back with it.
+  let waitsForMain = window.desktopBridge?.startsInTray?.() === true;
+  if (waitsForMain)
+    for (const { workspaceId } of useChatPaneStore.getState().windows)
+      if (workspaceId !== undefined) closeWorkspace(workspaceId);
+
   const sync = () => {
     for (const { panes, ...popout } of useThreadPopoutStore.getState().popouts) {
       // This layout shows a thread as tabs, so a window the native layout opened for one goes.
@@ -162,7 +169,10 @@ export function startPaneWindows(
     return Promise.all(
       useChatPaneStore
         .getState()
-        .windows.filter(({ id }) => !opening.has(id) && !findPanePopout(id))
+        .windows.filter(
+          ({ id, workspaceId }) =>
+            !opening.has(id) && !findPanePopout(id) && !(waitsForMain && workspaceId === undefined),
+        )
         .map(open),
     );
   };
@@ -220,6 +230,11 @@ export function startPaneWindows(
   const stops = [
     setMainHoldsChat(holdsChat(MAIN_PANE_WINDOW)),
     subscribeWorkspaces(() => followWorkspaces()),
+    window.desktopBridge?.onWindowHiddenStateChange?.((hidden) => {
+      if (hidden || !waitsForMain) return;
+      waitsForMain = false;
+      void sync();
+    }),
     window.desktopBridge?.onThreadPopoutBounds?.((name, bounds) => {
       positionsKnown = bounds.x !== undefined;
       reported.set(name, bounds);

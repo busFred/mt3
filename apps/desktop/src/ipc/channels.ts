@@ -42,6 +42,7 @@ export const SAVE_WORK_CHANNEL = "desktop:save-work";
 export const SAVE_WORK_DONE_CHANNEL = "desktop:save-work-done";
 export const THREAD_POPOUT_BOUNDS_CHANNEL = "desktop:thread-popout-bounds";
 export const IS_MAIN_WINDOW_SHOWN_CHANNEL = "desktop:is-main-window-shown";
+export const STARTS_IN_TRAY_CHANNEL = "desktop:starts-in-tray";
 export const IS_QUITTING_CHANNEL = "desktop:is-quitting";
 export const GET_WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:get-window-fullscreen-state";
 export const WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:window-fullscreen-state";

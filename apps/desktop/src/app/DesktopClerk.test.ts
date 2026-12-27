@@ -47,9 +47,11 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopPreReadyFileSystem from "./DesktopPreReadyFileSystem.ts";
 
+const ignoreWindow = {} as DesktopWindow.DesktopWindow["Service"];
 const ignoreWebLinks = DesktopWebLinks.DesktopWebLinks.of({
   receive: () => Effect.void,
   setRendererReady: () => Effect.void,
@@ -226,6 +228,7 @@ describe("DesktopClerk", () => {
         Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
         Effect.provide(DesktopState.layer),
         Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+        Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
       );
     },
   );
@@ -279,6 +282,7 @@ describe("DesktopClerk", () => {
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
       Effect.provide(DesktopState.layer),
       Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+      Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
     );
   });
 
@@ -322,6 +326,7 @@ describe("DesktopClerk", () => {
         {} as ElectronWindow.ElectronWindow["Service"],
       ),
       Effect.provide(DesktopState.layer),
+      Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
       Effect.provideService(
         DesktopWebLinks.DesktopWebLinks,
         DesktopWebLinks.DesktopWebLinks.of({
@@ -457,6 +462,7 @@ describe("DesktopClerk", () => {
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
       Effect.provide(DesktopState.layer),
       Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+      Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
     );
   });
 });
@@ -506,6 +512,7 @@ it.effect(
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
       Effect.provide(DesktopState.layer),
       Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+      Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
     );
   },
 );
@@ -596,6 +603,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
         ),
         Effect.provide(DesktopState.layer),
         Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+        Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
       );
     }),
 );
@@ -648,6 +656,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         {} as ElectronWindow.ElectronWindow["Service"],
       ),
       Effect.provide(DesktopState.layer),
+      Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
       Effect.provideService(
         DesktopWebLinks.DesktopWebLinks,
         DesktopWebLinks.DesktopWebLinks.of({
