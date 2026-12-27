@@ -32,7 +32,7 @@ export function InfoText({ info }: { readonly info: InfoPoints }) {
   );
 }
 
-/** Details that would make a list long, behind an icon: they open on hover, a click or a tap. */
+/** The same details for a finger, which cannot rest on a row: an icon that opens them. */
 export function InfoTip({
   label,
   info,
@@ -42,17 +42,15 @@ export function InfoTip({
   readonly info: InfoPoints;
 }) {
   return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={150}
-        render={<Button size="icon-xs" variant="ghost-muted" aria-label={label} />}
-      >
-        <InfoIcon />
-      </PopoverTrigger>
-      <PopoverPopup align="end" width="md" padding="compact" aria-label={label}>
-        <InfoText info={info} />
-      </PopoverPopup>
-    </Popover>
+    <span className="hidden shrink-0 pointer-coarse:flex">
+      <Popover>
+        <PopoverTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={label} />}>
+          <InfoIcon />
+        </PopoverTrigger>
+        <PopoverPopup align="end" width="md" padding="compact" aria-label={label}>
+          <InfoText info={info} />
+        </PopoverPopup>
+      </Popover>
+    </span>
   );
 }

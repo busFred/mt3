@@ -1,14 +1,15 @@
 import { useGT } from "gt-react";
 import { type ReactNode, useId } from "react";
 
+import { HintRow } from "~/components/HintRow";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
-import { type InfoPoints, InfoTip } from "~/components/ui/info-tip";
+import { type InfoPoints, InfoText, InfoTip } from "~/components/ui/info-tip";
 import { cn } from "~/lib/utils";
 
 import { useSettingsSearch } from "../searchContext";
 
-/** A row with a tick, for things the user chooses from: one line, its details behind the icon. */
+/** A row with a tick, for things the user chooses from: one line, its details in a hint. */
 export function TickRow({
   checked,
   onChange,
@@ -29,9 +30,11 @@ export function TickRow({
 }) {
   const gt = useGT();
   const id = useId();
+  const infoId = useId();
   if (useSettingsSearch()) return null;
   return (
-    <div
+    <HintRow
+      info={info}
       data-slot="setting-tick-row"
       className={cn(
         "flex min-h-8.75 w-full items-center border-b border-border px-1.5 text-sm pointer-coarse:min-h-11",
@@ -43,6 +46,7 @@ export function TickRow({
         id={id}
         checked={checked}
         disabled={disabled}
+        aria-describedby={info ? infoId : undefined}
         onCheckedChange={(next) => onChange(next === true)}
       />
       <label
@@ -58,14 +62,17 @@ export function TickRow({
         ) : null}
       </label>
       {info ? (
-        <span className="-me-1.5 ms-1 flex shrink-0">
+        <>
+          <div id={infoId} className="sr-only">
+            <InfoText info={info} />
+          </div>
           <InfoTip
             label={typeof name === "string" ? gt`About ${{ name }}` : gt`More about it`}
             info={info}
           />
-        </span>
+        </>
       ) : null}
-    </div>
+    </HintRow>
   );
 }
 

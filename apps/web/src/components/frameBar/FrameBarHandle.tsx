@@ -8,6 +8,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
 import { SidebarMenu, useSidebarVisibility } from "../ui/sidebar";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { FrameBarButtons, TerminalButton } from "./FrameBarButtons";
 import { useFrameBar } from "./frameBarContext";
@@ -148,7 +149,9 @@ function Handle() {
                   onDoubleClick={reset}
                 />
               }
-              label={gt`Drag to move it along the edge. Double-click puts it back.`}
+              label={
+                <InfoText info={gt`Drag to move it along the edge. Double-click puts it back.`} />
+              }
               side="right"
             >
               <GripHorizontalIcon className="size-3 text-muted-foreground" />

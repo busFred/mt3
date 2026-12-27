@@ -114,15 +114,17 @@ Upstream brings these back. After the rebase, run each check from the repo root,
 and paste the output into the report. A renamed file or test means finding the new name and
 updating the check here, not skipping it.
 
-**Settings rows are one line:** name, control, and what the setting does behind an info icon (`InfoTip`,
-hover or click). Only what is true right now, such as a problem or an address, stays visible
+**Settings rows are one line:** name, control, and what the setting does in a hint that opens where
+the mouse comes to rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a
+touch screen shows one (`InfoTip`). Only what is true right now, such as a problem or an address, stays visible
 (`Row` has `status` for that and `help` for the rest). Rows stand at the left in a column of 35 rem, so a
 wide window does not pull a name and its control apart; only the pages in `FILL_PAGES` use the width.
+Rows are indented a little under their heading.
 Lists with ticks have the tick at the left and Select all beside the heading. Hint boxes with more than one
 thing to say are bullet points with tight lines. Expect the files:
 
 ```bash
-ls apps/web/src/components/ui/info-tip.tsx apps/web/src/settingsWindow/ui/TickRow.tsx
+ls apps/web/src/components/HintRow.tsx apps/web/src/components/ui/info-tip.tsx apps/web/src/settingsWindow/ui/TickRow.tsx
 ```
 
 **One machine list, driven by the owner's app:** no server decides who belongs to "My machines",

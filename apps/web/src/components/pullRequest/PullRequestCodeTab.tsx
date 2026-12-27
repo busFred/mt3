@@ -167,6 +167,7 @@ import {
 } from "./pullRequestReviewStore";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TooltipPath } from "../ui/tooltip";
 
@@ -1683,13 +1684,12 @@ function PullRequestCodeTab({
                 <SharedTooltipTrigger
                   render={<span className="flex shrink-0 items-center" />}
                   label={
-                    <>
-                      <T>
-                        This host keeps no shared record of which files you have read, so these
-                        ticks are kept by this environment. They follow you between the apps
-                        connected to it, but the host's own web UI will not show them.
-                      </T>
-                    </>
+                    <InfoText
+                      info={[
+                        gt`This host keeps no shared record of which files you have read, so these ticks are kept by this environment.`,
+                        gt`They follow you between the apps connected to it, but the host's own web UI will not show them.`,
+                      ]}
+                    />
                   }
                   side="bottom"
                 >

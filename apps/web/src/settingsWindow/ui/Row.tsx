@@ -2,6 +2,7 @@ import { canDifferPerProject } from "@t3tools/shared/everywhereSettings";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, use, useId } from "react";
 
+import { HintRow } from "~/components/HintRow";
 import { useOptionalSettingsScope } from "~/components/settings/SettingsScopeContext";
 import { InfoTip } from "~/components/ui/info-tip";
 import { cn } from "~/lib/utils";
@@ -20,7 +21,7 @@ interface RowProps {
   /** Takes the name, help and indent from the registry. Rows made from data pass `name`. */
   readonly id?: SettingId;
   readonly name?: ReactNode;
-  /** What the setting does, behind the info icon. Overrides the registry's text. */
+  /** What the setting does: a hint when the mouse rests on the row. Overrides the registry's text. */
   readonly help?: ReactNode;
   /** What is true right now, such as a problem or an address: always visible below the name. */
   readonly status?: ReactNode;
@@ -42,7 +43,7 @@ interface RowProps {
   readonly binding?: RowBinding | undefined;
 }
 
-/** One setting on one line: its name, its control, and what it does behind an info icon. */
+/** One setting on one line: its name, its control, and what it does in a hint. */
 export function Row({ id, binding, ...props }: RowProps) {
   const setting = id === undefined ? undefined : settingDefinition(id);
   const search = useSettingsSearch();
@@ -123,7 +124,8 @@ function VisibleRow({
   const ofOneMachine = use(SectionOfOneMachine);
   const shownHelp = help ?? (setting?.help === undefined ? undefined : m(setting.help));
   return (
-    <div
+    <HintRow
+      info={shownHelp}
       ref={countRow ?? targetRef}
       id={setting?.id ?? anchor}
       tabIndex={-1}
@@ -176,7 +178,7 @@ function VisibleRow({
             {control}
           </div>
           {/* Each column is there only on a page that uses it, and then controls line up. */}
-          <div className="flex shrink-0">
+          <div className="hidden shrink-0 group-has-data-row-more/settings-page:flex pointer-coarse:group-has-data-row-info/settings-page:flex">
             <div
               data-row-more={more ? "" : undefined}
               className="hidden w-6 justify-center group-has-data-row-more/settings-page:flex"
@@ -185,7 +187,7 @@ function VisibleRow({
             </div>
             <div
               data-row-info={shownHelp ? "" : undefined}
-              className="hidden w-6 justify-center group-has-data-row-info/settings-page:flex"
+              className="hidden w-6 justify-center pointer-coarse:group-has-data-row-info/settings-page:flex"
             >
               {shownHelp ? <InfoTip label={gt`More about it`} info={shownHelp} /> : null}
             </div>
@@ -194,6 +196,6 @@ function VisibleRow({
       </RowLabelContext>
       {note ? <div className="order-2 basis-full text-xs">{note}</div> : null}
       {children ? <div className="order-3 min-w-0 basis-full">{children}</div> : null}
-    </div>
+    </HintRow>
   );
 }

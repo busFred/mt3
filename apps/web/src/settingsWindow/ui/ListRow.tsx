@@ -2,7 +2,8 @@ import { ChevronRightIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 
-import { type InfoPoints, InfoTip } from "~/components/ui/info-tip";
+import { HintRow } from "~/components/HintRow";
+import { type InfoPoints, InfoText, InfoTip } from "~/components/ui/info-tip";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 
@@ -53,6 +54,7 @@ export function ListRow({
   detail,
   info,
   indent = false,
+  besideArrows = false,
   onOpen,
   children,
 }: {
@@ -62,9 +64,11 @@ export function ListRow({
   readonly icon?: ReactNode;
   /** Muted text at the right. */
   readonly detail?: ReactNode;
-  /** The rest of what there is to know, behind an info icon. */
+  /** The rest of what there is to know: a hint when the mouse rests on the row. */
   readonly info?: InfoPoints;
   readonly indent?: boolean;
+  /** Lines a row without an arrow up with rows of the same list that have one. */
+  readonly besideArrows?: boolean;
   readonly onOpen?: () => void;
   /** Rows that belong to this one, folded away behind an arrow at its left. */
   readonly children?: ReactNode;
@@ -106,7 +110,8 @@ export function ListRow({
     </>
   );
   const row = (
-    <div
+    <HintRow
+      info={info}
       data-slot="setting-list-row"
       className={cn(
         "flex w-full items-center border-b border-border px-1.5 text-sm",
@@ -116,7 +121,11 @@ export function ListRow({
           : "min-h-8.75 py-1",
       )}
     >
-      {children === undefined ? null : (
+      {children === undefined ? (
+        besideArrows ? (
+          <span className="w-4.5 shrink-0" />
+        ) : null
+      ) : (
         <button
           type="button"
           aria-expanded={expanded}
@@ -147,14 +156,17 @@ export function ListRow({
         </button>
       )}
       {info ? (
-        <span className="-me-1.5 ms-1 flex shrink-0">
+        <>
+          <div className="sr-only">
+            <InfoText info={info} />
+          </div>
           <InfoTip
             label={typeof name === "string" ? gt`About ${{ name }}` : gt`More about it`}
             info={info}
           />
-        </span>
+        </>
       ) : null}
-    </div>
+    </HintRow>
   );
   return children === undefined ? (
     row

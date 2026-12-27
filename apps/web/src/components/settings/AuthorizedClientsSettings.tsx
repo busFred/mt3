@@ -48,6 +48,7 @@ import { useNowSecond } from "../../hooks/useNowSecond";
 import { Input } from "../ui/input";
 import { Checkbox } from "../ui/checkbox";
 import { InfoTip } from "../ui/info-tip";
+import { HintRow } from "../HintRow";
 import {
   Dialog,
   DialogFooter,
@@ -673,13 +674,15 @@ export const CreatePairingLink = memo(function CreatePairingLink({
               <div className="divide-y divide-border/60 rounded-lg border border-input bg-muted/25">
                 {PAIRING_SCOPE_OPTIONS.filter(({ scope }) => delegatableScopes.includes(scope)).map(
                   ({ scope, title, description }) => (
-                    <div
+                    <HintRow
                       key={scope}
+                      info={m(description)}
                       className="flex min-h-8.75 items-center px-3 transition-colors hover:bg-muted/40"
                     >
                       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch py-1">
                         <Checkbox
                           checked={pairingScopes.includes(scope)}
+                          aria-description={m(description)}
                           disabled={isCreatingPairingLink}
                           onCheckedChange={(checked) => togglePairingScope(scope, checked === true)}
                         />
@@ -696,7 +699,7 @@ export const CreatePairingLink = memo(function CreatePairingLink({
                         </span>
                       </label>
                       <InfoTip label={gt`About ${{ name: m(title) }}`} info={m(description)} />
-                    </div>
+                    </HintRow>
                   ),
                 )}
               </div>

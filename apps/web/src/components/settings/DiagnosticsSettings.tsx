@@ -61,6 +61,7 @@ import { SettingsLoadingNotice, SettingsPageContainer, SettingsSection } from ".
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { TelemetryExportSettings } from "./TelemetryExportSettings";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 function RelativeTimeNoWrap(props: { value: DateTime.Utc }) {
@@ -105,7 +106,7 @@ function StatBlock({
                 <InfoIcon className="size-3" />
               </button>
             }
-            label={tooltip}
+            label={<InfoText info={tooltip} />}
           />
         ) : null}
       </div>

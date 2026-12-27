@@ -9,6 +9,7 @@ import { ImageChipButton } from "../contextChipParts";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
 import { picturesToDescribeAtom } from "./picturesToDescribe";
@@ -183,7 +184,11 @@ export function ComposerPictureChip({
                         />
                       }
                       side="bottom"
-                      label={gt`You can also mark the label in the text and paste another picture over it. The words stay.`}
+                      label={
+                        <InfoText
+                          info={gt`You can also mark the label in the text and paste another picture over it. The words stay.`}
+                        />
+                      }
                     >
                       <T>Replace picture…</T>
                     </SharedTooltipTrigger>

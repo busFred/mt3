@@ -121,6 +121,7 @@ import {
   resolvePreviewAnnotationImage,
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useTimelineRowState } from "./timelineRowState";
 import { hoverPreviewProps } from "../media/hoverPreview";
@@ -1514,15 +1515,19 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
     <SharedTooltipTrigger
       render={<div className={className} data-user-message-intent={intent} />}
       label={
-        unread
-          ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
-          : cancelled
-            ? gt`Stopped before the agent confirmed reading this. It may not have been delivered.`
-            : failed
-              ? gt`Not sent`
-              : intent === "promoted_queued_to_steer"
-                ? gt`Originally queued, then promoted to steer the active turn`
-                : gt`Steered the active turn`
+        <InfoText
+          info={
+            unread
+              ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
+              : cancelled
+                ? gt`Stopped before the agent confirmed reading this. It may not have been delivered.`
+                : failed
+                  ? gt`Not sent`
+                  : intent === "promoted_queued_to_steer"
+                    ? gt`Originally queued, then promoted to steer the active turn`
+                    : gt`Steered the active turn`
+          }
+        />
       }
     >
       <Redo2Icon aria-hidden="true" className="size-3" />

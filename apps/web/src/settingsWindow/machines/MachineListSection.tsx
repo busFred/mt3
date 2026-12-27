@@ -46,6 +46,7 @@ export function MachineListSection() {
   const clientRow = (row: ClientRow) => (
     <ListRow
       key={row.device.id}
+      besideArrows
       name={row.device.name}
       dot={status(row.online || row.device.thisClient)}
       detail={
@@ -62,7 +63,6 @@ export function MachineListSection() {
       onOpen={() => openScreen("client", row.device.id)}
     />
   );
-  const removedComputers = computers.filter((row) => removed.has(row.environmentId));
   const computerRow = (row: ComputerRow) => {
     const config = presentationById.get(row.environmentId)?.serverConfig;
     return (
@@ -73,15 +73,13 @@ export function MachineListSection() {
         detail={
           row.thisComputer
             ? gt`This machine`
-            : removed.has(row.environmentId)
-              ? gt`Removed`
-              : mine !== null && row.saved && !mine.includes(row.environmentId)
-                ? gt`Not marked as yours`
-                : !row.saved
-                  ? gt`Not connected here`
-                  : resolveServerConfigVersionMismatch(config, m) !== null
-                    ? gt`Update ready`
-                    : undefined
+            : mine !== null && row.saved && !mine.includes(row.environmentId)
+              ? gt`Not marked as yours`
+              : !row.saved
+                ? gt`Not connected here`
+                : resolveServerConfigVersionMismatch(config, m) !== null
+                  ? gt`Update ready`
+                  : undefined
         }
         onOpen={() => openScreen("machine", row.environmentId)}
       >
@@ -97,6 +95,7 @@ export function MachineListSection() {
       {unknownLinkNames(links).map((name) => (
         <ListRow
           key={`link:${name}`}
+          besideArrows
           name={name}
           dot={{ on: false, label: gt`Not in your list` }}
           detail={gt`Unknown sign-in`}
@@ -121,9 +120,6 @@ export function MachineListSection() {
         />
       ))}
       <ConfirmMineRow />
-      <FoldedRows label={<T>Removed</T>} count={removedComputers.length}>
-        {removedComputers.map(computerRow)}
-      </FoldedRows>
       <FoldedRows label={<T>Phones and other sign-ins</T>} count={otherClients.length}>
         {otherClients.map(clientRow)}
       </FoldedRows>
@@ -148,6 +144,7 @@ function OpenRemovalRow({
     <ListRow
       name={name}
       dot={{ on: false, label: gt`Being removed` }}
+      besideArrows
       detail={
         isTakenBack
           ? gt`Added again on another device. Is that right?`
