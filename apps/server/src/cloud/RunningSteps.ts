@@ -56,7 +56,8 @@ interface OpenItemRow {
 export const make = Effect.fn("RunningSteps.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  // A subagent of some providers has no run, so its steps belong to its session's.
+  // The steps of some providers' subagents have no run. A left-over one costs little: the wait
+  // skips steps that began long ago.
   // The status and CASE conditions repeat the ones of the partial indexes, or SQLite ignores them.
   const openItems = sql<OpenItemRow>`
     SELECT
@@ -81,17 +82,11 @@ export const make = Effect.fn("RunningSteps.make")(function* () {
       )
       AND thread.deleted_at IS NULL
       AND json_valid(item.payload_json) AND json_valid(thread.payload_json)
-      AND CASE WHEN item.run_id IS NOT NULL
-        THEN EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_runs AS run
-          WHERE run.run_id = item.run_id
-            AND run.status IN ('preparing', 'starting', 'running', 'waiting')
-        )
-        ELSE EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_runs AS run
-          WHERE run.thread_id = json_extract(thread.payload_json, '$.lineage.rootThreadId')
-            AND run.status IN ('preparing', 'starting', 'running', 'waiting')
-        ) END
+      AND (item.run_id IS NULL OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs AS run
+        WHERE run.run_id = item.run_id
+          AND run.status IN ('preparing', 'starting', 'running', 'waiting')
+      ))
   `;
   const backgroundTasks = sql<{
     readonly itemId: string | null;

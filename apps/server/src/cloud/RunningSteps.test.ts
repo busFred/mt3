@@ -39,7 +39,6 @@ it.effect("lists running steps, without background work and the ones that only w
     yield* insertThread("ended", "ended", "completed");
     yield* insertThread("asks", "asks", "running");
     yield* insertThread("without-a-run", "main", null);
-    yield* insertThread("of-an-ended-one", "ended", null);
 
     yield* insertItem("main", "build", "command_execution");
     yield* insertItem("helper", "read", "dynamic_tool", { toolName: "Read" });
@@ -56,7 +55,6 @@ it.effect("lists running steps, without background work and the ones that only w
     yield* insertItem("asks", "call-2", "dynamic_tool", { toolName: "search" });
     yield* insertItem("asks", "mcp-elicitation:docs", "approval_request", {}, "waiting");
     yield* insertItem("without-a-run", "shell", "command_execution", {}, "running", null);
-    yield* insertItem("of-an-ended-one", "stale", "command_execution", {}, "running", null);
     yield* sql`INSERT INTO orchestration_v2_projection_provider_threads (
       provider_thread_id, thread_id, provider, status, updated_at, payload_json
     ) VALUES ('provider-main', 'main', 'codex', 'active', ${at},
