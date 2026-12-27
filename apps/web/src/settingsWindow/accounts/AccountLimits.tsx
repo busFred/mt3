@@ -73,7 +73,7 @@ function LimitRow({
   return (
     <Row
       name={window.label}
-      help={
+      status={
         window.resetsAt
           ? gt`Resets ${{ time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m) }}`
           : undefined

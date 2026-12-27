@@ -122,7 +122,7 @@ function WslRows() {
     return (
       <Row
         id="wsl-backend"
-        help={error}
+        status={error}
         control={
           <ButtonControl onClick={refreshDesktopWslState}>
             <T>Try again</T>
@@ -143,7 +143,7 @@ function WslRows() {
     <>
       <Row
         id="wsl-backend"
-        help={
+        status={
           !state.available
             ? gt`WSL is not there now, so Windows runs instead.`
             : (state.preflightError ?? undefined)
@@ -203,7 +203,7 @@ Sessions working in the current one are interrupted.`,
           <Row
             indent
             name={<T>Only WSL</T>}
-            help={<T>Windows itself then runs no agents. T3 Code restarts.</T>}
+            help={gt`Windows itself then runs no agents. T3 Code restarts.`}
             control={
               <SwitchControl
                 checked={state.wslOnly}
@@ -234,7 +234,7 @@ function CliCommand() {
   return (
     <Row
       id="cli-command"
-      help={
+      status={
         state.shadowedBy ? (
           <T>
             Another t3 at <Var>{state.shadowedBy}</Var> runs first. Remove it to use this one.
@@ -273,7 +273,7 @@ function GuestLinksOrSignIn() {
   return (
     <Row
       id="guest-links"
-      help={<T>Needs a T3 Connect sign-in.</T>}
+      status={<T>Needs a T3 Connect sign-in.</T>}
       control={
         <ButtonControl onClick={openAuthPrompt}>
           <T>Sign in</T>

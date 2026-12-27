@@ -136,6 +136,7 @@ export const machineSourcesAtom = Atom.make((get): ReadonlyArray<MachineSource> 
     return {
       environmentId,
       label: machine.entry.target.label,
+      hostname: machine.serverConfig?.hostname,
       kind: resolveEnvironmentMachineKind(machine.serverConfig),
       online,
       thisComputer: environmentId === local,
@@ -378,6 +379,7 @@ export function dropRemovedMachines(): void {
   if (without !== waiting) {
     ownListChangesStore.update((changes) => withoutMachines(changes, isGone));
   }
+  void forgetRemovedMachines();
 }
 
 /** Connected machines on T3 Connect where any device of that account gets in unasked. */
@@ -579,17 +581,19 @@ function runRemoval(removal: MachineRemoval): boolean {
       ),
     );
     dropRemovedMachines();
-    void forgetRemovedMachines();
   }
   void finishRemovals();
   return isMarked;
 }
 
-/** Drops removed computers from this window's own connections. */
+/**
+ * Drops removed computers from this window's own connections, whichever device removed them. Not
+ * run when one is added: until its code went through, it still counts as removed.
+ */
 export async function forgetRemovedMachines(): Promise<void> {
   const saved = appAtomRegistry.get(environmentPresentations.presentationsAtom);
-  for (const { environmentId } of removalStore.read()) {
-    if (environmentId === null || !saved.has(environmentId)) continue;
+  for (const [environmentId, { entry }] of saved) {
+    if (entry.target._tag === "PrimaryConnectionTarget" || !isRemoved(environmentId)) continue;
     rememberRemovedEnvironment(environmentId);
     await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId, QUIET);
   }

@@ -92,7 +92,7 @@ export function SidebarUpdateReleaseNotes({
           </div>
         ) : null}
       </div>
-      <div className={cn("pt-3 pb-1", !embedded && "min-h-0 overflow-y-auto px-1")}>
+      <div className={cn("pt-2 pb-1", !embedded && "min-h-0 overflow-y-auto px-1")}>
         {state.releaseNotes.map((releaseNote, index) => {
           const releaseUrl = getDesktopUpdateReleaseUrl(releaseNote.version);
           const omittedItemCount = Math.max(0, releaseNote.totalItems - releaseNote.items.length);
@@ -110,7 +110,7 @@ export function SidebarUpdateReleaseNotes({
 
           const generated = releaseNote.stats !== undefined || releaseNote.intro !== undefined;
           return (
-            <section className={index > 0 ? "mt-4" : undefined} key={releaseNote.version}>
+            <section className={index > 0 ? "mt-2.5" : undefined} key={releaseNote.version}>
               {generated ? (
                 releaseNote.version !== version && (
                   <h3 className="mb-1 text-xs leading-4 font-medium text-muted-foreground">
@@ -120,7 +120,7 @@ export function SidebarUpdateReleaseNotes({
                   </h3>
                 )
               ) : (
-                <h3 className="mb-2 text-foreground text-xs leading-4 font-semibold">
+                <h3 className="mb-1 text-foreground text-xs leading-4 font-semibold">
                   {index === 0 ? (
                     <T>What's changed</T>
                   ) : (
@@ -131,11 +131,11 @@ export function SidebarUpdateReleaseNotes({
                 </h3>
               )}
               {releaseNote.intro ? (
-                <p className="break-words text-xs leading-5 text-popover-foreground">
+                <p className="break-words text-xs leading-4.25 text-popover-foreground">
                   {releaseNote.intro}
                 </p>
               ) : releaseNote.items.length > 0 ? (
-                <ul className="space-y-1.5 pl-4 text-xs leading-5 text-popover-foreground/90">
+                <ul className="pl-4 text-xs leading-4.25 text-popover-foreground/90">
                   {keyReleaseNoteItems(releaseNote.items).map(({ item, key }) => {
                     const highlight = /^\*\*([^*]+)\*\* (.+)$/.exec(item);
                     return (
@@ -153,7 +153,7 @@ export function SidebarUpdateReleaseNotes({
                 </ul>
               ) : null}
               {releaseNote.footer && (
-                <p className="mt-2 text-xs leading-5 font-semibold">{releaseNote.footer}</p>
+                <p className="mt-1 text-xs leading-4.25 font-semibold">{releaseNote.footer}</p>
               )}
               {releaseUrl && (
                 <ReleaseLink releaseUrl={releaseUrl} shell={shell}>

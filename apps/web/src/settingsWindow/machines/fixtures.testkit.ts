@@ -51,6 +51,7 @@ export const source = (
 ): MachineSource => ({
   environmentId: env(name),
   label: name,
+  hostname: undefined,
   kind: null,
   online: true,
   thisComputer: false,

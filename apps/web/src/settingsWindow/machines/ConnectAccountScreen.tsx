@@ -19,7 +19,7 @@ export function ConnectAccountScreen() {
   const { user } = useUser();
   const { back } = useSettingsWindowLocation();
   if (!user) {
-    return <SubScreen title={gt`T3 Connect account`} help={<T>You are signed out.</T>} />;
+    return <SubScreen title={gt`T3 Connect account`} help={gt`You are signed out.`} />;
   }
   return (
     <SubScreen title={gt`T3 Connect account`}>

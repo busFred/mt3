@@ -1,22 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, useMessages, type M, msg } from "gt-react";
-import { type ReactNode, useId, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Checkbox } from "~/components/ui/checkbox";
 import { toastManager } from "~/components/ui/toast";
 import { useEnvironments } from "~/state/environments";
 
 import { useSettingsWindowLocation } from "../location";
 import { ButtonControl } from "../ui/controls";
+import { FoldedRows, ListRow } from "../ui/ListRow";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
+import { SelectAllButton, TickRow } from "../ui/TickRow";
 import { findClient } from "./ClientScreen";
-import { cameThrough, type ComputerRow, isStrayLink, type MachineClient } from "./machineList";
-import { nameList, OpenRemovalScreenBody } from "./MachineListSection";
+import { cameThrough, type ComputerRow, type MachineClient } from "./machineList";
+import { OpenRemovalScreenBody } from "./MachineListSection";
 import { useKeepReason } from "./MachineScreen";
+import { nameList, useOnMachines } from "./machineNames";
 import { removalGoesOn } from "./machineRemoval";
 import {
   answerTakenBack,
@@ -32,40 +34,6 @@ import { removalStore } from "./machinesStore";
 import { sharedRemovalsAtom, takenBackAtom } from "./removing";
 import { useReadWait } from "./useReadWait";
 
-/** A row with a tick, for things the user chooses from. */
-export function TickRow({
-  checked,
-  onChange,
-  name,
-  help,
-  note,
-  disabled,
-}: {
-  readonly checked: boolean;
-  readonly onChange: (checked: boolean) => void;
-  readonly name: ReactNode;
-  readonly help?: ReactNode;
-  readonly note?: ReactNode;
-  readonly disabled?: boolean;
-}) {
-  const id = useId();
-  return (
-    <Row
-      name={<label htmlFor={id}>{name}</label>}
-      help={help}
-      note={note}
-      control={
-        <Checkbox
-          id={id}
-          checked={checked}
-          disabled={disabled === true}
-          onCheckedChange={(next) => onChange(next === true)}
-        />
-      }
-    />
-  );
-}
-
 export function RemoveComputerScreen({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const list = useAtomValue(machineListAtom);
@@ -74,7 +42,7 @@ export function RemoveComputerScreen({ environmentId }: { readonly environmentId
       candidate.type === "computer" && candidate.environmentId === environmentId,
   );
   return row === undefined ? (
-    <SubScreen title={gt`Remove`} help={<T>This machine is no longer in the list.</T>} />
+    <SubScreen title={gt`Remove`} help={gt`This machine is no longer in the list.`} />
   ) : (
     <RemoveForm name={row.name} computer={row} own={row.clients.map(({ device }) => device)} />
   );
@@ -84,7 +52,7 @@ export function RemoveClientScreen({ id }: { readonly id: string }) {
   const gt = useGT();
   const device = findClient(useAtomValue(machineListAtom), id);
   return device === undefined ? (
-    <SubScreen title={gt`Remove`} help={<T>It is no longer signed in.</T>} />
+    <SubScreen title={gt`Remove`} help={gt`It is no longer signed in.`} />
   ) : (
     <RemoveForm name={device.name} computer={null} own={[device]} />
   );
@@ -109,6 +77,7 @@ function RemoveForm({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const onMachines = useOnMachines();
   const { go } = useSettingsWindowLocation();
   const { rows, links } = useAtomValue(machineListAtom);
   const sources = useAtomValue(machineSourcesAtom);
@@ -120,10 +89,15 @@ function RemoveForm({
   const linkSignIns = links.filter(
     (link) =>
       (link.claimedBy === null || link.claimedBy.environmentId !== computer?.environmentId) &&
-      (link.saysFrom === name || (!linkOnly && isStrayLink(link))),
+      (link.saysFrom === name || !linkOnly),
   );
   const linkNames =
     computer === null && !linkOnly ? [] : [...new Set(linkSignIns.map(({ saysFrom }) => saysFrom))];
+  /** Each is claimed by another machine that goes by that name, so it is most likely that one's. */
+  const isOfOther = (saysFrom: string) =>
+    saysFrom !== name && linkSignIns.every((link) => link.saysFrom !== saysFrom || link.nameFits);
+  const likelyNames = linkNames.filter((saysFrom) => !isOfOther(saysFrom));
+  const otherNames = linkNames.filter(isOfOther);
   const claimers = (saysFrom: string) => [
     ...new Set(
       linkSignIns.flatMap((link) =>
@@ -132,7 +106,9 @@ function RemoveForm({
     ),
   ];
   const [pickedNames, setPickedNames] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const isPicked = (saysFrom: string) => pickedNames.get(saysFrom) ?? saysFrom === name;
+  const isPicked = (saysFrom: string) =>
+    pickedNames.get(saysFrom) ??
+    (saysFrom === name || (saysFrom === computer?.hostname && claimers(saysFrom).length === 0));
   // Its sign-ins are known only from these lists: without them it would stay signed in somewhere.
   const waited = useReadWait();
   const isReading =
@@ -143,6 +119,11 @@ function RemoveForm({
   const [also, setAlso] = useState<ReadonlySet<string>>(new Set());
   const labelOf = (id: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === id)?.label ?? id;
+  const reachedByLink = links.flatMap((link) =>
+    computer !== null && link.claimedBy?.environmentId === computer.environmentId
+      ? [labelOf(link.environmentId)]
+      : [],
+  );
   const others = sources.filter((source) => source.environmentId !== computer?.environmentId);
   const off = others.filter((source) => !source.online);
   const refused = others.filter(
@@ -161,6 +142,38 @@ function RemoveForm({
             ? [row.device]
             : [],
         );
+  const pick = (names: ReadonlyArray<string>, on: boolean) =>
+    setPickedNames((current) => new Map([...current, ...names.map((each) => [each, on] as const)]));
+  const linkRow = (saysFrom: string, indent = false) => {
+    const machines = [
+      ...new Set(
+        linkSignIns.flatMap((link) =>
+          link.saysFrom === saysFrom ? [labelOf(link.environmentId)] : [],
+        ),
+      ),
+    ];
+    const claimed = claimers(saysFrom);
+    return (
+      <TickRow
+        key={saysFrom}
+        indent={indent}
+        name={saysFrom}
+        detail={indent ? gt`${{ machines: nameList(claimed, m) }} says so` : onMachines(machines)}
+        info={[
+          gt`Signed in under this name on ${{ machines: machines.join(", ") }}.`,
+          off.some(({ label, hostname }) => label === saysFrom || hostname === saysFrom)
+            ? gt`Probably your own ${{ machine: saysFrom }}, which is off now.`
+            : null,
+          claimed.length === 0
+            ? null
+            : gt`${{ machines: nameList(claimed, m) }} says it is its own. Any machine can say that.`,
+          gt`Tick it if it is the machine you are removing.`,
+        ]}
+        checked={isPicked(saysFrom)}
+        onChange={(on) => pick([saysFrom], on)}
+      />
+    );
+  };
   const flip = (set: ReadonlySet<string>, value: string, on: boolean) => {
     const next = new Set(set);
     if (on) next.add(value);
@@ -207,63 +220,82 @@ function RemoveForm({
       }
     >
       <Section title={<T>Signs out</T>}>
-        {own.map((device) => (
-          <Row
-            key={device.id}
-            name={device.name}
-            help={gt`On ${{ machines: nameList([...new Set(device.places.map((place) => labelOf(place.environmentId)))], m) }}`}
-          />
-        ))}
+        {own.map((device) => {
+          const machines = [
+            ...new Set(device.places.map(({ environmentId }) => labelOf(environmentId))),
+          ];
+          return (
+            <ListRow
+              key={device.id}
+              name={
+                computer?.clients.some(
+                  (client) => client.device === device && client.by === "proven",
+                )
+                  ? gt`Its T3 Code app`
+                  : device.name
+              }
+              detail={onMachines(machines)}
+              info={machines.length > 2 ? machines.join(", ") : undefined}
+            />
+          );
+        })}
         {computer === null ? null : (
-          <Row
-            name={<T>Its links</T>}
-            help={<T>Agents there can't work on your other machines, and yours not on it.</T>}
+          <ListRow
+            name={gt`Its agents`}
+            detail={reachedByLink.length === 0 ? undefined : onMachines(reachedByLink)}
+            info={gt`Its agents can no longer work on your other machines, and agents there can no longer work on it.`}
           />
         )}
-        <Row
-          name={<T>Codes that were not used yet</T>}
-          help={<T>All of them, on every machine. Which device asked for one is not known.</T>}
+        <ListRow
+          name={gt`Codes that were not used yet`}
+          detail={gt`All of them, on every machine`}
+          info={gt`Which device asked for a code is not known, so none of them works any more.`}
         />
       </Section>
       {linkNames.length === 0 ? null : (
-        <Section title={<T>Link sign-ins that may be its own</T>}>
-          {linkNames.map((saysFrom) => (
-            <TickRow
-              key={saysFrom}
-              name={saysFrom}
-              help={
-                off.some(({ label }) => label === saysFrom)
-                  ? gt`Probably your ${{ machine: saysFrom }}, which is off now.`
-                  : gt`Calls itself that on ${{ machines: nameList([...new Set(linkSignIns.filter((l) => l.saysFrom === saysFrom).map((l) => labelOf(l.environmentId)))], m) }}. Sign it out too if it is this machine.`
-              }
-              note={
-                claimers(saysFrom).length === 0
-                  ? undefined
-                  : gt`${{ machines: nameList(claimers(saysFrom), m) }} says one of them is its own. Any machine can say that.`
-              }
-              checked={isPicked(saysFrom)}
-              onChange={(on) => setPickedNames((current) => new Map(current).set(saysFrom, on))}
-            />
-          ))}
+        <Section
+          title={<T>Other sign-ins that may be this machine</T>}
+          action={
+            likelyNames.length < 2 ? null : (
+              <SelectAllButton
+                all={likelyNames.every(isPicked)}
+                onChange={(on) => pick(likelyNames, on)}
+              />
+            )
+          }
+        >
+          {likelyNames.map((saysFrom) => linkRow(saysFrom))}
+          <FoldedRows label={<T>Belong to your other machines</T>} count={otherNames.length}>
+            {otherNames.map((saysFrom) => linkRow(saysFrom, true))}
+          </FoldedRows>
         </Section>
       )}
       {openToConnect.length === 0 ? null : (
         <Section title={<T>T3 Connect</T>}>
           <TickRow
-            name={<T>Ask before a new T3 Connect device joins</T>}
-            help={gt`Without this it can come straight back to ${{ machines: nameList(openToConnect.map(labelOf), m) }} while it is signed in to your T3 Connect account.`}
+            name={gt`Ask before a new T3 Connect device joins`}
+            info={gt`Without this it can come straight back to ${{ machines: nameList(openToConnect.map(labelOf), m) }} while it is signed in to your T3 Connect account.`}
             checked={askConnect}
             onChange={setAskConnect}
           />
         </Section>
       )}
       {through.length === 0 ? null : (
-        <Section title={<T>Came in through it</T>}>
+        <Section
+          title={<T>Came in through it, stay signed in unless ticked</T>}
+          action={
+            through.length < 2 ? null : (
+              <SelectAllButton
+                all={through.every(({ id }) => also.has(id))}
+                onChange={(on) => setAlso(new Set(on ? through.map(({ id }) => id) : []))}
+              />
+            )
+          }
+        >
           {through.map((device) => (
             <TickRow
               key={device.id}
               name={device.name}
-              help={<T>Stays signed in unless you tick it.</T>}
               checked={also.has(device.id)}
               onChange={(on) => setAlso(flip(also, device.id, on))}
             />
@@ -272,30 +304,28 @@ function RemoveForm({
       )}
       <Section title={<T>Good to know</T>}>
         {off.length === 0 ? null : (
-          <Row
+          <ListRow
             name={gt`${{
               machines: nameList(
                 off.map(({ label }) => label),
                 m,
               ),
             }}: off now`}
-            help={gt`${{ name }} keeps its access there until this app reaches it, and may still get in to your other machines through it. The list shows it until then.`}
+            detail={gt`Signed out there later`}
+            info={gt`${{ name }} keeps its access there until this app reaches it, and may still get in to your other machines through it. The list shows it until then.`}
           />
         )}
         {refused.length + notSaved.length === 0 ? null : (
-          <Row
+          <ListRow
             name={nameList([...refused.map(({ label }) => label), ...notSaved], m)}
-            help={<T>This app can't sign anyone out there. Do it on that machine itself.</T>}
+            detail={gt`Sign it out on that machine itself`}
+            info={gt`This app can't sign anyone out there. Do it on that machine itself.`}
           />
         )}
-        <Row
-          name={<T>What stays</T>}
-          help={
-            <T>
-              Work it already started keeps running. Files it copied and accounts signed in on it,
-              such as Claude or GitHub, are not signed out: do that with the account itself.
-            </T>
-          }
+        <ListRow
+          name={gt`What stays`}
+          detail={gt`Work it already started, files, accounts`}
+          info={gt`Work it already started keeps running. Files it copied and accounts signed in on it, such as Claude or GitHub, are not signed out: do that with the account itself.`}
         />
       </Section>
     </SubScreen>
@@ -323,7 +353,7 @@ export function OpenRemovalScreen({ id }: { readonly id: string }) {
   const takenBack = useAtomValue(takenBackAtom);
   const removal = own ?? shared;
   if (removal === undefined) {
-    return <SubScreen title={gt`Removed`} help={<T>Every machine signed it out.</T>} />;
+    return <SubScreen title={gt`Removed`} help={gt`Every machine signed it out.`} />;
   }
   const target = removal.environmentId;
   const inList = rows.some((row) => row.type === "computer" && row.environmentId === target);
@@ -387,7 +417,7 @@ export function OpenRemovalScreen({ id }: { readonly id: string }) {
       {own === undefined ? (
         <Row
           name={<T>Started on another of your devices</T>}
-          help={
+          status={
             inList ? (
               <T>That device finishes it, or you can from here. Stop it if that device is gone.</T>
             ) : (

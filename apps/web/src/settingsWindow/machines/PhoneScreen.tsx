@@ -8,6 +8,7 @@ import { Button } from "~/components/ui/button";
 
 import { useSettingsWindowLocation } from "../location";
 import { ButtonControl } from "../ui/controls";
+import { ListRow } from "../ui/ListRow";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
@@ -98,7 +99,7 @@ export function PhoneScreen({ client }: { readonly client?: string | undefined }
         <Section title={<T>Get the app</T>}>
           <Row
             name={<T>T3 Code for phones</T>}
-            help={<T>Free, from the store.</T>}
+            help={gt`Free, from the store.`}
             control={MOBILE_APP_STORES.map(({ store, url }) => (
               <ButtonControl
                 key={store}
@@ -112,10 +113,10 @@ export function PhoneScreen({ client }: { readonly client?: string | undefined }
       ) : null}
       <Section title={<T>Your machines</T>}>
         {steps.map(({ source, step }) => (
-          <Row
+          <ListRow
             key={source.environmentId}
             name={source.label}
-            help={
+            detail={
               skipped.has(source.environmentId)
                 ? gt`Skipped`
                 : step === "done"

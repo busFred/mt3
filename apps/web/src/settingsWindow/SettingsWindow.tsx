@@ -93,7 +93,12 @@ function SettingsWindowContent() {
               data-settings-page-scroll
               className="min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both px-5.5 pt-4.5 pb-8 max-sm:px-4"
             >
-              <div className={fills ? "sm:flex sm:min-h-full sm:flex-col" : "mx-auto max-w-225"}>
+              <div
+                className={cn(
+                  "group/settings-page",
+                  fills ? "sm:flex sm:min-h-full sm:flex-col" : "max-w-140",
+                )}
+              >
                 {searching ? (
                   <SearchResults query={searchedQuery} onLeave={() => setQuery("")} onOpen={go} />
                 ) : (

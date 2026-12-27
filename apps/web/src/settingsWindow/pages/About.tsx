@@ -37,7 +37,7 @@ export default function About() {
         {policy ? (
           <Row
             name={gt`Organization`}
-            help={gt`This environment is managed by ${{ organization: policy.organization }}. Some settings and features follow its policy.`}
+            status={gt`This environment is managed by ${{ organization: policy.organization }}. Some settings and features follow its policy.`}
             control={
               policy.supportUrl ? (
                 <ButtonControl

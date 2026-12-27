@@ -53,7 +53,7 @@ function OwnSettingRow({
   return (
     <Row
       name={m(place.setting.name)}
-      help={`${m(place.group.name)} › ${m(place.page.name)}`}
+      status={`${m(place.group.name)} › ${m(place.page.name)}`}
       control={
         <SettingValueControl
           kind={binding.kind}

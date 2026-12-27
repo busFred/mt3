@@ -1,8 +1,9 @@
 import { canDifferPerProject } from "@t3tools/shared/everywhereSettings";
-import { T, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, use, useId } from "react";
 
 import { useOptionalSettingsScope } from "~/components/settings/SettingsScopeContext";
+import { InfoTip } from "~/components/ui/info-tip";
 import { cn } from "~/lib/utils";
 
 import { ROW_BINDINGS, type RowBinding } from "../everywhere/rowBindings";
@@ -19,8 +20,10 @@ interface RowProps {
   /** Takes the name, help and indent from the registry. Rows made from data pass `name`. */
   readonly id?: SettingId;
   readonly name?: ReactNode;
-  /** One short line, always visible. Overrides the registry's line. */
+  /** What the setting does, behind the info icon. Overrides the registry's text. */
   readonly help?: ReactNode;
+  /** What is true right now, such as a problem or an address: always visible below the name. */
+  readonly status?: ReactNode;
   readonly control?: ReactNode;
   readonly indent?: boolean;
   /** The ⋯ button, in its own narrow column. */
@@ -39,7 +42,7 @@ interface RowProps {
   readonly binding?: RowBinding | undefined;
 }
 
-/** One setting: its name, a line of help, and its control on the right. */
+/** One setting on one line: its name, its control, and what it does behind an info icon. */
 export function Row({ id, binding, ...props }: RowProps) {
   const setting = id === undefined ? undefined : settingDefinition(id);
   const search = useSettingsSearch();
@@ -100,6 +103,7 @@ function VisibleRow({
   setting,
   name,
   help,
+  status,
   control,
   indent: ownIndent,
   more,
@@ -113,6 +117,7 @@ function VisibleRow({
   const m = useMessages();
   const nameId = useId();
   const helpId = useId();
+  const gt = useGT();
   const targetRef = useSettingTarget(setting, anchor);
   const countRow = useSettingsSearch()?.countRow;
   const ofOneMachine = use(SectionOfOneMachine);
@@ -125,7 +130,8 @@ function VisibleRow({
       data-slot="setting-row"
       className={cn(
         // Named for buttons that show on hover.
-        "group/row @container/settings-row relative flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border py-2.5 outline-none",
+        "group/row @container/settings-row relative flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-1 outline-none",
+        "min-h-8.75 pointer-coarse:min-h-11",
         // The mark of a row a link or search went to, drawn a little outside its text.
         "before:pointer-events-none before:absolute before:-inset-x-2 before:inset-y-0 before:rounded-xl data-marked:before:animate-settings-mark motion-reduce:data-marked:before:animate-none motion-reduce:data-marked:focus:before:ring-2 motion-reduce:data-marked:focus:before:ring-primary/70 motion-reduce:data-marked:focus:before:ring-inset",
         indent && "ps-6",
@@ -143,19 +149,20 @@ function VisibleRow({
           ) : null}
           {badge}
         </div>
-        {shownHelp ? (
-          <p id={helpId} className="mt-px text-xs leading-4.25 text-muted-foreground">
-            {shownHelp}
-          </p>
+        {status || shownHelp ? (
+          <div id={helpId}>
+            {status ? <p className="text-xs leading-4.25 text-muted-foreground">{status}</p> : null}
+            {shownHelp ? <p className="sr-only">{shownHelp}</p> : null}
+          </div>
         ) : null}
       </div>
-      <RowLabelContext value={{ nameId, helpId: shownHelp ? helpId : undefined }}>
+      <RowLabelContext value={{ nameId, helpId: status || shownHelp ? helpId : undefined }}>
         {/* In a narrow row the ⋯ wraps with the control, not away from it. */}
         <div
           className={cn(
             "contents",
             !wide &&
-              "@max-lg/settings-row:ms-auto @max-lg/settings-row:flex @max-lg/settings-row:max-w-full @max-lg/settings-row:min-w-0 @max-lg/settings-row:items-center @max-lg/settings-row:gap-x-4",
+              "@max-lg/settings-row:ms-auto @max-lg/settings-row:flex @max-lg/settings-row:max-w-full @max-lg/settings-row:min-w-0 @max-lg/settings-row:items-center @max-lg/settings-row:gap-x-3",
           )}
         >
           <div
@@ -168,7 +175,21 @@ function VisibleRow({
           >
             {control}
           </div>
-          <div className="flex w-6.5 shrink-0 justify-center">{more}</div>
+          {/* Each column is there only on a page that uses it, and then controls line up. */}
+          <div className="flex shrink-0">
+            <div
+              data-row-more={more ? "" : undefined}
+              className="hidden w-6 justify-center group-has-data-row-more/settings-page:flex"
+            >
+              {more}
+            </div>
+            <div
+              data-row-info={shownHelp ? "" : undefined}
+              className="hidden w-6 justify-center group-has-data-row-info/settings-page:flex"
+            >
+              {shownHelp ? <InfoTip label={gt`More about it`} info={shownHelp} /> : null}
+            </div>
+          </div>
         </div>
       </RowLabelContext>
       {note ? <div className="order-2 basis-full text-xs">{note}</div> : null}

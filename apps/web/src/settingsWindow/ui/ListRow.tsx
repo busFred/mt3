@@ -1,6 +1,8 @@
 import { ChevronRightIcon } from "lucide-react";
+import { useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 
+import { type InfoPoints, InfoTip } from "~/components/ui/info-tip";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 
@@ -49,7 +51,10 @@ export function ListRow({
   dot,
   icon,
   detail,
+  info,
+  indent = false,
   onOpen,
+  children,
 }: {
   readonly name: ReactNode;
   /** `label` says the status in words, such as "Online". */
@@ -57,8 +62,15 @@ export function ListRow({
   readonly icon?: ReactNode;
   /** Muted text at the right. */
   readonly detail?: ReactNode;
+  /** The rest of what there is to know, behind an info icon. */
+  readonly info?: InfoPoints;
+  readonly indent?: boolean;
   readonly onOpen?: () => void;
+  /** Rows that belong to this one, folded away behind an arrow at its left. */
+  readonly children?: ReactNode;
 }) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
   if (useSettingsSearch()) return null;
   const content = (
     <>
@@ -80,7 +92,7 @@ export function ListRow({
       {icon ? (
         <span className="me-2.25 flex size-5 shrink-0 items-center justify-center">{icon}</span>
       ) : null}
-      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+      <span className={cn("min-w-0 flex-1 truncate", !indent && "font-medium")}>{name}</span>
       {detail ? (
         <span
           className={cn(
@@ -93,25 +105,63 @@ export function ListRow({
       ) : null}
     </>
   );
-  return onOpen === undefined ? (
+  const row = (
     <div
       data-slot="setting-list-row"
-      className="flex min-h-8.75 w-full items-center border-b border-border px-1.5 py-1 text-sm"
+      className={cn(
+        "flex w-full items-center border-b border-border px-1.5 text-sm",
+        indent && "ps-11",
+        onOpen
+          ? "h-8.75 has-[[data-slot=setting-list-row-open]:hover]:bg-foreground/6 pointer-coarse:h-11"
+          : "min-h-8.75 py-1",
+      )}
     >
-      {content}
+      {children === undefined ? null : (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={gt`What belongs to it`}
+          className="-ms-1.5 flex h-full shrink-0 cursor-pointer items-center ps-1.5 pe-1 outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pe-3"
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3.5 rtl:rotate-180", expanded && "rotate-90 rtl:rotate-90")}
+          />
+        </button>
+      )}
+      {onOpen === undefined ? (
+        content
+      ) : (
+        <button
+          type="button"
+          data-slot="setting-list-row-open"
+          className="flex h-full min-w-0 flex-1 cursor-pointer items-center text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onClick={onOpen}
+        >
+          {content}
+          <ChevronRightIcon
+            aria-hidden
+            className="ms-2 size-3.5 shrink-0 text-muted-foreground rtl:rotate-180"
+          />
+        </button>
+      )}
+      {info ? (
+        <span className="-me-1.5 ms-1 flex shrink-0">
+          <InfoTip
+            label={typeof name === "string" ? gt`About ${{ name }}` : gt`More about it`}
+            info={info}
+          />
+        </span>
+      ) : null}
     </div>
+  );
+  return children === undefined ? (
+    row
   ) : (
-    <button
-      type="button"
-      data-slot="setting-list-row"
-      className="flex h-8.75 w-full cursor-pointer items-center border-b border-border px-1.5 text-start text-sm outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
-      onClick={onOpen}
-    >
-      {content}
-      <ChevronRightIcon
-        aria-hidden
-        className="ms-2 size-3.5 shrink-0 text-muted-foreground rtl:rotate-180"
-      />
-    </button>
+    <>
+      {row}
+      {expanded ? children : null}
+    </>
   );
 }

@@ -10,9 +10,10 @@ import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import { useSettingsWindowLocation } from "../location";
 import { ButtonControl } from "../ui/controls";
-import { Row } from "../ui/Row";
+import { ListRow } from "../ui/ListRow";
 import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
+import { SelectAllButton, TickRow } from "../ui/TickRow";
 import { blockText } from "./linkTexts";
 import {
   firstTicks,
@@ -30,7 +31,7 @@ import {
   signInsToKeep,
   suggestComputer,
 } from "./machineList";
-import { nameList } from "./MachineListSection";
+import { nameList } from "./machineNames";
 import {
   confirmMine,
   keepSignedIn,
@@ -40,7 +41,6 @@ import {
   runLinks,
 } from "./machinesState";
 import { markAsked, mineStore, saidStore } from "./machinesStore";
-import { TickRow } from "./RemoveScreen";
 import { removedMachinesAtom, removingAtom } from "./removing";
 import { useReadWait } from "./useReadWait";
 
@@ -77,7 +77,7 @@ function usePlanText(machines: ReadonlyArray<LinkMachine>) {
       ...(kept ? [gt`Its links no longer end`] : []),
       ...(keepsApp ? [gt`Its app stays signed in, with no end date`] : []),
     ];
-    return parts.length === 0 ? gt`Nothing changes.` : `${parts.join(". ")}.`;
+    return parts.length === 0 ? [gt`Nothing changes.`] : parts;
   };
 }
 
@@ -267,10 +267,10 @@ export function ConfirmMineScreen({ added }: { readonly added?: EnvironmentId | 
           {plan.map((step) => {
             const outcome = outcomes.get(linkPairKey(step));
             return (
-              <Row
+              <ListRow
                 key={linkPairKey(step)}
                 name={`${labelOf(step.from)} → ${labelOf(step.to)}`}
-                help={
+                detail={
                   outcome === undefined
                     ? running
                       ? gt`Waiting…`
@@ -289,6 +289,16 @@ export function ConfirmMineScreen({ added }: { readonly added?: EnvironmentId | 
     );
   }
 
+  const allTicked = tickable.every(({ environmentId }) => confirmed.has(environmentId));
+  const selectAll = (ids: ReadonlyArray<string>) =>
+    ids.length < 2 ? null : (
+      <SelectAllButton
+        all={ids.every(isPicked)}
+        onChange={(on) =>
+          setPicked((current) => new Map([...current, ...ids.map((id) => [id, on] as const)]))
+        }
+      />
+    );
   return (
     <SubScreen
       title={gt`These are my machines`}
@@ -326,15 +336,20 @@ export function ConfirmMineScreen({ added }: { readonly added?: EnvironmentId | 
         </>
       }
     >
-      <div className="mt-3 flex items-center gap-3">
-        <p className="text-sm">
-          <T>Tick the ones that are yours.</T>
-        </p>
-        {tickable.every(({ environmentId }) => confirmed.has(environmentId)) ? null : (
-          <ButtonControl
+      <Section
+        title={<T>Tick the computers that are yours</T>}
+        action={
+          <SelectAllButton
+            all={allTicked}
             disabled={start === null}
-            onClick={() => {
+            onChange={(on) => {
               const all = tickable.map(({ environmentId }) => environmentId);
+              if (!on) {
+                setPicked(
+                  (current) => new Map([...current, ...all.map((id) => [id, false] as const)]),
+                );
+                return;
+              }
               // No tick of its own, which would take back a removal heard of later.
               setStart((current) =>
                 current === null
@@ -345,15 +360,14 @@ export function ConfirmMineScreen({ added }: { readonly added?: EnvironmentId | 
                 (current) => new Map([...current].filter(([key]) => !all.some((id) => id === key))),
               );
             }}
-          >
-            <T>Tick all</T>
-          </ButtonControl>
-        )}
-      </div>
-      <Section title={<T>Computers</T>}>
+          />
+        }
+      >
         {offered.map((machine) => {
           const blocked = notOffered(machine);
           const connecting = isConnecting(machine.environmentId);
+          const isTicked = confirmed.has(machine.environmentId);
+          const isRemoved = removed.has(machine.environmentId);
           const managed =
             presentationById.get(machine.environmentId)?.serverConfig?.managedPolicy !== undefined;
           return (
@@ -361,46 +375,53 @@ export function ConfirmMineScreen({ added }: { readonly added?: EnvironmentId | 
               key={machine.environmentId}
               name={machine.label}
               disabled={blocked || start === null}
-              checked={confirmed.has(machine.environmentId)}
-              note={
-                linkedWithLocal(machine.environmentId) &&
-                !confirmed.has(machine.environmentId) &&
-                !removed.has(machine.environmentId) ? (
-                  <T>Already linked both ways</T>
-                ) : removed.has(machine.environmentId) ? (
-                  <T>You removed it. Tick it only if you have it back.</T>
-                ) : undefined
-              }
+              checked={isTicked}
               onChange={(on) => flip(machine.environmentId, on)}
-              help={
+              detail={
                 blocked
-                  ? machine.limited
-                    ? gt`Stays as it is: this app has limited access there.`
-                    : managed
-                      ? gt`Stays as it is: its organization manages it.`
-                      : gt`Stays as it is: update T3 Code there first.`
-                  : connecting
-                    ? gt`Connecting…`
-                    : !machine.online
-                      ? gt`Off now. It is linked when this app reaches it.`
-                      : planText(machine.environmentId, nextPlan, keepsApp(machine.environmentId))
+                  ? gt`Stays as it is`
+                  : isRemoved
+                    ? gt`You removed it`
+                    : connecting
+                      ? gt`Connecting…`
+                      : !machine.online
+                        ? gt`Off now`
+                        : linkedWithLocal(machine.environmentId) && !isTicked
+                          ? gt`Already linked both ways`
+                          : undefined
+              }
+              info={
+                blocked ? (
+                  machine.limited ? (
+                    <T>This app has limited access there.</T>
+                  ) : managed ? (
+                    <T>Its organization manages it.</T>
+                  ) : (
+                    <T>Update T3 Code there first.</T>
+                  )
+                ) : (
+                  [
+                    isRemoved ? gt`You removed it. Tick it only if you have it back.` : null,
+                    ...(!machine.online && !connecting
+                      ? [gt`It is linked when this app reaches it.`]
+                      : planText(machine.environmentId, nextPlan, keepsApp(machine.environmentId))),
+                  ]
+                )
               }
             />
           );
         })}
       </Section>
       {suggested.length === 0 ? null : (
-        <Section title={<T>Apps that seem to be on them</T>}>
+        <Section
+          title={<T>Apps that seem to be on them</T>}
+          action={selectAll(suggested.map(({ device }) => device.id))}
+        >
           {suggested.map(({ device, name }) => (
             <TickRow
               key={device.id}
               name={gt`${{ app: device.name }} is on ${{ computer: name }}`}
-              help={
-                <T>
-                  Going by a name it chose itself. This only shows it under that computer; its
-                  sign-in stays as it is.
-                </T>
-              }
+              info={gt`Going by a name it chose itself. This only shows it under that computer; its sign-in stays as it is.`}
               checked={isPicked(device.id)}
               onChange={(on) => flip(device.id, on)}
             />
@@ -408,17 +429,15 @@ export function ConfirmMineScreen({ added }: { readonly added?: EnvironmentId | 
         </Section>
       )}
       {phones.length === 0 ? null : (
-        <Section title={<T>Phones and tablets</T>}>
+        <Section
+          title={<T>Phones and tablets that stay signed in</T>}
+          action={selectAll(phones.map(({ device }) => device.id))}
+        >
           {phones.map(({ device }) => (
             <TickRow
               key={device.id}
               name={device.name}
-              help={
-                <T>
-                  It chose this name itself. If ticked, it stays signed in on your machines, with no
-                  end date.
-                </T>
-              }
+              info={gt`It chose this name itself. If ticked, it stays signed in on your machines, with no end date.`}
               checked={isPicked(device.id)}
               onChange={(on) => flip(device.id, on)}
             />

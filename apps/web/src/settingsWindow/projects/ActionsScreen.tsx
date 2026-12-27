@@ -70,7 +70,7 @@ function Actions({
             <Row
               key={script.id}
               name={script.name}
-              help={<code className="font-mono">{script.command}</code>}
+              status={<code className="font-mono">{script.command}</code>}
               control={
                 <>
                   {shortcut ? (

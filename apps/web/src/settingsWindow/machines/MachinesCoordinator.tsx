@@ -127,6 +127,11 @@ export function MachinesCoordinator() {
     if (toDrop !== "") dropRemovedMachines();
   }, [toDrop]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- another device may have removed a machine while this one was off, and it learns of it once the others answered
+  useEffect(() => {
+    if (lookedAround) void forgetRemovedMachines();
+  }, [lookedAround]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- servers connect on their own, and the list may be confirmed in the settings window
   useEffect(() => {
     if (ownLists === "") return;

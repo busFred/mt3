@@ -10,7 +10,7 @@ import {
 } from "../ipc/channels.ts";
 import { makeAppPageWindow, type AppPageWindowInput } from "./AppPageWindow.ts";
 
-export const SETTINGS_WINDOW_SIZE = { width: 1000, height: 760 } as const;
+export const SETTINGS_WINDOW_SIZE = { width: 840, height: 760 } as const;
 export const SETTINGS_WINDOW_MIN_SIZE = { width: 480, height: 400 } as const;
 const SETTINGS_WINDOW_PATH = "/settings-window";
 

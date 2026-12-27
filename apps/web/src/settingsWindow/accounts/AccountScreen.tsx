@@ -371,7 +371,7 @@ function Version({
   return (
     <Row
       name={gt`Version`}
-      help={help}
+      status={help}
       control={
         <>
           {canUpdate ? (

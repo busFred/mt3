@@ -40,12 +40,12 @@ export function AddMachineScreen() {
   return (
     <SubScreen
       title={gt`Add a machine or phone`}
-      help={<T>One code, once. Then it has your machines, and they have it.</T>}
+      help={gt`One code, once. Then it has your machines, and they have it.`}
     >
       <Section title={<T>A phone or tablet</T>}>
         <Row
           name={<T>Phone app</T>}
-          help={<T>Shows one code for each of your machines, one after the other.</T>}
+          help={gt`Shows one code for each of your machines, one after the other.`}
           control={
             <ButtonControl onClick={() => openScreen("phone")}>
               <T>Start</T>
@@ -69,7 +69,7 @@ function FromConnect() {
       <CloudEnvironmentConnectRows
         primaryEnvironmentId={primaryEnvironmentId}
         savedEnvironments={environments}
-        empty={<Row name={<T>Nothing to add</T>} help={<T>All of them are in your list.</T>} />}
+        empty={<Row name={<T>Nothing to add</T>} status={<T>All of them are in your list.</T>} />}
       />
     </Section>
   );
@@ -141,11 +141,8 @@ function EnterCode() {
       <Row
         wide
         name={<T>Enter its code here</T>}
-        help={
-          error ?? (
-            <T>There, open Settings, Machines, Add. Paste its link, or type address and code.</T>
-          )
-        }
+        help={gt`There, open Settings, Machines, Add. Paste its link, or type address and code.`}
+        status={error}
         control={
           <form
             className="flex w-full flex-wrap gap-2"
@@ -179,7 +176,7 @@ function EnterCode() {
       {window.desktopBridge === undefined ? null : (
         <Row
           name={<T>A server over SSH</T>}
-          help={<T>T3 Code installs itself there.</T>}
+          help={gt`T3 Code installs itself there.`}
           control={
             <>
               <ButtonControl onClick={() => setSsh(true)}>
@@ -228,7 +225,7 @@ function ShowCode() {
     <Section title={<T>Or start on the new computer</T>}>
       <Row
         name={<T>Show a code of</T>}
-        help={<T>Type it into the new computer's Add screen, which then links your machines.</T>}
+        help={gt`Type it into the new computer's Add screen, which then links your machines.`}
         control={
           <>
             <SelectControl

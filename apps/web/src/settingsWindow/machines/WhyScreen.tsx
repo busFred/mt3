@@ -20,7 +20,7 @@ export function WhyScreen({ environmentId }: { readonly environmentId: Environme
   return environment === null ? (
     <SubScreen
       title={gt`Why it can't be reached`}
-      help={<T>This machine is no longer in the list.</T>}
+      help={gt`This machine is no longer in the list.`}
     />
   ) : (
     <Why environment={environment} />

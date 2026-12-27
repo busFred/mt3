@@ -72,7 +72,7 @@ export default function AgentsBrowser() {
         {browserSearchEngine === "custom" ? (
           <Row
             name={gt`Search address`}
-            help={
+            status={
               isValidSearchUrlTemplate(browserCustomSearchUrl)
                 ? gt`%s stands for what you type.`
                 : gt`Needs a web address with %s in it. DuckDuckGo is used until then.`

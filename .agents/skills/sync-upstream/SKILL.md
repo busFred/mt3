@@ -114,11 +114,25 @@ Upstream brings these back. After the rebase, run each check from the repo root,
 and paste the output into the report. A renamed file or test means finding the new name and
 updating the check here, not skipping it.
 
+**Settings rows are one line:** name, control, and what the setting does behind an info icon (`InfoTip`,
+hover or click). Only what is true right now, such as a problem or an address, stays visible
+(`Row` has `status` for that and `help` for the rest). Rows stand at the left in a column of 35 rem, so a
+wide window does not pull a name and its control apart; only the pages in `FILL_PAGES` use the width.
+Lists with ticks have the tick at the left and Select all beside the heading. Hint boxes with more than one
+thing to say are bullet points with tight lines. Expect the files:
+
+```bash
+ls apps/web/src/components/ui/info-tip.tsx apps/web/src/settingsWindow/ui/TickRow.tsx
+```
+
 **One machine list, driven by the owner's app:** no server decides who belongs to "My machines",
 and only the client that started a removal finishes it by itself. A machine is the owner's only
 once they confirmed it, never because it gives the app every right. Once on one device is enough: the
 desktop app on another computer follows the list its own computer holds, and a browser never does.
-Computers are always listed; phones and other sign-ins are folded away. Expect both
+One computer is one row: its app and its links to other machines are folded under it, also when a link
+still carries an older name of it. A link sign-in that fits no computer has a row of its own ("Unknown
+sign-in"); phones and other sign-ins are folded away. A removed computer leaves the list and the saved
+connections of every device (`forgetRemovedMachines`), never only the device that removed it. Expect both
 files, the rule, and no route or RPC in the server that names a machine list. While other machines are
 known and no list is confirmed, every settings page says that nothing is shared (`MineNotice`), also
 after "Not now", and ⋯ stays beside each setting. Expect a passing test:

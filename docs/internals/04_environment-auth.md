@@ -83,7 +83,7 @@ model.
   the app's own machine and the ones the user confirmed on that device; nothing else gives settings
   to the app or gets them from it.
 - **A removal is remembered for good.** `machine.removed` entries travel with `everywhere`, so a
-  device that was off for months drops the machine too, before it shares anything: at the start an
+  device that was off for months drops the machine too, its saved connection included, before it shares anything: at the start an
   app shares with others only once the confirmed machines on their way have answered or had ten
   seconds. A mark only takes a machine off, a machine's word about itself never counts, and only the
   user's own tick or adding it by code takes one back.

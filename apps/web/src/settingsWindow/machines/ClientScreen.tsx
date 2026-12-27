@@ -9,6 +9,7 @@ import { useEnvironments } from "~/state/environments";
 
 import { useSettingsWindowLocation } from "../location";
 import { ButtonControl, SelectControl } from "../ui/controls";
+import { ListRow } from "../ui/ListRow";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
@@ -35,7 +36,7 @@ export function ClientScreen({ id }: { readonly id: string }) {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const device = findClient(list, id);
   if (device === undefined) {
-    return <SubScreen title={gt`Device`} help={<T>It is no longer signed in.</T>} />;
+    return <SubScreen title={gt`Device`} help={gt`It is no longer signed in.`} />;
   }
   const labelOf = (environmentId: string) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ?? "";
@@ -49,10 +50,10 @@ export function ClientScreen({ id }: { readonly id: string }) {
     <SubScreen title={device.name}>
       <Section title={<T>Signed in to</T>}>
         {device.places.map(({ environmentId, session, limited }) => (
-          <Row
+          <ListRow
             key={`${environmentId}:${session?.sessionId ?? ""}`}
             name={labelOf(environmentId)}
-            help={[
+            detail={[
               session === null
                 ? gt`Approved through T3 Connect`
                 : session.lastConnectedAt === null
@@ -74,7 +75,7 @@ export function ClientScreen({ id }: { readonly id: string }) {
         {device.phone && missing.length > 0 ? (
           <Row
             name={<T>Add your other machines to it</T>}
-            help={<T>One code for each machine, one after the other.</T>}
+            help={gt`One code for each machine, one after the other.`}
             control={
               <ButtonControl onClick={() => openScreen("phone", device.id)}>
                 <T>Continue</T>
@@ -85,7 +86,7 @@ export function ClientScreen({ id }: { readonly id: string }) {
         {device.phone ? null : (
           <Row
             name={<T>This is on</T>}
-            help={<T>Shows it under that computer. It changes nothing else.</T>}
+            help={gt`Shows it under that computer. It changes nothing else.`}
             control={
               <SelectControl
                 value={said[device.id] ?? NOT_ONE}
@@ -105,12 +106,9 @@ export function ClientScreen({ id }: { readonly id: string }) {
         )}
         <Row
           name={<T>Remove it</T>}
-          help={
-            device.thisClient ? (
-              <T>You are using it. Remove it from another device.</T>
-            ) : (
-              <T>Signs it out everywhere, for example when you lose it.</T>
-            )
+          help={gt`Signs it out everywhere, for example when you lose it.`}
+          status={
+            device.thisClient ? <T>You are using it. Remove it from another device.</T> : undefined
           }
           control={
             <ButtonControl

@@ -73,7 +73,8 @@ function ReusedRow({
     <div className="@container/settings-row">
       <Row
         name={title}
-        help={managed ?? description}
+        help={description}
+        status={managed}
         control={
           managed === undefined ? (
             control
