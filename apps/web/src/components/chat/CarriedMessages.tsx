@@ -53,7 +53,9 @@ function CarriedMessageHeader({ message }: { readonly message: CarriedMessage })
       ? "T3 Code"
       : kind === "scheduled-task"
         ? gt`Automation`
-        : (title ?? gt({ context: "sender of a message from another agent" })`Agent`);
+        : kind === "user"
+          ? gt({ context: "sender of a message: the reader" })`You`
+          : (title ?? gt({ context: "sender of a message from another agent" })`Agent`);
   return (
     <p className="flex min-w-0 items-baseline gap-2 text-message-foreground/80">
       <ThreadName threadId={threadId} environmentId={environmentId} name={label} />

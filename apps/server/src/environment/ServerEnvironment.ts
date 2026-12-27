@@ -339,6 +339,7 @@ export const make = Effect.gen(function* () {
       hostFileWrites: true,
       sessionDrafts: true,
       queuedRunEditHold: true,
+      queueSendTogether: true,
       conditionalFileWrites: true,
       agentFiles: true,
       skillSend: true,

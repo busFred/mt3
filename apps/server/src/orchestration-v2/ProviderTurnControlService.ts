@@ -3,6 +3,7 @@ import {
   projectComposerContextForProvider,
 } from "@t3tools/shared/composerContextReferences";
 import { readableMessageText } from "@t3tools/shared/agentText";
+import { citationCommentAuthorOf } from "@t3tools/shared/assistantCitations";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
   MessageId,
@@ -459,6 +460,7 @@ export const layer: Layer.Layer<
                   projectComposerContextForProvider({
                     text: message.text,
                     records: message.context?.records ?? [],
+                    citationCommentAuthor: citationCommentAuthorOf(message),
                   }),
                 ),
                 attachments: attachmentsInPictureOrder(

@@ -48,6 +48,7 @@ import {
   reorderQueuedRun,
   resumeThreadQueue,
   retryWorkspacePreparation,
+  sendQueueTogether,
   linkThreadPullRequest,
   linkThreadIssue,
   respondToThreadApproval,
@@ -329,6 +330,7 @@ export function createThreadEnvironmentAtoms<R, E>(
       "retry-workspace-preparation",
       retryWorkspacePreparation,
     ),
+    sendQueueTogether: threadCommand("send-queue-together", sendQueueTogether),
     holdQueuedRunForEdit: threadCommand("hold-queued-run-for-edit", holdQueuedRunForEdit),
     editQueuedRun: threadCommand("edit-queued-run", editQueuedRun),
     // One page at a time per environment, so a burst of finished threads cannot crowd the socket.

@@ -23,6 +23,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2QuestionContextPart,
   OrchestrationV2UserInputQuestion,
+  QueuedSendChoice,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
   ProviderApprovalDecision,
@@ -460,6 +461,19 @@ export const Thread = {
         held,
       };
     }),
+  }),
+
+  sendTogether: (threadId: ThreadId, choice: QueuedSendChoice): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `queue.send-together (${choice})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "queue.send-together",
+        commandId: ctx.nextCommandId("send-together"),
+        threadId: tid,
+        choice,
+      }),
   }),
 
   cancelQueued: (threadId: ThreadId, indexOrRunId: number | RunId = 0): CommandBuilder => ({

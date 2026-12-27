@@ -14,6 +14,11 @@ import {
 } from "@t3tools/contracts/chatAttachment";
 import { isDelegatedTaskMessage } from "@t3tools/provider-core/server/IdAllocator";
 import { makeExpandedCitationLengthMeter } from "@t3tools/shared/assistantCitations";
+import {
+  attachmentsInPictureOrder,
+  restoreAttachmentOnlyBootstrapPrompt,
+  stripAttachmentOnlyBootstrapPrompt,
+} from "@t3tools/shared/composerContextReferences";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 
 /**
@@ -416,15 +421,22 @@ const batchEntryPrefix = (
 ) => `[T3 Code: message ${index} of ${count}, sent ${DateTime.formatIso(message.createdAt)} by `;
 
 // Providers list a prompt's files after its text, in order, so each file is named by its place there.
+const batchEntryFileLine = (
+  files: ReadonlyArray<{ readonly place: number; readonly name: string }>,
+) =>
+  files.length === 0
+    ? ""
+    : `[T3 Code: files sent with this message, numbered as attached to this prompt: ${files
+        .map(({ place, name }) => `${place} ${JSON.stringify(name)}`)
+        .join(", ")}.]\n`;
+
 const batchEntryFiles = (
   attachments: ReadonlyArray<Pick<ChatAttachment, "name">>,
   filesBefore: number,
 ) =>
-  attachments.length === 0
-    ? ""
-    : `[T3 Code: files sent with this message, numbered as attached to this prompt: ${attachments
-        .map((attachment, index) => `${filesBefore + index + 1} ${JSON.stringify(attachment.name)}`)
-        .join(", ")}.]\n`;
+  batchEntryFileLine(
+    attachments.map(({ name }, index) => ({ place: filesBefore + index + 1, name })),
+  );
 
 const batchEntryRest = (message: OrchestrationV2ConversationMessage, filesBefore: number) =>
   `${agentSender(message)}.]\n${batchEntryFiles(message.attachments, filesBefore)}${framedBody(message.text)}`;
@@ -441,6 +453,86 @@ function batchedAgentMessagesText(
       return `${batchEntryPrefix(index + 1, messages.length, message)}${batchEntryRest(message, filesBefore)}`;
     }),
   ].join(BATCH_SEPARATOR);
+}
+
+const isOwnMessage = (message: OrchestrationV2ConversationMessage) =>
+  message.createdBy === "user" && message.scheduledTaskId === undefined;
+
+/** The message whose run carries the others: the model picked last by a person counts for all. */
+export const queuedSendLead = (entries: ReadonlyArray<QueuedAgentMessage>): QueuedAgentMessage =>
+  entries.findLast(({ message }) => isOwnMessage(message)) ?? entries.at(-1)!;
+
+const sentTogetherHeadline = (count: number) =>
+  `[T3 Code: ${count} queued messages that the user sent together, in the order of the queue. Each one says who wrote it.]`;
+
+/**
+ * Several queued messages as the one message a person sends them as, in the order given. A person's
+ * own words alone stay as they are; once an agent's are among them, each part says who wrote it.
+ */
+export function messageSentTogether(
+  entries: ReadonlyArray<QueuedAgentMessage>,
+  updatedAt: DateTime.Utc,
+): OrchestrationV2ConversationMessage {
+  const messages = entries.map(({ message }) => ({
+    ...message,
+    text: stripAttachmentOnlyBootstrapPrompt(message.text),
+  }));
+  const first = messages[0]!;
+  const own = messages.filter(isOwnMessage);
+  const lead = messages[entries.indexOf(queuedSendLead(entries))]!;
+  const records = [
+    ...new Map(
+      messages
+        .flatMap((message) => message.context?.records ?? [])
+        .map((record) => [record.contextId, record] as const),
+    ).values(),
+  ];
+  const plainText = messages
+    .map(({ text }) => text)
+    .filter((text) => text !== "")
+    .join(BATCH_SEPARATOR);
+  // The pictures stand as the agent numbers them, so a part can name its files by their places.
+  const attachments = attachmentsInPictureOrder(
+    messages.flatMap((message) => message.attachments),
+    plainText,
+    records,
+  );
+  const placeOf = new Map(attachments.map(({ id }, index) => [id, index + 1]));
+  const files = (message: OrchestrationV2ConversationMessage) =>
+    batchEntryFileLine(
+      message.attachments.map(({ id, name }) => ({ place: placeOf.get(id)!, name })),
+    );
+  const onlyOwn = own.length === messages.length;
+  const sameSender = messages.every((message) => sameAgentSender(message, first));
+  return {
+    id: lead.id,
+    threadId: lead.threadId,
+    runId: lead.runId,
+    nodeId: lead.nodeId,
+    role: "user",
+    streaming: false,
+    createdBy: own.length > 0 ? "user" : "agent",
+    creationSource: lead.creationSource,
+    ...(lead.followsThreadSelection === true ? { followsThreadSelection: true as const } : {}),
+    ...(sameSender && first.senderThreadId !== undefined
+      ? { senderThreadId: first.senderThreadId }
+      : {}),
+    ...(sameSender && first.linkedSender !== undefined ? { linkedSender: first.linkedSender } : {}),
+    ...(records.length === 0 ? {} : { context: { version: 1 as const, records } }),
+    text: onlyOwn
+      ? restoreAttachmentOnlyBootstrapPrompt(plainText, attachments.length > 0)
+      : [
+          sentTogetherHeadline(messages.length),
+          ...messages.map(
+            (message, index) =>
+              `${batchEntryPrefix(index + 1, messages.length, message)}${isOwnMessage(message) ? "the user" : agentSender(message)}.]\n${files(message)}${framedBody(message.text)}`,
+          ),
+        ].join(BATCH_SEPARATOR),
+    attachments,
+    ...(onlyOwn ? {} : { batchedMessageCount: messages.length }),
+    createdAt: lead.createdAt,
+    updatedAt,
+  };
 }
 
 /** Whether both came from the same agent, here or in a linked environment. */

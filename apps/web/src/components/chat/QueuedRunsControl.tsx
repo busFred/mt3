@@ -1,4 +1,5 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -6,6 +7,7 @@ import {
 import {
   deriveThreadQueueWorkflowState,
   queuedRunMoves,
+  queuedSendChoices,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   assistantCitationsToPlainText,
@@ -32,7 +34,7 @@ import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineToke
 import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment as ContractChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
-import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
+import { parseGoalCommand, type QueuedSendChoice } from "@t3tools/contracts/orchestrationV2";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import {
@@ -48,13 +50,23 @@ import {
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection } from "~/textDirection";
 import { trimMessageText } from "@t3tools/shared/model";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { environmentPresentations } from "../../state/presentation";
 import { useEnvironment } from "../../state/environments";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { threadEnvironment } from "../../state/threads";
@@ -74,6 +86,8 @@ import { buildExpandedImagePreview, type ExpandedImagePreview } from "./Expanded
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ComposerBanner } from "./ComposerBanner";
+import { registerQueueSender } from "./queueSender";
+import { SendQueueTogether } from "./SendQueueTogether";
 import { SecondClickHint, useSecondClick } from "./SecondClick";
 import { markdownPlainText } from "./timelineMinimapItems";
 import { hoverPreviewProps } from "../media/hoverPreview";
@@ -88,6 +102,7 @@ export interface EditQueuedRunRequest {
 export interface QueuedRunsControlHandle {
   steerNext: (repeat: boolean) => boolean;
   editLatest: (repeat: boolean) => boolean;
+  sendAll: (repeat: boolean) => boolean;
 }
 
 export const QUEUED_LIST_OPEN_STORAGE_KEY = "t3code:queued-list-open:v1";
@@ -140,6 +155,7 @@ export function QueuedRunsControl({
   readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
+  readonly sendAllShortcutLabel?: string | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly optimisticMessages: ReadonlyArray<
@@ -175,11 +191,12 @@ export function QueuedRunsControl({
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
+  const sendTogether = useAtomCommand(threadEnvironment.sendQueueTogether);
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
   const hold = useAtomCommand(threadEnvironment.holdQueuedRunForEdit);
   const [open, setOpen] = useLocalStorage(QUEUED_LIST_OPEN_STORAGE_KEY, false, Schema.Boolean);
   const queueListId = useId();
-  const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
+  const [busyRunId, setBusyRunId] = useState<RunId | "together" | null>(null);
   const steerInFlightRef = useRef(false);
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
   const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
@@ -197,6 +214,16 @@ export function QueuedRunsControl({
       (workflow?.canPromoteToSteer === true &&
         !stopBlocksPromotion &&
         (!startsOwnTurn || workflow.promoteSkipsCompaction === true)));
+  const canSendTogether = canSendRun(
+    false,
+    queued.some(({ stopBlocksPromotion }) => stopBlocksPromotion),
+  );
+  const takesTogether = useAtomValue(
+    environmentPresentations.serverConfigsAtom,
+    (configs) =>
+      configs.get(props.environmentId)?.environment.capabilities.queueSendTogether === true,
+  );
+  const sendChoices = takesTogether && props.canOperateThread ? queuedSendChoices(queued) : [];
   const queuedImageUrlById = new Map(
     queuedImageAttachmentUrls.flatMap((url, index) => {
       const resource = queuedImageAttachmentResources[index];
@@ -258,6 +285,42 @@ export function QueuedRunsControl({
     })),
   ];
 
+  const reportSendFailure = (result: Parameters<typeof squashAtomCommandFailure>[0]) => {
+    const error = squashAtomCommandFailure(result);
+    toastManager.add({
+      type: "error",
+      title: messages(msg("Could not send queued message")),
+      description:
+        error instanceof Error
+          ? (thrownErrorMessage(error, messages) ?? error.message)
+          : messages(msg("An error occurred.")),
+    });
+  };
+
+  const sendQueueTogether = async (choice: QueuedSendChoice) => {
+    if (!canSendTogether || !sendChoices.includes(choice) || steerInFlightRef.current) return;
+    steerInFlightRef.current = true;
+    setBusyRunId("together");
+    const result = await sendTogether({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, choice },
+    });
+    steerInFlightRef.current = false;
+    setBusyRunId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) reportSendFailure(result);
+  };
+  const readSendChoices = useStableCallback(() => (canSendTogether ? sendChoices : []));
+  const sendQueueTogetherStable = useStableCallback(
+    (choice: QueuedSendChoice) => void sendQueueTogether(choice),
+  );
+  const threadKey = scopedThreadKey(scopeThreadRef(props.environmentId, props.threadId));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- offers this queue to the command palette, which lives outside it
+  useEffect(
+    () =>
+      registerQueueSender(threadKey, { choices: readSendChoices, send: sendQueueTogetherStable }),
+    [threadKey, readSendChoices, sendQueueTogetherStable],
+  );
+
   const sendQueuedMessage = async (queuedRunId: RunId) => {
     const startsOwnTurn = queued.some(
       (entry) => entry.run.id === queuedRunId && entry.startsOwnTurn,
@@ -278,17 +341,7 @@ export function QueuedRunsControl({
         : null;
     steerInFlightRef.current = false;
     setBusyRunId(null);
-    if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title: messages(msg("Could not send queued message")),
-        description:
-          error instanceof Error
-            ? (thrownErrorMessage(error, messages) ?? error.message)
-            : messages(msg("An error occurred.")),
-      });
-    }
+    if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) reportSendFailure(result);
   };
 
   useImperativeHandle(ref, () => ({
@@ -305,6 +358,11 @@ export function QueuedRunsControl({
         return true;
       }
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
+      return true;
+    },
+    sendAll(repeat) {
+      if (sendChoices.length === 0) return false;
+      if (!repeat) void sendQueueTogether("all");
       return true;
     },
     // Leave the key to caret navigation while editing.
@@ -629,6 +687,18 @@ export function QueuedRunsControl({
   // Pure: a row's sender title needs a thread subscription, which the folded line avoids.
   const nextSender = next.message ? resolveUserMessagePresentation(next.message) : null;
 
+  const sendAllShortcut = props.sendAllShortcutLabel;
+  const sendTogetherWords = !canSendTogether
+    ? gt`Can't be sent right now`
+    : workflow?.canSendNow
+      ? gt`Start a turn with these messages`
+      : workflow?.promoteSkipsCompaction
+        ? gt`Skip compaction and send these messages`
+        : gt`Send these messages into the current turn`;
+  const sendTogetherHint = sendAllShortcut
+    ? `${sendTogetherWords} (${sendAllShortcut})`
+    : sendTogetherWords;
+
   const card = (
     <ComposerBanner.Root
       role="region"
@@ -705,7 +775,18 @@ export function QueuedRunsControl({
             </>
           )}
         </ComposerBanner.Content>
-        <ComposerBanner.Actions className="flex-nowrap">
+        <ComposerBanner.Actions className="flex-nowrap gap-2">
+          {sendChoices.length === 0 ? null : (
+            // Not above the first row's remove button.
+            <span className={cn("relative z-10 flex", open && "me-7")}>
+              <SendQueueTogether
+                choices={sendChoices}
+                hint={sendTogetherHint}
+                disabled={!canSendTogether || busyRunId !== null}
+                onSend={(choice) => void sendQueueTogether(choice)}
+              />
+            </span>
+          )}
           {open || nextToSend === undefined ? null : (
             <span className="relative z-10 flex items-center gap-1">{messageButtons(next)}</span>
           )}

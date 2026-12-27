@@ -6,10 +6,12 @@ import {
   isRunBeingEdited,
   isRunHeldForLater,
   type OrchestrationV2ProviderCapabilities,
+  type QueuedSendChoice,
 } from "@t3tools/contracts/orchestrationV2";
 import { copySorted } from "@t3tools/shared/Array";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { runsHeldByEdit } from "@t3tools/shared/queuedRunEditHold";
+import { queuedSendAuthor } from "@t3tools/shared/queuedSendTogether";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -400,6 +402,17 @@ export function deriveThreadQueueWorkflowState(
       (hasSteerableProviderTurn && canSteer),
     promoteSkipsCompaction,
   };
+}
+
+/** The ways to send several waiting messages as one; none while fewer than two can go. */
+export function queuedSendChoices(
+  queued: ReadonlyArray<Pick<QueuedThreadRun, "run" | "message">>,
+): ReadonlyArray<QueuedSendChoice> {
+  const authors = queued.flatMap(
+    ({ run, message }) => (message && queuedSendAuthor(run, message)) ?? [],
+  );
+  if (authors.length < 2) return [];
+  return new Set(authors).size === 1 ? ["all"] : ["all", "mine", "agents"];
 }
 
 /** A move inserts before the destination's successor. Null appends, undefined disables. */

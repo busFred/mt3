@@ -3723,6 +3723,10 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+/** Which queued messages go together: a person's own, or those of other agents and schedules. */
+export const QueuedSendChoice = Schema.Literals(["all", "mine", "agents"]);
+export type QueuedSendChoice = typeof QueuedSendChoice.Type;
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
@@ -4191,6 +4195,13 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+  }),
+  Schema.Struct({
+    /** Sends the chosen queued messages now as one: into the running turn, or as the next turn. */
+    type: Schema.Literal("queue.send-together"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    choice: QueuedSendChoice,
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.reorder"),

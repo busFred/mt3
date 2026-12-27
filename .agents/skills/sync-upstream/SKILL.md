@@ -935,6 +935,19 @@ grep -n 'runsHeldByEdit(' apps/server/src/orchestration-v2/Orchestrator.ts packa
 grep -rn 'queuedRunEditHold: true\|\.queuedRunEditHold === true' apps/server/src apps/web/src | grep -c .
 ```
 
+**One button sends the queue**: "Send all" at the top right of the queue, with an arrow for "Send mine" and
+"Send agents'" only when both kinds wait. The menu has these three plain lines and nothing else, no item
+deletes anything, nothing is called "clear", and the button does not stand above the first row's ✕. The chosen
+messages go out as one, in one server write. Each part says who wrote it, for the agent and in the chat. What is
+being edited stays. Expect passing tests, then `3` and `0`:
+
+```bash
+vp test run packages/shared/src/queuedSendTogether.test.ts
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'waiting messages as one|too long to go out'
+grep -cE '(all|mine|agents): gt`Send ' apps/web/src/components/chat/SendQueueTogether.tsx
+grep -ciE 'clear|remove|MenuItemDetail' apps/web/src/components/chat/SendQueueTogether.tsx
+```
+
 **Drafts and timed messages belong to a session** and stand in a bar above the message box, below the
 queue, in the VS Code-like layout. The arrow right of Send, Ctrl+S and the command palette save the
 message, now or with a time; "Send at" has one box for date and time that also works by typing. Ctrl+S in

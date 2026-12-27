@@ -3618,6 +3618,8 @@ export default function ChatView(props: ChatViewProps) {
         routeKind !== "draft" &&
         composerRef.current?.isCaretAtStart() === true &&
         queuedRunsControlRef.current?.editLatest(event.repeat) === true,
+      "thread.sendQueuedMessages": ({ event }) =>
+        routeKind !== "draft" && queuedRunsControlRef.current?.sendAll(event.repeat) === true,
       "thread.stop": ({ event }) => {
         const escape = event.key === "Escape";
         if (!canInterruptRunningThread && !escape) return false;
@@ -4128,6 +4130,7 @@ export default function ChatView(props: ChatViewProps) {
             editShortcutLabel={shortcutLabelForCommand(keybindings, "thread.editQueuedMessage", {
               context: { composerFocus: true },
             })}
+            sendAllShortcutLabel={shortcutLabelForCommand(keybindings, "thread.sendQueuedMessages")}
             environmentId={activeThread.environmentId}
             threadId={activeThread.id}
             optimisticMessages={optimisticUserMessages}

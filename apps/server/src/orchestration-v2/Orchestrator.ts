@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
+  getProviderAttachmentLimitError,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts/chatAttachment";
 import { threadIssueKeysEqual } from "@t3tools/contracts/issue";
@@ -111,15 +112,21 @@ import {
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { runsHeldByEdit, waitsBehindEdit } from "@t3tools/shared/queuedRunEditHold";
+import { queuedSendAuthor } from "@t3tools/shared/queuedSendTogether";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
-import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import {
+  citationCommentAuthorOf,
+  expandAssistantCitationsForProvider,
+} from "@t3tools/shared/assistantCitations";
 import { readableAnswer } from "@t3tools/shared/questionAnswers";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   isAttachmentOnlyBootstrapPrompt,
+  projectComposerContextForProvider,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -306,6 +313,8 @@ import {
   isServerWake,
   type QueuedAgentMessage,
   latestRun as latestThreadRun,
+  messageSentTogether,
+  queuedSendLead,
   queuedAgentMessageBatch,
   overtakenAgentMessage,
   sameAgentSender,
@@ -948,6 +957,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "queued-message.promote-to-steer":
     case "queued-run.start":
     case "queue.resume":
+    case "queue.send-together":
     case "queued-run.reorder":
     case "queued-run.cancel":
     case "queued-run.hold-for-edit":
@@ -1720,6 +1730,27 @@ function currentPullRequestWatchWake(
 
 function withoutSection({ section: _, ...stamp }: MonitorPullRequestStamp) {
   return stamp;
+}
+
+/** What a command writes in one step. */
+interface PlannedCommand {
+  readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+  readonly cancelUnsettledEffects?: {
+    readonly threadIds?: ReadonlyArray<ThreadId>;
+    readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+    readonly reason: string;
+  };
+  readonly updateDelegatedCompletionOnlyRunId?: RunId;
+}
+
+const encodeMessageContext = Schema.encodeOption(OrchestrationMessageContext);
+
+/** Queued messages that go out as one, in the run of one of them. */
+interface QueuedMessagesJoined {
+  readonly run: OrchestrationV2Run;
+  readonly message: OrchestrationV2ConversationMessage;
+  readonly others: ReadonlyArray<OrchestrationV2Run>;
 }
 
 function queuedRunCancellationEvents(
@@ -8849,6 +8880,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly askingProviderThreadId?: OrchestrationV2ConversationMessage["askingProviderThreadId"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
+    readonly batchedMessageCount?: OrchestrationV2ConversationMessage["batchedMessageCount"];
     readonly forceRestart: boolean;
   }) {
     const targetRun = input.projection.runs.find((candidate) => candidate.id === input.targetRunId);
@@ -9013,6 +9045,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           text: input.text,
           attachments: input.attachments,
           ...(input.context ? { context: input.context } : {}),
+          ...(input.batchedMessageCount === undefined
+            ? {}
+            : { batchedMessageCount: input.batchedMessageCount }),
           streaming: false,
           createdAt: now,
           updatedAt: now,
@@ -9054,6 +9089,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           text: input.text,
           attachments: input.attachments,
           ...(input.context ? { context: input.context } : {}),
+          ...(input.batchedMessageCount === undefined
+            ? {}
+            : { batchedMessageCount: input.batchedMessageCount }),
           ...(messageInput.modelSwitch === undefined
             ? {}
             : { modelSwitch: messageInput.modelSwitch }),
@@ -11135,6 +11173,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         updatedAt: now,
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(askingProviderThreadId === undefined ? {} : { askingProviderThreadId }),
+        ...(existingItem?.type === "user_message" && existingItem.batchedMessageCount !== undefined
+          ? { batchedMessageCount: existingItem.batchedMessageCount }
+          : {}),
         ...(notification === undefined ? {} : { notification }),
       };
       const emitEvent = emit(events, command);
@@ -15781,12 +15822,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** The first run takes the other messages, which leave the queue with it. */
+  const emitJoined = Effect.fn("Orchestrator.emitJoined")(function* (
+    command: OrchestrationV2ServerCommand,
+    projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">,
+    { run, message, others }: QueuedMessagesJoined,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const emitEvent = emit(events, command);
+    for (const event of others.flatMap((other) =>
+      queuedRunCancellationEvents(
+        projection,
+        { ...other, batchedIntoRunId: run.id },
+        message.updatedAt,
+      ),
+    )) {
+      yield* emitEvent(event);
+    }
+    yield* emitEvent({
+      type: "message.updated",
+      threadId: run.threadId,
+      runId: run.id,
+      ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: message.updatedAt,
+      payload: message,
+    });
+  });
+
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
   )(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "queued-message.promote-to-steer" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    /** What this run carries from now on, with the other runs whose messages it took. */
+    joined?: QueuedMessagesJoined,
   ) {
     const loadRecords = (recentCommandRuns?: ProjectionRecordFilter["recentCommandRuns"]) =>
       loadProjectionForCommand(
@@ -15844,9 +15915,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       queuedRun.activeAttemptId === null
         ? undefined
         : projection.attempts.find((candidate) => candidate.id === queuedRun.activeAttemptId);
-    const queuedMessage = projection.messages.find(
-      (candidate) => candidate.id === queuedRun.userMessageId,
-    );
+    const queuedMessage =
+      joined?.message ??
+      projection.messages.find((candidate) => candidate.id === queuedRun.userMessageId);
     if (
       queuedRootNode === undefined ||
       queuedAttempt === undefined ||
@@ -15880,6 +15951,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? null
         : parsedGoalCommand;
     const target = projection.runs.find((run) => run.id === command.targetRunId);
+    // The message stays in the queue, so it takes the others in there.
+    const keepJoined =
+      joined === undefined ? Effect.void : emitJoined(command, projection, joined, events);
     const targetMessage = projection.messages.find(
       (message) => message.id === target?.userMessageId,
     );
@@ -15912,6 +15986,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (goalCommand !== null) {
         yield* ensureGoalCommandSupported(command, queuedMessage, modelSelection.instanceId);
       }
+      yield* keepJoined;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -15987,7 +16062,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedRunsInDeliveryOrder(projection).find(
           (run) => !isAutomaticCompletionRun(projection, run),
         )?.id === queuedRun.id;
-      if (!stops && alreadyFirst && !wasEdited) {
+      if (!stops && alreadyFirst && !wasEdited && joined === undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -15996,6 +16071,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : "Skills can't join a running turn; this message will run when the turn ends.",
         });
       }
+      yield* keepJoined;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -16045,6 +16121,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           capabilities,
         })
         .pipe(mapDispatchError(command));
+      yield* keepJoined;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -16055,6 +16132,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: { ...queuedRun, steerWhenReadyRunId: target.id },
       });
       return;
+    }
+    for (const event of (joined?.others ?? []).flatMap((run) =>
+      queuedRunCancellationEvents(
+        projection,
+        { ...run, batchedIntoRunId: command.targetRunId },
+        now,
+      ),
+    )) {
+      yield* emitEvent(event);
     }
     yield* emitEvent({
       type: "run.updated",
@@ -16126,6 +16212,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
+      ...(queuedMessage.batchedMessageCount === undefined
+        ? {}
+        : { batchedMessageCount: queuedMessage.batchedMessageCount }),
       forceRestart: false,
     });
   });
@@ -20665,19 +20754,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: DispatchCommand,
     cascadeIds: ReadonlyArray<ThreadId>,
     pendingRestartStop: PendingRestartStop | undefined,
-  ): Effect.fn.Return<
-    {
-      readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-      readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
-      readonly cancelUnsettledEffects?: {
-        readonly threadIds?: ReadonlyArray<ThreadId>;
-        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
-        readonly reason: string;
-      };
-      readonly updateDelegatedCompletionOnlyRunId?: RunId;
-    },
-    OrchestratorV2Error
-  > {
+  ): Effect.fn.Return<PlannedCommand, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.command_id": command.commandId,
       "orchestration_v2.command_type": command.type,
@@ -21460,6 +21537,113 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     };
   });
 
+  /**
+   * Joins the chosen queued messages into the first of them, which then goes the way one row's
+   * "Send now" does. All of it is one write, so a refusal leaves the queue as it was.
+   */
+  const planQueueSendTogether = Effect.fn("Orchestrator.planQueueSendTogether")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "queue.send-together" }>,
+  ): Effect.fn.Return<PlannedCommand, OrchestratorV2Error> {
+    const refuse = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const projection = yield* loadProjectionForCommand(command, ["runs", "nodes", "attempts"], {
+      runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
+    });
+    const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
+      messageIds: projection.runs.map((run) => run.userMessageId),
+      messageRoles: ["user"],
+    });
+    const messageById = new Map(messages.map((message) => [message.id, message]));
+    const entries = queuedRunsInDeliveryOrder({ runs: projection.runs, messages }).flatMap(
+      (run) => {
+        const message = messageById.get(run.userMessageId);
+        const author = message === undefined ? null : queuedSendAuthor(run, message);
+        return message !== undefined &&
+          author !== null &&
+          !IdAllocator.isDelegatedTaskMessage(message.id) &&
+          (command.choice === "all" || command.choice === author)
+          ? [{ run, message }]
+          : [];
+      },
+    );
+    if (entries.length === 0) return yield* refuse("No queued message can be sent now.");
+    const { run } = queuedSendLead(entries);
+    const message = messageSentTogether(entries, yield* DateTime.now);
+    const records = message.context?.records ?? [];
+    if (
+      entries.length > 1 &&
+      (projectComposerContextForProvider({
+        text: message.text,
+        records,
+        citationCommentAuthor: citationCommentAuthorOf(message),
+      }).length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
+        (message.context !== undefined && Option.isNone(encodeMessageContext(message.context))) ||
+        getProviderAttachmentLimitError(message.attachments) !== undefined)
+    ) {
+      return yield* refuse(
+        "Together these messages are too long or have too many files. Send some of them on their own.",
+      );
+    }
+    const joined: QueuedMessagesJoined | undefined =
+      entries.length === 1
+        ? undefined
+        : {
+            run,
+            message,
+            others: entries.flatMap((entry) => (entry.run === run ? [] : [entry.run])),
+          };
+    const target = projection.runs.findLast(isActiveRun);
+    const common = { commandId: command.commandId, threadId: command.threadId };
+    if (target === undefined) {
+      const plan = yield* dispatchOnce(
+        { ...common, type: "queued-run.start", runId: run.id },
+        [],
+        undefined,
+      );
+      if (joined === undefined) return plan;
+      const events = yield* Ref.make([...plan.events]);
+      yield* emitJoined(command, projection, joined, events);
+      return { ...plan, events: yield* Ref.get(events) };
+    }
+    const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+    const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+    const cancelUnsettledEffects = yield* dispatchQueuedMessagePromoteToSteer(
+      {
+        ...common,
+        type: "queued-message.promote-to-steer",
+        queuedRunId: run.id,
+        targetRunId: target.id,
+      },
+      events,
+      effects,
+      joined,
+    );
+    return {
+      events: yield* Ref.get(events),
+      effects: yield* Ref.get(effects),
+      ...(cancelUnsettledEffects === undefined ? {} : { cancelUnsettledEffects }),
+    };
+  });
+
+  /** On an idle thread the messages sent together start the next turn. */
+  const startSentTogether = Effect.fn("Orchestrator.startSentTogether")(function* (
+    threadId: ThreadId,
+    storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
+  ) {
+    const queuedRunId = storedEvents.find(
+      ({ event }) =>
+        event.type === "run.updated" &&
+        event.payload.status === "queued" &&
+        event.payload.queuePosition === 1,
+    )?.event.runId;
+    if (queuedRunId === undefined) return;
+    yield* startNextQueuedRun(threadId, { userStarted: true, queuedRunId });
+  });
+
   const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
     command: OrchestrationV2ServerCommand,
     receipt: CommandReceiptV2,
@@ -21493,6 +21677,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }),
       ),
     );
+    if (command.type === "queue.send-together") {
+      yield* mapDispatchError(command)(startSentTogether(command.threadId, storedEvents));
+    }
     if (command.type === "queue.resume" || command.type === "queued-run.start") {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, {
@@ -21596,6 +21783,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.type === "message.dispatch" ||
       command.type === "queued-message.promote-to-steer" ||
+      command.type === "queue.send-together" ||
       command.type === "thread.delete"
     ) {
       checkedSteers.delete(command.threadId);
@@ -21656,7 +21844,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
+    const plan = yield* (
+      command.type === "queue.send-together"
+        ? planQueueSendTogether(command)
+        : dispatchOnce(command, cascadeIds, pendingRestartStop)
+    ).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
@@ -21891,6 +22083,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           parentUpdates.run(command.threadId, updateDelegatedParentTask(command.threadId)),
         );
       }
+    }
+    if (command.type === "queue.send-together") {
+      yield* mapDispatchError(command)(startSentTogether(command.threadId, committed.storedEvents));
     }
     if (
       command.type === "queue.resume" ||
