@@ -81,6 +81,7 @@ function setup(value: string) {
   return { MessageBox, actions, attach };
 }
 
+const MARKED_LABEL = ".ProseMirror-selectednode, .composer-chip-range-selected";
 const text = () => page.getByRole("textbox").first();
 const markdown = () => expect.poll(() => document.querySelector("output")!.textContent);
 const markLastWord = async () => {
@@ -114,9 +115,15 @@ it("puts a new picture over a marked label and keeps its words", async () => {
   const { MessageBox, attach } = setup(`the ${link("close button", "one")}`);
   await using _view = await render(<MessageBox />);
   await userEvent.click(text());
-  await userEvent.keyboard(
-    "{ControlOrMeta>}a{/ControlOrMeta}{ArrowRight}{Shift>}{ArrowLeft}{/Shift}",
-  );
+  // The editor hears of a selection after the key, so each step waits for the last one.
+  for (const [keys, marked] of [
+    ["{ControlOrMeta>}a{/ControlOrMeta}", 1],
+    ["{ArrowRight}", 0],
+    ["{Shift>}{ArrowLeft}{/Shift}", 1],
+  ] as const) {
+    await userEvent.keyboard(keys);
+    await expect.poll(() => document.querySelectorAll(MARKED_LABEL).length).toBe(marked);
+  }
   expect(attach("two")).toEqual(["image_one"]);
   await markdown().toBe(`the ${link("close button", "two")} `);
   await undo();

@@ -25,18 +25,24 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
 
   try {
     await NodeFSP.mkdir(NodePath.join(root, "src/lib"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(root, "src/trayWindow"));
     await NodeFSP.writeFile(NodePath.join(root, "package.json"), '{"type":"module"}');
     for (const file of [
       "index.html",
       "src/bootstrap.ts",
       "src/lib/bootError.ts",
       "src/lib/chunkReloadGuard.ts",
+      "src/trayWindow/place.ts",
     ]) {
       await NodeFSP.copyFile(new URL(`../${file}`, import.meta.url), NodePath.join(root, file));
     }
     await NodeFSP.writeFile(
       NodePath.join(root, "src/shared.tsx"),
       "export function Shared() { return <div>ready</div>; }",
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(root, "src/trayWindow/trayPage.tsx"),
+      "export const startup = Promise.resolve();",
     );
     await NodeFSP.writeFile(
       NodePath.join(root, "src/main.tsx"),

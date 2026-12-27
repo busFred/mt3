@@ -2449,8 +2449,23 @@ it("reads a thread's workspace under one revision until its last reader leaves",
   expect(revisions()).not.toEqual([first]);
 });
 
-it("shows one thread in the main window and in a workspace, each with its own list and tabs", async () => {
-  using _styles = appStyles();
+const clickRow = (doc: Document, thread: FakeThread) =>
+  act(() => {
+    const row = [...doc.querySelectorAll<HTMLElement>("[data-sidebar-row]")].find((entry) =>
+      entry.textContent.includes(thread.title),
+    )!;
+    const target = row.querySelector<HTMLElement>("a, button, [role=button]") ?? row;
+    // Without a press, a drag of an earlier test takes this for the click that ends it.
+    target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+    target.click();
+  });
+const editorIn = (doc: Document) =>
+  doc.querySelector<HTMLElement>('[data-testid="composer-editor"]')!;
+const use = (win: Window) =>
+  act(() => void win.dispatchEvent(new (win as unknown as typeof window).Event("focus")));
+/** A session open in the main window, and a workspace of its project that is still closed. */
+async function openAppWithWorkspace() {
+  const styles = appStyles();
   const [shared, other] = [
     threadWithHistory("space-shared", 2),
     threadWithHistory("space-other", 1),
@@ -2461,8 +2476,6 @@ it("shows one thread in the main window and in a workspace, each with its own li
     1120,
     [other],
   );
-  await using _app = app;
-  using _windows = { [Symbol.dispose]: closeAllThreadPopouts };
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*[Thread ${shared.id}]`]), FIRST_DRAW);
   // The app reads its saved workspaces at start; a missing one closes no window before that.
   appAtomRegistry.set(everywhereLoadedAtom, true);
@@ -2479,6 +2492,23 @@ it("shows one thread in the main window and in a workspace, each with its own li
       return popout!.window;
     }, FIRST_DRAW);
   };
+  return {
+    shared,
+    other,
+    threadRef,
+    id,
+    openWindow,
+    [Symbol.asyncDispose]: async () => {
+      closeAllThreadPopouts();
+      await app[Symbol.asyncDispose]();
+      styles[Symbol.dispose]();
+    },
+  };
+}
+
+it("shows one thread in the main window and in a workspace, each with its own list and tabs", async () => {
+  await using space = await openAppWithWorkspace();
+  const { shared, other, threadRef, id, openWindow } = space;
   const view = await openWindow();
   // The name of the workspace and the tabs of the list stay while its projects scroll.
   for (const part of [
@@ -2489,23 +2519,11 @@ it("shows one thread in the main window and in a workspace, each with its own li
     expect(stays.textContent).toMatch(/^(Tabs|Projects)$/);
     expect(stays.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   }
-  const clickRow = (doc: Document, thread: FakeThread) =>
-    act(() => {
-      const row = [...doc.querySelectorAll<HTMLElement>("[data-sidebar-row]")].find((entry) =>
-        entry.textContent.includes(thread.title),
-      )!;
-      const target = row.querySelector<HTMLElement>("a, button, [role=button]") ?? row;
-      // Without a press, a drag of an earlier test takes this for the click that ends it.
-      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
-      target.click();
-    });
   // Opening it there opens nothing here, and the other way round.
   await clickRow(view.document, other);
   await vi.waitFor(() => expect(shownGroups(view.document)).toEqual([`*[Thread ${other.id}]`]));
   expect(shownGroups()).toEqual([`*[Thread ${shared.id}]`]);
   await clickRow(view.document, shared);
-  const editorIn = (doc: Document) =>
-    doc.querySelector<HTMLElement>('[data-testid="composer-editor"]')!;
   await vi.waitFor(() => {
     expect(shownGroups(view.document)).toEqual([`*[Thread ${shared.id}]`]);
     expect(editorIn(view.document)).toBeTruthy();
@@ -2570,8 +2588,6 @@ it("shows one thread in the main window and in a workspace, each with its own li
     ]),
   );
   // A tool opens in the window that asks, also when the other one has it.
-  const use = (win: Window) =>
-    act(() => void win.dispatchEvent(new (win as unknown as typeof window).Event("focus")));
   await use(view);
   await act(() => useRightPanelStore.getState().open(threadRef, "diff"));
   await vi.waitFor(() => expect(shownGroups(view.document).join(" ")).toContain("*[Diff]"));
@@ -2581,7 +2597,55 @@ it("shows one thread in the main window and in a workspace, each with its own li
   await vi.waitFor(() => expect(shownGroups().join(" ")).toContain("*[Diff]"));
   expect(shownGroups(view.document)).toEqual([`*[Thread ${shared.id}]`]);
 
-  // One shell gets one drawer; the other window offers to bring it over.
+  // Both windows host the thread's dialogs; only the one it was opened in shows it.
+  const dialogs = () =>
+    [document, view.document].map((doc) => doc.querySelectorAll('[role="alertdialog"]').length);
+  for (const [win, shown] of [
+    [view, [0, 1]],
+    [window, [1, 0]],
+  ] as const) {
+    await use(win);
+    await act(() => openBranchRestoreConfirm(scopedThreadKey(threadRef)));
+    await vi.waitFor(() => expect(dialogs()).toEqual(shown));
+  }
+  await act(() => dismissChatOverlays(scopedThreadKey(threadRef)));
+
+  // Hiding a thread there leaves the main window's list alone.
+  const lists = (thread: FakeThread) =>
+    [document, view.document].map((doc) =>
+      [...doc.querySelectorAll("[data-sidebar-row]")].some((row) =>
+        row.textContent.includes(thread.title),
+      ),
+    );
+  expect(lists(other)).toEqual([true, true]);
+  const threadKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, other.id));
+  await act(() => editWorkspace(id, { kind: "hideThread", threadKey }));
+  await vi.waitFor(() => expect(lists(other)).toEqual([true, false]));
+
+  // Closing it keeps its tabs for the next time and gives none to the main window.
+  const before = shownGroups();
+  await act(() => view.close());
+  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toEqual([]));
+  expect(shownGroups()).toEqual(before);
+  const again = await openWindow();
+  await vi.waitFor(() => expect(shownGroups(again.document)).toEqual([`*[Thread ${shared.id}]`]));
+  const sharedKey = scopedThreadKey(threadRef);
+  await act(() => editWorkspace(id, { kind: "hideThread", threadKey: sharedKey }));
+  await vi.waitFor(() => expect(shownGroups(again.document).join()).not.toContain(shared.id));
+  expect(shownGroups()).toEqual(before);
+  await act(() => deleteWorkspace(id));
+  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toEqual([]));
+  expect(shownGroups()).toEqual(before);
+});
+
+it("gives a terminal one drawer among the main window and a workspace, and takes it back to where it came from", async () => {
+  await using space = await openAppWithWorkspace();
+  const { shared, threadRef, openWindow } = space;
+  const view = await openWindow();
+  await clickRow(view.document, shared);
+  await vi.waitFor(() => expect(editorIn(view.document)).toBeTruthy(), FIRST_DRAW);
+  await use(window);
+  // The other window offers to bring it over.
   await act(() =>
     useTerminalUiStateStore.getState().ensureTerminal(threadRef, TOOL_TERMINAL_ID, { open: true }),
   );
@@ -2630,47 +2694,6 @@ it("shows one thread in the main window and in a workspace, each with its own li
   await act(drop);
   await vi.waitFor(() => expect(mainTabs()).toHaveLength(tabsBefore.length));
   expect(drawers()).toEqual([0, 1]);
-  await act(() => useTerminalUiStateStore.getState().setTerminalOpen(threadRef, false));
-
-  // Both windows host the thread's dialogs; only the one it was opened in shows it.
-  const dialogs = () =>
-    [document, view.document].map((doc) => doc.querySelectorAll('[role="alertdialog"]').length);
-  for (const [win, shown] of [
-    [view, [0, 1]],
-    [window, [1, 0]],
-  ] as const) {
-    await use(win);
-    await act(() => openBranchRestoreConfirm(scopedThreadKey(threadRef)));
-    await vi.waitFor(() => expect(dialogs()).toEqual(shown));
-  }
-  await act(() => dismissChatOverlays(scopedThreadKey(threadRef)));
-
-  // Hiding a thread there leaves the main window's list alone.
-  const lists = (thread: FakeThread) =>
-    [document, view.document].map((doc) =>
-      [...doc.querySelectorAll("[data-sidebar-row]")].some((row) =>
-        row.textContent.includes(thread.title),
-      ),
-    );
-  expect(lists(other)).toEqual([true, true]);
-  const threadKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, other.id));
-  await act(() => editWorkspace(id, { kind: "hideThread", threadKey }));
-  await vi.waitFor(() => expect(lists(other)).toEqual([true, false]));
-
-  // Closing it keeps its tabs for the next time and gives none to the main window.
-  const before = shownGroups();
-  await act(() => view.close());
-  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toEqual([]));
-  expect(shownGroups()).toEqual(before);
-  const again = await openWindow();
-  await vi.waitFor(() => expect(shownGroups(again.document)).toEqual([`*[Thread ${shared.id}]`]));
-  const sharedKey = scopedThreadKey(threadRef);
-  await act(() => editWorkspace(id, { kind: "hideThread", threadKey: sharedKey }));
-  await vi.waitFor(() => expect(shownGroups(again.document).join()).not.toContain(shared.id));
-  expect(shownGroups()).toEqual(before);
-  await act(() => deleteWorkspace(id));
-  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toEqual([]));
-  expect(shownGroups()).toEqual(before);
 });
 
 it("a confirmed sidebar rename shows the new title while the server is saving it", async () => {
