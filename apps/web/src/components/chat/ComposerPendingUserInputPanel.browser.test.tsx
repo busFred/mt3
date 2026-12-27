@@ -397,7 +397,9 @@ describe("the large window and notes", () => {
     await sent().toBe('Note on "The icons" (not chosen): 2 more\n  first');
     await page.getByRole("button", { name: "The icons", exact: false }).first().click();
     await sent().toBe('Note on "The icons": 2 more\n  first');
-    await note.fill("");
+    await note.click();
+    await userEvent.keyboard("{Control>}a{/Control}{Delete}");
+    await sent().toBe("");
     await userEvent.keyboard("{Escape}");
     await expect.element(note).not.toBeInTheDocument();
     await sent().toBe("");
