@@ -7,8 +7,10 @@ import type { ChatPaneDrop, PaneTab, ToolTab } from "../../chatPaneLayout.logic"
 import { isElectron } from "../../env";
 import { eventDocument } from "../../lib/ownerWindow";
 import { paneViewsByUse, paneWindowIdOf, threadPopoutsSupported } from "../../threadPopoutStore";
+import { isMachineTerminals } from "../../machineTerminals";
 import { loadedVscodeLayout } from "../../vscodeLayout";
 import { type SensorPoint, SidebarPointerSensor } from "../Sidebar.pointer";
+import { drawerWithMachineTerminal } from "../terminal/drawerMachineTerminals";
 
 export const THREAD_CONTEXT_DROP_EVENT = "t3-thread-context-drop";
 
@@ -209,6 +211,14 @@ function windowPointerLandsIn(source: Window): Promise<WindowPoint | null> {
 const isTerminalTab = (tab: PaneTab | null): tab is ToolTab =>
   tab?.kind === "tool" && tab.surfaceId.startsWith("terminal:");
 
+/** The key of the thread whose drawer a terminal dragged out of it is in. */
+const drawerKeyOf = ({ threadRef, surfaceId }: ToolTab) =>
+  scopedThreadKey(
+    (isMachineTerminals(threadRef)
+      ? drawerWithMachineTerminal(surfaceId.slice("terminal:".length))?.chatRef
+      : null) ?? threadRef,
+  );
+
 const groupIdOf = (group: HTMLElement) => Number(group.dataset.chatPane);
 
 function terminalBarsFor(tab: PaneTab | null, origin: DragOrigin, point: WindowPoint) {
@@ -254,7 +264,7 @@ function findDropTarget(
     isTerminalTab(tab) &&
     (origin === "tabs"
       ? loadedVscodeLayout()?.canMoveToDrawer(tab)
-      : drawer.getAttribute(TERMINAL_DRAWER_ATTRIBUTE) === scopedThreadKey(tab.threadRef))
+      : drawer.getAttribute(TERMINAL_DRAWER_ATTRIBUTE) === drawerKeyOf(tab))
   )
     return {
       drawer: groupIdOf(drawerGroup),

@@ -9,9 +9,11 @@ In the VS Code-like layout, **Terminal** in a group's **+** menu opens a termina
 - **One of your machines.** The chat's machine is first. On another machine the terminal starts in the same project if that machine has it, otherwise in your home folder. Machines that are not connected are listed but off. The tab names the machine.
 - **Drawer below the chat**, which has a tick while it is open. The terminal button at the bottom right of the session list shows and hides the same drawer; what runs in it goes on.
 
+With more than one machine connected, the arrow beside **+** in the terminal bar below a chat lists the machines too, and so does a right-click on the terminal button. The terminal then opens in that bar, below the chat. **+** itself opens one on the chat's machine.
+
 **New terminal…** in the command palette lists the same places. It works without a chat too.
 
-A terminal on another machine belongs to no chat, so settling or deleting a chat leaves it alone. Closing its tab ends it. If the connection drops, it keeps running and comes back with the connection. If T3 Code restarts on that machine, the tab opens a new shell in the same folder, below the old text. One whose tab was closed while the machine was away is listed as **still running**; click it to get it back.
+A terminal on another machine belongs to no chat, so settling or deleting a chat leaves it alone. Closing its tab ends it, also when the tab is below a chat. If the connection drops, it keeps running and comes back with the connection; below a chat its tab says **not connected** meanwhile. If T3 Code restarts on that machine, the tab opens a new shell in the same folder, below the old text. One whose tab was closed while the machine was away is listed as **still running**; click it to get it back.
 
 ## Fold it, or move it
 
@@ -19,7 +21,7 @@ In the VS Code-like layout, the drawer has a title row with a tab per terminal.
 
 - **Fold it** with the arrow at the left of the row, or pull the drawer's top edge all the way down. The row stays, the commands go on, and it says **still running** while one does. The arrow, a tab, the terminal button below the session list or the shortcut opens it again.
 - **Move a terminal** by dragging its tab: to a side of a group for a group of its own, onto other tabs to join them, or out of the window for its own window. The tab's right-click menu does the same. The shell goes on.
-- **Put it back** by dragging its tab onto the drawer, folded or not. When a chat shows no drawer, drop it on the **Terminal bar** strip at the bottom edge. Or use **Move below the chat** in the tab's menu.
+- **Put it back** by dragging its tab onto the drawer, folded or not. When a chat shows no drawer, drop it on the **Terminal bar** strip at the bottom edge. Or use **Move below the chat** in the tab's menu. A terminal of another machine goes below the chat you drop it on, or from the menu below the chat you used last in that window.
 - **Hide it** with the button at the right end of the row. Closing a tab ends its terminal.
 
 ## Choose a shell

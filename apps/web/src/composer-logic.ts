@@ -10,7 +10,11 @@ import {
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
 import type { ComposerContextReferenceOccurrence } from "@t3tools/shared/composerContextReferences";
-import { detectComposerTrigger, type ComposerTrigger } from "@t3tools/shared/composerTrigger";
+import {
+  detectComposerTrigger,
+  parseMentionFilter,
+  type ComposerTrigger,
+} from "@t3tools/shared/composerTrigger";
 import {
   splitPromptIntoComposerSegments,
   type ComposerPromptSegment,
@@ -40,7 +44,10 @@ export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "a
 /** Past a space, an `@` search that no name fits may be prose, so it shows no menu and owns no keys. */
 export function isComposerMenuShown(trigger: ComposerTrigger | null, itemCount: number): boolean {
   return (
-    trigger !== null && (itemCount > 0 || trigger.kind !== "path" || !/\s/u.test(trigger.query))
+    trigger !== null &&
+    (itemCount > 0 ||
+      trigger.kind !== "path" ||
+      !/\s/u.test(parseMentionFilter(trigger.query).query))
   );
 }
 
@@ -50,12 +57,13 @@ export function isPathSuggestionCurrent(
   environmentId: EnvironmentId | null,
   cwd: string | null,
 ) {
+  if (trigger?.kind !== "path") return false;
+  const { query } = parseMentionFilter(trigger.query);
   return (
-    trigger?.kind === "path" &&
     searchTarget.environmentId === environmentId &&
     searchTarget.cwd === cwd &&
     // Past a space the menu only offers names that contain the query, whichever search found them.
-    (searchTarget.query === trigger.query.trim() || /\s/u.test(trigger.query))
+    (searchTarget.query === query.trim() || /\s/u.test(query))
   );
 }
 

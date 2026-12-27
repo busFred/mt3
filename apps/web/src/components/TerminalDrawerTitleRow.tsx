@@ -16,7 +16,10 @@ import { openContextMenuFromKeyboard } from "../contextMenuSource";
 import { cn } from "../lib/utils";
 import type { ThreadTerminalGroup } from "../types";
 import { startDrawerTerminalDrag } from "./chat/threadContextDrag";
+import type { DrawerMachineTerminalView } from "./terminal/drawerMachineTerminals";
+import { DrawerMachinesPopup, useDrawerMachines } from "./terminal/TerminalMachineMenu";
 import { Button } from "./ui/button";
+import { Menu, MenuTrigger } from "./ui/menu";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useDrawerTerminalMenu } from "./usePaneTabMenu";
 
@@ -55,6 +58,7 @@ function RowButton({
 function TerminalTab({
   tab,
   title,
+  notice,
   selected,
   inSplit,
   canClose,
@@ -63,6 +67,7 @@ function TerminalTab({
 }: {
   readonly tab: ToolTab;
   readonly title: string;
+  readonly notice: string | null;
   readonly selected: boolean;
   /** Whether it shares the drawer with another terminal, beside or below it. */
   readonly inSplit: ThreadTerminalGroup["splitDirection"] | "horizontal" | null;
@@ -83,7 +88,7 @@ function TerminalTab({
       data-terminal-drawer-tab=""
       onContextMenu={openMenu}
       className={cn(
-        "group/terminal-tab flex max-w-56 min-w-0 shrink-0 items-center border-e border-t-2 border-e-border pe-1",
+        "group/terminal-tab flex max-w-80 min-w-0 shrink-0 items-center border-e border-t-2 border-e-border pe-1",
         selected
           ? "border-t-primary bg-(--surface-raised) text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "border-t-transparent text-muted-foreground hover:bg-(--surface-raised) forced-colors:border-t-0",
@@ -100,7 +105,8 @@ function TerminalTab({
         className="flex h-full min-w-0 cursor-pointer select-none items-center gap-1.5 px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <Icon className="size-3.5 shrink-0" />
-        <span className="truncate">{title}</span>
+        <span className="max-w-44 truncate">{title}</span>
+        {notice === null ? null : <span className="shrink-0">· {notice}</span>}
       </button>
       {canClose ? (
         <span
@@ -130,6 +136,7 @@ export function TerminalDrawerTitleRow({
   groups,
   activeTerminalId,
   labels,
+  machineTerminals,
   folded,
   isRunning,
   canOperate,
@@ -148,6 +155,8 @@ export function TerminalDrawerTitleRow({
   readonly groups: ReadonlyArray<ThreadTerminalGroup>;
   readonly activeTerminalId: string;
   readonly labels: ReadonlyMap<string, string>;
+  /** Those of another machine, which stay a tab of that machine wherever they go. */
+  readonly machineTerminals: ReadonlyMap<string, DrawerMachineTerminalView> | undefined;
   readonly folded: boolean;
   readonly isRunning: boolean;
   readonly canOperate: boolean;
@@ -163,6 +172,7 @@ export function TerminalDrawerTitleRow({
   readonly onNew: () => void;
 }) {
   const gt = useGT();
+  const machines = useDrawerMachines(threadRef);
   return (
     <div
       data-terminal-title-row=""
@@ -200,13 +210,20 @@ export function TerminalDrawerTitleRow({
             group.terminalIds.map((terminalId) => (
               <TerminalTab
                 key={terminalId}
-                tab={{ kind: "tool", threadRef, surfaceId: `terminal:${terminalId}` }}
-                title={labels.get(terminalId) ?? gt`Terminal`}
+                tab={{
+                  kind: "tool",
+                  threadRef: machineTerminals?.get(terminalId)?.threadRef ?? threadRef,
+                  surfaceId: `terminal:${terminalId}`,
+                }}
+                title={
+                  machineTerminals?.get(terminalId)?.label ?? labels.get(terminalId) ?? gt`Terminal`
+                }
+                notice={machineTerminals?.get(terminalId)?.notice ?? null}
                 selected={terminalId === activeTerminalId}
                 inSplit={
                   group.terminalIds.length > 1 ? (group.splitDirection ?? "horizontal") : null
                 }
-                canClose={canOperate}
+                canClose={canOperate || machineTerminals?.has(terminalId) === true}
                 onSelect={() => onSelect(terminalId)}
                 onClose={() => onClose(terminalId)}
               />
@@ -214,9 +231,37 @@ export function TerminalDrawerTitleRow({
           )}
         </div>
       )}
-      <RowButton label={newLabel} disabled={!canOperate} onClick={onNew}>
-        <PlusIcon />
-      </RowButton>
+      <div className="flex shrink-0 items-center">
+        <RowButton label={newLabel} disabled={!canOperate} onClick={onNew}>
+          <PlusIcon />
+        </RowButton>
+        {machines.length === 0 ? null : (
+          <Menu>
+            <SharedTooltipTrigger
+              render={
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="icon-micro"
+                      variant="ghost"
+                      aria-label={gt`New terminal on another machine`}
+                    />
+                  }
+                />
+              }
+              label={gt`New terminal on another machine`}
+            >
+              <ChevronDownIcon />
+            </SharedTooltipTrigger>
+            <DrawerMachinesPopup
+              threadRef={threadRef}
+              machines={machines}
+              align="start"
+              onOpenHere={onNew}
+            />
+          </Menu>
+        )}
+      </div>
       {folded && isRunning ? (
         <span className="min-w-0 truncate text-sm text-muted-foreground">
           <T>still running</T>

@@ -47,6 +47,7 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import { buildMessageContext } from "../../lib/composerContextRecords";
+import { readMachineFileCopies } from "../../lib/machineFileCopies";
 import { randomUUID } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useLinkedEnvironments } from "../../state/peerLinks";
@@ -307,13 +308,35 @@ export function useSessionDrafts(input: {
         ),
       );
     }
+    sendInFlightRef.current = true;
+    setSavingKey(routeThreadKey);
+    // The server may send a draft at its time without this app, so its files are copied now.
+    const machineFiles = await settlePromise(() =>
+      readMachineFileCopies({
+        environmentId,
+        prompt,
+        records: contents.environmentContexts,
+        attachmentCount: contents.images.length + contents.files.length,
+      }),
+    ).finally(() => {
+      sendInFlightRef.current = false;
+      setSavingKey(null);
+    });
+    if (machineFiles._tag === "Failure") {
+      return refuse(
+        m(msg("Draft not saved")),
+        draftErrorText(squashAtomCommandFailure(machineFiles), m),
+      );
+    }
     const snapshot = snapshotComposerSend({
       ...contents,
+      environmentContexts: machineFiles.value.records,
+      machineFileCopies: machineFiles.value.copies,
       prompt,
       sendableTerminalContexts,
       replyTo,
     });
-    const { fileBlockReason } = liveAttachmentCapabilities(environmentId, snapshot.files, m);
+    const { fileBlockReason } = liveAttachmentCapabilities(environmentId, snapshot.sentFiles, m);
     if (fileBlockReason !== null) return refuse(m(msg("Draft not saved")), fileBlockReason);
     if (!composer.validateProviderInput(snapshot.messageText)) return false;
 
@@ -374,6 +397,7 @@ export function useSessionDrafts(input: {
     }).finally(() => {
       sendInFlightRef.current = false;
       setSavingKey(null);
+      releaseDraftAttachments(machineFiles.value.copies);
     });
     if (saved._tag === "Failure") {
       if (isAtomCommandInterrupted(saved)) return false;

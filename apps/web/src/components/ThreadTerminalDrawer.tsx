@@ -102,6 +102,7 @@ import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
+import type { DrawerMachineTerminalView } from "./terminal/drawerMachineTerminals";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminal/terminalInputWriter";
 import { useAtomCommand } from "../state/use-atom-command";
 import { preventTerminalCloseShortcut } from "../lib/terminalCloseShortcut";
@@ -516,6 +517,8 @@ export function shouldHandleTerminalExit(
 interface TerminalViewportProps {
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
+  /** The chat it is shown below, when the terminal is not that chat's own. */
+  drawerRef?: ScopedThreadRef | undefined;
   threadId: ThreadId;
   terminalId: string;
   terminalLabel: string;
@@ -552,6 +555,7 @@ export function TerminalViewport(props: TerminalViewportProps) {
 function TerminalSessionViewport({
   advancedTypography,
   threadRef,
+  drawerRef = threadRef,
   threadId,
   terminalId,
   terminalLabel,
@@ -668,7 +672,7 @@ function TerminalSessionViewport({
   const hasHandledExitRef = useRef(false);
   const selectionActionRequestIdRef = useRef(0);
   const readKeybindings = useEffectEvent(() => keybindings);
-  const readThreadShortcutContext = useEffectEvent(() => threadShortcutContext(threadRef));
+  const readThreadShortcutContext = useEffectEvent(() => threadShortcutContext(drawerRef));
   const handleSessionExited = useEffectEvent(() => {
     if (hasTerminalWriteAccess()) onSessionExited();
   });
@@ -762,8 +766,8 @@ function TerminalSessionViewport({
   useLayoutEffect(() => {
     if (terminalRef.current) terminalRef.current.input.readOnly = !canOperateTerminal;
     if (canOperateTerminal && visibleRef.current)
-      consumePendingTerminalFocus(threadRef, terminalId);
-  }, [canOperateTerminal, terminalId, threadRef]);
+      consumePendingTerminalFocus(drawerRef, terminalId);
+  }, [canOperateTerminal, terminalId, drawerRef]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the imperative terminal's hovered link after filesystem metadata or editor permissions change
   useEffect(() => {
@@ -782,8 +786,8 @@ function TerminalSessionViewport({
     visibleRef.current = visible;
     terminalRef.current?.setVisible(visible);
     // A request made while this viewport was hidden could not focus it.
-    if (visible) consumePendingTerminalFocus(threadRef, terminalId);
-  }, [terminalId, threadRef, visible]);
+    if (visible) consumePendingTerminalFocus(drawerRef, terminalId);
+  }, [terminalId, drawerRef, visible]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies font family and size changes to the live Ghostty terminal surface
   useEffect(() => {
@@ -1395,10 +1399,10 @@ function TerminalSessionViewport({
     // waits for the grant or for the viewport to show when it cannot focus yet.
     if (autoFocus && !autoFocusedRef.current) {
       autoFocusedRef.current = true;
-      focusTerminal(threadRef, terminalId);
+      focusTerminal(drawerRef, terminalId);
     }
     const unregister = registerTerminalFocusTarget({
-      threadRef,
+      threadRef: drawerRef,
       terminalId,
       element: mount,
       focus,
@@ -1529,6 +1533,8 @@ interface ThreadTerminalDrawerProps {
   keybindings: ResolvedKeybindingsConfig;
   terminalLabelsById?: ReadonlyMap<string, string>;
   terminalLaunchLocationsById?: ReadonlyMap<string, TerminalLaunchLocation>;
+  /** The terminals below a chat that run on another machine. */
+  machineTerminals?: ReadonlyMap<string, DrawerMachineTerminalView>;
 }
 
 function FloatingTerminalToolbar({ children }: { children: ReactNode }) {
@@ -1596,6 +1602,7 @@ function TerminalSplitPanes({
   advancedTypography,
   threadRef,
   threadId,
+  machineTerminals,
   onAddTerminalContext,
   visible,
   keybindings,
@@ -1610,6 +1617,7 @@ function TerminalSplitPanes({
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
   threadId: ThreadId;
+  machineTerminals: ReadonlyMap<string, DrawerMachineTerminalView> | undefined;
   onAddTerminalContext?: ((selection: TerminalContextSelection) => void) | undefined;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
@@ -1630,6 +1638,7 @@ function TerminalSplitPanes({
     >
       {terminalIds.map((terminalId) => {
         const terminalLaunchLocation = resolveLaunchLocation(terminalId);
+        const machineRef = machineTerminals?.get(terminalId)?.threadRef;
         return (
           <div
             key={terminalId}
@@ -1647,8 +1656,9 @@ function TerminalSplitPanes({
             <div className="h-full">
               <TerminalViewport
                 advancedTypography={advancedTypography}
-                threadRef={threadRef}
-                threadId={threadId}
+                threadRef={machineRef ?? threadRef}
+                drawerRef={machineRef && threadRef}
+                threadId={machineRef?.threadId ?? threadId}
                 terminalId={terminalId}
                 terminalLabel={terminalLabelById.get(terminalId) ?? gt`Terminal`}
                 cwd={terminalLaunchLocation.cwd}
@@ -1807,6 +1817,7 @@ export default function ThreadTerminalDrawer({
   keybindings,
   terminalLabelsById,
   terminalLaunchLocationsById,
+  machineTerminals,
 }: ThreadTerminalDrawerProps) {
   const view = useOwnerWindow();
   const gt = useGT();
@@ -2021,10 +2032,14 @@ export default function ThreadTerminalDrawer({
     onNewTerminal();
   };
   const confirmCloseTerminal = (terminalId: string) => {
-    if (!canOperateTerminal) return;
+    const isMachines = machineTerminals?.has(terminalId) === true;
+    if (!canOperateTerminal && !isMachines) return;
     const label = terminalLabelById.get(terminalId) ?? getTerminalLabel(terminalId, messages);
     void confirmTerminalClose([label], view).then((confirmed) => {
-      if (confirmed && readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)) {
+      if (
+        confirmed &&
+        (isMachines || readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope))
+      ) {
         onCloseTerminal(terminalId, threadRef);
       }
     });
@@ -2179,6 +2194,7 @@ export default function ThreadTerminalDrawer({
       groups={resolvedTerminalGroups}
       activeTerminalId={resolvedActiveTerminalId}
       labels={terminalLabelById}
+      machineTerminals={machineTerminals}
       folded={folded}
       isRunning={isRunning}
       canOperate={canOperateTerminal}
@@ -2338,6 +2354,7 @@ export default function ThreadTerminalDrawer({
                 advancedTypography={advancedTypography}
                 threadRef={threadRef}
                 threadId={threadId}
+                machineTerminals={machineTerminals}
                 onAddTerminalContext={onAddTerminalContext}
                 visible={showsTerminals}
                 keybindings={keybindings}

@@ -3707,7 +3707,7 @@ code {
   }
 }
 
-[data-composer-format-bar] {
+:is([data-composer-format-bar], [data-mention-filter-row]) {
   border-color: var(--chat-composer-contrast-outline);
   /* Solid, as the line round what one writes passes under it. */
   background-color: color-mix(
@@ -3796,7 +3796,7 @@ code {
     color: var(--contrast-foreground);
   }
 
-  [data-composer-format-bar] {
+  :is([data-composer-format-bar], [data-mention-filter-row]) {
     --contrast-foreground: color-mix(
       in oklab,
       color-mix(
@@ -3865,16 +3865,19 @@ code {
     color: inherit;
   }
 
-  [data-composer-answer-tab] {
+  :is([data-composer-answer-tab], [data-mention-filter-tab]) {
     background-color: transparent;
     color: var(--contrast-foreground);
   }
 
-  [data-composer-answer-tab]:hover {
+  :is([data-composer-answer-tab], [data-mention-filter-tab]):hover {
     background-color: var(--workbench-tab-hover-background, transparent);
   }
 
-  [data-composer-answer-tab][aria-selected="true"] {
+  :is([data-composer-answer-tab], [data-mention-filter-tab]):is(
+    [aria-selected="true"],
+    [aria-pressed="true"]
+  ) {
     border-top-color: var(--workbench-tab-active-border-top, var(--primary));
     background-color: var(--workbench-tab-active-background);
     color: var(--workbench-tab-active-foreground);

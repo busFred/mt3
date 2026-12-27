@@ -435,6 +435,15 @@ export function environmentContextReference(
   return { kind: "environment", contextId: record.contextId, label: record.label };
 }
 
+/** A record as a draft holds it: a machine's file is copied anew for each message. */
+export function draftEnvironmentContextRecord(
+  record: EnvironmentContextRecord,
+): EnvironmentContextRecord {
+  if (!record.file?.copy) return { ...record };
+  const { copy: _copy, ...file } = record.file;
+  return { ...record, file };
+}
+
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {
   return {
     version: 1,

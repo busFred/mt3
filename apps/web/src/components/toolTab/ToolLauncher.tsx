@@ -73,7 +73,6 @@ import { needsDeviceSetup } from "../chat/useRightPanelActions";
 import { useSideChat } from "../chat/useSideChat";
 import { recallCheckoutIsRepo } from "../ChatView.logic";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { threadPullRequestPanelTarget } from "../pullRequest/pullRequestDetail.logic";
 import {
@@ -89,8 +88,8 @@ import {
   canStartTerminal,
   type TerminalMachine,
   useTerminalMachines,
-  useTerminalStartLabel,
 } from "../terminal/terminalMachines";
+import { TerminalMachineItems } from "../terminal/TerminalMachineMenu";
 import { openTerminalIds } from "../terminal/threadDrawer";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import {
@@ -474,7 +473,6 @@ function TerminalPlaces({
 }) {
   const gt = useGT();
   const router = useRouter();
-  const startLabel = useTerminalStartLabel();
   const drawerShortcut = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
     "terminal.toggle",
@@ -486,19 +484,7 @@ function TerminalPlaces({
   );
   return (
     <MenuSubPopup className="max-w-md">
-      {machines.map((machine) => (
-        <MenuItem
-          key={machine.environmentId}
-          disabled={!canStartTerminal(machine)}
-          onClick={() => onOpen(machine)}
-        >
-          <EnvironmentMachineIcon aria-hidden kind={machine.kind} />
-          <MenuItemLabel dir="auto">
-            {machine.start === "chat" ? <b>{machine.label}</b> : machine.label}
-          </MenuItemLabel>
-          <MenuItemDetail>{startLabel(machine)}</MenuItemDetail>
-        </MenuItem>
-      ))}
+      <TerminalMachineItems machines={machines} onOpen={onOpen} />
       {machines.filter(canStartTerminal).map((machine) => (
         <RunningMachineTerminals key={machine.environmentId} machine={machine} paneId={paneId} />
       ))}

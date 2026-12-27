@@ -268,6 +268,7 @@ const savedContent = (prompt: string) => ({
   previewAnnotations: [],
   threadContexts: [],
   environmentContexts: [],
+  machineFileCopies: [],
 });
 
 const promptOf = (ref: ComposerThreadTarget) =>

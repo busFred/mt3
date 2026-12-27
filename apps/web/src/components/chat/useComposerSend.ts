@@ -110,6 +110,7 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
+import { readMachineFileCopies } from "../../lib/machineFileCopies";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
@@ -479,7 +480,8 @@ export function useComposerSend(input: ComposerSendInput) {
     composer.resetCursorState({ prompt, ...cursorState });
     return true;
   };
-  const onSend = async (
+  const send = async (
+    keepForRelease: (copies: ReadonlyArray<ComposerFileAttachment>) => void,
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
     submissionIntent: ComposerSubmissionIntent = "foreground",
@@ -671,6 +673,52 @@ export function useComposerSend(input: ComposerSendInput) {
         };
       }
     }
+    let machineFileCopies: ReadonlyArray<ComposerFileAttachment> = [];
+    if (sendCtx?.environmentContexts.some(({ file }) => file) && !answeringQuestion) {
+      const { environmentContexts, images, files } = sendCtx;
+      const draftBeforeCopies = useComposerDraftStore
+        .getState()
+        .getComposerDraft(composerDraftTarget);
+      sendInFlightRef.current = true;
+      const showsWait = isCurrentRouteThread() && !queuedRunEdit.isEditing;
+      if (showsWait) beginLocalDispatch();
+      const read = await settlePromise(() =>
+        readMachineFileCopies({
+          environmentId,
+          prompt: promptAtSend,
+          records: environmentContexts,
+          attachmentCount: images.length + files.length,
+        }),
+      ).finally(() => {
+        sendInFlightRef.current = false;
+        if (showsWait && isCurrentRouteThread()) resetLocalDispatch();
+      });
+      if (read._tag === "Failure") {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Message not sent")),
+            description: thrownErrorMessage(squashAtomCommandFailure(read), m) ?? undefined,
+          }),
+        );
+        return;
+      }
+      if (
+        composerDraftContentChanged(
+          draftBeforeCopies,
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        )
+      ) {
+        setThreadError(
+          activeThread.id,
+          m(msg("Draft changed while preparing this message. Review it and send again.")),
+        );
+        return;
+      }
+      machineFileCopies = read.value.copies;
+      keepForRelease(machineFileCopies);
+      sendCtx = { ...sendCtx, environmentContexts: [...read.value.records] };
+    }
     const startDraftAttachmentUploads = (
       attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
     ) => {
@@ -750,11 +798,12 @@ export function useComposerSend(input: ComposerSendInput) {
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
+        machineFileCopies,
         prompt,
         sendableTerminalContexts,
         replyTo,
       });
-      const capabilities = liveAttachmentCapabilities(environmentId, snapshot.files, m);
+      const capabilities = liveAttachmentCapabilities(environmentId, snapshot.sentFiles, m);
       if (capabilities.fileBlockReason !== null) {
         setThreadError(activeThread.id, capabilities.fileBlockReason);
         return;
@@ -949,6 +998,7 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotations: composerPreviewAnnotations,
           threadContexts: composerThreadContexts,
           environmentContexts: composerEnvironmentContexts,
+          machineFileCopies,
           replyTo,
         },
         setThreadError,
@@ -1090,10 +1140,11 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      machineFileCopies,
       replyTo,
     });
     const {
-      files: composerFilesSnapshot,
+      sentFiles: composerFilesSnapshot,
       attachments: composerAttachmentsSnapshot,
       terminalContexts: composerTerminalContextsSnapshot,
       previewAnnotations: composerPreviewAnnotationsSnapshot,
@@ -1396,7 +1447,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (approvalsToDecline.length > 0 || approvalFeedbackTarget !== undefined) {
       // A draft edited since send, or a paste still landing in it, is no longer the message
       // the user sent.
-      const attachmentIdsAtSend = composerAttachmentsSnapshot.map((attachment) => attachment.id);
+      const attachmentIdsAtSend = [...composerImages, ...composerFiles].map(({ id }) => id);
       // A direct annotation send writes its image and reference into the draft as it sends,
       // so the live draft may still lack them; anything else differing is a real edit.
       const annotationImageId = directAnnotation?.image?.id;
@@ -1895,7 +1946,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         const failedFiles = new Map<string, File>();
         const standaloneReferences: string[] = [];
-        for (const attachment of composerAttachmentsSnapshot) {
+        for (const attachment of [...sendSnapshot.images, ...sendSnapshot.files]) {
           const record = copyableAttachmentContextRecord(
             attachment,
             readAttachmentUpload(attachment.id),
@@ -2034,6 +2085,21 @@ export function useComposerSend(input: ComposerSendInput) {
     }
   };
 
+  const onSend = async (
+    ...args: Parameters<typeof send> extends [unknown, ...infer Rest] ? Rest : never
+  ) => {
+    let copies: ReadonlyArray<ComposerFileAttachment> = [];
+    try {
+      await send(
+        (read) => {
+          copies = read;
+        },
+        ...args,
+      );
+    } finally {
+      releaseDraftAttachments(copies);
+    }
+  };
   const onSendLatest = useStableCallback(onSend);
   const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
   // Auto balance can move a draft to another machine, and so to another key, while it stays open.

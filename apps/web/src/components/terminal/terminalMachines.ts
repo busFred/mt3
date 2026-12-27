@@ -8,7 +8,7 @@ import { useGT } from "gt-react";
 import { useProjects } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentsWithScope } from "../../state/session";
-import { projectKeyOf } from "../../workspaces/sameProject";
+import { projectCopyOn } from "../../workspaces/sameProject";
 
 interface MachineInput {
   readonly environmentId: EnvironmentId;
@@ -41,7 +41,6 @@ export function terminalMachines(input: {
   readonly first: EnvironmentId | null;
 }): ReadonlyArray<TerminalMachine> {
   const { project, chatEnvironmentId, first } = input;
-  const key = project?.repositoryIdentity ? projectKeyOf(project) : null;
   const rows = input.machines.map(
     ({ environmentId, label, kind, connected, allowed, homeDirectory }): TerminalMachine => {
       const machine = { environmentId, label, kind };
@@ -49,16 +48,7 @@ export function terminalMachines(input: {
       if (!allowed) return { ...machine, start: "denied", cwd: null };
       if (project !== null && environmentId === chatEnvironmentId)
         return { ...machine, start: "chat", cwd: null };
-      const copy =
-        key === null
-          ? undefined
-          : input.projects.find(
-              (candidate) =>
-                candidate.environmentId === environmentId &&
-                !candidate.archivedAt &&
-                candidate.repositoryIdentity != null &&
-                projectKeyOf(candidate) === key,
-            );
+      const copy = project ? projectCopyOn(input.projects, project, environmentId) : undefined;
       if (copy) return { ...machine, start: "project", cwd: copy.workspaceRoot };
       return homeDirectory === null
         ? { ...machine, start: "outdated", cwd: null }

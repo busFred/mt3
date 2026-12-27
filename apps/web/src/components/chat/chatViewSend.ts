@@ -33,6 +33,7 @@ import {
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
+  machineFileCopyIds,
 } from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -253,7 +254,12 @@ export async function restoreMessageToDraft(input: {
   readonly beforeWrite?: () => Promise<ReadonlyArray<string>>;
 }): Promise<RestoredMessage> {
   const m = await getMessages();
-  const { message, environmentId, draftTarget } = input;
+  const { environmentId, draftTarget } = input;
+  const copyIds = machineFileCopyIds(input.message.context?.records);
+  const message = {
+    ...input.message,
+    attachments: input.message.attachments?.filter(({ id }) => !copyIds.has(id)),
+  };
   try {
     if (input.composerHasPendingAttachments) {
       throw new Error(m(msg("Wait for attachments to finish preparing, then try again.")));

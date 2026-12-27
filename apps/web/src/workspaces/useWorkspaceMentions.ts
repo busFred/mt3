@@ -19,7 +19,7 @@ import { basenameOfPath } from "../pierre-icons";
 import { projectEnvironment } from "../state/projects";
 import { useDebouncedValue } from "../state/queries";
 import { useWorkspace } from "./data";
-import { joinedPath } from "./joinedPath";
+import { joinedPath } from "@t3tools/shared/path";
 import { workspaceMembership, workspaceThreads } from "./members";
 import { useMentionsElsewhere } from "./useMentionsElsewhere";
 import { useWorkspaceWindow } from "./windows";

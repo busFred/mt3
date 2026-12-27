@@ -2,6 +2,7 @@ import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { MACHINE_TERMINALS_THREAD_ID } from "@t3tools/contracts/terminal";
 import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
@@ -26,6 +27,11 @@ import { useProject, useThreadWorkspace } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import {
+  drawerTerminalOwner,
+  splitDrawerMachineTerminal,
+  useDrawerMachineTerminals,
+} from "./terminal/drawerMachineTerminals";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 import { Button } from "./ui/button";
@@ -117,7 +123,12 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
     );
   }
+  const machineTerminals = useDrawerMachineTerminals(terminalUiState);
+  for (const [terminalId, { label, notice }] of machineTerminals)
+    terminalLabelsById.set(terminalId, notice === null ? label : `${label} · ${notice}`);
   const terminalLaunchLocationsById = new Map<string, TerminalLaunchLocationWithEnv>();
+  for (const [terminalId, { cwd }] of machineTerminals)
+    terminalLaunchLocationsById.set(terminalId, { cwd, worktreePath: null, runtimeEnv: {} });
   for (const session of drawerTerminalSessions) {
     const summary = session.state.summary;
     if (!project || !summary) continue;
@@ -187,12 +198,14 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     if (next) requestWorkspaceContentFocus(view.document);
     else focusActiveDrawerTerminal(threadRef);
   };
-  const splitTerminal = useStableCallback(() =>
-    launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId)),
-  );
-  const splitTerminalVertical = useStableCallback(() =>
-    launchDrawerTerminal((terminalId) => storeSplitTerminalVertical(threadRef, terminalId)),
-  );
+  const splitTerminal = useStableCallback(() => {
+    if (splitDrawerMachineTerminal(threadRef, "horizontal")) return;
+    launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId));
+  });
+  const splitTerminalVertical = useStableCallback(() => {
+    if (splitDrawerMachineTerminal(threadRef, "vertical")) return;
+    launchDrawerTerminal((terminalId) => storeSplitTerminalVertical(threadRef, terminalId));
+  });
   const createNewTerminal = useStableCallback(() =>
     launchDrawerTerminal((terminalId) => storeNewTerminal(threadRef, terminalId)),
   );
@@ -204,8 +217,10 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   };
 
   const closeTerminal = useStableCallback((terminalId: string) => {
-    if (!terminalActions.canWrite()) return;
-    terminalActions.closeTerminalSession(terminalId);
+    const owner = drawerTerminalOwner(terminalUiState, threadRef, terminalId);
+    // The tab of a machine that is away closes too; its shell is then listed as still running.
+    if (owner === threadRef && !terminalActions.canWrite()) return;
+    terminalActions.closeTerminalSession(terminalId, owner);
     storeCloseTerminal(threadRef, terminalId);
     if (visible) focusActiveDrawerTerminal(threadRef);
   });
@@ -244,6 +259,15 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
 
   return (
     <ThreadTerminalDrawer.Ready>
+      {[
+        ...new Set([...machineTerminals.values()].map((entry) => entry.threadRef.environmentId)),
+      ].map((environmentId) => (
+        <DrawerMachineTerminalReconciler
+          key={environmentId}
+          threadRef={threadRef}
+          environmentId={environmentId}
+        />
+      ))}
       <div
         inert={!visible}
         className={cn(
@@ -256,7 +280,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
           active && visible && "[[data-panel-animations=true]_&]:starting:grid-rows-[0fr]!",
         )}
       >
-        <div className={cn("min-h-0 overflow-clip", visible && "[overflow-clip-margin:8px]")}>
+        <div
+          className={cn("min-h-0 min-w-0 overflow-clip", visible && "[overflow-clip-margin:8px]")}
+        >
           <ThreadTerminalDrawer
             threadRef={threadRef}
             threadId={threadId}
@@ -266,14 +292,18 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             visible={visible}
             folded={folded}
             onFoldedChange={setFolded}
-            isRunning={drawerTerminalSessions.some(
-              ({ state }) => state.summary?.hasRunningSubprocess === true,
-            )}
+            isRunning={
+              drawerTerminalSessions.some(
+                ({ state }) => state.summary?.hasRunningSubprocess === true,
+              ) || [...machineTerminals.values()].some((entry) => entry.isRunning)
+            }
             height={terminalUiState.terminalHeight}
             composerHeight={composerHeight}
             // Known-session order is MRU and changes on focus; persisted store order keeps sidebar labels stable.
             terminalIds={
-              canOperateTerminal ? terminalUiState.terminalIds : serverOrderedTerminalIds
+              canOperateTerminal
+                ? terminalUiState.terminalIds
+                : [...serverOrderedTerminalIds, ...machineTerminals.keys()]
             }
             activeTerminalId={terminalUiState.activeTerminalId}
             terminalGroups={terminalUiState.terminalGroups}
@@ -294,12 +324,37 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             onAddTerminalContext={handleAddTerminalContext}
             terminalLabelsById={terminalLabelsById}
             terminalLaunchLocationsById={terminalLaunchLocationsById}
+            machineTerminals={machineTerminals}
           />
         </div>
       </div>
     </ThreadTerminalDrawer.Ready>
   );
 });
+
+/** Drops a drawer's terminals that ended on another machine while their viewport was hidden. */
+function DrawerMachineTerminalReconciler({
+  threadRef,
+  environmentId,
+}: {
+  threadRef: ScopedThreadRef;
+  environmentId: EnvironmentId;
+}) {
+  const metadata = useTerminalDrawerSessions(environmentId, MACHINE_TERMINALS_THREAD_ID);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- feeds the machine's terminal list into the terminal UI store, which drops the ones it no longer lists
+  useEffect(() => {
+    if (!metadata) return;
+    useTerminalUiStateStore.getState().reconcileMachineTerminals(
+      threadRef,
+      environmentId,
+      metadata.sessions.map((session) => session.target.terminalId),
+      metadata.snapshotId,
+    );
+  }, [metadata, threadRef, environmentId]);
+
+  return null;
+}
 
 export interface PersistentThreadTerminalPanelProps {
   visible: boolean;

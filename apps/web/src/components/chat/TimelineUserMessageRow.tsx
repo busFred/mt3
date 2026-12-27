@@ -23,6 +23,7 @@ import {
   replaceComposerContextReferences,
   collectComposerContextReferences,
   formatComposerContextReference,
+  machineFileCopyIds,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { memo, use, useState, type ReactNode } from "react";
@@ -713,7 +714,10 @@ function UserTimelineRow({
     previewUrlsById.get(attachment.id),
   );
   const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
-  const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
+  const copyIds = machineFileCopyIds(row.message.context?.records);
+  const userFiles = (row.message.attachments ?? [])
+    .filter(isFileAttachment)
+    .filter(({ id }) => !copyIds.has(id));
   const userVideos = userFiles.filter(isVideoAttachment);
   const userAudio = userFiles.filter(
     (file) =>

@@ -1967,6 +1967,22 @@ it("keeps a terminal on another machine, which belongs to no chat, as a tab unti
   await vi.waitFor(() => expect(shownGroups()).toEqual(withTerminal), FIRST_DRAW);
   await vi.waitFor(() => expect(attached.at(-1)).toMatchObject({ terminalId, on: other }));
 
+  // Below the chat it is the same shell on that machine, and it comes back up as it was.
+  const drawerTab = page
+    .getByRole("tablist", { name: "Terminals" })
+    .getByRole("tab", { name: terminalTab });
+  await userEvent.click(page.getByRole("tab", { name: terminalTab }), { button: "right" });
+  await userEvent.click(page.getByText("Move below the chat"));
+  await expect.element(drawerTab).toBeVisible();
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}] Terminal 1`]));
+  await userEvent.click(drawerTab, { button: "right" });
+  await userEvent.click(page.getByText("Open to the side"));
+  await vi.waitFor(() => expect(shownGroups()[1]).toBe(`*[${terminalTab}]`));
+  expect(attached.every((input) => input.terminalId === terminalId && input.on === other)).toBe(
+    true,
+  );
+  expect(attached.at(-1)).toMatchObject({ cwd: "/workspace/render" });
+
   await userEvent.click(page.getByRole("button", { name: `Close ${terminalTab}` }));
   await userEvent.click(page.getByRole("alertdialog").getByRole("button").last());
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Terminal 1]`]));

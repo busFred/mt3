@@ -25,6 +25,7 @@ import {
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
+import { parseMentionFilter, type MentionKind } from "@t3tools/shared/composerTrigger";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { matchesPullRequestQuery } from "@t3tools/shared/pullRequestComposerTrigger";
 
@@ -49,7 +50,9 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/state/queries";
 import { rankPullRequestMatches } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
-import { matchComposerModelItems } from "./composerModelMentions";
+import { hasMentionableModels, matchComposerModelItems } from "./composerModelMentions";
+import { MENTION_KIND_LABELS, type MentionFilterRowModel } from "./MentionFilterRow";
+import { useMentionMachines } from "./mentionMachines";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
@@ -57,6 +60,7 @@ import {
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
 import { threadOpens } from "~/state/threadOpens";
+import { foldName } from "~/workspaces/sameProject";
 import { useWorkspaceMentions } from "~/workspaces/useWorkspaceMentions";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
@@ -69,6 +73,12 @@ const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
 const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
+const ELSEWHERE_FILTER_LABEL = msg("Files on another machine");
+const ELSEWHERE_FILTER_DESCRIPTION = msg("type its name");
+const ELSEWHERE_FILTER_HINT = msg({ context: "typed filter with a placeholder" })`@:file{machine}`;
+const HERE_DESCRIPTION = msg("this chat's machine");
+const OFFLINE_DESCRIPTION = msg("not connected");
+const MISSING_DESCRIPTION = msg("project not there");
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
@@ -79,6 +89,7 @@ export function useComposerMenuItems({
   linkedEnvironments,
   gitCwd,
   activeThreadId,
+  activeProjectId,
   pullRequestProjectId,
   pullRequestRepository,
   threadPullRequests,
@@ -103,6 +114,7 @@ export function useComposerMenuItems({
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly gitCwd: string | null;
   readonly activeThreadId: ThreadId | null;
+  readonly activeProjectId: ProjectId | null;
   readonly pullRequestProjectId: ProjectId | null;
   readonly pullRequestRepository: string | null;
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
@@ -130,8 +142,13 @@ export function useComposerMenuItems({
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
+  const mentionFilter = parseMentionFilter(
+    composerTrigger?.kind === "path" ? composerTrigger.query : "",
+  );
   const pathTriggerQuery =
-    composerTrigger?.kind === "path" ? composerSearchQuery(composerTrigger) : "";
+    composerTrigger?.kind === "path"
+      ? parseMentionFilter(composerSearchQuery(composerTrigger)).query
+      : "";
   const pullRequestTriggerQuery =
     composerTrigger?.kind === "pull-request" ? composerTrigger.query : "";
   const pullRequestTextQuery =
@@ -144,12 +161,43 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
+  const isFiltered = mentionFilter.kind !== null;
+  const searches = (kind: MentionKind) =>
+    isPathTrigger &&
+    mentionFilter.stage === "search" &&
+    (mentionFilter.kind === null || mentionFilter.kind === kind);
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   const projects = useProjects();
+  // An answer to an agent's question carries no files of other machines.
+  const mentionMachines = useMentionMachines({
+    isOpen: isPathTrigger && !answersQuestion,
+    environmentId,
+    gitCwd,
+    projects,
+    project: projects.find(
+      (project) => project.environmentId === environmentId && project.id === activeProjectId,
+    ),
+  });
+  const offersMentionMachines = gitCwd !== null && mentionMachines.length > 1;
+  const namedMachine = mentionFilter.machine;
+  const mentionMachine =
+    namedMachine === null
+      ? undefined
+      : mentionMachines.find(({ name }) => foldName(name) === foldName(namedMachine));
+  const isFileSearchElsewhere =
+    namedMachine !== null && mentionMachine?.environmentId !== environmentId;
+  const fileEnvironmentId = isFileSearchElsewhere
+    ? (mentionMachine?.environmentId ?? null)
+    : environmentId;
+  const fileCwd = !isFileSearchElsewhere
+    ? gitCwd
+    : mentionMachine?.connected
+      ? mentionMachine.cwd
+      : null;
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   const { isPending: isThreadSearchPending } = useThreadSearch(
-    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
+    searches("session") ? [environmentId, ...linkedEnvironments.keys()] : [],
     pathTriggerQuery,
     { titlesOnly: true },
   );
@@ -160,16 +208,20 @@ export function useComposerMenuItems({
   const mentions = useWorkspaceMentions({
     environmentId,
     gitCwd,
-    query: isPathTrigger ? pathTriggerQuery : null,
+    query: !isPathTrigger
+      ? null
+      : searches("file") && !isFileSearchElsewhere
+        ? pathTriggerQuery
+        : "",
     threads: environmentThreadShells,
     projects,
     canAddProjects: !answersQuestion,
   });
   const workspaceEntries = useComposerPathSearch(
     {
-      environmentId,
-      cwd: isPathTrigger ? gitCwd : null,
-      query: isPathTrigger ? pathTriggerQuery : null,
+      environmentId: fileEnvironmentId,
+      cwd: searches("file") ? fileCwd : null,
+      query: searches("file") ? pathTriggerQuery : null,
     },
     messages,
   );
@@ -237,24 +289,107 @@ export function useComposerMenuItems({
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
 
+  const mentionKinds: ReadonlyArray<MentionKind> = [
+    ...(gitCwd === null ? [] : (["file"] as const)),
+    "session",
+    "project",
+    ...(hasMentionableModels(modelMentions) ? (["model"] as const) : []),
+  ];
+  const mentionFilterRow: MentionFilterRowModel | null = isPathTrigger
+    ? {
+        filter: mentionFilter,
+        kinds: mentionKinds,
+        environmentId,
+        machines: offersMentionMachines ? mentionMachines : [],
+        machine: mentionMachine,
+      }
+    : null;
+
   const results = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
+      if (mentionFilter.stage === "machines") {
+        return mentionMachines
+          .filter(({ name }) => foldName(name).includes(foldName(mentionFilter.query)))
+          .map((machine) => ({
+            id: `filter:machine:${machine.environmentId}`,
+            type: "filter",
+            query: `:file{${machine.name}} `,
+            mentionKind: null,
+            machine: machine.kind,
+            isOffline: !machine.connected,
+            label: machine.name,
+            description:
+              machine.environmentId === environmentId
+                ? messages(HERE_DESCRIPTION)
+                : !machine.connected
+                  ? messages(OFFLINE_DESCRIPTION)
+                  : machine.cwd === null
+                    ? messages(MISSING_DESCRIPTION)
+                    : "",
+            hint: "",
+          }));
+      }
+      if (mentionFilter.stage === "filters") {
+        const typed = mentionFilter.query.toLowerCase();
+        const filters: ComposerCommandItem[] = mentionKinds
+          .filter((kind) => kind.startsWith(typed))
+          .map((kind) => ({
+            id: `filter:${kind}`,
+            type: "filter",
+            query: `:${kind} `,
+            mentionKind: kind,
+            machine: "server",
+            label: messages(MENTION_KIND_LABELS[kind]),
+            description: "",
+            hint: `@:${kind}`,
+          }));
+        if (offersMentionMachines && "file".startsWith(typed)) {
+          filters.push({
+            id: "filter:elsewhere",
+            type: "filter",
+            query: ":file{",
+            mentionKind: null,
+            machine: "server",
+            label: messages(ELSEWHERE_FILTER_LABEL),
+            description: messages(ELSEWHERE_FILTER_DESCRIPTION),
+            hint: messages(ELSEWHERE_FILTER_HINT),
+          });
+        }
+        return filters;
+      }
+      const { searchedTarget } = workspaceEntries;
+      const fileMachine =
+        isFileSearchElsewhere && mentionMachine && searchedTarget.cwd !== null
+          ? {
+              environmentId: mentionMachine.environmentId,
+              cwd: searchedTarget.cwd,
+              label: mentionMachine.name,
+            }
+          : undefined;
+      // Until the debounced search follows, its entries are still those of the machine before.
+      const fileEntries =
+        searches("file") && searchedTarget.environmentId === fileEnvironmentId
+          ? workspaceEntries.entries
+          : [];
       return [
-        ...matchComposerThreadItems(
-          {
-            shells: mentions.threads,
-            environmentId,
-            linkedEnvironments,
-            excludeThreadId: activeThreadId,
-            query: pathTriggerQuery,
-            now,
-            threadOpens,
-          },
-          messages,
-        ).map(mentions.withProject),
+        ...(searches("session")
+          ? matchComposerThreadItems(
+              {
+                shells: mentions.threads,
+                environmentId,
+                linkedEnvironments,
+                excludeThreadId: activeThreadId,
+                query: pathTriggerQuery,
+                now,
+                threadOpens,
+                isFiltered,
+              },
+              messages,
+            ).map(mentions.withProject)
+          : []),
         // An answer to an agent's question carries thread links, not machines.
-        ...(questionAttachmentTarget === null && offersMachines
+        ...(questionAttachmentTarget === null && offersMachines && !isFiltered
           ? matchComposerEnvironmentItems(
               {
                 environments: mentionableEnvironments,
@@ -265,32 +400,39 @@ export function useComposerMenuItems({
               messages,
             )
           : []),
-        ...matchComposerModelItems({
-          instanceEntries: modelMentions.instanceEntries,
-          modelOptionsByInstance: modelMentions.modelOptionsByInstance,
-          query: pathTriggerQuery,
-        }),
-        ...matchComposerProjectItems({
-          projects: mentions.projects,
-          environmentId,
-          query: pathTriggerQuery,
-        }).map((item) => ({
+        ...(searches("model")
+          ? matchComposerModelItems({ ...modelMentions, query: pathTriggerQuery, isFiltered })
+          : []),
+        ...(searches("project")
+          ? matchComposerProjectItems({
+              projects: mentions.projects,
+              environmentId,
+              query: pathTriggerQuery,
+              isFiltered,
+            })
+          : []
+        ).map((item) => ({
           ...item,
           pathKind: "directory" as const,
           searchTarget: { environmentId, cwd: gitCwd, query: pathTriggerQuery.trim() },
         })),
-        ...workspaceEntries.entries.map((entry) => ({
+        ...fileEntries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,
-          path: projectPanelPath(entry.path),
+          path: fileMachine ? entry.path : projectPanelPath(entry.path),
+          ...(fileMachine ? { onMachine: fileMachine } : {}),
           pathKind: entry.kind,
-          searchTarget: workspaceEntries.searchedTarget,
+          searchTarget: searchedTarget,
           label: basenameOfPath(entry.path).normalize("NFC"),
           description: entry.path
             .slice(0, Math.max(0, entry.path.lastIndexOf("/")))
             .normalize("NFC"),
         })),
-        ...mentions.items,
+        ...mentions.items.filter((item) =>
+          item.type === "search-all"
+            ? mentionFilter.kind !== "model" && !isFileSearchElsewhere
+            : searches("file"),
+        ),
       ];
     }
     if (composerTrigger.kind === "slash-command") {
@@ -487,13 +629,35 @@ export function useComposerMenuItems({
     }
     return [];
   })();
-  const { items, trigger: settledTrigger } = settleComposerSearch({
-    trigger: composerTrigger,
+  // The filter is not part of the name that is looked for.
+  const searchTrigger =
+    composerTrigger?.kind === "path" && mentionFilter.stage === "search"
+      ? {
+          ...composerTrigger,
+          query: mentionFilter.query,
+          ...(composerTrigger.searchQuery === undefined ? {} : { searchQuery: pathTriggerQuery }),
+        }
+      : null;
+  const { items, trigger: settledSearch } = settleComposerSearch({
+    trigger: searchTrigger,
     results,
     isPending: workspaceEntries.isPending || isThreadSearchPending,
   });
+  const withFilter = (trigger: ComposerTrigger): ComposerTrigger => ({
+    ...trigger,
+    query: mentionFilter.prefix + trigger.query,
+    ...(trigger.searchQuery === undefined
+      ? {}
+      : { searchQuery: mentionFilter.prefix + trigger.searchQuery }),
+  });
+  const settledTrigger =
+    settledSearch === searchTrigger
+      ? composerTrigger
+      : settledSearch === null
+        ? null
+        : withFilter(settledSearch);
   const isLoading =
-    (composerTriggerKind === "path" && (workspaceEntries.isPending || mentions.isPending)) ||
+    (searches("file") && (workspaceEntries.isPending || mentions.isPending)) ||
     ((composerTriggerKind === "skill" || composerTriggerKind === "slash-command") &&
       workspaceSkillsScanning) ||
     (composerTriggerKind === "pull-request" &&
@@ -521,10 +685,30 @@ export function useComposerMenuItems({
         ? gt`No pull request matches ${{ query: composerTrigger.query }}.`
         : gt`No pull requests found in this repository.`;
     }
-    return composerTriggerKind === "path"
-      ? gt`No matching files or folders.`
-      : gt`No matching command.`;
+    if (composerTriggerKind !== "path") return gt`No matching command.`;
+    if (mentionFilter.stage === "machines") {
+      return gt`No machine matches ${{ query: mentionFilter.query }}.`;
+    }
+    if (namedMachine !== null && isFileSearchElsewhere) {
+      const machine = mentionMachine?.name ?? namedMachine;
+      if (!mentionMachine) return gt`No machine is called ${{ machine }}.`;
+      if (!mentionMachine.connected) return gt`${{ machine }} is not connected.`;
+      if (mentionMachine.cwd === null) return gt`This project is not on ${{ machine }}.`;
+    }
+    switch (mentionFilter.kind) {
+      case "session":
+        return isThreadSearchPending ? gt`Searching sessions...` : gt`No matching sessions.`;
+      case "project":
+        return gt`No matching projects.`;
+      case "model":
+        return gt`No matching models.`;
+      default:
+        return (
+          (isFileSearchElsewhere ? workspaceEntries.error : null) ??
+          gt`No matching files or folders.`
+        );
+    }
   })();
 
-  return { items, settledTrigger, isLoading, emptyState };
+  return { items, settledTrigger, isLoading, emptyState, mentionFilterRow };
 }
