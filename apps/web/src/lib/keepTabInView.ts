@@ -6,9 +6,10 @@ import { observeResize } from "./observeResize";
  * or its tabs change size. Not once the user scrolled it away.
  */
 export function keepTabInView(tab: HTMLElement | null): (() => void) | undefined {
-  const strip = tab?.closest<HTMLElement>("[data-chat-pane-tabs]");
   const list = tab?.closest<HTMLElement>("[role=tablist]");
-  if (!tab || !strip || !list) return;
+  if (!tab || !list) return;
+  // The terminals' list scrolls itself.
+  const strip = tab.closest<HTMLElement>("[data-chat-pane-tabs]") ?? list;
   const isInView = () => {
     const own = tab.getBoundingClientRect();
     const view = strip.getBoundingClientRect();
@@ -20,7 +21,7 @@ export function keepTabInView(tab: HTMLElement | null): (() => void) | undefined
     keep = isInView();
   };
   strip.addEventListener("scroll", onScroll, { passive: true });
-  const stopObserving = observeResize([strip, list], () => {
+  const stopObserving = observeResize([...new Set([strip, list, tab])], () => {
     if (keep && !isInView()) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
   return () => {

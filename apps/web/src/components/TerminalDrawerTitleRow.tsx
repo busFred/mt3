@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import type { ToolTab } from "../chatPaneLayout.logic";
 import { openContextMenuFromKeyboard } from "../contextMenuSource";
+import { keepTabInView } from "../lib/keepTabInView";
 import { cn } from "../lib/utils";
 import type { ThreadTerminalGroup } from "../types";
 import { startDrawerTerminalDrag } from "./chat/threadContextDrag";
@@ -88,6 +89,7 @@ function TerminalTab({
         : SquareSplitHorizontalIcon;
   return (
     <div
+      ref={selected ? keepTabInView : undefined}
       data-terminal-drawer-tab=""
       onContextMenu={openMenu}
       className={cn(
