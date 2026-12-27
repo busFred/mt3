@@ -617,6 +617,19 @@ export const removedKeyAtom = Atom.make((get) =>
 ).pipe(Atom.withLabel("machines:removed-key"));
 
 /**
+ * Whether all that can tell of removals has answered: the user's other machines, or the app's own
+ * where it is the only one of theirs.
+ */
+export const knowsRemovalsAtom = Atom.make((get) => {
+  if (get(lookedAroundAtom)) return true;
+  const local = get(localEnvironmentIdAtom);
+  if (local === null || !get(everywhereLoadedAtom)) return false;
+  if ((get(mineStore.atom) ?? []).some((id) => id !== local)) return false;
+  const own = get(environmentPresentations.presentationsAtom).get(local);
+  return own?.connection.phase === "connected" && own.serverConfig !== null;
+}).pipe(Atom.withLabel("machines:knows-removals"));
+
+/**
  * Drops removed computers from this window's own connections, whichever device removed them. Not
  * run when one is added: until its code went through, it still counts as removed.
  */

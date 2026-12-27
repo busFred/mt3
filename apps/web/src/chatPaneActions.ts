@@ -1512,17 +1512,19 @@ export async function closeThreadChat(router: AnyRouter, threadRef: ScopedThread
     const place = closedPlaces.get(key);
     if (place?.paneId === pane.id) places.push({ bar, place });
   }
-  if (places.length === 0) return null;
-  return () => reopenThreadChat(router, threadRef, places.slice(0, -1));
+  return places.length === 0 ? null : () => reopenThreadChat(router, threadRef, places);
 }
 
-/** Puts a chat back where it was closed last, and in the `others` whose windows are still open. */
+/** Puts a chat back in every place whose window is still open, and shows it in the one in use. */
 async function reopenThreadChat(
   router: AnyRouter,
   threadRef: ScopedThreadRef,
-  others: ReadonlyArray<{ readonly bar: string; readonly place: ClosedPaneTab }>,
+  places: ReadonlyArray<{ readonly bar: string; readonly place: ClosedPaneTab }>,
 ) {
-  for (const { bar, place } of others) {
+  const inUse = paneWindowInUse();
+  const shown = places.find(({ place }) => paneWindowId(place.paneId) === inUse) ?? places.at(-1)!;
+  for (const { bar, place } of places) {
+    if (place === shown.place) continue;
     const windowId = findBarWindow(currentPaneLayouts(), bar);
     if (windowId === undefined || windowId !== paneWindowId(place.paneId)) continue;
     updatePaneLayouts((layouts) =>
@@ -1535,10 +1537,13 @@ async function reopenThreadChat(
         : layouts,
     );
   }
-  if (isChatOpenInPanes(threadRef)) return;
+  const target = threadChatTarget(threadRef);
+  const windowId = paneWindowId(shown.place.paneId);
+  if (findPaneTabWindow(currentPaneLayouts(), target, windowId) !== undefined) return;
+  closedPlaces.set(chatTabKey(target), shown.place);
   const state = restoreClosedTab(router, { kind: "chat", threadRef });
   if (state === null) return;
-  await (mainRouter ?? router).navigate({ ...chatPaneRoute(threadChatTarget(threadRef)), state });
+  await (mainRouter ?? router).navigate({ ...chatPaneRoute(target), state });
 }
 
 /** Closes any tab as the user does, from its button or the close shortcut. */

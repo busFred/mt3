@@ -1,12 +1,11 @@
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 
 const KEY = "t3code:opened-queued-messages";
 const Opened = Schema.Record(Schema.String, Schema.Number);
-/** An edit that ended elsewhere leaves its entry behind; only the latest are worth keeping. */
-const MOST = 50;
 
 /**
  * When the queued message of an edit was last written as the edit opened it. It is kept beside the
@@ -18,10 +17,12 @@ export function readOpenedAt(draftId: string): DateTime.Utc | undefined {
 }
 
 export function rememberOpenedAt(draftId: string, openedAt: DateTime.Utc | undefined): void {
+  // An edit that ended leaves its entry behind. One whose draft is still there may be reopened.
+  const drafts = useComposerDraftStore.getState().draftsByThreadKey;
   writeLocalStorageValue(
     KEY,
     ({ [draftId]: _, ...others }) => ({
-      ...Object.fromEntries(Object.entries(others).slice(1 - MOST)),
+      ...Object.fromEntries(Object.entries(others).filter(([id]) => id in drafts)),
       ...(openedAt === undefined ? {} : { [draftId]: DateTime.toEpochMillis(openedAt) }),
     }),
     {},

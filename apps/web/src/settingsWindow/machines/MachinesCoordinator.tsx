@@ -23,6 +23,7 @@ import {
   machineSourcesAtom,
   ownListsReadyAtom,
   dropRemovedMachines,
+  knowsRemovalsAtom,
   removedKeyAtom,
   retryOpenLinks,
   toDropAtom,
@@ -114,6 +115,7 @@ export function MachinesCoordinator() {
   const ownLists = useAtomValue(ownListsReadyAtom);
   const toDrop = useAtomValue(toDropAtom);
   const lookedAround = useAtomValue(lookedAroundAtom);
+  const knowsRemovals = useAtomValue(knowsRemovalsAtom);
   const removed = useAtomValue(removedKeyAtom);
   const listToFollow = useAtomValue(listToFollowAtom);
 
@@ -131,8 +133,8 @@ export function MachinesCoordinator() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- another device removes a machine, also while this one is off, and it learns of it once the others answered
   useEffect(() => {
-    if (lookedAround && removed !== "") void forgetRemovedMachines();
-  }, [lookedAround, removed]);
+    if (knowsRemovals && removed !== "") void forgetRemovedMachines();
+  }, [knowsRemovals, removed]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- servers connect on their own, and the list may be confirmed in the settings window
   useEffect(() => {

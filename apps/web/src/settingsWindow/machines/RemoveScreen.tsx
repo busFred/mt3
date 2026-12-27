@@ -15,7 +15,13 @@ import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
 import { SelectAllButton, TickRow } from "../ui/TickRow";
 import { findClient } from "./ClientScreen";
-import { cameThrough, isLooseLink, type ComputerRow, type MachineClient } from "./machineList";
+import {
+  cameThrough,
+  isLooseLink,
+  type ComputerRow,
+  type LinkSignIn,
+  type MachineClient,
+} from "./machineList";
 import { OpenRemovalScreenBody } from "./MachineListSection";
 import { useKeepReason } from "./MachineScreen";
 import { nameList, useOnMachines } from "./machineNames";
@@ -60,8 +66,10 @@ export function RemoveClientScreen({ id }: { readonly id: string }) {
 
 /** Sign-ins that no machine of the list has as its own: all that is known is the name they gave. */
 export function RemoveLinkScreen({ name }: { readonly name: string }) {
-  return <RemoveForm name={name} computer={null} own={[]} linkOnly />;
+  return <RemoveForm key={name} name={name} computer={null} own={[]} linkOnly />;
 }
+
+const linkId = (link: LinkSignIn) => `${link.environmentId}>${link.session.sessionId}`;
 
 /** Says everything a removal signs out before it starts, and what it cannot promise. */
 function RemoveForm({
@@ -85,11 +93,21 @@ function RemoveForm({
   const keepReason = useKeepReason(
     computer ?? { environmentId: "" as EnvironmentId, thisComputer: false },
   );
+  // Its sign-ins are known only from these lists: without them it would stay signed in somewhere.
+  const waited = useReadWait();
+  const isReading =
+    !waited &&
+    sources.some((source) => source.online && (source.access === null || source.links === null));
+  // A machine that goes off no longer says which are its own. What this screen opened for stays.
+  const [atOpen, setAtOpen] = useState<ReadonlySet<string> | null>(null);
+  if (linkOnly && atOpen === null && !isReading) {
+    setAtOpen(new Set(links.filter((link) => isLooseLink(link, name)).map(linkId)));
+  }
   // The removed computer's own claims go anyway. What any other machine claims is only its word.
   const linkSignIns = links.filter(
     (link) =>
       (link.claimedBy === null || link.claimedBy.environmentId !== computer?.environmentId) &&
-      (!linkOnly || isLooseLink(link, name)),
+      (!linkOnly || (isLooseLink(link, name) && atOpen?.has(linkId(link)) !== false)),
   );
   const linkNames =
     computer === null && !linkOnly ? [] : [...new Set(linkSignIns.map(({ saysFrom }) => saysFrom))];
@@ -109,12 +127,9 @@ function RemoveForm({
   const isPicked = (saysFrom: string) =>
     pickedNames.get(saysFrom) ??
     (saysFrom === name || (saysFrom === computer?.hostname && claimers(saysFrom).length === 0));
-  // Its sign-ins are known only from these lists: without them it would stay signed in somewhere.
-  const waited = useReadWait();
-  const isReading =
-    !waited &&
-    sources.some((source) => source.online && (source.access === null || source.links === null));
-  const openToConnect = useAtomValue(openToConnectAtom);
+  const openToConnect = useAtomValue(openToConnectAtom).filter(
+    (id) => !linkOnly || linkSignIns.some((link) => link.environmentId === id),
+  );
   const [askConnect, setAskConnect] = useState(true);
   const [also, setAlso] = useState<ReadonlySet<string>>(new Set());
   const labelOf = (id: EnvironmentId) =>
@@ -201,7 +216,7 @@ function RemoveForm({
               blocked ||
               isReading ||
               own.some((device) => device.thisClient) ||
-              (linkOnly && !isPicked(name))
+              (linkOnly && (linkSignIns.length === 0 || !isPicked(name)))
             }
             onClick={() => {
               const isMarked = startRemoval({
