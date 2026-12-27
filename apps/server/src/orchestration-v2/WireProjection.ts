@@ -519,7 +519,7 @@ function projectTurnItemForWireBase(item: OrchestrationV2TurnItem): Orchestratio
     case "user_input_request": {
       // Only an open card shows its context, and a long thread can hold many closed ones.
       if (["pending", "running", "waiting"].includes(item.status)) return item;
-      const { context: _context, replies: _replies, ...projected } = item;
+      const { context: _context, ...projected } = item;
       return {
         ...projected,
         questions: item.questions.map(({ context: _own, ...question }) => question),

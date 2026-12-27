@@ -15,7 +15,6 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   QuestionAskedAt,
   QuestionContext,
-  QuestionReplies,
   QuestionContextScroll,
   CitableCardText,
   type CiteText,
@@ -271,11 +270,6 @@ export function QuestionCardDialog({
                   {options}
                 </div>
                 {frozen?.words}
-                {prompt.replies?.length ? (
-                  <div className="flex flex-col gap-3 border-t border-border pt-3">
-                    {citable(<QuestionReplies prompt={prompt} cwd={cwd} threadRef={threadRef} />)}
-                  </div>
-                ) : null}
               </div>
             </ScrollArea>
             {takesNotes && !frozen ? (

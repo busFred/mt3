@@ -2,7 +2,7 @@ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { OrchestrationV2QuestionContextPart } from "@t3tools/contracts/orchestrationV2";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { readHtmlRenderReference } from "@t3tools/shared/htmlRender";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { memo, type ComponentProps, type ReactNode, useState } from "react";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -21,7 +21,7 @@ export type CiteText = NonNullable<ComponentProps<typeof AssistantSelectionToolb
 
 /** Whether a card has more to show for this question than the question and its answers. */
 export const hasQuestionContext = (prompt: PendingUserInput, question: Question | null) =>
-  Boolean(prompt.context?.length || prompt.replies?.length || question?.context?.length);
+  Boolean(prompt.context?.length || question?.context?.length);
 
 /** "asked Thu 23:12, 9h ago" */
 export function QuestionAskedAt({ createdAt }: { readonly createdAt: string }) {
@@ -196,29 +196,4 @@ export function QuestionContextScroll({
       {...props}
     />
   );
-}
-
-/** What the user asked in the chat while the card was open, newest last. */
-export function QuestionReplies({
-  prompt,
-  cwd,
-  threadRef,
-}: {
-  readonly prompt: PendingUserInput;
-  readonly cwd: string | undefined;
-  readonly threadRef: ScopedThreadRef;
-}) {
-  return prompt.replies?.map(({ runId, question, answer }) => (
-    <div key={runId} className="flex flex-col gap-1 text-foreground/85">
-      <p className="text-sm whitespace-pre-wrap wrap-anywhere">
-        <T>
-          <span className="font-semibold">You asked:</span> <Var>{question}</Var>
-        </T>
-      </p>
-      <p className="text-sm font-semibold">
-        <T>Answer:</T>
-      </p>
-      <ContextParts parts={answer} cwd={cwd} threadRef={threadRef} />
-    </div>
-  ));
 }

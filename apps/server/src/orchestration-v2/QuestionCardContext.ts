@@ -1,4 +1,3 @@
-import { EventId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2QuestionContextPart,
@@ -10,7 +9,6 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -25,10 +23,6 @@ interface ToolItem {
   readonly output?: unknown;
 }
 
-const MAX_QUESTION_LENGTH = 2_000;
-const MAX_ANSWER_LENGTH = 8_000;
-const MAX_REPLIES = 10;
-
 const decodeToolItem = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -39,9 +33,6 @@ const decodeToolItem = Schema.decodeUnknownEffect(
     }),
   ),
 );
-
-const clip = (text: string, maxLength: number) =>
-  text.length <= maxLength ? text : `${text.slice(0, maxLength).trimEnd()}…`;
 
 /** What a tool call showed the user, or null when it showed nothing. */
 function shownPart(item: ToolItem): OrchestrationV2QuestionContextPart | null {
@@ -74,17 +65,14 @@ const shownParts = (items: Iterable<ToolItem>) =>
   Array.from(items, shownPart).filter((part) => part !== null);
 
 /**
- * Fills in what a question card shows next to its question, as its events are written: the
- * messages and pages its agent showed right before a card it waits on, and the answers to what the
- * user asked in the chat while a card was open. Stored with the card, so it is still there when the
- * thread has moved on.
+ * Fills in what a card its agent waits on shows next to its question, as its events are written: the
+ * messages and pages the agent showed right before it. Stored with the card, so it is still there
+ * when the thread has moved on. What the user writes meanwhile is never added: it is usually about
+ * something else, and the agent can replace the context of an open card itself.
  */
 export function make(
   sql: SqlClient.SqlClient,
-  projectionStore: Pick<
-    ProjectionStore.ProjectionStoreV2["Service"],
-    "getTurnItem" | "getThreadRecords"
-  >,
+  projectionStore: Pick<ProjectionStore.ProjectionStoreV2["Service"], "getTurnItem">,
 ) {
   const shownBefore = Effect.fnUntraced(function* (
     card: CardItem,
@@ -145,7 +133,7 @@ export function make(
     return shownParts(shown.values());
   });
 
-  /** Adapters report a card from their own copy, which never has its context or replies. */
+  /** Adapters report a card from their own copy, which never has its context. */
   const complete = Effect.fnUntraced(function* (
     event: TurnItemEvent,
     batch: ReadonlyArray<OrchestrationV2DomainEvent>,
@@ -160,95 +148,14 @@ export function make(
       const shown = yield* shownBefore(card, batch, index);
       if (shown.length > 0) context = shown;
     }
-    const replies = card.replies ?? current?.replies;
     return {
       ...event,
       payload: {
         ...card,
         ...(context === undefined ? {} : { context }),
-        ...(replies === undefined ? {} : { replies }),
       },
     };
   });
 
-  /** The open cards, each with the answer of the turn that just ended, if the user asked for it. */
-  const withReply = Effect.fnUntraced(function* (
-    event: OrchestrationV2DomainEvent,
-    batch: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ): Effect.fn.Return<ReadonlyArray<OrchestrationV2DomainEvent>, unknown> {
-    if (event.type !== "run.updated" || event.payload.status !== "completed") return [];
-    const run = event.payload;
-    const requests = yield* sql<{ readonly id: string; readonly created_at: string }>`
-      SELECT runtime_request_id AS id, created_at
-      FROM orchestration_v2_projection_runtime_requests
-      WHERE thread_id = ${event.threadId}
-        AND status = 'pending'
-        AND kind = 'user_input'
-        AND json_extract(payload_json, '$.responseCapability.type') = 'message'
-    `;
-    // The message that carries an answer to another card is not a question about this one.
-    if (requests.length === 0 || run.userMessageId.startsWith("async-answer:")) return [];
-    const { messages } = yield* projectionStore.getThreadRecords(event.threadId, ["messages"], {
-      messageIds: [run.userMessageId],
-    });
-    const asked = messages[0];
-    if (
-      asked === undefined ||
-      asked.createdBy !== "user" ||
-      asked.creationSource === "mcp" ||
-      asked.notification !== undefined ||
-      asked.scheduledTaskId !== undefined ||
-      asked.text.trim() === ""
-    ) {
-      return [];
-    }
-    const askedAt = DateTime.toEpochMillis(asked.createdAt);
-    const open = requests.filter(({ created_at }) => Date.parse(created_at) <= askedAt);
-    if (open.length === 0) return [];
-    const { turnItems } = yield* projectionStore.getThreadRecords(event.threadId, ["turnItems"], {
-      turnItemRunIds: [run.id],
-      turnItemTypes: ["assistant_message", "dynamic_tool"],
-    });
-    const items = new Map(turnItems.map((item) => [item.id, item]));
-    for (const { type, payload } of batch.filter((other) => other.type === "turn-item.updated")) {
-      if (type === "turn-item.updated" && payload.runId === run.id) items.set(payload.id, payload);
-    }
-    const ordered = [...items.values()].sort((left, right) => left.ordinal - right.ordinal);
-    const reply = ordered.findLast(
-      (item) =>
-        item.type === "assistant_message" && item.delivery !== "async" && item.text.trim() !== "",
-    );
-    const answer = [
-      ...shownParts(ordered.filter((item) => item.type === "dynamic_tool")),
-      ...(reply?.type === "assistant_message"
-        ? [{ type: "markdown" as const, markdown: clip(reply.text, MAX_ANSWER_LENGTH) }]
-        : []),
-    ];
-    if (answer.length === 0) return [];
-    const cards = yield* projectionStore.getThreadRecords(event.threadId, ["turnItems"], {
-      turnItemTypes: ["user_input_request"],
-      turnItemRequestIds: open.map(({ id }) => RuntimeRequestId.make(id)),
-    });
-    return cards.turnItems.flatMap((card): ReadonlyArray<TurnItemEvent> => {
-      // A card this very turn asked can carry the same time as the message that started it.
-      if (card.type !== "user_input_request" || card.runId === run.id) return [];
-      const replies = card.replies ?? [];
-      if (replies.some((known) => known.runId === run.id)) return [];
-      const added = { runId: run.id, question: clip(asked.text, MAX_QUESTION_LENGTH), answer };
-      return [
-        {
-          ...event,
-          id: EventId.make(`${event.id}:card:${card.id}`),
-          type: "turn-item.updated",
-          payload: {
-            ...card,
-            replies: [...replies, added].slice(-MAX_REPLIES),
-            updatedAt: event.occurredAt,
-          },
-        },
-      ];
-    });
-  });
-
-  return { complete, withReply };
+  return { complete };
 }

@@ -37,7 +37,6 @@ import {
   hasQuestionContext,
   QuestionAskedAt,
   QuestionContext,
-  QuestionReplies,
   QuestionContextScroll,
   CitableCardText,
   type CiteText,
@@ -443,7 +442,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   cwd={cwd}
                   threadRef={threadRef}
                 />
-                <QuestionReplies prompt={prompt} cwd={cwd} threadRef={threadRef} />
               </div>
             </CitableCardText>
           </QuestionContextScroll>

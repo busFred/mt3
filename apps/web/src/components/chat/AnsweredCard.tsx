@@ -335,7 +335,6 @@ const promptFromItem = (item: QuestionItem): PendingUserInput => ({
   responseCapability: "not_resumable",
   dismissible: false,
   ...(item.context === undefined ? {} : { context: item.context }),
-  ...(item.replies === undefined ? {} : { replies: item.replies }),
 });
 
 /** The files of an answer: pictures as such, larger under the pointer, and the rest by name. */

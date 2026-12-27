@@ -705,31 +705,25 @@ const layerBase: Layer.Layer<
       return Effect.forEach(
         events,
         (input, index) =>
-          Effect.gen(function* (): Effect.fn.Return<
-            ReadonlyArray<OrchestrationV2DomainEvent>,
-            unknown
-          > {
+          Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
             const recorded = yield* keepNewerContextUsage(
               yield* keepRecordedAnswer(input),
               keepStoredContextUsage,
             );
-            if (recorded.type === "run.updated") {
-              return [recorded, ...(yield* cardContext.withReply(recorded, events))];
-            }
             const event =
               recorded.type === "turn-item.updated"
                 ? yield* cardContext.complete(recorded, events, index)
                 : recorded;
-            if (event.type !== "turn-item.updated") return [event];
+            if (event.type !== "turn-item.updated") return event;
             const payload = yield* turnItemPositions.normalize(
               event.payload,
               event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
               event.payload.id === moveTurnItemToEnd,
             );
-            return [{ ...event, payload }];
+            return { ...event, payload };
           }),
         { concurrency: 1 },
-      ).pipe(Effect.map((normalized) => normalized.flat()));
+      );
     };
 
     const applyStoredEvents =

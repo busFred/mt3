@@ -628,9 +628,9 @@ vp test run apps/server/stories/QuestionReminders.story.ts packages/shared/src/u
 ```
 
 **A question card carries its own context,** so it makes sense the next morning without the chat: a
-part above the question that scrolls by itself, a large view with the same half-typed answer, and
-the answers to what the user asked meanwhile. Expect passing tests and one line for the text agents
-read:
+part above the question that scrolls by itself, and a large view with the same half-typed answer. A
+message the user sends meanwhile never shows on the card: it is usually about something else. Expect
+passing tests and one line for the text agents read:
 
 ```bash
 vp test run apps/server/stories/QueueAndHolds.story.ts -t 'keeps its context|waits on shows'

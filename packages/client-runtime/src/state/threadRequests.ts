@@ -359,7 +359,6 @@ export interface ThreadPendingUserInput {
   readonly dismissible: boolean;
   /** What the card shows above its question; each question can add its own. */
   readonly context?: UserInputRequestItem["context"];
-  readonly replies?: UserInputRequestItem["replies"];
 }
 
 export function questionAnswerModel(
@@ -584,7 +583,6 @@ export function derivePendingThreadRequests(
           ? { responseMode: "message" as const }
           : {}),
         ...(item.context === undefined ? {} : { context: item.context }),
-        ...(item.replies === undefined ? {} : { replies: item.replies }),
       });
       continue;
     }

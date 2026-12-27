@@ -2409,16 +2409,6 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       answeredBy: Schema.optional(OrchestrationV2ThreadReference),
       responseMode: Schema.optional(Schema.Literal("message")),
       context: Schema.optional(OrchestrationV2QuestionContext),
-      /** What the user asked in the chat while the card was open, and the agent's answers. */
-      replies: Schema.optional(
-        Schema.Array(
-          Schema.Struct({
-            runId: RunId,
-            question: Schema.String,
-            answer: OrchestrationV2QuestionContext,
-          }),
-        ),
-      ),
     }),
     Schema.Struct({
       ...base,

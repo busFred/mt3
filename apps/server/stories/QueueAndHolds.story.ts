@@ -366,40 +366,27 @@ describe("Spec: Queue and Holds", () => {
     },
   );
 
-  it.effect("an open card keeps its context and gets the answers to the user's questions", () => {
-    const story = Story.make({ name: "queue-open-question-replies" });
-    const t1 = Thread.ref("queue-open-question-replies");
+  it.effect("an open card keeps its context and takes nothing from later messages", () => {
+    const story = Story.make({ name: "queue-open-question-context" });
+    const t1 = Thread.ref("queue-open-question-context");
     const context = [{ type: "markdown", markdown: "What I found" }] as const;
     const card = (p: Parameters<Parameters<typeof Story.projection>[1]>[0]) => {
       const item = p.turnItems.find((candidate) => candidate.id === "item:ask");
       assert(item?.type === "user_input_request");
-      return {
-        context: item.context,
-        replies: item.replies?.map(({ question, answer }) => ({ question, answer })),
-      };
+      return item.context;
     };
     return story(
       Story.runningTurn(t1, "first"),
       Story.when(Thread.askWithoutWaiting(t1, "ask", { question: "Color?", options: [] }, context)),
       Story.emit(Provider.assistantMessage(t1, "Going on with blue.")),
       Story.emit(Provider.turnCompleted(t1)),
-      Story.projection(t1, (p) => assert.deepEqual(card(p), { context, replies: undefined })),
+      Story.projection(t1, (p) => assert.deepEqual(card(p), context)),
 
       Story.when(Thread.send(t1, "Does red clash?")),
       Story.turnStarts(t1, "Does red clash?"),
       Story.emit(Provider.assistantMessage(t1, "No, only with green.")),
       Story.emit(Provider.turnCompleted(t1)),
-      Story.projection(t1, (p) =>
-        assert.deepEqual(card(p), {
-          context,
-          replies: [
-            {
-              question: "Does red clash?",
-              answer: [{ type: "markdown", markdown: "No, only with green." }],
-            },
-          ],
-        }),
-      ),
+      Story.projection(t1, (p) => assert.deepEqual(card(p), context)),
     );
   });
 
