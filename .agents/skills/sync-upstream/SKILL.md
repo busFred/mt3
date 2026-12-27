@@ -347,6 +347,16 @@ vp test run apps/web/src/components/terminal/terminalMachines.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
 ```
 
+**The terminals below a chat have a title row in the VS Code-like layout**: the fold arrow at the left, a tab per
+terminal, "+", and at the right the two splits and hiding. The arrow or pulling the top edge down folds the drawer
+to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
+back by dragging or "Move below the chat". No bin button stands there: a tab's own X ends its terminal, after
+asking. The other layouts keep upstream's drawer. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal below the chat'
+```
+
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
 desktop app only: Linux's own file manager, or WinSCP on Windows, which the entry asks for when it is not
 there. A machine that does not answer over SSH gets one plain line, and Windows shares are never tried. The

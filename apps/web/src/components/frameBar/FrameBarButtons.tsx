@@ -23,7 +23,11 @@ import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { settingsShortcutLabel, shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
+import {
+  isDrawerTerminalShown,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "../../terminalUiStateStore";
 import { isSidebarUtilityPage } from "../sidebar/mainAppLocation";
 import { useToolThread } from "../toolTab/ToolTabView";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
@@ -244,9 +248,8 @@ export function TerminalButton({ along }: { readonly along: Along }) {
     (threadRef ?? NO_THREAD).environmentId,
     AuthTerminalOperateScope,
   );
-  const isOpen = useTerminalUiStateStore(
-    (state) =>
-      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef).terminalOpen,
+  const isOpen = useTerminalUiStateStore((state) =>
+    isDrawerTerminalShown(selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef)),
   );
   const isChatInFront = useChatPaneStore(
     (state) =>

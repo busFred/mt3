@@ -1,7 +1,11 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import {
+  isDrawerTerminalShown,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "../terminalUiStateStore";
 import { isThreadPoppedOut } from "../threadPopoutStore";
 
 export type TerminalFocusOwner = "drawer" | "right-panel";
@@ -97,11 +101,12 @@ export function focusTerminal(threadRef: ScopedThreadRef, terminalId: string): v
  * or switch. A thread whose drawer ended up closed drops its waiting request.
  */
 export function focusActiveDrawerTerminal(threadRef: ScopedThreadRef): void {
-  const { terminalOpen, activeTerminalId } = selectThreadTerminalUiState(
+  const drawer = selectThreadTerminalUiState(
     useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
     threadRef,
   );
-  if (terminalOpen && activeTerminalId) focusTerminal(threadRef, activeTerminalId);
+  if (isDrawerTerminalShown(drawer) && drawer.activeTerminalId)
+    focusTerminal(threadRef, drawer.activeTerminalId);
   else cancelTerminalFocus(threadRef);
 }
 
@@ -239,7 +244,7 @@ export function restoreFocusOnThreadEnter(
       );
     } else if (
       previous &&
-      ((drawer.terminalOpen &&
+      ((isDrawerTerminalShown(drawer) &&
         drawer.terminalGroups
           .find((group) => group.id === drawer.activeTerminalGroupId)
           ?.terminalIds.includes(previous.terminalId)) ||
@@ -247,7 +252,7 @@ export function restoreFocusOnThreadEnter(
           activeSurface.terminalIds.includes(previous.terminalId)))
     ) {
       focusTerminal(threadRef, previous.terminalId);
-    } else if (drawer.terminalOpen && drawer.activeTerminalId) {
+    } else if (isDrawerTerminalShown(drawer) && drawer.activeTerminalId) {
       focusTerminal(threadRef, drawer.activeTerminalId);
     } else content.focusComposer();
   };

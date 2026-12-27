@@ -12,6 +12,8 @@ import {
 
 interface ThreadTerminalUiState {
   terminalOpen: boolean;
+  /** An open drawer shows only its title row. For the VS Code-like layout. */
+  terminalFolded?: boolean;
   terminalHeight: number;
   terminalIds: string[];
   activeTerminalId: string;
@@ -164,6 +166,7 @@ function threadTerminalUiStateEqual(
 ): boolean {
   return (
     left.terminalOpen === right.terminalOpen &&
+    Boolean(left.terminalFolded) === Boolean(right.terminalFolded) &&
     left.terminalHeight === right.terminalHeight &&
     left.activeTerminalId === right.activeTerminalId &&
     left.activeTerminalGroupId === right.activeTerminalGroupId &&
@@ -209,6 +212,7 @@ function normalizeThreadTerminalUiState(state: ThreadTerminalUiState): ThreadTer
 
   const normalized: ThreadTerminalUiState = {
     terminalOpen: state.terminalOpen,
+    ...(state.terminalFolded ? { terminalFolded: true } : {}),
     terminalHeight:
       Number.isFinite(state.terminalHeight) && state.terminalHeight > 0
         ? state.terminalHeight
@@ -278,6 +282,7 @@ function upsertTerminalIntoGroups(
     return normalizeThreadTerminalUiState({
       ...normalized,
       terminalOpen: true,
+      terminalFolded: false,
       terminalIds,
       activeTerminalId: terminalId,
       terminalGroups,
@@ -332,6 +337,7 @@ function upsertTerminalIntoGroups(
   return normalizeThreadTerminalUiState({
     ...normalized,
     terminalOpen: true,
+    terminalFolded: false,
     terminalIds,
     activeTerminalId: terminalId,
     terminalGroups,
@@ -344,8 +350,8 @@ function setThreadTerminalOpen(state: ThreadTerminalUiState, open: boolean): Thr
   if (open && normalized.terminalIds.length === 0) {
     return upsertTerminalIntoGroups(normalized, DEFAULT_THREAD_TERMINAL_ID, "new");
   }
-  if (normalized.terminalOpen === open) return normalized;
-  return { ...normalized, terminalOpen: open };
+  if (normalized.terminalOpen === open && !normalized.terminalFolded) return normalized;
+  return { ...normalized, terminalOpen: open, terminalFolded: false };
 }
 
 function setThreadTerminalHeight(
@@ -441,6 +447,7 @@ function closeThreadTerminal(
 
   return normalizeThreadTerminalUiState({
     terminalOpen: normalized.terminalOpen,
+    ...(normalized.terminalFolded ? { terminalFolded: true } : {}),
     terminalHeight: normalized.terminalHeight,
     terminalIds: remainingTerminalIds,
     activeTerminalId: nextActiveTerminalId,
@@ -491,6 +498,10 @@ export function selectThreadTerminalUiState(
     terminalUiStateByThreadKey[terminalThreadKey(threadRef)] ?? getDefaultThreadTerminalUiState()
   );
 }
+
+/** Whether the drawer shows a terminal, not only its title row. */
+export const isDrawerTerminalShown = (state: ThreadTerminalUiState) =>
+  state.terminalOpen && !state.terminalFolded;
 
 function updateTerminalUiStateByThreadKey(
   terminalUiStateByThreadKey: Record<string, ThreadTerminalUiState>,
@@ -588,7 +599,9 @@ interface TerminalUiStateStoreState {
   serverObservationsByThreadKey: Record<string, TerminalServerObservation>;
   terminalUiStateByThreadKey: Record<string, ThreadTerminalUiState>;
   suppressedTerminalIdsByThreadKey: Record<string, string[]>;
+  /** Opening also unfolds. */
   setTerminalOpen: (threadRef: ScopedThreadRef, open: boolean) => void;
+  setTerminalFolded: (threadRef: ScopedThreadRef, folded: boolean) => void;
   setTerminalHeight: (threadRef: ScopedThreadRef, height: number) => void;
   splitTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
   splitTerminalVertical: (threadRef: ScopedThreadRef, terminalId: string) => void;
@@ -705,6 +718,10 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
               : undefined,
           );
         },
+        setTerminalFolded: (threadRef, folded) =>
+          updateTerminal(threadRef, (state) =>
+            Boolean(state.terminalFolded) === folded ? state : { ...state, terminalFolded: folded },
+          ),
         setTerminalHeight: (threadRef, height) =>
           updateTerminal(threadRef, (state) => setThreadTerminalHeight(state, height)),
         splitTerminal: (threadRef, terminalId) =>

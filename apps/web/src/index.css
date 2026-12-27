@@ -3779,6 +3779,28 @@ code {
     background-color: var(--workbench-tabs-background);
   }
 
+  [data-terminal-drawer-tab] {
+    background-color: var(--workbench-tab-inactive-background);
+    color: var(--workbench-tab-inactive-foreground);
+
+    &:hover {
+      background-color: var(
+        --workbench-tab-hover-background,
+        var(--workbench-tab-inactive-background)
+      );
+    }
+
+    &:has([aria-selected="true"]) {
+      border-top-color: var(--workbench-tab-active-border-top, var(--primary));
+      background-color: var(--workbench-tab-active-background);
+      color: var(--workbench-tab-active-foreground);
+    }
+
+    button {
+      color: inherit;
+    }
+  }
+
   [data-chat-pane-title-bar] [data-chat-pane-tab-bar] {
     background-color: transparent;
   }

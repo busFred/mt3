@@ -9,8 +9,10 @@ import { useMessages, T, useGT } from "gt-react";
 import { memo, Suspense, useEffect } from "react";
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
 import { bringHere, usePlaceElsewhere } from "~/onePlace";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { useLayoutMode } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { lazyPanel } from "../lib/lazyPanel";
 import type { TerminalContextSelection } from "../lib/terminalContext";
@@ -94,6 +96,8 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   const view = useOwnerWindow();
   const elsewhere = usePlaceElsewhere(threadKey, open, { followsUse: true });
   const visible = open && elsewhere === null;
+  const folded = useLayoutMode() === "vscode" && terminalUiState.terminalFolded === true;
+  const showsTerminal = visible && !folded;
   const metadata = useTerminalDrawerSessions(threadRef.environmentId, threadId);
   const knownTerminalSessions = metadata?.sessions;
   const snapshotId = metadata?.snapshotId;
@@ -132,6 +136,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     (session) => session.target.terminalId,
   );
   const storeSetTerminalHeight = useTerminalUiStateStore((state) => state.setTerminalHeight);
+  const storeSetTerminalFolded = useTerminalUiStateStore((state) => state.setTerminalFolded);
   const storeSplitTerminal = useTerminalUiStateStore((state) => state.splitTerminal);
   const storeSplitTerminalVertical = useTerminalUiStateStore(
     (state) => state.splitTerminalVertical,
@@ -177,6 +182,11 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     if (visible) focusTerminal(threadRef, launched.terminalId);
     void launched.result;
   };
+  const setFolded = (next: boolean) => {
+    storeSetTerminalFolded(threadRef, next);
+    if (next) requestWorkspaceContentFocus(view.document);
+    else focusActiveDrawerTerminal(threadRef);
+  };
   const splitTerminal = useStableCallback(() =>
     launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId)),
   );
@@ -189,6 +199,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
 
   const activateTerminal = (terminalId: string) => {
     storeSetActiveTerminal(threadRef, terminalId);
+    storeSetTerminalFolded(threadRef, false);
     if (visible) focusTerminal(threadRef, terminalId);
   };
 
@@ -200,7 +211,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   });
 
   const handleAddTerminalContext = (selection: TerminalContextSelection) => {
-    if (!visible) {
+    if (!showsTerminal) {
       return;
     }
     onAddTerminalContext(selection);
@@ -251,6 +262,11 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             worktreePath={effectiveWorktreePath}
             runtimeEnv={runtimeEnv}
             visible={visible}
+            folded={folded}
+            onFoldedChange={setFolded}
+            isRunning={drawerTerminalSessions.some(
+              ({ state }) => state.summary?.hasRunningSubprocess === true,
+            )}
             height={terminalUiState.terminalHeight}
             composerHeight={composerHeight}
             // Known-session order is MRU and changes on focus; persisted store order keeps sidebar labels stable.

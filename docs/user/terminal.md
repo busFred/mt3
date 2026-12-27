@@ -13,6 +13,15 @@ In the VS Code-like layout, **Terminal** in a group's **+** menu opens a termina
 
 A terminal on another machine belongs to no chat, so settling or deleting a chat leaves it alone. Closing its tab ends it. If the connection drops, it keeps running and comes back with the connection. If T3 Code restarts on that machine, the tab opens a new shell in the same folder, below the old text. One whose tab was closed while the machine was away is listed as **still running**; click it to get it back.
 
+## Fold it, or move it
+
+In the VS Code-like layout, the drawer has a title row with a tab per terminal.
+
+- **Fold it** with the arrow at the left of the row, or pull the drawer's top edge all the way down. The row stays, the commands go on, and it says **still running** while one does. The arrow, a tab, the terminal button below the session list or the shortcut opens it again.
+- **Move a terminal** by dragging its tab: to a side of a group for a group of its own, onto other tabs to join them, or out of the window for its own window. The tab's right-click menu does the same. The shell goes on.
+- **Put it back** by dragging its tab onto the drawer, or with **Move below the chat** in the tab's menu.
+- **Hide it** with the button at the right end of the row. Closing a tab ends its terminal.
+
 ## Choose a shell
 
 Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.

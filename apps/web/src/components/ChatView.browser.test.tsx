@@ -2001,6 +2001,61 @@ it("gives a terminal tab dragged to an edge its own group", async () => {
   );
 });
 
+it("folds the terminal below the chat to its title row, and moves it to the side and back", async () => {
+  const { app, threadRef } = await openChatWithFileLink();
+  await using _app = app;
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  const { ensureTerminal } = useTerminalUiStateStore.getState();
+  await act(() => ensureTerminal(threadRef, TOOL_TERMINAL_ID, { open: true }));
+  const drawer = () => document.querySelector<HTMLElement>('[data-terminal-owner="drawer"]')!;
+  const drawerTabs = page.getByRole("tablist", { name: "Terminals" });
+  await vi.waitFor(() => expect(drawer().offsetHeight).toBeGreaterThan(150), FIRST_DRAW);
+  const pointer = (on: EventTarget, type: string, x: number, y: number) =>
+    on.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        isPrimary: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        button: type === "pointermove" ? -1 : 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+
+  // Pulled down to its title row, and opened again by its tab.
+  const edge = drawer().querySelector<HTMLElement>(".cursor-row-resize")!;
+  edge.setPointerCapture = () => {};
+  const top = drawer().getBoundingClientRect().top;
+  pointer(edge, "pointerdown", 500, top);
+  pointer(edge, "pointermove", 500, top + 20);
+  pointer(edge, "pointermove", 500, window.innerHeight - 20);
+  await vi.waitFor(() => expect(drawer().offsetHeight).toBeLessThan(50));
+  pointer(edge, "pointerup", 500, window.innerHeight - 20);
+  await expect.element(page.getByRole("button", { name: "Unfold the terminal" })).toBeVisible();
+  await userEvent.click(drawerTabs.getByRole("tab", { name: TERMINAL_TAB }));
+  await vi.waitFor(() => expect(drawer().offsetHeight).toBeGreaterThan(150));
+
+  // Dropped on the right edge of the chat it is a tab there, and the chat has no drawer.
+  const tab = drawerTabs.getByRole("tab", { name: TERMINAL_TAB }).element();
+  const from = tab.getBoundingClientRect();
+  const chat = group(0).getBoundingClientRect();
+  const side = [chat.right - 20, chat.top + 100] as const;
+  pointer(tab, "pointerdown", from.left + 20, from.top + 10);
+  pointer(document, "pointermove", from.left + 40, from.top - 60);
+  pointer(document, "pointermove", ...side);
+  await vi.waitFor(() => expect(group(0).dataset.chatPaneDrop).toBe("right"));
+  pointer(document, "pointerup", ...side);
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`[${TABS_CHAT}]`, "*[Terminal]"]));
+  await vi.waitFor(() => expect(drawer()).toBeNull());
+
+  await userEvent.click(page.getByRole("tab", { name: TERMINAL_TAB }), { button: "right" });
+  await userEvent.click(page.getByText("Move below the chat"));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  await expect.element(drawerTabs.getByRole("tab", { name: TERMINAL_TAB })).toBeVisible();
+});
+
 it("opens a tab's menu for a right-click on it, not for one on the title bar", async () => {
   const { app } = await openChatWithFileLink();
   await using _app = app;
@@ -2419,7 +2474,10 @@ it("shows one thread in the main window and in a workspace, each with its own li
       const row = [...doc.querySelectorAll<HTMLElement>("[data-sidebar-row]")].find((entry) =>
         entry.textContent.includes(thread.title),
       )!;
-      (row.querySelector<HTMLElement>("a, button, [role=button]") ?? row).click();
+      const target = row.querySelector<HTMLElement>("a, button, [role=button]") ?? row;
+      // Without a press, a drag of an earlier test takes this for the click that ends it.
+      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+      target.click();
     });
   // Opening it there opens nothing here, and the other way round.
   await clickRow(view.document, other);

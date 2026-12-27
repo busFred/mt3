@@ -20,9 +20,11 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import {
+  isDrawerTerminalShown,
   type selectThreadTerminalUiState,
   useTerminalUiStateStore,
 } from "../../terminalUiStateStore";
+import { getClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { MAX_TERMINALS_PER_GROUP } from "../../types";
@@ -153,7 +155,9 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       focusActiveDrawerTerminal(activeThreadRef);
       return;
     }
-    const nextOpen = !terminalUiState.terminalOpen;
+    const nextOpen =
+      !terminalUiState.terminalOpen ||
+      (terminalUiState.terminalFolded === true && getClientSettings().layoutMode === "vscode");
     if (
       nextOpen &&
       !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
@@ -416,7 +420,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   };
   const requestClosePanelTerminalStable = useStableCallback(requestClosePanelTerminal);
   const openTerminalIfClosed = () => {
-    if (!terminalUiState.terminalOpen) setTerminalOpen(true);
+    if (!isDrawerTerminalShown(terminalUiState)) setTerminalOpen(true);
   };
   // A focused right-panel terminal takes the split/new/close chords; otherwise they act on the drawer.
   const shortcuts = {

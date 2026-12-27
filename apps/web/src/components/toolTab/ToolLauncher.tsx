@@ -61,7 +61,11 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../../state/vcs";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
+import {
+  isDrawerTerminalShown,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "../../terminalUiStateStore";
 import { textDirection } from "../../textDirection";
 import { openDeviceSetupDialog } from "../chat/ChatOverlayHosts";
 import { needsDeviceSetup } from "../chat/useRightPanelActions";
@@ -465,9 +469,10 @@ function TerminalPlaces({
     useAtomValue(primaryServerKeybindingsAtom),
     "terminal.toggle",
   );
-  const drawerOpen = useTerminalUiStateStore(
-    (state) =>
-      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, drawerOwner).terminalOpen,
+  const drawerOpen = useTerminalUiStateStore((state) =>
+    isDrawerTerminalShown(
+      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, drawerOwner),
+    ),
   );
   return (
     <MenuSubPopup className="max-w-md">

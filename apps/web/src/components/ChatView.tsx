@@ -374,7 +374,11 @@ import {
   DraftId,
 } from "../composerDraftStore";
 import type { TerminalContextDraft } from "../lib/terminalContext";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import {
+  isDrawerTerminalShown,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -2691,11 +2695,12 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  const drawerTerminalShown = isDrawerTerminalShown(terminalUiState);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
     !embedded && takesFocus,
-    terminalUiState.terminalOpen,
+    drawerTerminalShown,
     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
     paneSlots !== null,
   );
@@ -2706,7 +2711,7 @@ export default function ChatView(props: ChatViewProps) {
       embedded ||
       !takesFocus ||
       !activeThread?.id ||
-      terminalUiState.terminalOpen ||
+      drawerTerminalShown ||
       isMobileViewport ||
       isCoarsePointer
     ) {
@@ -2752,7 +2757,7 @@ export default function ChatView(props: ChatViewProps) {
     takesFocus,
     isCoarsePointer,
     isMobileViewport,
-    terminalUiState.terminalOpen,
+    drawerTerminalShown,
     view,
   ]);
 

@@ -926,6 +926,70 @@ export function dropChatPaneTab(target: PaneTab, drop: ChatPaneDrop, dragged?: n
   void showPaneTab(mainRouter, resolved, { windowId, takeFocus: from !== windowId });
 }
 
+/**
+ * Makes a terminal of the drawer a tab of `paneId`, where the same shell goes on. The tab is ready
+ * to be moved from there to where the user wants it.
+ */
+function takeTerminalFromDrawer(tab: ToolTab, paneId: number) {
+  const terminalId = drawerTerminalId(tab);
+  if (terminalId === null) return;
+  openInPane(paneId, tab.threadRef, () =>
+    useRightPanelStore.getState().openTerminal(tab.threadRef, terminalId),
+  );
+  useTerminalUiStateStore.getState().closeTerminal(tab.threadRef, terminalId);
+  focusTerminal(tab.threadRef, terminalId);
+}
+
+const drawerTerminalId = (tab: ToolTab) =>
+  tab.surfaceId.startsWith("terminal:") ? tab.surfaceId.slice("terminal:".length) : null;
+
+/** Puts a terminal of the drawer where it was dropped, as a tab. */
+export function dropDrawerTerminal(tab: ToolTab, drop: ChatPaneDrop) {
+  if (!hasRoomForDrop(tab, drop)) {
+    reportSplitUnavailable();
+    return;
+  }
+  takeTerminalFromDrawer(tab, drop.paneId);
+  dropChatPaneTab(tab, drop);
+}
+
+/** Gives a terminal of the drawer a window of its own. */
+export function moveDrawerTerminalToNewWindow(
+  tab: ToolTab,
+  at: { readonly x: number; readonly y: number } | null = null,
+) {
+  const paneId = paneIdInUse();
+  if (paneId === null) return;
+  takeTerminalFromDrawer(tab, paneId);
+  moveTabToNewWindow(tab, at);
+}
+
+/** Whether a tab is a terminal that can go below its chat. One without a chat has no drawer. */
+export function canMoveToDrawer(tab: PaneTab): tab is ToolTab {
+  return (
+    !isChatTab(tab) && readToolSurface(tab)?.kind === "terminal" && !hasNoThread(tab.threadRef)
+  );
+}
+
+/** Puts a terminal tab, with what it is split into, in the drawer below its chat. */
+export function moveTerminalToDrawer(tab: PaneTab) {
+  if (!mainRouter || !canMoveToDrawer(tab)) return;
+  const surface = readToolSurface(tab);
+  if (surface?.kind !== "terminal") return;
+  const { threadRef } = tab;
+  const windowId =
+    findPaneTabWindow(currentPaneLayouts(), tab, paneWindowInUse()) ?? paneWindowInUse();
+  const drawer = useTerminalUiStateStore.getState();
+  const split =
+    surface.splitDirection === "vertical" ? drawer.splitTerminalVertical : drawer.splitTerminal;
+  surface.terminalIds.forEach((terminalId, index) =>
+    index === 0 ? drawer.newTerminal(threadRef, terminalId) : split(threadRef, terminalId),
+  );
+  drawer.setActiveTerminal(threadRef, surface.activeTerminalId);
+  useRightPanelStore.getState().closeSurface(threadRef, surface.id);
+  setThreadDrawerOpen(mainRouter, threadRef, windowId, true);
+}
+
 /** Whether a tab's menu offers a window. A page's does, to say why it has to stay. */
 export function canMoveToNewWindow(tab: PaneTab): boolean {
   return (
