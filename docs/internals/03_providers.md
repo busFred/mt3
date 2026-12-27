@@ -75,6 +75,13 @@ and permission claims match what the protocol can enforce.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
   keep turns working if that server is unreachable.
 
+## Holding a step
+
+While a server update waits, no agent may start a step. An adapter that answers "yes" to a tool call
+without asking a person first awaits `ProviderHost.awaitStepStart`, and ends that wait on Stop. It
+never answers "no". What each provider allows:
+[Waiting for agents' steps](07_server-updates.md#waiting-for-agents-steps).
+
 ## Model manifest
 
 The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables

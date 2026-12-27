@@ -241,6 +241,7 @@ import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
+import * as StepGate from "../../cloud/StepGate.ts";
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -3003,6 +3004,10 @@ const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
 Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with \`send_to_user\`. Sent directly before a question that waits, it shows on that card too. Put everything else in your final reply.
 `;
 
+// Claude Code blocks the tool call when a hook times out, so this outlasts the longest hold: ten
+// minutes of waiting and five for the handover.
+const CLAUDE_STEP_HOLD_TIMEOUT_SECONDS = 20 * 60;
+
 // Claude reads a CLAUDE.md that names a missing browser CLI as the user asking for it, and installs it.
 const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} A browser tool that project docs name but that is not installed is no reason to switch: use preview, and do not install it.`;
 
@@ -3047,6 +3052,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly onPreToolUse?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3227,7 +3233,10 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(deviceInstructions ||
+    browserInstructions ||
+    input.onStop !== undefined ||
+    input.onPreToolUse !== undefined
       ? {
           hooks: {
             ...(deviceInstructions || browserInstructions
@@ -3249,6 +3258,16 @@ export function makeClaudeQueryOptions(input: {
                 }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+            ...(input.onPreToolUse === undefined
+              ? {}
+              : {
+                  PreToolUse: [
+                    {
+                      hooks: [input.onPreToolUse],
+                      timeout: CLAUDE_STEP_HOLD_TIMEOUT_SECONDS,
+                    },
+                  ],
+                }),
           },
         }
       : {}),
@@ -7065,6 +7084,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const stepGate = yield* Effect.serviceOption(StepGate.StepGate);
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -16572,6 +16592,28 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 return pendingWake !== undefined && (yield* pendingWake) ? { continue: false } : {};
               }),
             );
+          const onPreToolUse = Option.match(stepGate, {
+            onNone: () => undefined,
+            onSome:
+              (gate): HookCallback =>
+              (_hookInput, toolUseId, { signal }) =>
+                runPromise(
+                  gate
+                    .awaitStart(
+                      { nativeItemId: toolUseId ?? "" },
+                      // The CLI waits on this answer, so a turn held for its prompt echo
+                      // must show its output now, as canUseTool does.
+                      Ref.get(activeTurn).pipe(
+                        Effect.flatMap((context) =>
+                          context !== null && context.heldRootFrames.length > 0
+                            ? releaseHeldRootFrames(context)
+                            : Effect.void,
+                        ),
+                      ),
+                    )
+                    .pipe(Effect.raceFirst(awaitAbort(signal)), Effect.as({})),
+                ),
+          });
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
             readOnlySandbox:
@@ -16914,6 +16956,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            ...(onPreToolUse === undefined ? {} : { onPreToolUse }),
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),

@@ -8620,9 +8620,27 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           ),
         );
 
+        const heldStepStarts = new Set<Deferred.Deferred<boolean>>();
+        /** Whether a Stop ended the hold: the agent then expects "cancelled" as the answer. */
+        const holdStepStart = Effect.fnUntraced(function* (
+          step: Parameters<NonNullable<typeof host.awaitStepStart>>[0],
+        ) {
+          if (host.awaitStepStart === undefined) return false;
+          const stopped = yield* Deferred.make<boolean>();
+          heldStepStarts.add(stopped);
+          return yield* host
+            .awaitStepStart(step)
+            .pipe(
+              Effect.as(false),
+              Effect.raceFirst(Deferred.await(stopped)),
+              Effect.ensuring(Effect.sync(() => heldStepStarts.delete(stopped))),
+            );
+        });
+
         const cancelPendingRuntimeRequests = Effect.fnUntraced(function* (
           options: { readonly stopMcpCalls: boolean } = { stopMcpCalls: true },
         ) {
+          for (const stopped of heldStepStarts) yield* Deferred.succeed(stopped, true);
           const waiting = turnAttached;
           turnAttached = yield* Deferred.make<boolean>();
           yield* Deferred.succeed(waiting, false);
@@ -9386,7 +9404,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       disposition === "allow"
                         ? selectAutoApprovedPermissionOption(answerableParams)
                         : selectPermissionOptionId(answerableParams, "decline");
-                    return { _tag: "Immediate" as const, response: permissionOutcome(optionId) };
+                    return {
+                      _tag: "Immediate" as const,
+                      startsStep: disposition === "allow",
+                      response: permissionOutcome(optionId),
+                    };
                   }
                   const approvalContext = yield* activeContext;
                   yield* applySteerBoundaryPermissionRequest(approvalContext, params);
@@ -9405,7 +9427,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 return yield* Effect.never;
               }
               if (admitted.value._tag === "Immediate") {
-                const response = admitted.value.response;
+                const cancelled =
+                  admitted.value.startsStep &&
+                  (yield* holdStepStart({
+                    threadId: trackedTurn?.input.threadId ?? input.threadId,
+                    nativeItemId: params.toolCall.toolCallId,
+                  }));
+                const response = cancelled ? permissionOutcome(undefined) : admitted.value.response;
                 const checked = yield* runRuntimeCallbackAtGeneration(
                   handlerGeneration,
                   Effect.gen(function* () {

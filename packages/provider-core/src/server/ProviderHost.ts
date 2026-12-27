@@ -1,4 +1,5 @@
 import type { BackgroundScope } from "@t3tools/contracts/background";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
@@ -54,6 +55,14 @@ export class ProviderHost extends Context.Service<
      * T3CODE_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
+    /**
+     * Asked before an agent may start a step nobody was asked about. Completes at once, or when
+     * an update that waits for running steps is over. Held is not refused: never answer "no".
+     */
+    readonly awaitStepStart?: (step: {
+      readonly threadId: ThreadId;
+      readonly nativeItemId: string;
+    }) => Effect.Effect<void>;
     readonly credentials: (
       namespace: string,
       bindingId: string,
