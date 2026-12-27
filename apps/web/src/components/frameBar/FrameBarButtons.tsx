@@ -4,10 +4,22 @@ import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { BellIcon, ChartNoAxesColumnIcon, SettingsIcon, SquareTerminalIcon } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import {
+  BellIcon,
+  CalendarClockIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
+import { type ReactElement, type ReactNode, useSyncExternalStore } from "react";
 
-import { setThreadDrawerOpen } from "../../chatPaneActions";
+import {
+  isListInFront,
+  openListTab,
+  paneIdInUse,
+  setThreadDrawerOpen,
+  subscribeChatPanes,
+} from "../../chatPaneActions";
 import {
   chatPanes,
   chatTabKey,
@@ -53,6 +65,12 @@ function useCloseMobileSidebar() {
     if (isMobile) setOpenMobile(false);
   };
 }
+
+/** Whether a page such as Settings stands over the groups of the main window. */
+const useIsCovered = (windowId: number) =>
+  useLocation({
+    select: ({ pathname }) => windowId === MAIN_PANE_WINDOW && isSidebarUtilityPage(pathname),
+  });
 
 function CountMark({ count }: { readonly count: number }) {
   return count === 0 ? null : (
@@ -200,6 +218,31 @@ function UsageButton({ along }: { readonly along: Along }) {
   );
 }
 
+function TasksButton({ along }: { readonly along: Along }) {
+  const gt = useGT();
+  const { windowId } = useFrameBar();
+  const closeMobileSidebar = useCloseMobileSidebar();
+  const isInFront = useSyncExternalStore(subscribeChatPanes, () =>
+    isListInFront(windowId, "scheduled-task-list"),
+  );
+  const isCovered = useIsCovered(windowId);
+  const isPressed = isInFront && !isCovered;
+  return (
+    <BarButton
+      along={along}
+      label={gt`Scheduled tasks`}
+      isActive={isPressed}
+      aria-pressed={isPressed}
+      onClick={() => {
+        closeMobileSidebar();
+        void openListTab({ kind: "scheduled-task-list" }, paneIdInUse(windowId));
+      }}
+    >
+      <CalendarClockIcon />
+    </BarButton>
+  );
+}
+
 function NoticeBell({ along }: { readonly along: Along }) {
   const gt = useGT();
   const { notices, fresh, popup, setPopup } = useFrameBar();
@@ -258,9 +301,7 @@ export function TerminalButton({ along }: { readonly along: Along }) {
         ({ activeTabKey }) => activeTabKey === chatTabKey(target),
       ),
   );
-  const isCovered = useLocation({
-    select: ({ pathname }) => windowId === MAIN_PANE_WINDOW && isSidebarUtilityPage(pathname),
-  });
+  const isCovered = useIsCovered(windowId);
   const isShown = isOpen && isChatInFront && !isCovered;
   const shortcut = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
@@ -298,6 +339,7 @@ export function FrameBarButtons({ along }: { readonly along: Along }) {
     <>
       <GearMenu along={along} />
       <UsageButton along={along} />
+      <TasksButton along={along} />
       <NoticeBell along={along} />
     </>
   );

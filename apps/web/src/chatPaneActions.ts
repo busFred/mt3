@@ -409,7 +409,7 @@ export function openMachineTerminal(
 }
 
 /**
- * Shows the tab with every pull request or issue, in `paneId` or else the group in use. The one tab
+ * Shows the tab with every pull request, issue or scheduled task, in `paneId` or else the group in use. The one tab
  * the main window or a workspace has is shown again, with the row a link names.
  */
 export function openListTab(
@@ -424,6 +424,16 @@ export function openListTab(
   if (paneId === null) open();
   else openInPane(paneId, threadRef, open);
   return mainRouter ? showPaneTab(mainRouter, tab, { windowId }) : Promise.resolve();
+}
+
+/** Whether the group in use of a window shows this list. */
+export function isListInFront(windowId: number, kind: ListTabKind) {
+  const layouts = useChatPaneStore.getState();
+  const threadRef = listTabsRef(paneWindowSpace(layouts, windowId));
+  return (
+    focusedChatPane(windowPaneLayout(layouts, windowId))?.activeTabKey ===
+    chatTabKey({ kind: "tool", threadRef, surfaceId: kind })
+  );
 }
 
 /** Opens the drawer below a thread's chat and goes to that chat, or closes the drawer. */
@@ -581,8 +591,12 @@ export function isChatOpenInPanes(threadRef: ScopedThreadRef) {
   return findChatWindow(threadChatTarget(threadRef), paneWindowInUse()) !== undefined;
 }
 
-/** Whether the URL names a chat that was closed: it stays there while the main window's group is empty. */
-export function isRouteChatClosed(target: ThreadRouteTarget) {
+/**
+ * Whether the URL names a chat that is not the one in use: one that was closed, which stays there
+ * while the main window's group is empty, or one behind the tab with every scheduled task.
+ */
+export function isRouteChatAside(target: ThreadRouteTarget) {
+  if (isListInFront(MAIN_PANE_WINDOW, "scheduled-task-list")) return true;
   const { layout } = useChatPaneStore.getState();
   return (
     focusedChatPane(layout)?.tabs.length === 0 &&

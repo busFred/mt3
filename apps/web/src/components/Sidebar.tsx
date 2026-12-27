@@ -1313,12 +1313,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const acknowledgeWoke = useMarkThreadVisited();
   // A Settings or Usage modal keeps the thread behind it current.
   const { shownTarget } = useShownThreadRouteTarget();
-  const routeChatClosed = useSyncExternalStore(
+  const routeChatAside = useSyncExternalStore(
     layout?.subscribeChatPanes ?? subscribeNothing,
     () =>
-      view === window && shownTarget !== null && (layout?.isRouteChatClosed(shownTarget) ?? false),
+      view === window && shownTarget !== null && (layout?.isRouteChatAside(shownTarget) ?? false),
   );
-  const routeTarget = routeChatClosed ? null : shownTarget;
+  const routeTarget = routeChatAside ? null : shownTarget;
   // Read matches, not location, so this agrees with the params routeTarget reads.
   const routeUtilityPathname = useMatches({
     select: (matches) =>

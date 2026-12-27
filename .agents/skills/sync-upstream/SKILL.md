@@ -1022,18 +1022,22 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
-**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a bell and, at its
-right end, the terminal. Search, pull requests, issues, Wrapped and the update button are not there. The gear
-opens a menu like VS Code's, whose last line checks for updates or opens the update window. The bell lists
-what else stood there as a pill or a button: a ready, running or failed update, agent updates, host trouble,
-a broken tool server, Wrapped. New things upstream puts in the footer go into the bell, never into the row. A
-running or failed update also shows in words in the row, without opening anything. The terminal button shows
-and hides the drawer of the chat the window is on; its shells run on. Expect passing tests and one line each:
+**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a clock, a bell
+and, at its right end, the terminal. The clock opens the tab with all scheduled tasks and is pressed while
+that tab is in front; then no session is marked as open in the list. Search, pull requests, issues, Wrapped
+and the update button are not there. The gear opens a menu like VS Code's, whose last line checks for
+updates or opens the update window. The bell lists what else stood there as a pill or a button: a ready,
+running or failed update, agent updates, host trouble, a broken tool server, Wrapped. New things upstream
+puts in the footer go into the bell, never into the row. A running or failed update also shows in words in
+the row, without opening anything. The terminal button shows and hides the drawer of the chat the window is
+on; its shells run on. Expect passing tests and one line each:
 
 ```bash
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'
 grep -n '<layout.FrameBarRow />' apps/web/src/components/sidebar/SidebarChrome.tsx
 grep -n '<StatusText />' apps/web/src/components/frameBar/FrameBarRow.tsx
+grep -n '<TasksButton along' apps/web/src/components/frameBar/FrameBarButtons.tsx
+grep -n 'isListInFront(MAIN_PANE_WINDOW' apps/web/src/chatPaneActions.ts
 ```
 
 **With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a
