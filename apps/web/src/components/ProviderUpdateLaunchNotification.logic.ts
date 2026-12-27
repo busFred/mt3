@@ -20,6 +20,7 @@ export interface ProviderUpdateRow {
   readonly toVersion: string | null;
   /** Why it failed, or what is left to do. */
   readonly detail: string | null;
+  readonly startedAt: string | null;
   /** Names a finished result, to dismiss it; null while the update is not finished. */
   readonly dismissKey: string | null;
 }
@@ -114,6 +115,7 @@ export function getProviderUpdateRows(
         fromVersion: provider.installedVersion ?? provider.version,
         toVersion: provider.versionAdvisory?.latestVersion ?? null,
         detail: status === "failed" ? state.message : getProviderRestartNotice(provider),
+        startedAt: state.startedAt ?? null,
         dismissKey: activeKeys.has(updateGroupKey(provider)) ? null : terminalUpdateKey(provider),
       };
     });

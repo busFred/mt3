@@ -149,7 +149,8 @@ export function ProviderUpdateDetails({
   rows,
   dismiss,
   onLeave,
-}: Pick<ProviderUpdates, "rows" | "dismiss"> & { readonly onLeave: () => void }) {
+}: Pick<ProviderUpdates, "rows"> &
+  Partial<Pick<ProviderUpdates, "dismiss">> & { readonly onLeave: () => void }) {
   const navigate = useNavigate();
   const problems = rows.filter(needsUser);
   return (
@@ -171,9 +172,11 @@ export function ProviderUpdateDetails({
           >
             <T>Open settings</T>
           </Button>
-          <Button size="xs" variant="ghost" onClick={() => dismiss(problems)}>
-            <T>Dismiss</T>
-          </Button>
+          {dismiss ? (
+            <Button size="xs" variant="ghost" onClick={() => dismiss(problems)}>
+              <T>Dismiss</T>
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </>

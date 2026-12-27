@@ -22,6 +22,7 @@ import {
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
+import { startNoticeWatch } from "./components/frameBar/noticeWatch";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
@@ -334,6 +335,7 @@ function startMainWindowServices(router: AppRouter): void {
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startWorkspacePinCopy();
+  startNoticeWatch();
   registerMenuAction("update.install", () => void installDownloadedUpdate());
   if (window.desktopBridge?.setTrayMark)
     void import("./trayWindow/startTrayData").then(({ startTrayData }) => startTrayData());

@@ -110,9 +110,10 @@ You can hide the notice until the problem clears, for an hour, or until tomorrow
 lasts only on that device, and a different problem always shows. A notice hidden
 until the problem clears also shows again if the problem comes back later, or if
 no device was connected to that machine for a while. The thread warning icons
-stay. A machine running an older T3
+stay. In the VS Code-like layout, the notice's **×** hides it until the problem clears; open the notice for
+the other choices. A machine running an older T3
 Code can't tell when a problem clears, so there only the timed choices are
-offered and a swipe hides the pill for an hour.
+offered, a swipe hides the pill for an hour, and **×** hides the notice until tomorrow.
 
 ## Troubleshooting
 

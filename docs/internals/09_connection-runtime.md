@@ -69,6 +69,8 @@ active connections stay manageable without extending the credential's lifetime.
   `alwaysOn: false` machine that is connecting or retrying, as long as another machine is
   connected or can connect. Treat an absent value as always on. Blocked connections (sign-in,
   version), a device that is offline itself, and environments the user opened stay as they are.
+  The bell of the VS Code-like layout does report such a machine, but only one that was connected
+  since the app started ([`offlineMachines.logic.ts`](../../apps/web/src/components/frameBar/offlineMachines.logic.ts)).
 - Automatic update downloads do the opposite with an absent value: they run only on `true`,
   because a wrong guess spends a traveler's data.
 

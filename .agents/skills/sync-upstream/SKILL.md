@@ -1027,8 +1027,12 @@ and, at its right end, the terminal. The clock opens the tab with all scheduled 
 that tab is in front; then no session is marked as open in the list. Search, pull requests, issues, Wrapped
 and the update button are not there. The gear opens a menu like VS Code's, whose last line checks for
 updates or opens the update window. The bell lists what else stood there as a pill or a button: a ready,
-running or failed update, agent updates, host trouble, a broken tool server, Wrapped. New things upstream
-puts in the footer go into the bell, never into the row. A running or failed update also shows in words in
+running or failed update, agent updates, host trouble, a broken tool server, Wrapped; and a machine that
+was connected and is offline for two minutes, or all of them at once in one notice. Each has a Dismiss at
+its right, apart from its other button, and "Dismiss all" is at the top. Dismissed ones stay under
+"Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
+puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
+box can be closed in this layout. A running or failed update also shows in words in
 the row, without opening anything. The terminal button shows and hides the drawer of the chat the window is
 on; its shells run on. Expect passing tests and one line each:
 
@@ -1038,6 +1042,9 @@ grep -n '<layout.FrameBarRow />' apps/web/src/components/sidebar/SidebarChrome.t
 grep -n '<StatusText />' apps/web/src/components/frameBar/FrameBarRow.tsx
 grep -n '<TasksButton along' apps/web/src/components/frameBar/FrameBarButtons.tsx
 grep -n 'isListInFront(MAIN_PANE_WINDOW' apps/web/src/chatPaneActions.ts
+vp test run apps/web/src/components/frameBar/offlineMachines.logic.test.ts
+grep -n 'data-dismiss-notice=""' apps/web/src/components/frameBar/NoticeRow.tsx
+grep -n 'quietBanner(' apps/web/src/components/chat/useSystemComposerBanners.tsx
 ```
 
 **With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a

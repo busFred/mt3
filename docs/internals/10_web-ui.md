@@ -291,6 +291,18 @@ below. The traps:
   coordinates. Wayland does not give those. There a drop waits for the window the released pointer
   enters, and no window shows drop marks for a drag from another one.
 
+## Notices under the bell
+
+- Each window builds its notices from the state they are about, so one goes away with its cause. What is
+  stored (`noticeStore.ts`) are the user's answers: matters seen, and dismissed notices with the matters
+  they named. A notice names its matters in `FrameBarProvider`; it stays away while all of them are in
+  dismissed notices.
+- A matter whose name can come again (a machine, a check) must be ended with `endMatter` once it is over,
+  or its next notice never shows. [`noticeWatch.ts`](../../apps/web/src/components/frameBar/noticeWatch.ts)
+  does that, and watches for offline machines, once for the app and not per window.
+- A notice with a dismissal of its own (host trouble, a manual update) stores no matter, as two memories
+  of one answer would keep it away after its own has ended.
+
 ## Thread pop-out windows
 
 The native layout can show a thread in a window of its own. A pop-out is an empty `about:blank` window that the main page draws into with a React portal
