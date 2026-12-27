@@ -32,6 +32,7 @@ it.effect("answers only the top frames of the main and the settings window", () 
                 webContents: { id: 3, mainFrame: settingsFrame },
               } as unknown as Electron.BrowserWindow),
               limits: Effect.succeedNone,
+              tray: Effect.succeedNone,
             }),
           ),
         ),

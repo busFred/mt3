@@ -16,7 +16,7 @@ const HEADER_BYTES = 6;
 const ENTRY_BYTES = 16;
 
 /** An icon file of PNG pictures, which Windows reads since Vista. */
-export function packIco(icons: WorkspaceTaskbarMark["icons"]): Uint8Array {
+function packIco(icons: WorkspaceTaskbarMark["icons"]): Uint8Array {
   const directory = HEADER_BYTES + ENTRY_BYTES * icons.length;
   const file = new Uint8Array(icons.reduce((size, { png }) => size + png.length, directory));
   const view = new DataView(file.buffer);
