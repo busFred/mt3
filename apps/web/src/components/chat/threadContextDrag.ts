@@ -356,7 +356,8 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
       if (origin === "drawer" && target.kind === "tool")
         layout?.dropDrawerTerminal(target, drop.pane);
       else layout?.dropChatPaneTab(target, drop.pane, from);
-    } else if (drop && "drawer" in drop && origin === "tabs") layout?.moveTerminalToDrawer(target);
+    } else if (drop && "drawer" in drop && origin === "tabs")
+      layout?.moveTerminalToDrawer(target, paneWindowIdOf(point.view));
     return true;
   };
   const moveToNewWindow = (at: Point) => {

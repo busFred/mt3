@@ -969,16 +969,16 @@ export function canMoveToDrawer(tab: PaneTab): tab is ToolTab {
   );
 }
 
-/** Puts a terminal tab, with what it is split into, in the drawer below its chat. */
-export function moveTerminalToDrawer(tab: PaneTab) {
+/** Puts a terminal tab, with what it is split into, in the drawer below its chat, `into` a window. */
+export function moveTerminalToDrawer(tab: PaneTab, into?: number) {
   if (!mainRouter || !canMoveToDrawer(tab)) return;
   const surface = readToolSurface(tab);
   if (surface?.kind !== "terminal") return;
   const { threadRef } = tab;
   const layouts = currentPaneLayouts();
   const from = findPaneTabWindow(layouts, tab, paneWindowInUse()) ?? paneWindowInUse();
-  const leavesWindow = hasWindowToItself(tab);
-  const windowId = leavesWindow ? paneWindowHome(layouts, from) : from;
+  const asked = into ?? (hasWindowToItself(tab) ? paneWindowHome(layouts, from) : from);
+  const windowId = findPaneTabWindow(layouts, threadChatTarget(threadRef), asked) ?? asked;
   const drawer = useTerminalUiStateStore.getState();
   const split =
     surface.splitDirection === "vertical" ? drawer.splitTerminalVertical : drawer.splitTerminal;
@@ -986,8 +986,8 @@ export function moveTerminalToDrawer(tab: PaneTab) {
     index === 0 ? drawer.newTerminal(threadRef, terminalId) : split(threadRef, terminalId),
   );
   drawer.setActiveTerminal(threadRef, surface.activeTerminalId);
-  // A window it was alone in closes behind it.
-  if (leavesWindow) continueInPaneWindow(windowId);
+  // What opens next opens in the window in use, and one it was alone in closes behind it.
+  if (windowId !== from) continueInPaneWindow(windowId);
   useRightPanelStore.getState().closeSurface(threadRef, surface.id);
   setThreadDrawerOpen(mainRouter, threadRef, windowId, true);
   // Another window can have the drawer open already.

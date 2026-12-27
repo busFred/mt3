@@ -2610,6 +2610,11 @@ it("shows one thread in the main window and in a workspace, each with its own li
     await vi.waitFor(() => expect(drawers()).toEqual([0, 1]), FIRST_DRAW);
     await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(1));
   }
+  // Dropped on the drawer of another window, it stays there.
+  await use(view);
+  await act(() => moveDrawerTerminalToNewWindow(terminal));
+  await act(() => moveTerminalToDrawer(terminal, 0));
+  await vi.waitFor(() => expect(drawers()).toEqual([1, 0]), FIRST_DRAW);
   await act(() => useTerminalUiStateStore.getState().setTerminalOpen(threadRef, false));
 
   // Both windows host the thread's dialogs; only the one it was opened in shows it.
