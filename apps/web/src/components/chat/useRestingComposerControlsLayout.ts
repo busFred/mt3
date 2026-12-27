@@ -1,4 +1,8 @@
-import { measureRestingComposerControls } from "./restingComposerControlsMeasurement";
+import {
+  contentWidth,
+  measureComposerControlsRoom,
+  measureRestingComposerControls,
+} from "./restingComposerControlsMeasurement";
 import { observeResize } from "~/lib/observeResize";
 import { resolveRestingComposerControlsLayout } from "../composerFooterLayout";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -25,11 +29,9 @@ export function useRestingComposerControlsLayout(
 
     const measurement = measureRestingComposerControls(controls);
     if (!measurement) return;
-    const style = getComputedStyle(currentHost);
-    const hostWidth =
-      currentHost.clientWidth -
-      (Number.parseFloat(style.paddingInlineStart) || 0) -
-      (Number.parseFloat(style.paddingInlineEnd) || 0);
+    const hostWidth = useControlsAsHost
+      ? measureComposerControlsRoom(controls)
+      : contentWidth(currentHost);
 
     setLayout((current) => {
       const next = resolveRestingComposerControlsLayout({
@@ -56,6 +58,9 @@ export function useRestingComposerControlsLayout(
         [
           currentHost,
           controls,
+          ...(useControlsAsHost && controls.parentElement
+            ? [controls.parentElement, ...controls.parentElement.children]
+            : []),
           ...controls.querySelectorAll<HTMLElement>(
             "[data-resting-block], [data-composer-control-label], [data-chat-provider-model-picker-label]",
           ),

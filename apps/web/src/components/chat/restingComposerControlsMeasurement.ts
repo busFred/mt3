@@ -74,6 +74,32 @@ function controlBlockWidths(block: HTMLElement): { natural: number; iconOnly: nu
   return { natural, iconOnly: Math.min(natural, iconOnly) };
 }
 
+export function contentWidth(element: HTMLElement): number {
+  const style = getComputedStyle(element);
+  return (
+    element.clientWidth -
+    (Number.parseFloat(style.paddingInlineStart) || 0) -
+    (Number.parseFloat(style.paddingInlineEnd) || 0)
+  );
+}
+
+/**
+ * The room for the controls in their row. Not their own width: where the row leaves them as wide as
+ * their content, hiding one would take the room for it away, and the next measurement would differ.
+ */
+export function measureComposerControlsRoom(controls: HTMLElement): number {
+  const row = controls.parentElement;
+  if (!row) return contentWidth(controls);
+  const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+  let room = contentWidth(row);
+  for (const sibling of row.querySelectorAll<HTMLElement>(":scope > *")) {
+    if (sibling === controls) continue;
+    const width = elementOuterWidth(sibling);
+    if (width > 0 && getComputedStyle(sibling).position !== "absolute") room -= width + gap;
+  }
+  return room;
+}
+
 /** Measure independently of controls hidden by the previous render. */
 export function measureRestingComposerControls(
   controls: HTMLElement,
