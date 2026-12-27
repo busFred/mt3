@@ -149,7 +149,8 @@ export function ChatPaneTitleBar({
       <div
         ref={left}
         dir="ltr"
-        className="absolute top-(--workspace-controls-top) bottom-0 left-0 flex items-center"
+        className="absolute top-(--workspace-controls-top) bottom-0 left-0 flex items-center forced-color-adjust-none"
+        style={hasSidebar && color !== undefined ? { backgroundColor: color } : undefined}
       >
         {hasSidebar ? (
           <>

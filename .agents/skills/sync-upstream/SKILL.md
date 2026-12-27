@@ -486,7 +486,8 @@ grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
 ```
 
 **A workspace has a color,** one of six dark ones, chosen where it is edited: a line along the top edge of
-its windows and the ground of the button for its list, nothing else in the window. A workspace nobody
+its windows and the whole corner around the button for its list, up to the divider (the owner rejected a
+color on the button alone), nothing else in the window. A workspace nobody
 gave a color gets one from its id, the same on every computer. A window without a workspace has neither.
 The taskbar and the tray take the color and the two letters from `workspaceMark`. Expect a passing test
 and one line:
@@ -496,12 +497,14 @@ vp test run packages/shared/src/workspaces.test.ts -t 'chosen color'
 grep -n 'data-workspace-line' apps/web/src/components/ChatPaneTitleBar.tsx
 ```
 
-**A workspace has its own taskbar button on Windows,** with the T3 mark, its color and its letters, and it
-can be pinned. The main window, Settings and windows without a workspace keep the app's button. Linux
-shows only the picture. Expect one line each:
+**A workspace has its own panel button on Linux, never on Windows,** with the T3 mark, its color and its
+letters. The owner saw separate buttons on Windows and found them scattered: there every window shares the
+app's button, and only the window's own picture differs. The main window, Settings and windows without a
+workspace keep the app's button everywhere. Expect one line each, and no `setAppDetails` in the first file:
 
 ```bash
-grep -n 'appId: `${environment.appUserModelId}.${id}`' apps/desktop/src/window/workspaceTaskbar.ts
+grep -n 'StartupWMClass=' apps/desktop/src/window/workspaceTaskbar.ts
+grep -n 'setDesktopName(desktopName)' apps/desktop/src/window/DesktopWindow.ts
 grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
 grep -n 'readWorkspaceAppLink(value) === null' apps/desktop/src/app/DesktopClerk.ts
 ```

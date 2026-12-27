@@ -116,8 +116,9 @@ everything, so a failure can leave a message in two places, never in none:
 
 - Saving clears the box only if nothing in it changed since. If the answer got lost, the same text goes
   out again under the same id, which the server answers with the draft it has.
-- The pencil fills the box, waits until its files are stored on this computer, then removes the draft with
-  the revision it opened. The draft's time waits in browser storage until the box is empty.
+- The pencil takes the draft's time off first, so it is not sent while its files move. It then fills the
+  box, waits until this computer stores the files, and removes the draft with the revision it opened. The
+  time waits in browser storage until the box is empty, and goes back on the draft if opening it fails.
 - `/fork`, `/side`, `/btw` and `/usage-limits` act in the app, so they are refused here: the server would
   send them to the agent as text.
 - Ctrl+S has one owner, `useComposerStash`. It asks `saveOrShowDrafts` first and stashes on this computer
@@ -254,10 +255,13 @@ below. The traps:
 - A workspace's own window has a session list and stays without tabs. Closing it keeps its tabs in
   `closedWorkspaces`; they never go to the main window. Workspace windows are saved apart from
   `windows`, so an older version reads past them.
-- The taskbar button of a workspace's window is set before the window opens, or it would move out of the
-  app's group in front of the user. The main page draws the picture, since the desktop process cannot draw.
-  A pinned button opens the app link `t3code://workspace/<id>`. Linux groups windows by one class for the
-  whole app (`app.setDesktopName`), and Electron has none for a single window, so only the picture differs there.
+- A workspace's window looks different in each taskbar. On Windows all windows share the app's button, as
+  separate ones looked scattered, and the picture stands beside the name in its list. On Linux each has a
+  button of its own: Cinnamon's list shows no pictures. The button comes from a hidden desktop entry, which
+  must be there about a second before the window opens, or the window joins the app's group for good.
+  Electron takes a window's class from `app.setDesktopName` at the moment it is made, so `DesktopWindow`
+  changes that name around the constructor. The main page draws the picture, since the desktop process
+  cannot draw.
 - What a workspace holds goes by `workspaceMembership`, not by a project's key: `matchProjectsByName` also
   joins a copy without a repository, such as one whose folder is gone, by its name. The session list
   groups by the same rule, but leaves apart what the user separated. Entries keep their old form, which older versions read.

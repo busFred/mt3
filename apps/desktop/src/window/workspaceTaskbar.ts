@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import type { WorkspaceTaskbarMark } from "@t3tools/contracts/ipc";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { escapeDesktopEntryString } from "@t3tools/shared/linuxAppImage";
 import { workspaceAppLink } from "@t3tools/shared/workspaces";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,42 +38,117 @@ function packIco(icons: WorkspaceTaskbarMark["icons"]): Uint8Array {
   return file;
 }
 
-/** How to give a window the taskbar button of its workspace. */
-export const workspaceTaskbarButton = Effect.fn("desktop.workspaceTaskbar.button")(function* ({
-  id,
-  name,
-  icons,
-}: WorkspaceTaskbarMark) {
+export interface WorkspaceTaskbarButton {
+  readonly putOn: (window: Electron.BrowserWindow) => void;
+  /** The desktop entry that gives a window a panel button of its own on Linux. */
+  readonly desktopName?: string;
+}
+
+/** Desktops read a new entry after a moment, and leave a window that opens sooner in the app's group. */
+const ENTRY_READ_AFTER = "1 second";
+
+const entryNameOf = (appEntryName: string, id: string) =>
+  `${appEntryName.replace(/\.desktop$/u, "")}.workspace-${id}.desktop`;
+
+const writeIcon = Effect.fn("desktop.workspaceTaskbar.writeIcon")(function* (
+  id: string,
+  file: Uint8Array,
+  extension: string,
+) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  if (environment.platform !== "win32") {
-    const picture = icons.reduce((best, icon) => (icon.size > best.size ? icon : best));
-    // Linux desktops group windows by the app's one class, so only the picture differs.
-    const image = Electron.nativeImage.createFromBuffer(Buffer.from(picture.png));
-    return (window: Electron.BrowserWindow) => window.setIcon(image);
-  }
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = packIco(icons);
   const hash = NodeCrypto.createHash("sha256").update(file).digest("hex");
   const directory = path.join(environment.stateDir, "workspace-icons");
-  // A new picture gets a new file: Windows caches icons by path, and a pinned button keeps the old.
-  const iconPath = path.join(directory, `${id}-${hash.slice(0, 12)}.ico`);
-  if (!(yield* fileSystem.exists(iconPath))) {
-    yield* fileSystem.makeDirectory(directory, { recursive: true });
-    yield* fileSystem.writeFile(iconPath, file);
+  // A new picture gets a new file, as desktops cache icons by path.
+  const name = `${id}-${hash.slice(0, 12)}.${extension}`;
+  const iconPath = path.join(directory, name);
+  if (yield* fileSystem.exists(iconPath)) return iconPath;
+  yield* fileSystem.makeDirectory(directory, { recursive: true });
+  yield* fileSystem.writeFile(iconPath, file);
+  const old = (yield* fileSystem.readDirectory(directory)).filter(
+    (entry) => entry.startsWith(`${id}-`) && entry !== name,
+  );
+  yield* Effect.forEach(old, (entry) => fileSystem.remove(path.join(directory, entry)), {
+    discard: true,
+  });
+  return iconPath;
+});
+
+/** Writes the entry of a workspace and gives its name, or null where the app has none itself. */
+const writeEntry = Effect.fn("desktop.workspaceTaskbar.writeEntry")(function* (
+  { id, name }: WorkspaceTaskbarMark,
+  iconPath: string,
+) {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const read = (entry: string) =>
+    fileSystem
+      .readFileString(path.join(environment.linuxApplicationsDir, entry))
+      .pipe(Effect.orElseSucceed(() => null));
+  const appEntry = yield* read(environment.linuxDesktopEntryName);
+  const start = appEntry === null ? undefined : /^Exec=(.*) %U$/mu.exec(appEntry)?.[1];
+  if (start === undefined) return null;
+  const desktopName = entryNameOf(environment.linuxDesktopEntryName, id);
+  const content = [
+    "[Desktop Entry]",
+    "Type=Application",
+    `Name=${escapeDesktopEntryString(`${name} - ${environment.displayName}`)}`,
+    `Exec=${start} ${workspaceAppLink(getDesktopScheme(environment.isDevelopment), id)}`,
+    `Icon=${escapeDesktopEntryString(iconPath)}`,
+    "Terminal=false",
+    "NoDisplay=true",
+    "StartupNotify=false",
+    `StartupWMClass=${desktopName.replace(/\.desktop$/u, "")}`,
+    "",
+  ].join("\n");
+  const existing = yield* read(desktopName);
+  if (existing !== content) {
+    yield* fileSystem.writeFileString(
+      path.join(environment.linuxApplicationsDir, desktopName),
+      content,
+    );
   }
-  const executable = yield* HostProcess.ExecutablePath;
-  const link = workspaceAppLink(getDesktopScheme(environment.isDevelopment), id);
-  return (window: Electron.BrowserWindow) => {
-    window.setAppDetails({
-      appId: `${environment.appUserModelId}.${id}`,
-      appIconPath: iconPath,
-      appIconIndex: 0,
-      // A development run is Electron with arguments of its own, which a pinned button cannot repeat.
-      ...(environment.isPackaged
-        ? { relaunchCommand: `"${executable}" "${link}"`, relaunchDisplayName: `${name} - T3 Code` }
-        : {}),
-    });
-    window.setIcon(iconPath);
-  };
+  if (existing === null) yield* Effect.sleep(ENTRY_READ_AFTER);
+  return desktopName;
+});
+
+/**
+ * How a window shows its workspace in the taskbar. On Windows all windows share the app's button,
+ * and the picture stands beside the window's name in its list. On Linux, where such a list shows
+ * no pictures, each workspace has a button of its own.
+ */
+export const workspaceTaskbarButton = Effect.fn("desktop.workspaceTaskbar.button")(function* (
+  mark: WorkspaceTaskbarMark,
+) {
+  const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
+  if (platform === "win32") {
+    const iconPath = yield* writeIcon(mark.id, packIco(mark.icons), "ico");
+    return { putOn: (window) => window.setIcon(iconPath) } satisfies WorkspaceTaskbarButton;
+  }
+  if (platform !== "linux") return { putOn: () => {} } satisfies WorkspaceTaskbarButton;
+  const { png } = mark.icons.reduce((best, icon) => (icon.size > best.size ? icon : best));
+  const image = Electron.nativeImage.createFromBuffer(Buffer.from(png));
+  const desktopName = yield* writeIcon(mark.id, png, "png").pipe(
+    Effect.flatMap((iconPath) => writeEntry(mark, iconPath)),
+    Effect.orElseSucceed(() => null),
+  );
+  return {
+    putOn: (window) => window.setIcon(image),
+    ...(desktopName === null ? {} : { desktopName }),
+  } satisfies WorkspaceTaskbarButton;
+});
+
+/** Takes the entry of a deleted workspace away. */
+export const forgetWorkspaceButton = Effect.fn("desktop.workspaceTaskbar.forget")(function* (
+  id: string,
+) {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  if (environment.platform !== "linux") return;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const entry = entryNameOf(environment.linuxDesktopEntryName, id);
+  yield* fileSystem.remove(environment.path.join(environment.linuxApplicationsDir, entry), {
+    force: true,
+  });
 });
