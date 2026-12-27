@@ -527,7 +527,7 @@ const TASK_STEP_ICON = {
   pending: <CircleIcon aria-hidden className="size-3.5 opacity-50" />,
 } satisfies Record<SessionTaskStep["status"], ReactNode>;
 
-const TASK_STEP_PLACE = <span className="absolute start-4 top-1.75 inline-flex" />;
+const TASK_STEP_PLACE = <span className="mt-0.5 inline-flex shrink-0" />;
 
 /** A state at the end of a row: an icon, with its words in the hint and for screen readers. */
 function RowState(props: { icon: LucideIcon; label: string }) {
