@@ -35,6 +35,7 @@ import {
   paneWindowId,
   paneWindowIds,
   paneWindowOwnerTab,
+  paneWindowHome,
   paneWindowSpace,
   paneTabWindows,
   pinChatTab,
@@ -86,6 +87,7 @@ import { environmentThreadShells } from "./state/threads";
 import { useTerminalUiStateStore } from "./terminalUiStateStore";
 import {
   paneWindowInUse,
+  continueInPaneWindow,
   paneWindowView,
   revealPaneWindow,
   threadPopoutsSupported,
@@ -972,8 +974,10 @@ export function moveTerminalToDrawer(tab: PaneTab) {
   const surface = readToolSurface(tab);
   if (surface?.kind !== "terminal") return;
   const { threadRef } = tab;
-  const windowId =
-    findPaneTabWindow(currentPaneLayouts(), tab, paneWindowInUse()) ?? paneWindowInUse();
+  const layouts = currentPaneLayouts();
+  const from = findPaneTabWindow(layouts, tab, paneWindowInUse()) ?? paneWindowInUse();
+  const leavesWindow = hasWindowToItself(tab);
+  const windowId = leavesWindow ? paneWindowHome(layouts, from) : from;
   const drawer = useTerminalUiStateStore.getState();
   const split =
     surface.splitDirection === "vertical" ? drawer.splitTerminalVertical : drawer.splitTerminal;
@@ -981,6 +985,8 @@ export function moveTerminalToDrawer(tab: PaneTab) {
     index === 0 ? drawer.newTerminal(threadRef, terminalId) : split(threadRef, terminalId),
   );
   drawer.setActiveTerminal(threadRef, surface.activeTerminalId);
+  // A window it was alone in closes behind it.
+  if (leavesWindow) continueInPaneWindow(windowId);
   useRightPanelStore.getState().closeSurface(threadRef, surface.id);
   setThreadDrawerOpen(mainRouter, threadRef, windowId, true);
 }

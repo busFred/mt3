@@ -183,6 +183,13 @@ function noteWindowUse(key: string | null) {
     useThreadPopoutStore.setState({ workingKey: key });
 }
 
+/** Goes on in a window as the one in use closes, so what opens next opens there. */
+export function continueInPaneWindow(windowId: number): void {
+  revealPaneWindow(windowId, true);
+  // Its focus event comes only after the other window is gone.
+  noteWindowUse(windowId === 0 ? null : paneWindowKey(windowId));
+}
+
 /** The thread the window in use is on, when that window has tab groups and is not the main one. */
 export function useWorkingPaneThread(): ScopedThreadRef | null | undefined {
   return useThreadPopoutStore((state) =>

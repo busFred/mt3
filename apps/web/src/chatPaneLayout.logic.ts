@@ -1124,12 +1124,17 @@ export function openPaneWindow(
 const homeWindowOf = (layouts: PaneLayouts, workspaceId: string) =>
   layouts.windows.find((entry) => entry.workspaceId === workspaceId && entry.isHome);
 
+/** The window that takes over what a window leaves behind: its workspace's own, else the main one. */
+export function paneWindowHome(layouts: PaneLayouts, windowId: number): number {
+  const space = paneWindowSpace(layouts, windowId);
+  return (space === null ? undefined : homeWindowOf(layouts, space)?.id) ?? MAIN_PANE_WINDOW;
+}
+
 /** Closes a window. Its tabs join its space's own window, which shows its focused tab. */
 export function closePaneWindow(layouts: PaneLayouts, windowId: number): PaneLayouts {
   const closing = layouts.windows.find((entry) => entry.id === windowId);
   if (!closing) return layouts;
-  const home = closing.workspaceId ? homeWindowOf(layouts, closing.workspaceId) : undefined;
-  const homeId = home?.id ?? MAIN_PANE_WINDOW;
+  const homeId = paneWindowHome(layouts, windowId);
   const focused = focusedChatPane(closing.layout);
   const shown = (focused && activeChatTab(focused)) ?? paneTabs(closing.layout)[0];
   const layout = paneTabs(closing.layout).reduce(
