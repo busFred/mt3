@@ -838,6 +838,14 @@ grep -n 'isOverNewWindowSpot\|newWindowSpot' apps/web/src/components/chat/thread
 grep -c 'tabDrag(view' apps/web/src/components/chat/threadContextDrag.ts
 ```
 
+**Only the top row of a window moves it** in the VS Code-like layout. The strip with the gear at the lower left
+is no drag region, or the desktop's own window menu opens there; a right-click on it opens the menu of the rows
+above. Expect one line:
+
+```bash
+grep -n 'isElectron && !layout && "drag-region"' apps/web/src/components/sidebar/SidebarChrome.tsx
+```
+
 **A right-click opens a menu only where there is something for it.** In the app's own windows: a text
 field (spelling, Cut, Copy, Paste, Select All), selected text (Copy), a link, an e-mail address or a
 picture. Pages in the built-in browser keep the full menu. Ctrl/Cmd+A outside a field, terminal or file
