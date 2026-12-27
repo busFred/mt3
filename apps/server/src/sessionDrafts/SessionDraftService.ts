@@ -8,8 +8,11 @@ import type {
   SessionDraftRemoveInput,
   SessionDraftRemoveResult,
   SessionDraftSaveInput,
+  SessionDraftSendNowInput,
+  SessionDraftSendNowResult,
+  SessionDraftSetTimeInput,
 } from "@t3tools/contracts/sessionDrafts";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChatAttachment,
   ChatAttachmentId,
@@ -18,12 +21,15 @@ import {
 import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   remapComposerContextAttachments,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { trimMessageText } from "@t3tools/shared/model";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -44,10 +50,22 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { attachmentIsPendingUpload } from "../orchestration-v2/AttachmentClaims.ts";
+import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
+import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as DueHint from "../scheduling/DueHint.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 
 const PREVIEW_MAX_CHARS = 200;
+
+/** Whether the caller holds `providers:manage`, which sending a sign-out needs. */
+interface DraftSender {
+  readonly managesProviders: boolean;
+}
 
 /**
  * Messages a person keeps on a session for later. They are in no event and no projection, and
@@ -63,6 +81,15 @@ export class SessionDraftService extends Context.Service<
     readonly open: (
       input: SessionDraftOpenInput,
     ) => Effect.Effect<SessionDraftOpenResult, SessionDraftError>;
+    readonly setTime: (
+      input: SessionDraftSetTimeInput,
+      sender: DraftSender,
+    ) => Effect.Effect<SessionDraft, SessionDraftError>;
+    /** Sends it as if typed now: it waits behind a running turn. */
+    readonly sendNow: (
+      input: SessionDraftSendNowInput,
+      sender: DraftSender,
+    ) => Effect.Effect<SessionDraftSendNowResult, SessionDraftError>;
     readonly remove: (
       input: SessionDraftRemoveInput,
     ) => Effect.Effect<SessionDraftRemoveResult, SessionDraftError>;
@@ -85,6 +112,7 @@ interface DraftRow extends ListRow {
   readonly text: string;
   readonly contextJson: string | null;
   readonly attachmentsJson: string;
+  readonly attempt: number;
 }
 
 const DraftContent = Schema.Struct({
@@ -148,10 +176,23 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const worktreeSetups = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+  const scheduler = yield* Scheduler.Scheduler;
+  const scope = yield* Effect.scope;
+  const intakeContext = yield* Effect.context<
+    | ThreadManagement.ThreadManagementService
+    | FileSystem.FileSystem
+    | ServerConfig.ServerConfig
+    | DocumentText.DocumentText
+  >();
   const locks = yield* KeyedLock.make<ThreadId>();
   // Every change re-emits the lists, so slow subscribers need only the newest signal.
   const changes = yield* PubSub.sliding<void>(1);
-  const notifyChanged = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+  const due = DueHint.make();
+  const notifyChanged = due.invalidate.pipe(
+    Effect.andThen(PubSub.publish(changes, undefined)),
+    Effect.asVoid,
+  );
 
   const draftsDir = path.join(stateDir, "drafts");
   const folderOf = (id: string) => path.join(draftsDir, id);
@@ -179,7 +220,7 @@ const make = Effect.gen(function* () {
     json_array_length(attachments_json) AS "fileCount", send_at AS "sendAt",
     sending_at AS "sendingAt", error, revision, created_at AS "createdAt"`;
   const draftColumns = sql`${listColumns}, text, context_json AS "contextJson",
-    attachments_json AS "attachmentsJson"`;
+    attachments_json AS "attachmentsJson", attempt`;
 
   const list = Effect.fn("SessionDraftService.list")(function* (threadId: ThreadId) {
     const rows = yield* sql<ListRow>`
@@ -349,6 +390,189 @@ const make = Effect.gen(function* () {
     (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
   );
 
+  const refuseSignOut = (row: DraftRow, sender: DraftSender) =>
+    !sender.managesProviders &&
+    row.fileCount === 0 &&
+    isProviderSignOutPrompt({ text: row.text, attachments: [] })
+      ? Effect.fail(failed("Sending this needs the right to manage providers."))
+      : Effect.void;
+
+  const setTime: SessionDraftService["Service"]["setTime"] = Effect.fn(
+    "SessionDraftService.setTime",
+  )(
+    function* ({ threadId, id, revision, ...input }, sender) {
+      const sendAt = yield* parseSendAt(input.sendAt);
+      const row = yield* read(threadId, id);
+      if (row === undefined) return yield* changedElsewhere();
+      if (sendAt !== null) yield* refuseSignOut(row, sender);
+      const [updated] = yield* sql<ListRow>`
+        UPDATE session_drafts SET send_at = ${sendAt}, error = NULL, revision = revision + 1
+        WHERE draft_id = ${id} AND revision = ${revision} AND sending_at IS NULL
+        RETURNING ${listColumns}
+      `.pipe(Effect.mapError((cause) => failed("Could not save the draft's time.", cause)));
+      if (updated === undefined) return yield* changedElsewhere();
+      yield* notifyChanged;
+      return toDraft(updated);
+    },
+    (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
+  );
+
+  const removeSent = (id: SessionDraftId) =>
+    sql`DELETE FROM session_drafts WHERE draft_id = ${id}`.pipe(
+      Effect.andThen(removeFolder(id)),
+      Effect.andThen(notifyChanged),
+      Effect.uninterruptible,
+    );
+
+  const deliver = Effect.fn("SessionDraftService.deliver")(function* (
+    row: DraftRow,
+    threadId: ThreadId,
+    messageId: MessageId,
+    creationSource: "web" | "server",
+  ) {
+    const shell = yield* threads.getThreadShell(threadId);
+    if (shell?.archivedAt != null) return yield* failed("The session is archived.");
+    const { text, ...content } = yield* withFreshUploads(row);
+    yield* ThreadMessageIntake.dispatchCommand(
+      {
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:${messageId}`),
+        messageId,
+        threadId,
+        createdBy: "user",
+        creationSource,
+        text: trimMessageText(text) || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+        ...content,
+        dispatchMode: { type: "queue_after_active" },
+      },
+      { managesProviders: false },
+    ).pipe(Effect.provide(intakeContext));
+    yield* removeUploads(content.attachments);
+  });
+
+  /**
+   * Under the session's lock. The mark, and an id made from the draft and its attempt, keep a
+   * restart between sending and deleting from sending twice: the second try finds the receipt of
+   * the first. A refused id stays refused, so only a refusal starts a new attempt.
+   */
+  const send = Effect.fn("SessionDraftService.send")(function* (
+    row: DraftRow,
+    threadId: ThreadId,
+    creationSource: "web" | "server",
+  ) {
+    const messageId = MessageId.make(`message:session-draft:${row.id}:${row.attempt}`);
+    const isSent = threads.hasAcceptedReceipt(CommandId.make(`command:${messageId}`));
+    if (row.sendingAt !== null && (yield* isSent)) {
+      yield* removeSent(row.id);
+      return { messageId };
+    }
+    yield* sql`
+      UPDATE session_drafts
+      SET sending_at = ${DateTime.formatIso(yield* DateTime.now)}, revision = revision + 1
+      WHERE draft_id = ${row.id}
+    `;
+    yield* notifyChanged;
+    const error = yield* deliver(row, threadId, messageId, creationSource).pipe(
+      Effect.as(null),
+      Effect.catch((cause) =>
+        Effect.map(isSent, (sent) =>
+          sent ? null : (userFacingDispatchErrorMessage(cause) ?? "The server refused it."),
+        ),
+      ),
+    );
+    if (error === null) {
+      yield* removeSent(row.id);
+      return { messageId };
+    }
+    yield* sql`
+      UPDATE session_drafts
+      SET sending_at = NULL, send_at = NULL, error = ${error}, attempt = attempt + 1,
+        revision = revision + 1
+      WHERE draft_id = ${row.id}
+    `;
+    yield* notifyChanged;
+    return yield* failed(error);
+  });
+
+  const sendNow: SessionDraftService["Service"]["sendNow"] = Effect.fn(
+    "SessionDraftService.sendNow",
+  )(
+    function* ({ threadId, id, revision }, sender) {
+      const row = yield* read(threadId, id);
+      if (row === undefined || row.revision !== revision || row.sendingAt !== null) {
+        return yield* changedElsewhere();
+      }
+      yield* refuseSignOut(row, sender);
+      // A message from the app also releases a queue the person paused, as one typed now does.
+      return yield* send(row, threadId, "web").pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "SessionDraftError" ? cause : failed("Could not send the draft.", cause),
+        ),
+      );
+    },
+    (effect, input) => locks.withLock(input.threadId, effect),
+  );
+
+  const isDue = (now: string) => sql`(sending_at IS NOT NULL OR send_at <= ${now})`;
+
+  const sendDueOf = Effect.fn("SessionDraftService.sendDueOf")(
+    function* (threadId: ThreadId) {
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const rows = yield* sql<DraftRow>`
+        SELECT ${draftColumns} FROM session_drafts
+        WHERE thread_id = ${threadId} AND ${isDue(now)}
+        ORDER BY sending_at IS NULL, send_at, created_at
+      `;
+      yield* Effect.forEach(
+        rows,
+        (row) =>
+          send(row, threadId, "server").pipe(
+            Effect.catchTags({
+              SessionDraftError: ({ message }) =>
+                Effect.logInfo("A timed draft was not sent.", { draftId: row.id, reason: message }),
+            }),
+          ),
+        { discard: true },
+      );
+    },
+    (effect, threadId) =>
+      locks
+        .withLock(threadId, effect)
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not send this session's timed drafts.", { threadId, cause }),
+          ),
+        ),
+  );
+
+  const sendDue = Effect.fn("SessionDraftService.sendDue")(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    if (yield* due.isIdle(nowMs)) return;
+    const readVersion = yield* due.version;
+    const now = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+    const sessions = yield* sql<{ readonly threadId: ThreadId }>`
+      SELECT DISTINCT thread_id AS "threadId" FROM session_drafts WHERE ${isDue(now)}
+    `;
+    if (sessions.length === 0) {
+      const [next] = yield* sql<{
+        readonly sendAt: string | null;
+      }>`SELECT MIN(send_at) AS "sendAt" FROM session_drafts`;
+      const nextMs = next?.sendAt == null ? Infinity : Date.parse(next.sendAt);
+      return yield* due.record(readVersion, nextMs, nowMs);
+    }
+    const busy = new Set(yield* locks.activeKeys);
+    for (const { threadId } of sessions) {
+      if (busy.has(threadId)) continue;
+      // The server would hold the message back until then; the draft can still be changed.
+      if (yield* worktreeSetups.workspaceIsHeld(threadId)) continue;
+      const shell = yield* threads.getThreadShell(threadId);
+      // Moving to another machine: a message would cancel the move, or be refused halfway.
+      if (shell?.handoff?.state === "pending" || shell?.handoff?.state === "departing") continue;
+      // On its own, so a session that is slow to answer does not hold up the others.
+      yield* sendDueOf(threadId).pipe(Effect.forkIn(scope));
+    }
+  });
+
   const deleteForThread: SessionDraftService["Service"]["deleteForThread"] = Effect.fn(
     "SessionDraftService.deleteForThread",
   )(
@@ -395,7 +619,17 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return SessionDraftService.of({ subscribe, save, open, remove, deleteForThread });
+  yield* scheduler.register("session-drafts", sendDue());
+
+  return SessionDraftService.of({
+    subscribe,
+    save,
+    open,
+    setTime,
+    sendNow,
+    remove,
+    deleteForThread,
+  });
 });
 
 export const layer = Layer.effect(SessionDraftService, make);

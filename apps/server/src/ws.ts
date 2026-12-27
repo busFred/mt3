@@ -1317,10 +1317,6 @@ const ORCHESTRATION_READ_WS_RPC_TAGS = [
 ] as const;
 export const OrchestrationReadWsRpcGroup = pickServerWsRpcGroup(ORCHESTRATION_READ_WS_RPC_TAGS);
 
-const draftsNotReady = new SessionDraftError({
-  message: "This server does not keep drafts yet.",
-  reason: "failed",
-});
 const ORCHESTRATION_DISPATCH_WS_RPC_TAGS = [ORCHESTRATION_V2_WS_METHODS.dispatchCommand] as const;
 export const OrchestrationDispatchWsRpcGroup = pickServerWsRpcGroup(
   ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
@@ -3551,6 +3547,9 @@ const layerWsRpc = (
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const sessionDrafts = yield* SessionDraftService.SessionDraftService;
+        const draftSender = {
+          managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+        };
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -4164,8 +4163,14 @@ const layerWsRpc = (
           [WS_METHODS.sessionDraftsSubscribe]: ({ threadId }) => sessionDrafts.subscribe(threadId),
           [WS_METHODS.sessionDraftsSave]: (input) => sessionDrafts.save(input),
           [WS_METHODS.sessionDraftsOpen]: (input) => sessionDrafts.open(input),
-          [WS_METHODS.sessionDraftsSetTime]: () => Effect.fail(draftsNotReady),
-          [WS_METHODS.sessionDraftsSendNow]: () => Effect.fail(draftsNotReady),
+          [WS_METHODS.sessionDraftsSetTime]: (input) => sessionDrafts.setTime(input, draftSender),
+          [WS_METHODS.sessionDraftsSendNow]: (input) =>
+            startup.enqueueCommand(sessionDrafts.sendNow(input, draftSender)).pipe(
+              Effect.catchTags({
+                ServerRuntimeStartupError: ({ message }) =>
+                  Effect.fail(new SessionDraftError({ message, reason: "failed" })),
+              }),
+            ),
           [WS_METHODS.sessionDraftsRemove]: (input) => sessionDrafts.remove(input),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(

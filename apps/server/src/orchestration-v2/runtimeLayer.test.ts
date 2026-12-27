@@ -62,6 +62,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
@@ -524,15 +525,19 @@ const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
   ),
 );
 
+const layerSessionDraftsForCleanup = RuntimeLayer.layerSessionDrafts.pipe(
+  Layer.provide(Layer.merge(Scheduler.layer, DocumentText.layer)),
+);
+
 const layerProjectDeletionTest = Layer.mergeAll(
   layerBaseRuntime,
   layerScheduledTasksForCleanup,
-  RuntimeLayer.layerSessionDrafts,
+  layerSessionDraftsForCleanup,
 ).pipe(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
-      Layer.provide(RuntimeLayer.layerSessionDrafts),
+      Layer.provide(layerSessionDraftsForCleanup),
       Layer.provide(PreviewManager.layer),
       Layer.provide(layerTerminalManagerTest),
     ),
