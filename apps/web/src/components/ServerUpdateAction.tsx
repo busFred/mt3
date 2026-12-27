@@ -17,7 +17,6 @@ import { environmentSession } from "~/state/session";
 import {
   serverUpdateFailureText,
   splitMoreInfoLink,
-  type ServerUpdateStage,
   type ServerUpdateState,
 } from "@t3tools/client-runtime/state/server";
 import {
@@ -41,11 +40,14 @@ import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
+import { waitingForStepsLabel } from "./sidebar/updateEverything.logic";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-const UPDATE_STAGE_LABELS: Record<ServerUpdateStage, string> = {
+type RunningServerUpdate = Extract<ServerUpdateState, { status: "running" }>;
+
+const UPDATE_STAGE_LABELS: Record<Exclude<RunningServerUpdate["stage"], "waiting">, string> = {
   downloading: msg("Downloading…"),
   installing: msg("Downloading…"),
   resuming: msg("Restarting…"),
@@ -53,10 +55,28 @@ const UPDATE_STAGE_LABELS: Record<ServerUpdateStage, string> = {
 const pendingUpdateEnvironmentIds = new Set<EnvironmentId>();
 
 export function serverUpdateStageLabel(
-  stage: ServerUpdateStage,
+  { stage, sessions = 1 }: Pick<RunningServerUpdate, "stage" | "sessions">,
   resolve: MessageResolver = mSource,
 ): string {
-  return resolve(UPDATE_STAGE_LABELS[stage]);
+  return stage === "waiting"
+    ? waitingForStepsLabel(sessions, resolve)
+    : resolve(UPDATE_STAGE_LABELS[stage]);
+}
+
+/** Restarts the server at once, though agents are still in a step. */
+export function UpdateNowButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const allowed = useAtomValue(serverEnvironment.updateServerNow.permissionAtom(environmentId));
+  const updateNow = useAtomCommand(serverEnvironment.updateServerNow);
+  return allowed ? (
+    <Button
+      size="xs"
+      variant="outline"
+      className="shrink-0"
+      onClick={() => void updateNow({ environmentId, input: {} })}
+    >
+      <T>Update now</T>
+    </Button>
+  ) : null;
 }
 
 /** Why the environment's policy refuses server updates, read outside render. */
@@ -279,8 +299,10 @@ export function canUpdateServer(
 }
 
 export function ServerUpdateProgress({
+  environmentId,
   state,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly state: Exclude<ServerUpdateState, { status: "idle" }>;
 }) {
   const messages = useMessages();
@@ -309,7 +331,8 @@ export function ServerUpdateProgress({
   return (
     <div className="mt-1 flex items-center gap-2 text-xs font-medium text-foreground">
       <span className="size-1.5 shrink-0 rounded-full bg-foreground" aria-hidden="true" />
-      <span>{serverUpdateStageLabel(state.stage, messages)}</span>
+      <span>{serverUpdateStageLabel(state, messages)}</span>
+      {state.stage === "waiting" ? <UpdateNowButton environmentId={environmentId} /> : null}
     </div>
   );
 }

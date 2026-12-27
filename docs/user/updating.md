@@ -15,6 +15,8 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 - Some apps need you at that machine; rest the pointer on **Server** to see why. A Debian package needs your password once (run `t3 update` there), and on macOS you install the new version yourself. An open Windows app older than 0.1.17-rev.7 needs a restart there.
 - An app with unsaved settings or a half-written answer to a question does not restart. Finish that there, then choose **Retry**.
 - A machine that can't be updated from here stays in the table, gray, with the reason. A machine that isn't connected isn't listed; it gets its row when it connects.
+- Before a server restarts, agents finish the step they are in, such as a command or an edit, and start no new one. This takes a minute or two as a rule and ten minutes at most. The window then says **Waiting for 3 sessions to finish their step**; choose **Update now** to restart at once. Steps that already run for over ten minutes, background commands and open questions are not waited for. With Cursor, Copilot, OpenCode, Pi, Muse, and many Codex commands, T3 Code can't hold back the next step, so the wait can take longer.
+- The wait does not apply when you restart the desktop app from its own window and it runs its own server, or when you run `t3 update` in a terminal.
 - Choose **Later** on the desktop restart countdown to restart when ready.
 
 ## Continue threads after restarts

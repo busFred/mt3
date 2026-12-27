@@ -104,6 +104,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverUpdateServer]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverUpdateServerWithProgress]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCommitDesktopUpdate]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.serverUpdateNow]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverGetDesktopApp]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverUpdateDesktopApp]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverUpsertKeybinding]: AuthSettingsWriteScope,

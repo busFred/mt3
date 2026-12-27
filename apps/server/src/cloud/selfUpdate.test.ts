@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -28,7 +29,9 @@ import * as ProcessRunner from "../processRunner.ts";
 import { UptimeHistory } from "./alwaysOn.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
+import * as RunningSteps from "./RunningSteps.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
+import * as StepGate from "./StepGate.ts";
 
 interface HarnessOptions {
   readonly mode?: "web" | "desktop";
@@ -42,6 +45,7 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
+  readonly steps?: () => ReadonlyArray<RunningSteps.RunningStep>;
 }
 
 // Three full days before the test clock's start, so background staging runs.
@@ -170,8 +174,13 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     Effect.provide(NodeCrypto.layer),
   );
   yield* secrets.set("environment-uptime", alwaysOnHistory);
+  const stepGate = yield* StepGate.make();
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+    Effect.provideService(StepGate.StepGate, stepGate),
+    Effect.provideService(RunningSteps.RunningSteps, {
+      list: Effect.sync(() => options.steps?.() ?? []),
+    }),
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
     Effect.provideService(ServiceLauncherClient.ServiceLauncherClient, launcher),
     Effect.provideService(
@@ -194,7 +203,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
       ),
     ),
   );
-  return { selfUpdate, order, urls, baseDir, preflightProtocols };
+  return { selfUpdate, stepGate, order, urls, baseDir, preflightProtocols };
 });
 
 it.layer(NodeServices.layer)("server self update", (it) => {
@@ -416,6 +425,123 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         expect(transfers).toEqual(["download"]);
         expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
       }),
+  );
+
+  const startWaiting = Effect.fn("test.start_waiting_update")(function* (options: HarnessOptions) {
+    const harness = yield* makeHarness(options);
+    const waiting = yield* Deferred.make<number>();
+    const update = yield* harness.selfUpdate
+      .update({ targetVersion: "1.1.0" }, undefined, undefined, (sessions) =>
+        Deferred.succeed(waiting, sessions),
+      )
+      .pipe(Effect.forkChild);
+    const sessions = yield* Deferred.await(waiting);
+    expect(harness.order).not.toContain("accept");
+    const held = yield* harness.stepGate
+      .awaitStart({ nativeItemId: "held" })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    return { ...harness, update, sessions, held };
+  });
+  const stepAt = (startedAt: number) => (sessionId: string, nativeItemId: string) => ({
+    threadId: sessionId,
+    sessionId,
+    nativeItemId,
+    startedAt,
+  });
+
+  it.effect("restarts after the last running step, holding the next ones", () =>
+    Effect.gen(function* () {
+      const step = stepAt(yield* Clock.currentTimeMillis);
+      let steps = [step("a", "a1"), step("a", "a2"), step("b", "b1"), step("c", "held")];
+      const { update, sessions, held, order } = yield* startWaiting({ steps: () => steps });
+      expect(sessions).toBe(3);
+      steps = [step("b", "b1"), step("c", "held")];
+      yield* TestClock.adjust("1 second");
+      expect(order).not.toContain("accept");
+      steps = [step("c", "held")];
+      yield* TestClock.adjust("1 second");
+      expect((yield* Fiber.join(update)).updateId).toBe("launcher-id");
+      expect(held.pollUnsafe()).toBeUndefined();
+    }),
+  );
+
+  it.effect("lets held steps go on when the wait is cancelled or the handover fails", () =>
+    Effect.gen(function* () {
+      const step = stepAt(yield* Clock.currentTimeMillis);
+      const cancelled = yield* startWaiting({ steps: () => [step("a", "a1")] });
+      yield* Fiber.interrupt(cancelled.update);
+      yield* Fiber.join(cancelled.held);
+      expect(cancelled.order).not.toContain("accept");
+
+      const refused = yield* startWaiting({
+        steps: () => [step("a", "a1")],
+        requestUpdate: () =>
+          Effect.fail(
+            new ServiceLauncherClient.ServiceLauncherRejectedError({
+              targetVersion: "1.1.0",
+              reason: "disk full",
+            }),
+          ),
+      });
+      yield* refused.selfUpdate.updateNow;
+      expect((yield* Fiber.await(refused.update))._tag).toBe("Failure");
+      yield* Fiber.join(refused.held);
+    }),
+  );
+
+  it.effect("waits ten minutes at most, and not at all after Update now", () =>
+    Effect.gen(function* () {
+      const startedAt = yield* Clock.currentTimeMillis;
+      let next = 0;
+      // Agents without a point to hold them keep starting steps.
+      const limited = yield* startWaiting({
+        steps: () => [stepAt(startedAt + next * 1_000)("a", `a${next++}`)],
+      });
+      yield* TestClock.adjust("599 seconds");
+      expect(limited.order).not.toContain("accept");
+      yield* TestClock.adjust("1 second");
+      expect((yield* Fiber.join(limited.update)).updateId).toBe("launcher-id");
+
+      const now = yield* startWaiting({ steps: () => [stepAt(startedAt + 600_000)("a", "a1")] });
+      yield* now.selfUpdate.updateNow;
+      expect((yield* Fiber.join(now.update)).updateId).toBe("launcher-id");
+    }),
+  );
+
+  // An older app or phone fails the whole update on a stage it does not know.
+  it.effect("names the waiting stage only to a client that asks for it", () =>
+    Effect.gen(function* () {
+      const step = stepAt(yield* Clock.currentTimeMillis);
+      const eventsFor = Effect.fn("test.update_events")(function* (showsWaiting: boolean) {
+        const waiting = yield* Deferred.make<void>();
+        const { selfUpdate } = yield* makeHarness({
+          steps: () => {
+            Deferred.doneUnsafe(waiting, Effect.void);
+            return [step("a", "a1")];
+          },
+        });
+        const events = yield* ServerSelfUpdate.updateProgressStream(selfUpdate, {
+          targetVersion: "1.1.0",
+          ...(showsWaiting ? { showsWaiting } : {}),
+        }).pipe(Stream.runCollect, Effect.forkChild);
+        yield* Deferred.await(waiting);
+        yield* selfUpdate.updateNow;
+        return Array.from(yield* Fiber.join(events)).map((event) =>
+          event.type === "complete" ? event.type : event.stage,
+        );
+      });
+      expect(yield* eventsFor(false)).toEqual(["downloading", "installing", "complete"]);
+      expect(yield* eventsFor(true)).toEqual(["downloading", "installing", "waiting", "complete"]);
+    }),
+  );
+
+  it.effect("does not wait for a step that has run for more than ten minutes", () =>
+    Effect.gen(function* () {
+      const step = stepAt(yield* Clock.currentTimeMillis);
+      yield* TestClock.adjust("11 minutes");
+      const { selfUpdate } = yield* makeHarness({ steps: () => [step("a", "a1")] });
+      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
+    }),
   );
 
   it.effect("keeps preparing after the progress stream closes", () =>

@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as StepGate from "../cloud/StepGate.ts";
 import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
@@ -33,6 +34,8 @@ export const layer = Layer.effect(
     );
     // Optional so hosts built without the preview layer still construct.
     const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
+    // Optional so hosts built without server updates still construct.
+    const stepGate = yield* Effect.serviceOption(StepGate.StepGate);
     // Optional like the services above; without it the bundled policy still applies.
     const manifest = yield* Effect.serviceOption(ModelManifest.ModelManifest);
     const currentManifest = Option.match(manifest, {
@@ -65,6 +68,10 @@ export const layer = Layer.effect(
       ...Option.match(portDiscovery, {
         onNone: () => ({}),
         onSome: (discovery) => ({ trackAgent: discovery.trackAgent }),
+      }),
+      ...Option.match(stepGate, {
+        onNone: () => ({}),
+        onSome: (gate) => ({ awaitStepStart: (step) => gate.awaitStart(step) }),
       }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),

@@ -249,7 +249,9 @@ import {
 } from "./cloud/managedTunnelStartup.ts";
 import * as CloudCliTokenManager from "./cloud/CliTokenManager.ts";
 import * as CloudCliState from "./cloud/CliState.ts";
+import * as RunningSteps from "./cloud/RunningSteps.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
+import * as StepGate from "./cloud/StepGate.ts";
 import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -1187,6 +1189,7 @@ const layerMakeRoutes = Layer.mergeAll(
         ServerSelfUpdate.layer.pipe(
           Layer.provide(layerDesktopAppUpdate),
           Layer.provide(ServerSecretStore.layer),
+          Layer.provide(RunningSteps.layer),
         ),
       ),
     ),
@@ -1575,6 +1578,7 @@ export const layerApplication = Layer.unwrap(
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
       Layer.provide(layerActivation),
+      Layer.provide(StepGate.layer),
       Layer.provideMerge(
         RelayTracing.layerServerRelayBroker.pipe(
           Layer.provide(ManagedPolicy.layer),

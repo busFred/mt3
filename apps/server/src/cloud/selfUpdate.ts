@@ -9,7 +9,9 @@ import {
 } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -49,8 +51,17 @@ import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { decodeServiceUnit, isExactServiceVersion } from "./serviceProtocol.ts";
+import * as RunningSteps from "./RunningSteps.ts";
+import * as StepGate from "./StepGate.ts";
 
 import packageJson from "../../package.json" with { type: "json" };
+
+/** From the launcher's yes to the stop: it first copies the database, which can take minutes. */
+const SERVICE_HANDOVER = Duration.minutes(5);
+/** The client answers a prepared desktop update at once, or it is gone. */
+const DESKTOP_HANDOVER = Duration.minutes(1);
+/** The desktop app forgets a prepared update after five minutes. */
+const DESKTOP_PREPARED_FOR = Duration.minutes(4);
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
 
@@ -71,7 +82,11 @@ export class ServerSelfUpdate extends Context.Service<
         stage: ServerSelfUpdateProgressStage,
       ) => Effect.Effect<void, ServerSelfUpdateError>,
       onHandoffAccepted?: () => Effect.Effect<void>,
+      /** Called with the number of sessions still in a step, while the update waits for them. */
+      reportWaiting?: (sessions: number) => Effect.Effect<void, ServerSelfUpdateError>,
     ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
+    /** Ends the wait for running steps: the update goes on at once. */
+    readonly updateNow: Effect.Effect<void>;
     readonly commitDesktopUpdate: (
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,
@@ -167,6 +182,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     mirror?.feedUrl ??
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const stepGate = yield* StepGate.StepGate;
+  const steps = (yield* RunningSteps.RunningSteps).list;
   const installing = yield* Ref.make<"server" | "app" | null>(null);
   // An open app may take as long as its own download, quit and restart are given.
   const busyReason = (busy: "server" | "app") =>
@@ -195,7 +212,12 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
-  )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+  )(function* (
+    input,
+    reportProgress = () => Effect.void,
+    onHandoffAccepted = () => Effect.void,
+    reportWaiting = () => Effect.void,
+  ) {
     const policyRefusal = managedUpdateRefusal(
       policy.document,
       capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
@@ -207,10 +229,24 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (desktopAppUpdate.available) {
-        return yield* desktopAppUpdate.run(reportProgress, {
+        const target = {
           targetVersion: input.targetVersion,
           ...(input.channel === undefined ? {} : { channel: input.channel }),
+        };
+        const prepared = yield* desktopAppUpdate.run(reportProgress, target);
+        if (prepared.desktopUpdateToken === undefined) return prepared;
+        const preparedAt = yield* Clock.currentTimeMillis;
+        yield* stepGate.drain({
+          steps,
+          closedFor: DESKTOP_HANDOVER,
+          onWaiting: reportWaiting,
         });
+        const waited = (yield* Clock.currentTimeMillis) - preparedAt;
+        return waited < Duration.toMillis(DESKTOP_PREPARED_FOR)
+          ? prepared
+          : yield* desktopAppUpdate
+              .run(() => Effect.void, target)
+              .pipe(Effect.onError(() => stepGate.open));
       }
       return yield* failWith(
         "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",
@@ -288,6 +324,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         return { targetVersion, method: "boot-service" as const };
       }
       yield* reportProgress("installing");
+      yield* stepGate.drain({
+        steps,
+        closedFor: SERVICE_HANDOVER,
+        onWaiting: reportWaiting,
+      });
       const updateId = yield* Effect.uninterruptible(
         launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
           Effect.mapError((error) =>
@@ -315,7 +356,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         runtimePath: paths.entryPath,
       });
       return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, null))));
+    }).pipe(
+      Effect.onError(() =>
+        stageOnly ? Effect.void : Ref.set(installing, null).pipe(Effect.andThen(stepGate.open)),
+      ),
+    );
   });
 
   const channel = cliReleaseChannelOf(packageJson.version);
@@ -368,6 +413,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   return ServerSelfUpdate.of({
     update,
+    updateNow: stepGate.skipWait,
     exclusive: Effect.fn("ServerSelfUpdate.exclusive")((effect) =>
       Effect.acquireUseRelease(
         Ref.modify(installing, (current) => [current, current ?? ("app" as const)] as const).pipe(
@@ -379,7 +425,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     ),
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
-        return desktopAppUpdate.commit(requestId, onHandoffAccepted);
+        return desktopAppUpdate
+          .commit(requestId, onHandoffAccepted)
+          .pipe(Effect.tapError(() => stepGate.open));
       },
     ),
   });
@@ -399,7 +447,15 @@ export const updateProgressStream = (
       Queue.offer(queue, event).pipe(Effect.ignore);
 
     return selfUpdate
-      .update(input, (stage) => offer({ type: "progress", stage }))
+      .update(
+        input,
+        (stage) => offer({ type: "progress", stage }),
+        undefined,
+        (sessions) =>
+          input.showsWaiting === true
+            ? offer({ type: "progress", stage: "waiting", sessions })
+            : Effect.void,
+      )
       .pipe(
         Effect.flatMap((result) => offer({ type: "complete", result })),
         Effect.catchTags({
