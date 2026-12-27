@@ -129,13 +129,17 @@ export const make = Effect.fn("RunningSteps.make")(function* () {
           (item.toolName === null || !onlyWaits(item.toolName)),
       );
       // A tool's own request names itself, not the call that waits for the answer. So each one
-      // takes one call of its run out, and the calls beside it still count.
+      // takes a call of its run out, and the calls beside it still count. It is the oldest one:
+      // what is left then never looks older than a call that is still at work.
       for (const { requestKind, runId } of requests) {
         if (requestKind !== "mcp-elicitation") continue;
-        const waiting = steps.findIndex(
-          (step) => step.type === "dynamic_tool" && step.runId === runId,
-        );
-        if (waiting !== -1) steps.splice(waiting, 1);
+        const oldest = steps
+          .filter((step) => step.type === "dynamic_tool" && step.runId === runId)
+          .reduce<OpenItemRow | null>(
+            (first, step) => (first === null || step.startedAt < first.startedAt ? step : first),
+            null,
+          );
+        if (oldest !== null) steps.splice(steps.indexOf(oldest), 1);
       }
       return steps;
     }).pipe(

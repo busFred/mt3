@@ -46,9 +46,12 @@ it.effect("lists running steps, without background work and the ones that only w
     yield* insertItem("main", "asked", "approval_request", { requestKind: "command" }, "waiting");
     yield* insertItem("main", "dev-server", "command_execution");
     yield* insertItem("ended", "left-over", "command_execution");
-    // The question does not say which of the two calls waits for it; one still runs.
-    yield* insertItem("asks", "call-1", "dynamic_tool", { toolName: "search" });
-    yield* insertItem("asks", "call-2", "dynamic_tool", { toolName: "fetch" });
+    // The question does not say which of the calls waits for it. The later one may still run.
+    yield* insertItem("asks", "call-1", "dynamic_tool", { toolName: "fetch" });
+    yield* insertItem("asks", "call-2", "dynamic_tool", {
+      toolName: "search",
+      startedAt: "2026-11-30T23:00:00.000Z",
+    });
     yield* insertItem(
       "asks",
       "mcp-elicitation:docs",
@@ -71,7 +74,7 @@ it.effect("lists running steps, without background work and the ones that only w
         step.startedAt,
       ]),
     ).toEqual([
-      ["asks", "asks", "call-2", startedAt],
+      ["asks", "asks", "call-1", startedAt],
       ["helper", "main", "read", startedAt],
       ["main", "main", "build", startedAt],
     ]);
