@@ -1,3 +1,4 @@
+import type { WorkspaceColor } from "@t3tools/shared/workspaces";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 export type WorkspaceId = string;
@@ -18,6 +19,7 @@ export interface WorkspaceProject {
 export interface Workspace {
   readonly id: WorkspaceId;
   readonly name: string;
+  readonly color?: WorkspaceColor;
   readonly projects: ReadonlyArray<WorkspaceProject>;
   /** Single threads that belong to it, of any project or none, by scoped thread key. */
   readonly threads: ReadonlySet<string>;
@@ -25,13 +27,14 @@ export interface Workspace {
   readonly hidden: ReadonlySet<string>;
 }
 
-export type WorkspaceInput = Pick<Workspace, "name" | "projects"> & {
+export type WorkspaceInput = Pick<Workspace, "name" | "color" | "projects"> & {
   /** Scoped thread keys. */
   readonly threads?: ReadonlyArray<string>;
 };
 
 export type WorkspaceChange =
   | { readonly kind: "name"; readonly name: string }
+  | { readonly kind: "color"; readonly color: WorkspaceColor }
   | { readonly kind: "addProject"; readonly project: WorkspaceProject }
   | { readonly kind: "removeProject"; readonly key: string }
   | {
