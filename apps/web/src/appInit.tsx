@@ -80,6 +80,7 @@ import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
+import { startWorkspacePinCopy } from "./workspaces/pins";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
@@ -442,6 +443,7 @@ function startMainWindowServices(router: AppRouter): void {
   installIdleThreadPages();
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
+  startWorkspacePinCopy();
   startThreadVisitedMigration(appAtomRegistry);
   answerSettingsWindows((request) => {
     switch (request.kind) {

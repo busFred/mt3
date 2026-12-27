@@ -44,6 +44,8 @@ import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useWorkspace } from "~/workspaces/data";
+import { useWorkspaceWindow } from "~/workspaces/windows";
 import { type SetStateAction, useRef, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -238,7 +240,12 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   });
 
   const serverConfigLoaded = serverConfig !== null;
-  const activeThreadPinned = serverConfigLoaded && activeThreadShell?.pinnedAt != null;
+  const workspace = useWorkspace(useWorkspaceWindow());
+  const activeThreadPinned =
+    serverConfigLoaded &&
+    (workspace === null || activeThreadRef === null
+      ? activeThreadShell?.pinnedAt
+      : workspace.pins.get(scopedThreadKey(activeThreadRef))) != null;
   // A clock read in render would stay frozen in the compiler's cache, so the
   // snooze checks read a snapshot that moves when the wake time changes or passes.
   const snoozeClock = new Date(

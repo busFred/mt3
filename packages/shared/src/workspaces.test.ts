@@ -25,6 +25,7 @@ import {
   hasRoomForThreads,
   readWorkspaceRecords,
   removeWorkspace,
+  threadsPinnedInWorkspaces,
   WORKSPACE_COLORS,
   workspaceMark,
   writeWorkspace,
@@ -45,6 +46,7 @@ const created = writeWorkspace(
     projects: [project("github.com/me/app")],
     threads: new Set(["pgx/bell"]),
     hidden: new Set(["pgx/proxy"]),
+    pins: new Map(),
   },
   START,
 );
@@ -152,4 +154,32 @@ it("keeps a chosen color, and gives the others one that never changes", () => {
   const server = onServer(DEFAULT_SERVER_SETTINGS, chosen, START + 1);
   const [workspace] = readWorkspaceRecords(server.everywhere);
   expect(workspaceMark(workspace!)).toEqual({ color: WORKSPACE_COLORS.rose, letters: "SE" });
+});
+
+it("keeps a workspace's pins under keys that a version without pins accepts too", () => {
+  const pinned = changeWorkspace(
+    created,
+    "one",
+    { kind: "pin", item: "pgx/bell", orderKey: "a1" },
+    START + 1,
+  );
+  const added = Object.keys(pinned).filter((key) => !(key in created));
+  // Such a version takes a key it does not know for a setting's, and refuses the whole update
+  // when the key is not of this form.
+  expect(added).toEqual([expect.stringMatching(/^[a-z][a-zA-Z0-9._-]{0,95}$/)]);
+  const server = onServer(DEFAULT_SERVER_SETTINGS, pinned, START + 1);
+  expect(readWorkspaceRecords(server.everywhere)[0]?.pins.get("pgx/bell")).toMatchObject({
+    orderKey: "a1",
+  });
+  expect(threadsPinnedInWorkspaces(server.everywhere)).toEqual(new Set(["bell"]));
+
+  const unpinned = changeWorkspace(
+    pinned,
+    "one",
+    { kind: "unpin", item: "pgx/bell", keepsNote: true },
+    START + 2,
+  );
+  expect(readWorkspaceRecords(unpinned)[0]?.pins).toEqual(new Map([["pgx/bell", null]]));
+  expect(threadsPinnedInWorkspaces(unpinned).size).toBe(0);
+  expect(readWorkspaceRecords(forgetThread(pinned, "pgx/bell", START + 2))[0]?.pins.size).toBe(0);
 });

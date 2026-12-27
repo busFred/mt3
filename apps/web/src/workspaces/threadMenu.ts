@@ -43,7 +43,7 @@ export function checkRoom(count: number, m: M): boolean {
     type: "error",
     title: m(msg("Your workspaces are full")),
     description: m(
-      msg`Together they remember ${{ count: MAX_WORKSPACE_THREADS }} added and hidden threads.`,
+      msg`Together they remember ${{ count: MAX_WORKSPACE_THREADS }} added, hidden and pinned threads.`,
     ),
   });
   return false;

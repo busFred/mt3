@@ -1,0 +1,105 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
+
+import { getClientSettings } from "../hooks/useSettings";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readProjects, subscribeProjects } from "../state/entities";
+import { environmentThreadShells } from "../state/threads";
+import {
+  areWorkspacesLoaded,
+  editWorkspace,
+  readWorkspaces,
+  subscribeWorkspaces,
+  workspacesHaveRoom,
+} from "./data";
+import { workspaceThreads } from "./members";
+import type { Workspace, WorkspaceChange } from "./types";
+
+const shown = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
+
+/** The thread with this workspace's pin in place of the main window's. */
+export function withWorkspacePin(
+  workspace: Pick<Workspace, "pins">,
+  thread: EnvironmentThreadShell,
+): EnvironmentThreadShell {
+  const pin =
+    workspace.pins.get(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))) ?? null;
+  if (pin === null && thread.pinnedAt == null) return thread;
+  // The same object as long as nothing changed, so a list row does not render again.
+  const last = shown.get(thread);
+  const pinnedAt = pin?.pinnedAt ?? null;
+  const pinOrderKey = pin?.orderKey ?? null;
+  if (last?.pinnedAt === pinnedAt && last.pinOrderKey === pinOrderKey) return last;
+  const next = { ...thread, pinnedAt, pinOrderKey };
+  shown.set(thread, next);
+  return next;
+}
+
+/** Whether the main window's pin is one the workspace would get a copy of. */
+export const isCopiedPin = (
+  { copiesPinsBefore }: Pick<Workspace, "copiesPinsBefore">,
+  thread: Pick<EnvironmentThreadShell, "pinnedAt"> | null,
+): boolean =>
+  typeof copiesPinsBefore === "string" &&
+  thread?.pinnedAt != null &&
+  thread.pinnedAt < copiesPinsBefore;
+
+/**
+ * What a workspace from before workspaces had pins still has to take over: every pin of that time
+ * on a session it holds, once. A machine that is off now has its turn when it is back.
+ */
+export function pinsToCopy(
+  workspace: Workspace,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  projects: ReadonlyArray<EnvironmentProject>,
+  now: string,
+): ReadonlyArray<WorkspaceChange> {
+  if (workspace.copiesPinsBefore === null) return [];
+  const copiesPinsBefore = workspace.copiesPinsBefore ?? now;
+  const isDue = (thread: EnvironmentThreadShell) =>
+    isCopiedPin({ copiesPinsBefore }, thread) &&
+    !workspace.pins.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)));
+  return [
+    ...(workspace.copiesPinsBefore === undefined
+      ? [{ kind: "copiesPinsBefore" as const, time: copiesPinsBefore }]
+      : []),
+    ...(threads.some(isDue)
+      ? workspaceThreads(workspace, threads, projects)
+          .shown.filter(isDue)
+          .map((thread) => ({
+            kind: "pinThread" as const,
+            threadKey: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+            orderKey: thread.pinOrderKey ?? null,
+          }))
+      : []),
+  ];
+}
+
+const COPY_DELAY_MS = 1_000;
+
+/** Runs in the page of the main window for as long as it is open. */
+export function startWorkspacePinCopy(): void {
+  let timer: number | undefined;
+  const copy = () => {
+    timer = undefined;
+    if (!areWorkspacesLoaded() || getClientSettings().layoutMode !== "vscode") return;
+    const threads = appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom);
+    const now = new Date().toISOString();
+    for (const workspace of readWorkspaces()) {
+      const changes = pinsToCopy(workspace, threads, readProjects(), now);
+      if (changes.length > 0 && workspacesHaveRoom(changes.length)) {
+        editWorkspace(workspace.id, ...changes);
+      }
+    }
+  };
+  const schedule = () => {
+    timer ??= window.setTimeout(copy, COPY_DELAY_MS);
+  };
+  subscribeWorkspaces(schedule);
+  subscribeProjects(schedule);
+  appAtomRegistry.subscribe(environmentThreadShells.quietThreadShellsAtom, schedule);
+  schedule();
+}

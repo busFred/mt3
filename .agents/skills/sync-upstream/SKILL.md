@@ -1005,6 +1005,15 @@ projects show up by themselves. The main window keeps listing everything. Hiding
 workspace does not settle or archive it. A project or session whose machine is away stays, in gray,
 and saving the dialog never removes it.
 
+**Pins belong to the window:** a pin in a workspace is stored with the workspace and shows only there; a
+pin in the main window is the session's own, which phones and agents see. A pin of either kind keeps a
+session from being settled by itself. Expect passing tests and one line:
+
+```bash
+vp test run packages/shared/src/workspaces.test.ts apps/web/src/workspaces/pins.test.ts
+grep -n '!pinnedInWorkspaces.has(thread.id)' apps/server/src/orchestration-v2/ThreadSettlementService.ts
+```
+
 **What a window asks for happens in that window:** a click on a tab, a row, a link, a helper, a task's last
 session, a new chat, a dropped file or a dialog there never brings the main window forward or changes its
 tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, pull
@@ -1073,12 +1082,13 @@ grep -n 'key: "no-project//all"' apps/web/src/workspaces/members.ts
 
 **Workspaces are the same on all the owner's computers**, and the newest change of each name, color,
 project or thread wins, so two edits at once both stay. Open tabs and window positions stay per computer.
-Agents are not restricted by a workspace. Expect passing tests, and nothing from the other two lines:
+Agents are not restricted by a workspace. Expect passing tests, nothing from the second line, and only
+`ThreadSettlementService.ts` from the third, which reads the pins:
 
 ```bash
 vp test run packages/shared/src/workspaces.test.ts
 git grep -nE 'closedWorkspaces|workspaceWindow' -- packages/contracts/src packages/shared/src
-git grep -nE 'orkspaceEntry|@t3tools/shared/workspaces' -- apps/server/src
+git grep -lE 'orkspaceEntry|@t3tools/shared/workspaces' -- apps/server/src
 ```
 
 **`@` in a workspace offers to add a project that is only on another machine:** it never copies a file

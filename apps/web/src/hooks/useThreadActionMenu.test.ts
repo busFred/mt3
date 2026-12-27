@@ -33,6 +33,7 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../workspaces/windows", () => ({ useWorkspaceWindow: () => null }));
+vi.mock("../workspaces/data", () => ({ readWorkspace: () => null }));
 vi.mock("../workspaces/threadMenu", () => ({
   workspacesOffered: false,
   isWorkspaceMenuItem: () => false,

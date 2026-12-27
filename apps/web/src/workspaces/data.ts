@@ -38,13 +38,19 @@ function threadKeyOf(item: string): string {
     threadId: ThreadId.make(item.slice(slash + 1)),
   });
 }
+const isThreadItem = (item: string) => /^[^/]+\/.+/s.test(item);
 const threadKeys = (items: ReadonlySet<string>) =>
-  new Set([...items].filter((item) => /^[^/]+\/.+/s.test(item)).map(threadKeyOf));
+  new Set([...items].filter(isThreadItem).map(threadKeyOf));
 
 const fromRecord = (record: WorkspaceRecord): Workspace => ({
   ...record,
   threads: threadKeys(record.threads),
   hidden: threadKeys(record.hidden),
+  pins: new Map(
+    [...record.pins].flatMap(([item, pin]) =>
+      isThreadItem(item) ? [[threadKeyOf(item), pin] as const] : [],
+    ),
+  ),
 });
 
 /** Changes only when a workspace does, though the entries also carry every setting. */
@@ -102,7 +108,18 @@ export function createWorkspace({ threads = [], ...input }: WorkspaceInput): Wor
   const id = randomUUID();
   const items = new Set(threads.flatMap((threadKey) => threadItem(threadKey) ?? []));
   changeEverywhereEntries((entries, now) =>
-    writeWorkspace(entries, { ...input, id, threads: items, hidden: new Set() }, now),
+    writeWorkspace(
+      entries,
+      {
+        ...input,
+        id,
+        threads: items,
+        hidden: new Set(),
+        pins: new Map(),
+        copiesPinsBefore: null,
+      },
+      now,
+    ),
   );
   return id;
 }
@@ -111,6 +128,7 @@ function entryChange(change: WorkspaceChange): WorkspaceEntryChange | null {
   switch (change.kind) {
     case "name":
     case "color":
+    case "copiesPinsBefore":
       return change;
     case "addProject":
       return { kind: "project", project: change.project };
@@ -128,6 +146,10 @@ function entryChange(change: WorkspaceChange): WorkspaceEntryChange | null {
       return { kind: "hidden", item };
     case "showThread":
       return { kind: "remove", member: "hidden", item };
+    case "pinThread":
+      return { kind: "pin", item, orderKey: change.orderKey };
+    case "unpinThread":
+      return { kind: "unpin", item, keepsNote: change.keepsNote };
   }
 }
 
@@ -152,7 +174,7 @@ export function deleteWorkspace(id: WorkspaceId): { readonly undo: () => void } 
   };
 }
 
-/** Whether that many more threads can be added or hidden. */
+/** Whether that many more threads can be added, hidden or pinned. */
 export const workspacesHaveRoom = (count = 1): boolean =>
   hasRoomForThreads(appAtomRegistry.get(everywhereEntriesAtom), count);
 
@@ -161,7 +183,8 @@ export function forgetWorkspaceThread(threadKey: string): void {
   const item = threadItem(threadKey);
   if (item === null) return;
   const isMember = readWorkspaces().some(
-    ({ threads, hidden }) => threads.has(threadKey) || hidden.has(threadKey),
+    ({ threads, hidden, pins }) =>
+      threads.has(threadKey) || hidden.has(threadKey) || pins.has(threadKey),
   );
   if (isMember) changeEverywhereEntries((entries, now) => forgetThread(entries, item, now));
 }

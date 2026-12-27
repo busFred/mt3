@@ -25,6 +25,7 @@ const workspace = (id: string, options: Partial<Workspace>): Workspace => ({
   projects: [],
   threads: new Set(),
   hidden: new Set(),
+  pins: new Map(),
   ...options,
 });
 const App = workspace("App", { projects: [{ key: "folder/app", name: "app", copies: [] }] });

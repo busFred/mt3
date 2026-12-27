@@ -261,6 +261,11 @@ below. The traps:
 - What a workspace holds goes by `workspaceMembership`, not by a project's key: `matchProjectsByName` also
   joins a copy without a repository, such as one whose folder is gone, by its name. The session list
   groups by the same rule, but leaves apart what the user separated. Entries keep their old form, which older versions read.
+- A workspace's pins are entries of the workspace (`WorkspaceRecord.pins`), and a pin of the main window is
+  the thread's own `pinnedAt`, which phones read. In a workspace's window `withWorkspacePin` puts the
+  first in place of the second on the listed threads; code there that reads a shell from the store sees the
+  main window's pin. Pin keys must stay plain: servers without pins refuse a whole settings update
+  over an unknown `@item:` key.
 - The tabs of the groups at the top edge are drawn into the title bar
   ([`ChatPaneTitleBar.tsx`](../../apps/web/src/components/ChatPaneTitleBar.tsx)), so they are not
   inside their `[data-chat-pane]`: find them by `[data-chat-pane-tab-bar="<group id>"]`. Their place

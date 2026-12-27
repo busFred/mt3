@@ -6,6 +6,7 @@ import {
 import { resolveProjectScripts, settleProjectScript } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { threadsPinnedInWorkspaces } from "@t3tools/shared/workspaces";
 import { CommandId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isDelegatedAppThread,
@@ -476,10 +477,12 @@ export const make = Effect.gen(function* () {
     for (const [key, readAtMs] of quietOpenReadAt) {
       if (nowMs - readAtMs >= QUIET_SYNC_INTERVAL_MS) quietOpenReadAt.delete(key);
     }
+    const pinnedInWorkspaces = threadsPinnedInWorkspaces(settings.everywhere);
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
         (automaticSettlementEnabled || settlesWithoutTimer(thread)) &&
+        !pinnedInWorkspaces.has(thread.id) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 

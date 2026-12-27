@@ -85,7 +85,11 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { forgetWorkspaceThread } from "../workspaces/data";
+import { editWorkspace, forgetWorkspaceThread, readWorkspace } from "../workspaces/data";
+import { isCopiedPin } from "../workspaces/pins";
+import { checkRoom } from "../workspaces/threadMenu";
+import type { WorkspaceId } from "../workspaces/types";
+import { useWorkspaceWindow } from "../workspaces/windows";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
@@ -373,6 +377,7 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
 
 export function useThreadActions() {
   const m = useMessages();
+  const workspaceId = useWorkspaceWindow();
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
     reportFailure: false,
   });
@@ -1012,13 +1017,68 @@ export function useThreadActions() {
     });
   };
 
+  /** In a workspace's window: that workspace's own pin. */
+  const pinInWorkspace = async (
+    id: WorkspaceId,
+    target: ScopedThreadRef,
+    opts: { orderKey?: string | null } = {},
+  ) => {
+    const threadKey = scopedThreadKey(target);
+    const pins = readWorkspace(id)?.pins ?? new Map();
+
+    // `checkRoom` told the user already, and an interruption shows no second message.
+    if (!pins.has(threadKey) && !checkRoom(1, m)) return AsyncResult.failure(Cause.interrupt());
+    ThreadUndo.invalidate("pin", threadKey);
+    ThreadUndo.invalidate("settle", threadKey);
+    ThreadUndo.invalidate("snooze", threadKey);
+    const orderKeys = [...pins.values()].flatMap((pin) => pin?.orderKey ?? []).sort();
+    editWorkspace(id, {
+      kind: "pinThread",
+      threadKey,
+      orderKey:
+        opts.orderKey === undefined
+          ? pinOrderKeyBetween(null, orderKeys[0] ?? null)
+          : opts.orderKey,
+    });
+    // As the server does for the main window's pin.
+    const thread = readThreadShell(target);
+    if (thread?.settledOverride === "settled") {
+      const result = await unsettleThread(target);
+      if (result._tag === "Failure") return result;
+    }
+    return thread?.snoozedUntil == null ? AsyncResult.success(undefined) : unsnoozeThread(target);
+  };
+
+  const unpinInWorkspace = (id: WorkspaceId, target: ScopedThreadRef) => {
+    const threadKey = scopedThreadKey(target);
+    const workspace = readWorkspace(id);
+    const pin = workspace?.pins.get(threadKey);
+    if (workspace == null || pin == null) return AsyncResult.success(undefined);
+    const claim = ThreadUndo.begin("pin", threadKey);
+    editWorkspace(id, {
+      kind: "unpinThread",
+      threadKey,
+      keepsNote: isCopiedPin(workspace, readThreadShell(target)),
+    });
+    showThreadUndoNotice({
+      action: "Unpinned",
+      claim,
+      undo: () => pinInWorkspace(id, target, { orderKey: pin.orderKey }),
+      failureTitle: msg("Failed to undo unpin"),
+    });
+    return AsyncResult.success(undefined);
+  };
+
   const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
-    const result = await sendPin(target, opts);
+    const result = await (workspaceId === null
+      ? sendPin(target, opts)
+      : pinInWorkspace(workspaceId, target, opts));
     if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
     return result;
   };
 
   const unpinThread = async (target: ScopedThreadRef) => {
+    if (workspaceId !== null) return unpinInWorkspace(workspaceId, target);
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1154,6 +1214,15 @@ export function useThreadActions() {
   };
 
   const reorderPinnedThread = async (target: ScopedThreadRef, orderKey: string) => {
+    if (workspaceId !== null) {
+      ThreadUndo.invalidate("pin", scopedThreadKey(target));
+      editWorkspace(workspaceId, {
+        kind: "pinThread",
+        threadKey: scopedThreadKey(target),
+        orderKey,
+      });
+      return AsyncResult.success(undefined);
+    }
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
