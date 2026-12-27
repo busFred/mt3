@@ -236,7 +236,12 @@ export const make = Effect.gen(function* () {
       (!hasWindow() && !Equal.equals(before.sessions, next.sessions))
     )
       refreshMenu();
-    if (before !== null && next !== null) {
+    // Another layout has no workspaces to show, but they are still there.
+    const showsWorkspaces = yield* clientSettings.get.pipe(
+      Effect.map((stored) => Option.getOrNull(stored)?.layoutMode === "vscode"),
+      Effect.orElseSucceed(() => false),
+    );
+    if (showsWorkspaces && before !== null && next !== null) {
       const left = new Set(next.workspaces.map(({ id }) => id));
       yield* Effect.forEach(
         before.workspaces.filter(({ id }) => !left.has(id)),

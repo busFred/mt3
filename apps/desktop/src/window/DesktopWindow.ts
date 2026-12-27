@@ -751,6 +751,14 @@ export const make = Effect.gen(function* () {
   const allowedThreadPopouts = new Map<string, ThreadPopoutBounds | undefined>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
   const threadPopoutButtons = new Map<string, WorkspaceTaskbarButton>();
+  const putOnButton = (name: string, popout: Electron.BrowserWindow) => {
+    try {
+      threadPopoutButtons.get(name)?.putOn(popout);
+    } catch (cause) {
+      // The window is worth more than its picture.
+      runFork(logWindowWarning("failed to set a workspace window's picture", { cause }));
+    }
+  };
   // The theme as of the last sync, for the title bar of a pop-out opened after it.
   let shouldUseDarkColors = false;
   let lowTitleBar = false;
@@ -1271,7 +1279,7 @@ export const make = Effect.gen(function* () {
       }: { frameName: string; options: Electron.BrowserWindowConstructorOptions },
     ) => {
       threadPopouts.set(frameName, popout);
-      threadPopoutButtons.get(frameName)?.putOn(popout);
+      putOnButton(frameName, popout);
       const { x, y, width = 0, height = 0 } = options;
       const requested = { ...(x === undefined || y === undefined ? {} : { x, y }), width, height };
       // Electron sets a new window's bounds several times, and at a scale like 125 % each round
@@ -2129,7 +2137,7 @@ export const make = Effect.gen(function* () {
           const popout = threadPopouts.get(name);
           if (popout === undefined && !allowedThreadPopouts.has(name)) return;
           threadPopoutButtons.set(name, button);
-          if (popout !== undefined && !popout.isDestroyed()) button.putOn(popout);
+          if (popout !== undefined && !popout.isDestroyed()) putOnButton(name, popout);
         });
       },
     ),
