@@ -633,6 +633,8 @@ export function installFakeEnvironment(
     readonly everywhereSettings?: boolean;
     /** Serves skill folders and instruction files, for Settings. */
     readonly agentFiles?: boolean;
+    /** Keeps drafts on a session. */
+    readonly sessionDrafts?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
@@ -653,6 +655,7 @@ export function installFakeEnvironment(
         ...(options?.serverBrowser ? { serverBrowser: true } : {}),
         ...(options?.everywhereSettings ? { everywhereSettings: true } : {}),
         ...(options?.agentFiles ? { agentFiles: true } : {}),
+        ...(options?.sessionDrafts ? { sessionDrafts: true } : {}),
       },
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,

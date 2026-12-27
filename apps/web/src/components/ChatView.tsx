@@ -221,6 +221,7 @@ import { useTimelineRewind } from "./chat/useTimelineRewind";
 import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { useChatTerminalActions } from "./chat/useChatTerminalActions";
+import { useSessionDrafts } from "./chat/useSessionDrafts";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
@@ -3868,6 +3869,28 @@ export default function ChatView(props: ChatViewProps) {
     linkCheckoutPullRequest,
   });
 
+  const keepsDrafts =
+    isServerThread &&
+    canOperateThread &&
+    serverConfig?.environment.capabilities.sessionDrafts === true;
+  const { composerDrafts, editDraft, editBlockedReason } = useSessionDrafts({
+    available: keepsDrafts,
+    environmentId,
+    threadId,
+    routeThreadKey,
+    currentRouteThreadKeyRef,
+    draftTarget: routeThreadRef,
+    composerRef,
+    promptRef,
+    isConnected: !activeEnvironmentUnavailable,
+    isReverting: isRevertingCheckpoint,
+    isEditingQueuedMessage: queuedRunEdit.isEditing,
+    hasOpenQuestion: activePendingUserInput !== null,
+    clearsSession: freshSessionCommandAvailable,
+    timestampFormat,
+    createAssetUrl: createAttachmentAssetUrl,
+  });
+
   const onWorktreeSetupWorkLocally = () => {
     if (!worktreeSetup || worktreeSetup.phase !== "running" || !draftId) {
       return;
@@ -4112,10 +4135,6 @@ export default function ChatView(props: ChatViewProps) {
     () => hasQueuedTurns || backgroundWorkHoldsCompletion(pendingBackgroundTasks),
   );
   const queuedRunsInTimeline = composerMounted ? null : queuedRunsControl;
-  const keepsDrafts =
-    isServerThread &&
-    canOperateThread &&
-    serverConfig?.environment.capabilities.sessionDrafts === true;
   // Above the composer the queue is already in view; only a queue at the end of the timeline is off screen.
   const scrollToEndSummary =
     [
@@ -4846,6 +4865,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
+                                drafts={composerDrafts}
                                 queuedRuns={
                                   <>
                                     {workBar ? (
@@ -4859,6 +4879,8 @@ export default function ChatView(props: ChatViewProps) {
                                         threadId={threadId}
                                         isConnected={!activeEnvironmentUnavailable}
                                         timestampFormat={timestampFormat}
+                                        editBlockedReason={editBlockedReason}
+                                        onEdit={editDraft}
                                       />
                                     ) : null}
                                   </>

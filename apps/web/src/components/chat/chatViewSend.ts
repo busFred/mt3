@@ -209,15 +209,54 @@ export async function rewindToMessage(input: {
       scopeId?: string;
     };
   }) => Promise<AtomCommandResult<unknown, unknown>>;
-}): Promise<
+}): Promise<RestoredMessage> {
+  return restoreMessageToDraft({
+    ...input,
+    beforeWrite: () => {
+      const commandId = CommandId.make(randomUUID());
+      return waitForRevertedMessage(input.routeThreadRef, input.turnCount, commandId, async () => {
+        const result = await input.revertThreadCheckpoint({
+          environmentId: input.environmentId,
+          input: {
+            commandId,
+            threadId: input.threadId,
+            turnCount: input.turnCount,
+            restoreFiles: input.restoreFiles,
+            ...(input.checkpoint === undefined
+              ? {}
+              : { checkpointId: input.checkpoint.id, scopeId: input.checkpoint.scopeId }),
+          },
+        });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      });
+    },
+  });
+}
+
+type RestoredMessage =
   | { readonly error: string; readonly prompt?: never }
-  | { readonly error: null; readonly prompt: string }
-> {
+  | { readonly error: null; readonly prompt: string };
+
+/**
+ * Puts a message's text, mentions and attachments in a composer draft, below what it holds.
+ * `beforeWrite` runs once the files are here and resolves with the repositories it left alone.
+ */
+export async function restoreMessageToDraft(input: {
+  readonly message: Pick<ChatMessage, "text" | "attachments" | "context">;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly draftTarget: ScopedThreadRef | DraftId;
+  readonly composerHasPendingAttachments: boolean;
+  readonly createAssetUrl: Parameters<
+    typeof prepareRevertedMessageAttachments
+  >[0]["createAssetUrl"];
+  readonly beforeWrite?: () => Promise<ReadonlyArray<string>>;
+}): Promise<RestoredMessage> {
   const m = await getMessages();
   const { message, environmentId, draftTarget } = input;
   try {
     if (input.composerHasPendingAttachments) {
-      throw new Error(m(msg("Wait for attachments to finish preparing before rewinding.")));
+      throw new Error(m(msg("Wait for attachments to finish preparing, then try again.")));
     }
     const connection = readPreparedConnection(environmentId);
     if (!connection) throw new Error(m(msg("The environment is not connected.")));
@@ -234,30 +273,10 @@ export async function rewindToMessage(input: {
       PROVIDER_SEND_TURN_MAX_ATTACHMENTS
     ) {
       throw new Error(
-        m(msg("Make room for this message's attachments in the composer before rewinding.")),
+        m(msg("Make room for this message's attachments in the composer, then try again.")),
       );
     }
-    const commandId = CommandId.make(randomUUID());
-    const unrestored = await waitForRevertedMessage(
-      input.routeThreadRef,
-      input.turnCount,
-      commandId,
-      async () => {
-        const result = await input.revertThreadCheckpoint({
-          environmentId,
-          input: {
-            commandId,
-            threadId: input.threadId,
-            turnCount: input.turnCount,
-            restoreFiles: input.restoreFiles,
-            ...(input.checkpoint === undefined
-              ? {}
-              : { checkpointId: input.checkpoint.id, scopeId: input.checkpoint.scopeId }),
-          },
-        });
-        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      },
-    );
+    const unrestored = (await input.beforeWrite?.()) ?? [];
     if (unrestored.length > 0) {
       toastManager.add({
         type: "warning",

@@ -3,6 +3,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { releaseAttachmentUpload, useAttachmentUploadStore } from "~/lib/attachmentUploadQueue";
 import { getRouter } from "~/router";
 import { render } from "./render";
 
@@ -21,5 +22,17 @@ export async function openApp(path: string, beforeRender?: (router: AppRouter) =
   await router.load();
   beforeRender?.(router);
   // AppRoot brings its own router.
-  return { ...(await render(<AppRoot router={router} />, { router: false })), router };
+  const screen = await render(<AppRoot router={router} />, { router: false });
+  return {
+    ...screen,
+    router,
+    [Symbol.asyncDispose]: async () => {
+      await screen[Symbol.asyncDispose]();
+      // One that never finishes would hold one of the machine's three slots in every later test.
+      const uploads = Object.entries(useAttachmentUploadStore.getState().uploadsByImageId);
+      for (const [id, { status }] of uploads) {
+        if (status !== "ready") releaseAttachmentUpload(id);
+      }
+    },
+  };
 }

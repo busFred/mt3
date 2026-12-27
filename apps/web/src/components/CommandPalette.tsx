@@ -88,6 +88,8 @@ import {
   WorkflowIcon,
   ArchiveIcon,
   PlusIcon,
+  BookmarkIcon,
+  Clock3Icon,
 } from "lucide-react";
 import {
   useDeferredValue,
@@ -608,6 +610,17 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const editorLikeLayout = useLayoutMode() === "vscode";
+  const composerHandleRef = useComposerHandleContext();
+  const runDraftAction = useStableCallback((action: "save" | "time") => {
+    const drafts = composerHandleRef?.current?.getDrafts();
+    if (!drafts) {
+      toastManager.add({ type: "info", title: gt`This message can't be a draft right now.` });
+    } else if (action === "time") {
+      drafts.setPickingTime(true);
+    } else if (!drafts.saveOrShow()) {
+      toastManager.add({ type: "info", title: gt`Write the message first, then save it.` });
+    }
+  });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
@@ -1053,6 +1066,10 @@ function OpenCommandPaletteDialog(props: {
   const supportsThreadFind =
     environments.find((environment) => environment.environmentId === activeThread?.environmentId)
       ?.serverConfig?.threadFind === true;
+  const keepsDrafts =
+    editorLikeLayout &&
+    environments.find((environment) => environment.environmentId === activeThread?.environmentId)
+      ?.serverConfig?.environment.capabilities.sessionDrafts === true;
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
@@ -2180,6 +2197,27 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(changeAppearanceItem);
 
   actionItems.push(themeEditorItem);
+
+  if (keepsDrafts) {
+    actionItems.push(
+      {
+        kind: "action",
+        value: "action:save-draft",
+        title: gt`Save as draft`,
+        searchTerms: ["save as draft", "keep message", "later", "stash"],
+        icon: <BookmarkIcon className={ITEM_ICON_CLASS} />,
+        run: async () => runDraftAction("save"),
+      },
+      {
+        kind: "action",
+        value: "action:send-at-a-time",
+        title: gt`Send at a time…`,
+        searchTerms: ["send at a time", "schedule message", "send later", "draft"],
+        icon: <Clock3Icon className={ITEM_ICON_CLASS} />,
+        run: async () => runDraftAction("time"),
+      },
+    );
+  }
 
   if (editorLikeLayout) {
     actionItems.push({

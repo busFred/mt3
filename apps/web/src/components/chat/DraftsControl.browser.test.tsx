@@ -38,7 +38,10 @@ function openBar(drafts: ReadonlyArray<SessionDraft>, onRemove = (_draft: Sessio
       drafts={drafts}
       disabled={false}
       timestampFormat="24-hour"
+      editBlockedReason={null}
       onSendNow={() => {}}
+      onEdit={() => {}}
+      onSetTime={() => {}}
       onRemove={onRemove}
     />,
   );

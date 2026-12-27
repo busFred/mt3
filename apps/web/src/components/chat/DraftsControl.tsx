@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -8,7 +9,7 @@ import type { SessionDraft, SessionDraftId } from "@t3tools/contracts/sessionDra
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
-import { BookmarkIcon, SendHorizontalIcon, XIcon } from "lucide-react";
+import { BookmarkIcon, Clock3Icon, PencilIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -18,11 +19,13 @@ import { sessionDraftEnvironment } from "../../state/sessionDrafts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { markdownProseDirection } from "../../textDirection";
 import { Button } from "../ui/button";
+import { Popover, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { ComposerBanner } from "./ComposerBanner";
 import { formatDraftTime } from "./draftTime";
 import { HarmButton } from "./SecondClick";
+import { SendTimePopup } from "./SendTimePicker";
 
 export const DRAFTS_OPEN_STORAGE_KEY = "t3code:drafts-open:v1";
 
@@ -46,6 +49,8 @@ export function DraftsControl(props: {
   readonly threadId: ThreadId;
   readonly isConnected: boolean;
   readonly timestampFormat: TimestampFormat;
+  readonly editBlockedReason: string | null;
+  readonly onEdit: (draft: SessionDraft) => Promise<void>;
 }) {
   const messages = useMessages();
   const { environmentId, threadId } = props;
@@ -54,15 +59,20 @@ export function DraftsControl(props: {
   ).data;
   const sendNow = useAtomCommand(sessionDraftEnvironment.sendNow, { reportFailure: false });
   const remove = useAtomCommand(sessionDraftEnvironment.remove, { reportFailure: false });
+  const setTime = useAtomCommand(sessionDraftEnvironment.setTime, { reportFailure: false });
   const [busyId, setBusyId] = useState<SessionDraftId | null>(null);
 
-  const run = async (
+  const run = async <A, E>(
     { id, revision }: SessionDraft,
-    command: typeof sendNow | typeof remove,
+    command: (seen: {
+      readonly threadId: ThreadId;
+      readonly id: SessionDraftId;
+      readonly revision: number;
+    }) => Promise<AtomCommandResult<A, E>>,
     failureTitle: string,
   ) => {
     setBusyId(id);
-    const result = await command({ environmentId, input: { threadId, id, revision } });
+    const result = await command({ threadId, id, revision });
     setBusyId(null);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     toastManager.add({
@@ -77,8 +87,32 @@ export function DraftsControl(props: {
       drafts={list?.drafts ?? []}
       disabled={!props.isConnected || busyId !== null}
       timestampFormat={props.timestampFormat}
-      onSendNow={(draft) => void run(draft, sendNow, messages(msg("Could not send the draft")))}
-      onRemove={(draft) => void run(draft, remove, messages(msg("Could not remove the draft")))}
+      editBlockedReason={props.editBlockedReason}
+      onSendNow={(draft) =>
+        void run(
+          draft,
+          (input) => sendNow({ environmentId, input }),
+          messages(msg("Could not send the draft")),
+        )
+      }
+      onEdit={(draft) => {
+        setBusyId(draft.id);
+        void props.onEdit(draft).finally(() => setBusyId(null));
+      }}
+      onSetTime={(draft, sendAt) =>
+        void run(
+          draft,
+          (input) => setTime({ environmentId, input: { ...input, sendAt } }),
+          messages(msg("Could not change the time")),
+        )
+      }
+      onRemove={(draft) =>
+        void run(
+          draft,
+          (input) => remove({ environmentId, input }),
+          messages(msg("Could not remove the draft")),
+        )
+      }
     />
   );
 }
@@ -87,7 +121,11 @@ export function DraftsBar(props: {
   readonly drafts: ReadonlyArray<SessionDraft>;
   readonly disabled: boolean;
   readonly timestampFormat: TimestampFormat;
+  /** Set while something else holds the message box, such as an open question. */
+  readonly editBlockedReason: string | null;
   readonly onSendNow: (draft: SessionDraft) => void;
+  readonly onEdit: (draft: SessionDraft) => void;
+  readonly onSetTime: (draft: SessionDraft, sendAt: string | null) => void;
   readonly onRemove: (draft: SessionDraft) => void;
 }) {
   const gt = useGT();
@@ -161,7 +199,10 @@ export function DraftsBar(props: {
         </ComposerBanner.Row>
         {open ? (
           <ComposerBanner.Scroll className="max-h-[min(18rem,40dvh)]">
-            <ComposerBanner.Children render={<ul id={listId} />}>
+            <ComposerBanner.Children
+              className="divide-y divide-border/50"
+              render={<ul id={listId} />}
+            >
               {drafts.map((draft) => {
                 const disabled = props.disabled || draft.isSending;
                 return (
@@ -216,6 +257,26 @@ export function DraftsBar(props: {
                           <SendHorizontalIcon />
                         </Button>
                       </SharedTooltipTrigger>
+                      <SharedTooltipTrigger
+                        render={<span className="flex shrink-0" />}
+                        label={props.editBlockedReason ?? gt`Take into the message box to edit`}
+                      >
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          aria-label={gt`Edit draft`}
+                          disabled={disabled || props.editBlockedReason !== null}
+                          onClick={() => props.onEdit(draft)}
+                        >
+                          <PencilIcon />
+                        </Button>
+                      </SharedTooltipTrigger>
+                      <DraftTimeButton
+                        draft={draft}
+                        disabled={disabled}
+                        timestampFormat={timestampFormat}
+                        onSetTime={(sendAt) => props.onSetTime(draft, sendAt)}
+                      />
                       <HarmButton
                         size="icon-xs"
                         variant="ghost-muted"
@@ -241,5 +302,46 @@ export function DraftsBar(props: {
         </span>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
+  );
+}
+
+function DraftTimeButton(props: {
+  readonly draft: SessionDraft;
+  readonly disabled: boolean;
+  readonly timestampFormat: TimestampFormat;
+  readonly onSetTime: (sendAt: string | null) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const { sendAt } = props.draft;
+  const setTime = (next: string | null) => {
+    setOpen(false);
+    props.onSetTime(next);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <SharedTooltipTrigger render={<span className="flex shrink-0" />} label={gt`Set a time`}>
+        <PopoverTrigger
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`Set a time for the draft`}
+              disabled={props.disabled}
+            />
+          }
+        >
+          <Clock3Icon />
+        </PopoverTrigger>
+      </SharedTooltipTrigger>
+      <SendTimePopup
+        sendAt={sendAt}
+        timestampFormat={props.timestampFormat}
+        isSaving={props.disabled}
+        onSave={setTime}
+        onRemoveTime={sendAt === null ? undefined : () => setTime(null)}
+        onCancel={() => setOpen(false)}
+      />
+    </Popover>
   );
 }
