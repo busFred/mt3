@@ -15,9 +15,13 @@ const trays = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
   webContents: { getAllWebContents: vi.fn(() => []) },
+  app: { commandLine: { getSwitchValue: () => "" } },
   Menu: { buildFromTemplate: (template: unknown) => template },
   nativeImage: {
-    createFromPath: (path: string) => ({ resize: () => ({ isEmpty: () => false, path }) }),
+    createFromPath: () => ({
+      resize: () => ({ isEmpty: () => false, toBitmap: () => Buffer.alloc(4) }),
+    }),
+    createFromBitmap: () => ({ isEmpty: () => false }),
   },
   Tray: class {
     readonly icon: unknown;
@@ -40,7 +44,9 @@ import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as DesktopWebLinks from "../app/DesktopWebLinks.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
@@ -84,6 +90,8 @@ function harness(input: {
           sendAll: () => Effect.void,
         }),
         Layer.mock(ElectronApp.ElectronApp)({}),
+        Layer.mock(ElectronTheme.ElectronTheme)({}),
+        Layer.mock(DesktopWebLinks.DesktopWebLinks)({}),
         Layer.mock(DesktopClientSettings.DesktopClientSettings)({
           get: Effect.sync(() => Option.some(recorded.client)),
           set: (settings) =>

@@ -174,6 +174,7 @@ function makeFakeBrowserWindow() {
     isFullScreen: window.isFullScreen,
     isMaximized: window.isMaximized,
     isMinimized: window.isMinimized,
+    isVisible: window.isVisible,
     loadURL: window.loadURL,
     maximize: window.maximize,
     unmaximize: window.unmaximize,
@@ -354,6 +355,8 @@ function layerTest(input: {
     setSettings: () => Effect.void,
     limits: Effect.succeedNone,
     setLimits: () => Effect.void,
+    tray: Effect.succeedNone,
+    setTray: () => Effect.void,
     clearMain: () => Ref.set(input.mainWindow, Option.none()),
     prepareReveal: () => Effect.succeed(false),
     reveal: (window) => Effect.sync(() => input.onReveal?.(window)),
@@ -588,6 +591,32 @@ describe("DesktopWindow", () => {
           ),
         );
       }),
+  );
+
+  it.effect("started at sign-in, shows no window until the user opens the app", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      fake.isVisible.mockReturnValue(false);
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const reveal = vi.fn();
+      yield* Effect.gen(function* () {
+        const windows = yield* DesktopWindow.DesktopWindow;
+        yield* Ref.set((yield* DesktopState.DesktopState).startsInTray, true);
+        yield* windows.showConnectingServiceSplash;
+        assert.equal(yield* Ref.get(createCount), 0);
+        yield* windows.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.equal(yield* Ref.get(createCount), 1);
+        fake.windowListeners.get("ready-to-show")?.();
+        assert.equal(reveal.mock.calls.length, 0);
+        yield* windows.activate;
+        assert.equal(reveal.mock.calls.length, 1);
+      }).pipe(
+        Effect.provide(
+          layerTest({ window: fake.window, createCount, mainWindow, onReveal: reveal }),
+        ),
+      );
+    }),
   );
 
   it.effect("leaves Cmd+W to the renderer and blocks repeated presses", () =>

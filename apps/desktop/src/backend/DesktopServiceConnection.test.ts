@@ -316,6 +316,110 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
       }).pipe(Effect.provide(layer));
     }),
   );
+
+  it.effect.each([
+    { label: "comes up late", answers: [], result: "attach", commands: ["start"] },
+    { label: "never comes", answers: [1, 2], result: "own", commands: ["start"] },
+    {
+      label: "comes after a restart",
+      answers: [0],
+      result: "attach",
+      commands: ["start", "restart"],
+    },
+  ])("an installed service that $label", ({ answers, result, commands }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-service-" });
+      const stateDir = path.join(baseDir, "userdata");
+      yield* fs.makeDirectory(stateDir);
+      const comesUp = Effect.gen(function* () {
+        const db = new NodeSqlite.DatabaseSync(path.join(stateDir, "server-owner.sqlite"));
+        db.exec("BEGIN EXCLUSIVE");
+        yield* fs.writeFileString(
+          path.join(stateDir, "server-runtime.json"),
+          JSON.stringify({
+            pid: process.pid,
+            port: 3773,
+            serviceManaged: true,
+            serverVersion: "1.2.3",
+          }),
+        );
+      }).pipe(Effect.orDie);
+      const calls: string[] = [];
+      const starting = yield* Deferred.make<void>();
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
+          if (args[2] !== "status") calls.push(args[2] ?? "");
+          if (args[2] === "restart") yield* comesUp;
+          const exitCode = ChildProcessSpawner.ExitCode(0);
+          const status = { installed: true, running: false, current: true, problems: [] };
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(456),
+            exitCode: Effect.succeed(exitCode),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: exitCode }),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(new TextEncoder().encode(JSON.stringify(status))),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }),
+      );
+      const asked: string[] = [];
+      const layer = Layer.mergeAll(
+        DesktopState.layer,
+        DesktopAppSettings.layerTest({
+          ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+          serviceConnectionRemembered: true,
+        }),
+        Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+          path,
+          baseDir,
+          stateDir,
+          serverRoot: "/bundled",
+          appVersion: "1.2.3",
+        } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.mock(DesktopWslEnvironment.DesktopWslEnvironment, {}),
+        Layer.mock(ElectronDialog.ElectronDialog, {
+          showMessageBox: (options) =>
+            Effect.sync(() => {
+              const response = answers[asked.length] ?? 99;
+              asked.push(options.message);
+              return { response, checkboxChecked: false };
+            }),
+        }),
+        Layer.mock(ElectronWindow.ElectronWindow, {}),
+        Layer.mock(DesktopWindow.DesktopWindow, {
+          showConnectingServiceSplash: Deferred.succeed(starting, undefined).pipe(Effect.asVoid),
+        }),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("unexpected request")),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const preparing = yield* Effect.forkChild(prepareLocalBackend());
+        yield* Deferred.await(starting);
+        yield* TestClock.adjust(Duration.seconds(30));
+        assert.deepEqual(asked, []);
+        if (answers.length === 0) yield* comesUp;
+        yield* TestClock.adjust(Duration.minutes(3));
+        assert.equal(yield* Fiber.join(preparing), result);
+        assert.deepEqual(calls, commands);
+        assert.deepEqual(
+          asked,
+          answers.map(() => "The background service does not answer."),
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  );
 });
 
 it.layer(NodeServices.layer)("service version on attach", (it) => {

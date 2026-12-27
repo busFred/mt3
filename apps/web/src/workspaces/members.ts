@@ -1,6 +1,8 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import {
   entryId,
   listedId,
@@ -119,6 +121,13 @@ export function workspaceProjectsOf(
 
 const threadKeyOf = (thread: Pick<Thread, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
+/** Whether a thread is one of the open rows, which a folder's own dot also stands for. */
+export const isOpenRow = (thread: EnvironmentThreadShell, now: string) =>
+  thread.archivedAt === null &&
+  thread.settledOverride !== "settled" &&
+  isListedThreadLineage(thread.lineage) &&
+  !effectiveSnoozed(thread, { now });
 
 export interface WorkspaceThreads<T> {
   readonly shown: ReadonlyArray<T>;

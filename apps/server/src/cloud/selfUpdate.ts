@@ -87,6 +87,10 @@ export class ServerSelfUpdate extends Context.Service<
     ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
     /** Ends the wait for running steps: the update goes on at once. */
     readonly updateNow: Effect.Effect<void>;
+    /** The same wait, for a desktop app that restarts for its own update and takes this server along. */
+    readonly waitForSteps: (
+      onWaiting: (sessions: number) => Effect.Effect<void>,
+    ) => Effect.Effect<void>;
     readonly commitDesktopUpdate: (
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,
@@ -414,6 +418,10 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   return ServerSelfUpdate.of({
     update,
     updateNow: stepGate.skipWait,
+    waitForSteps: Effect.fn("ServerSelfUpdate.waitForSteps")(function* (onWaiting) {
+      if (capability !== "desktop-managed") return;
+      yield* stepGate.drain({ steps, closedFor: DESKTOP_HANDOVER, onWaiting });
+    }),
     exclusive: Effect.fn("ServerSelfUpdate.exclusive")((effect) =>
       Effect.acquireUseRelease(
         Ref.modify(installing, (current) => [current, current ?? ("app" as const)] as const).pipe(
@@ -436,6 +444,16 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 export const layer = Layer.effect(ServerSelfUpdate, make()).pipe(
   Layer.provide(ProcessRunner.layer),
 );
+
+/** Answers with 0 at once, so the app knows that this server can wait. Held steps go on when it leaves. */
+export const stepWaitStream = (selfUpdate: ServerSelfUpdate["Service"]) =>
+  Stream.callback<{ readonly sessions: number }>((queue) => {
+    const offer = (sessions: number) => Queue.offer(queue, { sessions }).pipe(Effect.asVoid);
+    return offer(0).pipe(
+      Effect.andThen(selfUpdate.waitForSteps(offer)),
+      Effect.andThen(Queue.end(queue)),
+    );
+  });
 
 // The update outlives client sockets; progress offers to a closed queue are ignored.
 export const updateProgressStream = (

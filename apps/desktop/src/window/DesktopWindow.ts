@@ -211,6 +211,11 @@ export class DesktopWindow extends Context.Service<
     readonly zoomMain: (direction: MainWindowZoomDirection) => Effect.Effect<void>;
     /** Lets the app's next `window.open("about:blank", name)` become a thread pop-out window. */
     readonly allowThreadPopout: (name: string, bounds?: ThreadPopoutBounds) => Effect.Effect<void>;
+    /** Puts a taskbar button on the pop-out `name`, now or as soon as it opens. */
+    readonly setThreadPopoutButton: (
+      name: string,
+      putOn: (window: Electron.BrowserWindow) => void,
+    ) => Effect.Effect<void>;
     readonly revealThreadPopout: (name: string) => Effect.Effect<void>;
     /** The open thread pop-out window that was admitted under `name`. */
     readonly threadPopout: (name: string) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
@@ -549,7 +554,7 @@ function concealPendingQuitWindow(
 }
 
 /** Wayland does not tell an app where its windows are. */
-function windowPositionsKnown(platform: NodeJS.Platform): boolean {
+export function windowPositionsKnown(platform: NodeJS.Platform): boolean {
   return (
     platform !== "linux" || Electron.app.commandLine.getSwitchValue("ozone-platform") !== "wayland"
   );
@@ -732,7 +737,11 @@ export const make = Effect.gen(function* () {
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
-    Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
+    Ref.set(desktopState.startsInTray, false).pipe(
+      Effect.andThen(
+        Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
+      ),
+    ),
   );
   let flushMainWindowBounds: Effect.Effect<void> = Effect.void;
   let remoteRequestHeaderOwner: Electron.BrowserWindow | null = null;
@@ -740,6 +749,7 @@ export const make = Effect.gen(function* () {
   // process and state. One IPC call from the app's top frame buys one window with that name.
   const allowedThreadPopouts = new Map<string, ThreadPopoutBounds | undefined>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
+  const threadPopoutButtons = new Map<string, (window: Electron.BrowserWindow) => void>();
   // The theme as of the last sync, for the title bar of a pop-out opened after it.
   let shouldUseDarkColors = false;
   let lowTitleBar = false;
@@ -1237,6 +1247,7 @@ export const make = Effect.gen(function* () {
     };
     window.webContents.on("did-create-window", (popout, { frameName, options }) => {
       threadPopouts.set(frameName, popout);
+      threadPopoutButtons.get(frameName)?.(popout);
       const { x, y, width = 0, height = 0 } = options;
       const requested = { ...(x === undefined || y === undefined ? {} : { x, y }), width, height };
       // Electron sets a new window's bounds several times, and at a scale like 125 % each round
@@ -1308,6 +1319,7 @@ export const make = Effect.gen(function* () {
       });
       popout.once("closed", () => {
         threadPopouts.delete(frameName);
+        threadPopoutButtons.delete(frameName);
         if (threadPopouts.size === 0 && !window.isDestroyed()) {
           holdBackgroundThrottlingOff(window.webContents, "thread-popouts", false);
         }
@@ -1604,6 +1616,7 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
+      yield* Ref.set(desktopState.startsInTray, false);
       window.webContents.setBackgroundThrottling(true);
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
@@ -1612,7 +1625,9 @@ export const make = Effect.gen(function* () {
     pendingMainReveals.set(window, revealWhenReady);
     bindFirstRevealTrigger(revealSubscribers, () => {
       rendererReady = true;
-      void runPromise(revealWhenReady);
+      if (window.isVisible() || !runSync(Ref.get(desktopState.startsInTray)))
+        return void runPromise(revealWhenReady);
+      window.once("show", () => void runPromise(revealWhenReady));
     });
 
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
@@ -1696,9 +1711,15 @@ export const make = Effect.gen(function* () {
 
   // The splash reads this on each refresh, so a later message replaces the shown one.
   let splashMessage: SplashMessage = "Connecting to WSL…";
+  // What the splash would say, had the app not started in the tray.
+  let heldSplash: SplashMessage | null = null;
   const showSplash = Effect.fn("desktop.window.showConnectingSplash")(
     function* (message: SplashMessage) {
       if (yield* Ref.get(desktopState.quitting)) return;
+      if (yield* Ref.get(desktopState.startsInTray)) {
+        heldSplash = message;
+        return;
+      }
       const existingSplash = yield* Ref.get(splashWindowRef);
       if (Option.isSome(existingSplash)) {
         if (message === "Updating background service…") splashMessage = message;
@@ -2012,6 +2033,7 @@ export const make = Effect.gen(function* () {
     }),
     activate: Effect.gen(function* () {
       if (yield* Ref.get(desktopState.quitting)) return;
+      const wasInTray = yield* Ref.getAndSet(desktopState.startsInTray, false);
       const existingWindow = yield* currentMainWindow;
       if (Option.isSome(existingWindow)) {
         yield* revealMain(existingWindow.value);
@@ -2028,6 +2050,7 @@ export const make = Effect.gen(function* () {
           yield* electronWindow.reveal(splash.value);
           return;
         }
+        if (wasInTray && heldSplash !== null) return yield* showSplash(heldSplash);
       }
       yield* createMainIfBackendReady;
     }).pipe(Effect.withSpan("desktop.window.activate")),
@@ -2075,6 +2098,16 @@ export const make = Effect.gen(function* () {
         allowedThreadPopouts.set(name, bounds);
       });
     }),
+    setThreadPopoutButton: Effect.fn("desktop.window.setThreadPopoutButton")(
+      function* (name, putOn) {
+        yield* Effect.sync(() => {
+          const popout = threadPopouts.get(name);
+          if (popout === undefined && !allowedThreadPopouts.has(name)) return;
+          threadPopoutButtons.set(name, putOn);
+          if (popout !== undefined && !popout.isDestroyed()) putOn(popout);
+        });
+      },
+    ),
     revealThreadPopout: Effect.fn("desktop.window.revealThreadPopout")(function* (name) {
       const popout = threadPopouts.get(name);
       if (popout && !popout.isDestroyed()) yield* electronWindow.reveal(popout);

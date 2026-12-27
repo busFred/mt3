@@ -18,7 +18,8 @@ In the VS Code-like layout, choose **Update to …** in the menu of the gear at 
 - An app with unsaved settings or a half-written answer to a question does not restart. Finish that there, then choose **Retry**.
 - A machine that can't be updated from here stays in the table, gray, with the reason. A machine that isn't connected isn't listed; it gets its row when it connects.
 - Before a server restarts, agents finish the step they are in, such as a command or an edit, and start no new one. This takes a minute or two as a rule and ten minutes at most. The window then says **Waiting for 3 sessions to finish their step**; choose **Update now** to restart at once. Steps that already run for over ten minutes, background commands and open questions are not waited for. With Cursor, Copilot, OpenCode, Pi, Muse, and many Codex commands, T3 Code can't hold back the next step, so the wait can take longer.
-- The wait does not apply when you restart the desktop app from its own window and it runs its own server, or when you run `t3 update` in a terminal.
+- A desktop app that runs its own server waits the same way before it restarts for its own update. A notice shows how many sessions it waits for, with **Update now**.
+- The wait does not apply when you run `t3 update` in a terminal, or when the desktop app asks to update its older [background service](./background-service.md) along with itself.
 - Choose **Later** on the desktop restart countdown to restart when ready.
 
 ## Continue threads after restarts

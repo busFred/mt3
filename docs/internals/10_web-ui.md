@@ -254,9 +254,18 @@ below. The traps:
 - A workspace's own window has a session list and stays without tabs. Closing it keeps its tabs in
   `closedWorkspaces`; they never go to the main window. Workspace windows are saved apart from
   `windows`, so an older version reads past them.
+- The taskbar button of a workspace's window is set before the window opens, or it would move out of the
+  app's group in front of the user. The main page draws the picture, since the desktop process cannot draw.
+  A pinned button opens the app link `t3code://workspace/<id>`. Linux groups windows by one class for the
+  whole app (`app.setDesktopName`), and Electron has none for a single window, so only the picture differs there.
 - What a workspace holds goes by `workspaceMembership`, not by a project's key: `matchProjectsByName` also
   joins a copy without a repository, such as one whose folder is gone, by its name. The session list
   groups by the same rule, but leaves apart what the user separated. Entries keep their old form, which older versions read.
+- A workspace's pins are entries of the workspace (`WorkspaceRecord.pins`), and a pin of the main window is
+  the thread's own `pinnedAt`, which phones read. In a workspace's window `withWorkspacePin` puts the
+  first in place of the second on the listed threads; code there that reads a shell from the store sees the
+  main window's pin. Pin keys must stay plain: servers without pins refuse a whole settings update
+  over an unknown `@item:` key.
 - The tabs of the groups at the top edge are drawn into the title bar
   ([`ChatPaneTitleBar.tsx`](../../apps/web/src/components/ChatPaneTitleBar.tsx)), so they are not
   inside their `[data-chat-pane]`: find them by `[data-chat-pane-tab-bar="<group id>"]`. Their place
@@ -413,3 +422,25 @@ Every account's usage limits, one line each, in a page of its own at `/limits-wi
 - The window follows the height of its page until the user picks a height.
 - Agents cannot open it: not supported for any provider for now. It is a view for a person at the
   screen.
+
+## The tray window
+
+The small window at the tray icon ([`trayWindow`](../../apps/web/src/trayWindow) and
+[`TrayWindow.ts`](../../apps/desktop/src/window/TrayWindow.ts)) is one hidden page that is shown and
+hidden, unlike the settings and limits windows, so it is there at the click.
+
+- Its page never connects to a server, so looking at it starts and wakes nothing. `bootstrap.ts` loads
+  it instead of `main.tsx`: no router and none of the app's services. What it shows, the main window's
+  page writes to local storage ([`startTrayData.ts`](../../apps/web/src/trayWindow/startTrayData.ts));
+  that page lives on while its window is hidden.
+- The page takes its data once per opening (`opened` in `TrayWindowState`), so nothing moves under the
+  pointer. What came meanwhile shows the next time.
+- A click on the icon first takes the focus from the window, which closes it, and only then arrives.
+  `toggle` knows such a click by where the pointer was at the blur. Without that, a second click would
+  open the window again.
+- Only Windows says where the icon is. On Wayland no app can place a window, so there the menu is all,
+  and it must be able to do everything.
+- A window that nobody sees still keeps the app running. It goes with the main window (`discard`).
+- The icon and its menu get their pictures from the main window's page (`setTrayMark`). When that page
+  goes, the icon turns gray; an old number would be a lie.
+- Agents cannot open it or change its pins: not supported for any provider, as for the limits window.

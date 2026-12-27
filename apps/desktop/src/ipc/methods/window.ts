@@ -16,6 +16,7 @@ import {
   type DesktopEnvironmentBootstrap,
   type PickedThemeFile,
   ThreadPopoutBounds,
+  WorkspaceTaskbarMark,
 } from "@t3tools/contracts/ipc";
 import { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { PROJECT_FAVICON_EXTENSIONS } from "@t3tools/shared/projectFavicon";
@@ -68,6 +69,7 @@ import {
   wslUncPathToLinuxPath,
 } from "../../wsl/wslPathParsing.ts";
 import * as DesktopSaveWork from "../../window/DesktopSaveWork.ts";
+import { workspaceTaskbarButton } from "../../window/workspaceTaskbar.ts";
 
 const ContextMenuPosition = Schema.Struct({
   x: Schema.Number,
@@ -679,6 +681,19 @@ export const allowThreadPopout = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const setThreadPopoutWorkspace = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_THREAD_POPOUT_WORKSPACE_CHANNEL,
+  payload: Schema.Struct({ name: Schema.String, workspace: WorkspaceTaskbarMark }),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setThreadPopoutWorkspace")(function* ({
+    name,
+    workspace,
+  }) {
+    const button = yield* workspaceTaskbarButton(workspace);
+    yield* (yield* DesktopWindow.DesktopWindow).setThreadPopoutButton(name, button);
+  }),
+});
+
 export const openSettingsWindow = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.OPEN_SETTINGS_WINDOW_CHANNEL,
   payload: Schema.UndefinedOr(Schema.String),
@@ -776,6 +791,14 @@ export const isMainWindowShown = DesktopIpc.makeSyncIpcMethod({
       window.value.isVisible() &&
       !window.value.isMinimized()
     );
+  }),
+});
+
+export const startsInTray = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.STARTS_IN_TRAY_CHANNEL,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.startsInTray")(function* () {
+    return yield* Ref.get((yield* DesktopState.DesktopState).startsInTray);
   }),
 });
 

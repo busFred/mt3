@@ -104,6 +104,13 @@ export const MACHINES_GROUP = {
               only: "desktop",
             },
             {
+              id: "setup-sign-in",
+              name: msg("Start T3 Code when I sign in"),
+              help: msg("It starts in the tray, without a window."),
+              keywords: [msg("autostart boot login startup tray open at start")],
+              only: "desktop",
+            },
+            {
               id: "setup-background",
               name: msg("Keep T3 Code running in the background"),
               help: msg("Agents go on when you close the window."),

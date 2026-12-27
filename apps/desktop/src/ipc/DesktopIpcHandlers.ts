@@ -59,6 +59,7 @@ import {
   getWindowFullscreenState,
   isMainWindowShown,
   isQuitting,
+  startsInTray,
   openExternal,
   readMedia,
   takeWslImagePaste,
@@ -74,6 +75,7 @@ import {
   revealWindow,
   allowThreadPopout,
   revealThreadPopout,
+  setThreadPopoutWorkspace,
   openSettingsWindow,
   openLimitsWindow,
   fitLimitsWindow,
@@ -111,6 +113,13 @@ import {
   completeLegacyLocalStorage,
   takeLegacyLocalStorage,
 } from "./methods/legacyLocalStorage.ts";
+import {
+  closeTrayWindow,
+  fitTrayWindow,
+  getTrayWindowState,
+  openFromTray,
+  setTrayMark,
+} from "./methods/tray.ts";
 import { getWslState, setWslBackendEnabled, setWslDistro, setWslOnly } from "./methods/wsl.ts";
 import {
   getCliCommandState,
@@ -143,6 +152,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(getWindowFullscreenState);
   yield* ipc.handleSync(isMainWindowShown);
   yield* ipc.handleSync(isQuitting);
+  yield* ipc.handleSync(startsInTray);
   yield* ipc.handleSync(getLocalEnvironmentBootstraps);
   yield* ipc.handleSync(getCloseWindowBehavior);
   yield* ipc.handle(setCloseWindowBehavior);
@@ -213,10 +223,16 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(flushLocalStorage);
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(allowThreadPopout);
+  yield* ipc.handle(setThreadPopoutWorkspace);
   yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(openSettingsWindow);
   yield* ipc.handle(openLimitsWindow);
   yield* ipc.handle(fitLimitsWindow);
+  yield* ipc.handle(setTrayMark);
+  yield* ipc.handle(getTrayWindowState);
+  yield* ipc.handle(fitTrayWindow);
+  yield* ipc.handle(closeTrayWindow);
+  yield* ipc.handle(openFromTray);
   yield* ipc.handle(ownPageReady);
   yield* ipc.handle(closeSettingsWindow);
   yield* ipc.handle(setSettingsWindowUnsaved);

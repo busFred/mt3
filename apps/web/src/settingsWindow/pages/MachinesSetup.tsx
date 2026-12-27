@@ -240,6 +240,31 @@ T3 Code restarts. Sessions that are working are interrupted.`,
           }
         />
       )}
+      {setup.signIn === null ? null : (
+        <Row
+          id="setup-sign-in"
+          help={
+            setup.signIn === "unknown"
+              ? unknown
+              : setup.hasTray
+                ? gt`It starts in the tray, without a window. Turning this on also keeps T3 Code in the tray when you close its window.`
+                : gt`This desktop shows no tray icons, so T3 Code starts with its window.`
+          }
+          note={note("signIn")}
+          control={
+            setup.signIn === "unknown" ? undefined : (
+              <>
+                {waits("signIn")}
+                <SwitchControl
+                  checked={setup.signIn}
+                  disabled={busy !== null}
+                  onChange={(on) => void change({ step: "signIn", on })}
+                />
+              </>
+            )
+          }
+        />
+      )}
       {setup.background === null ? null : (
         <Row
           id="setup-background"

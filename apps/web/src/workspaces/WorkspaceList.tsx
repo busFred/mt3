@@ -1,11 +1,9 @@
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, EllipsisIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
@@ -25,7 +23,7 @@ import { readLocalApi } from "../localApi";
 import { useProjects, useQuietThreadShells } from "../state/entities";
 import { useUiStateStore } from "../uiStateStore";
 import { deleteWorkspace, useWorkspaces } from "./data";
-import { workspaceThreads } from "./members";
+import { isOpenRow, workspaceThreads } from "./members";
 import type { Workspace } from "./types";
 import { openWorkspaceWindow } from "./windows";
 import { WorkspaceDialog } from "./WorkspaceDialog";
@@ -150,13 +148,6 @@ function WorkspacesDot() {
     </>
   );
 }
-
-/** Whether a thread is one of the open rows, which a folder's own dot also stands for. */
-const isOpenRow = (thread: EnvironmentThreadShell, now: string) =>
-  thread.archivedAt === null &&
-  thread.settledOverride !== "settled" &&
-  isListedThreadLineage(thread.lineage) &&
-  !effectiveSnoozed(thread, { now });
 
 function workspaceDot(
   workspace: Workspace,

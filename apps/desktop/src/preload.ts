@@ -8,6 +8,10 @@ import type {
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
   ThreadPopoutBounds,
+  TrayMark,
+  TrayOpenTarget,
+  TrayWindowState,
+  WorkspaceTaskbarMark,
 } from "@t3tools/contracts/ipc";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -163,6 +167,26 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       name,
       ...(bounds === undefined ? {} : { bounds }),
     }),
+  ...(clientPlatform === "darwin"
+    ? {}
+    : {
+        setThreadPopoutWorkspace: (name: string, workspace: WorkspaceTaskbarMark) =>
+          ipcRenderer.invoke(IpcChannels.SET_THREAD_POPOUT_WORKSPACE_CHANNEL, { name, workspace }),
+        setTrayMark: (mark: TrayMark) =>
+          ipcRenderer.invoke(IpcChannels.SET_TRAY_MARK_CHANNEL, mark),
+        getTrayWindowState: () => ipcRenderer.invoke(IpcChannels.GET_TRAY_WINDOW_STATE_CHANNEL),
+        onTrayWindowState: (listener: (state: TrayWindowState) => void) => {
+          const handler = (_event: Electron.IpcRendererEvent, state: TrayWindowState) =>
+            listener(state);
+          ipcRenderer.on(IpcChannels.TRAY_WINDOW_STATE_CHANNEL, handler);
+          return () => ipcRenderer.removeListener(IpcChannels.TRAY_WINDOW_STATE_CHANNEL, handler);
+        },
+        fitTrayWindow: (pageHeight: number) =>
+          ipcRenderer.invoke(IpcChannels.FIT_TRAY_WINDOW_CHANNEL, pageHeight),
+        closeTrayWindow: () => ipcRenderer.invoke(IpcChannels.CLOSE_TRAY_WINDOW_CHANNEL),
+        openFromTray: (target: TrayOpenTarget) =>
+          ipcRenderer.invoke(IpcChannels.OPEN_FROM_TRAY_CHANNEL, target),
+      }),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   openSettingsWindow: (path) => ipcRenderer.invoke(IpcChannels.OPEN_SETTINGS_WINDOW_CHANNEL, path),
   openLimitsWindow: () => ipcRenderer.invoke(IpcChannels.OPEN_LIMITS_WINDOW_CHANNEL),
@@ -208,6 +232,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   // Quitting destroys the windows, and then no window is left that main answers. So only a plain
   // "no" means the app goes on.
   isQuitting: () => ipcRenderer.sendSync(IpcChannels.IS_QUITTING_CHANNEL) !== false,
+  startsInTray: () => ipcRenderer.sendSync(IpcChannels.STARTS_IN_TRAY_CHANNEL) === true,
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);

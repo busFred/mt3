@@ -195,7 +195,8 @@ export const layer = (ipcMain: DesktopIpcMain) =>
           return (
             sentBy(yield* electronWindow.main, event) ||
             sentBy(yield* electronWindow.settings, event) ||
-            sentBy(yield* electronWindow.limits, event)
+            sentBy(yield* electronWindow.limits, event) ||
+            sentBy(yield* electronWindow.tray, event)
           );
         }),
       );

@@ -17,6 +17,10 @@ export const DesktopComputerSetupSchema = Schema.Struct({
   systemName: Schema.String,
   /** Whether this computer can ask for the administrator password in a window. */
   canAsk: Schema.Boolean,
+  /** Whether T3 Code starts when the user signs in. Null in a copy that is not installed. */
+  signIn: RowState,
+  /** Whether the desktop shows tray icons; without them it starts with its window. */
+  hasTray: Schema.Boolean,
   /** Whether T3 Code goes on without its window, on Linux also after the user signed out. */
   background: RowState,
   /** What the page added; the rest was there before. */
@@ -57,7 +61,7 @@ export type DesktopComputerSetup = typeof DesktopComputerSetupSchema.Type;
 export const DesktopComputerSetupChangeSchema = Schema.Union([
   Schema.Struct({ step: Schema.Literals(["gvfs", "agent-browser"]) }),
   Schema.Struct({
-    step: Schema.Literals(["background", "firewall", "sandbox"]),
+    step: Schema.Literals(["signIn", "background", "firewall", "sandbox"]),
     on: Schema.Boolean,
   }),
 ]);

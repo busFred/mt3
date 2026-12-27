@@ -378,6 +378,16 @@ grep -n 'customFrontend !== null' apps/desktop/src/ipc/methods/computerSetup.ts
 git grep -lE 'changeComputerSetup|setup/ComputerSetup' -- apps/server packages/client-runtime
 ```
 
+**"Start T3 Code when I sign in"** is a row of that page, off at first, on Windows and Linux. The app then
+starts in the tray without any window, also not a splash, a workspace's or one that waits for the background
+service. Turning it on also turns on "Keep running" for the closed main window, and the row says so. Expect
+passing tests:
+
+```bash
+vp test run apps/desktop/src/setup/StartAtSignIn.test.ts
+vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'started at sign-in'
+```
+
 **Tabs in the VS Code-like layout** take their colors from the imported VS Code theme, also in what the
 theme leaves to VS Code. The tab of a chat that waits for the owner has the color and edge of its row in
 the list, by the same rule, in every window; one scrolled out of sight leaves a mark at the strip's end.
@@ -484,6 +494,16 @@ and one line:
 ```bash
 vp test run packages/shared/src/workspaces.test.ts -t 'chosen color'
 grep -n 'data-workspace-line' apps/web/src/components/ChatPaneTitleBar.tsx
+```
+
+**A workspace has its own taskbar button on Windows,** with the T3 mark, its color and its letters, and it
+can be pinned. The main window, Settings and windows without a workspace keep the app's button. Linux
+shows only the picture. Expect one line each:
+
+```bash
+grep -n 'appId: `${environment.appUserModelId}.${id}`' apps/desktop/src/window/workspaceTaskbar.ts
+grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
+grep -n 'readWorkspaceAppLink(value) === null' apps/desktop/src/app/DesktopClerk.ts
 ```
 
 **Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open
@@ -602,6 +622,20 @@ choice saved by a version before 0.1.18 moves over by itself. Expect one line an
 ```bash
 grep -n '"keep-running-in-tray"' apps/web/src/settingsWindow/droppedSettings.ts
 vp test run apps/desktop/src/window/DesktopTray.test.ts apps/desktop/src/backend/DesktopServiceDecision.test.ts apps/desktop/src/settings/DesktopAppSettings.test.ts
+```
+
+**The tray icon opens a small window,** on Windows and on Linux with X11: at most 8 workspaces as big
+squares (waiting ones first, then the pinned ones, then the ones used last), the sessions that wait for
+the user or finished unseen, "Open", Settings and usage limits. It only opens things, nothing is answered
+there, and nothing in it moves while it is open. Its page connects to no server. The icon has the number
+of waiting sessions and is gray without a connection; the menu can do everything too, and Quit is only
+there. On Wayland there is only the menu. Expect passing tests, one line, and none:
+
+```bash
+vp test run apps/desktop/src/window/trayWindowPlace.test.ts
+(cd apps/web && vp test run src/trayWindow/trayData.test.ts)
+grep -n 'trayWindow/trayPage' apps/web/src/bootstrap.ts
+git grep -nE 'AppRoot|startAppServices|connection/' -- apps/web/src/trayWindow/trayPage.tsx apps/web/src/trayWindow/TrayWindow.tsx apps/web/src/trayWindow/useTrayView.ts
 ```
 
 **After a restart** every separate window is back, and the tab used last is in front, not a new
@@ -1042,6 +1076,15 @@ projects show up by themselves. The main window keeps listing everything. Hiding
 workspace does not settle or archive it. A project or session whose machine is away stays, in gray,
 and saving the dialog never removes it.
 
+**Pins belong to the window:** a pin in a workspace is stored with the workspace and shows only there; a
+pin in the main window is the session's own, which phones and agents see. A pin of either kind keeps a
+session from being settled by itself. Expect passing tests and one line:
+
+```bash
+vp test run packages/shared/src/workspaces.test.ts apps/web/src/workspaces/pins.test.ts
+grep -n '!pinnedInWorkspaces.has(thread.id)' apps/server/src/orchestration-v2/ThreadSettlementService.ts
+```
+
 **What a window asks for happens in that window:** a click on a tab, a row, a link, a helper, a task's last
 session, a new chat, a dropped file or a dialog there never brings the main window forward or changes its
 tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, browser
@@ -1110,12 +1153,13 @@ grep -n 'key: "no-project//all"' apps/web/src/workspaces/members.ts
 
 **Workspaces are the same on all the owner's computers**, and the newest change of each name, color,
 project or thread wins, so two edits at once both stay. Open tabs and window positions stay per computer.
-Agents are not restricted by a workspace. Expect passing tests, and nothing from the other two lines:
+Agents are not restricted by a workspace. Expect passing tests, nothing from the second line, and only
+`ThreadSettlementService.ts` from the third, which reads the pins:
 
 ```bash
 vp test run packages/shared/src/workspaces.test.ts
 git grep -nE 'closedWorkspaces|workspaceWindow' -- packages/contracts/src packages/shared/src
-git grep -nE 'orkspaceEntry|@t3tools/shared/workspaces' -- apps/server/src
+git grep -lE 'orkspaceEntry|@t3tools/shared/workspaces' -- apps/server/src
 ```
 
 **`@` in a workspace offers to add a project that is only on another machine:** it never copies a file

@@ -1,10 +1,16 @@
 import { randomUUID } from "~/lib/utils";
 
-/** Things a settings window asks of the window that shows the app. */
+/** Things the settings or tray window asks of the window that shows the app. */
 export type MainWindowRequest =
   | { readonly kind: "open"; readonly href: string }
   | { readonly kind: "choose-updates" }
-  | { readonly kind: "add-project" };
+  | { readonly kind: "add-project" }
+  /** From the tray window. `workspaceIds` are the workspaces that hold it. */
+  | {
+      readonly kind: "open-session";
+      readonly threadKey: string;
+      readonly workspaceIds: ReadonlyArray<string>;
+    };
 
 type Message =
   | { readonly step: "ask"; readonly id: string }
@@ -21,7 +27,8 @@ const ANSWER_MS = 400;
 
 /**
  * Lets one open main window, a desktop window or a browser tab, do something and brings it to
- * the front. Resolves false when none answers.
+ * the front, except for a session, which can open in a window of its own. Resolves false when none
+ * answers.
  */
 export function askMainWindow(request: MainWindowRequest): Promise<boolean> {
   const id = randomUUID();
@@ -37,7 +44,7 @@ export function askMainWindow(request: MainWindowRequest): Promise<boolean> {
       if (data.step !== "here" || data.id !== id) return;
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no target origin
       channel.postMessage({ step: "do", id, to: data.by, request } satisfies Message);
-      void window.desktopBridge?.revealWindow();
+      if (request.kind !== "open-session") void window.desktopBridge?.revealWindow();
       if (window.opener instanceof Object) window.opener.focus?.();
       finish(true);
     });

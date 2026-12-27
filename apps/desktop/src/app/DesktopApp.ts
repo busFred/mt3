@@ -48,6 +48,8 @@ import * as DesktopTray from "../window/DesktopTray.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { m } from "../i18n/messages.ts";
+import { refreshStartAtSignIn } from "../setup/StartAtSignIn.ts";
+import { startsInTray } from "./startInTray.ts";
 import * as DesktopLauncherRefresh from "../backend/DesktopLauncherRefresh.ts";
 import * as DesktopServiceConnection from "../backend/DesktopServiceConnection.ts";
 import * as DesktopServiceAppUpdate from "../updates/DesktopServiceAppUpdate.ts";
@@ -318,9 +320,8 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     Effect.tap(() => logBootstrapInfo("desktop app control socket ready")),
     Effect.catch((error) => logStartupError("desktop app control socket unavailable", { error })),
   );
-  yield* Effect.forkScoped(tray.initialize, {
-    startImmediately: true,
-  });
+  if (!startsInTray(yield* HostProcess.Arguments))
+    yield* Effect.forkScoped(tray.initialize, { startImmediately: true });
   // Only the user's own login shell PATH shows every t3 a new terminal runs; a fresh install has
   // no cached one. Without it, the command is left to Settings.
   const installCli = (yield* DesktopCliCommand.DesktopCliCommand).installOnFirstLaunch;
@@ -449,6 +450,14 @@ const startup = Effect.gen(function* () {
     (yield* DesktopCustomFrontend.DesktopCustomFrontend).start,
     { startImmediately: true },
   );
+  if (startsInTray(yield* HostProcess.Arguments)) {
+    yield* Ref.set((yield* DesktopState.DesktopState).startsInTray, true);
+    // Before the backend, whose background service can take a while to answer.
+    yield* Effect.forkScoped((yield* DesktopTray.DesktopTray).initializeAtSignIn, {
+      startImmediately: true,
+    });
+  }
+  yield* Effect.forkScoped(refreshStartAtSignIn);
   const backendStarted = yield* startLocalBackend.pipe(
     Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause)),
   );

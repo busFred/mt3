@@ -466,7 +466,7 @@
         object-fit: contain;
       }
 
-      /* The settings and limits windows start with their own frame, not the app's splash. */
+      /* The settings, limits and tray windows start with their own frame, not the app's splash. */
       html[data-boot-window] #boot-shell-card {
         display: none;
       }
@@ -812,7 +812,7 @@
       const desktopDisplayName = window.desktopBridge?.getAppBranding?.()?.displayName;
       if (desktopDisplayName) document.title = desktopDisplayName;
       // The desktop app keeps the page's place after the "#".
-      const bootWindow = /^\/(settings|limits)-window(?:[/?#]|$)/.exec(
+      const bootWindow = /^\/(settings|limits|tray)-window(?:[/?#]|$)/.exec(
         window.desktopBridge ? location.hash.slice(1) : location.pathname,
       )?.[1];
       try {

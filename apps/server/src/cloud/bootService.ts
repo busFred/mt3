@@ -886,6 +886,8 @@ export interface BootServiceStatus {
   /** Set when the installed unit serves a different T3 home than this CLI. */
   readonly otherBaseDir?: string;
   readonly problems?: ReadonlyArray<BootServiceProblem>;
+  /** Down because someone stopped it, not because it has yet to start or failed. */
+  readonly stoppedByUser?: boolean;
   readonly unitPath: string;
   readonly logPath: string;
 }
@@ -1428,6 +1430,23 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     }
     return problems;
   });
+
+  /** `Restart=always` brings back a unit that ended by itself, so a quiet one that ran was stopped. */
+  const systemdStoppedByUser = probe("systemctl", [
+    "--user",
+    "show",
+    BOOT_SERVICE_UNIT_FILE,
+    "--property=ActiveState",
+    "--property=ActiveExitTimestampMonotonic",
+  ]).pipe(
+    Effect.map((result) => {
+      const lines = Option.isSome(result) ? result.value.stdout.split("\n") : [];
+      return (
+        lines.includes("ActiveState=inactive") &&
+        lines.some((line) => /^ActiveExitTimestampMonotonic=[1-9]/.test(line))
+      );
+    }),
+  );
 
   const requireSystemdPrerequisites = Effect.gen(function* () {
     const problems = yield* readSystemdProblems(false);
@@ -2189,6 +2208,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         : manager.kind === "systemd"
           ? succeeded(yield* probe("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]))
           : !problems.includes("service-stopped");
+    const stoppedByUser =
+      manager.kind === "launchd"
+        ? // Signing in loads the job, and only a stop unloads it.
+          problems.includes("service-stopped")
+        : manager.kind === "schtasks"
+          ? problems.includes("service-disabled")
+          : !running && (yield* systemdStoppedByUser);
     if (yield* fs.exists(restartPendingPath)) problems.push("restart-pending");
     return {
       supported: true,
@@ -2198,6 +2224,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       ...(installedBaseDir === undefined ? {} : { installedBaseDir }),
       ...(otherBaseDir === undefined ? {} : { otherBaseDir }),
       problems,
+      stoppedByUser,
       current:
         problems.length === 0 &&
         !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&

@@ -2,9 +2,11 @@ import { useSyncExternalStore } from "react";
 
 import { isLimitsWindowPage } from "./limitsWindow/openLimits";
 import { isSettingsWindowPage } from "./settingsWindow/openSettings";
+import { isTrayWindowPage } from "./trayWindow/place";
 
-/** Whether this page is the settings or limits window, which starts only what it needs. */
-export const isOwnWindowPage = (): boolean => isSettingsWindowPage() || isLimitsWindowPage();
+/** Whether this page is the settings, limits or tray window, which starts only what it needs. */
+export const isOwnWindowPage = (): boolean =>
+  isSettingsWindowPage() || isLimitsWindowPage() || isTrayWindowPage();
 
 const isVisible = () => document.visibilityState === "visible";
 let shown = typeof document === "undefined" || !isOwnWindowPage() || isVisible();

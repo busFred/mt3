@@ -18,6 +18,7 @@ import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
+import { START_IN_TRAY_ARGUMENT } from "./startInTray.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
@@ -277,11 +278,18 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
       // Startup already acted on the app link that launched it; passing it on replays it.
       const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
       const args = yield* HostProcess.Arguments;
+      const staysInTray = yield* Ref.get(state.startsInTray);
       yield* electronApp.relaunch({
         execPath: channelSwitch?.execPath ?? (yield* HostProcess.ExecutablePath),
         args: channelSwitch
           ? []
-          : args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
+          : args
+              .slice(1)
+              .filter(
+                (arg) =>
+                  !arg.toLowerCase().startsWith(appLinkPrefix) &&
+                  (arg !== START_IN_TRAY_ARGUMENT || staysInTray),
+              ),
       });
       yield* electronApp.exit(0);
     }).pipe(

@@ -151,5 +151,9 @@ rights, so its shape is a security boundary:
   a general limit of Windows.
 - The app's server and the background service cannot share the data. The service is installed without a start,
   and `startsServiceOnce` makes the next start of the app connect to it. Until then it is not enabled either.
+- **The start at sign-in is what the system has**, not a setting of ours: Windows' run key, read together with
+  Task Manager's own off switch, and on Linux an autostart file ([`StartAtSignIn.ts`](../../apps/desktop/src/setup/StartAtSignIn.ts)).
+  Each start rewrites the file when an update renamed the AppImage. `startsInTray` in `DesktopState` holds back
+  every window that would come by itself until the user opens one; a new window made at start must ask it too.
 - It does not turn on an SSH server: a switch for that has to keep passwords out and undo itself on every
   system's own settings, which was more code and risk than the feature is worth.

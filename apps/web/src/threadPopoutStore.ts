@@ -453,12 +453,15 @@ export function openPanePopout(
   panes: PoppedOutPanes,
   ensurePierreIconSprite: (doc: Document) => void,
   bounds: ThreadPopoutBounds | null,
+  /** Hears the native window's name before it opens. */
+  onNamed: (name: string) => Promise<unknown> | undefined,
 ): Promise<boolean> {
   const content = { threadRef: null, ChatView: null, panes };
   return openPopout(
     paneWindowKey(panes.id),
     () => Promise.resolve({ content, ensurePierreIconSprite }),
     bounds ?? undefined,
+    onNamed,
   );
 }
 
@@ -469,6 +472,7 @@ async function openPopout(
     readonly ensurePierreIconSprite: (doc: Document) => void;
   }>,
   bounds?: ThreadPopoutBounds,
+  onNamed?: (name: string) => Promise<unknown> | undefined,
 ): Promise<boolean> {
   const open = useThreadPopoutStore.getState().popouts.find((popout) => popout.key === key);
   if (open) {
@@ -492,6 +496,7 @@ async function openPopout(
     openedPopouts += 1;
     const name = `t3-thread-popout:${openedPopouts}`;
     await window.desktopBridge?.allowThreadPopout(name, bounds);
+    await onNamed?.(name);
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;

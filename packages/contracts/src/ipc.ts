@@ -50,6 +50,44 @@ export const ThreadPopoutBounds = Schema.Struct({
 });
 export type ThreadPopoutBounds = typeof ThreadPopoutBounds.Type;
 
+const WorkspaceMarkId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/));
+
+/** What the taskbar shows for a workspace: its name, and one square picture for each size. */
+export const WorkspaceTaskbarMark = Schema.Struct({
+  id: WorkspaceMarkId,
+  name: Schema.String,
+  icons: Schema.Array(Schema.Struct({ size: Schema.Number, png: Schema.Uint8Array })),
+});
+export type WorkspaceTaskbarMark = typeof WorkspaceTaskbarMark.Type;
+
+/** What the tray icon and its menu show, as the main window's page knows it. */
+export const TrayMark = Schema.Struct({
+  /** Whether any machine answers. The icon is gray while none does. */
+  connected: Schema.Boolean,
+  /** The number of waiting sessions, drawn to lie over the icon at each size. Empty for none. */
+  badges: Schema.Array(Schema.Struct({ size: Schema.Number, png: Schema.Uint8Array })),
+  /** Every workspace, in the order the tray window has them. */
+  workspaces: Schema.Array(
+    Schema.Struct({ id: WorkspaceMarkId, name: Schema.String, png: Schema.Uint8Array }),
+  ),
+});
+export type TrayMark = typeof TrayMark.Type;
+
+export interface TrayWindowState {
+  /** Counts each time the window is about to open. */
+  readonly opened: number;
+  /** Since when the app waits for the background service, in milliseconds. */
+  readonly serviceWaitingSince: number | null;
+  /** Whether the main window's page runs, so what it saved for this window is of now. */
+  readonly running: boolean;
+}
+
+export const TrayOpenTarget = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("app") }),
+  Schema.Struct({ kind: Schema.Literal("workspace"), id: WorkspaceMarkId }),
+]);
+export type TrayOpenTarget = typeof TrayOpenTarget.Type;
+
 export type QuitShortcutHintEvent =
   | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }
   | { readonly state: "up" };
@@ -1251,7 +1289,22 @@ export interface DesktopBridge {
    * where to open it; without a place on a connected screen it opens on this window's screen.
    */
   allowThreadPopout: (name: string, bounds?: ThreadPopoutBounds) => Promise<void>;
+  /**
+   * Gives a pop-out, open or allowed, a taskbar button of its workspace. Missing in older versions,
+   * and on macOS, whose Dock has one icon for an app.
+   */
+  setThreadPopoutWorkspace?: (name: string, workspace: WorkspaceTaskbarMark) => Promise<void>;
   revealThreadPopout: (name: string) => Promise<void>;
+  /** Tells what the tray icon and its menu show. Missing in older versions and on macOS. */
+  setTrayMark?: (mark: TrayMark) => Promise<void>;
+  /** In the tray window: its state now, and each time it changes. */
+  getTrayWindowState?: () => Promise<TrayWindowState>;
+  onTrayWindowState?: (listener: (state: TrayWindowState) => void) => () => void;
+  /** In the tray window: makes it as tall as its page, and shows it when it is to open. */
+  fitTrayWindow?: (pageHeight: number) => Promise<void>;
+  closeTrayWindow?: () => Promise<void>;
+  /** In the tray window: opens the main or a workspace's window, once the app is ready for it. */
+  openFromTray?: (target: TrayOpenTarget) => Promise<void>;
   /** Hears where each pop-out is: once as it opens, then after the user moves or resizes it. */
   onThreadPopoutBounds?: (
     listener: (name: string, bounds: ThreadPopoutBounds) => void,
@@ -1283,6 +1336,8 @@ export interface DesktopBridge {
    * when the app cannot answer any more.
    */
   isQuitting?: () => boolean;
+  /** Whether the app started at sign-in and the user has not opened its main window since. */
+  startsInTray?: () => boolean;
   /**
    * Whether the main window is on screen. `document.hidden` cannot tell while it draws other
    * windows: Electron reports a page without background throttling as visible.

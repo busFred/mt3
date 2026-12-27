@@ -1,4 +1,4 @@
-import type { WorkspaceColor } from "@t3tools/shared/workspaces";
+import type { WorkspaceColor, WorkspacePin } from "@t3tools/shared/workspaces";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 export type WorkspaceId = string;
@@ -25,6 +25,9 @@ export interface Workspace {
   readonly threads: ReadonlySet<string>;
   /** Threads left out of it, by scoped thread key. */
   readonly hidden: ReadonlySet<string>;
+  /** What is pinned in its windows, by scoped thread key; see `WorkspaceRecord.pins`. */
+  readonly pins: ReadonlyMap<string, WorkspacePin | null>;
+  readonly copiesPinsBefore?: string | null;
 }
 
 export type WorkspaceInput = Pick<Workspace, "name" | "color" | "projects"> & {
@@ -40,4 +43,7 @@ export type WorkspaceChange =
   | {
       readonly kind: "addThread" | "removeThread" | "hideThread" | "showThread";
       readonly threadKey: string;
-    };
+    }
+  | { readonly kind: "copiesPinsBefore"; readonly time: string }
+  | { readonly kind: "pinThread"; readonly threadKey: string; readonly orderKey: string | null }
+  | { readonly kind: "unpinThread"; readonly threadKey: string; readonly keepsNote: boolean };

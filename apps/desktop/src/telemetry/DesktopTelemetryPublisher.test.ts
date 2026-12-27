@@ -39,6 +39,8 @@ function layerElectronApp(
   return Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
     systemLocale: Effect.succeed("en-US"),
+    startsAtSignIn: () => Effect.succeed(false),
+    setStartsAtSignIn: () => Effect.void,
     preferredSystemLanguages: Effect.succeed(["en-US"]),
     whenReady: Effect.void,
     requestSingleInstanceLock: () => Effect.succeed(true),

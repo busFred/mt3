@@ -16,6 +16,7 @@ import {
   type WorkspaceThreads,
   workspaceThreads,
 } from "./members";
+import { withWorkspacePin } from "./pins";
 import type { Workspace } from "./types";
 import { useLoadedMachines } from "./useWorkspaceProjects";
 import { useWorkspaceWindow } from "./windows";
@@ -41,6 +42,7 @@ export function useWorkspaceList(
           projects: [],
           threads: new Set(),
           hidden: new Set(),
+          pins: new Map(),
         });
   const threads = useQuietThreadShells(false);
   // A string, so typing in a draft does not render the list again.
@@ -91,10 +93,12 @@ export function useWorkspaceList(
     projectGroups: workspace === null ? groups : groups.filter(listsGroup(workspace)),
     threadsOf: (
       threads: ReadonlyArray<EnvironmentThreadShell>,
-    ): WorkspaceThreads<EnvironmentThreadShell> =>
-      workspace === null
-        ? { shown: threads, hidden: [] }
-        : workspaceThreads(workspace, threads, projects),
+    ): WorkspaceThreads<EnvironmentThreadShell> => {
+      if (workspace === null) return { shown: threads, hidden: [] };
+      const { shown, hidden } = workspaceThreads(workspace, threads, projects);
+      const pinnedHere = (thread: EnvironmentThreadShell) => withWorkspacePin(workspace, thread);
+      return { shown: shown.map(pinnedHere), hidden: hidden.map(pinnedHere) };
+    },
     unreachable:
       workspace === null ? NOTHING_AWAY : unreachableProjects(workspace, projects, loadedMachines),
   };

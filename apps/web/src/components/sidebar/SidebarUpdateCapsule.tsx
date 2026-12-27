@@ -79,7 +79,11 @@ function localStatusLabel(
 ) {
   const seconds = restartSecondsLeft(run, now);
   if (seconds !== null) return resolve(msg`restarts in ${{ seconds }}s`);
-  if (run.phase === "installing") return resolve(msg("restarting"));
+  if (run.phase === "installing") {
+    return run.waitsForSessions
+      ? resolve(RUN_STATUS_LABELS["finishing-steps"])
+      : resolve(msg("restarting"));
+  }
   if (local?.status === "downloading") {
     return local.percent === null
       ? resolve(msg("downloading"))

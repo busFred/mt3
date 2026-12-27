@@ -12,6 +12,8 @@ T3 Connect links your host to your other devices without router port-forwarding.
 
 On Linux, **Keep running in tray** needs a desktop with a system tray. Without one, closing the window quits T3 Code.
 
+A click on the tray icon opens [a small window](./appearance.md#the-tray-icon) with your workspaces and the sessions that wait for you.
+
 While T3 Code is hidden in the tray, it can still notify you when a thread finishes or needs you. If notifications are off, choose **Turn on notifications** next to the setting.
 
 ### Add a machine without signing in on it
@@ -130,6 +132,7 @@ SSH lets whoever holds an allowed key use that computer as you, so let in only k
 **Settings → Machines → Set up this computer**, in the desktop app, puts in place what this computer needs once. Each row shows what is there now, and each switch can be turned off again. The system asks for the administrator password where it needs one; close that window and nothing changes. Where T3 Code cannot read what is there, the row says so and has no switch. The page works only in T3 Code on that computer, never from another machine, a browser or an agent.
 
 - **Open folders of my other machines** gets WinSCP or `gvfs-backends`, if missing.
+- **Start T3 Code when I sign in** (Windows and Linux, installed app) starts it in the tray, without a window; open it [from there](./appearance.md#the-tray-icon). Workspace windows open when you choose one, with the tabs they had. Turning it on also sets **Closing the main window** to **Keep running**, so T3 Code stays in the tray. Turning it off changes only the start. On a Linux desktop without tray icons T3 Code starts with its window. If you turned the entry off in the system's own startup settings, the switch is off here too.
 - **Keep T3 Code running in the background**, or **after you sign out** on Linux, sets up the [background service](./background-service.md). T3 Code restarts, so running work is interrupted; it asks first. The service lets in the same devices as the app did, unless its `service.env` already says otherwise. Turning it off takes back only what this switch added. If all of it was set up before, the row says **Ready** and T3 Code leaves it alone; `t3 service uninstall` removes a service of your own.
 - **Let phones and other devices in my network connect** (Windows, while **Your network** is on) opens the firewall for T3 Code's own program, in private networks only. The row says so when another rule, a policy or a network that is not private still keeps your devices out. The rule is for one program: after you turn the background service on or off, turn this row off and on again.
 - **Browser for the agents** and **Safer desktop app** (Linux) do what `t3 browser setup` and `t3 desktop setup` do. A sandbox that `t3 desktop setup` made earlier only shows **Ready**.

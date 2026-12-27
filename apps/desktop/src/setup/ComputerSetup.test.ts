@@ -24,7 +24,9 @@ import * as DesktopState from "../app/DesktopState.ts";
 import type { HomeOwner } from "../backend/DesktopHomeOwner.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import type { Attachment } from "../backend/DesktopServiceConnection.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as DesktopTray from "../window/DesktopTray.ts";
 import { changeComputerSetup } from "./ComputerSetup.ts";
 import { LINUX_ELEVATED } from "./linuxScripts.ts";
 import {
@@ -225,6 +227,8 @@ profile "t3code-appimage-1000" "${yield* real.realPath(image)}" flags=(unconfine
       Effect.provideService(DesktopState.DesktopState, {
         localBackendAttachment,
       } as DesktopState.DesktopState["Service"]),
+      Effect.provideService(ElectronApp.ElectronApp, {} as ElectronApp.ElectronApp["Service"]),
+      Effect.provideService(DesktopTray.DesktopTray, {} as DesktopTray.DesktopTray["Service"]),
       Effect.provideService(HostProcess.UserId, 1000),
       Effect.provide(
         DesktopAppSettings.layerTest({
