@@ -20,6 +20,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopShutdown from "../app/DesktopShutdown.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -40,6 +41,7 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
         Effect.provide(
           Layer.mergeAll(
             DesktopState.layer,
+            DesktopShutdown.layer,
             DesktopAppSettings.layerTest(DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS),
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
               path,
@@ -155,6 +157,7 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
       });
       const layer = Layer.mergeAll(
         DesktopState.layer,
+        DesktopShutdown.layer,
         DesktopAppSettings.layerTest({
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
           serviceConnectionRemembered: true,
@@ -285,6 +288,7 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
       );
       const layer = Layer.mergeAll(
         DesktopState.layer,
+        DesktopShutdown.layer,
         DesktopAppSettings.layerTest({
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
           serviceConnectionRemembered: true,
@@ -319,6 +323,12 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
 
   it.effect.each([
     { label: "comes up late", answers: [], result: "attach", commands: ["start"] },
+    {
+      label: "is no longer waited for once the app quits",
+      answers: [],
+      result: "quit",
+      commands: ["start"],
+    },
     { label: "never comes", answers: [1, 2], result: "own", commands: ["start"] },
     {
       label: "comes after a restart",
@@ -374,6 +384,7 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
       const asked: string[] = [];
       const layer = Layer.mergeAll(
         DesktopState.layer,
+        DesktopShutdown.layer,
         DesktopAppSettings.layerTest({
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
           serviceConnectionRemembered: true,
@@ -409,7 +420,8 @@ it.layer(NodeServices.layer)("desktop service connection", (it) => {
         yield* Deferred.await(starting);
         yield* TestClock.adjust(Duration.seconds(30));
         assert.deepEqual(asked, []);
-        if (answers.length === 0) yield* comesUp;
+        if (result === "quit") yield* (yield* DesktopShutdown.DesktopShutdown).request;
+        else if (answers.length === 0) yield* comesUp;
         yield* TestClock.adjust(Duration.minutes(3));
         assert.equal(yield* Fiber.join(preparing), result);
         assert.deepEqual(calls, commands);
@@ -591,6 +603,7 @@ it.layer(NodeServices.layer)("service version on attach", (it) => {
         Effect.provide(
           Layer.mergeAll(
             DesktopState.layer,
+            DesktopShutdown.layer,
             DesktopAppSettings.layerTest({
               ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
               serviceConnectionRemembered: true,

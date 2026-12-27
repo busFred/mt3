@@ -23,6 +23,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopShutdown from "../app/DesktopShutdown.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
@@ -362,6 +363,7 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
     if (!unitMayExist && !(yield* DesktopHomeOwner.isHomeOwnershipLocked())) return "own" as const;
     const dialog = yield* ElectronDialog.ElectronDialog;
     const state = yield* DesktopState.DesktopState;
+    const shutdown = yield* DesktopShutdown.DesktopShutdown;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const context = yield* Effect.context<
@@ -453,12 +455,18 @@ export const prepareLocalBackend = Effect.fn("DesktopServiceConnection.prepareLo
     }
     if (action === "start-attach" || action === "wait-attach") {
       yield* SubscriptionRef.set(state.serviceWaitingSince, yield* Clock.currentTimeMillis);
-      owner = yield* awaitService({
+      const answered = yield* awaitService({
         start: action === "start-attach",
         run: (command) => cli("start", ["service", command]),
         readOwner,
         showSplash: desktopWindow.showConnectingServiceSplash,
-      }).pipe(Effect.ensuring(SubscriptionRef.set(state.serviceWaitingSince, null)));
+      }).pipe(
+        // The app quits only after its start is over, so a quit has to end this.
+        Effect.raceFirst(Effect.as(shutdown.awaitRequest, "quit" as const)),
+        Effect.ensuring(SubscriptionRef.set(state.serviceWaitingSince, null)),
+      );
+      if (answered === "quit") return "quit" as const;
+      owner = answered;
       // Something may still hold the data, and the app's own server cannot start then.
       if (Option.isNone(owner))
         return (yield* DesktopHomeOwner.isHomeOwnershipLocked())
