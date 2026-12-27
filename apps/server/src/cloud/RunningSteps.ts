@@ -128,20 +128,22 @@ export const make = Effect.fn("RunningSteps.make")(function* () {
             (!background.has(item.nativeItemId) && !asked.has(item.nativeItemId))) &&
           (item.toolName === null || !onlyWaits(item.toolName)),
       );
-      // A tool's own request names itself, not the call that waits for the answer. So each one
-      // takes a call of its run out, and the calls beside it still count. It is the oldest one:
-      // what is left then never looks older than a call that is still at work.
-      for (const { requestKind, runId } of requests) {
-        if (requestKind !== "mcp-elicitation") continue;
-        const oldest = steps
-          .filter((step) => step.type === "dynamic_tool" && step.runId === runId)
-          .reduce<OpenItemRow | null>(
-            (first, step) => (first === null || step.startedAt < first.startedAt ? step : first),
-            null,
-          );
-        if (oldest !== null) steps.splice(steps.indexOf(oldest), 1);
-      }
-      return steps;
+      // A tool's own request names itself, not the call that waits for the answer. Only when its run
+      // has a single call is it sure which one that is. Otherwise all count: waiting for too much
+      // costs a few minutes, while too little cuts off a call at work.
+      const askingRuns = new Set(
+        requests.flatMap(({ requestKind, runId }) =>
+          requestKind === "mcp-elicitation" ? [runId] : [],
+        ),
+      );
+      const isTheOneThatAsks = ({ type, runId }: OpenItemRow) =>
+        type === "dynamic_tool" &&
+        askingRuns.has(runId) &&
+        items.filter(
+          (item) =>
+            item.type === "dynamic_tool" && item.status === "running" && item.runId === runId,
+        ).length === 1;
+      return steps.filter((step) => !isTheOneThatAsks(step));
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not read the running steps; the update does not wait for them.", {

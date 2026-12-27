@@ -35,6 +35,8 @@ it.effect("lists running steps, without background work and the ones that only w
     yield* insertThread("helper", "main", "running");
     yield* insertThread("ended", "ended", "completed");
     yield* insertThread("asks", "asks", "running");
+    yield* insertThread("asks-alone", "asks-alone", "running");
+    yield* insertThread("asks-to-delegate", "asks-to-delegate", "running");
 
     yield* insertItem("main", "build", "command_execution");
     yield* insertItem("helper", "read", "dynamic_tool", { toolName: "Read" });
@@ -46,15 +48,32 @@ it.effect("lists running steps, without background work and the ones that only w
     yield* insertItem("main", "asked", "approval_request", { requestKind: "command" }, "waiting");
     yield* insertItem("main", "dev-server", "command_execution");
     yield* insertItem("ended", "left-over", "command_execution");
-    // The question does not say which of the calls waits for it. The later one may still run.
+    yield* insertItem("asks-alone", "call", "dynamic_tool", { toolName: "search" });
+    yield* insertItem(
+      "asks-alone",
+      "mcp-elicitation:search",
+      "approval_request",
+      { requestKind: "mcp-elicitation" },
+      "waiting",
+    );
+    // The question does not say which of the calls waits for it. Either may still run.
     yield* insertItem("asks", "call-1", "dynamic_tool", { toolName: "fetch" });
-    yield* insertItem("asks", "call-2", "dynamic_tool", {
-      toolName: "search",
-      startedAt: "2026-11-30T23:00:00.000Z",
-    });
+    yield* insertItem("asks", "call-2", "dynamic_tool", { toolName: "search" });
     yield* insertItem(
       "asks",
       "mcp-elicitation:docs",
+      "approval_request",
+      { requestKind: "mcp-elicitation" },
+      "waiting",
+    );
+    // Here the question is of a call that is never counted.
+    yield* insertItem("asks-to-delegate", "delegate", "dynamic_tool", {
+      toolName: "mcp__t3-code__delegate_task",
+    });
+    yield* insertItem("asks-to-delegate", "at-work", "dynamic_tool", { toolName: "fetch" });
+    yield* insertItem(
+      "asks-to-delegate",
+      "mcp-elicitation:t3-code",
       "approval_request",
       { requestKind: "mcp-elicitation" },
       "waiting",
@@ -75,6 +94,8 @@ it.effect("lists running steps, without background work and the ones that only w
       ]),
     ).toEqual([
       ["asks", "asks", "call-1", startedAt],
+      ["asks", "asks", "call-2", startedAt],
+      ["asks-to-delegate", "asks-to-delegate", "at-work", startedAt],
       ["helper", "main", "read", startedAt],
       ["main", "main", "build", startedAt],
     ]);
