@@ -581,6 +581,7 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
 }
 
 const NO_SESSION_DATA = Atom.make(null);
+const subscribeNothing = () => () => {};
 const NO_SORTABLE_ITEMS: readonly SidebarListItem[] = [];
 const NO_DRAGGED_ORDER: readonly string[] = [];
 const NO_NEEDS_YOU: readonly NeedsYouEntry[] = [];
@@ -1320,7 +1321,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
   const acknowledgeWoke = useMarkThreadVisited();
   // A Settings or Usage modal keeps the thread behind it current.
-  const routeTarget = useShownThreadRouteTarget().shownTarget;
+  const { shownTarget } = useShownThreadRouteTarget();
+  const routeChatClosed = useSyncExternalStore(
+    layout?.subscribeChatPanes ?? subscribeNothing,
+    () =>
+      view === window && shownTarget !== null && (layout?.isRouteChatClosed(shownTarget) ?? false),
+  );
+  const routeTarget = routeChatClosed ? null : shownTarget;
   // Read matches, not location, so this agrees with the params routeTarget reads.
   const routeUtilityPathname = useMatches({
     select: (matches) =>
@@ -4515,6 +4522,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   topRef={attachTopRef}
                   tabsRef={attachTabsRef}
                   inert={actionSweep !== null}
+                  onEmptyClick={clearSelection}
                 >
                   {parts}
                 </SidebarListParts>

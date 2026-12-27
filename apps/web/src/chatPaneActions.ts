@@ -581,6 +581,17 @@ export function isChatOpenInPanes(threadRef: ScopedThreadRef) {
   return findChatWindow(threadChatTarget(threadRef), paneWindowInUse()) !== undefined;
 }
 
+/** Whether the URL names a chat that was closed: it stays there while the main window's group is empty. */
+export function isRouteChatClosed(target: ThreadRouteTarget) {
+  const { layout } = useChatPaneStore.getState();
+  return (
+    focusedChatPane(layout)?.tabs.length === 0 &&
+    findChatPane(layout, resolvedChatTarget(target)) === undefined
+  );
+}
+
+export const subscribeChatPanes = (listener: () => void) => useChatPaneStore.subscribe(listener);
+
 function reconciled(layout: ChatPaneLayout) {
   return reconcilePromotedChatPanes(
     layout,
