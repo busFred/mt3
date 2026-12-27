@@ -54,7 +54,20 @@ export interface ThreadContextDragGhost {
   readonly view: Window;
   /** The spot that gives a dragged tab its own window; null when the tab cannot have one. */
   readonly newWindowSpot: "shown" | "over" | null;
+  /** Where a chat without a terminal bar takes the dragged terminal below it. */
+  readonly terminalBars: ReadonlyArray<TerminalBarSpot>;
 }
+
+interface TerminalBarSpot {
+  readonly paneId: number;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly over: boolean;
+}
+
+/** As high as the title row of the terminals, which is all of a folded drawer. */
+export const TERMINAL_BAR_HEIGHT = 35;
 
 let ghost: ThreadContextDragGhost | null = null;
 const listeners = new Set<() => void>();
@@ -83,8 +96,8 @@ type DropMarker = { element: HTMLElement; attribute: string; value: string };
 type DropTarget =
   | { marker: DropMarker; pane: ChatPaneDrop }
   | { marker: DropMarker; composer: HTMLElement }
-  /** The terminals below the chat the dragged one belongs to. */
-  | { marker: DropMarker; drawer: true };
+  /** The terminals below a chat. Null marks nothing: the spot of a missing bar shows it itself. */
+  | { marker: DropMarker | null; drawer: number };
 
 /** Where a drag starts: the tabs of a group, the session list, or the terminals below a chat. */
 type DragOrigin = "tabs" | "list" | "drawer";
@@ -193,28 +206,62 @@ function windowPointerLandsIn(source: Window): Promise<WindowPoint | null> {
   });
 }
 
+const isTerminalTab = (tab: PaneTab | null): tab is ToolTab =>
+  tab?.kind === "tool" && tab.surfaceId.startsWith("terminal:");
+
+const groupIdOf = (group: HTMLElement) => Number(group.dataset.chatPane);
+
+function terminalBarsFor(tab: PaneTab | null, origin: DragOrigin, point: WindowPoint) {
+  if (origin !== "tabs" || !isTerminalTab(tab)) return [];
+  const paneIds = loadedVscodeLayout()?.groupsForTerminalBar(tab, paneWindowIdOf(point.view));
+  return Array.from(point.view.document.querySelectorAll<HTMLElement>("[data-chat-pane]"))
+    .filter(
+      (group) =>
+        paneIds?.includes(groupIdOf(group)) &&
+        !group.hidden &&
+        !group.closest("[inert]") &&
+        !Array.from(group.querySelectorAll(`[${TERMINAL_DRAWER_ATTRIBUTE}]`)).some(
+          (drawer) => !drawer.closest("[inert]") && drawer.getClientRects().length > 0,
+        ),
+    )
+    .map((group): TerminalBarSpot => {
+      const { left, bottom, width } = group.getBoundingClientRect();
+      const top = bottom - TERMINAL_BAR_HEIGHT;
+      const over =
+        point.x >= left && point.x <= left + width && point.y >= top && point.y <= bottom;
+      return { paneId: groupIdOf(group), left, top, width, over };
+    });
+}
+
 function findDropTarget(
   point: WindowPoint,
   /** What a group would open, when it takes the drag. */
   tab: PaneTab | null,
-  onComposer: boolean,
+  origin: DragOrigin,
+  bars = terminalBarsFor(tab, origin, point),
 ): DropTarget | null {
+  const bar = bars.find((spot) => spot.over);
+  if (bar) return { drawer: bar.paneId, marker: null };
   // A live desktop page is drawn in its own layer over its group, so look under it.
   const element = point.view.document
     .elementsFromPoint(point.x, point.y)
     .find((entry) => entry.closest("[data-preview-viewport]") === null);
   const drawer = element?.closest<HTMLElement>(`[${TERMINAL_DRAWER_ATTRIBUTE}]`);
+  const drawerGroup = drawer?.closest<HTMLElement>("[data-chat-pane]");
   if (
     drawer &&
-    tab?.kind === "tool" &&
-    tab.surfaceId.startsWith("terminal:") &&
-    drawer.getAttribute(TERMINAL_DRAWER_ATTRIBUTE) === scopedThreadKey(tab.threadRef)
+    drawerGroup &&
+    isTerminalTab(tab) &&
+    (origin === "tabs"
+      ? loadedVscodeLayout()?.canMoveToDrawer(tab)
+      : drawer.getAttribute(TERMINAL_DRAWER_ATTRIBUTE) === scopedThreadKey(tab.threadRef))
   )
     return {
-      drawer: true,
+      drawer: groupIdOf(drawerGroup),
       marker: { element: drawer, attribute: "data-terminal-drawer-over", value: "true" },
     };
-  const composer = onComposer ? element?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) : null;
+  const composer =
+    origin === "list" ? element?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) : null;
   const composerDrop = composer
     ? { composer, marker: { element: composer, attribute: DROP_OVER_ATTRIBUTE, value: "true" } }
     : null;
@@ -278,7 +325,8 @@ function moveDrag(
   origin: DragOrigin,
   newWindowSpot: ThreadContextDragGhost["newWindowSpot"] = null,
 ) {
-  const target = newWindowSpot === "over" ? null : findDropTarget(point, tab, origin === "list");
+  const terminalBars = terminalBarsFor(tab, origin, point);
+  const target = newWindowSpot === "over" ? null : findDropTarget(point, tab, origin, terminalBars);
   const refused =
     tab !== null &&
     target !== null &&
@@ -286,7 +334,7 @@ function moveDrag(
     loadedVscodeLayout()?.hasRoomForDrop(tab, target.pane) === false;
   const staysThere = origin === "drawer" && target !== null && "drawer" in target;
   setDropMarker(refused || staysThere ? null : (target?.marker ?? null));
-  setGhost({ x: point.x, y: point.y, view: point.view, newWindowSpot, ...label });
+  setGhost({ x: point.x, y: point.y, view: point.view, newWindowSpot, terminalBars, ...label });
 }
 
 export function moveThreadContextDrag(
@@ -326,7 +374,7 @@ function dropThreads(
 ): boolean {
   const threadRef = threads[0];
   if (!threadRef) return false;
-  const target = findDropTarget(point, onPane ? { kind: "server", threadRef } : null, true);
+  const target = findDropTarget(point, onPane ? { kind: "server", threadRef } : null, "list");
   if (!target) return false;
   if ("composer" in target) {
     target.composer.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: threads }));
@@ -351,13 +399,13 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
   const dropIn = (point: WindowPoint) => {
     if (origin === "list" && target.kind === "server")
       return dropThreads(point, [target.threadRef], true);
-    const drop = findDropTarget(point, target, false);
+    const drop = findDropTarget(point, target, origin);
     if (drop && "pane" in drop) {
       if (origin === "drawer" && target.kind === "tool")
         layout?.dropDrawerTerminal(target, drop.pane);
       else layout?.dropChatPaneTab(target, drop.pane, from);
     } else if (drop && "drawer" in drop && origin === "tabs")
-      layout?.moveTerminalToDrawer(target, paneWindowIdOf(point.view));
+      layout?.moveTerminalToDrawer(target, drop.drawer);
     return true;
   };
   const moveToNewWindow = (at: Point) => {
@@ -378,7 +426,14 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
       if (at && (at.view === window || !staysInMain)) moveDrag(at, label, target, origin, spot);
       else {
         setDropMarker(null);
-        setGhost({ x: point.x, y: point.y, view: source, newWindowSpot: spot, ...label });
+        setGhost({
+          x: point.x,
+          y: point.y,
+          view: source,
+          newWindowSpot: spot,
+          terminalBars: [],
+          ...label,
+        });
       }
     },
     drop: (point: SensorPoint): boolean => {

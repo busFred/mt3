@@ -350,11 +350,14 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a termin
 **The terminals below a chat have a title row in the VS Code-like layout**: the fold arrow at the left, a tab per
 terminal, "+", and at the right the two splits and hiding. The arrow or pulling the top edge down folds the drawer
 to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
-back by dragging or "Move below the chat". No bin button stands there: a tab's own X ends its terminal, after
-asking. The other layouts keep upstream's drawer. Expect a passing test:
+back by dragging or "Move below the chat". It can be dropped on the drawer, also folded, and where a chat shows
+none on a "Terminal bar" strip at the bottom edge, which opens it below the terminal's own chat. No bin button
+stands there: a tab's own X ends its terminal, after asking. The other layouts keep upstream's drawer. Expect a
+passing test and one line:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal below the chat'
+grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the

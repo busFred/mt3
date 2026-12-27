@@ -980,14 +980,31 @@ export function canMoveToDrawer(tab: PaneTab): tab is ToolTab {
   );
 }
 
-/** Puts a terminal tab, with what it is split into, in the drawer below its chat, `into` a window. */
-export function moveTerminalToDrawer(tab: PaneTab, into?: number) {
+/**
+ * The groups of a window that take a terminal tab below their chat: the one with the terminal's own
+ * chat, else each that shows a chat.
+ */
+export function groupsForTerminalBar(tab: PaneTab, windowId: number): ReadonlyArray<number> {
+  if (!canMoveToDrawer(tab)) return [];
+  const layout = currentChatPaneLayout(windowId);
+  const own = findChatPane(layout, threadChatTarget(tab.threadRef));
+  return chatPanes(layout.root).flatMap((pane) =>
+    pane.id === own?.id || isChatTab(activeChatTab(pane)) ? [pane.id] : [],
+  );
+}
+
+/**
+ * Puts a terminal tab, with what it is split into, in the drawer below its chat. A chat without a
+ * tab in that window opens in the group the terminal was dropped on.
+ */
+export function moveTerminalToDrawer(tab: PaneTab, onPaneId?: number) {
   if (!mainRouter || !canMoveToDrawer(tab)) return;
   const surface = readToolSurface(tab);
   if (surface?.kind !== "terminal") return;
   const { threadRef } = tab;
   const layouts = currentPaneLayouts();
   const from = findPaneTabWindow(layouts, tab, paneWindowInUse()) ?? paneWindowInUse();
+  const into = onPaneId === undefined ? undefined : paneWindowId(onPaneId);
   const asked = into ?? (hasWindowToItself(tab) ? paneWindowHome(layouts, from) : from);
   const windowId = findPaneTabWindow(layouts, threadChatTarget(threadRef), asked) ?? asked;
   const drawer = useTerminalUiStateStore.getState();
@@ -1000,6 +1017,8 @@ export function moveTerminalToDrawer(tab: PaneTab, into?: number) {
   // What opens next opens in the window in use, and one it was alone in closes behind it.
   if (windowId !== from) continueInPaneWindow(windowId);
   useRightPanelStore.getState().closeSurface(threadRef, surface.id);
+  if (onPaneId !== undefined && windowId === into)
+    updateChatPaneLayout((layout) => focusChatPane(reconciled(layout), onPaneId), windowId);
   setThreadDrawerOpen(mainRouter, threadRef, windowId, true);
   // Another window can have the drawer open already.
   bringHere(scopedThreadKey(threadRef), paneWindowView(windowId) ?? window);
