@@ -313,9 +313,9 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as
 ```
 
 **Tabs are in the title bar in the VS Code-like layout,** in one row of 40 px over the whole window, with
-the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, nothing else.
-Search is the first icon at the bottom of the session list, before Settings, and the terminal drawer has no
-button: the "+" menu opens it. No name in the middle, no "New session", "New project" or clock there. Groups
+the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, then the
+search, then the window's own buttons, nothing else. The search is the window's, not a group's, and
+Settings, Keyboard can take it away; the shortcut stays. No name in the middle, no "New session", "New project" or clock there. Groups
 side by side each have their tabs over themselves; a lower group keeps its row. Some of the bar always stays free to drag the
 window by, and the session list never moves a tab. The group's menu is a down arrow, "All tabs and layout",
 as Firefox has it: it always lists the group's tabs first, also when all fit, with a field to find one from
@@ -324,7 +324,7 @@ and a passing test:
 
 ```bash
 git grep -nE 'TAB_FILTER_THRESHOLD = 8|label=\{gt`All tabs and layout`\}' -- apps/web/src/components/ChatPaneHost.tsx
-git grep -nE 'createPortal\(tabBar, titleBar\)|icon=\{<SearchIcon />\}' -- apps/web/src/components/ChatPaneHost.tsx apps/web/src/components/sidebar/SidebarChrome.tsx
+git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- apps/web/src/components/ChatPaneHost.tsx apps/web/src/components/ChatPaneTitleBar.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```
 

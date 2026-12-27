@@ -12,7 +12,7 @@ import { useSettingsWindowLocation } from "../location";
 import { Panel } from "../PanelRows";
 import { EverywhereRow } from "../everywhere/EverywhereRow";
 import { OwnShortcuts } from "../everywhere/OwnShortcuts";
-import { SelectRow } from "../rows";
+import { SelectRow, SwitchRow } from "../rows";
 import { KeybindingPresetRow, SaveKeybindingProfileRow } from "../rows/KeyboardRows";
 import { ButtonControl, ValueText } from "../ui/controls";
 import { Page } from "../ui/Page";
@@ -72,6 +72,7 @@ export default function Keyboard() {
             control={<ValueText>{isMacPlatform(navigator.platform) ? "⌘," : "Ctrl+,"}</ValueText>}
           />
         ) : null}
+        <SwitchRow id="title-bar-search" setting="titleBarSearch" />
         <Row
           id="keybindings"
           control={

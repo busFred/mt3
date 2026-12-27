@@ -2,10 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { workspaceMark } from "@t3tools/shared/workspaces";
 import { useGT } from "gt-react";
 import * as Atom from "effect/reactivity/Atom";
+import { SearchIcon } from "lucide-react";
 import { createContext, useLayoutEffect, useRef } from "react";
+import { openCommandPalette } from "../commandPaletteBus";
+import { useClientSettings } from "../hooks/useSettings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarTrigger, useSidebar } from "./ui/sidebar";
 import { observeResize } from "../lib/observeResize";
@@ -71,6 +75,31 @@ function SidebarToggle({ name, fill }: { name: string | undefined; fill: string 
   );
 }
 
+function SearchButton() {
+  const gt = useGT();
+  const shortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "commandPalette.toggle",
+  );
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="me-1.5 [-webkit-app-region:no-drag]"
+          aria-label={gt`Command Palette`}
+          onClick={() => openCommandPalette()}
+        />
+      }
+      label={shortcut ? gt`Command Palette (${{ shortcut }})` : gt`Command Palette`}
+      side="bottom"
+    >
+      <SearchIcon />
+    </SharedTooltipTrigger>
+  );
+}
+
 /** The top row of a window: its buttons at both ends, and the tabs between them. */
 export function ChatPaneTitleBar({
   tabsRef,
@@ -86,6 +115,7 @@ export function ChatPaneTitleBar({
   name?: string | undefined;
 }) {
   const workspace = useWorkspace(useWorkspaceWindow());
+  const hasSearch = useClientSettings((settings) => settings.titleBarSearch);
   const color = workspace === null ? undefined : workspaceMark(workspace).color;
   const bar = useRef<HTMLElement>(null);
   const left = useRef<HTMLDivElement>(null);
@@ -132,13 +162,19 @@ export function ChatPaneTitleBar({
       </div>
       <div
         ref={right}
-        className={cn(
-          "absolute top-(--workspace-controls-top) right-0 bottom-0",
-          hasSidebar
-            ? "w-(--workspace-controls-right)"
-            : "w-3 wco:w-(--workspace-native-controls-inset)",
-        )}
-      />
+        dir="ltr"
+        className="absolute top-(--workspace-controls-top) right-0 bottom-0 flex items-center"
+      >
+        {hasSearch ? <SearchButton /> : null}
+        <span
+          className={cn(
+            "shrink-0",
+            hasSidebar
+              ? "w-(--workspace-controls-right)"
+              : "w-3 wco:w-(--workspace-native-controls-inset)",
+          )}
+        />
+      </div>
       {color === undefined ? null : (
         <div
           aria-hidden
