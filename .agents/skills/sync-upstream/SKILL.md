@@ -868,8 +868,8 @@ the message box (half the window), and lists inside a page or a form. Expect no 
 git grep -nE '(ComboboxList|AutocompleteList|CommandList|MenuPopup|SelectContent)[^>]*max-h-[0-9]|23rem|max-h-105' -- apps/web/src/components apps/web/src/workspaces ':!*ComposerCommandMenu.tsx'
 ```
 
-**Dragging a tab, or a session from the list,** shows a "New window" spot at the bottom center, also in
-a maximized window. It wins over splitting the group below. Both can go to any window. Expect five
+**Dragging a tab, or a session from the list,** shows a "New window" spot in the center, also in a
+maximized window. It wins over the group below it, which still takes the tab around it. Both can go to any window. Expect five
 lines or more, then two uses of the shared `tabDrag` for sessions:
 
 ```bash
