@@ -3892,8 +3892,9 @@ code {
   }
 }
 
-/* The handle of a hidden session list floats, and never over the terminal's row below a chat. */
-[data-chat-pane-at-left] [data-terminal-title-row] {
+/* The handle of a hidden session list floats, and never over the row of the window's terminals. */
+[data-window-terminal-bar]:not([inert], [data-terminals-elsewhere] + *) [data-terminal-title-row],
+[data-terminals-elsewhere] {
   anchor-name: --terminal-row;
 }
 

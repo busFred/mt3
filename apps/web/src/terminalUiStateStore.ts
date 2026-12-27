@@ -1,9 +1,15 @@
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { MACHINE_TERMINALS_THREAD_ID } from "@t3tools/contracts/terminal";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { resolveStorage } from "./lib/storage";
+import { terminalBarName } from "./terminalBar";
 import {
   DEFAULT_THREAD_TERMINAL_HEIGHT,
   DEFAULT_THREAD_TERMINAL_ID,
@@ -11,12 +17,22 @@ import {
   type ThreadTerminalGroup,
 } from "./types";
 
-/** Where a terminal of the drawer runs that is one of a machine's own, not the chat's. */
-export interface DrawerMachineTerminal {
+/** Whose a terminal of a drawer is, when it is not the thread's the drawer belongs to. */
+export interface DrawerTerminalOwner {
   readonly environmentId: EnvironmentId;
-  readonly cwd: string;
-  /** The listing that last had it. One that lacks it then tells that the terminal ended. */
-  readonly seenIn?: string | symbol;
+  /** Absent for one of the machine's own. */
+  readonly threadId?: ThreadId;
+  /** Its name with its owner, where the drawer's own ids are not that: in a window's bar. */
+  readonly terminalId?: string;
+  /** Where it was started, when that was said. */
+  readonly cwd?: string;
+  readonly worktreePath?: string | null;
+}
+
+/** A terminal as its owner has it, and as every server and session list names it. */
+export interface TerminalOfOwner {
+  readonly threadRef: ScopedThreadRef;
+  readonly terminalId: string;
 }
 
 export interface ThreadTerminalUiState {
@@ -28,8 +44,8 @@ export interface ThreadTerminalUiState {
   activeTerminalId: string;
   terminalGroups: ThreadTerminalGroup[];
   activeTerminalGroupId: string;
-  /** By terminal id. Their ids are unique on every machine; the others are the chat's. */
-  machineTerminals?: Readonly<Record<string, DrawerMachineTerminal>>;
+  /** By the drawer's id. The others are the thread's own. In a window's bar every one has an owner. */
+  owners?: Readonly<Record<string, DrawerTerminalOwner>>;
 }
 
 const TERMINAL_UI_STATE_STORAGE_KEY = "t3code:terminal-state:v1";
@@ -181,7 +197,7 @@ function threadTerminalUiStateEqual(
     left.terminalHeight === right.terminalHeight &&
     left.activeTerminalId === right.activeTerminalId &&
     left.activeTerminalGroupId === right.activeTerminalGroupId &&
-    left.machineTerminals === right.machineTerminals &&
+    left.owners === right.owners &&
     arraysEqual(left.terminalIds, right.terminalIds) &&
     terminalGroupsEqual(left.terminalGroups, right.terminalGroups)
   );
@@ -208,13 +224,13 @@ function getDefaultThreadTerminalUiState(): ThreadTerminalUiState {
   return DEFAULT_THREAD_TERMINAL_UI_STATE;
 }
 
-function machineTerminalsOf(
-  machineTerminals: ThreadTerminalUiState["machineTerminals"],
+function ownersOf(
+  owners: ThreadTerminalUiState["owners"],
   terminalIds: ReadonlyArray<string>,
-): ThreadTerminalUiState["machineTerminals"] {
-  const entries = Object.entries(machineTerminals ?? {});
+): ThreadTerminalUiState["owners"] {
+  const entries = Object.entries(owners ?? {});
   const kept = entries.filter(([id]) => terminalIds.includes(id));
-  if (kept.length === entries.length && kept.length > 0) return machineTerminals;
+  if (kept.length === entries.length && kept.length > 0) return owners;
   return kept.length === 0 ? undefined : Object.fromEntries(kept);
 }
 
@@ -232,9 +248,9 @@ function normalizeThreadTerminalUiState(state: ThreadTerminalUiState): ThreadTer
   const activeGroupIdFromTerminal =
     terminalGroups.find((group) => group.terminalIds.includes(activeTerminalId))?.id ?? null;
 
-  const machineTerminals = machineTerminalsOf(state.machineTerminals, nextTerminalIds);
+  const owners = ownersOf(state.owners, nextTerminalIds);
   const normalized: ThreadTerminalUiState = {
-    ...(machineTerminals ? { machineTerminals } : {}),
+    ...(owners ? { owners } : {}),
     terminalOpen: state.terminalOpen,
     ...(state.terminalFolded ? { terminalFolded: true } : {}),
     terminalHeight:
@@ -404,15 +420,33 @@ function newThreadTerminal(
   return upsertTerminalIntoGroups(state, terminalId, "new");
 }
 
-/** Notes which machine a terminal just placed runs on; none for one of the chat's own. */
-const onMachine = (
+/** Notes whose a terminal just placed is; none for one of the thread's own. */
+const ownedBy = (
   state: ThreadTerminalUiState,
   terminalId: string,
-  machine: DrawerMachineTerminal | undefined,
+  owner: DrawerTerminalOwner | undefined,
 ): ThreadTerminalUiState =>
-  machine === undefined || !state.terminalIds.includes(terminalId)
+  owner === undefined || !state.terminalIds.includes(terminalId)
     ? state
-    : { ...state, machineTerminals: { ...state.machineTerminals, [terminalId]: machine } };
+    : { ...state, owners: { ...state.owners, [terminalId]: owner } };
+
+/** The id of an owner's terminal in a window's bar, where two chats can each have a `term-1`. */
+export const barTerminalId = ({ threadRef, terminalId }: TerminalOfOwner): string =>
+  JSON.stringify([threadRef.environmentId, threadRef.threadId, terminalId]);
+
+/** The terminal an id of a drawer stands for. */
+export function drawerTerminalOf(
+  { owners }: ThreadTerminalUiState,
+  drawerRef: ScopedThreadRef,
+  id: string,
+): TerminalOfOwner {
+  const owner = owners?.[id];
+  if (owner === undefined) return { threadRef: drawerRef, terminalId: id };
+  return {
+    threadRef: scopeThreadRef(owner.environmentId, owner.threadId ?? MACHINE_TERMINALS_THREAD_ID),
+    terminalId: owner.terminalId ?? id,
+  };
+}
 
 function setThreadActiveTerminal(
   state: ThreadTerminalUiState,
@@ -480,7 +514,7 @@ function closeThreadTerminal(
     fallbackGroupId(nextActiveTerminalId);
 
   return normalizeThreadTerminalUiState({
-    ...(normalized.machineTerminals ? { machineTerminals: normalized.machineTerminals } : {}),
+    ...(normalized.owners ? { owners: normalized.owners } : {}),
     terminalOpen: normalized.terminalOpen,
     ...(normalized.terminalFolded ? { terminalFolded: true } : {}),
     terminalHeight: normalized.terminalHeight,
@@ -522,26 +556,52 @@ function reconcileThreadTerminalSessionIds(
   return next;
 }
 
-/** Follows a machine's list of its own terminals, as the above does for the chat's. */
-function reconcileMachineTerminals(
+/** Adds terminals of another drawer, in the groups they had there. */
+function takeDrawerTerminals(
   state: ThreadTerminalUiState,
-  environmentId: EnvironmentId,
-  serverIds: ReadonlyArray<string>,
-  snapshotId: string | symbol,
+  from: ThreadTerminalUiState,
+  fromRef: ScopedThreadRef,
+  ids: ReadonlyArray<string>,
 ): ThreadTerminalUiState {
-  let next = state;
-  for (const [id, terminal] of Object.entries(state.machineTerminals ?? {})) {
-    if (terminal.environmentId !== environmentId) continue;
-    if (!serverIds.includes(id)) {
-      if (terminal.seenIn === snapshotId) next = closeThreadTerminal(next, id);
-    } else if (terminal.seenIn !== snapshotId) {
-      next = {
-        ...next,
-        machineTerminals: { ...next.machineTerminals, [id]: { ...terminal, seenIn: snapshotId } },
+  const taken = new Map(
+    ids.flatMap((id) => {
+      const terminal = drawerTerminalOf(from, fromRef, id);
+      const barId = barTerminalId(terminal);
+      const { cwd, worktreePath } = from.owners?.[id] ?? {};
+      const owner: DrawerTerminalOwner = {
+        ...terminal.threadRef,
+        terminalId: terminal.terminalId,
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(worktreePath === undefined ? {} : { worktreePath }),
       };
-    }
-  }
-  return next;
+      return state.terminalIds.includes(barId) ? [] : [[id, { barId, owner }] as const];
+    }),
+  );
+  if (taken.size === 0) return state;
+  const barIds = (terminalIds: ReadonlyArray<string>) =>
+    terminalIds.flatMap((id) => taken.get(id)?.barId ?? []);
+  // A bar without a terminal starts as the drawer it takes them from was.
+  const look = state.terminalIds.length === 0 ? from : state;
+  return normalizeThreadTerminalUiState({
+    terminalOpen: look.terminalOpen,
+    ...(look.terminalFolded ? { terminalFolded: true } : {}),
+    terminalHeight: look.terminalHeight,
+    terminalIds: [...state.terminalIds, ...barIds(from.terminalIds)],
+    activeTerminalId:
+      look === from ? (taken.get(from.activeTerminalId)?.barId ?? "") : state.activeTerminalId,
+    terminalGroups: [
+      ...state.terminalGroups,
+      ...from.terminalGroups.map((group) => {
+        const terminalIds = barIds(group.terminalIds);
+        return { ...group, id: fallbackGroupId(terminalIds[0] ?? group.id), terminalIds };
+      }),
+    ],
+    activeTerminalGroupId: look === from ? "" : state.activeTerminalGroupId,
+    owners: {
+      ...state.owners,
+      ...Object.fromEntries([...taken.values()].map(({ barId, owner }) => [barId, owner])),
+    },
+  });
 }
 
 export function selectThreadTerminalUiState(
@@ -554,6 +614,29 @@ export function selectThreadTerminalUiState(
   return (
     terminalUiStateByThreadKey[terminalThreadKey(threadRef)] ?? getDefaultThreadTerminalUiState()
   );
+}
+
+export interface DrawerTerminalPlace {
+  readonly drawerRef: ScopedThreadRef;
+  readonly id: string;
+  readonly terminalId: string;
+}
+
+/** Every place that has an owner's terminals: its own drawer, windows' bars, or below a chat. */
+export function placesOfOwner(
+  terminalUiStateByThreadKey: Readonly<Record<string, ThreadTerminalUiState>>,
+  ownerRef: ScopedThreadRef,
+): ReadonlyArray<DrawerTerminalPlace> {
+  const ownerKey = terminalThreadKey(ownerRef);
+  return Object.entries(terminalUiStateByThreadKey).flatMap(([drawerKey, state]) => {
+    const drawerRef =
+      drawerKey === ownerKey || state.owners ? parseScopedThreadKey(drawerKey) : null;
+    if (drawerRef === null) return [];
+    return state.terminalIds.flatMap((id) => {
+      const { threadRef, terminalId } = drawerTerminalOf(state, drawerRef, id);
+      return terminalThreadKey(threadRef) === ownerKey ? [{ drawerRef, id, terminalId }] : [];
+    });
+  });
 }
 
 /** Whether the drawer shows a terminal, not only its title row. */
@@ -571,10 +654,15 @@ function updateTerminalUiStateByThreadKey(
 
   const threadKey = terminalThreadKey(threadRef);
   const current = selectThreadTerminalUiState(terminalUiStateByThreadKey, threadRef);
-  const next = updater(current);
-  if (next === current) {
+  const updated = updater(current);
+  if (updated === current) {
     return terminalUiStateByThreadKey;
   }
+  // A window's bar is as high as it was when its next terminal opens.
+  const next =
+    updated.terminalIds.length === 0 && terminalBarName(threadRef) !== null
+      ? { ...updated, terminalHeight: current.terminalHeight }
+      : updated;
 
   if (isDefaultThreadTerminalUiState(next)) {
     if (terminalUiStateByThreadKey[threadKey] === undefined) {
@@ -652,6 +740,22 @@ function forgetObservedTerminalId(
   return { ...serverObservationsByThreadKey, [threadKey]: { ...observation, ids } };
 }
 
+function observeTerminalIds(
+  serverObservationsByThreadKey: Record<string, TerminalServerObservation>,
+  threadKey: string,
+  serverIds: ReadonlyArray<string>,
+  snapshotId: string | symbol | undefined,
+): Record<string, TerminalServerObservation> {
+  const previous = serverObservationsByThreadKey[threadKey];
+  // Metadata is ordered by activity, which does not change which terminals were seen.
+  const ids = [...serverIds].sort();
+  if (ids.length === 0) return removeRecordEntry(serverObservationsByThreadKey, threadKey);
+  if (previous?.snapshotId === snapshotId && previous && arraysEqual(previous.ids, ids)) {
+    return serverObservationsByThreadKey;
+  }
+  return { ...serverObservationsByThreadKey, [threadKey]: { ids, snapshotId } };
+}
+
 interface TerminalUiStateStoreState {
   serverObservationsByThreadKey: Record<string, TerminalServerObservation>;
   terminalUiStateByThreadKey: Record<string, ThreadTerminalUiState>;
@@ -663,22 +767,22 @@ interface TerminalUiStateStoreState {
   splitTerminal: (
     threadRef: ScopedThreadRef,
     terminalId: string,
-    machine?: DrawerMachineTerminal,
+    owner?: DrawerTerminalOwner,
   ) => void;
   splitTerminalVertical: (
     threadRef: ScopedThreadRef,
     terminalId: string,
-    machine?: DrawerMachineTerminal,
+    owner?: DrawerTerminalOwner,
   ) => void;
   newTerminal: (
     threadRef: ScopedThreadRef,
     terminalId: string,
-    machine?: DrawerMachineTerminal,
+    owner?: DrawerTerminalOwner,
   ) => void;
   ensureTerminal: (
     threadRef: ScopedThreadRef,
     terminalId: string,
-    options?: { open?: boolean; active?: boolean },
+    options?: { open?: boolean; active?: boolean; owner?: DrawerTerminalOwner | undefined },
   ) => void;
   setActiveTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
   closeTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
@@ -687,12 +791,23 @@ interface TerminalUiStateStoreState {
     serverIds: string[],
     snapshotId?: string | symbol,
   ) => void;
-  reconcileMachineTerminals: (
-    threadRef: ScopedThreadRef,
-    environmentId: EnvironmentId,
+  /**
+   * As `reconcileTerminalIds`, for a thread's or a machine's terminals wherever they are: new ones
+   * join the bar `into`, if any, and the ones that ended leave theirs.
+   */
+  reconcileOwnedTerminals: (
+    ownerRef: ScopedThreadRef,
     serverIds: ReadonlyArray<string>,
     snapshotId: string | symbol,
+    into: ScopedThreadRef | null,
   ) => void;
+  /** Moves the terminals of a drawer to a window's bar, all or only an owner's. The shells go on. */
+  moveTerminalsToBar: (
+    fromRef: ScopedThreadRef,
+    barRef: ScopedThreadRef,
+    ownerRef?: ScopedThreadRef,
+  ) => void;
+  /** Forgets a thread's terminals, also those in windows' bars. */
   clearTerminalUiState: (threadRef: ScopedThreadRef) => void;
   removeTerminalUiState: (threadRef: ScopedThreadRef) => void;
   removeOrphanedTerminalUiStates: (activeThreadKeys: Set<string>) => void;
@@ -704,18 +819,26 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
       const removeTerminalUiState = (threadRef: ScopedThreadRef) =>
         set((state) => {
           const threadKey = terminalThreadKey(threadRef);
+          const terminalUiStateByThreadKey = placesOfOwner(
+            state.terminalUiStateByThreadKey,
+            threadRef,
+          ).reduce(
+            (states, { drawerRef, id }) =>
+              updateTerminalUiStateByThreadKey(states, drawerRef, (drawer) =>
+                closeThreadTerminal(drawer, id),
+              ),
+            state.terminalUiStateByThreadKey,
+          );
           if (
-            state.terminalUiStateByThreadKey[threadKey] === undefined &&
+            terminalUiStateByThreadKey === state.terminalUiStateByThreadKey &&
+            terminalUiStateByThreadKey[threadKey] === undefined &&
             state.suppressedTerminalIdsByThreadKey[threadKey] === undefined &&
             state.serverObservationsByThreadKey[threadKey] === undefined
           ) {
             return state;
           }
           return {
-            terminalUiStateByThreadKey: removeRecordEntry(
-              state.terminalUiStateByThreadKey,
-              threadKey,
-            ),
+            terminalUiStateByThreadKey: removeRecordEntry(terminalUiStateByThreadKey, threadKey),
             suppressedTerminalIdsByThreadKey: removeRecordEntry(
               state.suppressedTerminalIdsByThreadKey,
               threadKey,
@@ -730,35 +853,48 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
       const updateTerminal = (
         threadRef: ScopedThreadRef,
         updater: (state: ThreadTerminalUiState) => ThreadTerminalUiState,
-        suppression?: { terminalId: string; suppressed: boolean },
+        suppression?: {
+          terminalId: string;
+          suppressed: boolean;
+          owner?: DrawerTerminalOwner | undefined;
+        },
       ) => {
         set((state) => {
+          const drawer = selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef);
+          // What was closed is noted with its owner, whose list still has it for a moment.
+          const terminal =
+            suppression &&
+            drawerTerminalOf(
+              suppression.owner
+                ? { ...drawer, owners: { [suppression.terminalId]: suppression.owner } }
+                : drawer,
+              threadRef,
+              suppression.terminalId,
+            );
           const nextTerminalUiStateByThreadKey = updateTerminalUiStateByThreadKey(
             state.terminalUiStateByThreadKey,
             threadRef,
             updater,
           );
-          const nextSuppressedTerminalIdsByThreadKey = suppression
+          const nextSuppressedTerminalIdsByThreadKey = terminal
             ? updateSuppressedTerminalId(
                 state.suppressedTerminalIdsByThreadKey,
-                threadRef,
-                suppression.terminalId,
-                suppression.suppressed,
+                terminal.threadRef,
+                terminal.terminalId,
+                suppression!.suppressed,
               )
             : state.suppressedTerminalIdsByThreadKey;
           // A listing from before this client placed the id is about an earlier terminal, so it
           // must not make reconcile close the new one.
           const nextServerObservationsByThreadKey =
             suppression &&
+            terminal &&
             !suppression.suppressed &&
-            !selectThreadTerminalUiState(
-              state.terminalUiStateByThreadKey,
-              threadRef,
-            ).terminalIds.includes(suppression.terminalId)
+            !drawer.terminalIds.includes(suppression.terminalId)
               ? forgetObservedTerminalId(
                   state.serverObservationsByThreadKey,
-                  terminalThreadKey(threadRef),
-                  suppression.terminalId,
+                  terminalThreadKey(terminal.threadRef),
+                  terminal.terminalId,
                 )
               : state.serverObservationsByThreadKey;
           if (
@@ -785,6 +921,9 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
             get().terminalUiStateByThreadKey,
             threadRef,
           );
+          // A window's bar has no terminal of its own to start with.
+          if (open && terminalState.terminalIds.length === 0 && terminalBarName(threadRef) !== null)
+            return;
           updateTerminal(
             threadRef,
             (state) => setThreadTerminalOpen(state, open),
@@ -799,24 +938,24 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
           ),
         setTerminalHeight: (threadRef, height) =>
           updateTerminal(threadRef, (state) => setThreadTerminalHeight(state, height)),
-        splitTerminal: (threadRef, terminalId, machine) =>
+        splitTerminal: (threadRef, terminalId, owner) =>
           updateTerminal(
             threadRef,
-            (state) => onMachine(splitThreadTerminal(state, terminalId), terminalId, machine),
-            { terminalId, suppressed: false },
+            (state) => ownedBy(splitThreadTerminal(state, terminalId), terminalId, owner),
+            { terminalId, suppressed: false, owner },
           ),
-        splitTerminalVertical: (threadRef, terminalId, machine) =>
+        splitTerminalVertical: (threadRef, terminalId, owner) =>
           updateTerminal(
             threadRef,
             (state) =>
-              onMachine(splitThreadTerminal(state, terminalId, "vertical"), terminalId, machine),
-            { terminalId, suppressed: false },
+              ownedBy(splitThreadTerminal(state, terminalId, "vertical"), terminalId, owner),
+            { terminalId, suppressed: false, owner },
           ),
-        newTerminal: (threadRef, terminalId, machine) =>
+        newTerminal: (threadRef, terminalId, owner) =>
           updateTerminal(
             threadRef,
-            (state) => onMachine(newThreadTerminal(state, terminalId), terminalId, machine),
-            { terminalId, suppressed: false },
+            (state) => ownedBy(newThreadTerminal(state, terminalId), terminalId, owner),
+            { terminalId, suppressed: false, owner },
           ),
         ensureTerminal: (threadRef, terminalId, options) =>
           updateTerminal(
@@ -839,9 +978,9 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
               if (options?.open) {
                 nextState = setThreadTerminalOpen(nextState, true);
               }
-              return normalizeThreadTerminalUiState(nextState);
+              return ownedBy(normalizeThreadTerminalUiState(nextState), terminalId, options?.owner);
             },
-            { terminalId, suppressed: false },
+            { terminalId, suppressed: false, owner: options?.owner },
           ),
         setActiveTerminal: (threadRef, terminalId) =>
           updateTerminal(threadRef, (state) => setThreadActiveTerminal(state, terminalId)),
@@ -867,24 +1006,12 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
                 previous?.snapshotId === snapshotId ? (previous?.ids ?? []) : [],
               ),
           );
-          // Metadata is ordered by activity, which does not change which terminals were seen.
-          const observedIds = [...serverIds].sort();
-          let serverObservationsByThreadKey = state.serverObservationsByThreadKey;
-          if (observedIds.length === 0) {
-            serverObservationsByThreadKey = removeRecordEntry(
-              serverObservationsByThreadKey,
-              threadKey,
-            );
-          } else if (
-            !previous ||
-            previous.snapshotId !== snapshotId ||
-            !arraysEqual(previous.ids, observedIds)
-          ) {
-            serverObservationsByThreadKey = {
-              ...serverObservationsByThreadKey,
-              [threadKey]: { ids: observedIds, snapshotId },
-            };
-          }
+          const serverObservationsByThreadKey = observeTerminalIds(
+            state.serverObservationsByThreadKey,
+            threadKey,
+            serverIds,
+            snapshotId,
+          );
           if (
             terminalUiStateByThreadKey !== state.terminalUiStateByThreadKey ||
             serverObservationsByThreadKey !== state.serverObservationsByThreadKey
@@ -892,10 +1019,85 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
             set({ terminalUiStateByThreadKey, serverObservationsByThreadKey });
           }
         },
-        reconcileMachineTerminals: (threadRef, environmentId, serverIds, snapshotId) =>
-          updateTerminal(threadRef, (state) =>
-            reconcileMachineTerminals(state, environmentId, serverIds, snapshotId),
-          ),
+        reconcileOwnedTerminals: (ownerRef, serverIds, snapshotId, into) =>
+          set((state) => {
+            const ownerKey = terminalThreadKey(ownerRef);
+            const previous = state.serverObservationsByThreadKey[ownerKey];
+            const places = placesOfOwner(state.terminalUiStateByThreadKey, ownerRef);
+            const known = new Set([
+              ...places.flatMap(({ drawerRef, terminalId }) =>
+                terminalBarName(drawerRef) === null ? [] : [terminalId],
+              ),
+              ...(state.suppressedTerminalIdsByThreadKey[ownerKey] ?? []),
+            ]);
+            const ended = new Set(
+              // A different manager can start empty before old sessions reattach.
+              previous?.snapshotId === snapshotId
+                ? previous.ids.filter((id) => !serverIds.includes(id))
+                : [],
+            );
+            let states = places
+              .filter(({ terminalId }) => ended.has(terminalId))
+              .reduce(
+                (next, { drawerRef, id }) =>
+                  updateTerminalUiStateByThreadKey(next, drawerRef, (drawer) =>
+                    closeThreadTerminal(drawer, id),
+                  ),
+                state.terminalUiStateByThreadKey,
+              );
+            const added = serverIds.filter((id) => !known.has(id));
+            if (into !== null && added.length > 0) {
+              const terminals = added.map((terminalId) => ({ threadRef: ownerRef, terminalId }));
+              states = updateTerminalUiStateByThreadKey(states, into, (bar) =>
+                normalizeThreadTerminalUiState({
+                  ...bar,
+                  terminalIds: [...bar.terminalIds, ...terminals.map(barTerminalId)],
+                  owners: {
+                    ...bar.owners,
+                    ...Object.fromEntries(
+                      terminals.map((terminal) => [
+                        barTerminalId(terminal),
+                        { ...ownerRef, terminalId: terminal.terminalId },
+                      ]),
+                    ),
+                  },
+                }),
+              );
+            }
+            const serverObservationsByThreadKey = observeTerminalIds(
+              state.serverObservationsByThreadKey,
+              ownerKey,
+              serverIds,
+              snapshotId,
+            );
+            return states === state.terminalUiStateByThreadKey &&
+              serverObservationsByThreadKey === state.serverObservationsByThreadKey
+              ? state
+              : { terminalUiStateByThreadKey: states, serverObservationsByThreadKey };
+          }),
+        moveTerminalsToBar: (fromRef, barRef, ownerRef) =>
+          set((state) => {
+            const from = selectThreadTerminalUiState(state.terminalUiStateByThreadKey, fromRef);
+            const ids = from.terminalIds.filter(
+              (id) =>
+                ownerRef === undefined ||
+                terminalThreadKey(drawerTerminalOf(from, fromRef, id).threadRef) ===
+                  terminalThreadKey(ownerRef),
+            );
+            if (ids.length === 0) return state;
+            const states = updateTerminalUiStateByThreadKey(
+              state.terminalUiStateByThreadKey,
+              barRef,
+              (bar) => takeDrawerTerminals(bar, from, fromRef, ids),
+            );
+            return {
+              terminalUiStateByThreadKey: updateTerminalUiStateByThreadKey(
+                states,
+                fromRef,
+                (drawer) => ids.reduce(closeThreadTerminal, drawer),
+              ),
+            };
+          }),
         clearTerminalUiState: removeTerminalUiState,
         removeTerminalUiState,
         removeOrphanedTerminalUiStates: (activeThreadKeys) =>

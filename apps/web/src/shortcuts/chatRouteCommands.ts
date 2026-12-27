@@ -39,7 +39,7 @@ import { readPagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { isTerminalOpen } from "../lib/terminalDrawer";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import { type CommandHandler, registerCommands, type CommandHandlers } from "./dispatcher";
@@ -255,12 +255,7 @@ export function installChatRouteCommands(
       context: () => {
         const threadRef = readRouteThreadRef();
         return {
-          terminalOpen: threadRef
-            ? selectThreadTerminalUiState(
-                useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
-                threadRef,
-              ).terminalOpen
-            : false,
+          terminalOpen: isTerminalOpen(threadRef, view),
           rightPanelOpen: isRightPanelOpen(
             threadRef ?? readPagePanelRef(router.state.location.pathname),
           ),

@@ -5,9 +5,15 @@ import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { useGT } from "gt-react";
 
-import { useProjects } from "../../state/entities";
-import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { useEnvironmentsWithScope } from "../../state/session";
+import { readProjects, useProjects } from "../../state/entities";
+import {
+  type EnvironmentPresentation,
+  readEnvironments,
+  readPrimaryEnvironmentId,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { projectCopyOn } from "../../workspaces/sameProject";
 
 interface MachineInput {
@@ -65,23 +71,25 @@ export function terminalMachines(input: {
 export const canStartTerminal = ({ start }: Pick<TerminalMachine, "start">) =>
   start === "chat" || start === "project" || start === "home";
 
-export function useTerminalMachines(
-  chat: {
-    readonly environmentId: EnvironmentId;
-    readonly project: EnvironmentProject | null;
-  } | null,
-): ReadonlyArray<TerminalMachine> {
-  const { environments } = useEnvironments();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const projects = useProjects();
-  const allowed = useEnvironmentsWithScope(environments, AuthTerminalOperateScope);
-  return terminalMachines({
+interface ChatOfTerminals {
+  readonly environmentId: EnvironmentId;
+  readonly project: EnvironmentProject | null;
+}
+
+const machinesFor = (
+  chat: ChatOfTerminals | null,
+  environments: ReadonlyArray<EnvironmentPresentation>,
+  primaryEnvironmentId: EnvironmentId | null,
+  projects: ReadonlyArray<EnvironmentProject>,
+  isAllowed: (environmentId: EnvironmentId) => boolean,
+) =>
+  terminalMachines({
     machines: environments.map(({ environmentId, label, connection, serverConfig }) => ({
       environmentId,
       label,
       kind: resolveEnvironmentMachineKind(serverConfig),
       connected: connection.phase === "connected" && serverConfig !== null,
-      allowed: allowed.has(environmentId),
+      allowed: isAllowed(environmentId),
       homeDirectory: serverConfig?.homeDirectory ?? null,
     })),
     projects,
@@ -89,7 +97,32 @@ export function useTerminalMachines(
     chatEnvironmentId: chat?.environmentId ?? null,
     first: chat?.environmentId ?? primaryEnvironmentId,
   });
+
+export function useTerminalMachines(chat: ChatOfTerminals | null): ReadonlyArray<TerminalMachine> {
+  const { environments } = useEnvironments();
+  const allowed = useEnvironmentsWithScope(environments, AuthTerminalOperateScope);
+  return machinesFor(chat, environments, usePrimaryEnvironmentId(), useProjects(), (id) =>
+    allowed.has(id),
+  );
 }
+
+export const readTerminalMachines = (
+  chat: ChatOfTerminals | null,
+): ReadonlyArray<TerminalMachine> =>
+  machinesFor(chat, readEnvironments(), readPrimaryEnvironmentId(), readProjects(), (id) =>
+    readEnvironmentScope(id, AuthTerminalOperateScope),
+  );
+
+/** The machine a new terminal starts on when none is picked: the chat's, or without one the first. */
+export const defaultTerminalMachine = (
+  machines: ReadonlyArray<TerminalMachine>,
+  chatEnvironmentId: EnvironmentId | null,
+): TerminalMachine | undefined =>
+  machines.find(
+    (machine) =>
+      canStartTerminal(machine) &&
+      (chatEnvironmentId === null || machine.environmentId === chatEnvironmentId),
+  );
 
 /** What a row says beside the machine's name: where the terminal starts, or why it cannot. */
 export function useTerminalStartLabel() {

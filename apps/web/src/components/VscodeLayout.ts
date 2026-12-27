@@ -13,8 +13,10 @@ export { FrameBarHandle } from "./frameBar/FrameBarHandle";
 export { FrameBarProvider } from "./frameBar/FrameBarProvider";
 export { FrameBarRow } from "./frameBar/FrameBarRow";
 export { TerminalDrawerTitleRow } from "./TerminalDrawerTitleRow";
+export { observeBarRoom, readBarRoom, startBarDrag } from "./terminal/barRoom";
+export { TerminalBarColumn } from "./terminal/WindowTerminalBar";
 export {
-  canMoveToDrawer,
+  canMoveToTerminalBar,
   canMoveToNewWindow,
   closeMissingChatTab,
   isChatOpenInPanes,
@@ -28,10 +30,9 @@ export {
   openThreadToSide,
   dropChatPaneTab,
   dropDrawerTerminal,
-  groupsForTerminalBar,
   hasRoomForDrop,
   moveDrawerTerminalToNewWindow,
-  moveTerminalToDrawer,
+  moveTerminalToBar,
   keepChatPaneTab,
   jumpToChatTab,
   readTabToSide,
@@ -41,11 +42,15 @@ export {
   openListTab,
   openMachineTerminal,
   paneIdInUse,
-  setThreadDrawerOpen,
+  setTerminalBarOpen,
   showChatInSpace,
+  showInTerminalBar,
   showOpenChat,
   showWorkspaceWindow,
   staysInMainWindow,
+  takesTerminal,
+  toggleTerminalBar,
+  viewTerminalBar,
 } from "../chatPaneActions";
 export { installChatPaneNavigation } from "../toolTabBridge";
 export { windowPositionsKnown } from "../paneWindows";

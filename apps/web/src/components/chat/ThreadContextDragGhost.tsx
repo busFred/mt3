@@ -18,29 +18,39 @@ export function ThreadContextDragGhost() {
   const view = useOwnerWindow();
   const container = usePortalContainer();
   if (ghost?.view !== view) return null;
+  const { terminalBar } = ghost;
   return createPortal(
     <>
-      {ghost.terminalBars.map(({ paneId, left, top, width, over }) => (
+      {terminalBar === null ? null : (
         <div
-          key={paneId}
-          data-terminal-bar-spot={over ? "over" : "shown"}
+          data-terminal-bar-spot={terminalBar.over ? "over" : "shown"}
           className={cn(
-            "sidebar-divider-ground pointer-events-none fixed z-[98] flex items-center gap-2 border-t border-border px-3 text-sm text-foreground",
-            over &&
+            "pointer-events-none fixed z-[98]",
+            terminalBar.over &&
               "after:absolute after:inset-0 after:border-2 after:border-primary/70 after:bg-primary/20",
           )}
-          style={{ left, top, width, height: TERMINAL_BAR_HEIGHT }}
+          style={{
+            left: terminalBar.left,
+            top: terminalBar.top,
+            width: terminalBar.width,
+            height: terminalBar.height,
+          }}
         >
-          <SquareTerminalIcon aria-hidden className="size-4 shrink-0" />
-          <T>Terminal bar</T>
+          <div
+            className="sidebar-divider-ground flex items-center gap-2 border-t border-border px-3 text-sm text-foreground"
+            style={{ height: TERMINAL_BAR_HEIGHT }}
+          >
+            <SquareTerminalIcon aria-hidden className="size-4 shrink-0" />
+            <T>Terminal bar</T>
+          </div>
         </div>
-      ))}
+      )}
       {ghost.newWindowSpot === null ? null : (
         <div
           {...{ [NEW_WINDOW_SPOT_ATTRIBUTE]: "" }}
           className={cn(
-            // Clear of a terminal bar at the bottom edge, which takes a terminal.
-            "pointer-events-none fixed bottom-14 left-1/2 z-[99] flex -translate-x-1/2 items-center gap-2 rounded-lg border px-5 py-2.5 text-sm shadow-lg",
+            // In the middle, with room around it for the groups to take the tab.
+            "pointer-events-none fixed top-1/2 left-1/2 z-[99] flex -translate-1/2 items-center gap-2 border border-border px-5 py-2.5 text-sm shadow-md",
             ghost.newWindowSpot === "over"
               ? "border-primary bg-primary text-primary-foreground"
               : "bg-popover text-popover-foreground",

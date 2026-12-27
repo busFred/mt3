@@ -108,7 +108,9 @@ import { getRouter } from "~/router";
 import {
   moveDrawerTerminalToNewWindow,
   moveTabToNewWindow,
-  moveTerminalToDrawer,
+  moveTerminalToBar,
+  showInTerminalBar,
+  viewTerminalBar,
 } from "~/chatPaneActions";
 import { DRAFTS_OPEN_STORAGE_KEY } from "~/components/chat/DraftsControl";
 import { openBranchRestoreConfirm } from "~/components/chat/ChatOverlayHosts";
@@ -1551,6 +1553,7 @@ async function openAppWithTools(
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
   useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [] });
   useClosedViewStore.setState({ entries: [] });
+  useTerminalUiStateStore.setState({ terminalUiStateByThreadKey: {} });
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   const terminals: TerminalMetadataStreamEvent = {
     type: "snapshot",
@@ -1967,21 +1970,22 @@ it("keeps a terminal on another machine, which belongs to no chat, as a tab unti
   await vi.waitFor(() => expect(shownGroups()).toEqual(withTerminal), FIRST_DRAW);
   await vi.waitFor(() => expect(attached.at(-1)).toMatchObject({ terminalId, on: other }));
 
-  // Below the chat it is the same shell on that machine, and it comes back up as it was.
+  // In the bar it is the same shell on that machine, and it comes back up as it was.
   const drawerTab = page
     .getByRole("tablist", { name: "Terminals" })
     .getByRole("tab", { name: terminalTab });
   await userEvent.click(page.getByRole("tab", { name: terminalTab }), { button: "right" });
-  await userEvent.click(page.getByText("Move below the chat"));
+  await userEvent.click(page.getByText("Move to the terminal bar"));
   await expect.element(drawerTab).toBeVisible();
-  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}] Terminal 1`]));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Terminal 1]`]));
   await userEvent.click(drawerTab, { button: "right" });
   await userEvent.click(page.getByText("Open to the side"));
   await vi.waitFor(() => expect(shownGroups()[1]).toBe(`*[${terminalTab}]`));
-  expect(attached.every((input) => input.terminalId === terminalId && input.on === other)).toBe(
-    true,
+  const elsewhereAttached = attached.filter(({ on }) => on === other);
+  expect(new Set(elsewhereAttached.map((input) => input.terminalId))).toEqual(
+    new Set([terminalId]),
   );
-  expect(attached.at(-1)).toMatchObject({ cwd: "/workspace/render" });
+  expect(elsewhereAttached.at(-1)).toMatchObject({ cwd: "/workspace/render" });
 
   await userEvent.click(page.getByRole("button", { name: `Close ${terminalTab}` }));
   await userEvent.click(page.getByRole("alertdialog").getByRole("button").last());
@@ -2013,7 +2017,8 @@ it("gives a terminal tab dragged to an edge its own group", async () => {
         clientY: y,
       }),
     );
-  const edge = [target.left + target.width / 2, target.bottom - 20] as const;
+  // Above the strip along the bottom that takes a terminal to the bar.
+  const edge = [target.left + target.width / 2, target.bottom - 50] as const;
   pointer(tab, "pointerdown", from.left + 20, from.top + 10);
   pointer(document, "pointermove", from.left + 40, from.top + 60);
   pointer(document, "pointermove", ...edge);
@@ -2028,12 +2033,11 @@ it("gives a terminal tab dragged to an edge its own group", async () => {
   );
 });
 
-it("folds the terminal below the chat to its title row, and moves it to the side and back", async () => {
+it("folds the terminal bar to its title row, and moves a terminal to the side and back", async () => {
   const { app, threadRef } = await openChatWithFileLink();
   await using _app = app;
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
-  const { ensureTerminal } = useTerminalUiStateStore.getState();
-  await act(() => ensureTerminal(threadRef, TOOL_TERMINAL_ID, { open: true }));
+  await act(() => showInTerminalBar(threadRef, TOOL_TERMINAL_ID));
   const drawer = () => document.querySelector<HTMLElement>('[data-terminal-owner="drawer"]')!;
   const drawerTabs = page.getByRole("tablist", { name: "Terminals" });
   await vi.waitFor(() => expect(drawer().offsetHeight).toBeGreaterThan(150), FIRST_DRAW);
@@ -2069,7 +2073,7 @@ it("folds the terminal below the chat to its title row, and moves it to the side
   await userEvent.click(drawerTabs.getByRole("tab", { name: TERMINAL_TAB }));
   await vi.waitFor(() => expect(drawer().offsetHeight).toBeGreaterThan(150));
 
-  // Dropped on the right edge of the chat it is a tab there, and the chat has no drawer.
+  // Dropped on the right edge of the chat it is a tab there, and the bar is empty.
   const tab = drawerTabs.getByRole("tab", { name: TERMINAL_TAB }).element();
   const from = tab.getBoundingClientRect();
   const chat = group(0).getBoundingClientRect();
@@ -2083,7 +2087,7 @@ it("folds the terminal below the chat to its title row, and moves it to the side
   await vi.waitFor(() => expect(drawer()).toBeNull());
 
   await userEvent.click(page.getByRole("tab", { name: TERMINAL_TAB }), { button: "right" });
-  await userEvent.click(page.getByText("Move below the chat"));
+  await userEvent.click(page.getByText("Move to the terminal bar"));
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
   await expect.element(drawerTabs.getByRole("tab", { name: TERMINAL_TAB })).toBeVisible();
 });
@@ -2651,47 +2655,58 @@ it("shows one thread in the main window and in a workspace, each with its own li
   expect(shownGroups()).toEqual(before);
 });
 
-it("gives a terminal one drawer among the main window and a workspace, and takes it back to where it came from", async () => {
+it("keeps each window's terminals in its own bar, and one terminal in one bar only", async () => {
   await using space = await openAppWithWorkspace();
   const { shared, threadRef, openWindow } = space;
   const view = await openWindow();
   await clickRow(view.document, shared);
   await vi.waitFor(() => expect(editorIn(view.document)).toBeTruthy(), FIRST_DRAW);
   await use(window);
-  // The other window offers to bring it over.
-  await act(() =>
-    useTerminalUiStateStore.getState().ensureTerminal(threadRef, TOOL_TERMINAL_ID, { open: true }),
-  );
-  const drawers = () =>
+  const terminalsIn = () =>
     [document, view.document].map(
-      (doc) => doc.querySelectorAll('[data-terminal-owner="drawer"]').length,
+      (doc) => doc.querySelectorAll('[data-window-terminal-bar] [role="tab"]').length,
     );
-  await vi.waitFor(() => expect(drawers()).toEqual([1, 0]), FIRST_DRAW);
-  await act(() =>
-    [...view.document.querySelectorAll("button")]
-      .find((button) => button.textContent === "Show here")!
-      .click(),
-  );
-  await vi.waitFor(() => expect(drawers()).toEqual([0, 1]), FIRST_DRAW);
+  const press = async (doc: Document, name: string | RegExp) => {
+    const button = await vi.waitFor(() => {
+      const found = [...doc.querySelectorAll("button")].find((entry) =>
+        (entry.ariaLabel ?? entry.textContent).match(name),
+      );
+      expect(found?.disabled).toBe(false);
+      return found!;
+    }, FIRST_DRAW);
+    await act(() => button.click());
+  };
+  // Both windows show the chat, and its terminal opens in the one in use.
+  await act(() => showInTerminalBar(threadRef, TOOL_TERMINAL_ID));
+  await vi.waitFor(() => expect(terminalsIn()).toEqual([1, 0]), FIRST_DRAW);
+  // Opened there it brings the chat's terminal over, as one shell is drawn once.
+  await press(view.document, /^Show the terminal/);
+  await vi.waitFor(() => expect(terminalsIn()).toEqual([0, 1]), FIRST_DRAW);
+
   // Taken out of the workspace into a window of its own, it goes back to the workspace.
   const terminal = { kind: "tool", threadRef, surfaceId: `terminal:${TOOL_TERMINAL_ID}` } as const;
-  for (const mainHasDrawer of [false, true]) {
-    await use(view);
-    await act(() => moveDrawerTerminalToNewWindow(terminal));
-    await vi.waitFor(() => expect(drawers()).toEqual([0, 0]), FIRST_DRAW);
-    await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(2));
-    if (mainHasDrawer) {
-      await use(window);
-      await act(() =>
-        useTerminalUiStateStore.getState().ensureTerminal(threadRef, "second", { open: true }),
-      );
-      await vi.waitFor(() => expect(drawers()).toEqual([1, 0]), FIRST_DRAW);
-    }
-    await act(() => moveTerminalToDrawer(terminal));
-    await vi.waitFor(() => expect(drawers()).toEqual([0, 1]), FIRST_DRAW);
-    await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(1));
-  }
-  // A terminal tab of the main window stays in the workspace when it is dropped on the drawer there.
+  await use(view);
+  await act(() => moveDrawerTerminalToNewWindow(terminal));
+  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(2));
+  await vi.waitFor(() => expect(terminalsIn()).toEqual([0, 0]), FIRST_DRAW);
+  await act(() => moveTerminalToBar(terminal));
+  await vi.waitFor(() => expect(terminalsIn()).toEqual([0, 1]), FIRST_DRAW);
+  await vi.waitFor(() => expect(useThreadPopoutStore.getState().popouts).toHaveLength(1));
+
+  // An open bar offers what the chat in front has in the other window.
+  await use(window);
+  await press(document, /^Show the terminal/);
+  await vi.waitFor(() => expect(terminalsIn()).toEqual([1, 0]), FIRST_DRAW);
+  await act(() =>
+    useTerminalUiStateStore
+      .getState()
+      .ensureTerminal(viewTerminalBar(view), "fourth", { owner: threadRef, open: true }),
+  );
+  await vi.waitFor(() => expect(terminalsIn()).toEqual([1, 1]), FIRST_DRAW);
+  await press(view.document, "Show here");
+  await vi.waitFor(() => expect(terminalsIn()).toEqual([0, 2]), FIRST_DRAW);
+
+  // A terminal tab of the main window goes to the bar it is dropped on, whatever shows its chat.
   await use(window);
   const mainTabs = () => [...document.querySelectorAll('[data-chat-pane-tabs] [role="tab"]')];
   const tabsBefore = mainTabs();
@@ -2701,12 +2716,17 @@ it("gives a terminal one drawer among the main window and a workspace, and takes
     expect(opened).toBeDefined();
     return opened!;
   });
-  const drawer = view.document.querySelector('[data-terminal-owner="drawer"]')!;
-  const drop = dragToWindow(third, view, drawer);
-  await vi.waitFor(() => expect(drawer.hasAttribute("data-terminal-drawer-over")).toBe(true));
+  const drop = dragToWindow(
+    third,
+    view,
+    view.document.querySelector("[data-window-terminal-bar]")!,
+  );
+  await vi.waitFor(() =>
+    expect(view.document.querySelector("[data-terminal-bar-spot=over]")).not.toBeNull(),
+  );
   await act(drop);
   await vi.waitFor(() => expect(mainTabs()).toHaveLength(tabsBefore.length));
-  expect(drawers()).toEqual([0, 1]);
+  expect(terminalsIn()).toEqual([0, 3]);
 });
 
 it("a confirmed sidebar rename shows the new title while the server is saving it", async () => {

@@ -379,6 +379,7 @@ import {
   selectThreadTerminalUiState,
   useTerminalUiStateStore,
 } from "../terminalUiStateStore";
+import { TerminalBarContext } from "../terminalBar";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -1069,8 +1070,9 @@ export default function ChatView(props: ChatViewProps) {
   const setMultipleModelSelectionsStable = useStableCallback(setMultipleModelSelections);
   const feedbackUploadsInFlightRef = useRef(new Set<string>());
 
+  const terminalBar = use(TerminalBarContext);
   const terminalUiState = useTerminalUiStateStore((state) =>
-    selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef),
+    selectThreadTerminalUiState(state.terminalUiStateByThreadKey, terminalBar ?? routeThreadRef),
   );
 
   const fallbackDraftProjectRef = draftThread
@@ -2397,6 +2399,7 @@ export default function ChatView(props: ChatViewProps) {
   } = useChatTerminalActions({
     environmentId,
     composerRef,
+    terminalBar,
     terminalUiState,
     activeThread,
     activeThreadId,
@@ -2695,7 +2698,7 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
-  const drawerTerminalShown = isDrawerTerminalShown(terminalUiState);
+  const drawerTerminalShown = terminalBar === null && isDrawerTerminalShown(terminalUiState);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
@@ -3551,16 +3554,10 @@ export default function ChatView(props: ChatViewProps) {
       focusComposerStable();
     },
     commands: {
-      ...terminalShortcuts,
+      // The window's terminal bar and each terminal tab have these keys themselves.
+      ...(terminalBar === null ? terminalShortcuts : {}),
       ...rightPanelShortcuts,
-      ...(paneSlots
-        ? {
-            ...PANE_HOST_SHORTCUTS,
-            "terminal.close": (context) =>
-              context.terminalFocusOwner === "drawer" &&
-              terminalShortcuts["terminal.close"](context),
-          }
-        : {}),
+      ...(paneSlots ? PANE_HOST_SHORTCUTS : {}),
       ...threadLifecycleShortcuts,
       "chatPane.newSideChat": ({ event }) => {
         if (!paneSlots || !sideChat.available || sideChatDisabledReason !== null) return false;
@@ -4404,6 +4401,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-chat-reserved-height={composerReservedHeight}
         style={
           {
             "--chat-header-height": embedded
@@ -5239,10 +5237,9 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded ? null : (
+        {embedded || terminalBar !== null ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
-            keepOtherThreadsMounted={paneSlots === null}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
             composerHeight={composerReservedHeight}
             launchContext={activeTerminalLaunchContext ?? null}

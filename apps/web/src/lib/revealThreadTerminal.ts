@@ -5,8 +5,10 @@ import {
   useRightPanelStore,
   withoutConversationSurfaces,
 } from "../rightPanelStore";
+import { getClientSettings } from "../hooks/useSettings";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { isThreadPoppedOut } from "../threadPopoutStore";
+import { loadedVscodeLayout } from "../vscodeLayout";
 import { closeRightPanel } from "./closeRightPanel";
 import { focusTerminalOnNavigation } from "./terminalFocus";
 
@@ -25,6 +27,16 @@ export function revealThreadTerminal(
     panels.activateTerminal(threadRef, surface.id, terminalId);
     panels.activateSurface(threadRef, surface.id);
     focusTerminalOnNavigation(threadRef, terminalId);
+    return;
+  }
+  const { layoutMode } = getClientSettings();
+  const vscodeLayout = layoutMode === "vscode" ? loadedVscodeLayout() : undefined;
+  if (vscodeLayout) {
+    focusTerminalOnNavigation(
+      threadRef,
+      terminalId,
+      vscodeLayout.showInTerminalBar(threadRef, terminalId),
+    );
     return;
   }
   // The drawer is in the chat column: a maximized panel hides it and a sheet covers it. A pop-out

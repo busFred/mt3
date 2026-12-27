@@ -1,11 +1,9 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CheckIcon, PanelBottomIcon, TerminalSquareIcon } from "lucide-react";
 
-import { MAIN_PANE_WINDOW, paneWindowId } from "../chatPaneLayout.logic";
 import { useLayoutMode } from "../hooks/useSettings";
 import { focusTerminal } from "../lib/terminalFocus";
 import { useRightPanelStore } from "../rightPanelStore";
@@ -15,6 +13,7 @@ import {
   selectThreadTerminalUiState,
   useTerminalUiStateStore,
 } from "../terminalUiStateStore";
+import { paneWindowInUse, workingWindow } from "../threadPopoutStore";
 import { useVscodeLayout } from "../vscodeLayout";
 import {
   ADDON_ICON_CLASS,
@@ -30,12 +29,11 @@ import {
 } from "./terminal/terminalMachines";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 
-/** "New terminal…": the machines a group's + menu lists, and the drawer. For the VS Code layout. */
+/** "New terminal…": the machines a group's + menu lists, and the window's terminal bar. For the VS Code layout. */
 export function useCommandPaletteTerminalItem(
   chat: { readonly threadRef: ScopedThreadRef; readonly projectId: ProjectId } | null,
 ): CommandPaletteSubmenuItem | null {
   const gt = useGT();
-  const router = useRouter();
   const layout = useVscodeLayout(useLayoutMode() === "vscode");
   const threadRef = chat?.threadRef ?? null;
   const project = useProject(
@@ -46,8 +44,13 @@ export function useCommandPaletteTerminalItem(
   );
   const startLabel = useTerminalStartLabel();
   const { launchTerminal } = useThreadTerminalActions(threadRef);
-  const drawerOpen = useTerminalUiStateStore((state) =>
-    isDrawerTerminalShown(selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef)),
+  const barOpen = useTerminalUiStateStore((state) =>
+    isDrawerTerminalShown(
+      selectThreadTerminalUiState(
+        state.terminalUiStateByThreadKey,
+        layout?.viewTerminalBar(workingWindow()),
+      ),
+    ),
   );
   if (!layout || machines.length === 0) return null;
 
@@ -81,34 +84,23 @@ export function useCommandPaletteTerminalItem(
       },
     };
   });
-  const drawerItem: CommandPaletteActionItem | null =
-    threadRef && machines.some(({ start }) => start === "chat")
+  const barItem: CommandPaletteActionItem = {
+    kind: "action",
+    value: "terminal:bar",
+    title: gt`Terminal bar at the bottom of the window`,
+    searchTerms: ["terminal", "drawer", "bottom panel"],
+    icon: <PanelBottomIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "terminal.toggle",
+    checked: barOpen,
+    ...(barOpen
       ? {
-          kind: "action",
-          value: "terminal:drawer",
-          title: gt`Terminal drawer below the chat`,
-          searchTerms: ["terminal", "drawer", "bottom panel"],
-          icon: <PanelBottomIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "terminal.toggle",
-          checked: drawerOpen,
-          ...(drawerOpen
-            ? {
-                titleTrailingContent: (
-                  <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
-                ),
-              }
-            : {}),
-          run: async () => {
-            const paneId = layout.paneIdInUse();
-            layout.setThreadDrawerOpen(
-              router,
-              threadRef,
-              paneId === null ? MAIN_PANE_WINDOW : paneWindowId(paneId),
-              !drawerOpen,
-            );
-          },
+          titleTrailingContent: (
+            <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
+          ),
         }
-      : null;
+      : {}),
+    run: async () => layout.setTerminalBarOpen(paneWindowInUse(), !barOpen),
+  };
   return {
     kind: "submenu",
     value: "action:terminal",
@@ -120,7 +112,7 @@ export function useCommandPaletteTerminalItem(
       {
         value: "terminals",
         label: gt`New terminal`,
-        items: drawerItem ? [...machineItems, drawerItem] : machineItems,
+        items: [...machineItems, barItem],
       },
     ],
   };

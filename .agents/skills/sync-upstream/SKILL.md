@@ -339,8 +339,8 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests 
 
 **A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
 chat: the chat's machine first, then the others with the folder each starts in, those not connected listed
-but off, and last the drawer. A click on Terminal, or T, still opens one in the chat's folder. The tab names
-the machine. No thread is made for it, on any server. Such a terminal can also stand in the bar below a chat: from
+but off, and last the terminal bar. A click on Terminal, or T, still opens one in the chat's folder. The tab names
+the machine. No thread is made for it, on any server. Such a terminal can also stand in the terminal bar: from
 the arrow beside "+" there, a right-click on the terminal button, or dropped on it. With one machine connected
 there is no arrow. Expect passing tests:
 
@@ -349,26 +349,40 @@ vp test run apps/web/src/components/terminal/terminalMachines.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
 ```
 
-**The terminals below a chat have a title row in the VS Code-like layout**: the fold arrow at the left, a tab per
-terminal, "+", and at the right the two splits and hiding. The arrow or pulling the top edge down folds the drawer
-to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
-back by dragging or "Move below the chat". It can be dropped on the drawer, also folded, and where a chat shows
-none on a "Terminal bar" strip at the bottom edge, which opens it below the terminal's own chat, or for another
-machine's terminal below the chat it is dropped on. No bin button
-stands there: a tab's own X ends its terminal, after asking. The other layouts keep upstream's drawer. Expect a
-passing test and one line:
+**Each window has one terminal bar in the VS Code-like layout**, below all its groups and beside the session list:
+the main window, each workspace, each window a tab was dragged into. It stays whatever tab is in front, also with
+Settings or no tab, and a tab change never redraws a terminal. Its terminals can be of several chats and machines,
+told apart by owner and id, as two chats both have a `term-1`. "+" starts in the folder of the chat in front, and
+selected text goes to that chat's message box. What a chat opens by itself lands in the bar of the window that
+shows the chat. Settling or deleting a chat touches only its own terminals. One terminal is in one bar only;
+another window with its chat offers "Show here". The old drawers of chats move over when their chat is open, and
+wait below it until then. The other layouts keep upstream's drawer per chat. Expect passing tests:
 
 ```bash
-vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal below the chat'
-grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhost.tsx
+vp test run apps/web/src/terminalBar.test.ts
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'terminals in its own bar'
 ```
 
-**Pulling the terminals up shortens the message box** above them, down to one line of text and its rows, in the VS
-Code-like layout. It comes back while they are pulled down in the same drag, and keeps the size it has at the
+**The terminal bar has a title row**: the fold arrow at the left, a tab per
+terminal, "+", and at the right the two splits; the terminal button hides it. The arrow or pulling the top edge down folds the bar
+to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
+back by dragging or "Move to the terminal bar". Only while a terminal is dragged, one "Terminal bar" area marks the
+bar over its full width, or a strip at the bottom edge while it is hidden; every window's bar takes it. "New window"
+stands in the middle of the window while any tab is dragged. No bin button
+stands there: a tab's own X ends its terminal, after asking. Expect a passing test and one line each:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal bar'
+grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhost.tsx
+grep -n 'top-1/2 left-1/2' apps/web/src/components/chat/ThreadContextDragGhost.tsx
+```
+
+**Pulling the terminals up shortens the message boxes** of all chats above them, down to one line of text and its
+rows, in the VS Code-like layout, and never pushes a group below its least height. It comes back while they are pulled down in the same drag, and keeps the size it has at the
 end; a double-click on its edge resets it. Expect one line:
 
 ```bash
-grep -n 'composerRoom(chatColumnOf' apps/web/src/components/ThreadTerminalDrawer.tsx
+grep -n 'box: composerRoom(chat)' apps/web/src/components/terminal/barRoom.ts
 ```
 
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
@@ -1078,8 +1092,8 @@ its right, apart from its other button, and "Dismiss all" is at the top. Dismiss
 "Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
 puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
 box can be closed in this layout. A running or failed update also shows in words in
-the row, without opening anything. The terminal button shows and hides the drawer of the chat the window is
-on; its shells run on. Expect passing tests and one line each:
+the row, without opening anything. The terminal button shows and hides the window's terminal
+bar; its shells run on. Expect passing tests and one line each:
 
 ```bash
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'

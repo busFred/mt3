@@ -14,6 +14,7 @@ import {
 } from "../components/threadSidebarWidth";
 import { FrameBarHandle } from "../components/frameBar/FrameBarHandle";
 import { FrameBarProvider } from "../components/frameBar/FrameBarProvider";
+import { TerminalBarColumn } from "../components/terminal/WindowTerminalBar";
 import { Sidebar, SidebarProvider, SidebarRail, useSidebar } from "../components/ui/sidebar";
 import { useClientSettings } from "../hooks/useSettings";
 import { WindowThreadContext } from "../hooks/useThreadRouteTarget";
@@ -118,7 +119,9 @@ export function WorkspaceFrame({
           </FrameBarProvider>
         </WindowThreadContext>
         <ChatPaneTabsSlot value={tabsSlot}>
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <TerminalBarColumn windowId={windowId}>{children}</TerminalBarColumn>
+          </main>
         </ChatPaneTabsSlot>
       </div>
     </SidebarProvider>

@@ -6,6 +6,7 @@ import {
   selectThreadTerminalUiState,
   useTerminalUiStateStore,
 } from "../terminalUiStateStore";
+import { terminalBarName } from "../terminalBar";
 import { isThreadPoppedOut } from "../threadPopoutStore";
 
 export type TerminalFocusOwner = "drawer" | "right-panel";
@@ -48,7 +49,12 @@ const lastThreadFocus = new Map<
 >();
 // One request at a time: the newest terminal the user asked for wins, so an
 // older request never fires later and steals focus.
-let pendingFocus: { readonly threadKey: string; readonly terminalId: string } | null = null;
+let pendingFocus: {
+  readonly threadKey: string;
+  readonly terminalId: string;
+  /** In a window's bar, which stays while its chats change. */
+  readonly inBar: boolean;
+} | null = null;
 // The thread ChatView currently shows, and the thread a navigating handler
 // asked to focus a terminal in. The mark outlives `pendingFocus`: the new
 // thread's viewports mount and consume the handler's request in the commit's
@@ -93,7 +99,10 @@ function focusMountedTarget(threadKey: string, terminalId: string): boolean {
  */
 export function focusTerminal(threadRef: ScopedThreadRef, terminalId: string): void {
   const threadKey = scopedThreadKey(threadRef);
-  pendingFocus = focusMountedTarget(threadKey, terminalId) ? null : { threadKey, terminalId };
+  const inBar = terminalBarName(threadRef) !== null;
+  pendingFocus = focusMountedTarget(threadKey, terminalId)
+    ? null
+    : { threadKey, terminalId, inBar };
 }
 
 /**
@@ -140,10 +149,16 @@ export function focusPanelTerminalAfterClose(
  * sidebar terminal reveal). When it does, that thread's entry keeps this request
  * instead of focusing the drawer.
  */
-export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId: string): void {
+export function focusTerminalOnNavigation(
+  threadRef: ScopedThreadRef,
+  terminalId: string,
+  /** The bar it is in and its id there. */
+  inBar?: { readonly drawerRef: ScopedThreadRef; readonly id: string },
+): void {
   const threadKey = scopedThreadKey(threadRef);
   navigationRequestThreadKey = threadKey === enteredThreadKey ? null : threadKey;
-  focusTerminal(threadRef, terminalId);
+  if (inBar) focusTerminal(inBar.drawerRef, inBar.id);
+  else focusTerminal(threadRef, terminalId);
 }
 
 /** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
@@ -198,9 +213,10 @@ export function restoreFocusOnThreadEnter(
         lastThreadFocus.set(threadKey, { sideChatId });
     }
   };
+  const isWaiting = () => pendingFocus?.inBar || pendingFocus?.threadKey === threadKey;
   const onFocusIn = () => {
     remember();
-    if (pendingFocus?.threadKey !== threadKey) return;
+    if (!isWaiting()) return;
     const element = content.root.ownerDocument.activeElement;
     if (
       element &&
@@ -211,12 +227,12 @@ export function restoreFocusOnThreadEnter(
     }
   };
   const onPointerDown = (event: Event) => {
-    if (pendingFocus?.threadKey !== threadKey) return;
+    if (!isWaiting()) return;
     if (typeof Element === "undefined" || !(event.target instanceof Element)) return;
     if (!isTerminalElement(event.target)) pendingFocus = null;
   };
   const onKeyDown = (event: Event) => {
-    if (pendingFocus?.threadKey !== threadKey) return;
+    if (!isWaiting()) return;
     if (typeof Element === "undefined" || !(event.target instanceof Element)) return;
     const key = "key" in event && typeof event.key === "string" ? event.key : "";
     if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
