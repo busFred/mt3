@@ -3,10 +3,10 @@ import { TRAY_SQUARES } from "@t3tools/shared/workspaces";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   AppWindowIcon,
+  ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronLeftIcon,
   ClockIcon,
-  GaugeIcon,
   PinIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -167,7 +167,11 @@ function TrayPage({ view }: { readonly view: TrayView }) {
       {listsAll ? null : (
         <footer ref={setFoot} className="flex h-10 shrink-0 items-center gap-1 px-1.5">
           {footButton(gt`Settings`, <SettingsIcon />, window.desktopBridge?.openSettingsWindow)}
-          {footButton(gt`Usage limits`, <GaugeIcon />, window.desktopBridge?.openLimitsWindow)}
+          {footButton(
+            gt`Usage limits`,
+            <ChartNoAxesColumnIcon />,
+            window.desktopBridge?.openLimitsWindow,
+          )}
         </footer>
       )}
     </div>
