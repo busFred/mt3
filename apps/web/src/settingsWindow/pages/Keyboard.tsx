@@ -4,8 +4,11 @@ import { msg, T, useGT, useMessages } from "gt-react";
 
 import { KeybindingsSettingsPanel } from "~/components/settings/KeybindingsSettings";
 import { isElectron } from "~/env";
-import { shortcutContextForCommand, shortcutLabelForCommand } from "~/keybindings";
-import { isMacPlatform } from "~/lib/utils";
+import {
+  settingsShortcutLabel,
+  shortcutContextForCommand,
+  shortcutLabelForCommand,
+} from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { useSettingsWindowLocation } from "../location";
@@ -67,10 +70,7 @@ export default function Keyboard() {
           />
         ))}
         {isElectron ? (
-          <Row
-            name={gt`Settings`}
-            control={<ValueText>{isMacPlatform(navigator.platform) ? "⌘," : "Ctrl+,"}</ValueText>}
-          />
+          <Row name={gt`Settings`} control={<ValueText>{settingsShortcutLabel()}</ValueText>} />
         ) : null}
         <SwitchRow id="title-bar-search" setting="titleBarSearch" />
         <Row

@@ -2,7 +2,6 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
-  SearchIcon,
   SettingsIcon,
   GiftIcon,
 } from "lucide-react";
@@ -14,7 +13,6 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { useEnvironmentIdentificationMode, useLayoutMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import { openCommandPalette } from "../../commandPaletteBus";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -248,17 +246,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
-  const layout = useVscodeLayout(useLayoutMode() === "vscode");
   const { isMobile, setOpenMobile } = useSidebarMobile();
   // Those pages are the main window's. A workspace's window has a list too.
   const isMain = useOwnerWindow() === window;
   const isOnUtilityPage = useLocation({
     select: (location) => isMain && isSidebarUtilityPage(location.pathname),
   });
-  const searchShortcut = shortcutLabelForCommand(
-    useAtomValue(primaryServerKeybindingsAtom),
-    "commandPalette.toggle",
-  );
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
@@ -305,18 +298,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
-      {layout ? (
-        <SidebarUtilityItem
-          icon={<SearchIcon />}
-          label={
-            searchShortcut ? `${gt`Command Palette`} · ${searchShortcut}` : gt`Command Palette`
-          }
-          onClick={() => {
-            closeMobileSidebar();
-            openCommandPalette();
-          }}
-        />
-      ) : null}
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -357,17 +338,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
-          {hiddenEntries.includes("usage") ? null : layout ? (
-            <SidebarMenuItem className="shrink-0">
-              <layout.UsageLimitsHover
-                trigger={
-                  <SidebarMenuButton aria-label={gt`Usage`} onClick={handleUsageClick} size="icon">
-                    <ChartNoAxesColumnIcon />
-                  </SidebarMenuButton>
-                }
-              />
-            </SidebarMenuItem>
-          ) : (
+          {hiddenEntries.includes("usage") ? null : (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
@@ -405,6 +376,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron: boolean;
   onContextMenu?: MouseEventHandler | undefined;
 }) {
+  const layout = useVscodeLayout(useLayoutMode() === "vscode");
   return (
     <SidebarFooter className="@container" onContextMenu={onContextMenu}>
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
@@ -412,7 +384,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarUpdateArchitectureWarning />
       </div>
       <div className={cn(isElectron && "drag-region")}>
-        <SidebarUtilityMenu />
+        {layout ? <layout.FrameBarRow /> : <SidebarUtilityMenu />}
       </div>
     </SidebarFooter>
   );

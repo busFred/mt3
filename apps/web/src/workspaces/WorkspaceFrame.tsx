@@ -12,6 +12,8 @@ import {
   resolveThreadSidebarMinimumWidth,
   THREAD_MAIN_CONTENT_MIN_WIDTH,
 } from "../components/threadSidebarWidth";
+import { FrameBarHandle } from "../components/frameBar/FrameBarHandle";
+import { FrameBarProvider } from "../components/frameBar/FrameBarProvider";
 import { Sidebar, SidebarProvider, SidebarRail, useSidebar } from "../components/ui/sidebar";
 import { useClientSettings } from "../hooks/useSettings";
 import { WindowThreadContext } from "../hooks/useThreadRouteTarget";
@@ -48,11 +50,13 @@ function SidebarToggleKey() {
 /** A workspace's own window: the main window's title bar and session list around its groups. */
 export function WorkspaceFrame({
   workspaceId,
+  windowId,
   named,
   target,
   children,
 }: {
   readonly workspaceId: WorkspaceId;
+  readonly windowId: number;
   /** Whether the native window may show its name. */
   readonly named: boolean;
   /** The thread the window is on, which its list marks. */
@@ -88,27 +92,30 @@ export function WorkspaceFrame({
       <ChatPaneTitleBar tabsRef={setTabsSlot} name={named ? workspace?.name : undefined} />
       <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background)">
         <WindowThreadContext value={{ target }}>
-          <Sidebar
-            side="left"
-            collapsible="offcanvas"
-            className="top-[calc(var(--workspace-topbar-height)+var(--workspace-controls-top))] h-auto"
-            data-app-sidebar=""
-            {...workspaceAreaProps("sidebar", 0, gt`Threads`)}
-            role="navigation"
-            aria-label={gt`Threads`}
-            resizable={{
-              collapseOnResize: true,
-              maxWidth,
-              minWidth,
-              shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                nextWidth <= currentWidth ||
-                wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-              onResize: setWidth,
-            }}
-          >
-            <ThreadSidebar routeReveal={routeReveal} />
-            <SidebarRail />
-          </Sidebar>
+          <FrameBarProvider windowId={windowId}>
+            <Sidebar
+              side="left"
+              collapsible="offcanvas"
+              className="top-[calc(var(--workspace-topbar-height)+var(--workspace-controls-top))] h-auto"
+              data-app-sidebar=""
+              {...workspaceAreaProps("sidebar", 0, gt`Threads`)}
+              role="navigation"
+              aria-label={gt`Threads`}
+              resizable={{
+                collapseOnResize: true,
+                maxWidth,
+                minWidth,
+                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                  nextWidth <= currentWidth ||
+                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                onResize: setWidth,
+              }}
+            >
+              <ThreadSidebar routeReveal={routeReveal} />
+              <SidebarRail />
+            </Sidebar>
+            <FrameBarHandle />
+          </FrameBarProvider>
         </WindowThreadContext>
         <ChatPaneTabsSlot value={tabsSlot}>
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>

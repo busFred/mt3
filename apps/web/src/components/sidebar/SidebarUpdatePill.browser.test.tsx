@@ -9,12 +9,14 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { act, render, stubGlobal } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
-import { loadVscodeLayout } from "../../vscodeLayout";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { loadedVscodeLayout, loadVscodeLayout } from "../../vscodeLayout";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { Sidebar, SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { requestUpdateChoice } from "./updateChoiceRequest";
+import { setUpdateEverythingRun } from "./updateEverythingRun";
 import type { UpdateEverythingRow, UpdateChoice } from "./updateEverything.logic";
 
 const mocks = vi.hoisted(() => {
@@ -301,13 +303,11 @@ describe("SidebarUpdatePill install", () => {
 
 describe("SidebarChromeFooter at the narrowest sidebar", () => {
   it.each([
-    ["one update button", "up-to-date", "native", 6],
-    ["the manual update notice and Update everything", "manual", "native", 7],
-    ["the VS Code-like layout's search button too", "manual", "vscode", 8],
-  ] as const)("keeps every button inside with %s", async (_, status, layoutMode, count) => {
+    ["one update button", "up-to-date", 6],
+    ["the manual update notice and Update everything", "manual", 7],
+  ] as const)("keeps every button inside with %s", async (_, status, count) => {
     await page.viewport(1280, 800);
-    if (layoutMode === "vscode") await loadVscodeLayout();
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode });
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "native" });
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
     await using screen = await render(
       <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
@@ -323,5 +323,56 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       footer.getBoundingClientRect().right,
     );
+  });
+});
+
+describe("the bar below the session list of the VS Code-like layout", () => {
+  it("offers a ready update in the menu and the notices, and says when one failed", async () => {
+    await page.viewport(1280, 800);
+    await loadVscodeLayout();
+    const { FrameBarProvider } = loadedVscodeLayout()!;
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
+    setup(nightlyUpdate([]), { hasUpdates: true });
+    using _run = { [Symbol.dispose]: () => setUpdateEverythingRun(() => null) };
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SidebarProvider>
+          <FrameBarProvider windowId={0}>
+            <Sidebar>
+              <SidebarChromeFooter isElectron />
+            </Sidebar>
+          </FrameBarProvider>
+        </SidebarProvider>
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Notices, 1 new" }));
+    await expect.element(page.getByRole("button", { name: "Update…" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Menu, an update is ready" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /^(Update to|Install updates)/ }));
+    await userEvent.click(page.getByRole("button", { name: "Close" }));
+
+    act(() =>
+      setUpdateEverythingRun(() => ({
+        localVersion: null,
+        phase: "updating",
+        restartAt: null,
+        machines: [
+          {
+            environmentId: EnvironmentId.make("desk"),
+            label: "Desk",
+            updatesProviders: false,
+            server: null,
+            handedOffVersion: null,
+            startedAt: 0,
+            result: "failed",
+            failure: "The server did not come back.",
+            providerFailure: null,
+          },
+        ],
+      })),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /failed/i }));
+    await expect.element(page.getByText("The server did not come back.")).toBeVisible();
   });
 });

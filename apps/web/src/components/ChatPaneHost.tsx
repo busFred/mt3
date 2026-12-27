@@ -1682,6 +1682,7 @@ export function PaneWindow({
             <ComposerHandleContext value={composerRef}>
               <WorkspaceFrame
                 workspaceId={workspaceId}
+                windowId={windowId}
                 named={named}
                 target={
                   tab && isChatTab(tab) ? tab : threadRef ? { kind: "server", threadRef } : null

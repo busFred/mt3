@@ -215,16 +215,20 @@ const tightestLimit = (provider: HoverProvider) =>
 
 export function UsageLimitsHover({
   trigger,
+  side,
+  onOpenChange,
   presentationsAtom = environmentPresentations.presentationsWithProvidersAtom,
 }: {
   trigger: ReactElement;
+  side?: "right" | undefined;
+  onOpenChange?: (open: boolean) => void;
   presentationsAtom?: Atom.Atom<LimitPresentations>;
 }) {
   const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <PreviewCard>
+    <PreviewCard {...(onOpenChange ? { onOpenChange } : {})}>
       <PreviewCardTrigger render={trigger} delay={250} />
-      <PreviewCardPopup className="w-80 max-w-full">
+      <PreviewCardPopup className="w-80 max-w-full" {...(side ? { side } : {})}>
         <div ref={setMenuContainer}>
           <PortalContainerContext value={menuContainer ?? undefined}>
             <div className="max-h-(--available-height) overflow-y-auto">

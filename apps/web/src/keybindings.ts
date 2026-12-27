@@ -778,3 +778,6 @@ export function terminalNavigationShortcutData(
 
   return null;
 }
+
+/** The desktop menu's own shortcut for Settings, which no keybinding changes. */
+export const settingsShortcutLabel = () => (isMacPlatform(navigator.platform) ? "⌘," : "Ctrl+,");

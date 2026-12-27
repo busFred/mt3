@@ -613,7 +613,7 @@ vp test run apps/web/src/components/sidebar/threadSections.logic.test.ts apps/we
 vp test run apps/server/stories/ThreadFork.story.ts -t 'settles idle side chats|turns a side chat into a listed fork'
 vp test run apps/server/stories/QueueAndHolds.story.ts -t 'Messages held for later|does not wait on'
 vp test run apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx -t 'set aside'
-vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'after Choose'
+vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'answers the settings window'
 ```
 
 **A session opens only by its arrow,** never because a chat inside is shown or a session moves in the
@@ -954,8 +954,31 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
-**Agent updates** show on the update button, never as a bar over it. Expect no file from the first
-line, and passing tests:
+**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a bell and, at its
+right end, the terminal. Search, pull requests, issues, Wrapped and the update button are not there. The gear
+opens a menu like VS Code's, whose last line checks for updates or opens the update window. The bell lists
+what else stood there as a pill or a button: a ready, running or failed update, agent updates, host trouble,
+a broken tool server, Wrapped. New things upstream puts in the footer go into the bell, never into the row. A
+running or failed update also shows in words in the row, without opening anything. The terminal button shows
+and hides the drawer of the chat the window is on; its shells run on. Expect passing tests and one line each:
+
+```bash
+vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'
+grep -n '<layout.FrameBarRow />' apps/web/src/components/sidebar/SidebarChrome.tsx
+grep -n '<StatusText />' apps/web/src/components/frameBar/FrameBarRow.tsx
+```
+
+**With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a
+narrow strip of its own, so it covers no text. It unfolds when pointed at, focused or clicked, and its menus
+keep it open. A mark on it says that the bell or the gear has something, in red after a failed update. Main
+window and workspaces have one each. Expect these two files:
+
+```bash
+git grep -l '<layout.FrameBarHandle />\|<FrameBarHandle />' -- apps/web/src
+```
+
+**Agent updates** show on the update button, or in the bell of the VS Code-like layout, never as a bar over
+the footer. Expect no file from the first line, and passing tests:
 
 ```bash
 git ls-files 'apps/web/src/components/sidebar/SidebarProviderUpdatePill*'

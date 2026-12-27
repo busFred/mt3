@@ -26,7 +26,7 @@ The page fits a dozen models without scrolling:
 
 **T3 Code Wrapped 2026** is a short story about your year: your models, your hours, and what your agents did across all your computers. It ends with a card you can share.
 
-- **Open it**: Click the gift in the sidebar, run **Open Wrapped 2026** from the command palette, or type `/wrapped` in the composer. On mobile, it is at the top of **Usage**.
+- **Open it**: Click the gift in the sidebar (in the VS Code-like layout it is under the bell), run **Open Wrapped 2026** from the command palette, or type `/wrapped` in the composer. On mobile, it is at the top of **Usage**.
 - **All your computers**: Every connected environment counts. One that is offline still counts if this device read it before. An environment on an older T3 Code is read from its threads, so some numbers are missing.
 - **Other tools**: Wrapped can compare T3 Code with what your agents cost everywhere. That uses the same permission as Usage, so it asks first. Changing it later in **Settings → Agents → Accounts and models** changes both.
 - **Prices** are API-equivalent estimates, not what you paid, and start when T3 Code began storing token counts.
