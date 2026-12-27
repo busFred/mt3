@@ -123,6 +123,7 @@ export function QuestionCardDialog({
         {frame.edges}
         <div
           {...frame.topRowProps}
+          data-question-window-title={frozen ? undefined : ""}
           className={cn(
             "flex shrink-0 items-center gap-2 border-b border-border py-1.5 ps-4 pe-2",
             frame.popupStyle && "cursor-move touch-none select-none",

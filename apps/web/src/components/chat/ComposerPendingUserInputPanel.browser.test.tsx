@@ -11,6 +11,7 @@ import type { PendingUserInput } from "../../session-logic";
 import { cardSlack } from "./cardRoom";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { type OptionNoteTools, OptionNoteToolsContext } from "./OptionNoteBox";
 import { useChatShortcuts } from "./useChatShortcuts";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
@@ -332,6 +333,22 @@ describe("the large window and notes", () => {
       },
     ],
   };
+  const noteTools: OptionNoteTools = {
+    contextRecords: new Map(),
+    contextActions: {
+      environmentId: null,
+      expandImage: () => {},
+      expandVideo: () => {},
+      openFile: () => {},
+      openMention: () => {},
+      openPullRequest: () => {},
+    },
+    onPaste: () => {},
+    addPicture: () => {},
+    onHistory: () => {},
+    onFocus: () => {},
+    onClose: () => {},
+  };
   function Card() {
     const [drafts, setDrafts] = useState<
       ComponentProps<typeof ComposerPendingUserInputPanel>["answers"]
@@ -343,7 +360,7 @@ describe("the large window and notes", () => {
       ) => (typeof drafts)[string],
     ) => setDrafts((before) => ({ question: update(asked.questions[0]!, before.question) }));
     return (
-      <>
+      <OptionNoteToolsContext value={noteTools}>
         <ComposerPendingUserInputPanel
           pendingUserInputs={[asked]}
           activeRequestId={asked.requestId}
@@ -367,7 +384,7 @@ describe("the large window and notes", () => {
           onFocusAnswer={vi.fn()}
         />
         <output>{typedAnswerText(drafts.question)}</output>
-      </>
+      </OptionNoteToolsContext>
     );
   }
   const sent = () => expect.poll(() => document.querySelector("output")!.textContent);

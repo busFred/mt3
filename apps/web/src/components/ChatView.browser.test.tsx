@@ -2889,59 +2889,62 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await expect.element(search).not.toBeInTheDocument();
 });
 
+/** A question the agent stands still for. */
+function askQuestion(thread: FakeThread, id: string) {
+  const item = thread.items[0]!;
+  const at = item.updatedAt;
+  const requestId = RuntimeRequestId.make(id);
+  const nodeId = NodeId.make(id);
+  pushThreadEvent({
+    id: EventId.make(`item-${id}`),
+    type: "turn-item.updated",
+    threadId: thread.id,
+    occurredAt: at,
+    payload: {
+      ...item,
+      id: TurnItemId.make(id),
+      nodeId,
+      ordinal: 9,
+      status: "waiting",
+      completedAt: null,
+      type: "user_input_request",
+      requestId,
+      questions: [
+        {
+          id: "0",
+          header: id,
+          question: `${id}?`,
+          options: [{ label: "Yes", description: "Yes" }],
+        },
+      ],
+    } as never,
+  } as never);
+  pushThreadEvent({
+    id: EventId.make(`request-${id}`),
+    type: "runtime-request.updated",
+    threadId: thread.id,
+    occurredAt: at,
+    payload: {
+      id: requestId,
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId: "session" },
+      createdAt: at,
+      resolvedAt: null,
+    },
+  } as never);
+}
+
 it("a question never takes the message box from a message or from another answer", async () => {
   const history = threadWithHistory("asks", 1);
   const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
   const thread = { ...history, runs: [run] };
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const at = history.items[0]!.updatedAt;
-  /** A question the agent stands still for. */
-  const ask = (id: string) => {
-    const requestId = RuntimeRequestId.make(id);
-    const nodeId = NodeId.make(id);
-    pushThreadEvent({
-      id: EventId.make(`item-${id}`),
-      type: "turn-item.updated",
-      threadId: thread.id,
-      occurredAt: at,
-      payload: {
-        ...history.items[0]!,
-        id: TurnItemId.make(id),
-        nodeId,
-        ordinal: 9,
-        status: "waiting",
-        completedAt: null,
-        type: "user_input_request",
-        requestId,
-        questions: [
-          {
-            id: "0",
-            header: id,
-            question: `${id}?`,
-            options: [{ label: "Yes", description: "Yes" }],
-          },
-        ],
-      } as never,
-    } as never);
-    pushThreadEvent({
-      id: EventId.make(`request-${id}`),
-      type: "runtime-request.updated",
-      threadId: thread.id,
-      occurredAt: at,
-      payload: {
-        id: requestId,
-        nodeId,
-        providerTurnId: null,
-        nativeRequestRef: null,
-        kind: "user_input",
-        status: "pending",
-        responseCapability: { type: "live", providerSessionId: "session" },
-        createdAt: at,
-        resolvedAt: null,
-      },
-    } as never);
-  };
+  const ask = (id: string) => askQuestion(thread, id);
   const box = page.getByTestId("composer-editor");
   const answer = page.getByRole("button", { name: "Answer", exact: true });
   await userEvent.click(box);
@@ -2980,6 +2983,48 @@ it("a question never takes the message box from a message or from another answer
   await expect
     .element(page.getByRole("button", { name: "Question Color?" }))
     .toHaveAttribute("aria-expanded", "false");
+});
+
+it("a picture pasted into an option's note goes out with the answer, named where it stands", async () => {
+  const history = threadWithHistory("note", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [run] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Answer 0 for note.")).toBeVisible();
+  askQuestion(thread, "Color");
+  await userEvent.click(page.getByRole("button", { name: "Add a note to Yes" }));
+  const note = page.getByRole("textbox", { name: "Note on Yes" });
+  await expect.element(note).toHaveFocus();
+  await userEvent.keyboard("like ");
+
+  const canvas = new OffscreenCanvas(4, 4);
+  canvas.getContext("2d");
+  const png = await canvas.convertToBlob({ type: "image/png" });
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([png], "shot.png", { type: "image/png" }));
+  note
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(note).toHaveTextContent("like shot.png");
+  await userEvent.keyboard("but red");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        answers: {
+          "0": expect.stringMatching(
+            /^Note on "Yes" \(not chosen\): like shot\.png \(attached image: "shot\.png"\)\s+but red$/,
+          ),
+        },
+        attachmentsByQuestionId: { "0": [expect.objectContaining({ name: "shot.png" })] },
+      }),
+    ),
+  );
 });
 
 it("a draft that could not be saved leaves the message box as it was", async () => {

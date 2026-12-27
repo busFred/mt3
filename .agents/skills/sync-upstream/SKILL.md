@@ -667,7 +667,7 @@ grep -n 'data-question-title' apps/web/src/components/chat/ComposerPendingUserIn
 ```
 
 **A question card in a narrow group** keeps its heading on one line, cut with "…", its buttons beside it
-as icons (the red Dismiss too), is as wide as the message box and has no box inside the box. Expect one
+as icons (the red Dismiss too), and has no box inside the box. Expect one
 line:
 
 ```bash
@@ -706,9 +706,12 @@ git grep -n 'typed text was set aside\|togglePendingUserInputOptionSelection\|se
 value counts. Notes stay through picks, **Next**, folding the question and a restart, and go to the message
 box with the other words when the question is lost. They are sent inside the words, one line each before the
 words for the whole question, such as `Note on "Skills page" (not chosen): not yet`, so no server or agent
-needs a new field. `questionAnswers.ts` alone writes and reads them. Expect passing tests and one file:
+needs a new field. `questionAnswers.ts` alone writes and reads them. A note is a small message box
+(`OptionNoteBox`): the tool row acts on it, and a picture pasted there stands in its words and goes along with the
+answer. Expect passing tests and one file:
 
 ```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pasted into an option"
 vp test run packages/shared/src/questionAnswers.test.ts apps/web/src/questionAnswers.test.ts apps/web/src/questionAttachments.test.ts
 git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 ```
@@ -726,11 +729,15 @@ vp test run apps/web/src/components/chat/questionWindow.logic.test.ts apps/web/s
 just after typing, it comes in as a yellow band with a plain **Answer** button, and no timer or send opens it.
 In the VS Code-like layout the tool row of the message box has the tabs **Answer** and **My message** at its
 right end while a question waits, also in the large view; the box then says "Comment on the whole question".
-Folding the card is the same as **My message**, and a folded question is a quiet row, not a yellow band. The
+Folding the card is the same as **My message**, and a folded question is a yellow row without a button. Every
+question is yellow here, also one the agent does not wait for. One line, 2 px, goes round what the user is
+writing: the question, the Answer tab and the box in yellow, or the My message tab and the box in the accent
+color; the tool row stays outside, and the open tab has a bold upper edge (`data-outlined`). The
 tabs, the arrow and Alt+Q (Ctrl+Q on a Mac) work for blocking questions too. Only the user moves the
 box: an open question stays open when another arrives, also a blocking one (`useQuestionPlaces`). A message
 sent while a blocking question waits is queued, never steered. An answered question's tab has a solid green
-mark. The band and the card are as wide as the message box in the VS Code-like layout, and the box in the large
+mark. In the VS Code-like layout everything that stands on the message box is 12 px narrower at each side, so it
+reads as a thing of its own, and no corner is round. The box in the large
 view has the box's own colors (`composerColorsClassName`). Upstream shows the question after 1.5 s without typing and has no way back. Expect passing tests and
 no line:
 
@@ -909,11 +916,19 @@ git grep -nE '^const MAX_GROW(TH|N_PX) =' -- apps/web/src/components/media/hover
 git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/components/chat
 ```
 
-**Several pictures of a sent message stand small, whole and numbered in one row** (VS Code-like layout):
+**The user can cite their own messages,** as they can the agent's. A click on the quote goes back to the
+message, and the agent is told that a quote can be either's words. Expect two lines:
+
+```bash
+git grep -n '<AssistantCitationSource$' -- apps/web/src/components/chat/TimelineUserMessageRow.tsx
+git grep -n 'readonly found: boolean' -- apps/web/src/components/chat/citationProcedure.ts
+```
+
+**The pictures of a sent message stand small and whole in one row, all of one size** (VS Code-like layout):
 frames of 106×80 px on white with the quiet border of the message box, never black, right-aligned, starting at picture 1; the row scrolls sideways when
 they don't fit, fades where it is cut, and a plain wheel still scrolls the chat. The order is that of the
 text, the same number stands on the picture's name in the text and in the message box, and a line below
-says "5 pictures". One picture alone and snapshots look as before. Upstream's cropped collage stays only in
+says "5 pictures". One picture alone has the same frame, without a number. Snapshots look as before. Upstream's cropped collage stays only in
 its own layout. Numbers and names are light blue with dark blue text, solid at every contrast setting, from
 one component (`PictureLabel.tsx`) for the text and the message box. Expect passing tests and two lines:
 

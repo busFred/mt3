@@ -186,6 +186,8 @@ export function useComposerAttachmentIntake(input: {
       readonly selection?: { start: number; end: number };
       readonly skipImageInlineChip?: boolean;
       readonly focus?: boolean;
+      /** Another text of the same answer, which gets the labels of the pictures. */
+      readonly note?: ComposerPromptEditorHandle | undefined;
       /** Opened by a caller whose own preparation (a recording, a file read) came first. */
       readonly addition?: AttachmentAddition;
     },
@@ -210,7 +212,8 @@ export function useComposerAttachmentIntake(input: {
     const threadId = activeThreadId;
     const imageAttachmentsGetChips =
       !options?.skipImageInlineChip &&
-      (options?.selection !== undefined ||
+      (options?.note !== undefined ||
+        options?.selection !== undefined ||
         projectSelectionRequired ||
         stripInlineContextReferences(promptRef.current).trim().length > 0);
 
@@ -513,7 +516,7 @@ export function useComposerAttachmentIntake(input: {
     // and drop it if a fallback insert mutates promptRef before the editor flushes.
     let pendingInsertion =
       imageAttachmentsGetChips && !insertedAny
-        ? composerEditorRef.current?.captureAttachmentInsertion()
+        ? (options?.note ?? composerEditorRef.current)?.captureAttachmentInsertion()
         : undefined;
     await keepDistinctFiles(applyLocalPathFallbacks());
     if (insertedAny) {

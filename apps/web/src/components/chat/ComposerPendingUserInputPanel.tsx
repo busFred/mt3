@@ -27,7 +27,6 @@ import { derivePendingUserInputProgress, takesOptionNotes } from "../../pendingU
 import { CheckboxMark } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
-import { Textarea } from "../ui/textarea";
 import { useCardRoom } from "./cardRoom";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -43,6 +42,7 @@ import {
   CitableCardText,
   type CiteText,
 } from "./QuestionCardContext";
+import { isOptionNote, OptionNoteBox } from "./OptionNoteBox";
 import { DismissQuestionButton, FoldQuestionButton } from "./QuestionButtons";
 
 interface PendingUserInputPanelProps {
@@ -171,7 +171,7 @@ function QuestionBand({
   if (isFolded) {
     return (
       <ComposerBanner.Attachment data-question-band="folded">
-        <ComposerBanner.Root variant="info">
+        <ComposerBanner.Root variant="attention">
           <ComposerBanner.Row
             render={<button type="button" disabled={disabled} />}
             aria-expanded="false"
@@ -676,11 +676,15 @@ export function QuestionOptions({
           />
         ) : null}
         {showsNote && readOnly ? (
-          <p className="ms-9 mb-1.5 border border-border bg-background px-2 py-1 text-sm whitespace-pre-wrap wrap-anywhere select-text sm:ms-8">
-            {note}
-          </p>
+          <ChatMarkdown
+            text={note}
+            cwd={cwd}
+            threadRef={threadRef}
+            lineBreaks
+            className="ms-9 mb-1.5 border border-border bg-background px-2 py-1 text-sm wrap-anywhere select-text sm:ms-8"
+          />
         ) : showsNote ? (
-          <OptionNoteField
+          <OptionNoteBox
             option={option.label}
             text={note}
             focus={writing === key}
@@ -697,58 +701,6 @@ export function QuestionOptions({
     );
   });
 }
-
-/** The user's words on one option. Empty again and left, it is gone. */
-function OptionNoteField({
-  option,
-  text,
-  focus,
-  disabled,
-  onChange,
-  onLeave,
-  onDone,
-}: {
-  option: string;
-  text: string;
-  focus: boolean;
-  disabled: boolean;
-  onChange: (text: string) => void;
-  onLeave: () => void;
-  onDone: () => void;
-}) {
-  const gt = useGT();
-  return (
-    <Textarea
-      rows={1}
-      size="sm"
-      autoFocus={focus}
-      disabled={disabled}
-      value={text}
-      data-option-note=""
-      aria-label={gt`Note on ${{ option }}`}
-      className="mb-1.5 ms-9 w-[calc(100%---spacing(9))] sm:ms-8 sm:w-[calc(100%---spacing(8))]"
-      onChange={(event) => onChange(event.currentTarget.value)}
-      onBlur={onLeave}
-      // Text goes into the note. A picture or a file goes on, into the answer.
-      onPaste={(event) => {
-        if (event.clipboardData.files.length === 0) event.stopPropagation();
-      }}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        const isDone = event.key === "Enter" && !event.shiftKey;
-        if (!isDone && (event.key !== "Escape" || text !== "")) return;
-        event.preventDefault();
-        // The card is in the message box's form, and Escape would close the large window.
-        event.stopPropagation();
-        onLeave();
-        onDone();
-      }}
-    />
-  );
-}
-
-const isOptionNote = (target: EventTarget | null) =>
-  target instanceof Element && target.matches("[data-option-note]");
 
 const NO_NOTES: Readonly<Record<string, OptionNote>> = {};
 
