@@ -420,7 +420,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   };
   const requestClosePanelTerminalStable = useStableCallback(requestClosePanelTerminal);
   const openTerminalIfClosed = () => {
-    if (!isDrawerTerminalShown(terminalUiState)) setTerminalOpen(true);
+    // An empty drawer opens with the terminal that is placed next.
+    if (!isDrawerTerminalShown(terminalUiState) && terminalUiState.terminalIds.length > 0) {
+      setTerminalOpen(true);
+    }
   };
   // A focused right-panel terminal takes the split/new/close chords; otherwise they act on the drawer.
   const shortcuts = {

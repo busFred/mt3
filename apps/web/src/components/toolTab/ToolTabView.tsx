@@ -105,7 +105,7 @@ export function ToolTabView({ threadRef, surfaceId, visible, focused }: ToolTabV
   const surface = current ?? (last?.id === surfaceId ? last : null);
   if (surface === null) return null;
   if (surface.kind === "pull-request-list" || surface.kind === "issue-list") {
-    return <ListTab kind={surface.kind} focused={focused} />;
+    return <ListTab threadRef={threadRef} kind={surface.kind} focused={focused} />;
   }
   return (
     <ToolSurface threadRef={threadRef} surface={surface} visible={visible} focused={focused} />

@@ -29,7 +29,6 @@ import {
   openListTab,
   openMachineTerminal,
   openSideChatInPane,
-  openTerminalIds,
   setThreadDrawerOpen,
 } from "../../chatPaneActions";
 import { chatTabKey, paneTabWindows, paneWindowId, type ToolTab } from "../../chatPaneLayout.logic";
@@ -90,6 +89,7 @@ import {
   useTerminalMachines,
   useTerminalStartLabel,
 } from "../terminal/terminalMachines";
+import { openTerminalIds } from "../terminal/threadDrawer";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import {
   MenuItem,

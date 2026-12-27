@@ -58,6 +58,7 @@ import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "./cha
 import { type ClosedView, useClosedViewStore } from "./closedViewStore";
 import { openCommandPalette } from "./commandPaletteBus";
 import { agentControlledBrowserCloseConfirmation } from "./components/ChatView.logic";
+import { openTerminalIds, setDrawerOpen } from "./components/terminal/threadDrawer";
 import { toastManager } from "./components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
@@ -66,7 +67,7 @@ import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
 import { focusActiveDrawerTerminal, focusTerminal } from "./lib/terminalFocus";
 import { requestWorkspaceFocus } from "./lib/workspaceFocus";
 import { readLocalApi } from "./localApi";
-import { followListLink, LIST_TABS_REF, type ListLink, type ListTabKind } from "./listTabs";
+import { followListLink, listTabsRef, type ListLink, type ListTabKind } from "./listTabs";
 import { hasNoThread, machineTerminalsRef } from "./machineTerminals";
 import { randomUUID } from "./lib/utils";
 import { readThreadPreviewState } from "./previewStateStore";
@@ -406,27 +407,21 @@ export function openMachineTerminal(
 
 /**
  * Shows the tab with every pull request or issue, in `paneId` or else the group in use. The one tab
- * a window has is shown again, with the row a link names.
+ * the main window or a workspace has is shown again, with the row a link names.
  */
 export function openListTab(
   { kind, search }: { readonly kind: ListTabKind; readonly search?: ListLink["search"] },
   paneId = paneIdInUse(),
 ): Promise<void> {
-  const tab: ToolTab = { kind: "tool", threadRef: LIST_TABS_REF, surfaceId: kind };
-  if (search) followListLink(kind, search, readToolSurface(tab) !== null);
-  const open = () => useRightPanelStore.getState().open(LIST_TABS_REF, kind);
-  if (paneId === null) open();
-  else openInPane(paneId, LIST_TABS_REF, open);
   const windowId = paneId === null ? paneWindowInUse() : paneWindowId(paneId);
+  const threadRef = listTabsRef(paneWindowSpace(currentPaneLayouts(), windowId));
+  const tab: ToolTab = { kind: "tool", threadRef, surfaceId: kind };
+  if (search) followListLink(threadRef, kind, search, readToolSurface(tab) !== null);
+  const open = () => useRightPanelStore.getState().open(threadRef, kind);
+  if (paneId === null) open();
+  else openInPane(paneId, threadRef, open);
   return mainRouter ? showPaneTab(mainRouter, tab, { windowId }) : Promise.resolve();
 }
-
-/** The terminals a thread has in its tabs. */
-export const openTerminalIds = (threadRef: ScopedThreadRef): ReadonlyArray<string> =>
-  selectThreadRightPanelState(
-    useRightPanelStore.getState().byThreadKey,
-    threadRef,
-  ).surfaces.flatMap((surface) => (surface.kind === "terminal" ? surface.terminalIds : []));
 
 /** Opens the drawer below a thread's chat and goes to that chat, or closes the drawer. */
 export function setThreadDrawerOpen(
@@ -435,7 +430,7 @@ export function setThreadDrawerOpen(
   windowId: number,
   open: boolean,
 ) {
-  useTerminalUiStateStore.getState().setTerminalOpen(threadRef, open);
+  setDrawerOpen(threadRef, open);
   if (!open) return;
   void showThreadChat(router, threadRef, windowId);
   focusActiveDrawerTerminal(threadRef);

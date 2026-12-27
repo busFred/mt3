@@ -15,14 +15,20 @@ interface ListTabSearches {
 }
 export type ListTabKind = keyof ListTabSearches;
 
-/** Whose the tabs with every pull request and every issue are: no chat's, and no machine's. */
-export const LIST_TABS_REF = scopeThreadRef(
-  EnvironmentId.make("list-tabs"),
-  ThreadId.make("list-tabs"),
-);
+const LIST_TABS = EnvironmentId.make("list-tabs");
+
+/**
+ * Whose the tabs with every pull request and every issue are: no chat's, and no machine's. The main
+ * window and each workspace have their own, so opening one never takes it from another window.
+ */
+export const listTabsRef = (workspaceId: string | null): ScopedThreadRef =>
+  scopeThreadRef(
+    LIST_TABS,
+    ThreadId.make(workspaceId === null ? "list-tabs" : `list-tabs:${workspaceId}`),
+  );
 
 export const isListTabs = (ref: ScopedThreadRef | null | undefined): boolean =>
-  ref?.environmentId === LIST_TABS_REF.environmentId;
+  ref?.environmentId === LIST_TABS;
 
 const PATHS = {
   "/pull-requests": "pull-request-list",
@@ -48,10 +54,26 @@ const NO_ROW = {
   },
 } as const;
 
-/** Null until a tab is first opened in this run; then the page's saved filters are read. */
-export const useListTabStore = create<{ [Kind in ListTabKind]: ListTabSearches[Kind] | null }>(
-  () => ({ "pull-request-list": null, "issue-list": null }),
-);
+type SearchesOfTabs = Partial<ListTabSearches>;
+
+/** By whose tabs they are. Empty until one is opened in this run; then its saved filters are read. */
+export const useListTabStore = create<Readonly<Record<string, SearchesOfTabs>>>(() => ({}));
+
+export const listTabSearch = <Kind extends ListTabKind>(
+  state: Readonly<Record<string, SearchesOfTabs>>,
+  { threadId }: ScopedThreadRef,
+  kind: Kind,
+): ListTabSearches[Kind] | undefined => state[threadId]?.[kind];
+
+export function setListTabSearch<Kind extends ListTabKind>(
+  { threadId }: ScopedThreadRef,
+  kind: Kind,
+  update: (search: ListTabSearches[Kind] | undefined) => ListTabSearches[Kind],
+): void {
+  useListTabStore.setState((state) => ({
+    [threadId]: { ...state[threadId], [kind]: update(state[threadId]?.[kind]) },
+  }));
+}
 
 const namesRow = (search: Readonly<Record<string, unknown>>) =>
   search.number !== undefined || search.key !== undefined || search.selectedUrl !== undefined;
@@ -61,18 +83,18 @@ const namesRow = (search: Readonly<Record<string, unknown>>) =>
  * link names.
  */
 export function followListLink(
+  ref: ScopedThreadRef,
   kind: ListTabKind,
   search: Readonly<Record<string, unknown>>,
   isOpen: boolean,
 ): void {
-  useListTabStore.setState((state) => {
-    const current = state[kind];
-    if (!isOpen || current === null) return { [kind]: search };
-    if (!namesRow(search)) return state;
+  setListTabSearch(ref, kind, (current) => {
+    if (!isOpen || current === undefined) return search as unknown as ListTabSearches[ListTabKind];
+    if (!namesRow(search)) return current;
     const row = Object.fromEntries(
       Object.keys(NO_ROW[kind]).map((name) => [name, search[name]] as const),
     );
-    return { [kind]: { ...current, ...row } };
+    return { ...current, ...row };
   });
 }
 
