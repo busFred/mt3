@@ -344,6 +344,14 @@ git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- ap
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```
 
+**Settling a session closes its tab** (`closeTabOnSettle`, on), snoozing keeps it (`closeTabOnSnooze`, off), and
+archiving always closes it, without opening a new session. Only the user's own action does this, never an automatic
+one or an agent's. Undo brings the tab back. Expect three lines:
+
+```bash
+git grep -n 'closeDoneSessionTab(router' -- apps/web/src/hooks/useThreadActions.ts
+```
+
 **Pull requests and issues are tabs of the "+" menu in the VS Code-like layout,** R and I there, and never
 pages over the window. The palette, a link and their addresses open the same tab in the window that asked;
 a window has one of each, and a second opening only shows it, with its filters as they are. The other

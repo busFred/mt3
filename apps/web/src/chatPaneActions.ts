@@ -1485,6 +1485,28 @@ export async function closeChatTab(
   requestPaneFocus(windowId);
 }
 
+/** Closes a session's chat in every window, once the user is done with it. False without a tab. */
+export async function closeThreadChat(router: AnyRouter, threadRef: ScopedThreadRef) {
+  const target = threadChatTarget(threadRef);
+  let closed = false;
+  for (const windowId of paneWindowIds(currentPaneLayouts())) {
+    const pane = findChatPane(currentChatPaneLayout(windowId), target);
+    if (!pane) continue;
+    closed = true;
+    if (pane.activeTabKey === chatTabKey(target)) await closeChatTab(router, pane, target);
+    else closeHiddenChats(pane.id, [target]);
+  }
+  return closed;
+}
+
+/** Undoes `closeThreadChat`. */
+export async function reopenThreadChat(router: AnyRouter, threadRef: ScopedThreadRef) {
+  if (isChatOpenInPanes(threadRef)) return;
+  const state = restoreClosedTab(router, { kind: "chat", threadRef });
+  if (state === null) return;
+  await (mainRouter ?? router).navigate({ ...chatPaneRoute(threadChatTarget(threadRef)), state });
+}
+
 /** Closes any tab as the user does, from its button or the close shortcut. */
 export function closePaneTabByUser(router: AnyRouter, pane: ChatPane, tab: PaneTab) {
   if (isChatTab(tab)) void closeChatTab(router, pane, tab);

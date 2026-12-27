@@ -197,6 +197,8 @@ export const CLIENT_SETTING_TRAVEL = {
   browserCustomSearchUrl: "power",
   browserAutoShowFloatingPreview: "shared",
   confirmQuit: "shared",
+  closeTabOnSettle: "shared",
+  closeTabOnSnooze: "shared",
   confirmThreadArchive: "shared",
   confirmTerminalClose: "shared",
   confirmThreadDelete: "shared",

@@ -44,6 +44,7 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
+- **Tabs** (VS Code-like layout): Settling a session closes its tab, and the next tab shows. Snoozing keeps the tab. Change both in **Settings → Sessions → Settle and archive → Close the tab after**. Only your own click or shortcut closes a tab, not a session that settles by itself. Archiving always closes the tab. **Undo** opens the tab again.
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Sessions → New sessions → Title instructions** (choose **⋯** there to make them different for a project).
 
