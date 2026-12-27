@@ -64,7 +64,7 @@ In the desktop app, drag a tab onto **New window**, which shows at the bottom of
 
 ### Workspace windows
 
-A workspace has a window of its own with a session list. Its name stands above the list; **⋯** beside it has **Edit** and **Delete workspace**. While the list is closed, point at the button that opens it to read the name. A session can be open there and in the main window at once: both show the same messages and unsent text.
+A workspace has a window of its own with a session list. Its name stands above the list; **⋯** beside it has **Edit** and **Delete workspace**. While the list is closed, point at the button that opens it to read the name. The line along the top edge and the button of the list have the workspace's color; change it with **Edit**. A session can be open there and in the main window at once: both show the same messages and unsent text.
 
 - Make one with **＋** beside **Workspaces** in the session list. Tick its projects: a project is one row, and ticking it covers its copies on all your machines, also ones you add later. Two different repositories with the same name show their owner. The suggested name follows the ticked projects until you type one.
 - Tick **No project**, the last row, for every session without a project, on all your machines and also later ones. Without it, such a session joins only when you add it or start it in the workspace's window.

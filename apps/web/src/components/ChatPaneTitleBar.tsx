@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { workspaceMark } from "@t3tools/shared/workspaces";
 import { useGT } from "gt-react";
 import * as Atom from "effect/reactivity/Atom";
 import { createContext, useLayoutEffect, useRef } from "react";
@@ -8,6 +9,8 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarTrigger, useSidebar } from "./ui/sidebar";
 import { observeResize } from "../lib/observeResize";
+import { useWorkspace } from "../workspaces/data";
+import { useWorkspaceWindow } from "../workspaces/windows";
 
 export const EMPTY_CHAT_PANE_ATOM = Atom.make(null);
 
@@ -36,7 +39,7 @@ export function titleBarStripStyle(
   };
 }
 
-function SidebarToggle({ name }: { name: string | undefined }) {
+function SidebarToggle({ name, fill }: { name: string | undefined; fill: string | undefined }) {
   const gt = useGT();
   const { open } = useSidebar();
   const shortcut = shortcutLabelForCommand(
@@ -46,7 +49,12 @@ function SidebarToggle({ name }: { name: string | undefined }) {
   return (
     <SharedTooltipTrigger
       render={
-        <SidebarTrigger variant="ghost" className="me-1.5" aria-label={gt`Toggle main sidebar`} />
+        <SidebarTrigger
+          variant="ghost"
+          fill={fill}
+          className="me-1.5"
+          aria-label={gt`Toggle main sidebar`}
+        />
       }
       label={
         <>
@@ -77,6 +85,8 @@ export function ChatPaneTitleBar({
   /** What the list is about, which its button tells while the list is closed. */
   name?: string | undefined;
 }) {
+  const workspace = useWorkspace(useWorkspaceWindow());
+  const color = workspace === null ? undefined : workspaceMark(workspace).color;
   const bar = useRef<HTMLElement>(null);
   const left = useRef<HTMLDivElement>(null);
   const right = useRef<HTMLDivElement>(null);
@@ -114,7 +124,7 @@ export function ChatPaneTitleBar({
         {hasSidebar ? (
           <>
             <span className="w-(--workspace-controls-left) shrink-0" />
-            <SidebarToggle name={name} />
+            <SidebarToggle name={name} fill={color} />
           </>
         ) : (
           <span className="shrink-0 [[data-popout-window-buttons]_&]:w-[var(--desktop-window-controls-inset,90px)]" />
@@ -129,6 +139,14 @@ export function ChatPaneTitleBar({
             : "w-3 wco:w-(--workspace-native-controls-inset)",
         )}
       />
+      {color === undefined ? null : (
+        <div
+          aria-hidden
+          data-workspace-line=""
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1 forced-color-adjust-none"
+          style={{ backgroundColor: color }}
+        />
+      )}
     </header>
   );
 }

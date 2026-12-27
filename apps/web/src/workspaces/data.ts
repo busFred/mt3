@@ -8,7 +8,10 @@ import {
   hasRoomForThreads,
   readWorkspaceRecords,
   removeWorkspace,
+  type WorkspaceColor,
+  WORKSPACE_COLORS,
   type WorkspaceEntryChange,
+  workspaceMark,
   type WorkspaceRecord,
   writeWorkspace,
 } from "@t3tools/shared/workspaces";
@@ -86,6 +89,15 @@ const changesAtom = Atom.make((get) => ({
 export const subscribeWorkspaces = (listener: () => void): (() => void) =>
   appAtomRegistry.subscribe(changesAtom, listener);
 
+/** For a new workspace: one no other has, as long as there is one. */
+export function freeWorkspaceColor(): WorkspaceColor {
+  const used = readWorkspaces().map((workspace) => workspaceMark(workspace).color);
+  const uses = (color: WorkspaceColor) =>
+    used.filter((other) => other === WORKSPACE_COLORS[color]).length;
+  const colors = Object.keys(WORKSPACE_COLORS) as Array<WorkspaceColor>;
+  return colors.reduce((best, color) => (uses(color) < uses(best) ? color : best));
+}
+
 export function createWorkspace({ threads = [], ...input }: WorkspaceInput): WorkspaceId {
   const id = randomUUID();
   const items = new Set(threads.flatMap((threadKey) => threadItem(threadKey) ?? []));
@@ -98,6 +110,7 @@ export function createWorkspace({ threads = [], ...input }: WorkspaceInput): Wor
 function entryChange(change: WorkspaceChange): WorkspaceEntryChange | null {
   switch (change.kind) {
     case "name":
+    case "color":
       return change;
     case "addProject":
       return { kind: "project", project: change.project };

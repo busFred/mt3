@@ -9,6 +9,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type WorkspaceColor, workspaceMark } from "@t3tools/shared/workspaces";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { XIcon, MessageSquareDashedIcon } from "lucide-react";
 import { useState } from "react";
@@ -27,7 +28,7 @@ import { Input } from "../components/ui/input";
 import { cn } from "../lib/utils";
 import { useQuietThreadShells } from "../state/entities";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
-import { createWorkspace, editWorkspace, useWorkspace } from "./data";
+import { createWorkspace, editWorkspace, freeWorkspaceColor, useWorkspace } from "./data";
 import {
   addThreadChanges,
   projectChanges,
@@ -43,6 +44,7 @@ import { SessionPicker } from "./SessionPicker";
 import { checkRoom } from "./threadMenu";
 import type { Workspace, WorkspaceId } from "./types";
 import { useSidebarWorkspaceProjects } from "./useWorkspaceProjects";
+import { WorkspaceColorField } from "./WorkspaceColorField";
 import { workspaceNameField } from "./workspaceName.logic";
 
 const NO_PROJECTS = { projects: [] };
@@ -80,6 +82,9 @@ export function WorkspaceDialog({
   // Null until the user types: until then the field shows the workspace's name now, which another
   // machine can change meanwhile, or the suggestion.
   const [typedName, setTypedName] = useState<string | null>(null);
+  const [newColor] = useState(freeWorkspaceColor);
+  const [pickedColor, setPickedColor] = useState<WorkspaceColor | null>(null);
+  const color = pickedColor ?? workspace?.color ?? (workspace === null ? newColor : undefined);
 
   const order = [...changed.keys()];
   const changeOf = (row: ProjectRow<SidebarProjectSnapshot>) =>
@@ -176,6 +181,7 @@ export function WorkspaceDialog({
     if (workspace === null) {
       const id = createWorkspace({
         name,
+        color: color ?? newColor,
         projects: [
           ...tickedRows.flatMap((row) =>
             workspaceProjectsOf(row.groups[0].displayName, row.projects, machineLabel),
@@ -190,6 +196,9 @@ export function WorkspaceDialog({
     }
     const changes = [
       ...(name === workspace.name ? [] : [{ kind: "name" as const, name }]),
+      ...(pickedColor === null || pickedColor === workspace.color
+        ? []
+        : [{ kind: "color" as const, color: pickedColor }]),
       ...projectChanges(
         workspace,
         rows.map((row) => ({
@@ -243,6 +252,12 @@ export function WorkspaceDialog({
                 onChange={(event) => setTypedName(event.currentTarget.value)}
               />
             </label>
+            <WorkspaceColorField
+              value={
+                workspaceMark({ id: workspace?.id ?? "", name, ...(color && { color }) }).color
+              }
+              onChange={setPickedColor}
+            />
             <h3 className="mt-4 mb-1 text-sm font-medium">
               <T>Projects</T>
             </h3>

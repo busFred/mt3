@@ -456,6 +456,17 @@ grep -n '<WorkspaceHeading' apps/web/src/components/Sidebar.tsx
 grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
 ```
 
+**A workspace has a color,** one of six dark ones, chosen where it is edited: a line along the top edge of
+its windows and the ground of the button for its list, nothing else in the window. A workspace nobody
+gave a color gets one from its id, the same on every computer. A window without a workspace has neither.
+The taskbar and the tray take the color and the two letters from `workspaceMark`. Expect a passing test
+and one line:
+
+```bash
+vp test run packages/shared/src/workspaces.test.ts -t 'chosen color'
+grep -n 'data-workspace-line' apps/web/src/components/ChatPaneTitleBar.tsx
+```
+
 **Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open
 one, flush with the left edge. The rest of their row, the Workspaces band and a workspace's name are one
 darker gray made from the list's color (`sidebar-divider-ground`); the lighter band is for projects and
@@ -1040,8 +1051,8 @@ vp test run apps/web/src/workspaces/members.test.ts -t 'without a project'
 grep -n 'key: "no-project//all"' apps/web/src/workspaces/members.ts
 ```
 
-**Workspaces are the same on all the owner's computers**, and the newest change of each name, project
-or thread wins, so two edits at once both stay. Open tabs and window positions stay per computer.
+**Workspaces are the same on all the owner's computers**, and the newest change of each name, color,
+project or thread wins, so two edits at once both stay. Open tabs and window positions stay per computer.
 Agents are not restricted by a workspace. Expect passing tests, and nothing from the other two lines:
 
 ```bash

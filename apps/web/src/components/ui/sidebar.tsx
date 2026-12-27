@@ -451,7 +451,17 @@ function Sidebar({
   );
 }
 
-function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
+function SidebarTrigger({
+  className,
+  onClick,
+  fill,
+  style,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "style"> & {
+  /** A dark color to stand on, under a white icon. */
+  readonly fill?: string | undefined;
+  readonly style?: React.CSSProperties;
+}) {
   const { toggleSidebar } = useSidebar();
   const isOpen = useSidebarVisibility();
 
@@ -459,8 +469,11 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
     <Button
       className={cn(
         "size-[var(--workspace-titlebar-control-size)]! [-webkit-app-region:no-drag]",
+        fill !== undefined &&
+          "text-white! [--control-icon-color:currentColor] hover:brightness-115",
         className,
       )}
+      style={fill === undefined ? style : { ...style, backgroundColor: fill }}
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
       aria-pressed={isOpen}
