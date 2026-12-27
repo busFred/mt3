@@ -85,6 +85,7 @@ import {
   formatComposerContextReference,
   threadContextRecord,
   toKindScopedComposerContextId,
+  collectComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
@@ -109,6 +110,7 @@ import {
   terminalContextRecord,
   threadContextReference,
   environmentContextReference,
+  imageContextReference,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { readThreadShell } from "~/state/entities";
@@ -4091,6 +4093,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
 
+  const nameImageInTextStable = useStableCallback((image: ComposerImageAttachment) => {
+    if (speechInput.freezesEditor) return;
+    const reference = imageContextReference(image, pictureNumbers.get(image.id));
+    const named = collectComposerContextReferences(promptRef.current).find(
+      ({ contextId }) => contextId === reference.contextId,
+    );
+    const editor = noteTarget?.editorRef.current ?? composerEditorRef.current;
+    insertAttachmentReferences(
+      [named ? { ...reference, label: named.label } : reference],
+      undefined,
+      editor?.captureAttachmentInsertion(),
+    );
+  });
+
   const resolveFolderTarget = (trustSavedLoopback = true) =>
     folderDropTarget({
       trustSavedLoopback,
@@ -5369,6 +5385,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ],
   );
 
+  const editorLikeLayout = useLayoutMode() === "vscode";
   // Built outside the form's JSX so typing, which rebuilds that JSX, leaves them cached.
   const composerAttachmentMediaRow =
     !isComposerCollapsedMobile &&
@@ -5395,6 +5412,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onCopySnapshot={copyComposerSnapshotStable}
         onSaveImageEdit={saveComposerImageEditStable}
         onExpandImage={onExpandImage}
+        onNameImage={editorLikeLayout ? nameImageInTextStable : undefined}
         onFileOpen={onFileOpen}
         onRemoveImage={removeComposerImage}
         onRemoveFile={removeComposerFileFromDraft}
@@ -5436,7 +5454,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onAddSecret: canStorePastedSecrets ? addSecretFromMenu : undefined,
         }
       : null;
-  const editorLikeLayout = useLayoutMode() === "vscode";
   const showFormatBar = showsComposerFormatBar && !isComposerCollapsedMobile;
   const composerAttachButton =
     composerAttachActions && !showFormatBar ? (

@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
 import { useGT } from "gt-react";
@@ -193,7 +194,14 @@ export function ImageChipButton({
     return (
       <PictureLabel
         number={number}
-        render={button}
+        runsOn={inFull}
+        render={
+          inFull ? (
+            <ButtonPrimitive nativeButton={false} disabled={disabled} render={<span />} />
+          ) : (
+            button
+          )
+        }
         aria-label={number === undefined ? label : gt`Picture ${{ number }}. ${{ label }}`}
         {...props}
       >

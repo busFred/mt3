@@ -208,6 +208,7 @@ export function ComposerAttachmentMediaRow({
   attachmentDraftTarget,
   canOperateThread,
   onExpandImage,
+  onNameImage,
   onCopySnapshot,
   onSaveImageEdit,
   onFileOpen,
@@ -232,6 +233,8 @@ export function ComposerAttachmentMediaRow({
   readonly onCopySnapshot: (imageId: string) => Promise<void>;
   readonly onSaveImageEdit: (imageId: string, file: File) => Promise<EditedImage | null>;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
+  /** Puts the image's label into the text once more, where the caret is. */
+  readonly onNameImage: ((image: ComposerImageAttachment) => void) | undefined;
   readonly onFileOpen: (attachment: ChatFileAttachment) => void;
   readonly onRemoveImage: (imageId: string) => void;
   readonly onRemoveFile: (fileId: string) => void;
@@ -267,7 +270,10 @@ export function ComposerAttachmentMediaRow({
           const upload =
             ready && supportsAttachmentUploads ? uploadsByImageId[image.id] : undefined;
           const source = ready?.source;
-          const pictureNumber = pictureNumbers.get(image.id);
+          // One alone has no number in the text, but this is also the button for its label.
+          const pictureNumber =
+            pictureNumbers.get(image.id) ??
+            (onNameImage && tiles.length === 1 && source?.kind !== "snap-shot" ? 1 : undefined);
           const snapShotAnimationPending =
             source?.kind === "snap-shot" && pendingSnapShotIdSet.has(image.id);
           const snapShotArrival =
@@ -340,7 +346,23 @@ export function ComposerAttachmentMediaRow({
                   )}
                 />
               ) : null}
-              {pictureNumber === undefined ? null : (
+              {pictureNumber === undefined ? null : ready && onNameImage ? (
+                <SharedTooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={gt`Name picture ${{ number: pictureNumber }} in the text`}
+                      className="absolute start-0 top-0 cursor-pointer pe-1 pb-1 outline-none *:hover:bg-(--picture-edge) focus-visible:*:outline-2 focus-visible:*:outline-ring"
+                      // The caret and marked words stay where they are.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => onNameImage(ready)}
+                    />
+                  }
+                  label={gt`Name it in the text, where the cursor is`}
+                >
+                  <PictureNumber value={pictureNumber} />
+                </SharedTooltipTrigger>
+              ) : (
                 <PictureNumber
                   value={pictureNumber}
                   className="pointer-events-none absolute start-0 top-0"

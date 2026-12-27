@@ -865,6 +865,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     min-width: 0;
     padding-inline: 0.35em;
   }
+
+  /* The user's own words are part of the sentence, so they break over lines as it does. */
+  &[data-runs-on] {
+    display: inline;
+    box-decoration-break: clone;
+    cursor: pointer;
+
+    & > .picture-number,
+    & > .picture-label-name,
+    & [data-slot="context-chip-label"] {
+      display: inline;
+    }
+
+    [data-composer-chip-selected] > & {
+      background: color-mix(in srgb, Highlight 30%, var(--picture-surface));
+    }
+  }
 }
 
 /* The border of the message box around a picture, which stands on the lightest surface. */
