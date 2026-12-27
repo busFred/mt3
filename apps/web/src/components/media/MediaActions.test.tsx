@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   clipboard: vi.fn(),
   copyText: vi.fn(),
   menuFinished: null as (() => void) | null,
+  addToChat: undefined as ((readFile: () => Promise<File>) => Promise<void>) | undefined,
 }));
 
 vi.mock("gt-react", async (importOriginal) => {
@@ -23,6 +24,7 @@ vi.mock("gt-react", async (importOriginal) => {
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
   useCallback: <A,>(callback: A) => callback,
+  use: () => state.addToChat,
   useRef: <A,>(current: A) => ({ current }),
   useState: <A,>(initial: A) => [initial, () => {}],
 }));
@@ -120,6 +122,7 @@ beforeEach(() => {
   state.openFile.mockReset();
   state.copyText.mockReset().mockResolvedValue(true);
   state.menuFinished = null;
+  state.addToChat = undefined;
   class TestClipboardItem {
     constructor(readonly items: Record<string, Promise<Blob>>) {}
   }
@@ -184,3 +187,21 @@ it.each(["workspace-file"] as const)(
     expect(state.clipboard).not.toHaveBeenCalled();
   },
 );
+
+it("offers to add a picture to the chat only where there is a message box", async () => {
+  const source: MediaActionSource = {
+    kind: "image",
+    name: "a.png",
+    src: "https://host.test/a.png",
+  };
+  const offered = () => state.showMenu.mock.lastCall?.[0].map((item: { id: string }) => item.id);
+  openMenu(source);
+  await vi.waitFor(() => expect(offered()).not.toContain("add-to-chat"));
+
+  const addToChat = vi.fn().mockResolvedValue(undefined);
+  state.addToChat = addToChat;
+  state.showMenu.mockResolvedValue("add-to-chat");
+  openMenu(source);
+  await vi.waitFor(() => expect(addToChat).toHaveBeenCalledOnce());
+  expect(offered()[0]).toBe("add-to-chat");
+});

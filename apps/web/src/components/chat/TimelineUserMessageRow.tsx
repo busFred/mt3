@@ -80,6 +80,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
+import { MediaActions } from "../media/MediaActions";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
   buildAttachmentVideoAsset,
@@ -1066,41 +1067,50 @@ function UserTimelineRow({
             )}
           >
             {image.previewUrl ? (
-              <button
-                type="button"
-                className="block h-full w-full cursor-zoom-in"
-                {...hoverPreviewProps(image.previewUrl)}
-                aria-label={gt`Preview ${{ label: image.name }}`}
-                onClick={() => {
-                  const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot);
-                  if (!preview) return;
-                  ctx.onImageExpand(preview);
-                }}
+              <MediaActions
+                showTooltip={false}
+                source={{ kind: "image", name: image.name, src: image.previewUrl }}
               >
-                {/* Isolate the thumbnail raster from nearby activity repaints in Chromium. */}
-                {loneImage && image.source?.kind !== "snap-shot" ? (
-                  <LoneMessageImage
-                    name={image.name}
-                    mimeType={image.mimeType}
-                    src={image.previewUrl}
-                  />
-                ) : (
-                  <AttachmentImage
-                    name={image.name}
-                    mimeType={image.mimeType}
-                    src={image.previewUrl}
-                    alt={image.name}
-                    decoding="async"
-                    loading="lazy"
-                    className={cn(
-                      "block transform-gpu",
-                      standaloneMedia && image.source?.kind === "snap-shot"
-                        ? "h-auto max-h-48 w-auto min-w-24 max-w-full object-contain"
-                        : "size-full object-cover",
-                    )}
-                  />
-                )}
-              </button>
+                <button
+                  type="button"
+                  className="block h-full w-full cursor-zoom-in"
+                  {...hoverPreviewProps(image.previewUrl)}
+                  aria-label={gt`Preview ${{ label: image.name }}`}
+                  onClick={() => {
+                    const preview = buildExpandedImagePreview(
+                      regularImages,
+                      image.id,
+                      copySnapshot,
+                    );
+                    if (!preview) return;
+                    ctx.onImageExpand(preview);
+                  }}
+                >
+                  {/* Isolate the thumbnail raster from nearby activity repaints in Chromium. */}
+                  {loneImage && image.source?.kind !== "snap-shot" ? (
+                    <LoneMessageImage
+                      name={image.name}
+                      mimeType={image.mimeType}
+                      src={image.previewUrl}
+                    />
+                  ) : (
+                    <AttachmentImage
+                      name={image.name}
+                      mimeType={image.mimeType}
+                      src={image.previewUrl}
+                      alt={image.name}
+                      decoding="async"
+                      loading="lazy"
+                      className={cn(
+                        "block transform-gpu",
+                        standaloneMedia && image.source?.kind === "snap-shot"
+                          ? "h-auto max-h-48 w-auto min-w-24 max-w-full object-contain"
+                          : "size-full object-cover",
+                      )}
+                    />
+                  )}
+                </button>
+              </MediaActions>
             ) : (
               <div
                 className={cn(

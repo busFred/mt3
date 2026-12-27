@@ -21,7 +21,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
-import { useRef, useState, type ReactElement } from "react";
+import { createContext, use, useRef, useState, type ReactElement } from "react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
@@ -34,8 +34,11 @@ import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { canCopyFiles, copyFileToClipboard } from "../files/useFileCopy";
-import { downloadMedia, readMediaBlob, readMediaPng } from "./mediaContent";
+import { downloadMedia, readMediaBlob, readMediaPng, type AttachPreviewFile } from "./mediaContent";
 import { focusedClipboard } from "../../threadPopoutStore";
+
+/** Adds a picture or video of the conversation to the message box. Absent where there is none. */
+export const AddMediaToChatContext = createContext<AttachPreviewFile | undefined>(undefined);
 
 export interface MediaActionSource {
   readonly kind: "image" | "video";
@@ -164,8 +167,16 @@ export function MediaActions({
   showTooltip?: boolean;
 }) {
   const m = useMessages();
-  const { save, copyImage, canCopyFile, copyFile, canReadMedia, assertCanReadMedia } =
-    useMediaActions(source);
+  const {
+    save,
+    copyImage,
+    canCopyFile,
+    copyFile,
+    readAttachmentFile,
+    canReadMedia,
+    assertCanReadMedia,
+  } = useMediaActions(source);
+  const addToChat = use(AddMediaToChatContext);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const menuOpen = useRef(false);
   const reference = source.reference;
@@ -186,6 +197,9 @@ export function MediaActions({
         Boolean(focusedClipboard()?.write) &&
         typeof ClipboardItem !== "undefined";
       const items: ContextMenuItem<MediaActionId>[] = [];
+      if (addToChat) {
+        items.push({ id: "add-to-chat", label: m(msg("Add to chat")), disabled: unavailable });
+      }
       if (reference?.kind === "file") {
         items.push({ id: "copy-full-path", label: m(msg("Copy full path")) });
         if (reference.relativePath)
@@ -241,7 +255,9 @@ export function MediaActions({
             : action === "copy-url" && reference?.kind === "url"
               ? reference.url
               : undefined;
-      if (text !== undefined) {
+      if (action === "add-to-chat") {
+        await addToChat?.(readAttachmentFile);
+      } else if (text !== undefined) {
         const clipboardText =
           reference?.kind === "file" ? formatFilePathForClipboard(text, reference.path) : text;
         await writeTextToClipboard(
