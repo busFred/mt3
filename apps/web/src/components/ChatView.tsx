@@ -525,6 +525,7 @@ import ProjectScriptsControl, { useProjectScriptEditor } from "./ProjectScriptsC
 import { ThreadDetailsContext } from "./chat/ThreadDetailsUsage";
 import { ChatHeaderActions } from "./chat/ChatHeaderActions";
 import { OpenInPicker } from "./chat/OpenInPicker";
+import { DraftsControl } from "./chat/DraftsControl";
 import { HeldResultsControl } from "./chat/HeldResultsControl";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
@@ -4111,6 +4112,10 @@ export default function ChatView(props: ChatViewProps) {
     () => hasQueuedTurns || backgroundWorkHoldsCompletion(pendingBackgroundTasks),
   );
   const queuedRunsInTimeline = composerMounted ? null : queuedRunsControl;
+  const keepsDrafts =
+    isServerThread &&
+    canOperateThread &&
+    serverConfig?.environment.capabilities.sessionDrafts === true;
   // Above the composer the queue is already in view; only a queue at the end of the timeline is off screen.
   const scrollToEndSummary =
     [
@@ -4847,6 +4852,15 @@ export default function ChatView(props: ChatViewProps) {
                                       <BackgroundWorkBar key={routeThreadKey} item={workBar} />
                                     ) : null}
                                     {queuedRunsControl}
+                                    {keepsDrafts ? (
+                                      <DraftsControl
+                                        key={`drafts:${routeThreadKey}`}
+                                        environmentId={environmentId}
+                                        threadId={threadId}
+                                        isConnected={!activeEnvironmentUnavailable}
+                                        timestampFormat={timestampFormat}
+                                      />
+                                    ) : null}
                                   </>
                                 }
                                 bannerItems={
