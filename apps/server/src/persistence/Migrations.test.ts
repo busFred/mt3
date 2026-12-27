@@ -114,12 +114,14 @@ describe("runMigrations", () => {
         UNION ALL
         SELECT name FROM pragma_table_info('auth_sessions') WHERE name = 'renewal_window_json'
         UNION ALL
-        SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'auth_app_invites'
+        SELECT name FROM sqlite_master
+        WHERE type = 'table' AND name IN ('auth_app_invites', 'session_drafts')
       `;
-      assert.lengthOf(forkColumns, 3);
+      assert.lengthOf(forkColumns, 4);
 
       // With only the fork's step to run, the desktop still sees the started line finish.
       yield* sql`DROP TABLE auth_app_invites`;
+      yield* sql`DROP TABLE session_drafts`;
       const logged: Array<unknown> = [];
       const forkLogger = Logger.make(({ message }) => {
         logged.push(...(Array.isArray(message) ? message : [message]));

@@ -16,6 +16,7 @@ const missingParts = Effect.gen(function* () {
     readonly keptOnTasks: number;
     readonly gatePlaces: number;
     readonly lastThreads: number;
+    readonly sessionDrafts: number;
   }>`
     SELECT
       (SELECT COUNT(*) FROM pragma_table_info('auth_pairing_links')
@@ -31,7 +32,9 @@ const missingParts = Effect.gen(function* () {
       (SELECT COUNT(*) FROM pragma_table_info('scheduled_tasks')
         WHERE name = 'gate_place_json') AS "gatePlaces",
       (SELECT COUNT(*) FROM pragma_table_info('scheduled_tasks')
-        WHERE name = 'last_thread_id') AS "lastThreads"
+        WHERE name = 'last_thread_id') AS "lastThreads",
+      (SELECT COUNT(*) FROM sqlite_master
+        WHERE type = 'table' AND name = 'session_drafts') AS "sessionDrafts"
   `;
   return {
     pairingLifetime: row?.pairingLifetime === 0,
@@ -41,6 +44,7 @@ const missingParts = Effect.gen(function* () {
     keptOnTasks: row?.keptOnTasks === 0,
     gatePlaces: row?.gatePlaces === 0,
     lastThreads: row?.lastThreads === 0,
+    sessionDrafts: row?.sessionDrafts === 0,
   };
 });
 
@@ -53,7 +57,8 @@ export const forkSchemaPending = missingParts.pipe(
       missing.optOuts ||
       missing.keptOnTasks ||
       missing.gatePlaces ||
-      missing.lastThreads,
+      missing.lastThreads ||
+      missing.sessionDrafts,
   ),
 );
 
@@ -84,6 +89,25 @@ export const applyForkSchema = Effect.gen(function* () {
   // Where the last run went, for a task whose runs each start a thread of their own.
   if (missing.lastThreads) {
     yield* sql`ALTER TABLE scheduled_tasks ADD COLUMN last_thread_id TEXT`;
+  }
+  // Kept out of the events and projections, which agents and linked machines read.
+  if (missing.sessionDrafts) {
+    yield* sql`
+      CREATE TABLE session_drafts (
+        draft_id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        preview TEXT NOT NULL,
+        context_json TEXT,
+        attachments_json TEXT NOT NULL,
+        send_at TEXT,
+        sending_at TEXT,
+        attempt INTEGER NOT NULL DEFAULT 1,
+        revision INTEGER NOT NULL DEFAULT 1,
+        error TEXT,
+        created_at TEXT NOT NULL
+      )
+    `;
   }
   // The invite's pairing code lives in the secret store under `secret_name`.
   if (missing.appInvites) {
