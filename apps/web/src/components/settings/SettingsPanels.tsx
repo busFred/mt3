@@ -356,7 +356,9 @@ export function AboutVersionSection() {
       </>
     ) : updateState?.enabled === false && disabledReason === null ? (
       messages(manualUpdateGuidance)
-    ) : action === "download" || action === "install" ? (
+    ) : action === "install" ? (
+      gt`Update ready to install.`
+    ) : action === "download" ? (
       gt`Update available.`
     ) : (
       (disabledReason ?? gt`Current version of the application.`)
