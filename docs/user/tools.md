@@ -1,7 +1,7 @@
 # MCP servers and skills
 
 T3 Code can add MCP servers to the agent sessions on an environment and hide skills from its
-agents. Add, edit and remove servers in **Settings → Agents → Tools**, or ask an agent to add one: it asks you
+agents. Add, edit and remove servers in **Settings → Agents / Providers → Tools**, or ask an agent to add one: it asks you
 for any key in a private card. Either way, a value marked **Secret** goes to T3 Code's secret store,
 never into settings.json. You can also edit the environment's `<t3-home>/userdata/settings.json`
 (`~/.t3/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
@@ -11,7 +11,7 @@ The mobile app lists each server once for all your environments. Tap one to sign
 it to more environments. A server's saved secrets stay on the environment that has them, so adding it
 to another one asks for them again.
 
-**Found in your agents** in Settings → Agents → Tools lists the servers Claude, Codex, Grok Build, Kiro,
+**Found in your agents** in Settings → Agents / Providers → Tools lists the servers Claude, Codex, Grok Build, Kiro,
 GitHub Copilot, Antigravity and fx load from their own config files on that environment. **Add** copies one
 into T3 Code's list, so every agent gets it. `${NAME}` references come along; keys and other values
 written into the agent's config don't, so the form asks for them again. T3 Code never changes those
@@ -52,7 +52,7 @@ and the next settings save moves them to the secret store.
 
 Most servers that sign in with OAuth need nothing more: the first agent session that uses one shows
 a notice with a **Sign in** button. Some, such as Google's, only accept a client you registered with
-them yourself. In Settings → Agents → Tools, edit the server and fill in **OAuth client**, or give that
+them yourself. In Settings → Agents / Providers → Tools, edit the server and fill in **OAuth client**, or give that
 client's ID and secret under `oauth` in the file, the secret as a `${NAME}` variable or saved by an
 agent like any other key:
 
@@ -100,7 +100,7 @@ your settings allow or deny specific servers, your project sets `env` in Claude 
 flags change which servers or settings Claude loads.
 
 If a server must start right away, such as to watch files or open a port, edit it in
-**Settings → Agents → Tools** and turn on **Start with every session**. A server only one project uses has its
+**Settings → Agents / Providers → Tools** and turn on **Start with every session**. A server only one project uses has its
 own choice on the project's page.
 
 Set `"enabled": false` on a server to switch it off without removing it. The names `t3-code` and
@@ -147,7 +147,7 @@ hides.
 ## Send edited skills to every computer
 
 If you keep your skills in a plugin repository of your own, link it once with **Link repo** in
-**Settings → Agents → Skills**, on the computer that has it. After you save a file there, the page
+**Settings → Agents / Providers → Skills**, on the computer that has it. After you save a file there, the page
 shows **1 file not sent yet** and **Send to agents**.
 
 1. **Send to agents** looks for changes, here and on the remote. Files you saved here are ticked.

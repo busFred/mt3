@@ -13,7 +13,7 @@ T3 Code includes a built-in preview browser beside your conversation so you and 
 
 ## Profiles, viewports, and settings
 
-Configure defaults in **Settings → Agents → Browser**:
+Configure defaults in **Settings → Agents / Providers → Browser**:
 
 - **Profiles**: Maintain separate cookie/storage profiles, and choose the **Profile** new tabs use. Desktop users can copy signed-in cookies from Chrome, Safari, Firefox, Zen, or Helium ([Import browser sessions](./browser-import.md)).
 - **New tabs**: Set the **Size** (fill, or a phone/tablet size), the **Zoom**, and **Light or dark**.
@@ -22,12 +22,12 @@ Configure defaults in **Settings → Agents → Browser**:
 ## Pick elements, annotate, and record
 
 - **Element picker & annotations**: Pick elements or annotate regions on the page to attach them directly into the composer as inline context chips.
-- **Screen recordings**: Record browser interactions directly from the tab toolbar. Configure **Smoothness**, **Show key presses**, and **Show mouse clicks** in **Settings → Agents → Browser**.
+- **Screen recordings**: Record browser interactions directly from the tab toolbar. Configure **Smoothness**, **Show key presses**, and **Show mouse clicks** in **Settings → Agents / Providers → Browser**.
 
 ## Agent browser access
 
 Agents can open tabs, navigate, click, type, inspect accessibility snapshots, and take screenshots using T3 Code's `preview_*` tools.
 
-- Toggle **Settings → Agents → Browser → Agents can use the browser** (choose **⋯** to make it different for some machines or projects; takes effect when the next agent session starts). When it is off, T3 Code also stops turning on [Claude in Chrome](./providers-claude.md#claude-in-chrome) automatically. Your own Claude in Chrome settings, such as `--chrome`, still apply.
-- **Floating preview**: By default, agent-opened tabs float over chat, and closing the right panel floats its browser tab (**Settings → Agents → Browser → Show it when an agent opens it**). Turn this off to open agent tabs in the right panel instead and to close the panel without a float.
+- Toggle **Settings → Agents / Providers → Browser → Agents can use the browser** (choose **⋯** to make it different for some machines or projects; takes effect when the next agent session starts). When it is off, T3 Code also stops turning on [Claude in Chrome](./providers-claude.md#claude-in-chrome) automatically. Your own Claude in Chrome settings, such as `--chrome`, still apply.
+- **Floating preview**: By default, agent-opened tabs float over chat, and closing the right panel floats its browser tab (**Settings → Agents / Providers → Browser → Show it when an agent opens it**). Turn this off to open agent tabs in the right panel instead and to close the panel without a float.
 - **Take control**: Click **Take control** before interacting with an agent's tab, and release control when you want the agent to resume.

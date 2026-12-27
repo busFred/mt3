@@ -5,7 +5,7 @@ Run [Muse Code](https://dev.meta.ai/docs/muse-code) on your T3 Code server. Muse
 ## Set up Muse Code
 
 1. Install Muse Code on the server machine and run `muse login` as the user running T3 Code.
-2. Open **Settings → Agents → Accounts and models**, select the machine, and enable **Muse Code** (set **Program file** if not on `PATH`).
+2. Open **Settings → Agents / Providers → Accounts and models**, select the machine, and enable **Muse Code** (set **Program file** if not on `PATH`).
 
 > Note: Provider status does not verify login—if you are signed out, turns fail until you run `muse login` on the host.
 

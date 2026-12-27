@@ -40,7 +40,7 @@ Example for Git Bash on Windows (PowerShell, then fully quit and reopen T3 Code)
 
 When a command in a terminal on a Linux host opens a web page, such as `gh auth login --web` or a dev server's `--open`:
 
-- **Desktop app on that host**: the page follows **Open links in** (**Settings → Agents → Browser**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
+- **Desktop app on that host**: the page follows **Open links in** (**Settings → Agents / Providers → Browser**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
 - **Other hosts**, such as a server started with `t3` on a headless or remote machine: the page opens as a new tab in the thread's built-in browser, so you see it on web and mobile.
 - **A terminal without a chat**: the page opens in that machine's own browser, and the terminal prints its address.
 

@@ -8,7 +8,7 @@ On web and desktop, Settings open in a window of their own, or in a browser tab 
 - **What a project or machine has of its own**: Open it in **Settings → Projects and Git → Projects** or **Settings → Machines → My machines**. **Different from everywhere** lists its values, and **Same as everywhere** takes one back.
 - **Mobile**: Use the header filter to choose which environment(s) and project you are editing.
 - **Inheritance order**: `Project override` → `Environment setting` → `t3.json` in the repo → `Built-in default`. Leave a setting on **Inherit** to defer to the next tier.
-- **Per-project providers**: Open the account in **Settings → Agents → Accounts and models** and choose **⋯** beside **Use … in T3 Code** to turn it on or off for one project. Running turns finish; no new turns start on a disabled provider.
+- **Per-project providers**: Open the account in **Settings → Agents / Providers → Accounts and models** and choose **⋯** beside **Use … in T3 Code** to turn it on or off for one project. Running turns finish; no new turns start on a disabled provider.
 
 ## Pin and archive projects
 
@@ -51,7 +51,7 @@ Enable **Settings → Projects and Git → Git and pull requests → Pull automa
 
 ## Scheduled tasks and webhooks
 
-Create and manage scheduled tasks in **Settings → Agents → Automations** (web and desktop), in the [**Scheduled tasks** tab](./appearance.md) (VS Code-like layout) or **Settings → Scheduled tasks** (mobile).
+Create and manage scheduled tasks in **Settings → Agents / Providers → Automations** (web and desktop), in the [**Scheduled tasks** tab](./appearance.md) (VS Code-like layout) or **Settings → Scheduled tasks** (mobile).
 
 - **Schedules**: Recurring fixed-time schedules use the target environment's time zone. **Once** uses your local time zone (runs on reconnect if offline).
 - **Destination**: Choose **Starts a new session**, **Continues the same session**, or **Same session, starting fresh**. Deleting a target thread deletes tasks bound to it.

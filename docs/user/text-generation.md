@@ -6,7 +6,7 @@ By default, a coding agent handles these tasks by starting a session per request
 
 ## Add a text generator
 
-Choose **Add** beside **Text models** in **Settings → Agents → Accounts and models** (**Add text generator** on mobile; stored per environment; API keys support [Secrets](./secrets.md)):
+Choose **Add** beside **Text models** in **Settings → Agents / Providers → Accounts and models** (**Add text generator** on mobile; stored per environment; API keys support [Secrets](./secrets.md)):
 
 - **OpenAI** or **Anthropic**: Enter an API key.
 - **OpenRouter**: Enter an OpenRouter API key to use any model it serves.
