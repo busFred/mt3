@@ -2137,7 +2137,7 @@ export default function ThreadTerminalDrawer({
   const resizeHandle = isPanel ? null : (
     <div className="relative z-46 h-0 shrink-0">
       <div
-        className="absolute inset-x-0 -top-1 h-1.5 cursor-row-resize touch-none any-pointer-coarse:-top-2 any-pointer-coarse:h-3"
+        className="absolute inset-x-0 -top-1 h-1.5 cursor-row-resize touch-none any-pointer-coarse:-top-2 any-pointer-coarse:h-2.5"
         onPointerDown={handleResizePointerDown}
         onPointerMove={handleResizePointerMove}
         onPointerUp={handleResizePointerEnd}
