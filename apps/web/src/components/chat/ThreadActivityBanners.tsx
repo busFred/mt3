@@ -326,7 +326,7 @@ function backgroundWorkNowItem(
     );
   const stop = input.showStop ? (
     <HarmInlineButton
-      target={input.threadId}
+      target={[input.threadId, ...input.tasks.map(({ taskId }) => taskId).sort()].join(" ")}
       hint={
         rows.length === 1
           ? resolve(msg("Still running. Click again to stop it."))
