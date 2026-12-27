@@ -12,6 +12,7 @@ export const WRITE_CLIPBOARD_PNG_CHANNEL = "desktop:write-clipboard-png";
 export const COPY_FILE_CHANNEL = "desktop:copy-file";
 export const OPEN_SYSTEM_SETTINGS_CHANNEL = "desktop:open-system-settings";
 export const PROBE_REMOTE_EDITORS_CHANNEL = "desktop:probe-remote-editors";
+export const READ_VS_CODE_THEME_CHANNEL = "desktop:read-vs-code-theme";
 export const PROBE_REMOTE_FILE_MANAGER_CHANNEL = "desktop:probe-remote-file-manager";
 export const OPEN_REMOTE_FOLDER_CHANNEL = "desktop:open-remote-folder";
 export const GET_COMPUTER_SETUP_CHANNEL = "desktop:get-computer-setup";

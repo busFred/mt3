@@ -8,6 +8,7 @@ import {
   DesktopRemoteFileManagerSchema,
   DesktopRemoteFolderInputSchema,
   DesktopRemoteFolderResultSchema,
+  DesktopVsCodeThemeSchema,
   DesktopThemeSchema,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
@@ -45,6 +46,7 @@ import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as RemoteFolder from "../../shell/RemoteFolder.ts";
+import { findVsCodeTheme } from "../../shell/VsCodeTheme.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
@@ -612,6 +614,16 @@ export const openRemoteFolder = DesktopIpc.makeIpcMethod({
   payload: DesktopRemoteFolderInputSchema,
   result: DesktopRemoteFolderResultSchema,
   handler: RemoteFolder.openRemoteFolder,
+});
+
+export const readVsCodeTheme = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.READ_VS_CODE_THEME_CHANNEL,
+  payload: Schema.String,
+  result: Schema.NullOr(DesktopVsCodeThemeSchema),
+  handler: Effect.fn("desktop.ipc.window.readVsCodeTheme")(function* (name) {
+    const { homeDirectory } = yield* DesktopEnvironment.DesktopEnvironment;
+    return yield* findVsCodeTheme(homeDirectory, name);
+  }),
 });
 
 export const pasteAsText = DesktopIpc.makeIpcMethod({

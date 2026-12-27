@@ -392,6 +392,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   probeRemoteEditors: () => ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL, undefined),
   probeRemoteFileManager: () =>
     ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_FILE_MANAGER_CHANNEL, undefined),
+  readVsCodeTheme: (name) => ipcRenderer.invoke(IpcChannels.READ_VS_CODE_THEME_CHANNEL, name),
   openRemoteFolder: (input) => ipcRenderer.invoke(IpcChannels.OPEN_REMOTE_FOLDER_CHANNEL, input),
   getComputerSetup: () => ipcRenderer.invoke(IpcChannels.GET_COMPUTER_SETUP_CHANNEL),
   changeComputerSetup: (change) =>

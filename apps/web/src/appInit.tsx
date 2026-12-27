@@ -38,6 +38,7 @@ import {
 import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
+import { startInstalledVsCodeThemes } from "./installedVsCodeTheme";
 import { startThemeBackground } from "./themeBackground";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
@@ -303,6 +304,7 @@ function startMainWindowServices(router: AppRouter): void {
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
   startDefaultThemeAdoption();
+  startInstalledVsCodeThemes();
   startModelPreferencesMigration();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();

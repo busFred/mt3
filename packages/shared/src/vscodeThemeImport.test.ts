@@ -223,7 +223,7 @@ describe("VS Code theme import", () => {
         // 70 % of the active one is #666869 here, a little too faint to read.
         tabInactiveForeground: "#646566",
         tabBorder: "#f3f3f3",
-        composerBackground: "#ffffff",
+        composerBackground: "#e8ebec",
         composerForeground: "#14161b",
         composerPlaceholder: "#5c5e64",
         composerBarBackground: "#f3f3f3",
@@ -236,7 +236,7 @@ describe("VS Code theme import", () => {
     expect(parseThemeFile(file).workbench).toEqual(theme.workbench);
   });
 
-  it("colors the message box as VS Code colors its inputs", () => {
+  it("colors the message box as VS Code colors its editor", () => {
     const composerOf = (type: string, colors: Record<string, string>) =>
       parseVsCodeThemeFile({ name: "Box", type, colors }).workbench?.[
         type.endsWith("ark") || type === "hc-black" ? "dark" : "light"
@@ -252,14 +252,14 @@ describe("VS Code theme import", () => {
         "sideBarTitle.background": "#cfcfcf",
       }),
     ).toMatchObject({
-      composerBackground: "#fafafa",
+      composerBackground: "#e8ebec",
       // Moved from #cccccc until it reads at 4.5:1.
-      composerPlaceholder: "#737373",
+      composerPlaceholder: "#6a6a6a",
       composerBorder: "#bbbbbb",
       composerBarBackground: "#cfcfcf",
     });
     expect(composerOf("dark", { "editor.background": "#1f1f1f" })).toMatchObject({
-      composerBackground: "#3c3c3c",
+      composerBackground: "#1f1f1f",
       composerBarBackground: "#252526",
     });
     expect(composerOf("hc-black", { "editor.background": "#000000" })).toMatchObject({
@@ -268,18 +268,18 @@ describe("VS Code theme import", () => {
     });
   });
 
-  it("gives a theme imported earlier the default box and its own sidebar color", () => {
+  it("gives a theme imported earlier a box in its editor's color", () => {
     const { colors } = parseVsCodeThemeFile({
       name: "Gray",
       colors: { "editor.background": "#e8ebec", "sideBar.background": "#dbdbdb" },
     });
-    const earlier = { tabsBackground: "#dddddd" };
-    expect(withComposerThemeColors(earlier, colors, "light")).toMatchObject({
-      ...earlier,
-      composerBackground: "#ffffff",
+    const earlier = { tabsBackground: "#dddddd", composerBackground: "#ffffff" };
+    expect(withComposerThemeColors(earlier, colors)).toMatchObject({
+      tabsBackground: "#dddddd",
+      composerBackground: "#e8ebec",
       composerBarBackground: "#dbdbdb",
     });
-    expect(withComposerThemeColors(undefined, colors, "light")).toBeUndefined();
+    expect(withComposerThemeColors(undefined, colors)).toBeUndefined();
   });
 
   it("pairs light and dark files from one family into dual-mode themes", () => {

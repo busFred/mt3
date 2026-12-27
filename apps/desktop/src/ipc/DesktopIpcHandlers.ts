@@ -69,6 +69,7 @@ import {
   checkSystemPermission,
   pasteAsText,
   openRemoteFolder,
+  readVsCodeTheme,
   probeRemoteEditors,
   probeRemoteFileManager,
   flushLocalStorage,
@@ -242,6 +243,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(probeRemoteFileManager);
   yield* ipc.handle(openRemoteFolder);
+  yield* ipc.handle(readVsCodeTheme);
   yield* ipc.handle(getComputerSetup);
   yield* ipc.handle(changeComputerSetupMethod);
   yield* ipc.handle(getUpdateState);

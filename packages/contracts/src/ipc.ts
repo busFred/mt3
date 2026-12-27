@@ -1205,6 +1205,13 @@ export const DesktopRemoteFileManagerSchema = Schema.Literals([
 ]);
 export type DesktopRemoteFileManager = typeof DesktopRemoteFileManagerSchema.Type;
 
+/** The colors of a theme installed in VS Code on this computer, with those of the files it builds on. */
+export const DesktopVsCodeThemeSchema = Schema.Struct({
+  uiTheme: Schema.String,
+  colors: Schema.Record(Schema.String, Schema.String),
+});
+export type DesktopVsCodeTheme = typeof DesktopVsCodeThemeSchema.Type;
+
 /** `refused`: the host, user or path has something no address may have. */
 export const DesktopRemoteFolderResultSchema = Schema.Literals([
   "opened",
@@ -1446,6 +1453,8 @@ export interface DesktopBridge {
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
   /** Whether `openRemoteFolder` has a program here; both are absent in desktop versions without them. */
   probeRemoteFileManager?: () => Promise<DesktopRemoteFileManager>;
+  /** Finds an installed VS Code theme by its name; absent in desktop versions without it. */
+  readVsCodeTheme?: (name: string) => Promise<DesktopVsCodeTheme | null>;
   /** Opens a folder of another machine in a file window on this computer. */
   openRemoteFolder?: (input: DesktopRemoteFolderInput) => Promise<DesktopRemoteFolderResult>;
   /** What "Set up this computer" shows, and one change to it. Both are absent in older versions. */
