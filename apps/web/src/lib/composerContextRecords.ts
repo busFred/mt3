@@ -400,6 +400,8 @@ function responseContextLabel(text: string): string {
 export function responseContextRecord(
   input: Pick<ResponseContextRecord, "citation" | "itemId"> & {
     readonly isOwn?: boolean;
+    /** For a message whose text shows chips, which a citation leaves out. */
+    readonly labelText?: string;
     readonly subagents: ReadonlyArray<{
       readonly threadId: ThreadId;
       readonly title: string;
@@ -411,7 +413,7 @@ export function responseContextRecord(
     version: 1,
     kind: "response",
     contextId: toKindScopedComposerContextId("response", input.citation.messageId),
-    label: responseContextLabel(input.citation.text),
+    label: responseContextLabel(input.labelText ?? input.citation.text),
     citation: input.citation,
     itemId: input.itemId,
     ...(input.isOwn ? { from: "user" as const } : {}),

@@ -1,4 +1,6 @@
 import type { TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { useGT } from "gt-react";
 import { ReplyIcon } from "lucide-react";
 import { use } from "react";
@@ -35,13 +37,18 @@ export function MessageReplyButton({
         element.dataset.assistantCitationThread === threadRef.threadId &&
         element.dataset.assistantCitationEnvironment === threadRef.environmentId,
     );
-    const opening = captureAssistantMessageOpening(source ?? null, message.text);
+    const text = isOwn
+      ? assistantCitationsToPlainText(
+          replaceComposerContextReferences(message.text, (reference) => reference.label),
+        ).trim()
+      : message.text;
+    const opening = captureAssistantMessageOpening(source ?? null, text);
     if (!opening) return;
     onReplyToResponse(
       responseContextRecord({
         citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
         itemId,
-        isOwn,
+        ...(isOwn ? { isOwn, labelText: text } : {}),
         subagents: isOwn ? [] : readResponseSubagents(threadRef, itemId),
       }),
     );
