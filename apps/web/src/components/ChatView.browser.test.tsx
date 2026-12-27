@@ -3193,20 +3193,40 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   };
   const calls: unknown[] = [];
   let openFails = true;
+  let scheduledElsewhere = false;
   const uploads = Promise.withResolvers<void>();
-  const listed = (input: { threadId: string }) => ({
-    drafts: input.threadId === thread.id ? [draft] : [],
-  });
+  let change = Promise.withResolvers<void>();
+  const publish = () => {
+    const { resolve } = change;
+    change = Promise.withResolvers();
+    resolve();
+  };
+  async function* lists() {
+    for (;;) {
+      const { promise } = change;
+      yield { drafts: [draft] };
+      await promise;
+    }
+  }
   using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, (input: { threadId: string }) =>
-    Stream.make(listed(input)).pipe(Stream.concat(Stream.never)),
+    input.threadId === thread.id
+      ? Stream.fromAsyncIterable(lists(), Effect.die)
+      : Stream.make({ drafts: [] }),
   );
   using _time = answerRpc(WS_METHODS.sessionDraftsSetTime, (input: SessionDraftSetTimeInput) => {
     calls.push(["time", input.revision, input.sendAt]);
+    if (input.revision !== draft.revision)
+      return Effect.fail(new SessionDraftError({ message: "It changed.", reason: "changed" }));
     draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
+    publish();
     return Effect.succeed(draft);
   });
   using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () => {
     calls.push("open");
+    if (scheduledElsewhere) {
+      draft = { ...draft, sendAt: "2099-02-02T12:00:00.000Z", revision: draft.revision + 1 };
+      publish();
+    }
     return openFails
       ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
       : Effect.succeed({
@@ -3248,14 +3268,22 @@ it("a draft opened for editing loses its time first and arrives whole after the 
 
   calls.length = 0;
   openFails = false;
+  scheduledElsewhere = true;
   await userEvent.click(edit);
+  await expect.element(page.getByText(/given a new time meanwhile/).first()).toBeVisible();
   const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  expect(calls).toEqual([["time", 3, null], "open"]);
+  expect(box()?.images ?? []).toEqual([]);
+
+  calls.length = 0;
+  scheduledElsewhere = false;
+  await userEvent.click(edit);
   await vi.waitFor(() => expect(box()?.images).toHaveLength(1));
   app.router.history.push(`/${ENVIRONMENT_ID}/${other.id}`);
   await expect.element(page.getByText("Answer 0 for draft-other.")).toBeVisible();
   uploads.resolve();
   await vi.waitFor(() => expect(calls).toHaveLength(3));
-  expect(calls).toEqual([["time", 1, null], "open", ["remove", 4]]);
+  expect(calls).toEqual([["time", 5, null], "open", ["remove", 6]]);
   expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
     box()?.images.map(({ id }) => id),
   );
