@@ -667,8 +667,18 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
+          // Drafts go with the tasks: an older version could not read an effect of their own.
           case "scheduled-tasks.cleanup":
-            return resourceCleanup.cleanupScheduledTasks(effect.threadId).pipe(
+            return Effect.partition(
+              [
+                resourceCleanup.cleanupScheduledTasks(effect.threadId),
+                resourceCleanup.cleanupDrafts(effect.threadId),
+              ],
+              (cleanup) => cleanup,
+            ).pipe(
+              Effect.flatMap(([, [failure]]) =>
+                failure === undefined ? Effect.void : Effect.fail(failure),
+              ),
               Effect.mapError(
                 (cause) =>
                   new OrchestrationEffectExecutionError({

@@ -127,6 +127,7 @@ import {
   encodeSparseServerSettings,
   type ServerSettings as ContractServerSettings,
 } from "@t3tools/contracts/settings";
+import { SessionDraftError } from "@t3tools/contracts/sessionDrafts";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
 import { WorkflowRequestError } from "@t3tools/contracts/workflow";
@@ -280,6 +281,7 @@ import {
 } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
+import * as SessionDraftService from "./sessionDrafts/SessionDraftService.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
@@ -3544,6 +3546,10 @@ const layerWsRpc = (
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
+        const sessionDrafts = yield* SessionDraftService.SessionDraftService;
+        const draftSender = {
+          managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+        };
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -4154,6 +4160,18 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(
               Effect.andThen(homeWidgets.delete(input.id)),
             ),
+          [WS_METHODS.sessionDraftsSubscribe]: ({ threadId }) => sessionDrafts.subscribe(threadId),
+          [WS_METHODS.sessionDraftsSave]: (input) => sessionDrafts.save(input),
+          [WS_METHODS.sessionDraftsOpen]: (input) => sessionDrafts.open(input),
+          [WS_METHODS.sessionDraftsSetTime]: (input) => sessionDrafts.setTime(input, draftSender),
+          [WS_METHODS.sessionDraftsSendNow]: (input) =>
+            startup.enqueueCommand(sessionDrafts.sendNow(input, draftSender)).pipe(
+              Effect.catchTags({
+                ServerRuntimeStartupError: ({ message }) =>
+                  Effect.fail(new SessionDraftError({ message, reason: "failed" })),
+              }),
+            ),
+          [WS_METHODS.sessionDraftsRemove]: (input) => sessionDrafts.remove(input),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.delete(input)),

@@ -31,6 +31,7 @@ import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2"
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { SessionDraftId } from "@t3tools/contracts/sessionDrafts";
 import {
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForServerSettingsPatch,
@@ -1271,4 +1272,95 @@ it.effect(
       }
       expect(yield* callAll([AuthFilesystemReadScope], "one-time-token")).toEqual(["unsent"]);
     }).pipe(Effect.scoped),
+);
+
+it.effect("keeps session drafts to a person's app, and a sign-out draft to who may sign out", () =>
+  Effect.gen(function* () {
+    const draftMethods = [
+      WS_METHODS.sessionDraftsSubscribe,
+      WS_METHODS.sessionDraftsSave,
+      WS_METHODS.sessionDraftsOpen,
+      WS_METHODS.sessionDraftsSetTime,
+      WS_METHODS.sessionDraftsSendNow,
+      WS_METHODS.sessionDraftsRemove,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof draftMethods)[number]> =>
+          !(draftMethods as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: string[] = [];
+    const handle = <A>(name: string, answer: A) =>
+      Effect.sync(() => {
+        handled.push(name);
+        return answer;
+      });
+    const threadId = ThreadId.make("thread-1");
+    const id = SessionDraftId.make("draft-1");
+    const draft = {
+      id,
+      preview: "",
+      fileCount: 0,
+      sendAt: null,
+      isSending: false,
+      error: null,
+      revision: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    const handlers = group.toLayer({
+      [WS_METHODS.sessionDraftsSubscribe]: () =>
+        Stream.fromEffect(handle("subscribe", { drafts: [] })),
+      [WS_METHODS.sessionDraftsSave]: () => handle("save", draft),
+      [WS_METHODS.sessionDraftsOpen]: () => handle("open", { draft, text: "", attachments: [] }),
+      [WS_METHODS.sessionDraftsSetTime]: () => handle("setTime", draft),
+      [WS_METHODS.sessionDraftsSendNow]: () =>
+        handle("sendNow", { messageId: MessageId.make("message-1") }),
+      [WS_METHODS.sessionDraftsRemove]: () => handle("remove", { id }),
+    });
+    const callAll = Effect.fn(function* (
+      scopes: ReadonlyArray<AuthEnvironmentScope>,
+      subject: string | undefined,
+      text = "Later",
+    ) {
+      handled.length = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes, undefined, subject))),
+      );
+      const seen = { threadId, id, revision: 1 };
+      yield* client[WS_METHODS.sessionDraftsSubscribe]({ threadId }).pipe(
+        Stream.runDrain,
+        Effect.ignore,
+      );
+      yield* client[WS_METHODS.sessionDraftsSave]({
+        threadId,
+        id,
+        text,
+        attachments: [],
+        sendAt: null,
+      }).pipe(Effect.ignore);
+      yield* client[WS_METHODS.sessionDraftsOpen]({ threadId, id }).pipe(Effect.ignore);
+      yield* client[WS_METHODS.sessionDraftsSetTime]({ ...seen, sendAt: null }).pipe(Effect.ignore);
+      yield* client[WS_METHODS.sessionDraftsSendNow](seen).pipe(Effect.ignore);
+      yield* client[WS_METHODS.sessionDraftsRemove](seen).pipe(Effect.ignore);
+      return [...handled];
+    });
+
+    const all = ["subscribe", "save", "open", "setTime", "sendNow", "remove"];
+    expect(yield* callAll([AuthOrchestrationOperateScope], "one-time-token")).toEqual(all);
+    expect(yield* callAll([AuthOrchestrationReadScope], "one-time-token")).toEqual([]);
+    for (const subject of [MCP_CLIENT_SESSION_SUBJECT, "cli", "cli-issued-session", undefined]) {
+      expect(yield* callAll(AuthStandardClientScopes, subject)).toEqual([]);
+    }
+    expect(
+      yield* callAll([AuthOrchestrationOperateScope], "one-time-token", " /LOGOUT "),
+    ).not.toContain("save");
+    expect(
+      yield* callAll(
+        [AuthOrchestrationOperateScope, AuthProvidersManageScope],
+        "one-time-token",
+        "/logout",
+      ),
+    ).toEqual(all);
+  }).pipe(Effect.scoped),
 );

@@ -33,6 +33,7 @@ import { ProjectMutation } from "@t3tools/contracts/project";
 import { ProviderInstanceMutation } from "@t3tools/contracts/providerInstance";
 import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretRequestAnswerInput, SecretStorePastedInput } from "@t3tools/contracts/secretRequest";
+import type { SessionDraftSaveInput } from "@t3tools/contracts/sessionDrafts";
 import {
   ServerSettingsPatch,
   requiredScopesForServerSettingsPatch,
@@ -333,6 +334,9 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
     const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
     return message !== undefined && isProviderSignOutPrompt(message);
   }
+  if (method === WS_METHODS.sessionDraftsSave) {
+    return isProviderSignOutPrompt(payload as SessionDraftSaveInput);
+  }
   if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
   const command = payload as OrchestrationV2Command;
   switch (command.type) {
@@ -403,15 +407,22 @@ const requiredScopesForRpcCall = (
 };
 
 /**
- * Pushing a repository and replacing the skills agents run with is a person's click in the app, so
- * these take only the sessions of apps. That keeps out links, outside clients and `t3` commands. It
- * can't stop an agent with a free shell, which can run Git itself or sign in with a pairing code.
+ * Pushing a repository and replacing the skills agents run with is a person's click in the app, and
+ * a draft is a message agents must not see, so these take only the sessions of apps. That keeps out
+ * links, outside clients and `t3` commands. It can't stop an agent with a free shell, which can run
+ * Git itself, read the database or sign in with a pairing code.
  */
 const PERSON_ONLY_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.agentFilesUnsent,
   WS_METHODS.agentFilesCheckSend,
   WS_METHODS.agentFilesSend,
   WS_METHODS.agentFilesUpdatePlugins,
+  WS_METHODS.sessionDraftsSubscribe,
+  WS_METHODS.sessionDraftsSave,
+  WS_METHODS.sessionDraftsOpen,
+  WS_METHODS.sessionDraftsSetTime,
+  WS_METHODS.sessionDraftsSendNow,
+  WS_METHODS.sessionDraftsRemove,
 ]);
 
 const isPersonOnlyRefused = (method: string, subject: string | undefined) =>

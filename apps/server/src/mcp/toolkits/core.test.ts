@@ -11,7 +11,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
+import { ChatAttachmentId, ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ProjectedTurnItem,
@@ -21,6 +21,7 @@ import type {
 import { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import { SessionDraftId } from "@t3tools/contracts/sessionDrafts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
@@ -31,6 +32,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
@@ -42,6 +44,7 @@ import {
   threadCreatedEvent,
 } from "../../../testkit/PersistenceFixtures.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import { createPendingAttachmentId } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
@@ -57,8 +60,10 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as SessionDraftService from "../../sessionDrafts/SessionDraftService.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -1648,6 +1653,155 @@ it.effect("replays an attachment send after the client loses the reply", () => {
                 cwd: process.cwd(),
                 capabilities: CodexProviderCapabilities,
                 turns,
+              }),
+            ),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("gives no agent a person's draft before it is sent", () => {
+  const markedText = "zebradrafttext";
+  const markedFile = "zebradraftfile";
+  const isMarked = (value: string) => value.includes(markedText) || value.includes(markedFile);
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const drafts = yield* SessionDraftService.SessionDraftService;
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
+
+    const toolsThatShowIt = Effect.fn(function* () {
+      const calls = [
+        ["t3_thread_read", { threadId }],
+        ["t3_thread_read", { threadId, view: "activity" }],
+        ["t3_thread_search", { query: markedText }],
+        ["t3_thread_list", { allProjects: true, includeSubagents: true }],
+        ["t3_queue", { action: "list", threadId }],
+        ["t3_pending_request", { action: "list", threadId }],
+        ["t3_thread_configure", { threadId }],
+        ["t3_thread_transfer", { action: "status", threadId }],
+        ["list_scheduled_tasks", {}],
+      ] as const;
+      const shown = yield* Effect.forEach(calls, ([name, args]) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            clientScope("full-access"),
+          ),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.map((result) => {
+            expect(result.isError, `${name}: ${JSON.stringify(result.content)}`).toBe(false);
+            const { query: _, ...answer } = { query: "", ...(result.structuredContent as object) };
+            return isMarked(JSON.stringify(answer)) ? [name] : [];
+          }),
+        ),
+      );
+      return [...new Set(shown.flat())];
+    });
+    // Links to other machines, guests, moves, forks and exports read these tables and files.
+    const tablesThatHoldIt = Effect.fn(function* () {
+      const tables = yield* sql<{ readonly name: string }>`
+        SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'session_drafts'
+      `;
+      const holding = yield* Effect.forEach(tables, ({ name }) =>
+        Effect.map(sql.unsafe(`SELECT * FROM "${name}"`), (rows) =>
+          rows.some((row) =>
+            Object.values(row).some((value) =>
+              isMarked(
+                value instanceof Uint8Array ? Buffer.from(value).toString("latin1") : String(value),
+              ),
+            ),
+          )
+            ? [name]
+            : [],
+        ),
+      );
+      return holding.flat();
+    });
+    const filesThatHoldIt = Effect.fn(function* () {
+      const entries = yield* fs.readDirectory(stateDir, { recursive: true });
+      const holding = yield* Effect.forEach(
+        entries.filter((entry) => !entry.startsWith("drafts")),
+        Effect.fnUntraced(function* (entry) {
+          const file = path.join(stateDir, entry);
+          if ((yield* fs.stat(file)).type !== "File") return [];
+          return isMarked(entry) || isMarked(yield* fs.readFileString(file)) ? [entry] : [];
+        }),
+      );
+      return holding.flat();
+    });
+
+    const person = { managesProviders: true };
+    const projects = yield* ProjectService.ProjectService;
+    yield* projects.create({
+      commandId: CommandId.make("mcp-core-create-project"),
+      projectId: ProjectId.make("project:mcp-test"),
+      title: "Drafts",
+      workspaceRoot: stateDir,
+    });
+    const uploadId = ChatAttachmentId.make(createPendingAttachmentId("txt"));
+    yield* fs.writeFileString(path.join(attachmentsDir, `${uploadId}.txt`), markedText);
+    const id = SessionDraftId.make("marked");
+    const saved = yield* drafts.save({
+      threadId,
+      id,
+      text: `Later: ${markedText}`,
+      attachments: [
+        {
+          type: "file",
+          id: uploadId,
+          name: `${markedFile}.txt`,
+          mimeType: "text/plain",
+          sizeBytes: markedText.length,
+        },
+      ],
+      sendAt: null,
+    });
+    const { revision } = yield* drafts.setTime(
+      { threadId, id, revision: saved.revision, sendAt: "2100-01-01T00:00:00.000Z" },
+      person,
+    );
+    expect(yield* toolsThatShowIt()).toEqual([]);
+    expect(yield* tablesThatHoldIt()).toEqual([]);
+    expect(yield* filesThatHoldIt()).toEqual([]);
+
+    // Once sent it is an ordinary message, so the same reads do find it.
+    yield* drafts.sendNow({ threadId, id, revision }, person);
+    expect(yield* toolsThatShowIt()).toEqual(["t3_thread_read", "t3_thread_search"]);
+    expect(yield* tablesThatHoldIt()).not.toEqual([]);
+    expect(yield* filesThatHoldIt()).toHaveLength(1);
+    const next = yield* drafts.save({
+      threadId,
+      id: SessionDraftId.make("queued"),
+      text: markedText,
+      attachments: [],
+      sendAt: null,
+    });
+    yield* drafts.sendNow({ threadId, id: next.id, revision: next.revision }, person);
+    expect(yield* toolsThatShowIt()).toContain("t3_queue");
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        McpHttpServer.layerThreadToolkit,
+        McpHttpServer.layerOrchestratorToolkit,
+        SessionDraftService.layer,
+      ).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(
+          layerCoreSupport({
+            seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId, { activeRunId: null })],
+            adapterRegistry: ProviderAdapterRegistry.layerSingle(
+              McpToolkitSupport.makeScriptedProviderAdapter({
+                instanceId: ProviderInstanceId.make("codex"),
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5",
+                cwd: process.cwd(),
+                capabilities: CodexProviderCapabilities,
+                turns: [],
               }),
             ),
           }),

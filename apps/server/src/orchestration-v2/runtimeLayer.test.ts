@@ -35,6 +35,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
+import { SessionDraftId } from "@t3tools/contracts/sessionDrafts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -61,6 +62,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
@@ -114,6 +116,7 @@ import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as SessionDraftService from "../sessionDrafts/SessionDraftService.ts";
 import * as DeviceHost from "../device/DeviceHost.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
@@ -522,13 +525,19 @@ const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
   ),
 );
 
+const layerSessionDraftsForCleanup = RuntimeLayer.layerSessionDrafts.pipe(
+  Layer.provide(Layer.merge(Scheduler.layer, DocumentText.layer)),
+);
+
 const layerProjectDeletionTest = Layer.mergeAll(
   layerBaseRuntime,
   layerScheduledTasksForCleanup,
+  layerSessionDraftsForCleanup,
 ).pipe(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
+      Layer.provide(layerSessionDraftsForCleanup),
       Layer.provide(PreviewManager.layer),
       Layer.provide(layerTerminalManagerTest),
     ),
@@ -634,6 +643,21 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         yield* save("moved", threadId);
         const { task: moved } = yield* save("moved", otherThreadId);
         const { task: other } = yield* save("other", otherThreadId);
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const draftsOf = (id: ThreadId) =>
+          drafts.subscribe(id).pipe(
+            Stream.runHead,
+            Effect.map((list) => Option.getOrThrow(list).drafts.length),
+          );
+        for (const id of [threadId, otherThreadId]) {
+          yield* drafts.save({
+            threadId: id,
+            id: SessionDraftId.make(id === threadId ? "deleted" : "surviving"),
+            text: "For later",
+            attachments: [],
+            sendAt: null,
+          });
+        }
         yield* tasks.triggerWebhook({
           hookId: webhook.id,
           token: webhook.webhook!.path.split("/").at(-1)!,
@@ -656,6 +680,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           (yield* tasks.list()).tasks.map((task) => task.id),
           bound.id,
         );
+        assert.equal(yield* draftsOf(threadId), 1);
 
         if (deletion === "thread") {
           yield* orchestrator.dispatch({
@@ -673,6 +698,8 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         yield* worker.drain();
         const remainingIds = (yield* tasks.list()).tasks.map((task) => task.id);
         assert.notInclude(remainingIds, bound.id);
+        assert.equal(yield* draftsOf(threadId), 0);
+        assert.equal(yield* draftsOf(otherThreadId), 1);
         assert.notInclude(remainingIds, webhook.id);
         assert.includeMembers(remainingIds, [independent.id, detached.id, moved.id, other.id]);
         assert.lengthOf((yield* tasks.listWebhookDeliveries({ id: webhook.id })).deliveries, 0);

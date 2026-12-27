@@ -1,0 +1,384 @@
+import { assert, it } from "@effect/vitest";
+import { CommandId, EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import type { OrchestrationV2ThreadHandoff } from "@t3tools/contracts/orchestrationV2";
+import { SessionDraftId, type SessionDraft } from "@t3tools/contracts/sessionDrafts";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import { createPendingAttachmentId } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as SessionDraftService from "./SessionDraftService.ts";
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import {
+  makeRun,
+  makeThread,
+  runEvent,
+  TEST_MODEL_SELECTION,
+  TEST_PROVIDER_DRIVER,
+  TEST_PROVIDER_INSTANCE_ID,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+
+const makeLayer = () => {
+  const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
+    prefix: "t3-session-drafts-",
+    adapterRegistry: ProviderAdapterRegistry.layerSingle(
+      McpToolkitSupport.makeScriptedProviderAdapter({
+        instanceId: TEST_PROVIDER_INSTANCE_ID,
+        driver: TEST_PROVIDER_DRIVER,
+        model: TEST_MODEL_SELECTION.model,
+        cwd: process.cwd(),
+        capabilities: CodexProviderCapabilities,
+        turns: [],
+      }),
+    ),
+  });
+  return DocumentText.layer.pipe(Layer.provideMerge(layerBase));
+};
+
+/** A server start on the same database and folders. */
+const onServer = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+  use.pipe(Effect.provide(Layer.fresh(SessionDraftService.layer)), Effect.scoped);
+
+const createThread = Effect.fn(function* (name: string) {
+  const threadId = ThreadId.make(`thread:${name}`);
+  const now = yield* DateTime.now;
+  const sink = yield* EventSink.EventSinkV2;
+  yield* sink.write({
+    events: [threadCreatedEvent(`event:${name}`, makeThread(threadId, now), now)],
+  });
+  return threadId;
+});
+
+const upload = Effect.fn(function* (name: string) {
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const id = ChatAttachmentId.make(createPendingAttachmentId("txt"));
+  yield* fileSystem.writeFileString(path.join(attachmentsDir, `${id}.txt`), "hello");
+  return { type: "file" as const, id, name, mimeType: "text/plain", sizeBytes: 5 };
+});
+
+const listOf = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const drafts = yield* SessionDraftService.SessionDraftService;
+    return Option.getOrThrow(yield* drafts.subscribe(threadId).pipe(Stream.runHead)).drafts;
+  });
+
+const untilList = (threadId: ThreadId, ready: (drafts: ReadonlyArray<SessionDraft>) => boolean) =>
+  Effect.gen(function* () {
+    const drafts = yield* SessionDraftService.SessionDraftService;
+    const list = yield* drafts.subscribe(threadId).pipe(
+      Stream.filter((result) => ready(result.drafts)),
+      Stream.runHead,
+    );
+    return Option.getOrThrow(list).drafts;
+  });
+
+const inHours = (hours: number) =>
+  Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.add(now, { hours })));
+
+const sentOf = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { messages, runs } = yield* threads.getThreadRecords(threadId, ["messages", "runs"]);
+    return { texts: messages.map((message) => message.text), messages, runs };
+  });
+
+const person = { managesProviders: true };
+
+it.effect("keeps a draft's files apart from the uploads until it is opened or removed", () =>
+  Effect.gen(function* () {
+    const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const threadId = yield* createThread("files");
+    const id = SessionDraftId.make("draft-files");
+    const file = yield* upload("notes.txt");
+    const input = {
+      threadId,
+      id,
+      text: "\nCheck this\nlater",
+      attachments: [file],
+      context: {
+        version: 1 as const,
+        records: [
+          {
+            version: 1 as const,
+            contextId: ComposerContextId.make("context-1"),
+            label: "notes.txt",
+            kind: "file" as const,
+            attachmentId: file.id,
+            name: file.name,
+            mimeType: file.mimeType,
+            sizeBytes: file.sizeBytes,
+          },
+        ],
+      },
+      sendAt: null,
+    };
+
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const saved = yield* drafts.save(input);
+        assert.strictEqual(saved.preview, "Check this");
+        assert.strictEqual(saved.fileCount, 1);
+        assert.deepStrictEqual(yield* fileSystem.readDirectory(attachmentsDir), []);
+        // The answer was lost on the way, so the app saves again.
+        assert.deepStrictEqual(yield* drafts.save(input), saved);
+        assert.lengthOf(yield* listOf(threadId), 1);
+      }),
+    );
+
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const opened = yield* drafts.open({ threadId, id });
+        assert.strictEqual(opened.text, input.text);
+        const fresh = opened.attachments[0]!;
+        assert.notStrictEqual(fresh.id, file.id);
+        assert.strictEqual(
+          yield* fileSystem.readFileString(path.join(attachmentsDir, `${fresh.id}.txt`)),
+          "hello",
+        );
+        assert.deepInclude(opened.context?.records[0], { attachmentId: fresh.id });
+
+        const seen = { threadId, id, revision: opened.draft.revision };
+        yield* drafts.remove(seen);
+        assert.deepStrictEqual(yield* listOf(threadId), []);
+        assert.isFalse(yield* fileSystem.exists(path.join(stateDir, "drafts", id)));
+        assert.strictEqual((yield* drafts.remove(seen).pipe(Effect.flip)).reason, "changed");
+      }),
+    );
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("starts by removing what belongs to no session or no draft", () =>
+  Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = yield* createThread("kept");
+    const deletedThreadId = ThreadId.make("thread:deleted-by-an-older-version");
+    const draft = { threadId, text: "Later", sendAt: null };
+    const kept = SessionDraftId.make("kept");
+    const orphan = SessionDraftId.make("orphan");
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        yield* drafts.save({ ...draft, id: kept, attachments: [yield* upload("a.txt")] });
+        yield* drafts.save({ ...draft, id: orphan, attachments: [yield* upload("b.txt")] });
+      }),
+    );
+    yield* sql`UPDATE session_drafts SET thread_id = ${deletedThreadId} WHERE draft_id = ${orphan}`;
+    yield* fileSystem.makeDirectory(path.join(stateDir, "drafts", "unfinished-save"));
+
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        yield* drafts.subscribe(deletedThreadId).pipe(
+          Stream.takeUntil((list) => list.drafts.length === 0),
+          Stream.runDrain,
+        );
+        assert.lengthOf(yield* listOf(threadId), 1);
+      }),
+    );
+    assert.deepStrictEqual(yield* fileSystem.readDirectory(path.join(stateDir, "drafts")), [kept]);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("sends each due draft once in a turn of its own, also when the server was off", () =>
+  Effect.gen(function* () {
+    const threadId = yield* createThread("due");
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const draft = { threadId, attachments: [] };
+        yield* drafts.save({
+          ...draft,
+          id: SessionDraftId.make("second"),
+          text: "Second",
+          sendAt: yield* inHours(2),
+        });
+        yield* drafts.save({
+          ...draft,
+          id: SessionDraftId.make("first"),
+          text: "",
+          attachments: [yield* upload("notes.txt")],
+          sendAt: yield* inHours(1),
+        });
+        yield* drafts.save({
+          ...draft,
+          id: SessionDraftId.make("untimed"),
+          text: "Untimed",
+          sendAt: null,
+        });
+      }),
+    );
+    yield* TestClock.adjust("3 hours");
+    assert.deepStrictEqual((yield* sentOf(threadId)).texts, []);
+
+    yield* onServer(untilList(threadId, (drafts) => drafts.length === 1));
+    const { messages, runs, texts } = yield* sentOf(threadId);
+    assert.deepStrictEqual(texts, [ATTACHMENT_ONLY_BOOTSTRAP_PROMPT, "Second"]);
+    assert.deepStrictEqual(
+      messages[0]?.attachments.map((attachment) => attachment.name),
+      ["notes.txt"],
+    );
+    assert.lengthOf(runs, 2);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("does not send twice when the server stops between sending and deleting", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = yield* createThread("crash");
+    const id = SessionDraftId.make("crash");
+    // The delete never lands, as when the server stops right after the message is in.
+    yield* sql`
+      CREATE TRIGGER stop_before_delete BEFORE DELETE ON session_drafts
+      BEGIN SELECT RAISE(ABORT, 'stopped'); END
+    `;
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const { revision } = yield* drafts.save({
+          threadId,
+          id,
+          text: "Only once",
+          attachments: [yield* upload("notes.txt")],
+          sendAt: null,
+        });
+        yield* drafts.sendNow({ threadId, id, revision }, person).pipe(Effect.flip);
+      }),
+    );
+    assert.deepStrictEqual((yield* sentOf(threadId)).texts, ["Only once"]);
+
+    yield* sql`DROP TRIGGER stop_before_delete`;
+    yield* onServer(untilList(threadId, (drafts) => drafts.length === 0));
+    const { runs, texts } = yield* sentOf(threadId);
+    assert.deepStrictEqual(texts, ["Only once"]);
+    assert.lengthOf(runs, 1);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("leaves a paused queue paused at its time, and releases it when sent by hand", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const threadId = yield* createThread("paused");
+    const now = yield* DateTime.now;
+    const pausedRunId = RunId.make("run:paused");
+    const paused = makeRun(threadId, pausedRunId, now, { status: "queued", queueHeld: true });
+    yield* sink.write({ events: [runEvent("event:paused-run", "run.created", paused)] });
+    const isPaused = Effect.map(
+      sentOf(threadId),
+      ({ runs }) => runs.find((run) => run.id === pausedRunId)?.queueHeld === true,
+    );
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const draft = { threadId, attachments: [] };
+        yield* drafts.save({
+          ...draft,
+          id: SessionDraftId.make("timed"),
+          text: "At its time",
+          sendAt: yield* inHours(1),
+        });
+        yield* TestClock.adjust("61 minutes");
+        yield* untilList(threadId, (list) => list.length === 0);
+        assert.include((yield* sentOf(threadId)).texts, "At its time");
+        assert.isTrue(yield* isPaused);
+
+        const id = SessionDraftId.make("by-hand");
+        const { revision } = yield* drafts.save({ ...draft, id, text: "By hand", sendAt: null });
+        yield* drafts.sendNow({ threadId, id, revision }, person);
+        assert.isFalse(yield* isPaused);
+      }),
+    );
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("keeps a refused draft without its time, and can send it later", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const threadId = yield* createThread("refused");
+    const id = SessionDraftId.make("refused");
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const saved = yield* drafts.save({
+          threadId,
+          id,
+          text: "Later",
+          attachments: [],
+          sendAt: yield* inHours(1),
+        });
+        yield* threads.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("archive"),
+          threadId,
+        });
+        yield* TestClock.adjust("61 minutes");
+        const [refused] = yield* untilList(threadId, ([draft]) => draft?.error != null);
+        assert.deepInclude(refused, {
+          sendAt: null,
+          isSending: false,
+          error: "The session is archived.",
+        });
+        yield* threads.dispatch({
+          type: "thread.unarchive",
+          commandId: CommandId.make("unarchive"),
+          threadId,
+        });
+
+        // Another computer still shows the draft as it was saved.
+        const stale = { threadId, id, revision: saved.revision };
+        const changed = { reason: "changed" as const };
+        assert.deepInclude(
+          yield* drafts.setTime({ ...stale, sendAt: null }, person).pipe(Effect.flip),
+          changed,
+        );
+        assert.deepInclude(yield* drafts.sendNow(stale, person).pipe(Effect.flip), changed);
+        assert.deepInclude(yield* drafts.remove(stale).pipe(Effect.flip), changed);
+
+        const move = (expected: "departing" | null, handoff: OrchestrationV2ThreadHandoff | null) =>
+          threads.dispatch({
+            type: "thread.handoff.update",
+            commandId: CommandId.make(`move:${handoff?.state}`),
+            threadId,
+            expected,
+            handoff,
+          });
+        yield* move(null, {
+          state: "departing",
+          handoffId: "handoff",
+          environmentId: EnvironmentId.make("environment-elsewhere"),
+          label: "Elsewhere",
+        });
+        yield* drafts.sendNow({ ...stale, revision: refused!.revision }, person).pipe(Effect.flip);
+        yield* move("departing", null);
+        // The refusal is on record under its id, so this try needs another.
+        const [again] = yield* listOf(threadId);
+        yield* drafts.sendNow({ ...stale, revision: again!.revision }, person);
+        assert.deepStrictEqual((yield* sentOf(threadId)).texts, ["Later"]);
+      }),
+    );
+  }).pipe(Effect.provide(makeLayer())),
+);

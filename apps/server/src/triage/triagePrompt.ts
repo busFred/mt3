@@ -309,7 +309,7 @@ ${input.entry.kind === "app" ? IN_APP_SECTION : ""}${input.sourceClone === undef
 ## Paths
 
 - State dir: ${input.paths.stateDir}
-- Database (SQLite; write only with the user's explicit permission): ${input.paths.dbPath}
+- Database (SQLite; write only with the user's explicit permission; NEVER read its table session_drafts, messages the user has not sent): ${input.paths.dbPath}
 - Settings: ${input.paths.settingsPath}
 - Logs dir: ${input.paths.logsDir}
 - Service log (systemd/launchd service installs only): ${input.paths.serviceLogPath}
