@@ -17,7 +17,7 @@ export const cardSlack = (overlay: Element | null | undefined) => {
   return card ? Math.max(0, Math.floor(partsHeight(card)) - LEAST_ROOM) : 0;
 };
 
-export const cardRoom = (canvas: number, overlay: number, parts: number) =>
+const cardRoom = (canvas: number, overlay: number, parts: number) =>
   Math.max(LEAST_ROOM, Math.floor(canvas - (overlay - parts)));
 
 /** Keeps a card within the chat, which a terminal below or a long message makes lower. */

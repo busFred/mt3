@@ -19,7 +19,7 @@ export const composerHeightStyle = (height: number | null): CSSProperties | unde
   height === null ? undefined : ({ [HEIGHT]: css(height) } as CSSProperties);
 
 /** The message box can take what the chat and a question card above it have left, never the terminal's room. */
-export const clampComposerHeight = (
+const clampComposerHeight = (
   height: number,
   now: { readonly editor: number; readonly free: number; readonly window: number },
 ) =>
