@@ -3913,8 +3913,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const switchToOrFromAnswer = useStableCallback(() => {
     if (toggleableRequestId !== null) toggleQuestion(toggleableRequestId);
   });
+  // In the question's own window there is only the answer to write; folding it leads to the message.
   const answerSwitch =
-    toggleableRequestId !== null && (activePendingUserInput !== null || canOperateThread)
+    answerSlot === null &&
+    toggleableRequestId !== null &&
+    (activePendingUserInput !== null || canOperateThread)
       ? { isOpen: activePendingUserInput !== null, onSwitch: switchToOrFromAnswer }
       : null;
   const toggleQuestionByKey = useStableCallback((event: KeyboardEvent) => {

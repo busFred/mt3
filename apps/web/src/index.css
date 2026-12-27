@@ -3566,9 +3566,21 @@ code {
   --primary-foreground: var(--background);
 
   [data-slot="textarea-control"] {
-    background-color: var(--workbench-composer-background, var(--background));
     color: var(--workbench-composer-foreground, var(--contrast-foreground));
     box-shadow: none;
+  }
+}
+
+/* A box one writes in has the color of the page and of VS Code's editor, never a brighter one. */
+:root[data-layout-mode="vscode"] {
+  [data-slot="composer-shell"],
+  [data-slot="composer-answer-slot"] {
+    --chat-composer-glass-surface: var(--background);
+  }
+
+  [data-citation-comment-editor] textarea,
+  :is([data-question-options], [data-picture-label]) [data-slot="textarea-control"] {
+    background-color: var(--background);
   }
 }
 
@@ -3613,8 +3625,9 @@ code {
     &::after {
       box-sizing: border-box;
       height: calc(
-        var(--chat-composer-attachment-overlap) - var(--composer-banner-padding-block) + 2px
+        var(--chat-composer-attachment-overlap) - var(--composer-banner-padding-block) + 4px
       );
+      z-index: 22;
       margin-inline: calc(-1 * var(--spacing));
       border-top: 2px solid var(--attention-edge);
     }
@@ -3672,7 +3685,12 @@ code {
 
 [data-composer-format-bar] {
   border-color: var(--chat-composer-contrast-outline);
-  background-color: color-mix(in srgb, var(--foreground) 5%, transparent);
+  /* Solid, as the line round what one writes passes under it. */
+  background-color: color-mix(
+    in srgb,
+    var(--foreground) 5%,
+    var(--chat-composer-glass-surface, var(--background))
+  );
 }
 
 /* Under what divides the session list: the row of its tabs, Workspaces and a workspace's name. */
@@ -3715,11 +3733,13 @@ code {
   }
 }
 
-/* An imported VS Code theme colors the tabs, the bar over them and the message box itself. */
+/*
+ * An imported VS Code theme colors the tabs, the bar over them and the message box itself. A tab
+ * that is not open takes the color of its bar: the theme's own can stand out more than the open one.
+ */
 :root[data-layout-mode="vscode"][data-workbench-colors] {
   [data-slot="composer-shell"],
   [data-slot="composer-answer-slot"] {
-    --chat-composer-glass-surface: var(--workbench-composer-background);
     --chat-composer-outline: var(--workbench-composer-border, var(--app-theme-toolbar-border));
     --chat-composer-highlight: transparent;
   }
@@ -3780,14 +3800,11 @@ code {
   }
 
   [data-terminal-drawer-tab] {
-    background-color: var(--workbench-tab-inactive-background);
-    color: var(--workbench-tab-inactive-foreground);
+    background-color: transparent;
+    color: var(--contrast-foreground);
 
     &:hover {
-      background-color: var(
-        --workbench-tab-hover-background,
-        var(--workbench-tab-inactive-background)
-      );
+      background-color: var(--workbench-tab-hover-background, transparent);
     }
 
     &:has([aria-selected="true"]) {
@@ -3811,16 +3828,13 @@ code {
 
   [data-chat-pane-tab]:not([data-needs-you]),
   [data-chat-pane-tabs] > [role="group"] > button:not([data-needs-you]) {
-    background-color: var(--workbench-tab-inactive-background);
+    background-color: transparent;
     color: var(--workbench-tab-inactive-foreground);
   }
 
   [data-chat-pane-tab]:not([data-needs-you]):hover,
   [data-chat-pane-tabs] > [role="group"] > button:not([data-needs-you]):hover {
-    background-color: var(
-      --workbench-tab-hover-background,
-      var(--workbench-tab-inactive-background)
-    );
+    background-color: var(--workbench-tab-hover-background, transparent);
   }
 
   [data-chat-pane-tab] button {
@@ -3828,15 +3842,12 @@ code {
   }
 
   :is([data-sidebar-list-tab], [data-composer-answer-tab]) {
-    background-color: var(--workbench-tab-inactive-background);
-    color: var(--workbench-tab-inactive-foreground);
+    background-color: transparent;
+    color: var(--contrast-foreground);
   }
 
   :is([data-sidebar-list-tab], [data-composer-answer-tab]):hover {
-    background-color: var(
-      --workbench-tab-hover-background,
-      var(--workbench-tab-inactive-background)
-    );
+    background-color: var(--workbench-tab-hover-background, transparent);
   }
 
   :is([data-sidebar-list-tab], [data-composer-answer-tab])[aria-selected="true"] {

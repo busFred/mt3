@@ -52,7 +52,7 @@ export function SessionShelfBar(props: {
   const { shelf, preferences, expanded, count } = props;
   const Icon = icons[shelf];
   return (
-    <div className="flex min-h-7 flex-col border-t border-sidebar-border">
+    <div className="flex min-h-7 flex-col border-t border-sidebar-border last:border-b">
       <button
         type="button"
         data-sidebar-row={`shelf:${shelf}`}
