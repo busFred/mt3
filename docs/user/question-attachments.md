@@ -17,7 +17,7 @@ On web and desktop, an answered card stays in the chat as a button with the ques
 
 An agent that ends its reply with a question but shows no card is sent back once, so you hear of it. The thread shows a short note, and counts as finished only after that. Turn it off with **Settings → Sessions → Sending messages → Send agents back when they ask without a card**.
 
-A card can carry what you need to decide: tables, pictures, equations and pages, in a part of its own that scrolls while the question stays in view. The arrows in its header open it large, with your half-typed answer kept; `Esc` goes back. With several questions, each shows its own page, and the large view names them as tabs, with a check mark on the ones you answered. To ask something about the card first, fold it and write a message. On the phone, and in older versions of the app, the card shows without this part and can still be answered.
+A card can carry what you need to decide: tables, pictures, equations and pages, in a part of its own that scrolls while the question stays in view. The arrows in its header open it large, with your half-typed answer kept; `Esc` goes back. With several questions, each shows its own page, and the large view names them as tabs, with a check mark on the ones you answered. To ask something about the card first, fold it and write a message. The phone app shows its text and tables above the question; pictures and pages are only named there, to look at on the computer. Older versions of the desktop app show the card without this part, and it can still be answered.
 
 ## Options and your own words
 

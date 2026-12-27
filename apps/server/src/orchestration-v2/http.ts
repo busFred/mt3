@@ -43,6 +43,7 @@ import {
 } from "./ShellStream.ts";
 import { encodeThreadSnapshotBody } from "./threadSnapshotBody.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
+import { isPhoneAppUserAgent, projectionWithContextInQuestions } from "./questionContextText.ts";
 import { compactHistoryPageForWire, projectThreadProjectionForWire } from "./WireProjection.ts";
 
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
@@ -295,7 +296,9 @@ export const layer = HttpApiBuilder.group(
             args.query.historyGap === "1",
           ).pipe(traceLocalHandlerWork);
           const bounded = buildBoundedThreadProjection({
-            projection: snapshot.projection,
+            projection: isPhoneAppUserAgent(args.request.headers["user-agent"])
+              ? projectionWithContextInQuestions(snapshot.projection)
+              : snapshot.projection,
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
             detachedPrompt: snapshot.detachedPrompt,

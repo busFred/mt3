@@ -1332,6 +1332,15 @@ vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx
 grep -rlE 'useSecondClick\(|<Harm(InlineButton|Button|MenuItem)' apps/web/src/components
 ```
 
+**The phone shows what a question card is about:** upstream's phone apps know no card `context`, so the
+server puts it above the question for them alone (`questionContextText.ts`, called in `ws.ts` for the
+"mobile" surface and in `http.ts` by user agent). If upstream's apps learn to show a context, remove it.
+Expect a passing test:
+
+```bash
+vp test run apps/server/src/orchestration-v2/questionContextText.test.ts
+```
+
 **An answer that can wait goes the way messages go:** with "queue" set, an answer to a card the agent
 does not wait for stands in the queue as "Question: answer" until the turn ends (`afterTurn` on
 `runtime-request.respond`). There it can be sent now, opened or taken back, not edited; taken back, its
