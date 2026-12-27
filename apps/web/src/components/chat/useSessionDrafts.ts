@@ -145,9 +145,16 @@ export async function moveDraftToBox(input: {
   const opened = await input.open();
   if (opened._tag === "Failure") return giveUp(squashAtomCommandFailure(opened));
   const { draft, text, attachments, context } = opened.value;
+  const releaseCopies = () => {
+    for (const { id } of attachments) {
+      releasePersistedAttachmentUpload({ id, environmentId, attachmentId: id });
+    }
+  };
   // Another computer gave it a time meanwhile, and the server may send it any moment.
-  if (draft.sendAt !== null)
+  if (draft.sendAt !== null) {
+    releaseCopies();
     throw new Error(m(msg("The draft was given a new time meanwhile. Open it again to edit it.")));
+  }
   const heldIds = new Set([...(box()?.images ?? []), ...(box()?.files ?? [])].map(({ id }) => id));
   const restored = await restoreMessageToDraft({
     message: { text, attachments, ...(context ? { context } : {}) },
@@ -157,9 +164,7 @@ export async function moveDraftToBox(input: {
     composerHasPendingAttachments: false,
     createAssetUrl: input.createAssetUrl,
   });
-  for (const { id } of attachments) {
-    releasePersistedAttachmentUpload({ id, environmentId, attachmentId: id });
-  }
+  releaseCopies();
   if (restored.error !== null) return giveUp(new Error(restored.error));
   input.onInBox(restored.prompt, sendAt);
   const images = (box()?.images ?? []).filter(({ id }) => !heldIds.has(id));
