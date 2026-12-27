@@ -175,7 +175,7 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
         extraData={rowInputs}
         renderItem={({ item: row }) =>
           row.kind === "label" ? (
-            <div className={row.first ? undefined : "pt-1.5"}>
+            <div className={row.first ? undefined : "mt-1.5 border-t border-border pt-1.5"}>
               <CommandListHeading>{row.label}</CommandListHeading>
             </div>
           ) : row.itemIndex === null ? (

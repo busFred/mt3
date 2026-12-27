@@ -5,6 +5,7 @@ import {
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
+  Columns2Icon,
   CopyIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -95,7 +96,11 @@ export function useCommandPaletteThreadActions(input: {
     item: ContextMenuItem<ThreadActionMenuId>,
   ): CommandPaletteActionItem | CommandPaletteSubmenuItem | null => {
     if (SKIPPED.has(item.id)) return null;
-    const Icon = item.icon ? ICONS[item.icon] : undefined;
+    const Icon = item.icon
+      ? ICONS[item.icon]
+      : item.id === "open-to-side"
+        ? Columns2Icon
+        : undefined;
     const shared = {
       value: `thread-action:${item.id}`,
       searchTerms: [...(SEARCH_TERMS[item.id] ?? [])],
