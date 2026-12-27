@@ -625,8 +625,9 @@ vp test run apps/desktop/src/window/DesktopTray.test.ts apps/desktop/src/backend
 ```
 
 **The tray icon opens a small window,** on Windows and on Linux with X11: at most 8 workspaces as big
-squares (waiting ones first, then the pinned ones, then the ones used last), the sessions that wait for
-the user or finished unseen, "Open", Settings and usage limits. It only opens things, nothing is answered
+squares (asking ones first, then those with finished sessions, the pinned ones, and the ones used
+last), the sessions that wait for the user or finished unseen, "Open", Settings and usage limits. A
+number is yellow while a session asks something, green when all have only finished. It only opens things, nothing is answered
 there, and nothing in it moves while it is open. Its page connects to no server. The icon has the number
 of waiting sessions and is gray without a connection; the menu can do everything too, and Quit is only
 there. On Wayland there is only the menu. Expect passing tests, one line, and none:

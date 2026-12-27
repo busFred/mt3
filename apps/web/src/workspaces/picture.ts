@@ -90,8 +90,11 @@ export const workspaceTaskbarMark = async (workspace: Marked): Promise<Workspace
 export const workspaceMenuPicture = (mark: ReturnType<typeof workspaceMark>) =>
   drawPng(MENU_SIZE, (context) => drawTile(context, mark, { x: 0, y: 0, size: MENU_SIZE }));
 
-/** The number of waiting sessions, for the lower right of the tray icon. */
-export const trayBadge = (count: number): Promise<TrayMark["badges"]> =>
+/**
+ * The number of waiting sessions, for the lower right of the tray icon: yellow while one asks
+ * something, green while they have only finished.
+ */
+export const trayBadge = (count: number, asks: boolean): Promise<TrayMark["badges"]> =>
   Promise.all(
     TRAY_SIZES.map(async (size) => ({
       size,
@@ -102,7 +105,7 @@ export const trayBadge = (count: number): Promise<TrayMark["badges"]> =>
         const corner = size - box;
         context.fillStyle = "#111111";
         context.fillRect(corner, corner, box, box);
-        context.fillStyle = "#facc15";
+        context.fillStyle = asks ? "#facc15" : "#10b981";
         context.fillRect(corner + line, corner + line, box - 2 * line, box - 2 * line);
         const square = { x: corner, y: corner, size: box };
         const text = count > 9 ? "9+" : String(count);

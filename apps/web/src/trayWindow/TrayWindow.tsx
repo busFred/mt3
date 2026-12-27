@@ -347,7 +347,10 @@ function WorkspaceSquares({
                   {waiting > 0 ? (
                     <span
                       aria-hidden
-                      className="absolute -end-2 -top-2 flex h-4.5 min-w-4.5 items-center justify-center border border-black/80 bg-attention px-0.5 text-xs font-semibold text-black tabular-nums"
+                      className={cn(
+                        "absolute -end-2 -top-2 flex h-4.5 min-w-4.5 items-center justify-center border border-black/80 px-0.5 text-xs font-semibold text-black tabular-nums",
+                        workspace.asks ? "bg-attention" : "bg-success",
+                      )}
                     >
                       {waiting}
                     </span>

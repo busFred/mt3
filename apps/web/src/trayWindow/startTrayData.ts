@@ -83,6 +83,8 @@ function sessionsToSee(threads: ReadonlyArray<EnvironmentThreadShell>, now: stri
   ];
 }
 
+const asksSomething = ({ kind }: Pick<TraySession, "kind">) => kind !== "finished";
+
 function readData(): TrayData {
   const now = new Date().toISOString();
   const threads = appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom);
@@ -98,13 +100,17 @@ function readData(): TrayData {
   );
   return {
     connected: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom).length > 0,
-    workspaces: workspaces.map(({ workspace, keys }) => ({
-      id: workspace.id,
-      name: workspace.name,
-      ...workspaceMark(workspace),
-      waiting: sessions.filter(({ thread }) => keys.has(keyOf(thread))).length,
-      usedAt: used[workspace.id] ?? null,
-    })),
+    workspaces: workspaces.map(({ workspace, keys }) => {
+      const own = sessions.filter(({ thread }) => keys.has(keyOf(thread)));
+      return {
+        id: workspace.id,
+        name: workspace.name,
+        ...workspaceMark(workspace),
+        waiting: own.length,
+        asks: own.some(asksSomething),
+        usedAt: used[workspace.id] ?? null,
+      };
+    }),
     sessions: sessions.map(({ thread, kind, since }): TraySession => {
       const threadKey = keyOf(thread);
       return {
@@ -123,7 +129,10 @@ function readData(): TrayData {
 const drawMark = async (data: TrayData): Promise<TrayMark> => ({
   connected: data.connected,
   // Without a connection the number is of the past, and the window does not show the sessions.
-  badges: data.connected && data.sessions.length > 0 ? await trayBadge(data.sessions.length) : [],
+  badges:
+    data.connected && data.sessions.length > 0
+      ? await trayBadge(data.sessions.length, data.sessions.some(asksSomething))
+      : [],
   workspaces: await Promise.all(
     orderTrayWorkspaces(data.workspaces, livePins(readTrayPins(), data.workspaces)).map(
       async ({ id, name, color, letters }) => ({

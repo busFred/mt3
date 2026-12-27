@@ -82,11 +82,11 @@ A workspace has a window of its own with a session list. Its name stands above t
 
 ### The tray icon
 
-On Windows and Linux T3 Code has a tray icon while **Closing the main window** is set to **Ask** or **Keep running**. The number on it is how many sessions ask a question, need your approval, or have finished and you have not looked. It is gray while no machine is connected.
+On Windows and Linux T3 Code has a tray icon while **Closing the main window** is set to **Ask** or **Keep running**. The number on it is how many sessions ask a question, need your approval, or have finished and you have not looked. It is yellow while one of them asks you something, and green when all have finished. The icon is gray while no machine is connected.
 
 Click it for a small window; click it again, click elsewhere or press `Esc` to close it.
 
-- Your workspaces are squares, at most 8: first those with a waiting session, then the pinned ones, then the ones used last. One click opens the workspace's window or brings it to the front. The number on a square is its waiting sessions.
+- Your workspaces are squares, at most 8: first those where a session asks you something, then those with a finished one, then the pinned ones, then the ones used last. One click opens the workspace's window or brings it to the front. The number on a square is its waiting sessions, yellow or green like the one on the icon.
 - Right-click a square to pin it here, up to 8, or to unpin it. Drag a pinned square to move it, or use **Move forward** and **Move back** in the same menu. These pins are only for this computer.
 - With more than 8, **All** lists every workspace, with a field to type a name.
 - **Waiting for you** lists the sessions. A click opens one in its workspace's window, or in the main window if it is in no workspace, ready to type. You answer there.

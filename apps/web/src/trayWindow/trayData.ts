@@ -14,6 +14,8 @@ const TrayWorkspace = Schema.Struct({
   letters: Schema.String,
   /** Its sessions that wait for the user. */
   waiting: Schema.Number,
+  /** Whether one of them asks something. The others have only finished. */
+  asks: Schema.Boolean,
   /** When the user last worked in its window on this computer. */
   usedAt: Schema.NullOr(Schema.String),
 });
@@ -53,15 +55,17 @@ export const writeTrayPins = (pins: ReadonlyArray<string>) =>
 
 /**
  * The order of the workspaces in the tray window and the icon's menu, where only the first few are
- * in sight: those with waiting sessions, then the pinned ones, then the ones used last.
+ * in sight: those that ask something, then those with finished sessions, the pinned ones, and the
+ * ones used last.
  */
 export function orderTrayWorkspaces<
-  T extends Pick<TrayWorkspace, "id" | "name" | "waiting" | "usedAt">,
+  T extends Pick<TrayWorkspace, "id" | "name" | "waiting" | "asks" | "usedAt">,
 >(workspaces: ReadonlyArray<T>, pins: ReadonlyArray<string>): ReadonlyArray<T> {
   const pinned = ({ id }: T) => pins.indexOf(id) + 1 || Infinity;
   const byNumber = (a: number, b: number) => (a === b ? 0 : a - b);
   return workspaces.toSorted(
     (a, b) =>
+      Number(b.asks) - Number(a.asks) ||
       Number(b.waiting > 0) - Number(a.waiting > 0) ||
       byNumber(pinned(a), pinned(b)) ||
       (b.usedAt ?? "").localeCompare(a.usedAt ?? "") ||

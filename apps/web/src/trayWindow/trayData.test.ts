@@ -2,29 +2,32 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { movePin, orderTrayWorkspaces } from "./trayData";
 
-const workspace = (id: string, waiting = 0, usedAt: string | null = null) => ({
+const workspace = (id: string, waiting = 0, usedAt: string | null = null, asks = false) => ({
   id,
   name: id,
   waiting,
+  asks,
   usedAt,
 });
 
 describe("the workspaces in the tray window", () => {
-  it("puts waiting ones first, then the pinned in their own order, then the ones used last", () => {
+  it("puts asking ones first, then finished ones, then the pinned in their own order, then the ones used last", () => {
     const workspaces = [
       workspace("never-used"),
       workspace("used-today", 0, "2026-12-26T10:00:00.000Z"),
       workspace("used-before", 0, "2026-12-20T10:00:00.000Z"),
       workspace("pinned-second"),
       workspace("pinned-first"),
-      workspace("waiting", 1),
-      workspace("waiting-and-pinned", 2),
+      workspace("finished", 1),
+      workspace("finished-and-pinned", 2),
+      workspace("asks", 1, null, true),
     ];
-    const pins = ["pinned-first", "waiting-and-pinned", "pinned-second"];
+    const pins = ["pinned-first", "finished-and-pinned", "pinned-second"];
 
     expect(orderTrayWorkspaces(workspaces, pins).map(({ id }) => id)).toEqual([
-      "waiting-and-pinned",
-      "waiting",
+      "asks",
+      "finished-and-pinned",
+      "finished",
       "pinned-first",
       "pinned-second",
       "used-today",
