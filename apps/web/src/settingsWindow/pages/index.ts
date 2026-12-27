@@ -41,6 +41,7 @@ export const SETTINGS_PAGE_COMPONENTS: Readonly<
   "look-session-list": settingsPage(() => import("./LookSessionList")),
   "look-chat": settingsPage(() => import("./LookChat")),
   "look-files": settingsPage(() => import("./LookFilesAndDiffs")),
+  "look-terminal": settingsPage(() => import("./LookTerminal")),
   keyboard: settingsPage(() => import("./Keyboard")),
   "sessions-new": settingsPage(() => import("./SessionsNewSessions")),
   "sessions-messages": settingsPage(() => import("./SessionsSendingMessages")),

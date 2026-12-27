@@ -15,6 +15,14 @@ With more than one machine connected, the arrow beside **+** in the terminal bar
 
 A terminal on another machine belongs to no chat, so settling or deleting a chat leaves it alone. Closing its tab ends it, also when the tab is below a chat. If the connection drops, it keeps running and comes back with the connection; below a chat its tab says **not connected** meanwhile. If T3 Code restarts on that machine, the tab opens a new shell in the same folder, below the old text. One whose tab was closed while the machine was away is listed as **still running**; click it to get it back.
 
+## Colors
+
+**Settings → Look → Terminal** sets the colors of the terminals in the web and desktop apps. They start with GNOME Terminal's dark look and the Tango colors.
+
+- **Text and background**: Take a ready-made pair, or **From the theme** to follow your [theme](./appearance.md#custom-themes).
+- **Color set**: The 16 colors programs use for red, green and so on, the bright ones in the lower row.
+- **Your own**: Click a color to change it. `Esc` puts it back.
+
 ## Fold it, or move it
 
 In the VS Code-like layout, the drawer has a title row with a tab per terminal.

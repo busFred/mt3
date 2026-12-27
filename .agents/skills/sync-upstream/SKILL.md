@@ -1058,6 +1058,14 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
+**Terminals start with GNOME Terminal's dark look and the Tango colors, whatever the theme is.**
+The owner changes them in Settings → Look → Terminal. Expect a match in both:
+
+```bash
+git grep -n 'foreground: "#d0cfcc", background: "#171421"' -- packages/contracts/src/settings.ts
+git grep -n 'look-terminal' -- apps/web/src/settingsWindow/pages/index.ts
+```
+
 **"Working" is a fixed row above Snoozed in the VS Code-like layout,** never a heading inside the projects,
 where it scrolled away. It stays with a count of 0, and closed it still lists the open session. The rows'
 right-click menu turns it off through its setting, which puts its sessions back into their projects.

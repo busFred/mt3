@@ -364,5 +364,29 @@ export const LOOK_GROUP = {
         },
       ],
     },
+    {
+      id: "look-terminal",
+      name: msg("Terminal"),
+      sections: [
+        {
+          id: "terminal-colors",
+          name: msg("Colors"),
+          settings: [
+            {
+              id: "terminal-text-colors",
+              name: msg("Text and background"),
+              help: msg("Click a color to change it."),
+              differs: "computer",
+            },
+            {
+              id: "terminal-palette",
+              name: msg("Color set"),
+              help: msg("For red, green and so on. Below are the bright ones."),
+              differs: "computer",
+            },
+          ],
+        },
+      ],
+    },
   ],
 } as const satisfies SettingsGroupDefinition;

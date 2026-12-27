@@ -168,6 +168,8 @@ export const CLIENT_SETTING_TRAVEL = {
   notifySoundsEvenLoudness: "shared",
   inAppNotificationsEnabled: "shared",
   hostRequestNotificationsEnabled: "shared",
+  terminalTextColors: "shared",
+  terminalPalette: "shared",
   diffColorScheme: "shared",
   layoutMode: "shared",
   chatWidth: "shared",
