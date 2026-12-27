@@ -26,6 +26,7 @@ import { CheckboxMark } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Textarea } from "../ui/textarea";
+import { useCardRoom } from "./cardRoom";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
 import { answerBoxShortcutDigit } from "./answerBoxShortcutDigit";
@@ -255,6 +256,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
+  const cardRef = useRef<HTMLDivElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const questionTextId = useId();
   const [large, setLarge] = useState(false);
@@ -330,6 +332,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     return () => ownerDocument.removeEventListener("keydown", handler);
   }, [activeQuestion, boxHasText, shortcutOptionCount, ownerDocument]);
 
+  useCardRoom(cardRef, activeQuestion !== null);
+
   if (!activeQuestion) {
     return null;
   }
@@ -359,7 +363,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   return (
     <div
-      // What a low window has left beside its bars, the card's top row and the composer.
+      ref={cardRef}
       className="[--card-room:calc(100dvh-20.5rem)]"
       dir={promptDirection}
       data-question-card=""
@@ -426,6 +430,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           <QuestionContextScroll
             question={activeQuestion}
             places={cardPlaces}
+            data-card-part=""
             className="h-auto max-h-[min(15rem,24dvh,calc(var(--card-room)*0.4))]"
             scrollFade
           >
@@ -447,7 +452,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       {/* A new question starts at the top, not at the previous question's scroll offset. */}
       <ComposerBanner.Scroll
         key={activeQuestion.id}
-        className={showsContext ? "max-h-[min(20rem,34dvh,calc(var(--card-room)*0.6))]" : undefined}
+        data-card-part=""
+        className={
+          showsContext
+            ? "max-h-[min(20rem,34dvh,calc(var(--card-room)*0.6))]"
+            : "max-h-[min(24rem,40dvh,var(--card-room))]"
+        }
       >
         <ComposerBanner.Body className="chat-text ps-6 pe-4 pb-1 wrap-break-word sm:ps-5.5 @max-[24rem]/composer-surface:px-3 @max-[16rem]/composer-surface:px-2">
           <div id={questionTextId}>

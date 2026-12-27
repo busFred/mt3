@@ -249,6 +249,11 @@ import { ReadAloudBar } from "./ReadAloudBar";
 import type { Editor } from "@tiptap/core";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
 import { PLAIN_SEND_CLASS, usePlainMessageActions } from "./plainMessageActions";
+import {
+  ComposerResizeHandle,
+  composerHeightStyle,
+  useComposerHeight,
+} from "./ComposerResizeHandle";
 import { ComposerFormatBar, useShowsComposerFormatBar } from "./ComposerFormatBar";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -1541,6 +1546,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   /** Where the large view of a question shows the message box, which is then its answer box. */
   const [answerSlot, setAnswerSlot] = useState<HTMLElement | null>(null);
+  const [composerHeight, setComposerHeight] = useComposerHeight();
+  const chosenHeight = answerSlot === null ? composerHeight : null;
   const isInComposer = (node: EventTarget | null) =>
     node instanceof Node &&
     (composerFormRef.current?.contains(node) === true ||
@@ -5369,8 +5376,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         data-chat-composer-main-surface="true"
         className={composerMainSurfaceClassName(composerProviderState.composerFrameClassName)}
         ref={composerMainSurfaceRef}
+        style={composerHeightStyle(chosenHeight)}
         data-inline-resting-controls="true"
       >
+        {isComposerCollapsedMobile || answerSlot !== null ? null : (
+          <ComposerResizeHandle
+            surfaceRef={composerMainSurfaceRef}
+            height={chosenHeight}
+            onHeight={setComposerHeight}
+          />
+        )}
         <div
           ref={composerSurfaceRef}
           data-chat-composer-surface="true"

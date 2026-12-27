@@ -499,6 +499,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
+import { cardSlack } from "./chat/cardRoom";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
@@ -2863,7 +2864,10 @@ export default function ChatView(props: ChatViewProps) {
       stack?.querySelector('[data-chat-composer-mobile-collapsed="true"]'),
     );
     if (!mobileCollapsed) composerExpandedHeightRef.current = expandedComposerHeight;
-    const reservedHeight = Math.max(composerExpandedHeightRef.current, expandedComposerHeight);
+    // A question card gives way to the terminal, down to a few lines.
+    const reservedHeight =
+      Math.max(composerExpandedHeightRef.current, expandedComposerHeight) -
+      cardSlack(composerOverlayElement);
     if (composerReservedHeightRef.current !== reservedHeight) {
       composerReservedHeightRef.current = reservedHeight;
       setComposerReservedHeight(reservedHeight);

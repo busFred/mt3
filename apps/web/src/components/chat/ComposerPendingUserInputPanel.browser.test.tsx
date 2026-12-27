@@ -8,6 +8,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { noteQuestionOption, pickQuestionOption, typedAnswerText } from "../../pendingUserInput";
 import type { PendingUserInput } from "../../session-logic";
+import { cardSlack } from "./cardRoom";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
@@ -35,10 +36,11 @@ function panel(
   answers: ComponentProps<typeof ComposerPendingUserInputPanel>["answers"] = {},
   activeRequestId: RuntimeRequestId | null = prompt.requestId,
   onNoteOption: ComponentProps<typeof ComposerPendingUserInputPanel>["onNoteOption"] = () => {},
+  shown: PendingUserInput = prompt,
 ) {
   return (
     <ComposerPendingUserInputPanel
-      pendingUserInputs={[prompt]}
+      pendingUserInputs={[shown]}
       activeRequestId={activeRequestId}
       onToggle={() => {}}
       cwd={undefined}
@@ -243,6 +245,29 @@ it("types on the card into the message box, digits too once it has text", async 
 
   await userEvent.keyboard("{Alt>}1{/Alt}");
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
+});
+
+it("stays within a chat that a terminal below makes low, and leaves the message box its room", async () => {
+  const long: PendingUserInput = {
+    ...prompt,
+    context: [{ type: "markdown", markdown: "A long explanation.\n\n".repeat(40) }],
+  };
+  await using screen = await render(
+    <div data-chat-canvas data-testid="chat" className="relative w-120" style={{ height: 420 }}>
+      <div data-chat-composer-overlay className="absolute inset-x-0 bottom-0">
+        {panel(vi.fn(), {}, prompt.requestId, () => {}, long)}
+        <div data-testid="box" style={{ height: 120 }} />
+      </div>
+    </div>,
+  );
+  const chat = screen.getByTestId("chat").element();
+  const above = () =>
+    chat.getBoundingClientRect().top -
+    chat.querySelector("[data-question-card]")!.getBoundingClientRect().top;
+  await expect.poll(above).toBeLessThanOrEqual(0);
+  screen.getByTestId("box").element().style.height = "180px";
+  await expect.poll(above).toBeLessThanOrEqual(0);
+  expect(cardSlack(chat)).toBeGreaterThan(0);
 });
 
 it("shows the next question from the top after the previous one was scrolled", async () => {
