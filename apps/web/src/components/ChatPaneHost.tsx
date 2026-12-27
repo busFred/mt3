@@ -222,11 +222,7 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarInset } from "./ui/sidebar";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
-import {
-  needsYouDot,
-  resolveSidebarStatusDot,
-  SidebarDottedIcon,
-} from "./sidebar/SidebarStatusDot";
+import { resolveSidebarStatusDot, SidebarDottedIcon } from "./sidebar/SidebarStatusDot";
 import { needsYouSurfaceClassName } from "./sidebar/needsYouSurface";
 import { useHeldTabRows, useTabFront } from "./useTabFront";
 import { useTabNeedsYou, WaitingTabMark } from "./WaitingTabs";
@@ -284,7 +280,7 @@ function RecentTabOption({
       onClick={onSelect}
       className={cn(
         "relative flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground",
-        needsYou && needsYouSurfaceClassName(needsYou, false),
+        needsYou && needsYouSurfaceClassName(false),
       )}
     >
       <PaneTabIcon tab={tab} />
@@ -457,7 +453,7 @@ function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
     (shell) => (shell ? resolveSidebarStatusDot(shell, isUnread) : null),
   );
   const needsYou = useTabNeedsYou(tab);
-  const dot = needsYou ? needsYouDot(needsYou) : ownDot;
+  const dot = needsYou ? "attention" : ownDot;
   const statusLabel = {
     connecting: gt`Connecting`,
     reconnecting: gt`Reconnecting`,
@@ -585,7 +581,7 @@ function PaneTabFrame({
         "group/chat-tab flex min-w-0 max-w-56 shrink-0 items-center rounded-t-md pe-1 text-muted-foreground hover:bg-(--surface-raised)",
         selected &&
           "bg-(--surface-raised) text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
-        needsYou && needsYouSurfaceClassName(needsYou, selected, "tab"),
+        needsYou && needsYouSurfaceClassName(selected, "tab"),
       )}
     >
       {nameInput ?? (
@@ -842,7 +838,7 @@ function OtherPaneTab({ pane, tab }: { pane: ChatPane; tab: PaneTab }) {
       onPointerDown={(event) => startChatPaneTabDrag(event.nativeEvent, tab, title)}
       className={cn(
         "relative flex min-h-7 min-w-0 max-w-56 shrink-0 cursor-pointer select-none items-center gap-1.5 px-2 text-sm text-muted-foreground hover:bg-(--surface-raised) focus-visible:outline-2 focus-visible:outline-ring",
-        needsYou && needsYouSurfaceClassName(needsYou, false, "tab"),
+        needsYou && needsYouSurfaceClassName(false, "tab"),
       )}
     >
       {isChatTab(tab) ? <ChatTabStatusIcon tab={tab} /> : <ToolTabIcon tab={tab} />}
@@ -935,10 +931,7 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
   return (
     <div
       ref={row}
-      className={cn(
-        "group/menu-tab relative",
-        needsYou && needsYouSurfaceClassName(needsYou, false),
-      )}
+      className={cn("group/menu-tab relative", needsYou && needsYouSurfaceClassName(false))}
       onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onAuxClick={(event) => {
         if (event.button === 1) close();

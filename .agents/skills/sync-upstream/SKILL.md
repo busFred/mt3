@@ -425,7 +425,7 @@ like a project, remembered per device; closed, the dot of the most urgent one st
 section is not there where there are no workspaces to offer (a workspace's own window, a browser). The
 tab is remembered per device; opening a session from elsewhere goes back to Projects. The least width of
 the list shows both tabs and both buttons whole. Each waiting session is moved to the top, also a pinned
-one or one in a closed project: standing still in yellow, going on in blue, no state word, one flash
+one or one in a closed project: in yellow, no state word, one flash
 when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
 and the flash, the section and the heading, the dot, and nothing from the last line:
 
@@ -519,15 +519,12 @@ grep -rn 'keepUnderPointer(' apps/web/src/components/Sidebar.tsx apps/web/src/co
 grep -rn 'requestCollapseSessionList()' apps/web/src/components
 ```
 
-**One meaning, one color for what waits:** yellow is an agent that stands still, blue one that goes on
-without the answer. `needsYouTone` decides it for the row, the tab, the dots of tab, project and
-workspace, the arrow's list and the mark at the row's end (yellow if any hidden tab is). Nothing else
-compares with `"beside"` for a color. Expect three files: `needsYouSurface.ts`,
-`SidebarStatusDot.tsx` and, for the icon, `SidebarThreadRow.tsx`; then two lines:
+**Everything that asks the owner is yellow,** also a question the agent does not wait for: the row, the tab,
+the dots of tab, project and workspace, the arrow's list and the mark at the row's end. Only the row's
+label and the order in the list still tell the two apart (`"beside"`). Expect no line:
 
 ```bash
-grep -rl 'needsYouTone(' apps/web/src/components/sidebar
-grep -n 'needsYouTone(' apps/web/src/components/WaitingTabs.tsx
+grep -rnE '"beside".*(info|working)|needsYou.*info' apps/web/src/components --include=*.ts --include=*.tsx
 ```
 
 **Pinned and waiting sessions** show the title over the full width, up to two lines, and below it one
