@@ -54,10 +54,12 @@ it("drops the pin of a session that was taken out, and no other", () => {
       ["here:old", pin],
       ["here:late", pin],
       ["here:offline", pin],
+      ["here:offline-by-project", pin],
     ]),
   };
   const after = { ...before, threads: new Set(["here:late"]) };
   expect(pinsToDrop(before, after, threads, [])).toEqual([
     { kind: "unpinThread", threadKey: "here:old", keepsNote: false },
+    { kind: "unpinThread", threadKey: "here:offline", keepsNote: false },
   ]);
 });

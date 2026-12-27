@@ -97,7 +97,11 @@ export function pinsToDrop(
   };
   if (![...after.pins.values()].some((pin) => pin !== null)) return [];
   const stays = held(after);
-  return [...held(before)].flatMap(([threadKey, thread]) =>
+  // One on a machine that is off is known only when it was in the workspace by itself.
+  const unread = [...before.threads]
+    .filter((threadKey) => !after.threads.has(threadKey))
+    .map((threadKey) => [threadKey, null] as const);
+  return [...new Map([...unread, ...held(before)])].flatMap(([threadKey, thread]) =>
     after.pins.get(threadKey) == null || stays.has(threadKey)
       ? []
       : [{ kind: "unpinThread" as const, threadKey, keepsNote: isCopiedPin(after, thread) }],
