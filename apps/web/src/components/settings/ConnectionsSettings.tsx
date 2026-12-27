@@ -1221,8 +1221,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <SettingsRow
                 title={gt`Version`}
                 description={
-                  primaryServerUpdateState.status !== "idle" ? (
-                    <ServerUpdateProgress state={primaryServerUpdateState} />
+                  primaryEnvironmentId !== null && primaryServerUpdateState.status !== "idle" ? (
+                    <ServerUpdateProgress
+                      environmentId={primaryEnvironmentId}
+                      state={primaryServerUpdateState}
+                    />
                   ) : (
                     [
                       primaryServerConfig?.environment.serverVersion ?? null,

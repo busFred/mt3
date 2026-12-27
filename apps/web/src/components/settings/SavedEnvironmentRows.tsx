@@ -78,6 +78,7 @@ import {
   OutdatedServerUpdateAction,
   ServerUpdateAction,
   serverUpdateStageLabel,
+  UpdateNowButton,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
@@ -266,7 +267,7 @@ export function SavedBackendListRow({
       attempt={connectionState.attempt}
     />
   ) : serverUpdateState.status === "running" ? (
-    serverUpdateStageLabel(serverUpdateState.stage, messages)
+    serverUpdateStageLabel(serverUpdateState, messages)
   ) : (
     [status.text, enabled && versionMismatch ? serverVersion : null, transport, routes]
       .filter(Boolean)
@@ -378,6 +379,9 @@ export function SavedBackendListRow({
           switchedOn={environment.entry.enabled}
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
         />
+      ) : null}
+      {serverUpdateState.status === "running" && serverUpdateState.stage === "waiting" ? (
+        <UpdateNowButton environmentId={environmentId} />
       ) : null}
       {showUpdateAction ? (
         <ServerUpdateAction

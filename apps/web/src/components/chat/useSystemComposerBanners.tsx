@@ -33,6 +33,7 @@ import {
   ServerUpdateAction,
   ServerUpdateErrorText,
   serverUpdateStageLabel,
+  UpdateNowButton,
 } from "../ServerUpdateAction";
 import { useAutoBalanceUpdateBanner } from "./useAutoBalanceUpdateBanner";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
@@ -279,10 +280,17 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
           serverUpdateState.status === "failed" ? (
             <ServerUpdateErrorText message={serverUpdateFailureText(serverUpdateState, messages)} />
           ) : (
-            serverUpdateStageLabel(serverUpdateState.stage, messages)
+            serverUpdateStageLabel(serverUpdateState, messages)
           ),
         actions: !updateFailed ? (
-          disconnectAction
+          serverUpdateState.stage === "waiting" ? (
+            <>
+              {disconnectAction}
+              <UpdateNowButton environmentId={serverUpdateEnvironmentId} />
+            </>
+          ) : (
+            disconnectAction
+          )
         ) : !versionMismatch ||
           (versionMismatchSelfUpdate === "desktop-managed" &&
             !versionMismatchDesktopAppUpdate) ? undefined : (

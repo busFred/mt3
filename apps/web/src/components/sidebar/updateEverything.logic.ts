@@ -566,6 +566,7 @@ export type UpdateRunMachineStatus =
   | "providers"
   | "waiting"
   | "downloading"
+  | "finishing-steps"
   | "restarting"
   | "updating-app"
   | "restarting-app"
@@ -638,6 +639,7 @@ export function resolveUpdateRunMachineStatus(
   if (machine.handedOffVersion !== null) return "restarting";
   if (machine.updatesProviders) return "providers";
   if (machine.server !== null && serverState.status === "running") {
+    if (serverState.stage === "waiting") return "finishing-steps";
     return serverState.stage === "resuming" ? "restarting" : "downloading";
   }
   return "waiting";
@@ -693,6 +695,8 @@ export interface UpdateRunMachineView {
   readonly machine: UpdateRunMachine;
   readonly status: UpdateRunMachineStatus;
   readonly restoredRetry: RestoredRetry | null;
+  /** While "finishing-steps": the sessions the update waits for. */
+  readonly sessions?: number;
 }
 
 export type UpdateRunLocalState =
@@ -705,6 +709,18 @@ export interface UpdateCapsuleView {
   readonly label: string;
   readonly slow?: { readonly status: string; readonly elapsed: string };
   readonly action: "later" | "retry" | "dismiss" | null;
+}
+
+export function waitingForStepsLabel(count: number, resolve: MessageResolver = mSource): string {
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`Waiting for ${{ count }} session to finish its step`,
+        other: part`Waiting for ${{ count }} sessions to finish their step`,
+      },
+    )}`,
+  );
 }
 
 const isActive = (status: UpdateRunMachineStatus) => status !== "done" && status !== "failed";
@@ -726,6 +742,10 @@ export function describeUpdateCapsule(
   }
   if (run.phase === "installing") {
     return { tone: "default", label: resolve(msg("Restarting…")), action: null };
+  }
+  const sessions = machines.reduce((sum, machine) => sum + (machine.sessions ?? 0), 0);
+  if (sessions > 0) {
+    return { tone: "default", label: waitingForStepsLabel(sessions, resolve), action: null };
   }
   const active = machines.filter(({ status }) => isActive(status) && status !== "waiting");
   const slowest = active.toSorted((a, b) => a.machine.startedAt - b.machine.startedAt)[0];
@@ -796,6 +816,7 @@ export const RUN_STATUS_LABELS: Record<UpdateRunMachineStatus, string> = {
   providers: msg("updating providers"),
   waiting: msg("waiting"),
   downloading: msg("downloading"),
+  "finishing-steps": msg("waiting"),
   restarting: msg("restarting"),
   "updating-app": msg("updating app"),
   "restarting-app": msg("restarting app"),
