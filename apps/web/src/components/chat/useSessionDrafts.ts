@@ -59,6 +59,7 @@ import {
 } from "../ChatView.logic";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { draftSendState, prepareTurnAttachments, restoreMessageToDraft } from "./chatViewSend";
+import { serializeComposerImages } from "./composerImagePersistence";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import { DRAFTS_OPEN_STORAGE_KEY, draftErrorText } from "./DraftsControl";
 import { isAhead } from "./draftTime";
@@ -100,12 +101,31 @@ function boxOnlyCommand(text: string, input: { isCodex: boolean; clearsSession: 
     : null;
 }
 
-/** Puts a draft in the box, and takes it off the list only once this computer holds all of it. */
-async function moveDraftToBox(input: {
+/** Whether browser storage has every picture of the box besides those with these ids. */
+function arePicturesStored(box: ComposerThreadDraftState | null, besides: ReadonlySet<string>) {
+  const kept = new Set(box?.persistedAttachments.map(({ id }) => id));
+  const unstored = new Set(box?.nonPersistedImageIds);
+  return (box?.images ?? []).every(
+    ({ id }) => besides.has(id) || (kept.has(id) && !unstored.has(id)),
+  );
+}
+
+/**
+ * @public Used by its test.
+ *
+ * Puts a draft in the box, and takes it off the list only once this computer holds all of it. Its
+ * time goes first: moving the files can take longer than that, and it must not be sent meanwhile.
+ */
+export async function moveDraftToBox(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly draftTarget: ScopedThreadRef;
+  readonly draft: SessionDraft;
   readonly open: () => Promise<AtomCommandResult<SessionDraftOpenResult, unknown>>;
+  readonly setTime: (
+    revision: number,
+    sendAt: string | null,
+  ) => Promise<AtomCommandResult<SessionDraft, unknown>>;
   readonly remove: (revision: number) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly createAssetUrl: Parameters<typeof restoreMessageToDraft>[0]["createAssetUrl"];
   readonly onInBox: (prompt: string, sendAt: string | null) => void;
@@ -113,8 +133,17 @@ async function moveDraftToBox(input: {
   const m = await getMessages();
   const { environmentId, threadId, draftTarget } = input;
   const box = () => useComposerDraftStore.getState().getComposerDraft(draftTarget);
+  const { sendAt } = input.draft;
+  const untimed = sendAt === null ? null : await input.setTime(input.draft.revision, null);
+  if (untimed?._tag === "Failure") throw squashAtomCommandFailure(untimed);
+  const giveUp = async (error: unknown): Promise<never> => {
+    // Once its time is over it stays without one: it would go out at once.
+    if (untimed !== null && isAhead(sendAt, new Date()))
+      await input.setTime(untimed.value.revision, sendAt);
+    throw error;
+  };
   const opened = await input.open();
-  if (opened._tag === "Failure") throw squashAtomCommandFailure(opened);
+  if (opened._tag === "Failure") return giveUp(squashAtomCommandFailure(opened));
   const { draft, text, attachments, context } = opened.value;
   const heldIds = new Set([...(box()?.images ?? []), ...(box()?.files ?? [])].map(({ id }) => id));
   const restored = await restoreMessageToDraft({
@@ -128,15 +157,20 @@ async function moveDraftToBox(input: {
   for (const { id } of attachments) {
     releasePersistedAttachmentUpload({ id, environmentId, attachmentId: id });
   }
-  if (restored.error !== null) throw new Error(restored.error);
-  input.onInBox(restored.prompt, draft.sendAt);
-  const files = [...(box()?.images ?? []), ...(box()?.files ?? [])].filter(
-    ({ id }) => !heldIds.has(id),
-  );
+  if (restored.error !== null) return giveUp(new Error(restored.error));
+  input.onInBox(restored.prompt, sendAt);
+  const images = (box()?.images ?? []).filter(({ id }) => !heldIds.has(id));
+  const files = [...images, ...(box()?.files ?? []).filter(({ id }) => !heldIds.has(id))];
   for (const image of files) startAttachmentUpload({ environmentId, image, draftTarget });
   await awaitAttachmentUploads(files.map(({ id }) => id));
+  // The message box stores its pictures itself, but only while its session is on screen.
+  await useComposerDraftStore
+    .getState()
+    .appendPersistedAttachments(draftTarget, images, await serializeComposerImages(images, []));
   const isHeld =
-    flushComposerDrafts() && getUploadedAttachments({ environmentId, images: files }) !== null;
+    flushComposerDrafts() &&
+    arePicturesStored(box(), heldIds) &&
+    getUploadedAttachments({ environmentId, images: files }) !== null;
   const removed = isHeld ? await input.remove(draft.revision) : null;
   if (removed?._tag === "Success") return;
   toastManager.add(
@@ -391,7 +425,8 @@ export function useSessionDrafts(input: {
     else setPickingKey(isOpen ? routeThreadKey : null);
   });
 
-  const editDraft = useStableCallback(async ({ id }: SessionDraft) => {
+  const editDraft = useStableCallback(async (draft: SessionDraft) => {
+    const { id } = draft;
     if (composerRef.current?.hasPendingAttachments()) {
       refuse(m(msg("Wait for attachments to finish preparing, then try again.")));
       return;
@@ -401,7 +436,10 @@ export function useSessionDrafts(input: {
         environmentId,
         threadId,
         draftTarget,
+        draft,
         open: () => open({ environmentId, input: { threadId, id } }),
+        setTime: (revision, sendAt) =>
+          setTime({ environmentId, input: { threadId, id, revision, sendAt } }),
         remove: (revision) => remove({ environmentId, input: { threadId, id, revision } }),
         createAssetUrl: input.createAssetUrl,
         onInBox: (prompt, sendAt) => {

@@ -29,7 +29,13 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import { SessionDraftError, type SessionDraftSaveInput } from "@t3tools/contracts/sessionDrafts";
+import {
+  type SessionDraft,
+  SessionDraftError,
+  SessionDraftId,
+  type SessionDraftSaveInput,
+  type SessionDraftSetTimeInput,
+} from "@t3tools/contracts/sessionDrafts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -41,7 +47,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
@@ -100,6 +106,7 @@ import { useClosedViewStore } from "~/closedViewStore";
 import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { getRouter } from "~/router";
 import { moveTabToNewWindow } from "~/chatPaneActions";
+import { DRAFTS_OPEN_STORAGE_KEY } from "~/components/chat/DraftsControl";
 import { openBranchRestoreConfirm } from "~/components/chat/ChatOverlayHosts";
 import { dismissChatOverlays } from "~/components/chat/threadOverlayRetention";
 import { useTerminalUiStateStore } from "~/terminalUiStateStore";
@@ -3165,4 +3172,91 @@ it("a draft that could not be saved leaves the message box as it was", async () 
     attachments: [{ id: "upload-1" }],
     sendAt: null,
   });
+});
+
+it("a draft opened for editing loses its time first and arrives whole after the session is left", async () => {
+  await page.viewport(1400, 900);
+  const threads = [threadWithHistory("draft-edit", 1), threadWithHistory("draft-other", 1)];
+  const [thread, other] = threads as [(typeof threads)[0], (typeof threads)[0]];
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment(threads, { sessionDrafts: true });
+  using _uploads = acceptAttachmentUploads();
+  let draft: SessionDraft = {
+    id: SessionDraftId.make("one"),
+    preview: "Later",
+    fileCount: 1,
+    sendAt: "2099-01-01T12:00:00.000Z",
+    isSending: false,
+    error: null,
+    revision: 1,
+    createdAt: "2026-03-17T19:12:28.000Z",
+  };
+  const calls: unknown[] = [];
+  let openFails = true;
+  const uploads = Promise.withResolvers<void>();
+  const listed = (input: { threadId: string }) => ({
+    drafts: input.threadId === thread.id ? [draft] : [],
+  });
+  using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, (input: { threadId: string }) =>
+    Stream.make(listed(input)).pipe(Stream.concat(Stream.never)),
+  );
+  using _time = answerRpc(WS_METHODS.sessionDraftsSetTime, (input: SessionDraftSetTimeInput) => {
+    calls.push(["time", input.revision, input.sendAt]);
+    draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
+    return Effect.succeed(draft);
+  });
+  using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () => {
+    calls.push("open");
+    return openFails
+      ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
+      : Effect.succeed({
+          draft,
+          text: "Later",
+          attachments: [
+            { type: "image", id: "kept", name: "shot.png", mimeType: "image/png", sizeBytes: 70 },
+          ],
+        });
+  });
+  using _remove = answerRpc(WS_METHODS.sessionDraftsRemove, (input: { revision: number }) => {
+    calls.push(["remove", input.revision]);
+    return Effect.succeed({});
+  });
+  using _file = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl: "/kept.png", expiresAt: 0 }),
+  );
+  using _mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
+    Effect.promise(() => uploads.promise).pipe(
+      Effect.as({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
+    ),
+  );
+  const { fetch } = globalThis;
+  using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith("/kept.png") ? Promise.resolve(new Response(PNG)) : fetch(input, init),
+  );
+  localStorage.setItem(DRAFTS_OPEN_STORAGE_KEY, "true");
+  onTestFinished(() => localStorage.removeItem(DRAFTS_OPEN_STORAGE_KEY));
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const edit = page.getByRole("button", { name: "Edit draft" });
+  await userEvent.click(edit);
+  await expect.element(page.getByText("The disk is full.").first()).toBeVisible();
+  expect(calls).toEqual([["time", 1, null], "open", ["time", 2, "2099-01-01T12:00:00.000Z"]]);
+
+  calls.length = 0;
+  openFails = false;
+  await userEvent.click(edit);
+  const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  await vi.waitFor(() => expect(box()?.images).toHaveLength(1));
+  app.router.history.push(`/${ENVIRONMENT_ID}/${other.id}`);
+  await expect.element(page.getByText("Answer 0 for draft-other.")).toBeVisible();
+  uploads.resolve();
+  await vi.waitFor(() => expect(calls).toHaveLength(3));
+  expect(calls).toEqual([["time", 1, null], "open", ["remove", 4]]);
+  expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
+    box()?.images.map(({ id }) => id),
+  );
 });
