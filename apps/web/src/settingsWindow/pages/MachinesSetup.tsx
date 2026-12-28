@@ -310,7 +310,9 @@ T3 Code restarts. Sessions that are working are interrupted.`,
             ) : setup.firewall === "before" ? (
               gt`Windows' firewall already lets T3 Code through.`
             ) : (
-              <SetupHelp canAsk>{gt`Opens Windows' firewall for T3 Code only.`}</SetupHelp>
+              <SetupHelp canAsk>
+                {gt`Opens Windows' firewall for T3 Code only. Windows' question comes a few seconds after the click and names Windows PowerShell, which does it for T3 Code.`}
+              </SetupHelp>
             )
           }
           note={note("firewall") ?? firewallNote(setup.firewall)}
