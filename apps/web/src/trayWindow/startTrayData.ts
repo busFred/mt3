@@ -22,7 +22,12 @@ import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
 import { useThreadPopoutStore } from "../threadPopoutStore";
 import { useUiStateStore } from "../uiStateStore";
-import { areWorkspacesLoaded, readWorkspaces, subscribeWorkspaces } from "../workspaces/data";
+import {
+  areWorkspacesLoaded,
+  areWorkspacesOff,
+  readWorkspaces,
+  subscribeWorkspaces,
+} from "../workspaces/data";
 import { isOpenRow, workspaceThreads } from "../workspaces/members";
 import { trayBadge, workspaceMenuPicture } from "../workspaces/picture";
 import {
@@ -92,12 +97,11 @@ function readData(): TrayData {
   const used = readUsed();
   const sessions = sessionsToSee(threads, now);
   // Only the editor layout has workspaces.
-  const workspaces = (getClientSettings().layoutMode === "vscode" ? readWorkspaces() : []).map(
-    (workspace) => ({
-      workspace,
-      keys: new Set(workspaceThreads(workspace, threads, projects).shown.map(keyOf)),
-    }),
-  );
+  const hasWorkspaces = getClientSettings().layoutMode === "vscode" && !areWorkspacesOff();
+  const workspaces = (hasWorkspaces ? readWorkspaces() : []).map((workspace) => ({
+    workspace,
+    keys: new Set(workspaceThreads(workspace, threads, projects).shown.map(keyOf)),
+  }));
   return {
     connected: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom).length > 0,
     workspaces: workspaces.map(({ workspace, keys }) => {

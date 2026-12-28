@@ -24,7 +24,11 @@ import {
 } from "./chatPaneLayout.logic";
 import { updatePaneLayouts, useChatPaneStore } from "./chatPaneStore";
 import { toastManager } from "./components/ui/toast";
-import { getClientSettings, updateClientSettings } from "./hooks/useSettings";
+import {
+  getClientSettings,
+  subscribeClientSettings,
+  updateClientSettings,
+} from "./hooks/useSettings";
 import {
   closePanePopouts,
   closePopout,
@@ -40,6 +44,7 @@ import { writeShownTabs } from "./toolTabBridge";
 import { readProjects, readThreadShells } from "./state/entities";
 import {
   areWorkspacesLoaded,
+  areWorkspacesOff,
   readWorkspace,
   readWorkspaces,
   subscribeWorkspaces,
@@ -251,6 +256,7 @@ export function startPaneWindows(
     const open = windows.flatMap(({ workspaceId }) => workspaceId ?? []);
     for (const id of new Set([...open, ...(starting ? Object.keys(closedWorkspaces) : [])]))
       if (readWorkspace(id) === null) closeWorkspace(id, starting);
+      else if (areWorkspacesOff()) closeWorkspace(id);
   };
 
   const onPageHide = () => {
@@ -262,6 +268,9 @@ export function startPaneWindows(
   const stops = [
     setMainHoldsChat(holdsChat(MAIN_PANE_WINDOW)),
     subscribeWorkspaces(() => followWorkspaces()),
+    subscribeClientSettings(() => {
+      if (areWorkspacesOff()) followWorkspaces();
+    }),
     window.desktopBridge?.onWindowHiddenStateChange?.((hidden) => {
       if (hidden || !waitsForMain) return;
       waitsForMain = false;

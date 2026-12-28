@@ -180,6 +180,7 @@ export const CLIENT_SETTING_TRAVEL = {
   chatColumnsWhenNarrow: "shared",
   chatColumnsButtonScope: "shared",
   projectColorMode: "shared",
+  workspacesShown: "shared",
   chatLineWidth: "shared",
   chatMinLineWidth: "shared",
   htmlPreviewWidth: "shared",

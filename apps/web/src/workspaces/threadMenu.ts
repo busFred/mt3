@@ -6,7 +6,7 @@ import { type M, msg } from "gt-react";
 import { toastManager } from "../components/ui/toast";
 import { readProjects, readThreadShell, readThreadShells } from "../state/entities";
 import { threadPopoutsSupported } from "../threadPopoutStore";
-import { readWorkspaces, workspacesHaveRoom } from "./data";
+import { areWorkspacesOff, readWorkspaces, workspacesHaveRoom } from "./data";
 import { openNewWorkspaceDialog } from "./newWorkspaceDialog";
 import { editWorkspaceMembers } from "./pins";
 import {
@@ -35,7 +35,8 @@ export const workspaceMenuItems = (
   threadRefs: ReadonlyArray<ScopedThreadRef>,
   windowWorkspaceId: WorkspaceId | null,
   m: M,
-) => buildWorkspaceMenuItems(menuInput(threadRefs), windowWorkspaceId, m);
+) =>
+  areWorkspacesOff() ? [] : buildWorkspaceMenuItems(menuInput(threadRefs), windowWorkspaceId, m);
 
 /** Says so when that many more threads do not fit. */
 export function checkRoom(count: number, m: M): boolean {

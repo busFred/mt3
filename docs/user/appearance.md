@@ -98,7 +98,7 @@ Click it for a small window; click it again, click elsewhere or press `Esc` to c
 
 Right-click the icon for a menu with the same workspaces, Settings and **Quit T3 Code**. On Linux some desktops open this menu with either button, and on Wayland there is only the menu: a click there, if your desktop passes it on, opens T3 Code.
 
-Workspaces are there only in the VS Code-like layout.
+Workspaces are there only in the VS Code-like layout. **Settings → Look → Session list → Show workspaces** hides them from the list until you have one, or switches them off: the list, the menus and the tray leave them out and their windows close. They come back as they were when you switch them on.
 
 ### Keyboard
 
@@ -111,7 +111,7 @@ On web and desktop, a wide chat can show its messages in columns, like a newspap
 - Read down a column, then continue at the top of the next. The newest message is at the bottom of the last column, and all columns scroll together. When a picture moves to the column before, the last column's text starts at its top and the free space is below the newest message. Scrolling up stops when the first message is at the top of the first column.
 - Pictures, pages, diagrams and videos are not split between two columns. One stands whole in the column that would show more of it, and is at most about half a column high; a higher page or diagram scrolls inside, and its button opens it large. The other column says where it is; select that line to bring it there.
 - A picture or diagram that is shown small or cut appears larger while the pointer rests on it. Move away, scroll or press `Escape` to close it; click to open it in the viewer. This also works with one column, in question cards and on attachments in the composer.
-- If a chat is too narrow, it keeps its columns and shortens its lines, down to 40 characters. Below that it drops one column at a time, and the columns come back when there is room. Point at the button to see how many you chose and how many fit. In **Settings → Look → Chat** you can have it go straight to one column or take away one at a time instead, and set the shortest line. Each split pane decides for itself.
+- If a chat is too narrow, it keeps its columns and shortens its lines, down to 40 characters. Below that it drops one column at a time, and the columns come back when there is room. Point at the button to see how many you chose and how many fit. In **Settings → Look → Chat** you can have it go straight to one column or take away one at a time instead, as soon as a line would be shorter than 70 characters. That number is a setting too. Each split pane decides for itself.
 - To go back to the standard width, clear **Line width** in **Settings → Look → Chat**.
 - The button is part of the [composer context](#composer-context). T3 Code's own layout may hide it in a started thread.
 

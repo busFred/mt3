@@ -186,6 +186,21 @@ export const LOOK_GROUP = {
           ],
         },
         {
+          id: "session-list-workspaces",
+          name: msg("Workspaces"),
+          settings: [
+            {
+              id: "workspaces-shown",
+              name: msg("Show workspaces"),
+              help: msg(
+                "Without the list, make one with a right-click on a session. Off closes their windows and keeps the workspaces.",
+              ),
+              differs: "computer",
+              only: "desktop",
+            },
+          ],
+        },
+        {
           id: "session-list-sessions",
           name: msg("Sessions"),
           settings: [

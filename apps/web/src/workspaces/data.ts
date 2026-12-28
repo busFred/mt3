@@ -17,6 +17,7 @@ import {
 } from "@t3tools/shared/workspaces";
 import * as Atom from "effect/reactivity/Atom";
 
+import { getClientSettings } from "../hooks/useSettings";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
@@ -82,6 +83,9 @@ export const readWorkspaces = (): ReadonlyArray<Workspace> => appAtomRegistry.ge
 
 export const readWorkspace = (id: WorkspaceId): Workspace | null =>
   readWorkspaces().find((entry) => entry.id === id) ?? null;
+
+/** The user can switch workspaces off. They are kept, and nothing shows them. */
+export const areWorkspacesOff = (): boolean => getClientSettings().workspacesShown === "off";
 
 /** Until then a workspace that is missing may only be unread. */
 export const areWorkspacesLoaded = (): boolean => appAtomRegistry.get(everywhereLoadedAtom);

@@ -45,6 +45,19 @@ export default function LookSessionList() {
         />
         <ProjectColorRow />
       </Section>
+      {layoutMode === "vscode" ? (
+        <Section id="session-list-workspaces">
+          <SelectRow
+            id="workspaces-shown"
+            setting="workspacesShown"
+            options={[
+              { value: "always", label: gt`Always` },
+              { value: "used", label: gt`Only when I have one` },
+              { value: "off", label: gt({ context: "workspaces are switched off" })`Off` },
+            ]}
+          />
+        </Section>
+      ) : null}
       <Section id="session-list-sessions">
         <SwitchRow id="working-shelf" setting="sidebarWorkingShelfEnabled" />
         {layoutMode === "vscode" ? <LongWaitRows /> : null}

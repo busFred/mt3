@@ -7,8 +7,9 @@ import { useState } from "react";
 
 import { composerDraftHasUserContent, useComposerDraftStore } from "../composerDraftStore";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
+import { useClientSettings } from "../hooks/useSettings";
 import { useQuietThreadShells } from "../state/entities";
-import { useWorkspace } from "./data";
+import { useWorkspace, useWorkspaces } from "./data";
 import {
   unreachableProjects,
   type UnreachableProject,
@@ -22,6 +23,13 @@ import { useLoadedMachines } from "./useWorkspaceProjects";
 import { useWorkspaceWindow } from "./windows";
 
 const NOTHING_AWAY: ReadonlyArray<UnreachableProject> = [];
+
+/** Whether the user's setting lets the main window list workspaces now. */
+export function useListsWorkspaces(): boolean {
+  const shown = useClientSettings((settings) => settings.workspacesShown);
+  const hasAny = useWorkspaces().length > 0;
+  return shown === "always" || (shown === "used" && hasAny);
+}
 
 /** What the session list of this window is narrowed to: everything, or one workspace. */
 export function useWorkspaceList(

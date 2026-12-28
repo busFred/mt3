@@ -343,7 +343,7 @@ import {
   useSessionShelfPreferences,
 } from "./sidebar/sessionShelves";
 import { keepsEmptyFolder } from "../workspaces/members";
-import { useWorkspaceList } from "../workspaces/useWorkspaceList";
+import { useListsWorkspaces, useWorkspaceList } from "../workspaces/useWorkspaceList";
 import { setWaitingCount } from "./frameBar/waitingCount";
 import {
   isWorkspaceMenuItem,
@@ -2952,7 +2952,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     () => (vscodeLayout ? onCollapseSessionListRequested(collapseSessionList) : undefined),
     [collapseSessionList, vscodeLayout],
   );
-  const listsWorkspaces = vscodeLayout && workspaceId === null && workspacesOffered && !isMobile;
+  const listsWorkspaces =
+    useListsWorkspaces() && vscodeLayout && workspaceId === null && workspacesOffered && !isMobile;
   const [workspacesExpanded, setWorkspacesExpanded] = useLocalStorage(
     WORKSPACES_EXPANDED_KEY,
     true,

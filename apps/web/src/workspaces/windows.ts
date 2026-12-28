@@ -2,7 +2,7 @@ import { createContext, use } from "react";
 
 import { getClientSettings } from "../hooks/useSettings";
 import { loadedVscodeLayout, loadVscodeLayout } from "../vscodeLayout";
-import { areWorkspacesLoaded, readWorkspace, subscribeWorkspaces } from "./data";
+import { areWorkspacesLoaded, areWorkspacesOff, readWorkspace, subscribeWorkspaces } from "./data";
 import type { WorkspaceId } from "./types";
 
 /** The workspace a window belongs to, also one dragged out of it. Null in the main window. */
@@ -32,7 +32,7 @@ const workspacesLoaded = (): Promise<void> =>
 export async function openWorkspaceWhenReady(id: WorkspaceId): Promise<boolean> {
   if (getClientSettings().layoutMode !== "vscode") return false;
   await Promise.all([loadVscodeLayout(), workspacesLoaded()]);
-  if (readWorkspace(id) === null) return false;
+  if (areWorkspacesOff() || readWorkspace(id) === null) return false;
   openWorkspaceWindow(id);
   return true;
 }
