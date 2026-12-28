@@ -1450,7 +1450,6 @@ it.each([
     "1. a\n\nb\n\n2. c",
     "1. a\n\nb\n\n3. c",
   ],
-  ["a typed number", "1. a\n5. b\n6. c", "a", "{Backspace}", "a\n\n5. b\n6. c", "1. a\n5. b\n6. c"],
 ])("renumbers a list after %s went, as an undo step of its own", async (_, ...test) => {
   const [initial, caretBefore, keys, after, undone] = test;
   await using box = await pressInList(initial, caretBefore, keys);

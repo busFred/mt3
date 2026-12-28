@@ -3313,8 +3313,13 @@ it("a new picture is described while it is prepared, and nothing typed gets lost
   await userEvent.keyboard("ond{Enter}");
   await expect.element(box).toHaveFocus();
   await vi.waitFor(() => expect(labels()).toEqual(["the first", "the second"]));
+
+  await userEvent.click(box.getByRole("button", { name: /the first/ }));
+  await expect.element(words).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(box).toHaveFocus();
   await userEvent.keyboard("now");
-  await vi.waitFor(() => expect(draft()?.prompt).toMatch(/!\[the second\]\([^)]*\) now$/));
+  await vi.waitFor(() => expect(draft()?.prompt).toMatch(/!\[the first\]\([^)]*\)now/));
 });
 
 const quoteOf = (threadRef: ScopedThreadRef, comment = "") =>
