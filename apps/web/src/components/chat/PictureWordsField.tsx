@@ -105,7 +105,7 @@ function Field({
         ref={inputRef}
         size="sm"
         rows={2}
-        style={{ resize: "vertical" }}
+        style={{ resize: "vertical", maxHeight: "40dvh" }}
         value={words}
         maxLength={PICTURE_WORDS_MAX_CHARS}
         aria-controls={mentions?.listProps?.suggestionListId}
