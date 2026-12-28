@@ -1,7 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { useComposerDraftStore } from "../../composerDraftStore";
+import { readStoredComposerDraftKeys, useComposerDraftStore } from "../../composerDraftStore";
 import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 
 const KEY = "t3code:opened-queued-messages";
@@ -17,12 +17,16 @@ export function readOpenedAt(draftId: string): DateTime.Utc | undefined {
 }
 
 export function rememberOpenedAt(draftId: string, openedAt: DateTime.Utc | undefined): void {
-  // An edit that ended leaves its entry behind. One whose draft is still there may be reopened.
-  const drafts = useComposerDraftStore.getState().draftsByThreadKey;
+  // An edit that ended leaves its entry behind. One whose draft is still there, also only in
+  // another tab, may be reopened.
+  const drafts = new Set([
+    ...Object.keys(useComposerDraftStore.getState().draftsByThreadKey),
+    ...readStoredComposerDraftKeys(),
+  ]);
   writeLocalStorageValue(
     KEY,
     ({ [draftId]: _, ...others }) => ({
-      ...Object.fromEntries(Object.entries(others).filter(([id]) => id in drafts)),
+      ...Object.fromEntries(Object.entries(others).filter(([id]) => drafts.has(id))),
       ...(openedAt === undefined ? {} : { [draftId]: DateTime.toEpochMillis(openedAt) }),
     }),
     {},

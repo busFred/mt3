@@ -24,7 +24,7 @@ import {
   ownListChangesStore,
 } from "../settingsWindow/machines/machinesStore";
 import { mineQuestionAtom, settingsStayHereAtom } from "../settingsWindow/machines/otherMachines";
-import { countsAsMine, isOwnMachine, lookAround } from "./ownMachines";
+import { countsAsMine, isOwnMachine, knowsRemovalsAtom, lookAround } from "./ownMachines";
 import { environmentPresentations } from "./presentation";
 import { localEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
@@ -152,6 +152,18 @@ it("looks around until all have answered or had 10 seconds, and again after losi
     isDone: false,
     ends: now + 50_000,
   });
+});
+
+it("acts on a removal its own server tells of although another machine stays off", () => {
+  const get = app({ published: { local: removed("x") }, connecting: [a] });
+  expect(get(knowsRemovalsAtom)).toBe(false);
+  vi.advanceTimersByTime(10_000);
+  expect(get(knowsRemovalsAtom)).toBe(true);
+  // One that is there may know that the machine was taken back.
+  const others = app({ published: { local: removed("x"), a: {} }, connecting: [x] });
+  expect(others(knowsRemovalsAtom)).toBe(false);
+  mineStore.update(() => null);
+  expect(app({ published: { local: removed("x") } })(knowsRemovalsAtom)).toBe(true);
 });
 
 it("writes a waiting list change while other machines are still on their way", () => {

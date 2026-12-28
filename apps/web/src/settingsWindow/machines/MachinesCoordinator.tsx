@@ -9,7 +9,7 @@ import { useEffect } from "react";
 import { connectLinkedMachine } from "~/components/LinkedEnvironmentAutoAdd";
 import { environmentCatalog } from "~/connection/catalog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { lookedAroundAtom } from "~/state/ownMachines";
+import { knowsRemovalsAtom, lookedAroundAtom } from "~/state/ownMachines";
 import { environmentPresentations } from "~/state/presentation";
 import { environmentSession, sessionHasScope } from "~/state/session";
 
@@ -23,7 +23,6 @@ import {
   machineSourcesAtom,
   ownListsReadyAtom,
   dropRemovedMachines,
-  knowsRemovalsAtom,
   removedKeyAtom,
   retryOpenLinks,
   toDropAtom,

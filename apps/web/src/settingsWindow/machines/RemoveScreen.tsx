@@ -103,11 +103,24 @@ function RemoveForm({
   if (linkOnly && atOpen === null && !isReading) {
     setAtOpen(new Set(links.filter((link) => isLooseLink(link, name)).map(linkId)));
   }
+  // One that a machine called its own, seen here, is still that one's once it goes off.
+  const [ofOthers, setOfOthers] = useState<ReadonlySet<string>>(new Set());
+  const newOfOthers = !linkOnly
+    ? []
+    : links.flatMap((link) =>
+        link.saysFrom === name && !isLooseLink(link, name) && !ofOthers.has(linkId(link))
+          ? [linkId(link)]
+          : [],
+      );
+  if (newOfOthers.length > 0) setOfOthers(new Set([...ofOthers, ...newOfOthers]));
   // The removed computer's own claims go anyway. What any other machine claims is only its word.
   const linkSignIns = links.filter(
     (link) =>
       (link.claimedBy === null || link.claimedBy.environmentId !== computer?.environmentId) &&
-      (!linkOnly || (isLooseLink(link, name) && atOpen?.has(linkId(link)) !== false)),
+      (!linkOnly ||
+        (isLooseLink(link, name) &&
+          !ofOthers.has(linkId(link)) &&
+          atOpen?.has(linkId(link)) !== false)),
   );
   const linkNames =
     computer === null && !linkOnly ? [] : [...new Set(linkSignIns.map(({ saysFrom }) => saysFrom))];

@@ -198,6 +198,10 @@ export function readStoredComposerDrafts() {
   return Object.values(readStoredComposerDraftState()?.draftsByThreadKey ?? {});
 }
 
+/** The threads and edits whose drafts any tab saved. */
+export const readStoredComposerDraftKeys = () =>
+  Object.keys(readStoredComposerDraftState()?.draftsByThreadKey ?? {});
+
 /** Writes only what this tab changed since its last write over what other tabs saved since. */
 function mergeComposerDraftStates(
   stored: PersistedComposerDraftStoreState,

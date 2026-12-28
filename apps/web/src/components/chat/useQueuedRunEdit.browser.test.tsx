@@ -17,6 +17,7 @@ import { toastManager } from "../ui/toast";
 import { act, render } from "../../../test/render";
 import {
   queuedRunEditDraftId,
+  flushComposerDrafts,
   useComposerDraftStore,
   useComposerThreadDraft,
   type ComposerThreadTarget,
@@ -645,6 +646,14 @@ describe("useQueuedRunEdit", () => {
     }
     rememberOpenedAt("another-edit", DateTime.makeUnsafe(0));
     expect(readOpenedAt(editTarget)).toEqual(began);
+
+    // Another browser tab has only its own drafts in memory.
+    flushComposerDrafts();
+    const { draftsByThreadKey } = useComposerDraftStore.getState();
+    useComposerDraftStore.setState({ draftsByThreadKey: {} });
+    rememberOpenedAt("another-edit", DateTime.makeUnsafe(1));
+    expect(readOpenedAt(editTarget)).toEqual(began);
+    useComposerDraftStore.setState({ draftsByThreadKey });
 
     // Only the saved draft and what is kept beside it outlive a reload.
     const other = { ...thread, threadId: ThreadId.make("thread-f") };

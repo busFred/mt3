@@ -4,6 +4,7 @@ import { expect, it } from "vite-plus/test";
 
 import { closeThreadChat } from "./chatPaneActions";
 import {
+  closeWorkspaceWindows,
   EMPTY_CHAT_PANE_LAYOUT,
   openChatTab,
   openWorkspaceWindows,
@@ -20,9 +21,12 @@ const chat = (name: string) => ({
 const tab = (name: string) => ({ kind: "server", threadRef: chat(name) }) as const;
 const router = { navigate: async () => {} } as unknown as AnyRouter;
 
+const open = (workspaceId: string) =>
+  updatePaneLayouts((layouts) => openWorkspaceWindows(layouts, workspaceId));
+
 it("puts a done session's tab back in every window it was closed in", async () => {
   useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [] });
-  updatePaneLayouts((layouts) => openWorkspaceWindows(layouts, "w"));
+  open("w");
   const workspace = useChatPaneStore.getState().windows[0]!.id;
   for (const windowId of [0, workspace])
     for (const name of ["done", "other"])
@@ -41,4 +45,24 @@ it("puts a done session's tab back in every window it was closed in", async () =
   await reopen?.();
   expect(windowsOf("done")).toEqual([0, workspace]);
   expect(windowsOf("other")).toEqual([0, workspace]);
+});
+
+it("does not put a done session's tab into a workspace that got the closed one's window id", async () => {
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [] });
+  open("first");
+  const first = useChatPaneStore.getState().windows[0]!.id;
+  updatePaneLayouts((layouts) =>
+    setWindowPaneLayout(
+      layouts,
+      first,
+      openChatTab(windowPaneLayout(layouts, first), tab("done"), "pinned"),
+    ),
+  );
+  const reopen = await closeThreadChat(router, chat("done"));
+  updatePaneLayouts((layouts) => closeWorkspaceWindows(layouts, "first"));
+  open("second");
+  expect(useChatPaneStore.getState().windows.map(({ id }) => id)).toEqual([first]);
+
+  await reopen?.();
+  expect(paneTabWindows(useChatPaneStore.getState(), tab("done"))).toEqual([0]);
 });

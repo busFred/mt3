@@ -19,6 +19,7 @@ import {
   dropPaneTab,
   findChatPane,
   findBarWindow,
+  firstPaneId,
   findPaneTabWindow,
   focusChatPane,
   focusedChatPane,
@@ -1522,11 +1523,18 @@ async function reopenThreadChat(
   places: ReadonlyArray<{ readonly bar: string; readonly place: ClosedPaneTab }>,
 ) {
   const inUse = paneWindowInUse();
-  const shown = places.find(({ place }) => paneWindowId(place.paneId) === inUse) ?? places.at(-1)!;
-  for (const { bar, place } of places) {
-    if (place === shown.place) continue;
-    const windowId = findBarWindow(currentPaneLayouts(), bar);
-    if (windowId === undefined || windowId !== paneWindowId(place.paneId)) continue;
+  const open = places.flatMap(({ bar, place }) =>
+    findBarWindow(currentPaneLayouts(), bar) === paneWindowId(place.paneId) ? [place] : [],
+  );
+  const shown = open.find(({ paneId }) => paneWindowId(paneId) === inUse) ??
+    open.at(-1) ?? {
+      ...places.at(-1)!.place,
+      paneId: currentChatPaneLayout(inUse).focusedPaneId ?? firstPaneId(inUse),
+      beside: null,
+    };
+  for (const place of open) {
+    if (place === shown) continue;
+    const windowId = paneWindowId(place.paneId);
     updatePaneLayouts((layouts) =>
       findPaneTabWindow(layouts, place.tab, windowId) === undefined
         ? setWindowPaneLayout(
@@ -1538,9 +1546,9 @@ async function reopenThreadChat(
     );
   }
   const target = threadChatTarget(threadRef);
-  const windowId = paneWindowId(shown.place.paneId);
+  const windowId = paneWindowId(shown.paneId);
   if (findPaneTabWindow(currentPaneLayouts(), target, windowId) !== undefined) return;
-  closedPlaces.set(chatTabKey(target), shown.place);
+  closedPlaces.set(chatTabKey(target), shown);
   const state = restoreClosedTab(router, { kind: "chat", threadRef });
   if (state === null) return;
   await (mainRouter ?? router).navigate({ ...chatPaneRoute(target), state });

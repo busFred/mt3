@@ -114,13 +114,15 @@ export function lookAround(
   return { isDone: !isWaiting || nowMillis >= ends, ends };
 }
 
-const lookAtom = Atom.make((get): Look => {
-  if (!get(everywhereLoadedAtom)) return NOT_LOOKED;
-  const local = get(localEnvironmentIdAtom);
-  const machines = get(environmentPresentations.presentationsAtom);
-  const others = (get(mineStore.atom) ?? [])
-    .filter((environmentId) => environmentId !== local)
-    .map((environmentId) => {
+const looks = Atom.family((withLocal: boolean) =>
+  Atom.make((get): Look => {
+    if (!get(everywhereLoadedAtom)) return NOT_LOOKED;
+    const local = get(localEnvironmentIdAtom);
+    const machines = get(environmentPresentations.presentationsAtom);
+    const others = [
+      ...(get(mineStore.atom) ?? []).filter((environmentId) => environmentId !== local),
+      ...(withLocal && local !== null ? [local] : []),
+    ].map((environmentId) => {
       const machine = machines.get(environmentId);
       // Saved machines show up one after the other, so one not there yet may still come.
       if (machine === undefined) return "onTheWay";
@@ -130,19 +132,32 @@ const lookAtom = Atom.make((get): Look => {
       const session = get(environmentSession.sessionStateAtom(environmentId));
       return machine.serverConfig === null || session._tag === "Initial" ? "connected" : "answered";
     });
-  const before = Option.getOrElse(get.self<Look>(), () => NOT_LOOKED);
-  const look = lookAround(before, others, Date.now());
-  if (!look.isDone && look.ends !== null) {
-    const timer = setTimeout(() => get.setSelf({ ...look, isDone: true }), look.ends - Date.now());
-    get.addFinalizer(() => clearTimeout(timer));
-  }
-  return look;
-}).pipe(Atom.keepAlive, Atom.withLabel("machines:look"));
+    const before = Option.getOrElse(get.self<Look>(), () => NOT_LOOKED);
+    const look = lookAround(before, others, Date.now());
+    if (!look.isDone && look.ends !== null) {
+      const timer = setTimeout(
+        () => get.setSelf({ ...look, isDone: true }),
+        look.ends - Date.now(),
+      );
+      get.addFinalizer(() => clearTimeout(timer));
+    }
+    return look;
+  }).pipe(Atom.keepAlive, Atom.withLabel("machines:look")),
+);
 
 /** Whether this app has heard from the user's other machines since it last lost them all. */
-export const lookedAroundAtom = Atom.make((get) => get(lookAtom).isDone).pipe(
+export const lookedAroundAtom = Atom.make((get) => get(looks(false)).isDone).pipe(
   Atom.withLabel("machines:looked-around"),
 );
+
+/**
+ * Whether what it heard of removals can be acted on: from the user's other machines, or, while none
+ * of those is connected, from the app's own once the others had their time.
+ */
+export const knowsRemovalsAtom = Atom.make((get) => {
+  const others = get(looks(false));
+  return others.ends === null ? get(looks(true)).isDone : others.isDone;
+}).pipe(Atom.withLabel("machines:knows-removals"));
 
 /** Whether the user removed it on any of their devices and did not take it back. */
 export const isRemoved = (environmentId: EnvironmentId, get: Get = read): boolean =>

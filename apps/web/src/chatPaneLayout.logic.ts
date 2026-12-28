@@ -886,7 +886,7 @@ export function toggleExpandedChatPane(
 export const MAIN_PANE_WINDOW = 0;
 const PANE_IDS_PER_WINDOW = 1000;
 
-const firstPaneId = (windowId: number) => windowId * PANE_IDS_PER_WINDOW + 1;
+export const firstPaneId = (windowId: number) => windowId * PANE_IDS_PER_WINDOW + 1;
 
 /** The window a group is in. Each window numbers its groups from its own range. */
 export const paneWindowId = (paneId: number) => Math.floor((paneId - 1) / PANE_IDS_PER_WINDOW);
