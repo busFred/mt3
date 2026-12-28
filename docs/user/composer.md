@@ -115,6 +115,13 @@ In the VS Code-like layout, a message can wait on its session. The agent does no
 - If a draft could not be sent, it stays in the bar with the reason and without its time.
 - `/fork`, `/side`, `/btw` and `/usage-limits` cannot be saved.
 
+## Unsent text on your other computers
+
+What you type in a session's message box, with its pictures and files, also appears in the box on your other computers, about a second after you pause. It is kept on the session's machine, and sending or deleting it empties the other boxes too.
+
+- A box where you typed something else is never replaced. A line above it says there is other unsent text: **Use it** moves your own text to the drafts first, **Keep mine** shows yours on the other computers.
+- A new session before its first message, an edited queued message and the mobile apps keep their text to themselves.
+
 ## Prompt stash
 
 In other layouts, and in a new session before its first message, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
