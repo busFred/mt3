@@ -350,6 +350,7 @@ import {
   ComposerAttachmentMediaRow,
   ComposerFilePreviewDialog,
   ComposerQueuedAttachmentRow,
+  ComposerThumbnailRows,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
 import {
@@ -6173,7 +6174,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
             <div className="contents" inert={speechInput.freezesEditor || undefined}>
               {!isComposerCollapsedMobile && queuedTiles && queuedTiles.length > 0 ? (
-                <div className="flex flex-wrap gap-x-2">
+                <ComposerThumbnailRows>
                   <ComposerQueuedAttachmentRow
                     attachments={queuedTiles}
                     pictureNumbers={pictureNumbers}
@@ -6184,10 +6185,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onRemove={removeQueuedAttachment}
                   />
                   {composerAttachmentMediaRow}
-                </div>
-              ) : (
-                composerAttachmentMediaRow
-              )}
+                </ComposerThumbnailRows>
+              ) : composerAttachmentMediaRow ? (
+                <ComposerThumbnailRows>{composerAttachmentMediaRow}</ComposerThumbnailRows>
+              ) : null}
               {composerAttachmentFileList}
             </div>
 

@@ -21,7 +21,14 @@ import {
   PlayIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type ReactElement, type Ref, useLayoutEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { cn } from "~/lib/utils";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -224,6 +231,21 @@ function PictureNumberButton({
   );
 }
 
+/**
+ * Small pictures and videos in full rows, the pictures in the order of their numbers. From the third
+ * row on they scroll, with half a row showing that there is more.
+ */
+export function ComposerThumbnailRows({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="mb-3 flex max-h-44 flex-wrap content-start gap-2 overflow-y-auto overscroll-y-contain has-data-snap-shot-row:max-h-none [reading-flow:flex-visual]">
+      {children}
+    </div>
+  );
+}
+
+/** What has no number comes last. */
+const thumbnailOrder = (number: number | undefined) => ({ order: number ?? 999 });
+
 /** Image, SnapShot and video tiles above the composer editor. */
 export function ComposerAttachmentMediaRow({
   images,
@@ -292,14 +314,16 @@ export function ComposerAttachmentMediaRow({
   for (const image of preparingImages) {
     tiles.splice(addedOrderIndex(tiles, image.addition), 0, { id: image.id, image, ready: null });
   }
+  const hasSnapShots =
+    pendingSnapShotIds.length > 0 ||
+    expandedImages.some((image) => image.source?.kind === "snap-shot");
   return (
     <div
+      data-snap-shot-row={hasSnapShots ? "" : undefined}
       className={cn(
-        "mb-3 flex max-w-full gap-2",
-        pendingSnapShotIds.length > 0 ||
-          expandedImages.some((image) => image.source?.kind === "snap-shot")
-          ? "snap-x snap-proximity overflow-x-auto overscroll-x-contain pb-1 scrollbar-thumb-foreground/18 scrollbar-track-transparent [scrollbar-width:thin] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-thumb]:rounded-pill [&::-webkit-scrollbar-thumb]:border-3 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-foreground/18 [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-thumb:hover]:bg-foreground/28 [&::-webkit-scrollbar-track]:mx-1 [&::-webkit-scrollbar-track]:bg-transparent"
-          : "flex-wrap",
+        hasSnapShots
+          ? "flex w-full gap-2 snap-x snap-proximity overflow-x-auto overscroll-x-contain pb-1 scrollbar-thumb-foreground/18 scrollbar-track-transparent [scrollbar-width:thin] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-thumb]:rounded-pill [&::-webkit-scrollbar-thumb]:border-3 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-foreground/18 [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-thumb:hover]:bg-foreground/28 [&::-webkit-scrollbar-track]:mx-1 [&::-webkit-scrollbar-track]:bg-transparent"
+          : "contents",
       )}
     >
       {/* A preparing image renders through the same tile, keyed by the id its compressed image
@@ -328,6 +352,7 @@ export function ComposerAttachmentMediaRow({
               animateArrival={snapShotAnimations && !snapShotAnimationPending && snapShotArrival}
               animationId={snapShotAnimationPending ? image.id : undefined}
               animationSource={snapShotAnimationPending ? source : undefined}
+              style={thumbnailOrder(pictureNumbers.get(image.id))}
               className={cn(
                 "group/attachment shrink-0 snap-start bg-background",
                 source?.kind === "snap-shot"
@@ -504,6 +529,7 @@ export function ComposerAttachmentMediaRow({
         return (
           <div
             key={file.id}
+            style={thumbnailOrder(undefined)}
             className="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg border border-border/80 bg-black"
           >
             <button
@@ -858,7 +884,7 @@ export function ComposerQueuedAttachmentRow({
     pictureNumbers.size === 0 &&
     attachments.filter(({ attachment }) => isQueuedImageAttachment(attachment)).length === 1;
   return (
-    <div className="mb-3 flex flex-wrap gap-2">
+    <div className="contents">
       {attachments.map(({ attachment, url, contextIds }) => {
         const contextId = contextIds?.[0];
         const number =
@@ -891,6 +917,7 @@ export function ComposerQueuedAttachmentRow({
         return (
           <div
             key={attachment.id}
+            style={thumbnailOrder(pictureNumbers.get(attachment.id))}
             className="relative h-16 w-16 overflow-hidden rounded-lg border border-border/80 bg-background"
             {...(contextId && isQueuedImageAttachment(attachment)
               ? pictureMenuTriggers((place) => onImageMenu(attachment, contextId, place))
