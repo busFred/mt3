@@ -3218,13 +3218,16 @@ it("a picture pasted into an option's note goes out with the answer, named where
   );
 });
 
-/** One picture as a clipboard holds it, with pixels of its own for each size. */
-async function pastePicture(target: Element, name: string, size: number) {
+/** A picture with pixels of its own for each size. */
+async function pictureFile(name: string, size: number) {
   const canvas = new OffscreenCanvas(size, size);
   canvas.getContext("2d");
-  const png = await canvas.convertToBlob({ type: "image/png" });
+  return new File([await canvas.convertToBlob({ type: "image/png" })], name, { type: "image/png" });
+}
+
+async function pastePicture(target: Element, name: string, size: number) {
   const clipboardData = new DataTransfer();
-  clipboardData.items.add(new File([png], name, { type: "image/png" }));
+  clipboardData.items.add(await pictureFile(name, size));
   target.dispatchEvent(
     new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
   );
@@ -3484,6 +3487,37 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
           ],
         },
       }),
+    ),
+  );
+});
+
+it("a file and a picture dropped together into the comment on a quote both stay in it", async () => {
+  const thread = threadWithHistory("quoted-both", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const draft = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  await act(async () =>
+    useComposerDraftStore.getState().setPrompt(threadRef, `See ${quoteOf(threadRef)} `),
+  );
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await userEvent.click(page.getByRole("button", { name: /to citation/ }));
+  await expect.element(comment).toHaveFocus();
+  dropFiles(comment.element(), [
+    new File(["pdf"], "plan.pdf", { type: "application/pdf" }),
+    await pictureFile("shot.png", 4),
+  ]);
+  await vi.waitFor(() => expect(draft()?.images).toHaveLength(1));
+  await userEvent.keyboard("{Enter}");
+  const [file, image] = [draft()!.files[0]!, draft()!.images[0]!];
+  await vi.waitFor(() =>
+    expect(draft()?.prompt.trim()).toBe(
+      `See ${quoteOf(
+        threadRef,
+        `[plan.pdf](t3-context://v1/file/file_${file.id}) ![shot.png](t3-context://v1/image/image_${image.id})`,
+      )}`,
     ),
   );
 });

@@ -744,8 +744,9 @@ export function useComposerAttachmentIntake(input: {
     };
     // Capture before awaiting WSL path conversion so a failed conversion keeps the paste-time range,
     // and drop it if a fallback insert mutates promptRef before the editor flushes.
+    // Neither happens to a note: it keeps its own place.
     let pendingInsertion =
-      imageAttachmentsGetChips && !insertedAny
+      imageAttachmentsGetChips && (options?.note || !insertedAny)
         ? (options?.note ?? composerEditorRef.current)?.captureAttachmentInsertion(
             options?.replacedId,
           )
@@ -764,7 +765,7 @@ export function useComposerAttachmentIntake(input: {
       pendingInsertion = undefined;
     }
     await keepDistinctFiles(applyLocalPathFallbacks());
-    if (insertedAny) {
+    if (insertedAny && !options?.note) {
       pendingInsertion?.dispose();
       pendingInsertion = undefined;
     }
