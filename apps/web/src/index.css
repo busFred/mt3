@@ -2831,6 +2831,16 @@ code {
   overflow-wrap: break-word;
 }
 
+/* Algorithms count through a message, also while the code of one is shown. A file is drawn in
+   pieces, which say how many came before them. */
+.chat-markdown {
+  counter-reset: algorithm var(--algorithms-before, 0);
+}
+
+.chat-markdown-pseudocode {
+  counter-increment: algorithm;
+}
+
 .chat-markdown [data-markdown-math] {
   font-weight: normal;
   font-style: normal;

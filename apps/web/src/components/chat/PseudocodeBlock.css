@@ -1,0 +1,4 @@
+/* KaTeX's own rule is outside Tailwind's layers, so no utility could change it. */
+[data-markdown-pseudocode] .katex {
+  font-size: var(--math-size);
+}

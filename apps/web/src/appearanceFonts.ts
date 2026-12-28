@@ -79,6 +79,11 @@ export const promptFontSize = (settings: FontSizeSettings): number =>
 /** Text of the size `text-sm`, which messages have, in an interface of this size. */
 export const inheritedChatFontSize = (interfaceSize: number): number => interfaceSize * 0.875;
 
+/** The bundled font of LaTeX, which pseudocode has until another is picked. */
+export const PSEUDOCODE_FONT_FAMILY = "Latin Modern Roman";
+/** Its letters are small: at this many times the chat's size they match those around them. */
+export const pseudocodeFontScale = (family: string): number => (family.trim() === "" ? 1.2 : 1);
+
 // Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
 export const DEFAULT_CODE_FONT_STACK =
   '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';

@@ -7,8 +7,10 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 
+import { usePseudocodeEnabled } from "~/components/chat/pseudocodeEnabled";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useClientSettings } from "~/hooks/useSettings";
 
@@ -130,27 +132,37 @@ export function useFullFileText(src: string, preview: string): FullFileText {
 }
 
 /** The finished text's Markdown pieces, kept as long as its text; parsing 12 MB takes over 100 ms. */
-const makeFullFileMarkdownAtom = (math: boolean) =>
+const makeFullFileMarkdownAtom = (math: boolean, pseudocode: boolean) =>
   Atom.family((src: string) =>
     Atom.make((get) => {
       const result = get(fullFileTextAtom(src));
       return AsyncResult.isSuccess(result) && !result.waiting && !tooLarge(result.value)
-        ? markdownPieces(result.value.text, math)
+        ? markdownPieces(result.value.text, math, pseudocode)
         : null;
     }).pipe(Atom.setIdleTTL(RECENT_FILE_TTL_MS), Atom.withLabel(`full-file-markdown:${src}`)),
   );
 const fullFileMarkdownAtoms = {
-  math: makeFullFileMarkdownAtom(true),
-  text: makeFullFileMarkdownAtom(false),
+  math: makeFullFileMarkdownAtom(true, false),
+  text: makeFullFileMarkdownAtom(false, false),
+  mathPseudocode: makeFullFileMarkdownAtom(true, true),
+  textPseudocode: makeFullFileMarkdownAtom(false, true),
 };
 
 /** Markdown pieces of the text so far; a finished file is parsed once and kept. */
-export function useFullFileMarkdown(src: string, text: string): readonly MarkdownPiece[] {
+export function useFullFileMarkdown(
+  src: string,
+  text: string,
+  environmentId: EnvironmentId | null,
+): readonly MarkdownPiece[] {
   const math = useClientSettings((settings) => settings.mathRenderingEnabled);
-  const finished = useAtomValue(fullFileMarkdownAtoms[math ? "math" : "text"](src));
+  const pseudocode = usePseudocodeEnabled(environmentId);
+  const kind = math ? "math" : "text";
+  const finished = useAtomValue(
+    fullFileMarkdownAtoms[pseudocode ? (`${kind}Pseudocode` as const) : kind](src),
+  );
   // A parse reads all the text so far, so a download shows more only once it has doubled.
   const [parsed, setParsed] = useState(text);
   const next = text.length >= 2 * parsed.length ? text : parsed;
   if (next !== parsed) setParsed(next);
-  return finished ?? markdownPieces(next, math);
+  return finished ?? markdownPieces(next, math, pseudocode);
 }

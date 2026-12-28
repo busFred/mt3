@@ -78,6 +78,7 @@ import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { dismissChatOverlaysIn } from "~/components/chat/dismissChatOverlaysIn";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
+import { usePseudocodeEnabled } from "~/components/chat/pseudocodeEnabled";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -1586,6 +1587,7 @@ function RenderedMarkdownSurface({
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
   const math = useClientSettings((settings) => settings.mathRenderingEnabled);
+  const pseudocode = usePseudocodeEnabled(threadRef.environmentId);
   const onTaskListChange = readOnly
     ? undefined
     : ({ markerOffset, checked }: { readonly markerOffset: number; readonly checked: boolean }) => {
@@ -1600,7 +1602,7 @@ function RenderedMarkdownSurface({
   return (
     <ChunkedMarkdown
       text={contents}
-      pieces={markdownPieces(contents, math)}
+      pieces={markdownPieces(contents, math, pseudocode)}
       cwd={cwd}
       relativePath={relativePath}
       threadRef={threadRef}

@@ -92,16 +92,17 @@ vi.mock(import("../state/server"), async (original) => {
       },
     ],
   });
-  const hostConfig = (os: string, windowsDrivePaths: boolean) =>
+  const hostConfig = (os: string, windowsDrivePaths: boolean, settings: object = {}) =>
     Atom.make({
       environment: { platform: { os }, capabilities: { windowsDrivePaths } },
       availableEditors: [],
-      settings: { providerInstances: {} },
+      settings: { providerInstances: {}, ...settings },
       providers: [],
     });
   const hostConfigs: Record<string, ReturnType<typeof hostConfig>> = {
     "host-linux": hostConfig("linux", false),
     "host-windows": hostConfig("windows", true),
+    pseudocode: hostConfig("linux", false, { pseudocodeEnabled: true }),
   };
   return {
     ...actual,
@@ -715,6 +716,56 @@ describe("Markdown fence previews", () => {
       await expect.element(showPreview).toBeVisible();
     },
   );
+});
+
+describe("ChatMarkdown pseudocode", () => {
+  it("draws a finished algorithm with its math and switches to its LaTeX", async () => {
+    setup();
+    settingsOverrides.mathRenderingEnabled = true;
+    const latex = String.raw`\begin{algorithm}
+\caption{Search}
+\While{$Q \neq \emptyset$}{
+  \tcp{next}
+  $u \gets$ \Call{Pop}{$Q$}\;
+}
+\end{algorithm}`;
+    const message = (text: string, isStreaming: boolean) => (
+      <ChatMarkdown
+        cwd={undefined}
+        environmentId={EnvironmentId.make("pseudocode")}
+        text={text}
+        isStreaming={isStreaming}
+      />
+    );
+    const open = `First:\n\n\`\`\`pseudocode\n\\State x\n\`\`\`\n\nThen:\n\n${latex.slice(0, -5)}`;
+    await using screen = await render(message(open, true));
+    const drawn = () => [
+      ...screen.container.querySelectorAll<HTMLElement>("[data-markdown-pseudocode]"),
+    ];
+    await vi.waitFor(() => expect(drawn()).toHaveLength(1));
+    const showCode = screen.getByRole("button", { name: "Show code" });
+    expect(showCode.elements()).toHaveLength(1);
+
+    await screen.rerender(
+      message(`${open.slice(0, open.indexOf("\\begin"))}${latex}\n\nDone.`, false),
+    );
+    await vi.waitFor(() => expect(drawn()).toHaveLength(2));
+    const algorithm = drawn()[1]!;
+    expect(algorithm.dataset.markdownCopy?.trim()).toBe(latex);
+    expect(algorithm.querySelectorAll(".katex")).toHaveLength(3);
+    expect([...algorithm.querySelectorAll("strong")].map((word) => word.textContent)).toEqual([
+      "Algorithm :",
+      "while",
+      "do",
+      "end while",
+    ]);
+
+    await showCode.nth(1).click();
+    expect(drawn()).toHaveLength(1);
+    await expect.element(screen.getByText("\\end{algorithm}")).toBeVisible();
+    await screen.getByRole("button", { name: "Show pseudocode" }).click();
+    await vi.waitFor(() => expect(drawn()).toHaveLength(2));
+  });
 });
 
 describe("ChatMarkdown code block language", () => {

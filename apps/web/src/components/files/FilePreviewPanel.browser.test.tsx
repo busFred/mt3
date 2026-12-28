@@ -67,6 +67,7 @@ vi.mock(import("~/state/server"), async (original) => {
   const homeConfig = Atom.make({
     homeDirectory: "/home/me",
     environment: { capabilities: { hostFileWrites: true }, platform: { os: "linux" } },
+    settings: {},
   });
   return {
     ...actual,
