@@ -120,6 +120,8 @@ function layerDesktopWindow(
     setThreadPopoutPicture: () => Effect.void,
     revealThreadPopout: () => Effect.void,
     threadPopout: () => Effect.succeedNone,
+    setDrawsTextMenu: () => Effect.void,
+    chooseFromTextMenu: () => Effect.void,
     runMainContentsCommand: () => Effect.void,
     syncAppearance: Effect.void,
   });
