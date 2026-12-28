@@ -15,12 +15,16 @@ import {
   selectedRect,
   tableEditing,
 } from "@tiptap/pm/tables";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { collapseShownMarkdownSource } from "./markdownSource.ts";
 import { type buildTiptapContent, serializeEditorDoc } from "./richTextDoc.ts";
 import { caretLineDirection } from "./textDirection.ts";
 import { markChangeKind } from "./undoGrouping.ts";
+
+/** Set while a table is typed as Markdown, until the caret moves another way. */
+type TypedTable = "inRow" | "behindRow" | null;
+const tableKey = new PluginKey<TypedTable>("composerTable");
 
 export interface TableCellPlace {
   readonly tablePos: number;
@@ -131,7 +135,26 @@ export function convertTypedTable(
   if (table?.type !== "table" || rest.length > 0) return null;
   const tablePos = $from.before(1) - head.nodeSize;
   const tr = state.tr.replaceWith(tablePos, $from.after(1), state.schema.nodeFromJSON(table));
-  return addTableRow(tr, { tablePos, row: 0, column: 0 }, 1);
+  return addTableRow(tr, { tablePos, row: 0, column: 0 }, 1).setMeta(tableKey, "inRow");
+}
+
+/** While a table is still being typed as Markdown, a `|` goes to the next cell instead of into this one. */
+function typeTableMarkdown(view: EditorView, text: string): boolean {
+  const { state } = view;
+  const typed = tableKey.getState(state);
+  const { $from, empty } = state.selection;
+  const place = typed && empty ? tableCellAt($from) : null;
+  if (!place || (text !== "|" && text !== " ")) return false;
+  const before = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
+  if (text === " ") return before === "" || typed === "behindRow";
+  if (before.endsWith("\\")) return false;
+  if (before === "" && place.column === 0) return true;
+  const { tr } = state;
+  tr.delete($from.pos - (before.length - before.trimEnd().length), $from.pos);
+  if (place.column === $from.node(2).childCount - 1) tr.setMeta(tableKey, "behindRow");
+  else selectCell(tr, { ...place, column: place.column + 1 }).setMeta(tableKey, "inRow");
+  view.dispatch(tr);
+  return true;
 }
 
 /** Moves the caret out of the table it is in, to the text after it. */
@@ -188,9 +211,9 @@ export function handleTableKey(editor: Editor, event: KeyboardEvent): boolean {
     if (next < 0) return true;
     const row = Math.floor(next / columns);
     const target = { ...place, row, column: next % columns };
-    view.dispatch(
-      row === table.childCount ? addTableRow(state.tr, target, row) : selectCell(state.tr, target),
-    );
+    const tr =
+      row === table.childCount ? addTableRow(state.tr, target, row) : selectCell(state.tr, target);
+    view.dispatch(tr.setMeta(tableKey, null));
     return true;
   }
   if (event.key === "Enter" && selection instanceof CellSelection) {
@@ -199,6 +222,18 @@ export function handleTableKey(editor: Editor, event: KeyboardEvent): boolean {
     return true;
   }
   if (!(selection instanceof TextSelection)) return false;
+  const typed = event.key === "Enter" ? tableKey.getState(state) : null;
+  if (typed === "behindRow") {
+    const row = place.row + 1;
+    view.dispatch(addTableRow(state.tr, { ...place, column: 0 }, row).setMeta(tableKey, "inRow"));
+    return true;
+  }
+  if (typed && place.row > 0 && table.child(place.row).textContent === "") {
+    const tr = removeTableRow(state.tr, place);
+    selectBelowTable(tr);
+    view.dispatch(tr.setMeta(tableKey, null).scrollIntoView());
+    return true;
+  }
   if (event.key === "Enter") {
     return editor
       .chain()
@@ -246,8 +281,6 @@ function caretAboveTable({ tr, doc, schema }: EditorState, tablePos: number): Tr
   return tr.setSelection(Selection.near(doc.resolve(tablePos), -1)).scrollIntoView();
 }
 
-const currentTableKey = new PluginKey("composerCurrentTable");
-
 function tableDecorations(state: EditorState): DecorationSet {
   const decorations: Decoration[] = [];
   const current = tableCellAt(state.selection.$from)?.tablePos;
@@ -288,8 +321,19 @@ export const ComposerTableExtension = Node.create({
     return [
       tableEditing({ allowTableNodeSelection: true }),
       new Plugin({
-        key: currentTableKey,
-        props: { decorations: tableDecorations },
+        key: tableKey,
+        state: {
+          init: (): TypedTable => null,
+          apply: (tr, typed) => {
+            const next: TypedTable | undefined = tr.getMeta(tableKey);
+            if (next !== undefined) return next;
+            return tr.selectionSet && !tr.docChanged ? null : typed;
+          },
+        },
+        props: {
+          decorations: tableDecorations,
+          handleTextInput: (view, _from, _to, text) => typeTableMarkdown(view, text),
+        },
         // There is always a line below a table to go on writing in.
         appendTransaction: (transactions, _, state) =>
           transactions.some((tr) => tr.docChanged) && state.doc.lastChild?.type.name === "table"

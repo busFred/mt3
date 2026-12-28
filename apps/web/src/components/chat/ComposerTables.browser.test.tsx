@@ -176,5 +176,11 @@ describe("tables in the message box", () => {
     await userEvent.click(page.getByRole("textbox"));
     await userEvent.keyboard("| a | b |{Enter}|---|--:|{Enter}1");
     await markdown().toBe("| a | b |\n| --- | ---: |\n| 1 |  |\n");
+    await userEvent.keyboard(" | 2 |{Enter}| 3 | 4 |{Enter}{Enter}end");
+    const typed = "| a | b |\n| --- | ---: |\n| 1 | 2 |\n| 3 | 4 |\n";
+    await markdown().toBe(`${typed}\nend`);
+    await userEvent.click(cell("4"));
+    await userEvent.keyboard("{End}|");
+    await markdown().toBe(`${typed.replace("4", "4\\|")}\nend`);
   });
 });
