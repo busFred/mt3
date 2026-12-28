@@ -224,8 +224,11 @@ export interface ComposerPromptEditorHandle {
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
-  /** Lets undo take pictures away again that joined the draft from outside the box. */
-  notePictures: (pictureIds: ReadonlyArray<string>) => void;
+  /**
+   * Lets undo take pictures away again that joined the draft from outside the box, together with
+   * the text that is about to be set.
+   */
+  notePictures: (pictureIds: ReadonlyArray<string>, withNextText: boolean) => void;
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   format: (format: ComposerFormat) => void;
@@ -1543,6 +1546,7 @@ function ComposerPromptEditorTiptapInner(
   const editorStateRef = useRef<EditorState | null>(null);
   const selectionRangeRef = useRef({ start: initialExpandedCursor, end: initialExpandedCursor });
   const isApplyingControlledUpdateRef = useRef(false);
+  const nextTextPicturesRef = useRef<ReadonlyArray<string>>([]);
   const hasAppliedControlledSelectionRef = useRef(false);
   const requestedRangeRef = useRef<{ value: string; start: number; end: number } | null>(null);
   const finishCompositionWait = useRef<(() => void) | null>(null);
@@ -2560,13 +2564,19 @@ function ComposerPromptEditorTiptapInner(
       }
     } else if (previousSnapshot.value !== value) {
       saveCitationDraft(editor, previousSnapshot.value, draftKey);
-      editor.commands.setContent(
-        buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
-        {
-          emitUpdate: false,
-        },
-      );
+      editor
+        .chain()
+        .command(({ tr }) => {
+          moveDraftPictures(tr, { pictureIds: nextTextPicturesRef.current, joins: true });
+          return true;
+        })
+        .setContent(
+          buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
+          { emitUpdate: false },
+        )
+        .run();
     }
+    nextTextPicturesRef.current = [];
     selectMarkdownOffset(editor, value, start, end);
     const map = serializeEditorDoc(editor.state.doc);
     if (isFocused) scrollTiptapCaretIntoView(editor);
@@ -2740,8 +2750,9 @@ function ComposerPromptEditorTiptapInner(
               ),
         );
       },
-      notePictures: (pictureIds) => {
-        editor?.view.dispatch(moveDraftPictures(editor.state.tr, { pictureIds, joins: true }));
+      notePictures: (pictureIds, withNextText) => {
+        if (withNextText) nextTextPicturesRef.current = pictureIds;
+        else editor?.view.dispatch(moveDraftPictures(editor.state.tr, { pictureIds, joins: true }));
       },
       pasteAtCodeBlockEnd: (text) => {
         if (!editor?.isEditable) return false;

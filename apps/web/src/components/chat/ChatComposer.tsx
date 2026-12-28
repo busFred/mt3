@@ -2338,8 +2338,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       queued: queuedAttachmentBindings,
       removedQueued: activeRemovedEditingQueuedAttachments ?? [],
       taken: retainedContextPayloads.takenPictures,
+      target: attachmentDraftTarget,
     });
-    swapPictures(changes);
+    swapPictures({ imagesToRemove: changes.imagesToRemove, imagesToRestore: [] });
+    for (const { image, target } of changes.imagesToRestore) {
+      const shown = image.previewUrl
+        ? cloneComposerImageForRetry(image)
+        : { ...image, previewUrl: URL.createObjectURL(image.file) };
+      addComposerDraftImages(target, [shown], { allowDuplicates: true });
+    }
     for (const id of changes.queuedIdsToRemove) onRemoveEditingQueuedAttachment(id);
     for (const attachment of changes.queuedToRestore)
       onRestoreEditingQueuedAttachment?.(attachment);
@@ -4127,7 +4134,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (options?.clipboardPaste) {
       const imported = importPastedComposerText(options.clipboardPaste, importContextFragment);
       text = imported.text;
-      composerEditorRef.current?.notePictures(imported.pictureIds);
+      composerEditorRef.current?.notePictures(imported.pictureIds, true);
     }
     const prompt = promptRef.current;
     const cursor =
@@ -4181,14 +4188,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selection?: { start: number; end: number },
     pendingInsertion?: ComposerAttachmentInsertion,
     focus = true,
+    arrive = true,
   ): boolean => {
     if (references.length === 0) return false;
+    const newPictureIds = arrive
+      ? references.filter(({ kind }) => kind === "image").map(({ contextId }) => contextId)
+      : [];
     // A file stays beside an answer, and so does what ends up in another draft by now. Falling
     // back to the thread prompt would hide it behind a reference the question never shows.
     if (questionAttachmentTarget) {
       if (isLiteralPendingAnswer || references.some(({ kind }) => kind !== "image")) return false;
       if (attachmentTargetKeyRef.current !== attachmentTargetKey) return false;
-      if (!pendingInsertion?.insert(references)) return false;
+      if (!pendingInsertion?.insert(references, arrive)) return false;
       retirePictures(pendingInsertion.replacedPictures(), references);
       return true;
     }
@@ -4197,10 +4208,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       liveAttachmentTargetKey: attachmentTargetKeyRef.current,
       references,
       insertReferences: () => {
-        if (pendingInsertion?.insert(references)) {
+        if (pendingInsertion?.insert(references, arrive)) {
           retirePictures(pendingInsertion.replacedPictures(), references);
           return true;
         }
+        composerEditorRef.current?.notePictures(newPictureIds, true);
         if (selection) {
           const edit = inlineContextReferenceReplacement(promptRef.current, selection, references);
           return applyPromptReplacementStable(edit.start, edit.end, edit.text, {
@@ -4230,6 +4242,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       [named ? { ...reference, label: named.label } : reference],
       undefined,
       editor?.captureAttachmentInsertion(),
+      true,
+      false,
     );
   };
   const citeHeldImage = (image: ComposerImageAttachment) => {
@@ -4609,12 +4623,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       { ...clipboard, text: paste.text },
       importContextFragment,
     );
-    composerEditorRef.current?.notePictures(pictureIds);
-    if (selection && (remaining || selection.start !== selection.end)) {
+    const replaces = selection && (remaining || selection.start !== selection.end);
+    const fillsCode =
+      !replaces && remaining && composerEditorRef.current?.pasteAtCodeBlockEnd(remaining);
+    composerEditorRef.current?.notePictures(
+      pictureIds,
+      Boolean(replaces || (remaining && !fillsCode)),
+    );
+    if (replaces) {
       applyPromptReplacement(selection.start, selection.end, remaining);
     } else if (remaining) {
-      if (!composerEditorRef.current?.pasteAtCodeBlockEnd(remaining))
-        insertComposerTextAtEnd(remaining);
+      if (!fillsCode) insertComposerTextAtEnd(remaining);
     } else {
       focusComposer();
     }
@@ -5158,7 +5177,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const paste = routed.paste;
     if (paste.text === "" && paste.context?.records.length) {
       const { pictureIds } = importPastedComposerText(paste, importContextFragment);
-      composerEditorRef.current?.notePictures(pictureIds);
+      composerEditorRef.current?.notePictures(pictureIds, false);
       focusComposer();
       return true;
     }
@@ -5597,6 +5616,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPaste: onNotePasteStable,
     addPicture: addPictureToNoteStable,
     onTextChange: onNoteTextChangeStable,
+    onMovePictures: onMovePicturesStable,
     onFocus: setNoteTarget,
     onClose: closeNoteTarget,
   };

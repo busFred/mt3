@@ -24,6 +24,7 @@ import { BackgroundThreadContext } from "./backgroundThread";
 import type { PendingUserInput } from "../../session-logic";
 import { questionDraftKey } from "../../questionAnswers";
 import { useQuestionPlaces, useQuestionWindows } from "../../questionAttachments";
+import { threadPopoutWindow } from "../../threadPopoutStore";
 import { derivePendingUserInputProgress, takesOptionNotes } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Button } from "../ui/button";
@@ -322,10 +323,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   useEffect(() => {
     if (!opensAsWindow || backgroundThread) return;
     if (useQuestionWindows.getState()[windowKey] !== undefined) return;
+    // The chat can be open in several windows; only the one in use opens it.
+    if ((threadPopoutWindow(threadRef) ?? window) !== ownerWindow) return;
     const focused = ownerDocument.activeElement;
     const typesElsewhere = isEditableFocused(focused) && !isComposerEditorElement(focused);
     useQuestionWindows.setState({ [windowKey]: typesElsewhere ? null : ownerWindow });
-  }, [opensAsWindow, backgroundThread, windowKey, ownerWindow, ownerDocument]);
+  }, [opensAsWindow, backgroundThread, windowKey, ownerWindow, ownerDocument, threadRef]);
   const shortcutOptionCount =
     activeQuestion && !responseDisabled && !backgroundThread
       ? Math.min(activeQuestion.options.length, 9)

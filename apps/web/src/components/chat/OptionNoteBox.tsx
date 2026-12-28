@@ -24,7 +24,7 @@ export interface OptionNoteTarget {
 /** What the message box lends a note, whose pictures belong to the answer. */
 export interface OptionNoteTools extends Pick<
   ComposerPromptEditorProps,
-  "contextRecords" | "richTextEnabled" | "listAssist"
+  "contextRecords" | "richTextEnabled" | "listAssist" | "onMovePictures"
 > {
   readonly contextActions: ComposerContextActions;
   readonly onPaste: (
@@ -132,6 +132,7 @@ export function OptionNoteBox({
             onChange(next);
             tools.onTextChange(text, next, contextIds, history);
           }}
+          onMovePictures={tools.onMovePictures}
           onCommandKeyDown={onKey}
           onPaste={onPaste}
         />

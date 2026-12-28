@@ -7,7 +7,11 @@ import type {
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { useEffect, useState } from "react";
 
-import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
+import type {
+  ComposerFileAttachment,
+  ComposerImageAttachment,
+  ComposerThreadTarget,
+} from "../../composerDraftStore";
 import {
   fileContextReference,
   imageContextReference,
@@ -41,7 +45,7 @@ export interface RetainedAttachmentContextPayloads {
   swappedImages: Map<string, ComposerImageAttachment | null>;
   /** Queued images brought back because their chip reappeared. */
   restoredQueuedImageIds: Set<string>;
-  /** Pictures without a label that a deletion or undo took, by context id. */
+  /** Pictures that left with a deletion or undo of their own, by context id. */
   takenPictures: Map<string, TakenPicture>;
   /** Pasted pictures without a label that are still on their way, by context id. */
   arrivingPictures: Set<string>;
@@ -49,7 +53,7 @@ export interface RetainedAttachmentContextPayloads {
 
 /** Null while the picture is still on its way, or was gone already. */
 export type TakenPicture =
-  | { readonly image: ComposerImageAttachment }
+  | { readonly image: ComposerImageAttachment; readonly target: ComposerThreadTarget }
   | { readonly queued: ChatAttachment }
   | null;
 
@@ -143,7 +147,8 @@ export function reconcileAttachmentContextReferences(input: {
       (contextId) => !input.referencedContextIds.has(contextId),
     ),
   );
-  const losesPicture = (contextId: string) => change?.named === true && lostNames.has(contextId);
+  const losesPicture = (contextId: string) =>
+    change?.named === true && !fromHistory && lostNames.has(contextId);
   const liveImages = new Map(
     input.images.map((image) => [imageContextReference(image).contextId, image]),
   );
@@ -248,22 +253,24 @@ export function unnamedPictureIds(input: {
   ];
 }
 
-/** What the draft loses or gets back when pictures without a label leave or join it. */
+/** What the draft loses or gets back when pictures leave or join it with a change of their own. */
 export function movePictures(input: {
   move: DraftPictureMove;
   images: ReadonlyArray<ComposerImageAttachment>;
   queued: ReadonlyArray<QueuedAttachmentContextBinding>;
   removedQueued: ReadonlyArray<QueuedAttachmentContextBinding>;
   taken: RetainedAttachmentContextPayloads["takenPictures"];
+  /** The draft or answer that holds the images. Answers share one undo history. */
+  target: ComposerThreadTarget;
 }): {
   imagesToRemove: string[];
-  imagesToRestore: ComposerImageAttachment[];
+  imagesToRestore: Array<{ image: ComposerImageAttachment; target: ComposerThreadTarget }>;
   queuedIdsToRemove: string[];
   queuedToRestore: ChatAttachment[];
 } {
-  const { move, images, queued, removedQueued, taken } = input;
+  const { move, images, queued, removedQueued, taken, target } = input;
   const imagesToRemove: string[] = [];
-  const imagesToRestore: ComposerImageAttachment[] = [];
+  const imagesToRestore: ReturnType<typeof movePictures>["imagesToRestore"] = [];
   const queuedIdsToRemove: string[] = [];
   const queuedToRestore: ChatAttachment[] = [];
   const isPicture = (id: string) => (entry: QueuedAttachmentContextBinding) =>
@@ -272,7 +279,7 @@ export function movePictures(input: {
     if (move.joins) {
       const picture = taken.get(id);
       taken.delete(id);
-      if (picture && "image" in picture) imagesToRestore.push(picture.image);
+      if (picture && "image" in picture) imagesToRestore.push(picture);
       else if (picture && removedQueued.some(isPicture(id))) queuedToRestore.push(picture.queued);
       continue;
     }
@@ -280,7 +287,7 @@ export function movePictures(input: {
     const attachment = queued.find(isPicture(id))?.attachment;
     if (image) imagesToRemove.push(image.id);
     else if (attachment) queuedIdsToRemove.push(attachment.id);
-    taken.set(id, image ? { image } : attachment ? { queued: attachment } : null);
+    taken.set(id, image ? { image, target } : attachment ? { queued: attachment } : null);
   }
   return { imagesToRemove, imagesToRestore, queuedIdsToRemove, queuedToRestore };
 }

@@ -107,15 +107,20 @@ export function importPastedComposerText(
   ) => ReadonlyMap<string, string>,
 ): {
   readonly text: string;
-  /** Pictures that joined the draft without a place in the text. */
+  /** Pictures that join the draft with this paste, beside the text or named in it. */
   readonly pictureIds: ReadonlyArray<string>;
 } {
   const rewrittenIds =
     fragment && fragment.records.length > 0 ? importContextFragment?.(fragment, unnamed) : null;
-  const pictureIds = [...(rewrittenIds ?? [])].flatMap(([from, to]) =>
-    unnamed.has(from) ? [to] : [],
-  );
-  if (!rewrittenIds || rewrittenIds.size === pictureIds.length) {
+  const pasted = new Set<string>([
+    ...unnamed,
+    ...collectComposerContextReferences(pastedText).map(({ contextId }) => contextId),
+  ]);
+  const pictureIds = (fragment?.records ?? []).flatMap(({ kind, contextId }) => {
+    const id = kind === "image" && pasted.has(contextId) ? rewrittenIds?.get(contextId) : undefined;
+    return id ? [id] : [];
+  });
+  if (!rewrittenIds || [...rewrittenIds.keys()].every((contextId) => unnamed.has(contextId))) {
     return { text: pastedText, pictureIds };
   }
   const nextId = (contextId: string) => {

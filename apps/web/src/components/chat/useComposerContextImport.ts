@@ -277,7 +277,7 @@ export function useComposerContextImport(input: {
     const ownsAttachment = () => {
       // Resolving the question or setting its attachments aside ends the slot this holds.
       if (questionPreparation) return questionPreparation.owns();
-      if (unnamed) return true;
+      if (unnamed || retainedPictures.takenPictures.has(contextId)) return true;
       // An annotation can own a screenshot without a separate image chip.
       const draft = getComposerDraft(composerDraftTarget);
       const references = new Set(collectInlineContextIds(draft?.prompt ?? ""));
@@ -294,9 +294,10 @@ export function useComposerContextImport(input: {
     const serialized = stagedImage ? await serializeComposerImages([stagedImage], []) : [];
     if (stagedImage && !ownsAttachment()) return;
     // The deletion or undo that took it can be reversed, so it waits there.
-    if (stagedImage && unnamed && retainedPictures.takenPictures.has(contextId)) {
+    if (stagedImage && retainedPictures.takenPictures.has(contextId)) {
       retainedPictures.takenPictures.set(contextId, {
-        image: { ...stagedImage, previewUrl: URL.createObjectURL(file) },
+        image: stagedImage,
+        target: attachmentDraftTarget,
       });
       return;
     }
