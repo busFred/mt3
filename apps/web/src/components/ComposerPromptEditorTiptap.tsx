@@ -772,13 +772,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       if (sent) editor.view.focus();
       return;
     }
-    // Cite ends the text with a space after the chip; typing before it glues the words to the citation.
-    // Mid-text, skipping the space would glue them to the next word instead.
-    const end = pos + current.nodeSize;
-    const { doc } = editor.state;
-    const trailingSpace =
-      doc.textBetween(end, end + 1) === " " && doc.resolve(end).end() === end + 1;
-    const caret = trailingSpace ? end + 1 : end;
+    const caret = caretBehindChip(editor.state.doc, pos);
     // The send's controlled rewrite may still be pending; emitting this caret move would restore the old prompt.
     editor.chain().setMeta(SILENT_SELECTION_META, sent).focus(caret).run();
   };
@@ -835,6 +829,16 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       />
     </NodeViewWrapper>
   );
+}
+
+/**
+ * A new chip at the end of a line has a space after it; typing before that glues the words to the
+ * chip. Mid-text, skipping the space would glue them to the next word instead.
+ */
+function caretBehindChip(doc: ProseMirrorNode, pos: number): number {
+  const end = pos + doc.nodeAt(pos)!.nodeSize;
+  const isLastSpace = doc.resolve(end).end() === end + 1 && doc.textBetween(end, end + 1) === " ";
+  return isLastSpace ? end + 1 : end;
 }
 
 const ComposerContextReferenceExtension = Node.create({
@@ -927,6 +931,15 @@ function ComposerContextReferenceNodeView({
       retirePicture?.(attrs.contextId);
     },
     focusText: () => editor.view.focus(),
+    focusBehind: () => {
+      const pos = getPos();
+      editor.view.focus();
+      if (pos === undefined) return;
+      const { tr } = editor.state;
+      tr.setSelection(TextSelection.create(tr.doc, caretBehindChip(tr.doc, pos)));
+      editor.view.dispatch(tr);
+      revealCaretOnceDrawn(editor);
+    },
   };
   return (
     <NodeViewWrapper
@@ -2849,10 +2862,22 @@ function ComposerPromptEditorTiptapInner(
         readSnapshot();
         return selectionRangeRef.current;
       },
-      captureAttachmentInsertion: (replacedId) =>
-        editor
-          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current, replacedId)
-          : undefined,
+      captureAttachmentInsertion: (replacedId) => {
+        if (!editor) return undefined;
+        const insertion = captureComposerAttachmentInsertion(
+          editor,
+          () => appliedDraftKeyRef.current,
+          replacedId,
+        );
+        return {
+          ...insertion,
+          insert: (...added) => {
+            const inserted = insertion.insert(...added);
+            if (inserted) revealCaretOnceDrawn(editor);
+            return inserted;
+          },
+        };
+      },
       format: (format) => {
         if (!editor) return;
         applyComposerFormat(editor, format, (markdown) =>
@@ -3139,6 +3164,13 @@ function revealCaretInEditor(editor: TiptapEditor): void {
   const top = box.top + parseFloat(style.paddingTop);
   if (caret.bottom > bottom) scroller.scrollTop += caret.bottom - bottom;
   else if (caret.top < top) scroller.scrollTop -= top - caret.top;
+}
+
+/** A chip gets its size with React's next commit. */
+function revealCaretOnceDrawn(editor: TiptapEditor): void {
+  editor.view.dom.ownerDocument.defaultView?.requestAnimationFrame(() => {
+    if (!editor.isDestroyed) revealCaretInEditor(editor);
+  });
 }
 
 function isTextNode(node: ChildNode | null): node is Text {

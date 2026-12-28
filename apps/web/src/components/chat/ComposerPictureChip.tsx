@@ -26,6 +26,8 @@ export interface ComposerLabelEdits {
   readonly select: () => void;
   readonly remove: () => void;
   readonly focusText: () => void;
+  /** Puts the caret behind the label and scrolls to it. */
+  readonly focusBehind: () => void;
 }
 
 /** The label of a picture in the message box. It opens a small window for its words and picture. */
@@ -84,7 +86,9 @@ export function ComposerPictureChip({
       edits?.rename(next || label, newPictures);
     }
   };
+  const savedRef = useRef(false);
   const save = () => {
+    savedRef.current = true;
     rename();
     setOpen(false);
   };
@@ -146,7 +150,9 @@ export function ComposerPictureChip({
               return input;
             }}
             finalFocus={() => {
-              if (!hidden) edits.focusText();
+              const saved = savedRef.current;
+              savedRef.current = false;
+              if (!hidden) (saved ? edits.focusBehind : edits.focusText)();
               return false;
             }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -252,7 +258,8 @@ export function ComposerPictureChip({
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
                 if (!file) return;
-                save();
+                rename();
+                setOpen(false);
                 edits.select();
                 replacePicture?.(file);
               }}
