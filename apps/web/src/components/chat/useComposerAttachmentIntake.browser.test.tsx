@@ -126,6 +126,7 @@ it("finishes a cancelled question's screenshot in the message box and holds a se
           addComposerImagesToDraft: (images) => store.addImages(question, images),
           addComposerFilesToDraft: () => ({ addedIds: [], committedIds: [] }),
           insertAttachmentReferences: () => false,
+          dropPicture: () => {},
         }}
         ready={(value) => {
           intake = value;
@@ -204,6 +205,7 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
     addComposerImagesToDraft: addImages,
     addComposerFilesToDraft: () => ({ addedIds: [], committedIds: [] }),
     insertAttachmentReferences: () => false,
+    dropPicture: () => {},
   } satisfies IntakeInput;
   let intake!: Intake;
   await using _screen = await render(
@@ -266,6 +268,7 @@ it("keeps a file whose bytes differ from a held file with the same name, type an
         addComposerImagesToDraft: () => [],
         addComposerFilesToDraft: (files, options) => store.addFiles(target, files, options),
         insertAttachmentReferences: () => false,
+        dropPicture: () => {},
       }}
       ready={(value) => {
         intake = value;
@@ -326,6 +329,7 @@ it("keeps an edited copy of a file restored after reload without its bytes", asy
         addComposerImagesToDraft: () => [],
         addComposerFilesToDraft: (files, options) => store.addFiles(target, files, options),
         insertAttachmentReferences: () => false,
+        dropPicture: () => {},
       }}
       ready={(value) => {
         intake = value;
@@ -376,6 +380,7 @@ it("names folded pastes from the draft's current files", async () => {
       return store.addFiles(target, files);
     },
     insertAttachmentReferences: () => false,
+    dropPicture: () => {},
   } satisfies IntakeInput;
   let intake!: Intake;
   await using _screen = await render(
@@ -479,6 +484,7 @@ it("falls back to local file paths when files exceed attachment limits", async (
     addComposerImagesToDraft: () => [],
     addComposerFilesToDraft,
     insertAttachmentReferences: () => false,
+    dropPicture: () => {},
     createLocalFileFallbackPathResolver: () => (file) => pathsByFile.get(file) ?? null,
     insertLocalFileFallbackPaths,
   } satisfies IntakeInput;
@@ -610,6 +616,7 @@ it("adds a pasted file whose held match was removed while a path fallback ran", 
         addComposerImagesToDraft: () => [],
         addComposerFilesToDraft: (files, options) => store.addFiles(target, files, options),
         insertAttachmentReferences: () => false,
+        dropPicture: () => {},
         createLocalFileFallbackPathResolver: () => (file) =>
           file === archive ? "/Users/test/Downloads/archive.7z" : null,
         insertLocalFileFallbackPaths: () => {

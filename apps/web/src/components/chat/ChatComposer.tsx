@@ -88,6 +88,7 @@ import {
   threadContextRecord,
   toKindScopedComposerContextId,
   collectComposerContextReferences,
+  replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -115,6 +116,7 @@ import {
   threadContextReference,
   environmentContextReference,
   imageContextReference,
+  isPictureName,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { readThreadShell } from "~/state/entities";
@@ -187,7 +189,7 @@ import {
 } from "../../questionAttachments";
 import { questionDraftKey, usePendingUserInputAnswers } from "../../questionAnswers";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { picturesToDescribeAtom } from "./picturesToDescribe";
+import { picturesToDescribeAtom, skipPictureToDescribe } from "./picturesToDescribe";
 import { projectEnvironment } from "../../state/projects";
 import {
   canFallbackLocalFileToPath,
@@ -449,6 +451,7 @@ import {
   getPreparingComposerImages,
   invalidatePendingSubmit,
   isReadyPicture,
+  type PreparingComposerImage,
   removePreparingComposerImages,
   useComposerSendHeld,
   usePreparingComposerImages,
@@ -1211,6 +1214,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
     images: composerImages,
+    preparingImages: allPreparingComposerImages,
     files: composerFiles,
     existingAttachments: activeEditingQueuedAttachments ?? undefined,
     environmentId,
@@ -2078,6 +2082,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         : [],
     ),
     ...standaloneComposerImages,
+    ...preparingComposerImages,
   ]);
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
   const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
@@ -2354,6 +2359,53 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (questionAttachmentTarget && cancelled.size > 0)
       changeQuestionAttachmentPreparation(DraftId.make(targetKey), -1);
     removeComposerDraftImage(target, imageId);
+    skipPictureToDescribe(imageId);
+  };
+  /** Its label may stand in a draft, an answer or a note that is no longer on the screen. */
+  const dropPicture = (target: ComposerThreadTarget, { id, name }: PreparingComposerImage) => {
+    skipPictureToDescribe(id);
+    const contextId = toKindScopedComposerContextId("image", id);
+    if (
+      composerMountedRef.current &&
+      attachmentTargetKeyRef.current === composerTargetKey(target)
+    ) {
+      for (const editorRef of [composerEditorRef, noteTarget?.editorRef])
+        editorRef?.current?.dropPictureLabel(contextId, name);
+    }
+    const withoutLabel = (text: string) =>
+      removeInlineContextReference(
+        replaceComposerContextReferences(text, (named) =>
+          named.contextId === contextId && !isPictureName(named.label, name)
+            ? named.label
+            : named.source,
+        ),
+        contextId,
+      ).prompt;
+    const draftPrompt = getComposerDraft(target)?.prompt ?? "";
+    if (draftPrompt.includes(contextId)) setComposerDraftPrompt(target, withoutLabel(draftPrompt));
+    const question = activePendingProgress?.activeQuestion;
+    const request = pendingUserInputs[0];
+    if (!questionAttachmentTarget || !question || !request) return;
+    const key = questionDraftKey(environmentId, activeThreadId, request.requestId);
+    usePendingUserInputAnswers.setState((answers) => {
+      const answer = answers[key]?.[question.id];
+      if (!answer || !JSON.stringify(answer).includes(contextId)) return answers;
+      const changed = {
+        ...answer,
+        ...(answer.customAnswer ? { customAnswer: withoutLabel(answer.customAnswer) } : {}),
+        ...(answer.optionNotes
+          ? {
+              optionNotes: Object.fromEntries(
+                Object.entries(answer.optionNotes).map(([option, note]) => [
+                  option,
+                  { ...note, text: withoutLabel(note.text) },
+                ]),
+              ),
+            }
+          : {}),
+      };
+      return { ...answers, [key]: { ...answers[key], [question.id]: changed } };
+    });
   };
   /** Where an attachment that comes back belongs: ahead of those that were behind it. */
   const placeBefore = (attachmentId: string) => ({
@@ -4520,6 +4572,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       addComposerImagesToDraft,
       addComposerFilesToDraft,
       insertAttachmentReferences,
+      dropPicture,
       createLocalFileFallbackPathResolver,
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });

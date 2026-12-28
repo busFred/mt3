@@ -3276,6 +3276,45 @@ it("pictures removed with the x come back with undo, and go again with redo", as
   }
 });
 
+it("a new picture is described while it is prepared, and nothing typed gets lost", async () => {
+  const thread = threadWithHistory("describe", 1);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    composerDescribePictures: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const compressed = Promise.withResolvers<void>();
+  compression.gate = compressed.promise;
+  using _compression = { [Symbol.dispose]: () => (compression.gate = null) };
+  const box = page.getByTestId("composer-editor");
+  await userEvent.click(box);
+  await userEvent.keyboard("see ");
+  const draft = () =>
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  const labels = () =>
+    [...(draft()?.prompt.matchAll(/\[([^\]]*)\]\(t3-context/g) ?? [])].map(([, label]) => label);
+  const words = page.getByRole("textbox", { name: "Description" });
+
+  await pastePicture(box.element(), "one.png", 4);
+  await expect.element(words).toHaveFocus();
+  await pastePicture(box.element(), "two.png", 5);
+  await vi.waitFor(() => expect(labels()).toEqual(["one.png", "two.png"]));
+  await userEvent.keyboard("the first{Enter}");
+  await expect.element(words).toHaveValue("two.png");
+  await userEvent.keyboard("the sec");
+  expect(draft()?.images ?? []).toEqual([]);
+
+  compressed.resolve();
+  await vi.waitFor(() => expect(draft()?.images).toHaveLength(2));
+  await expect.element(words).toHaveFocus();
+  await userEvent.keyboard("ond{Enter}");
+  await expect.element(box).toHaveFocus();
+  await vi.waitFor(() => expect(labels()).toEqual(["the first", "the second"]));
+});
+
 it("a draft that could not be saved leaves the message box as it was", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("draft-save-fails", 1);

@@ -134,6 +134,7 @@ export function OptionNoteBox({
             onChange(next);
             tools.onTextChange(text, next, contextIds, history);
           }}
+          onCitationDraftSave={(_replaced, saved) => onChange(saved)}
           onMovePictures={(move) => tools.onMovePictures(move, text)}
           onCommandKeyDown={onKey}
           onPaste={onPaste}

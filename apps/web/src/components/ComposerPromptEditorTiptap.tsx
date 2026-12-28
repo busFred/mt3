@@ -235,6 +235,8 @@ export interface ComposerPromptEditorHandle {
    * to take.
    */
   removeLabels: (contextIds: ReadonlyArray<string>, pictureId?: string) => boolean;
+  /** Takes out the label of a picture that cannot be had. The user's words for it stay as text. */
+  dropPictureLabel: (contextId: string, fileName: string) => void;
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   format: (format: ComposerFormat) => void;
@@ -851,6 +853,17 @@ const ComposerContextReferenceExtension = Node.create({
   },
 });
 
+/** What stands in an open picture window. The label takes it when the text leaves meanwhile. */
+const typedPictureWords = new WeakMap<
+  TiptapEditor,
+  { readonly getPos: () => number | undefined; readonly words: string }
+>();
+
+const labelledContextReference = (attrs: ComposerContextReference, words: string) => {
+  const label = sanitizeInlineContextLabel(words, attrs.kind);
+  return { ...attrs, label, source: formatInlineContextReference({ ...attrs, label }) };
+};
+
 function ComposerContextReferenceNodeView({
   node,
   editor,
@@ -863,9 +876,10 @@ function ComposerContextReferenceNodeView({
   const attrs = node.attrs as ComposerContextReference;
   const edits: ComposerLabelEdits = {
     editable: () => editor.isEditable,
-    rename: (words) => {
-      const label = sanitizeInlineContextLabel(words, attrs.kind);
-      updateAttributes({ label, source: formatInlineContextReference({ ...attrs, label }) });
+    rename: (words) => updateAttributes(labelledContextReference(attrs, words)),
+    typing: (words) => {
+      if (words === null) typedPictureWords.delete(editor);
+      else typedPictureWords.set(editor, { getPos, words });
     },
     select: () => {
       const pos = getPos();
@@ -2401,7 +2415,7 @@ function ComposerPromptEditorTiptapInner(
     return next;
   };
 
-  // Save citation drafts before controlled rewrites unmount their node views.
+  // Save citation drafts and words for a picture before controlled rewrites unmount their node views.
   const saveCitationDraft = useEffectEvent(
     (
       current: TiptapEditor,
@@ -2411,28 +2425,38 @@ function ComposerPromptEditorTiptapInner(
     ): EditorState => {
       const draft = citationDraftRef.current;
       citationDraftRef.current = null;
-      if (!draft || !onCitationDraftSave) return current.state;
+      const typed = typedPictureWords.get(current);
+      typedPictureWords.delete(current);
+      if (!onCitationDraftSave) return current.state;
+      const tr = current.state.tr.setMeta("addToHistory", false);
+      const labelPos = typed?.getPos();
+      const label = labelPos === undefined ? null : tr.doc.nodeAt(labelPos);
+      if (typed?.words.trim() && labelPos !== undefined && label) {
+        const attrs = label.attrs as ComposerContextReference;
+        tr.setNodeMarkup(labelPos, undefined, labelledContextReference(attrs, typed.words));
+      }
       const [target] = findChildren(
         current.state.doc,
-        (node) => node.type.name === "composer-citation" && node.attrs.citeKey === draft.key,
+        (node) => node.type.name === "composer-citation" && node.attrs.citeKey === draft?.key,
       );
-      if (!target) return current.state;
-      const { node, pos } = target;
-      const citation = node.attrs.citation as AssistantCitation;
-      const dismissal = resolveAssistantCitationCommentDismissal({
-        reason: "none",
-        draft: draft.comment,
-        savedComment: citation.comment,
-      });
-      if (dismissal.kind !== "commit") return current.state;
-      const next = withAssistantCitationComment(citation, dismissal.comment);
-      const tr = current.state.tr
-        .setNodeMarkup(pos, undefined, {
-          ...node.attrs,
-          citation: next,
-          source: serializeAssistantCitation(next),
-        })
-        .setMeta("addToHistory", false);
+      if (draft && target) {
+        const { node, pos } = target;
+        const citation = node.attrs.citation as AssistantCitation;
+        const dismissal = resolveAssistantCitationCommentDismissal({
+          reason: "none",
+          draft: draft.comment,
+          savedComment: citation.comment,
+        });
+        if (dismissal.kind === "commit") {
+          const next = withAssistantCitationComment(citation, dismissal.comment);
+          tr.setNodeMarkup(pos, undefined, {
+            ...node.attrs,
+            citation: next,
+            source: serializeAssistantCitation(next),
+          });
+        }
+      }
+      if (!tr.docChanged) return current.state;
       const nextState = applyMode === "state" ? current.state.apply(tr) : current.state;
       if (applyMode === "view") current.view.dispatch(tr);
       onCitationDraftSave(replaced, serializeEditorDoc(tr.doc).value, key);
@@ -2767,6 +2791,15 @@ function ComposerPromptEditorTiptapInner(
         if (!tr.docChanged) return false;
         editor.view.dispatch(markAsClipboardEdit(tr, "cut"));
         return true;
+      },
+      dropPictureLabel: (contextId, fileName) => {
+        if (!editor) return;
+        const typed = typedPictureWords.get(editor);
+        const tr = removeDraftLabels(editor.state.tr, [contextId], [], ({ attrs }, pos) => {
+          const words = (typed?.getPos() === pos && typed.words.trim()) || String(attrs.label);
+          return isPictureName(words, fileName) ? null : words;
+        });
+        if (tr.docChanged) editor.view.dispatch(tr.setMeta("addToHistory", false));
       },
       pasteAtCodeBlockEnd: (text) => {
         if (!editor?.isEditable) return false;

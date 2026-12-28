@@ -137,6 +137,8 @@ export function useComposerAttachmentIntake(input: {
     pendingInsertion?: ComposerAttachmentInsertion,
     focus?: boolean,
   ) => boolean;
+  /** Takes out the labels of a picture that could not be prepared or did not fit. */
+  readonly dropPicture: (target: ComposerThreadTarget, image: PreparingComposerImage) => void;
   /** `replacesUpload` asks for a path only where the backend is known to share this disk. */
   readonly createLocalFileFallbackPathResolver?: () =>
     | ((file: File, replacesUpload: boolean) => string | null)
@@ -183,6 +185,7 @@ export function useComposerAttachmentIntake(input: {
     addComposerImagesToDraft,
     addComposerFilesToDraft,
     insertAttachmentReferences,
+    dropPicture,
     createLocalFileFallbackPathResolver,
     insertLocalFileFallbackPaths,
   } = input;
@@ -270,6 +273,10 @@ export function useComposerAttachmentIntake(input: {
       changeQuestionAttachmentPreparation(DraftId.make(targetKey), -stillPreparingIds.size);
     const storedImages = nextImages.filter((image) => storedImageIds.has(image.id));
     const refused = nextImages.filter((image) => !storedImageIds.has(image.id));
+    for (const image of images) {
+      if (stillPreparingIds.has(image.id) && !storedImageIds.has(image.id))
+        dropPicture(movedThread ?? target, image);
+    }
     // The draft may be gone by now; revoking a URL the store already revoked is harmless.
     for (const image of refused) URL.revokeObjectURL(image.previewUrl);
     options.onReady?.(storedImages, movedThread !== undefined);
@@ -659,12 +666,62 @@ export function useComposerAttachmentIntake(input: {
     addPreparingComposerImages(attachmentTargetKey, preparingImages);
     if (questionAttachmentTarget)
       changeQuestionAttachmentPreparation(questionAttachmentTarget, acceptedImages.length);
+    let namedIds: ReadonlySet<string> = new Set();
+    const nameInText = (images: ReadonlyArray<Pick<ComposerImageAttachment, "id" | "name">>) => {
+      if (images.length === 0) return;
+      const ids = new Set(images.map(({ id }) => id));
+      const others = [
+        ...composerImagesRef.current,
+        ...getPreparingComposerImages(attachmentTargetKey).filter(({ hidden }) => !hidden),
+      ].filter(({ id }) => !ids.has(id));
+      const references = images.map((image, index) =>
+        imageContextReference(image, existingImageCount + others.length + index + 1),
+      );
+      insertedAny =
+        joinPreparedImagesToDraft(() =>
+          insertAttachmentReferences(
+            references,
+            undefined,
+            pendingInsertion,
+            describe ? false : options?.focus,
+          ),
+        ) || insertedAny;
+      if (!describe) return;
+      // Words marked before the picture came are its description already.
+      const labels = new Map<string, string>(
+        collectComposerContextReferences(promptRef.current).map((named) => [
+          named.contextId,
+          named.label,
+        ]),
+      );
+      const undescribed = images.filter((_, index) => {
+        const reference = references[index];
+        const label = reference && labels.get(reference.contextId);
+        return label === undefined || label === reference?.label;
+      });
+      const waiting = appAtomRegistry
+        .get(picturesToDescribeAtom)
+        .filter((id) => others.some((image) => image.id === id));
+      appAtomRegistry.set(picturesToDescribeAtom, [...waiting, ...undescribed.map(({ id }) => id)]);
+    };
     // Capture before awaiting WSL path conversion so a failed conversion keeps the paste-time range,
     // and drop it if a fallback insert mutates promptRef before the editor flushes.
     let pendingInsertion =
       imageAttachmentsGetChips && !insertedAny
         ? (options?.note ?? composerEditorRef.current)?.captureAttachmentInsertion()
         : undefined;
+    // The label stands at once, so its window opens now and the text around it stays in order.
+    // A picture that takes the place of another waits, or a failure would cost both.
+    if (
+      imageAttachmentsGetChips &&
+      options?.describe !== false &&
+      !pendingInsertion?.marksPicture()
+    ) {
+      const shown = preparingImages.filter(({ hidden }) => !hidden);
+      nameInText(shown);
+      namedIds = new Set(shown.map(({ id }) => id));
+      pendingInsertion = undefined;
+    }
     await keepDistinctFiles(applyLocalPathFallbacks());
     if (insertedAny) {
       pendingInsertion?.dispose();
@@ -683,39 +740,8 @@ export function useComposerAttachmentIntake(input: {
       onReady: (storedImages, moved) => {
         pendingInsertion?.dispose();
         stagedCount += storedImages.length;
-        if (storedImages.length === 0 || !imageAttachmentsGetChips || moved) return;
-        const storedImageIds = new Set(storedImages.map(({ id }) => id));
-        const earlier =
-          existingImageCount +
-          composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
-        const references = storedImages.map((image, index) =>
-          imageContextReference(image, earlier + index + 1),
-        );
-        insertedAny =
-          joinPreparedImagesToDraft(() =>
-            insertAttachmentReferences(
-              references,
-              undefined,
-              pendingInsertion,
-              describe ? false : options?.focus,
-            ),
-          ) || insertedAny;
-        if (!describe) return;
-        // Words marked before the picture came are its description already.
-        const labels = new Map<string, string>(
-          collectComposerContextReferences(promptRef.current).map((named) => [
-            named.contextId,
-            named.label,
-          ]),
-        );
-        appAtomRegistry.set(
-          picturesToDescribeAtom,
-          storedImages.flatMap(({ id }, index) => {
-            const reference = references[index];
-            const label = reference && labels.get(reference.contextId);
-            return label === undefined || label === reference?.label ? [id] : [];
-          }),
-        );
+        if (!imageAttachmentsGetChips || moved) return;
+        nameInText(storedImages.filter(({ id }) => !namedIds.has(id)));
       },
     });
     const refusedKeys = new Set(refused.map(composerImageDedupKey));

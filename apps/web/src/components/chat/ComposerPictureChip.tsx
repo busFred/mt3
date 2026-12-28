@@ -12,11 +12,15 @@ import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
+import { HiddenThreadContext } from "./backgroundThread";
+import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
 import { picturesToDescribeAtom } from "./picturesToDescribe";
 
 export interface ComposerLabelEdits {
   readonly editable: () => boolean;
   readonly rename: (label: string) => void;
+  /** Words not saved yet, which the label takes if the text leaves before they are. */
+  readonly typing: (words: string | null) => void;
   /** Marks the label, so that a new picture takes its place. */
   readonly select: () => void;
   readonly remove: () => void;
@@ -29,6 +33,7 @@ export function ComposerPictureChip({
   label,
   hasOwnWords,
   previewUrl,
+  file,
   edits,
   tooltip,
   ...chip
@@ -37,7 +42,9 @@ export function ComposerPictureChip({
   label: string;
   /** The label is what the user wrote, not the name of the file. */
   hasOwnWords: boolean;
+  /** Null while the picture is still being prepared, and shown from its file until then. */
   previewUrl: string | null;
+  file: File | null;
   edits: ComposerLabelEdits | undefined;
   tooltip: string;
 } & Pick<ComponentProps<typeof ImageChipButton>, "size" | "suffix" | "number">) {
@@ -47,9 +54,11 @@ export function ComposerPictureChip({
   const [opened, setOpened] = useState(false);
   const [described, ...others] = useAtomValue(picturesToDescribeAtom);
   const isCited = described === imageId;
-  const open = opened || (isCited && edits !== undefined);
+  const hidden = use(HiddenThreadContext);
+  const open = !hidden && (opened || (isCited && edits !== undefined));
   const setOpen = (next: boolean, skipOthers = false) => {
     setOpened(next);
+    if (!next) edits?.typing(null);
     if (isCited) appAtomRegistry.set(picturesToDescribeAtom, skipOthers ? [] : others);
   };
   // The large picture lies over this window, which stays as it is until that one closes.
@@ -123,7 +132,7 @@ export function ComposerPictureChip({
               return input;
             }}
             finalFocus={() => {
-              edits.focusText();
+              if (!hidden) edits.focusText();
               return false;
             }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -146,6 +155,13 @@ export function ComposerPictureChip({
               >
                 {previewUrl ? (
                   <img src={previewUrl} alt="" className="max-h-full max-w-full object-contain" />
+                ) : file ? (
+                  <ComposerImageThumbnail
+                    file={file}
+                    alt=""
+                    className="size-full object-contain"
+                    fallback={null}
+                  />
                 ) : null}
               </button>
               <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -161,7 +177,10 @@ export function ComposerPictureChip({
                     style={{ resize: "vertical" }}
                     value={words}
                     maxLength={PICTURE_WORDS_MAX_CHARS}
-                    onChange={(event) => setWords(event.currentTarget.value)}
+                    onChange={(event) => {
+                      setWords(event.currentTarget.value);
+                      edits.typing(event.currentTarget.value);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === "Escape" || event.nativeEvent.isComposing) return;
                       // The message box around it would take the key as its own.

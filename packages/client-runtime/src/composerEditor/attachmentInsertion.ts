@@ -95,6 +95,9 @@ export function captureComposerAttachmentInsertion(editor: Editor, readDraftKey:
   return {
     /** Context ids of the pictures whose place the inserted ones took. */
     replacedPictures: (): ReadonlyArray<string> => replaced,
+    /** Whether a picture is marked, whose place the inserted one takes. */
+    marksPicture: (): boolean =>
+      from < to && (readPictureWords(editor, from, to)?.pictures.length ?? 0) > 0,
     insert: (
       added: ReadonlyArray<ComposerContextReference>,
       /** The pictures are new in the draft, so undo takes them away with their labels. */

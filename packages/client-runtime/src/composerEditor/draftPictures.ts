@@ -39,12 +39,13 @@ export function moveDraftPictures(tr: Transaction, { pictureIds, joins }: DraftP
 
 /**
  * Takes the labels of something the user removed beside the text, with the space after each. A
- * picture leaves in the same step, so undo brings back both.
+ * picture leaves in the same step, so undo brings back both. Words from `keptWords` stay as text.
  */
 export function removeDraftLabels(
   tr: Transaction,
   contextIds: ReadonlyArray<string>,
   pictureIds: ReadonlyArray<string>,
+  keptWords: (label: ProseMirrorNode, pos: number) => string | null = () => null,
 ) {
   const labels: number[] = [];
   tr.doc.descendants((node, pos) => {
@@ -52,6 +53,12 @@ export function removeDraftLabels(
   });
   for (const pos of labels.reverse()) {
     const end = pos + 1;
+    const label = tr.doc.nodeAt(pos);
+    const words = label && keptWords(label, pos);
+    if (words) {
+      tr.replaceWith(pos, end, tr.doc.type.schema.text(words, label.marks));
+      continue;
+    }
     const isBeforeSpace = tr.doc.resolve(end).nodeAfter?.text?.startsWith(" ") === true;
     const isAfterSpace = tr.doc.resolve(pos).nodeBefore?.text?.endsWith(" ") === true;
     tr.delete(!isBeforeSpace && isAfterSpace ? pos - 1 : pos, isBeforeSpace ? end + 1 : end);
