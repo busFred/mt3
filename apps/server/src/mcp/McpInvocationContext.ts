@@ -91,6 +91,12 @@ export const QUESTION_CURSOR_HEADER = "t3-question-cursor";
  */
 export const LINK_LABEL_HEADER = "t3-link-label";
 
+/**
+ * Marks a 503 answered before the credential could be checked, so nothing ran. It says nothing
+ * about whether a link still holds.
+ */
+export const CREDENTIAL_UNCHECKED_HEADER = "t3-credential-unchecked";
+
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;

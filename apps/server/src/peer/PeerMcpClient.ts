@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
@@ -120,6 +121,11 @@ export const transportFailure = {
     code: "orchestration_error",
     message: `The linked environment answered a reachability check, then did not start a session. It may be waking up or restarting. ${NOTHING_SENT}`,
   }),
+  /** The peer is up but could not check the link's token, twice. */
+  linkUnchecked: new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: `The linked environment could not check this link just now, which says nothing about the link itself: do not link it again. ${NOTHING_SENT}`,
+  }),
   /** The tool request left and no reply came back. */
   replyLost: new OrchestratorMcpFailure({
     code: "orchestration_error",
@@ -138,6 +144,8 @@ class PeerSessionNotStarted extends Schema.TaggedError<PeerSessionNotStarted>()(
   "PeerSessionNotStarted",
   { cause: Schema.Defect() },
 ) {}
+
+class PeerLinkUnchecked extends Schema.TaggedError<PeerLinkUnchecked>()("PeerLinkUnchecked", {}) {}
 
 /** A 5xx from the peer's address, which says nothing lasting about the link. */
 class PeerGatewayError extends Schema.TaggedError<PeerGatewayError>()("PeerGatewayError", {
@@ -200,16 +208,28 @@ const make = Effect.gen(function* () {
   const sessions = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
 
   const post = (url: string, token: string, body: unknown, headers: Record<string, string>) =>
-    httpClient.execute(
-      HttpClientRequest.post(`${url}/mcp`).pipe(
-        HttpClientRequest.setHeaders({
-          accept: "application/json, text/event-stream",
-          authorization: `Bearer ${token}`,
-          ...headers,
+    httpClient
+      .execute(
+        HttpClientRequest.post(`${url}/mcp`).pipe(
+          HttpClientRequest.setHeaders({
+            accept: "application/json, text/event-stream",
+            authorization: `Bearer ${token}`,
+            ...headers,
+          }),
+          HttpClientRequest.setBody(HttpBody.text(JSON.stringify(body), "application/json")),
+        ),
+      )
+      .pipe(
+        Effect.filterOrFail(
+          ({ headers }) => headers[McpInvocationContext.CREDENTIAL_UNCHECKED_HEADER] === undefined,
+          () => new PeerLinkUnchecked({}),
+        ),
+        Effect.retry({
+          while: (error) => error._tag === "PeerLinkUnchecked",
+          times: 1,
+          schedule: Schedule.spaced("1 second"),
         }),
-        HttpClientRequest.setBody(HttpBody.text(JSON.stringify(body), "application/json")),
-      ),
-    );
+      );
 
   // A peer that renews a used link says when it now ends; one that does not sends nothing.
   const recordLinkExpiry = (
@@ -384,6 +404,7 @@ const make = Effect.gen(function* () {
         error._tag === "HttpClientError" ||
         error._tag === "PeerSessionNotStarted" ||
         error._tag === "PeerGatewayError" ||
+        error._tag === "PeerLinkUnchecked" ||
         (error._tag === "PeerLinkError" && error.reason === "unreachable")
           ? Effect.void
           : links.recordOutcome(environmentId, { error: error.message }),
@@ -393,6 +414,7 @@ const make = Effect.gen(function* () {
       Effect.catchTags({
         PeerLinkError: (error) => Effect.fail(fromLinkError(error)),
         PeerSessionNotStarted: () => Effect.fail(transportFailure.sessionNotStarted),
+        PeerLinkUnchecked: () => Effect.fail(transportFailure.linkUnchecked),
         PeerGatewayError: (error) =>
           Effect.fail(transportFailure.gateway(error.status, error.toolRequestSent)),
         // Past the handshake, so the tool request left before the transport dropped.

@@ -174,12 +174,36 @@ const unauthorized = (input: {
   );
 };
 
+/** The server could not check a credential, such as while its database is busy. */
+export class McpCredentialUncheckedError extends Schema.TaggedError<McpCredentialUncheckedError>()(
+  "McpCredentialUncheckedError",
+  { cause: Schema.Defect() },
+) {}
+
+const credentialUnchecked = HttpServerResponse.jsonUnsafe(
+  {
+    error: "mcp_credential_unchecked",
+    message: "The credential could not be checked just now. Try again in a moment.",
+  },
+  {
+    status: 503,
+    headers: {
+      "cache-control": "no-store",
+      "retry-after": "1",
+      [McpInvocationContext.CREDENTIAL_UNCHECKED_HEADER]: "1",
+    },
+  },
+);
+
 export class McpClientAuthenticator extends Context.Service<
   McpClientAuthenticator,
   {
     readonly authenticate: (
       request: HttpServerRequest.HttpServerRequest,
-    ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
+    ) => Effect.Effect<
+      McpInvocationContext.McpInvocationScope | undefined,
+      McpCredentialUncheckedError
+    >;
   }
 >()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
 
@@ -507,7 +531,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     // The transport allows no browser Origin; refuse it before credentials, as the MCP spec requires.
     if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
-    const admitted = yield* authenticateRequest(request);
+    const admitted = yield* authenticateRequest(request).pipe(
+      Effect.catchTags({ McpCredentialUncheckedError: () => Effect.succeed(credentialUnchecked) }),
+    );
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
     const linkExpiresAt = admitted.client?.linkExpiresAt;
