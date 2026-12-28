@@ -199,6 +199,28 @@ it("takes pasted lines as words of a label, and gives an emptied picture its fil
   await markdown().toBe(`the ${link("button", "one")}`);
 });
 
+it("takes only the words of a copied label into another one", async () => {
+  const { MessageBox } = setup(`the ${link("button", "one")}`);
+  await using _view = await render(<MessageBox />);
+  const pasteLabels = (field: Element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", ` of ${link("the menu", "two")}`);
+    field.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+  };
+  const words = page.getByRole("textbox", { name: "Description" });
+  await userEvent.click(words);
+  await userEvent.keyboard("{End}");
+  pasteLabels(words.element());
+  await markdown().toBe(`the ${link("button of the menu", "one")}`);
+  await page.getByRole("button", { name: "Edit description" }).click();
+  const field = page.getByRole("dialog").getByRole("textbox", { name: "Description" });
+  await expect.element(field).toHaveFocus();
+  pasteLabels(field.element());
+  await expect.element(field).toHaveValue("button of the menu of the menu");
+});
+
 it("changes the words in the label's window with Enter, and not with Escape", async () => {
   const { MessageBox, actions } = setup(`the ${link("button", "one")} here`);
   await using _view = await render(<MessageBox />);

@@ -2,7 +2,7 @@ import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferenc
 import { type ClipboardEvent, type KeyboardEvent, type RefObject, use } from "react";
 
 import { Textarea } from "../ui/textarea";
-import { WordsCount, wordsThatFit } from "./LabelWords";
+import { shownWords, WordsCount, wordsThatFit } from "./LabelWords";
 import { type OptionNoteTools, OptionNoteToolsContext } from "./OptionNoteBox";
 import { type NoteMentions, useNoteMentions } from "./useNoteMentions";
 
@@ -123,7 +123,14 @@ function Field({
           mentions?.follow(value, selectionStart, false);
         }}
         onKeyDown={onKeyDown}
-        {...(onPaste && { onPaste })}
+        onPaste={(event) => {
+          onPaste?.(event);
+          const text = event.clipboardData.getData("text/plain");
+          const shown = shownWords(text);
+          if (event.defaultPrevented || shown === text) return;
+          event.preventDefault();
+          event.currentTarget.ownerDocument.execCommand("insertText", false, shown);
+        }}
       />
       <WordsCount length={words.length} max={PICTURE_WORDS_MAX_CHARS} className="self-end" />
       {mentions?.menu}

@@ -1,4 +1,8 @@
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import {
+  assistantCitationsToPlainText,
+  splitsSurrogatePair,
+} from "@t3tools/shared/assistantCitations";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -34,6 +38,12 @@ export function wordsThatFit(added: string, kept: number, max: number): string {
   const room = Math.max(0, max - kept);
   return added.slice(0, splitsSurrogatePair(added, room) ? room - 1 : room);
 }
+
+/** What a copied label shows. Its picture or quote can't stand in the words of another one. */
+export const shownWords = (copied: string): string =>
+  assistantCitationsToPlainText(
+    replaceComposerContextReferences(copied, ({ label }) => label, false),
+  );
 
 const ONE_LINE = /\s*[\r\n]+\s*/g;
 
@@ -309,7 +319,7 @@ export function LabelWords({
         if (!text && event.clipboardData.files.length > 0) return;
         event.preventDefault();
         event.stopPropagation();
-        if (text) replaceMarked(text, true);
+        if (text) replaceMarked(shownWords(text), true);
       }}
       onCopy={(event) => onCopy(event, false)}
       onCut={(event) => onCopy(event, true)}
