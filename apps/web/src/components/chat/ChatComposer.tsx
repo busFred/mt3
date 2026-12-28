@@ -586,6 +586,7 @@ export interface ChatComposerHandle {
   validateProviderInput: (providerInput: string) => boolean;
   /** Null where the message cannot be kept as a draft of the session. */
   getDrafts: () => ComposerDrafts | null;
+  sendAndCloseTab: () => boolean;
   setMultipleModelSelections: (selections: ReadonlyArray<ModelSelection>) => void;
 }
 
@@ -3602,7 +3603,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
-  const submitCitationAndSend = () => {
+  const submitWithoutEvent = (intent?: ComposerSubmissionIntent) => {
     return submitComposer(
       undefined,
       resolveComposerDispatchMode({
@@ -3611,9 +3612,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         activeTurnDefault: followUpBehavior,
         canSteer,
       }),
+      intent,
     );
   };
-  const submitCitationAndSendStable = useStableCallback(submitCitationAndSend);
+  const submitCitationAndSendStable = useStableCallback(() => submitWithoutEvent());
+  const sendAndCloseTab = useStableCallback(() => submitWithoutEvent("close"));
   // A question or another thread took the editor while a citation comment was
   // unsaved. Keep the comment in the prompt that comes back afterward.
   const saveCitationDraftToPrompt = (
@@ -5463,6 +5466,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }),
       setMultipleModelSelections,
       getDrafts: () => props.drafts ?? null,
+      sendAndCloseTab,
       validateProviderInput: (providerInput: string) => {
         const validationMessage = getComposerSubmissionValidationMessage(
           {
@@ -5651,6 +5655,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const stashShortcutLabel = shortcutLabelForCommand(keybindings, "composer.stash", {
     context: { terminalFocus: false, terminalOpen, modelPickerOpen: false },
   });
+  const sendAndCloseShortcutLabel = shortcutLabelForCommand(
+    keybindings,
+    "composer.sendAndCloseTab",
+    { context: { composerFocus: true, vscodeLayout: true } },
+  );
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
     "composer.sendAlternate",
@@ -6138,7 +6147,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         }
                         enterSends={enterSends}
                         saveShortcutLabel={stashShortcutLabel}
+                        closeShortcutLabel={sendAndCloseShortcutLabel}
                         onSend={submitCitationAndSendStable}
+                        onSendAndClose={sendAndCloseTab}
                         onFocusComposer={focusComposer}
                       />
                     ) : null

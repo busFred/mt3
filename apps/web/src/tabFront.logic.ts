@@ -23,6 +23,14 @@ export const nextTabFront = (input: {
 }): readonly string[] =>
   input.waiting.filter((key) => key !== input.activeTabKey || input.front.includes(key));
 
+const MAX_STUCK_TABS = 3;
+
+/** How many tabs of the front keep their place in a row that is too short: those before the open one. */
+export function stuckTabCount(front: readonly string[], activeTabKey: string | null): number {
+  const open = activeTabKey === null ? -1 : front.indexOf(activeTabKey);
+  return Math.min(open === -1 ? front.length : open, MAX_STUCK_TABS);
+}
+
 /** The stored place for a tab dropped at a shown one: before the next tab that stands in order. */
 export function storedTabIndex(
   tabs: readonly PaneTab[],

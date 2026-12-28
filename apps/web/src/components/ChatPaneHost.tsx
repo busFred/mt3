@@ -120,7 +120,7 @@ import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
 import { showLinkedCitation } from "../lib/assistantCitationNavigation";
 import { scrollStripByWheel } from "../lib/stripWheel";
-import { keepTabInView } from "../lib/keepTabInView";
+import { fitWaitingTabs, keepTabInView } from "../lib/keepTabInView";
 import { observeResize } from "../lib/observeResize";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { cn } from "../lib/utils";
@@ -135,7 +135,7 @@ import { TerminalBarColumn } from "./terminal/WindowTerminalBar";
 import { useThreadGone } from "./useThreadGone";
 import { readThreadPreviewState, useThreadPreviewState } from "../previewStateStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
-import { useShownTabs } from "../tabFront";
+import { useShownTabs, useStuckTabCount, useStuckTabPlace } from "../tabFront";
 import {
   type CommandHandlers,
   dispatchMenuAction,
@@ -524,6 +524,9 @@ function preventMiddleButtonDefault(event: MouseEvent) {
   if (event.button === 1) event.preventDefault();
 }
 
+const cssVariables = (variables: Readonly<Record<`--${string}`, number>>) =>
+  variables as CSSProperties;
+
 /** A strip item: its button, the way a drag starts from it, and its close button. */
 function PaneTabFrame({
   pane,
@@ -550,12 +553,15 @@ function PaneTabFrame({
   const openMenu = usePaneTabMenu(pane, tab);
   const selected = pane.activeTabKey === chatTabKey(tab);
   const needsYou = useTabNeedsYou(tab);
+  const stuckPlace = useStuckTabPlace(pane, chatTabKey(tab));
+  const isShrinkable = needsYou !== undefined && !selected && nameInput === null;
   const menuPressed = useRef(false);
   return (
     <div
       ref={selected ? keepTabInView : undefined}
       data-chat-pane-tab=""
       data-needs-you={needsYou}
+      style={stuckPlace === -1 ? undefined : cssVariables({ "--stuck-place": stuckPlace })}
       onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onMouseUp={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onAuxClick={(event) => {
@@ -575,7 +581,10 @@ function PaneTabFrame({
         "relative before:pointer-events-none before:absolute before:inset-y-0 before:z-10 before:w-0.5 before:bg-primary data-[chat-pane-insert=before]:before:start-0 data-[chat-pane-insert=after]:before:end-0 [&:not([data-chat-pane-insert])]:before:hidden",
         "group/chat-tab flex min-w-0 max-w-56 shrink-0 items-center rounded-t-md pe-1 text-muted-foreground hover:bg-(--surface-raised)",
         selected &&
-          "bg-(--surface-raised) text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+          "sticky start-[calc(var(--stuck-tabs,0)*2rem)] end-0 z-5 text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+        isShrinkable && "group-data-short/tabs:w-8 group-data-short/tabs:overflow-hidden",
+        stuckPlace !== -1 &&
+          "group-data-short/tabs:sticky group-data-short/tabs:start-[calc(var(--stuck-place)*2rem)] group-data-short/tabs:z-10",
         needsYou && needsYouSurfaceClassName(selected, "tab"),
       )}
     >
@@ -598,6 +607,7 @@ function PaneTabFrame({
       <span
         className={cn(
           "flex shrink-0",
+          isShrinkable && "group-data-short/tabs:hidden",
           !selected &&
             "pointer-fine:opacity-0 group-hover/chat-tab:opacity-100 group-focus-within/chat-tab:opacity-100",
         )}
@@ -1045,9 +1055,16 @@ function PaneGroup({
   const strip = useRef<HTMLDivElement>(null);
   const attachTabStrip = (element: HTMLDivElement | null) => {
     strip.current = element;
-    return element ? scrollStripByWheel(element) : undefined;
+    if (element === null) return undefined;
+    const stopWheel = scrollStripByWheel(element);
+    const stopFit = fitWaitingTabs(element);
+    return () => {
+      stopWheel?.();
+      stopFit();
+    };
   };
   useTabFront(pane, strip);
+  const stuckTabs = useStuckTabCount(pane);
   const tabs = useShownTabs(pane);
   const place = panes.indexOf(pane);
   const withoutRoom = singleGroup && !maximized && focused;
@@ -1144,7 +1161,8 @@ function PaneGroup({
         ref={attachTabStrip}
         data-chat-pane-tabs=""
         data-drag-region-clipped-no-drag=""
-        className="flex min-w-0 gap-0.5 self-end overflow-x-auto [scrollbar-width:none]"
+        className="group/tabs flex min-w-0 gap-0.5 self-end overflow-x-auto [scrollbar-width:none] data-short:[--stuck-tabs:var(--waiting-tabs)] data-short:scroll-ps-[calc(var(--waiting-tabs)*2rem)]"
+        style={cssVariables({ "--waiting-tabs": stuckTabs })}
       >
         <WaitingTabMark tabs={tabs} end={false} />
         {withoutRoom ? <OtherPaneTabs panes={panes.slice(0, place)} before /> : null}

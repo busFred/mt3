@@ -8,11 +8,14 @@ import {
   ChartNoAxesColumnIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  PanelLeftIcon,
+  PinIcon,
   SettingsIcon,
   SquareTerminalIcon,
 } from "lucide-react";
 import {
   type MouseEvent,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
   useState,
@@ -42,10 +45,12 @@ import { InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar, useSidebarMobile } from "../ui/sidebar";
 import { UsageLimitsHover } from "../usage/UsageLimitsHover";
 import { useFrameBar } from "./frameBarContext";
+import { useRestToPeek } from "./ListPeek";
 import { NOTICE_ICONS } from "./NoticeRow";
+import { useWaitingCount } from "./waitingCount";
 
 /** Where the buttons stand, which decides where their menus open. */
 type Along = "row" | "column";
@@ -70,16 +75,20 @@ const useIsCovered = (windowId: number) =>
 
 function CountMark({
   count,
+  isWaiting = false,
   className = "absolute end-0 top-0",
 }: {
   readonly count: number;
+  /** Sessions that wait for the user, in their yellow. */
+  readonly isWaiting?: boolean;
   readonly className?: string;
 }) {
   return count === 0 ? null : (
     <span
       aria-hidden
       className={cn(
-        "grid h-3.5 min-w-3.5 place-items-center bg-notice px-0.5 text-3xs leading-none font-semibold text-white forced-color-adjust-none",
+        "grid h-3.5 min-w-3.5 place-items-center px-0.5 text-3xs leading-none font-semibold forced-color-adjust-none",
+        isWaiting ? "bg-attention text-black" : "bg-notice text-white",
         className,
       )}
     >
@@ -104,6 +113,8 @@ function BarButton({
   readonly children: ReactNode;
   readonly onClick?: () => void;
   readonly onContextMenu?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
+  readonly onPointerEnter?: (event: PointerEvent<HTMLElement>) => void;
+  readonly onPointerLeave?: () => void;
   readonly disabled?: boolean;
   readonly "aria-pressed"?: boolean;
 }) {
@@ -349,6 +360,51 @@ function NoticeBell({ along }: { readonly along: Along }) {
         </div>
       </PopoverPopup>
     </Popover>
+  );
+}
+
+/** Brings the hidden session list back: over the page while the mouse rests here, for good by a click. */
+export function ListButton({ along }: { readonly along: Along }) {
+  const gt = useGT();
+  const { setOpen } = useSidebar();
+  const rest = useRestToPeek();
+  const waiting = useWaitingCount();
+  const shortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "sidebar.toggle",
+  );
+  const name = shortcut ? gt`Show the session list (${{ shortcut }})` : gt`Show the session list`;
+  return (
+    <BarButton
+      along={along}
+      label={waiting === 0 ? name : gt`${{ name }}, ${{ count: waiting }} waiting for you`}
+      onClick={() => setOpen(true)}
+      {...rest}
+    >
+      <PanelLeftIcon />
+      <CountMark count={waiting} isWaiting />
+    </BarButton>
+  );
+}
+
+/** Whether the list has its own place, or slides over the page while the mouse is there. */
+export function PinListButton() {
+  const gt = useGT();
+  const { isMobile, open, setOpen, setPeeking } = useSidebar();
+  if (isMobile) return null;
+  return (
+    <BarButton
+      along="row"
+      label={open ? gt`Slide the list away when the mouse leaves` : gt`Keep the list open`}
+      isActive={open}
+      aria-pressed={open}
+      onClick={() => {
+        setOpen(!open);
+        if (open) setPeeking(true);
+      }}
+    >
+      <PinIcon />
+    </BarButton>
   );
 }
 

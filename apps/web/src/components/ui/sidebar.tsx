@@ -41,6 +41,9 @@ type SidebarContextProps = {
   state: ResponsiveSidebarState;
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** The closed list lies over the page until the pointer leaves it. */
+  isPeeking: boolean;
+  setPeeking: (peeking: boolean) => void;
   openMobile: boolean;
   mobileSheetMounted: boolean;
   setMobileSheetMounted: (mounted: boolean) => void;
@@ -114,8 +117,8 @@ function useSidebarMobile() {
 }
 
 function useSidebarVisibility() {
-  const { isMobile, open, openMobile } = useSidebar();
-  return isMobile ? openMobile : open;
+  const { isMobile, open, openMobile, isPeeking } = useSidebar();
+  return isMobile ? openMobile : open || isPeeking;
 }
 
 /** Whether the mobile sidebar sheet covers the page; false outside a SidebarProvider. */
@@ -158,6 +161,7 @@ function moveFocusOutOfCollapsingSidebar() {
 interface SidebarOpenState {
   readonly open: boolean;
   readonly openMobile: boolean;
+  readonly isPeeking: boolean;
 }
 
 /** Per-provider open state, kept outside React so shortcuts can toggle it at event time. */
@@ -165,6 +169,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
   let state: SidebarOpenState = {
     open: readStoredSidebarOpen(storageKey) ?? defaultOpen,
     openMobile: false,
+    isPeeking: false,
   };
   const listeners = new Set<() => void>();
   const collapseListeners = new Set<() => void>();
@@ -179,7 +184,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     }
     if (open !== state.open) {
       if (!isMobileViewport()) announceSidebarVisibility(open, m);
-      publish({ ...state, open });
+      publish({ ...state, open, isPeeking: false });
     }
     if (storageKey) writeLocalStorageValue(storageKey, open, defaultOpen, Schema.Boolean);
   };
@@ -188,6 +193,11 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     // Popups stack above the sheet, and a keyboard shortcut gives them no outside press.
     if (openMobile) closeOpenPopups();
     publish({ ...state, openMobile });
+  };
+  const setPeeking = (isPeeking: boolean) => {
+    if (isPeeking === state.isPeeking || state.open) return;
+    if (!isPeeking) moveFocusOutOfCollapsingSidebar();
+    publish({ ...state, isPeeking });
   };
   return {
     subscribe: (listener: () => void) => {
@@ -199,6 +209,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     getSnapshot: () => state,
     setOpen,
     setOpenMobile,
+    setPeeking,
     toggle: () => (isMobileViewport() ? setOpenMobile(!state.openMobile) : setOpen(!state.open)),
     onCollapse: (listener: () => void) => {
       collapseListeners.add(listener);
@@ -223,7 +234,7 @@ function SidebarProvider({
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const m = useStableCallback(useMessages());
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
-  const { open, openMobile } = React.useSyncExternalStore(
+  const { open, openMobile, isPeeking } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
     store.getSnapshot,
@@ -247,6 +258,8 @@ function SidebarProvider({
     setMobileSheetMounted,
     setOpen: store.setOpen,
     setOpenMobile: store.setOpenMobile,
+    isPeeking: isPeeking && !isMobile,
+    setPeeking: store.setPeeking,
     state,
     toggleSidebar: store.toggle,
     onCollapse: store.onCollapse,
@@ -316,7 +329,8 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none";
   resizable?: boolean | SidebarResizableOptions;
 }) {
-  const { isMobile, state, openMobile, setOpenMobile, setMobileSheetMounted } = useSidebar();
+  const { isMobile, state, openMobile, setOpenMobile, setMobileSheetMounted, isPeeking } =
+    useSidebar();
   const gt = useGT();
   // Not usePanelAnimationSettings: its navigation suppression would snap the sheet shut mid-exit when an item navigates.
   const panelAnimationDurationMs = useClientSettings(
@@ -324,7 +338,8 @@ function Sidebar({
   );
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const panelAnimationsActive = panelAnimationDurationMs > 0 && !prefersReducedMotion;
-  const offcanvasCollapsed = !isMobile && collapsible === "offcanvas" && state === "collapsed";
+  const offcanvasCollapsed =
+    !isMobile && collapsible === "offcanvas" && state === "collapsed" && !isPeeking;
 
   const resolvedResizable = resolveSidebarResizable({ collapsible, isMobile, resizable });
   const instanceContextValue: SidebarInstanceContextProps = { side, resizable: resolvedResizable };
@@ -402,6 +417,7 @@ function Sidebar({
         className="group peer hidden text-sidebar-foreground md:block"
         data-collapsible={state === "collapsed" ? collapsible : ""}
         data-collapsible-mode={collapsible}
+        data-peeking={isPeeking ? "" : undefined}
         inert={offcanvasCollapsed}
         data-side={side}
         data-slot="sidebar"
@@ -430,6 +446,7 @@ function Sidebar({
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
               : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+            "group-data-peeking:left-0! group-data-peeking:z-47 group-data-peeking:border-r group-data-peeking:border-border group-data-peeking:shadow-lg",
             className,
           )}
           data-slot="sidebar-container"

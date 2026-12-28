@@ -343,6 +343,7 @@ import {
 } from "./sidebar/sessionShelves";
 import { keepsEmptyFolder } from "../workspaces/members";
 import { useWorkspaceList } from "../workspaces/useWorkspaceList";
+import { setWaitingCount } from "./frameBar/waitingCount";
 import {
   isWorkspaceMenuItem,
   runWorkspaceMenuItem,
@@ -3115,6 +3116,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   useLayoutEffect(() => {
     flashNeedsYou(threadListRef.current, needsYou);
   }, [flashNeedsYou, needsYou]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the strip that stands in for a hidden list is drawn outside of it
+  useEffect(() => {
+    setWaitingCount(workspaceId, needsYou.length);
+    return () => setWaitingCount(workspaceId, 0);
+  }, [needsYou.length, workspaceId]);
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))

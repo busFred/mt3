@@ -14,7 +14,7 @@ import {
   useSidebarMobile,
   useSidebarVisibility,
 } from "../ui/sidebar";
-import { FrameBarButtons, TerminalButton } from "./FrameBarButtons";
+import { FrameBarButtons, PinListButton, TerminalButton } from "./FrameBarButtons";
 import { useFrameBar } from "./frameBarContext";
 
 /** A running or failed update in words, so nobody has to open the bell to learn of it. */
@@ -80,6 +80,7 @@ export function FrameBarRow() {
       <SidebarThreadUndoNotice />
       <StatusText />
       <li aria-hidden className="ms-auto" />
+      <PinListButton />
       <TerminalButton along="row" />
     </SidebarMenu>
   );

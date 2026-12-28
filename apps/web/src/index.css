@@ -3890,7 +3890,7 @@ code {
   }
 
   [data-chat-pane-tab]:not([data-needs-you]):has([aria-selected="true"]) {
-    background-color: var(--workbench-tab-active-background);
+    background: linear-gradient(var(--workbench-tab-active-background) 0 0) var(--tab-strip-ground);
     color: var(--workbench-tab-active-foreground);
     box-shadow:
       inset 0 1px var(--workbench-tab-active-border-top, transparent),
@@ -3916,6 +3916,11 @@ code {
 
 [data-chat-pane-title-bar] [data-chat-pane-tab-bar] {
   --tab-strip-ground: var(--workbench-title-bar-background, var(--app-chrome-background));
+}
+
+/* It hides the tabs that scroll below it, also in a theme with a see-through color for it. */
+[data-chat-pane-tab]:not([data-needs-you]):has([aria-selected="true"]) {
+  background: linear-gradient(var(--surface-raised) 0 0) var(--tab-strip-ground);
 }
 
 [data-waiting-tab-mark]::before {

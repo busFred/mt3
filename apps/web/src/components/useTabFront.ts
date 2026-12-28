@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { activeChatTab, type ChatPane, chatTabKey } from "../chatPaneLayout.logic";
+import { scrollToTab } from "../lib/keepTabInView";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { nextTabFront } from "../tabFront.logic";
 import { holdTabRows, readTabFront, setTabFront, useTabFrontStore } from "../tabFront";
@@ -76,12 +77,8 @@ export function useTabFront(pane: ChatPane, strip: RefObject<HTMLElement | null>
     before.current = null;
     const row = strip.current;
     if (!moved || !row || front === undefined) return;
-    if (front.some((key) => !moved.front.includes(key)))
-      row.scrollTo({ left: 0, behavior: "instant" });
-    else
-      row
-        .querySelector('[data-chat-pane-tab]:has([aria-selected="true"])')
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const open = row.querySelector<HTMLElement>('[data-chat-pane-tab]:has([aria-selected="true"])');
+    if (open) scrollToTab(open);
     if (view.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     for (const [tab, left] of moved.places) {
       const distance = left - tab.getBoundingClientRect().left;

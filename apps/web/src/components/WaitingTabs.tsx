@@ -89,7 +89,13 @@ function Mark({ end }: { readonly end: boolean }) {
     return () => observer.disconnect();
   }, [place, end]);
   return (
-    <span ref={setPlace} className={cn("sticky z-20 w-0 self-stretch", end ? "end-0" : "start-0")}>
+    <span
+      ref={setPlace}
+      className={cn(
+        "sticky z-20 w-0 self-stretch",
+        end ? "end-0" : "start-[calc(var(--stuck-tabs,0)*2rem)]",
+      )}
+    >
       {nearest === null ? null : (
         <SharedTooltipTrigger
           render={

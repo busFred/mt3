@@ -107,6 +107,7 @@ Rewinding removes later messages from the active thread and provider history (re
 
 In the VS Code-like layout, a message can wait on its session. The agent does not see it until it is sent.
 
+- **Send and close the tab** (`Alt+Enter`) is behind the arrow right of **Send**. The session goes on working and stays in the list.
 - Select the arrow right of **Send**, then **Save as draft** (`Cmd+S` or `Ctrl+S`) or **Send at a time…**. Both are also in the command palette.
 - Drafts stand in a bar above the message box, on every computer connected to the session. Open it to send a draft now, edit it, set a time or remove it.
 - **Edit** takes the draft, and its time, off the list and into the message box. Save it again to put it back.

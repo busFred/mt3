@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import type { ChatPane, PaneTab } from "./chatPaneLayout.logic";
-import { tabsWithFront } from "./tabFront.logic";
+import { stuckTabCount, tabsWithFront } from "./tabFront.logic";
 
 const NONE: readonly string[] = [];
 
@@ -43,6 +43,16 @@ export function holdTabRows(): () => void {
 
 export const readShownTabs = (pane: ChatPane): readonly PaneTab[] =>
   tabsWithFront(pane.tabs, readTabFront(pane.id));
+
+export const useStuckTabCount = (pane: ChatPane): number =>
+  useTabFrontStore((state) => stuckTabCount(state.front[pane.id] ?? NONE, pane.activeTabKey));
+
+/** The tab's place among those that keep it, or -1. */
+export const useStuckTabPlace = (pane: ChatPane, key: string): number =>
+  useTabFrontStore((state) => {
+    const front = state.front[pane.id] ?? NONE;
+    return front.slice(0, stuckTabCount(front, pane.activeTabKey)).indexOf(key);
+  });
 
 export const useShownTabs = (pane: ChatPane): readonly PaneTab[] => {
   const front = useTabFrontStore((state) => state.front[pane.id] ?? NONE);

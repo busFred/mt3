@@ -20,7 +20,9 @@ export function SendOptions(props: {
   readonly sends: "now" | "queue" | "steer";
   readonly enterSends: boolean;
   readonly saveShortcutLabel: string | null;
+  readonly closeShortcutLabel: string | null;
   readonly onSend: () => void;
+  readonly onSendAndClose: () => void;
   readonly onFocusComposer: () => void;
 }) {
   const gt = useGT();
@@ -54,6 +56,12 @@ export function SendOptions(props: {
               <T>Send</T>
             )}
             {props.enterSends ? <MenuShortcut>Enter</MenuShortcut> : null}
+          </MenuItem>
+          <MenuItem disabled={!props.canSend} onClick={props.onSendAndClose}>
+            <T>Send and close the tab</T>
+            {props.closeShortcutLabel ? (
+              <MenuShortcut>{props.closeShortcutLabel}</MenuShortcut>
+            ) : null}
           </MenuItem>
           <MenuItem onClick={() => void drafts.save()}>
             <T>Save as draft</T>

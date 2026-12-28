@@ -93,6 +93,9 @@ describe("composerSubmissionIntentForKey", () => {
         event: { ...enter, ctrlKey: true, altKey: true },
       }),
     ).toBe("background");
+    expect(composerSubmissionIntentForKey({ ...tab, event: { ...enter, altKey: true } })).toBe(
+      "close",
+    );
   });
 
   it("lets only a key of its own always send and go to the next thread", () => {

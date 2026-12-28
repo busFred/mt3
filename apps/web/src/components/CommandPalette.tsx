@@ -90,6 +90,7 @@ import {
   ArchiveIcon,
   PlusIcon,
   BookmarkIcon,
+  SendIcon,
   CalendarClockIcon,
   Clock3Icon,
 } from "lucide-react";
@@ -625,6 +626,9 @@ function OpenCommandPaletteDialog(props: {
     } else if (!drafts.saveOrShow()) {
       toastManager.add({ type: "info", title: gt`Write the message first, then save it.` });
     }
+  });
+  const sendAndCloseTab = useStableCallback(() => {
+    composerHandleRef?.current?.sendAndCloseTab();
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
@@ -2229,6 +2233,15 @@ function OpenCommandPaletteDialog(props: {
         searchTerms: ["save as draft", "keep message", "later", "stash"],
         icon: <BookmarkIcon className={ITEM_ICON_CLASS} />,
         run: async () => runDraftAction("save"),
+      },
+      {
+        kind: "action",
+        value: "action:send-and-close",
+        title: gt`Send and close the tab`,
+        searchTerms: ["send and close the tab", "send message", "close tab"],
+        icon: <SendIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "composer.sendAndCloseTab",
+        run: async () => sendAndCloseTab(),
       },
       {
         kind: "action",

@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import { chatTabKey, type PaneTab } from "./chatPaneLayout.logic";
-import { nextTabFront, storedTabIndex, tabsWithFront } from "./tabFront.logic";
+import { nextTabFront, storedTabIndex, stuckTabCount, tabsWithFront } from "./tabFront.logic";
 
 const chat = (name: string): PaneTab => ({
   kind: "server",
@@ -39,4 +39,10 @@ it("stores a dropped tab beside the one it was dropped before", () => {
   expect([0, 1, 2, 3, 4].map((shown) => storedTabIndex([a, b, c, d], front, shown))).toEqual([
     0, 0, 1, 2, 4,
   ]);
+});
+
+it("keeps at most three waiting tabs in sight, and only those before the open one", () => {
+  expect(stuckTabCount(["1", "2", "3", "4"], "9")).toBe(3);
+  expect(stuckTabCount(["1", "2", "3", "4"], "2")).toBe(1);
+  expect(stuckTabCount([], null)).toBe(0);
 });

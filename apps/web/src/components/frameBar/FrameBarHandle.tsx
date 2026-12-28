@@ -10,8 +10,10 @@ import { cn } from "../../lib/utils";
 import { SidebarMenu, useSidebarVisibility } from "../ui/sidebar";
 import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { FrameBarButtons, TerminalButton } from "./FrameBarButtons";
+import { FrameBarButtons, ListButton, TerminalButton } from "./FrameBarButtons";
 import { useFrameBar } from "./frameBarContext";
+import { ListPeek } from "./ListPeek";
+import { useWaitingCount } from "./waitingCount";
 
 const UNFOLD_AFTER_MS = 100;
 const FOLD_AFTER_MS = 400;
@@ -74,13 +76,20 @@ function useHandlePlace() {
 
 /** Stands in for the hidden session list's bar. It floats, and the user moves it along the edge. */
 export function FrameBarHandle() {
-  return useSidebarVisibility() ? null : <Handle />;
+  const isListVisible = useSidebarVisibility();
+  return (
+    <>
+      <ListPeek />
+      {isListVisible ? null : <Handle />}
+    </>
+  );
 }
 
 function Handle() {
   const gt = useGT();
   const view = useOwnerWindow();
   const { fresh, update, status, popup } = useFrameBar();
+  const waiting = useWaitingCount();
   const [isPointedAt, setPointedAt] = useState(false);
   const [hasFocus, setFocus] = useState(false);
   const timer = useRef(0);
@@ -94,8 +103,9 @@ function Handle() {
     flushSync(() => setFocus(true));
     bar.current?.querySelector("button")?.focus({ preventScroll: true });
   };
-  const label = status === null ? gt`Settings, usage, notices and terminal` : status.label;
-  const hasMark = fresh > 0 || update.isReady || status !== null;
+  const label =
+    status === null ? gt`Session list, settings, usage, notices and terminal` : status.label;
+  const hasMark = waiting > 0 || fresh > 0 || update.isReady || status !== null;
   const { place, move, reset, drag } = useHandlePlace();
   const moveByKey = (event: KeyboardEvent) => {
     const step = event.key === "ArrowUp" ? -KEY_STEP : event.key === "ArrowDown" ? KEY_STEP : 0;
@@ -136,6 +146,7 @@ function Handle() {
             className="border border-l-0 border-border bg-sidebar p-0.5 text-sidebar-foreground shadow-md"
           >
             <SidebarMenu aria-label={label}>
+              <ListButton along="column" />
               <FrameBarButtons along="column" />
               <TerminalButton along="column" />
             </SidebarMenu>
@@ -179,7 +190,7 @@ function Handle() {
                 data-frame-bar-mark=""
                 className={cn(
                   "absolute -top-1 left-0 size-2 forced-color-adjust-none",
-                  status?.failed ? "bg-destructive" : "bg-notice",
+                  status?.failed ? "bg-destructive" : waiting > 0 ? "bg-attention" : "bg-notice",
                 )}
               />
             ) : null}

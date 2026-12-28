@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { keepTabInView } from "./keepTabInView";
+import { keepTabInView, scrollToTab } from "./keepTabInView";
 import { observeResize } from "./observeResize";
 
 function makeStrip() {
@@ -42,4 +42,14 @@ it("keeps the open tab in sight while the tabs before it grow, until it is scrol
   await resized;
   stop();
   expect(tabs.strip.scrollLeft).toBe(0);
+});
+
+it("finds the place of an open tab that sticks to the end of its strip", async () => {
+  using tabs = makeStrip();
+  const [, , , open] = tabs.list.querySelectorAll<HTMLElement>("div");
+  open!.style.cssText += "; position: sticky; inset-inline-end: 0";
+  tabs.strip.scrollLeft = 0;
+  await expect.poll(tabs.hiddenPart).toBe(0);
+  scrollToTab(open!);
+  expect(tabs.strip.scrollLeft).toBe(160);
 });
