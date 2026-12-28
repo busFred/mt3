@@ -30,6 +30,8 @@ import {
   isInterfaceSizeChosen,
   isPromptSizeChosen,
   promptFontSize,
+  PSEUDOCODE_FONT_FAMILY,
+  pseudocodeFontScale,
   isFontFamilyAvailable,
   isMonospaceFamily,
   resolveDefaultFamilyLabel,
@@ -189,6 +191,43 @@ export function FilesFontRow() {
         defaultValue: settings.fontSizeCode,
         chosen: settings.fontSizeFiles !== null,
         onChange: (fontSizeFiles) => updateSettings({ fontSizeFiles }),
+      }}
+    />
+  );
+}
+
+/** Only in the settings window: the older pages have no place for it. */
+export function PseudocodeFontRow() {
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const chat = settings.fontSizeChat ?? inheritedChatFontSize(interfaceFontSize(settings));
+  const inherited = Math.round(pseudocodeFontScale(settings.fontFamilyPseudocode) * chat);
+  return (
+    <FontFamilySettingsRow
+      id="pseudocode-font"
+      title={gt`Pseudocode font`}
+      shareDeviceSettings={["fontFamilyPseudocode", "fontSizePseudocode"]}
+      resetLabel={gt`Reset pseudocode font to default`}
+      description={gt`LaTeX algorithms in messages and files.`}
+      defaultFamily={PSEUDOCODE_FONT_FAMILY}
+      defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyPseudocode}
+      value={settings.fontFamilyPseudocode}
+      onValueChange={(fontFamilyPseudocode) => updateSettings({ fontFamilyPseudocode })}
+      onReset={() =>
+        updateSettings({
+          fontFamilyPseudocode: DEFAULT_UNIFIED_SETTINGS.fontFamilyPseudocode,
+          fontSizePseudocode: DEFAULT_UNIFIED_SETTINGS.fontSizePseudocode,
+        })
+      }
+      size={{
+        label: gt`Pseudocode font size`,
+        min: MIN_CHAT_FONT_SIZE,
+        max: MAX_CHAT_FONT_SIZE,
+        value: settings.fontSizePseudocode ?? inherited,
+        defaultValue: inherited,
+        chosen: settings.fontSizePseudocode !== null,
+        onChange: (fontSizePseudocode) => updateSettings({ fontSizePseudocode }),
       }}
     />
   );
