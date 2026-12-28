@@ -3077,6 +3077,12 @@ code {
   display: none;
 }
 
+/* The Markdown of a link drawn as its words. Without a box, Home could not reach a line that
+   starts with one. */
+.composer-link-source {
+  font-size: 0;
+}
+
 /* Chromium paints the caret before a wrapped chip on the chip's line. An empty
    inline box keeps it beside the preceding text. Selected chips need a single
    box for their outline or range highlight. */

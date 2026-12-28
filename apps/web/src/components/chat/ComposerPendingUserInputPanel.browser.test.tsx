@@ -345,7 +345,7 @@ describe("the large window and notes", () => {
     },
     onPaste: () => {},
     addPicture: () => {},
-    onHistory: () => {},
+    onTextChange: () => {},
     onFocus: () => {},
     onClose: () => {},
   };

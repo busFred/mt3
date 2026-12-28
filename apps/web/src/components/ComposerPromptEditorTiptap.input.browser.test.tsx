@@ -633,7 +633,7 @@ it("keeps a pasted web link beside an imported thread chip", async () => {
     editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true }));
   });
   expect(serializeEditorDoc(editor.state.doc).value).toMatch(
-    /^\[Thread\]\(t3-context:\/\/v1\/thread\/[^)]+\) and \[Setup guide\]\(https:\/\/example\.com\/setup\)$/,
+    /^\[Thread\]\(t3-context:\/\/v1\/thread\/[^)]+\) and \[Setup guide\]\(https:\/\/example\.com\/setup\) $/,
   );
 });
 
@@ -656,7 +656,8 @@ it("tells a deletion of everything from one of the last word, and undo from redo
     const [value, , , , , , history, tookEverything] = onChange.mock.lastCall ?? [];
     return { value, history, tookEverything };
   };
-  editor.commands.focus("end");
+  await act(() => editor.commands.focus("end"));
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
   await userEvent.keyboard("{Control>}{Backspace}{/Control}");
   expect(last()).toEqual({ value: "", history: undefined, tookEverything: false });
   await userEvent.keyboard("{Control>}z{/Control}");

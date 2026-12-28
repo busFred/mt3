@@ -89,6 +89,8 @@ import {
   toKindScopedComposerContextId,
   collectComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useOpenLink } from "~/browser/useOpenLink";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
   collectInlineContextIds,
@@ -1100,6 +1102,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const nonPersistedComposerImageIds = attachmentDraft.nonPersistedImageIds;
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
   const openPrLink = useOpenPrLink(routeThreadRef);
+  const openLink = useOpenLink(routeThreadRef);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
   const previewFile = composerFiles.find((file) => file.id === previewFileId);
   const expandComposerImage = (imageId: string) => {
@@ -1146,6 +1149,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           },
         }
       : {}),
+    openLink: (event: React.MouseEvent<HTMLElement>, url: string) => {
+      void openLink(url, { event }).catch((error: unknown) => {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not open the link`,
+          description: thrownErrorMessage(error, m) ?? gt`The request failed.`,
+        });
+      });
+    },
     openMention: (path: string) => useRightPanelStore.getState().openFile(routeThreadRef, path),
     expandVideo: (fileId: string) => {
       const file = composerFiles.find((candidate) => candidate.id === fileId);

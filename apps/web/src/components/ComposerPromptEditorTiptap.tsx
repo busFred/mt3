@@ -132,6 +132,7 @@ import {
   indentedNewlineInCodeBlock,
   selectionInOneCodeBlock,
 } from "@t3tools/client-runtime/composer-editor/code-block";
+import { ComposerLinkExtension } from "@t3tools/client-runtime/composer-editor/links";
 import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
@@ -157,7 +158,9 @@ import { isThreadNavigationShortcut } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
+import { inlineMarkdownLinks } from "@t3tools/shared/inlineLinks";
 import { fileDisplayName } from "@t3tools/shared/path";
+import { ComposerLinks } from "./chat/ComposerLinks";
 import { WorkspaceEntryTooltip } from "./chat/WorkspaceEntryIcon";
 import { SavedSecretChip } from "./chat/SavedSecretChip";
 import { FileTagChipContent } from "./chat/FileTagChip";
@@ -1350,6 +1353,7 @@ function createComposerExtensions(richText: boolean) {
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
+          ComposerLinkExtension,
           ComposerItalicExtension,
           ComposerBoldExtension,
           ComposerStrikeExtension,
@@ -1713,7 +1717,10 @@ function ComposerPromptEditorTiptapInner(
       (token?.type === "skill" && skillLabelFor(token.value) !== null) ||
       (token?.type === "model" && isKnownModel(token.instanceId, token.model));
     const lastToken = tokens.at(-1);
-    if (isChip(lastToken) && lastToken?.end === text.length) {
+    if (
+      (isChip(lastToken) && lastToken?.end === text.length) ||
+      (richText && text.endsWith(")") && inlineMarkdownLinks(text).at(-1)?.end === text.length)
+    ) {
       text += " ";
     }
     if (!onNewLine && isChip(tokens[0]) && tokens[0]?.start === 0) {
@@ -2865,6 +2872,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
+            {editor && richText ? <ComposerLinks editor={editor} /> : null}
             {isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 dir="auto"
