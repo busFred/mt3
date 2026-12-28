@@ -1,3 +1,4 @@
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -58,6 +59,7 @@ import {
   isResponseContextRecord,
   previewAnnotationContextId,
   previewAnnotationContextReference,
+  previewAnnotationContextRecord,
   previewAnnotationFromRecord,
   reviewCommentContextId,
   reviewCommentContextReference,
@@ -237,6 +239,13 @@ export async function rewindToMessage(input: {
   });
 }
 
+const isSameAnnotation = (one: PreviewAnnotationPayload, other: PreviewAnnotationPayload) => {
+  const [first, second] = [one, other].map((annotation) =>
+    JSON.stringify(previewAnnotationContextRecord({ ...annotation, id: "same" })),
+  );
+  return first === second;
+};
+
 type RestoredMessage =
   | { readonly error: string; readonly prompt?: never }
   | {
@@ -310,12 +319,29 @@ export async function restoreMessageToDraft(input: {
         const original = message.attachments?.[index];
         for (const own of [...(draft?.images ?? []), ...(draft?.files ?? [])]) {
           if (!original || taken.has(own) || own.type !== original.type || !own.file) continue;
+          if (own.type === "file" && own.name !== original.name) continue;
           if (!(await composerFilesHaveSameBytes(own.file, file))) continue;
           taken.add(own);
           joinedFiles.set(original.id, own);
           break;
         }
       }
+    }
+    // An annotation and its screenshot stay together: both are the ones held here, or neither.
+    const keptAnnotations = new Map<string, PreviewAnnotationPayload>();
+    for (const candidate of input.joinedFiles ? (message.context?.records ?? []) : []) {
+      const record = asKnownContextRecord(candidate);
+      if (record?.kind !== "preview-annotation") continue;
+      const imported = previewAnnotationFromRecord(record);
+      const kept = draft?.previewAnnotations.find((held) => isSameAnnotation(held, imported));
+      if (kept) keptAnnotations.set(record.contextId, kept);
+      const screenshot = message.context?.records.find(
+        (entry) => entry.contextId === record.screenshotContextId,
+      );
+      if (!screenshot || !("attachmentId" in screenshot)) continue;
+      const image = kept && draft?.images.find(({ id }) => id === kept.id);
+      if (image) joinedFiles.set(screenshot.attachmentId, image);
+      else joinedFiles.delete(screenshot.attachmentId);
     }
     const added = files.flatMap((file, index) => {
       const original = message.attachments?.[index];
@@ -355,6 +381,14 @@ export async function restoreMessageToDraft(input: {
     const previewAnnotations = records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
       if (record?.kind !== "preview-annotation") return [];
+      const kept = keptAnnotations.get(record.contextId);
+      if (kept) {
+        annotationChips.set(
+          record.contextId,
+          formatInlineContextReference(previewAnnotationContextReference(kept)),
+        );
+        return [];
+      }
       const imported = previewAnnotationFromRecord(record);
       const restored = heldAnnotations.some((entry) => entry.id === imported.id)
         ? { ...imported, id: randomUUID() }

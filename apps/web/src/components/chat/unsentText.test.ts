@@ -53,6 +53,7 @@ describe("joinUnsentTexts", () => {
     expect(join("One. Two.", "One.")).toBe("One. Two.\n\n“Done”");
     expect(join("One.", "One. Two.")).toBe("One.\n\n“Done”\n\nTwo.");
     expect(join("", "One.")).toBe("“Done”\n\nOne.");
+    expect(join("Half a sen", "Half a sentence.")).toBe("Half a sen\n\n“Done”\n\nHalf a sentence.");
   });
 
   it("does not cut into a code block, a table or a link", () => {

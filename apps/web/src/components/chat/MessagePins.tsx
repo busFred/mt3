@@ -38,6 +38,8 @@ interface PinChange {
   readonly threadId: ThreadId;
   readonly pin: SessionPin;
   readonly isPinned: boolean;
+  /** Until then the list may still agree by chance, from before a change that came first. */
+  readonly isSaved: boolean;
 }
 
 function withChanges(pins: ReadonlyArray<SessionPin>, changes: ReadonlyArray<PinChange>) {
@@ -66,8 +68,8 @@ export function MessagePinsProvider(props: {
   const key = live.data?.pins ? JSON.stringify(live.data.pins) : NO_PINS;
   const [changes, setChanges] = useState<ReadonlyArray<PinChange>>([]);
   const saved = JSON.parse(key) as ReadonlyArray<SessionPin>;
-  const isInList = ({ pin, isPinned }: PinChange) =>
-    saved.some(({ messageId }) => messageId === pin.messageId) === isPinned;
+  const isInList = ({ pin, isPinned, isSaved }: PinChange) =>
+    isSaved && saved.some(({ messageId }) => messageId === pin.messageId) === isPinned;
   const own = changes.filter((change) => change.threadId === threadId);
   if (own.some(isInList)) {
     setChanges(changes.filter((change) => change.threadId !== threadId || !isInList(change)));
@@ -75,11 +77,12 @@ export function MessagePinsProvider(props: {
   const pins = withChanges(saved, own);
   const unsentIds = new Set(unsent.map(({ id }) => id));
   const setPin = useStableCallback(async (pin: SessionPin, isPinned: boolean) => {
-    const change = { threadId, pin, isPinned };
-    const drop = () => setChanges((all) => all.filter((entry) => entry !== change));
+    const change = { threadId, pin, isPinned, isSaved: false };
+    const drop = () => setChanges((all) => all.filter((entry) => entry.pin !== pin));
     setChanges((all) => [...all.filter((e) => e.pin.messageId !== pin.messageId), change]);
     const result = await send({ environmentId, input: { threadId, pin, isPinned } });
     if (result._tag === "Success") {
+      setChanges((all) => all.map((e) => (e === change ? { ...change, isSaved: true } : e)));
       setTimeout(drop, LIST_ARRIVES_WITHIN_MS);
       return;
     }

@@ -504,7 +504,7 @@ vp test run apps/web/src/components/chat/justifiedText
 right-click menu. The button in the chat's header lists the pins, and beside them the person's own messages
 and the last answer of each round, never what agents wrote to each other. Pins live on the session's server
 with the drafts, so every window has the same ones; an older server or a session that is not saved yet has
-none. Not supported on purpose: a tool for agents, the phone apps, the extension. Expect two lines, then
+none. A message on its way cannot be pinned, and a jump opens the folded turn. Not supported on purpose: a tool for agents, the phone apps, the extension. Expect two lines, then
 passing tests:
 
 ```bash
@@ -1096,7 +1096,7 @@ grep -n '<SendOptions' apps/web/src/components/chat/ChatComposer.tsx
 **What is typed and not sent follows the person to their other computers,** kept by the session's server
 (`session_unsent`). It never overwrites or brings back other text: only an empty box, or one unchanged
 since the last exchange, is filled. Otherwise one line above the box offers the other text, opens to show it,
-and has **Use both** (nothing of either is lost), **Use the other** and **Keep mine**. A key in the text, or one that waits beside it, stays on its computer. Not for a
+and has **Use both** (nothing of either is lost; a second reply target becomes a quote), **Use the other** and **Keep mine**. A key in the text, or one that waits beside it, stays on its computer. Not for a
 new session before its first message. Expect passing tests:
 
 ```bash
@@ -1186,7 +1186,8 @@ grep -n 'composer-lift' apps/web/src/components/ChatView.tsx
 ```
 
 **Ctrl+Shift+N starts a session without a project,** on this computer. Ctrl+N starts one in a project, and
-Ctrl+Alt+N one in the current project. Upstream has the last two keys the other way round. Expect passing tests:
+Ctrl+Alt+N one in the current project. Upstream has the last two keys the other way round. Saved shortcuts
+follow only while the person changed neither of the two. Expect passing tests:
 
 ```bash
 vp test run apps/server/src/keybindings.test.ts -t 'Ctrl[+]Shift[+]N'
