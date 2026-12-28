@@ -1717,6 +1717,7 @@ function ComposerPromptEditorTiptapInner(
     importContextFragment,
     listAssist,
     hasSuggestions: suggestionListId !== undefined,
+    isSuggesting: activeSuggestionId !== undefined,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -2265,6 +2266,16 @@ function ComposerPromptEditorTiptapInner(
               return true;
             }
           }
+          if (
+            richText &&
+            instance &&
+            !readCallbacks().isSuggesting &&
+            handleTableKey(instance, event)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+          }
           // Native tab order skips citation comment buttons inside the editor.
           if (
             event.key === "Tab" &&
@@ -2295,16 +2306,6 @@ function ComposerPromptEditorTiptapInner(
             }
           }
           if (event.key === "Enter" && (event.isComposing || event.keyCode === 229)) {
-            event.stopPropagation();
-            return true;
-          }
-          if (
-            richText &&
-            instance &&
-            !readCallbacks().hasSuggestions &&
-            handleTableKey(instance, event)
-          ) {
-            event.preventDefault();
             event.stopPropagation();
             return true;
           }
