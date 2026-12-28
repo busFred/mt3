@@ -361,7 +361,12 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       const shown = shownSyncs.get(key);
       if (missedKeys.delete(key)) void (shown ?? sync)();
       else if (isStopped) void shown?.();
-      else if (!isDone && step !== "offer" && timer === undefined && retries < MAX_RETRIES) {
+      else if (
+        !isDone &&
+        (step !== "offer" || offered?.revision !== remote?.revision) &&
+        timer === undefined &&
+        retries < MAX_RETRIES
+      ) {
         retries += 1;
         saveLater(RETRY_AFTER_MS);
       }

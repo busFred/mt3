@@ -31,6 +31,7 @@ function makeSession() {
     isUnfinished: false,
     isRefusing: false,
     hasUnsavedWords: false,
+    isOpenFailing: false,
     saves: 0,
     savedFiles: [] as ReadonlyArray<string>,
     /** Runs once, before the answer to the next save or fetch. */
@@ -65,6 +66,7 @@ function makeSession() {
     open: async () => {
       const { unsent, text } = state;
       await answerLater();
+      if (state.isOpenFailing) return null;
       return unsent && { unsent, text, attachments: [], storedIds: [] };
     },
     restore: async ({ text }, { canReplace, joinedFiles }) => {
@@ -412,6 +414,25 @@ it("shows a newer text before the one here replaces it", async () => {
   void shown.keepMine();
   await later();
   expect(session.state.text).toBe("Mine");
+  shown.stop();
+});
+
+it("fetches the other text again after a failure", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("Mine");
+  session.write("Theirs");
+  await later();
+  session.state.isOpenFailing = true;
+  session.write("Theirs, longer");
+  await later();
+  expect(shown.onOffer).toHaveBeenLastCalledWith({ since: updatedAt, content: null });
+  session.state.isOpenFailing = false;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(shown.onOffer).toHaveBeenLastCalledWith({
+    since: updatedAt,
+    content: { text: "Theirs, longer", files: [] },
+  });
   shown.stop();
 });
 
