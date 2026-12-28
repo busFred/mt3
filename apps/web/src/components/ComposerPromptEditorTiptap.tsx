@@ -135,6 +135,8 @@ import {
 import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
+  type ComposerHistoryStep,
+  composerHistoryStep,
   groupUndoByChangeKind,
   markAsClipboardEdit,
   markAsCompositionReplace,
@@ -245,10 +247,13 @@ export interface ComposerPromptEditorProps {
   literalText?: boolean;
   contextRecords: ComposerDraftContextRecords;
   buildContextClipboardFragment?:
-    | ((contextIds: ReadonlyArray<string>) => string | null)
+    | ((contextIds: ReadonlyArray<string>, everything: boolean) => string | null)
     | undefined;
   importContextFragment?:
-    | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
+    | ((
+        fragment: ComposerContextClipboardFragment,
+        unnamed: ReadonlySet<string>,
+      ) => ReadonlyMap<string, string>)
     | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   disabled: boolean;
@@ -271,9 +276,13 @@ export interface ComposerPromptEditorProps {
     contextIds: string[],
     /** False when only the caret or selection moved. */
     textChanged: boolean,
-    /** True when the change came from undo or redo. */
-    fromHistory?: boolean,
+    /** Set when the change came from undo or redo. */
+    history?: ComposerHistoryStep,
+    /** Everything was selected and then cut or deleted. */
+    tookEverything?: boolean,
   ) => void;
+  /** The same in a box without text, where nothing changes. */
+  onTakeEverything?: (() => void) | undefined;
   onVisibleSelectionChange?: () => void;
   onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
   onPageScrollKeyDown?: (key: TimelineScrollKey, repeat: boolean) => boolean;
@@ -1452,6 +1461,7 @@ function ComposerPromptEditorTiptapInner(
     placeholderClassName,
     placeholderSuffix,
     onChange,
+    onTakeEverything,
     onVisibleSelectionChange,
     onCommandKeyDown,
     onPageScrollKeyDown,
@@ -1473,6 +1483,7 @@ function ComposerPromptEditorTiptapInner(
   // The editor config is built once, so its handlers reach the current callbacks through here.
   const lastKeydownRef = useRef({ code: "", shiftKey: false });
   const readCallbacks = useStableCallback(() => ({
+    onTakeEverything,
     onChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
@@ -1500,6 +1511,7 @@ function ComposerPromptEditorTiptapInner(
     expandedCursor: initialExpandedCursor,
     contextIds: initialContextIds,
   });
+  const editorStateRef = useRef<EditorState | null>(null);
   const selectionRangeRef = useRef({ start: initialExpandedCursor, end: initialExpandedCursor });
   const isApplyingControlledUpdateRef = useRef(false);
   const hasAppliedControlledSelectionRef = useRef(false);
@@ -1547,6 +1559,8 @@ function ComposerPromptEditorTiptapInner(
   };
 
   const handleEditorChange = (updated: TiptapEditor, transaction: Transaction) => {
+    const stateBefore = editorStateRef.current ?? updated.state;
+    editorStateRef.current = updated.state;
     const map = serializeEditorDoc(updated.state.doc);
     const contextIds = literalText ? [] : [...map.contextIds];
     const { from, to } = updated.state.selection;
@@ -1602,6 +1616,7 @@ function ComposerPromptEditorTiptapInner(
       [updated.state.selection.$from.nodeBefore, updated.state.selection.$from.nodeAfter].some(
         (node) => node?.isInline && node.isAtom && !node.isText && node.type.name !== "hardBreak",
       );
+    const history = composerHistoryStep(transaction, stateBefore, updated.state);
     readCallbacks().onChange(
       nextValue,
       nextCursor,
@@ -1609,7 +1624,11 @@ function ComposerPromptEditorTiptapInner(
       suppressTrigger,
       contextIds,
       previousSnapshot.value !== nextValue,
-      isHistoryTransaction(transaction),
+      history,
+      history === undefined &&
+        stateBefore.selection instanceof AllSelection &&
+        previousSnapshot.value !== "" &&
+        nextValue === "",
     );
   };
 
@@ -1651,7 +1670,11 @@ function ComposerPromptEditorTiptapInner(
     newLineAt?: number,
   ): boolean => {
     const { text: pastedText } = paste;
-    if (!pastedText) return false;
+    if (!pastedText) {
+      if (!paste.context?.records.length) return false;
+      importPastedComposerText(paste, readCallbacks().importContextFragment);
+      return true;
+    }
     const onNewLine = newLineAt !== undefined;
     // Paste verbatim inside fences; markdown parsing would split blocks and create unsupported chips.
     if (!onNewLine && isInCodeBlock(view)) {
@@ -1838,6 +1861,14 @@ function ComposerPromptEditorTiptapInner(
           },
         },
         handleKeyDown: (view, event) => {
+          if (
+            (event.key === "Backspace" || event.key === "Delete") &&
+            view.editable &&
+            snapshotRef.current.value === "" &&
+            view.state.selection instanceof AllSelection
+          ) {
+            readCallbacks().onTakeEverything?.();
+          }
           if (isTimelineScrollKey(event.key)) {
             const { onPageScrollKeyDown, onPageScrollRelease } = readCallbacks();
             const key = getTimelinePageScrollKey({
@@ -2783,7 +2814,8 @@ function ComposerPromptEditorTiptapInner(
     if (from === to) return;
     const text = serializeSelection(editor.state.doc, from, to);
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
-    const fragment = contextIds.length > 0 ? build?.(contextIds) : null;
+    const everything = !literalText && editor.state.selection instanceof AllSelection;
+    const fragment = contextIds.length > 0 || everything ? build?.(contextIds, everything) : null;
     event.preventDefault();
     clipboardData.setData("text/plain", text);
     if (fragment) {
@@ -2800,6 +2832,7 @@ function ComposerPromptEditorTiptapInner(
         })
         .deleteSelection()
         .run();
+      if (everything && text === "") onTakeEverything?.();
     }
   };
 

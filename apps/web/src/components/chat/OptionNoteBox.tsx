@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import type { ComposerHistoryStep } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import { useGT } from "gt-react";
 import { createContext, type RefObject, use, useRef, useState } from "react";
 
@@ -30,8 +31,13 @@ export interface OptionNoteTools extends Pick<
     ...paste: [...Parameters<ComposerPromptEditorProps["onPaste"]>, ComposerPromptEditorHandle]
   ) => void;
   readonly addPicture: (file: File, note: ComposerPromptEditorHandle) => void;
-  /** An undo or redo changed the text `before`; its pictures go and come back with their labels. */
-  readonly onHistory: (before: string, contextIds: ReadonlyArray<string>) => void;
+  /** The pictures of the text `before` go and come back with their labels. */
+  readonly onTextChange: (
+    before: string,
+    after: string,
+    contextIds: ReadonlyArray<string>,
+    history: ComposerHistoryStep | undefined,
+  ) => void;
   readonly onFocus: (note: OptionNoteTarget) => void;
   readonly onClose: (note: OptionNoteTarget) => void;
 }
@@ -124,7 +130,7 @@ export function OptionNoteBox({
             setCursor(nextCursor);
             if (!textChanged) return;
             onChange(next);
-            if (history) tools.onHistory(text, contextIds);
+            tools.onTextChange(text, next, contextIds, history);
           }}
           onCommandKeyDown={onKey}
           onPaste={onPaste}

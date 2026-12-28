@@ -229,6 +229,7 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 - **Narrow the `@` list**: The row on top of the list shows only **Files**, **Sessions**, **Projects** or **Models**. Typing does the same: `@:file`, `@:session`, `@:project` or `@:model`, a space, then what you look for. `@:` lists the filters.
 - **Files of another machine (`@`)**: On web and desktop, choose the machine at the right end of that row, or type `@:file{` and pick it. The list then searches the folder of the same project on that machine. See [below](#files-of-another-machine).
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
+- **Cut and delete**: On web and desktop, an image goes when you cut or delete its chip. Images without a chip go when you select everything first, such as with `Ctrl+A`. Undo brings them back, and pasting a cut draft elsewhere brings its images and files along. To keep the images in the draft instead, change **Settings → Sessions → Sending messages → Cut and delete take pictures along**.
 
 ### Files of another machine
 

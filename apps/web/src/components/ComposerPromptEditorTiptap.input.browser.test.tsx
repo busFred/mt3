@@ -648,6 +648,26 @@ async function focusAt(editor: Editor, position: number | "end") {
   vi.runOnlyPendingTimers();
 }
 
+it("tells a deletion of everything from one of the last word, and undo from redo", async () => {
+  const onChange = vi.fn<ComposerPromptEditorProps["onChange"]>();
+  await using composerScreen = await mountEditor("word", true, [], onChange);
+  const { editor } = composerScreen;
+  const last = () => {
+    const [value, , , , , , history, tookEverything] = onChange.mock.lastCall ?? [];
+    return { value, history, tookEverything };
+  };
+  editor.commands.focus("end");
+  await userEvent.keyboard("{Control>}{Backspace}{/Control}");
+  expect(last()).toEqual({ value: "", history: undefined, tookEverything: false });
+  await userEvent.keyboard("{Control>}z{/Control}");
+  expect(last()).toEqual({ value: "word", history: "undo", tookEverything: false });
+  await userEvent.keyboard("{Control>}a{/Control}{Delete}");
+  expect(last()).toEqual({ value: "", history: undefined, tookEverything: true });
+  await userEvent.keyboard("{Control>}z{/Control}");
+  await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+  expect(last()).toEqual({ value: "", history: "redo", tookEverything: false });
+});
+
 describe("Markdown markers around styled text", () => {
   it.each([
     {

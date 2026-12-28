@@ -14,6 +14,7 @@ import {
   previewAnnotationContextId,
 } from "../../lib/composerContextRecords";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { ComposerHistoryStep } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import {
@@ -39,6 +40,24 @@ export interface RetainedAttachmentContextPayloads {
   swappedImages: Map<string, ComposerImageAttachment | null>;
   /** Queued images brought back because their chip reappeared. */
   restoredQueuedImageIds: Set<string>;
+  /** Pictures without a label that left with the whole text, by that text. */
+  unnamedPictures: Map<string, UnnamedPictures>;
+}
+
+interface UnnamedPictures {
+  readonly images: ReadonlyArray<ComposerImageAttachment>;
+  readonly queued: ReadonlyArray<ChatAttachment>;
+}
+
+/** One change of the text, and which pictures leave with what it deletes. */
+export interface ComposerTextChange {
+  readonly before: string;
+  readonly after: string;
+  /** Everything was selected and then cut or deleted. */
+  readonly tookEverything?: boolean | undefined;
+  readonly history?: ComposerHistoryStep | undefined;
+  readonly named: boolean;
+  readonly unnamed: boolean;
 }
 
 export interface RetainedContextPayloads extends RetainedAttachmentContextPayloads {
@@ -58,6 +77,7 @@ function createRetainedContextPayloads(): RetainedContextPayloads {
     previewAnnotations: new Map(),
     swappedImages: new Map(),
     restoredQueuedImageIds: new Set(),
+    unnamedPictures: new Map(),
   };
 }
 
@@ -96,8 +116,9 @@ export function reconcileAttachmentContextReferences(input: {
   /** Attachments of a queued message being edited, and those removed during the edit. */
   queuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding>;
   removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding>;
-  /** The change came from undo or redo. */
-  fromHistory?: boolean;
+  change?: ComposerTextChange | undefined;
+  /** Files of an answer can be without a label, so only one that lost it leaves. */
+  keepsUnnamedFiles?: boolean;
   images: ReadonlyArray<ComposerImageAttachment>;
   previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   retained: RetainedAttachmentContextPayloads;
@@ -112,11 +133,20 @@ export function reconcileAttachmentContextReferences(input: {
   imagesToRestore: ComposerImageAttachment[];
 } {
   const { swappedImages } = input.retained;
+  const { change } = input;
+  const fromHistory = change?.history !== undefined;
+  const lostNames = new Set(
+    collectInlineContextIds(change?.before ?? "").filter(
+      (contextId) => !input.referencedContextIds.has(contextId),
+    ),
+  );
+  const losesPicture = (contextId: string) =>
+    change?.named === true && !fromHistory && lostNames.has(contextId);
   const liveImages = new Map(
     input.images.map((image) => [imageContextReference(image).contextId, image]),
   );
   const imagesToRemove = [...liveImages].flatMap(([contextId, image]) => {
-    if (!input.fromHistory || !swappedImages.has(contextId)) return [];
+    if (!losesPicture(contextId) && !(fromHistory && swappedImages.has(contextId))) return [];
     if (input.referencedContextIds.has(contextId)) return [];
     swappedImages.set(contextId, image);
     return [image.id];
@@ -132,6 +162,7 @@ export function reconcileAttachmentContextReferences(input: {
   for (const file of input.files) {
     const contextId = fileContextReference(file).contextId;
     if (input.referencedContextIds.has(contextId)) continue;
+    if (input.keepsUnnamedFiles && !lostNames.has(contextId)) continue;
     input.retained.files.set(contextId, file);
     filesToRemove.push(file.id);
   }
@@ -147,10 +178,11 @@ export function reconcileAttachmentContextReferences(input: {
   const queuedAttachmentIdsToRemove = (input.queuedAttachments ?? []).flatMap((entry) => {
     if (entry.contextIds.length === 0 || isReferenced(entry)) return [];
     if (isQueuedFileAttachment(entry.attachment)) return [entry.attachment.id];
-    // Like draft images, a queued image outlives its deleted chip, unless undo or redo
-    // takes away a chip whose return had brought the image back.
+    // Undo or redo takes away a chip whose return had brought the image back.
     const wasRestored = restoredImageIds.delete(entry.attachment.id);
-    return wasRestored && input.fromHistory ? [entry.attachment.id] : [];
+    return (wasRestored && fromHistory) || entry.contextIds.some(losesPicture)
+      ? [entry.attachment.id]
+      : [];
   });
   const queuedAttachmentsToRestore = (input.removedQueuedAttachments ?? []).flatMap((entry) => {
     if (!isReferenced(entry)) return [];
@@ -188,6 +220,54 @@ export function reconcileAttachmentContextReferences(input: {
     imagesToRemove,
     imagesToRestore,
   };
+}
+
+/** Pictures that no words name leave with the whole text, and undo brings them back with it. */
+export function reconcileUnnamedPictures(input: {
+  change: ComposerTextChange;
+  images: ReadonlyArray<ComposerImageAttachment>;
+  queued: ReadonlyArray<QueuedAttachmentContextBinding>;
+  removedQueued: ReadonlyArray<QueuedAttachmentContextBinding>;
+  /** Pictures the text or a note names, by context id. */
+  namedContextIds: ReadonlySet<string>;
+  retained: RetainedAttachmentContextPayloads["unnamedPictures"];
+}): {
+  remove: UnnamedPictures;
+  restore: UnnamedPictures;
+} {
+  const none: UnnamedPictures = { images: [], queued: [] };
+  const { before, after, history, tookEverything, unnamed } = input.change;
+  if (history === "undo") {
+    const gone = before === "" ? input.retained.get(after) : undefined;
+    if (!gone) return { remove: none, restore: none };
+    const shown = new Set(input.images.map((image) => image.id));
+    const removed = new Set(input.removedQueued.map(({ attachment }) => attachment.id));
+    return {
+      remove: none,
+      restore: {
+        images: gone.images.filter((image) => !shown.has(image.id)),
+        queued: gone.queued.filter((attachment) => removed.has(attachment.id)),
+      },
+    };
+  }
+  const again = history === "redo" && after === "" && input.retained.has(before);
+  if (!again && !(tookEverything && unnamed && history === undefined)) {
+    return { remove: none, restore: none };
+  }
+  const remove = {
+    images: input.images.filter(
+      (image) => !input.namedContextIds.has(imageContextReference(image).contextId),
+    ),
+    queued: input.queued.flatMap(({ attachment, contextIds }) =>
+      isQueuedImageAttachment(attachment) &&
+      !contextIds.some((contextId) => input.namedContextIds.has(contextId))
+        ? [attachment]
+        : [],
+    ),
+  };
+  if (remove.images.length + remove.queued.length === 0) return { remove: none, restore: none };
+  input.retained.set(before, remove);
+  return { remove, restore: none };
 }
 
 /** Which pictures leave the draft with their label, noted so that undo can swap them back. */

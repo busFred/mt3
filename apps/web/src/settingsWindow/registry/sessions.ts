@@ -152,6 +152,28 @@ export const SESSIONS_GROUP = {
               differs: "computer",
             },
             {
+              id: "composer-cut-takes-pictures",
+              name: msg("Cut and delete take pictures along"),
+              help: msg(
+                "Undo brings them back, and a cut picture comes along when you paste. Files, videos and links always go with the text.",
+              ),
+              differs: "computer",
+            },
+            {
+              id: "composer-cut-takes-named-pictures",
+              name: msg("Pictures named in the text"),
+              help: msg("A picture goes when its label is cut or deleted."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-unnamed-pictures",
+              name: msg("Pictures without a label"),
+              help: msg("They go when you select everything first, as with Ctrl+A."),
+              differs: "computer",
+              indent: true,
+            },
+            {
               id: "skills-in-slash-menu",
               name: msg("Skills in the / menu"),
               help: msg("They always show when you type $."),

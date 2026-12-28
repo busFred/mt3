@@ -30,9 +30,9 @@ export function readPastedPlainText(clipboardData: Pick<DataTransfer, "getData">
 export function readPastedComposerClipboard(
   clipboardData: Pick<DataTransfer, "getData">,
   plainTextOnly = false,
-) {
+): PastedComposerClipboard {
   const plain = readPastedPlainText(clipboardData);
-  if (plainTextOnly || !plain) return { text: plain, context: null, hasCopiedContext: false };
+  if (plainTextOnly) return { text: plain, context: null, hasCopiedContext: false };
   const html = clipboardData.getData("text/html");
   const text = restorePastedMarkdownLinks(plain, html);
   const copied =
@@ -46,6 +46,22 @@ export function readPastedComposerClipboard(
   const pastedIds = new Set<string>(
     collectComposerContextReferences(threads.text).map((occurrence) => occurrence.contextId),
   );
+  // Pictures that the copied text did not name came along because all of it was copied.
+  const unnamed = new Set<string>(
+    copied?.records.flatMap((record) =>
+      record.kind === "image" &&
+      !pastedIds.has(record.contextId) &&
+      !copied.records.some(
+        (other) =>
+          other.kind === "preview-annotation" &&
+          !("payload" in other) &&
+          other.screenshotContextId === record.contextId,
+      )
+        ? [record.contextId]
+        : [],
+    ),
+  );
+  for (const contextId of unnamed) pastedIds.add(contextId);
   const records = new Map<string, ComposerContextRecord>();
   for (const record of [...(copied?.records ?? []), ...threads.records]) {
     if (
@@ -65,19 +81,26 @@ export function readPastedComposerClipboard(
   };
   const hasCopiedContext =
     copied?.records.some((record) => pastedIds.has(record.contextId)) ?? false;
-  return { text, context, hasCopiedContext };
+  return { text, context, hasCopiedContext, unnamed };
 }
 
-export type PastedComposerClipboard = ReturnType<typeof readPastedComposerClipboard>;
+export interface PastedComposerClipboard {
+  readonly text: string;
+  readonly context: ComposerContextClipboardFragment | null;
+  readonly hasCopiedContext: boolean;
+  /** Pictures of the copied draft that its text did not name, by context id. */
+  readonly unnamed?: ReadonlySet<string> | undefined;
+}
 
 export function importPastedComposerText(
-  { text: pastedText, context: fragment }: PastedComposerClipboard,
+  { text: pastedText, context: fragment, unnamed = new Set() }: PastedComposerClipboard,
   importContextFragment?: (
     fragment: ComposerContextClipboardFragment,
+    unnamed: ReadonlySet<string>,
   ) => ReadonlyMap<string, string>,
 ): string {
   const rewrittenIds =
-    fragment && fragment.records.length > 0 ? importContextFragment?.(fragment) : null;
+    fragment && fragment.records.length > 0 ? importContextFragment?.(fragment, unnamed) : null;
   if (!rewrittenIds || rewrittenIds.size === 0) return pastedText;
   const nextId = (contextId: string) => {
     const id = rewrittenIds.get(contextId);

@@ -4,7 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ComposerImageAttachment } from "../../composerDraftStore";
 import { buildMessageContext, previewAnnotationContextId } from "../../lib/composerContextRecords";
 import {
+  type ComposerTextChange,
   reconcileAttachmentContextReferences,
+  reconcileUnnamedPictures,
   type RetainedAttachmentContextPayloads,
   retireReplacedPictures,
 } from "./composerContextUndo";
@@ -43,6 +45,7 @@ function retention(): RetainedAttachmentContextPayloads {
     previewAnnotations: new Map(),
     swappedImages: new Map(),
     restoredQueuedImageIds: new Set(),
+    unnamedPictures: new Map(),
   };
 }
 
@@ -70,13 +73,69 @@ describe("reconcileAttachmentContextReferences", () => {
         files: [],
         images,
         previewAnnotations: [],
-        fromHistory: true,
+        change: { before: "", after: "", history: "undo", named: true, unnamed: true },
         retained,
       });
     const undone = change(oldId, [newer!]);
     expect([undone.imagesToRemove, undone.imagesToRestore]).toEqual([["newer"], [older]]);
     const redone = change(newId, [older!]);
     expect([redone.imagesToRemove, redone.imagesToRestore]).toEqual([["older"], [newer]]);
+  });
+
+  it.each([
+    { named: true, gone: ["named"] },
+    { named: false, gone: [] },
+  ])("takes a picture along with its label when set to $named", ({ named, gone }) => {
+    const retained = retention();
+    const shown = { ...image, id: "named" };
+    const text = "see [Image #1](t3-context://v1/image/image_named)";
+    const change = (
+      before: string,
+      after: string,
+      images: ComposerImageAttachment[],
+      history?: "undo" | "redo",
+    ) =>
+      reconcileAttachmentContextReferences({
+        referencedContextIds: new Set(after === text ? ["image_named"] : []),
+        files: [],
+        images,
+        previewAnnotations: [],
+        change: { before, after, history, named, unnamed: true },
+        retained,
+      });
+    expect(change(text, "see ", [shown]).imagesToRemove).toEqual(gone);
+    if (!named) return;
+    expect(change("see ", "see it", [{ ...shown, id: "other" }]).imagesToRemove).toEqual([]);
+    expect(change("see ", text, [], "undo").imagesToRestore).toEqual([shown]);
+    expect(change(text, "see ", [shown], "redo").imagesToRemove).toEqual(gone);
+  });
+
+  it("takes pictures without a label along with the whole text only", () => {
+    const retained = retention().unnamedPictures;
+    const [plain, named] = ["plain", "named"].map((id) => ({ ...image, id }));
+    const run = (
+      change: Omit<ComposerTextChange, "named" | "unnamed"> & { unnamed?: boolean },
+      images: ComposerImageAttachment[] = [plain!, named!],
+    ) => {
+      const { remove, restore } = reconcileUnnamedPictures({
+        change: { named: true, unnamed: true, ...change },
+        images,
+        queued: [],
+        removedQueued: [],
+        namedContextIds: new Set(["image_named"]),
+        retained,
+      });
+      return [remove.images, restore.images].map((list) => list.map(({ id }) => id));
+    };
+    expect(run({ before: "a", after: "" })).toEqual([[], []]);
+    expect(run({ before: "all", after: "", tookEverything: true, unnamed: false })).toEqual([
+      [],
+      [],
+    ]);
+    expect(run({ before: "all", after: "", tookEverything: true })).toEqual([["plain"], []]);
+    expect(run({ before: "", after: "all", history: "undo" }, [])).toEqual([[], ["plain"]]);
+    expect(run({ before: "all", after: "", history: "undo" })).toEqual([[], []]);
+    expect(run({ before: "all", after: "", history: "redo" })).toEqual([["plain"], []]);
   });
 
   it("restores an annotation and its screenshot attachment after undo", () => {
