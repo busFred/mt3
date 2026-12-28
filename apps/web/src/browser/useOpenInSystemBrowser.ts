@@ -17,6 +17,7 @@ import {
 } from "~/state/portForwards";
 import { useEnvironmentScope } from "~/state/session";
 
+import { openInOwnBrowser } from "./browserMenu";
 import {
   resolveReachableExternalServerUrl,
   tunnelsEnvironmentLoopback,
@@ -37,11 +38,11 @@ export function loopbackWebPort(url: string): number | null {
 /**
  * Opens a URL from an environment's output in the system browser. That browser reaches another
  * machine's loopback only through a desktop forward or the environment's private address, so
- * those URLs open through one or not at all.
+ * those URLs open through one or not at all. `browserId` names an installed one, null the default.
  */
 export function useOpenInSystemBrowser(
   environmentId: EnvironmentId | null,
-): (url: string) => Promise<void> {
+): (url: string, browserId?: string | null) => Promise<void> {
   const m = useMessages();
   // Select flags, not the presentation: its server config changes on every provider or settings push.
   const connectedForwardable = useAtomValue(environmentPresentations.presentationsAtom, (all) => {
@@ -56,12 +57,11 @@ export function useOpenInSystemBrowser(
   const forwardable =
     useEnvironmentScope(environmentId, AuthTerminalOperateScope) && connectedForwardable;
   const locality = useForwardLocality(forwardable ? environmentId : null);
-  return async (url) => {
-    const api = readLocalApi();
-    if (!api) throw new Error(m(msg("Link opening is unavailable.")));
+  return async (url, browserId = null) => {
+    if (!readLocalApi()) throw new Error(m(msg("Link opening is unavailable.")));
     const port = loopbackWebPort(url);
     if (environmentId === null || port === null) {
-      await api.shell.openExternal(url);
+      await openInOwnBrowser(m, url, browserId);
       return;
     }
     const unreachable = () =>
@@ -78,16 +78,16 @@ export function useOpenInSystemBrowser(
       } catch {
         throw unreachable();
       }
-      await api.shell.openExternal(reachable);
+      await openInOwnBrowser(m, reachable, browserId);
       return;
     }
     if (locality === "local" || !tunnelsLoopback) {
-      await api.shell.openExternal(url);
+      await openInOwnBrowser(m, url, browserId);
       return;
     }
     if (!forwardable) throw unreachable();
     // Starting a forward runs the probe; only a confirmed local environment opens directly.
     const forward = await forwardPort(environmentId, port, m);
-    await api.shell.openExternal(forwardedUrl(forward, url));
+    await openInOwnBrowser(m, forwardedUrl(forward, url), browserId);
   };
 }

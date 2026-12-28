@@ -5,6 +5,7 @@ import { useGT, useMessages } from "gt-react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
+import { useFileBrowserMenu } from "../browser/useFileBrowserMenu";
 import {
   canMoveToTerminalBar,
   canMoveToNewWindow,
@@ -34,7 +35,6 @@ import { contextMenuSourceOf } from "../contextMenuSource";
 import { readLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime, readThreadPreviewState } from "../previewStateStore";
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
-import type { ThreadActionMenuId } from "./threadActionMenu.logic";
 import { useEnvironmentSupportsServerBrowser } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { holdTabRows, readShownTabs } from "../tabFront";
@@ -54,6 +54,8 @@ type TabMenuEntry = Omit<ContextMenuItem, "id" | "children"> & {
   readonly run: () => void;
 };
 
+type TabMenuEntries = ReadonlyArray<TabMenuEntry> | Promise<ReadonlyArray<TabMenuEntry>>;
+
 /** Gives each entry its place as its id, and finds the entry of an id again. */
 function menuOfEntries(entries: ReadonlyArray<TabMenuEntry>) {
   const byId = new Map<string, TabMenuEntry>();
@@ -67,13 +69,13 @@ function menuOfEntries(entries: ReadonlyArray<TabMenuEntry>) {
   return { items: itemsOf(entries, ""), run: (id: string) => byId.get(id)?.run() };
 }
 
-const threadEntries = (
-  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
-  run: (id: ThreadActionMenuId) => void,
+const menuEntriesOf = <T extends string>(
+  items: ReadonlyArray<ContextMenuItem<T>>,
+  run: (id: T) => void,
 ): ReadonlyArray<TabMenuEntry> =>
   items.map(({ id, children, ...item }) => ({
     ...item,
-    ...(children ? { children: threadEntries(children, run) } : {}),
+    ...(children ? { children: menuEntriesOf(children, run) } : {}),
     run: () => run(id),
   }));
 
@@ -81,11 +83,14 @@ const threadEntries = (
 export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
   const gt = useGT();
   const router = useRouter();
-  return async (event: ReactMouseEvent, own: ReadonlyArray<TabMenuEntry>) => {
+  return async (event: ReactMouseEvent, readOwn: () => TabMenuEntries) => {
     event.preventDefault();
     event.stopPropagation();
     const api = readLocalApi();
     if (!api) return;
+    const position = { x: event.clientX, y: event.clientY };
+    const source = contextMenuSourceOf(event);
+    const own = await readOwn();
     const key = chatTabKey(tab);
     // As the row shows them: what stands to the right of a tab is what the user sees there.
     const shown = readShownTabs(pane);
@@ -126,9 +131,7 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
     ];
     const menu = menuOfEntries(entries);
     const release = holdTabRows();
-    const chosen = await api.contextMenu
-      .show(menu.items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
-      .finally(release);
+    const chosen = await api.contextMenu.show(menu.items, position, source).finally(release);
     if (chosen !== null) menu.run(chosen);
   };
 }
@@ -177,7 +180,7 @@ export function useChatTabMenuEntries(tab: ThreadRouteTarget, onRename: () => vo
       tab.kind === "server"
         ? readMenuOf(tab.threadRef, { onStartRename: onRename, ofOpenTab: true })
         : null;
-    if (menu) return threadEntries(menu.items, (id) => void menu.run(id));
+    if (menu) return menuEntriesOf(menu.items, (id) => void menu.run(id));
     const toSide = readTabToSide(tab);
     return [
       {
@@ -199,7 +202,8 @@ export function useToolTabMenuEntries(pane: ChatPane, tab: ToolTab, onRename: ()
   const addBrowser = useAddBrowserTab(threadRef);
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
   const serverBrowser = useEnvironmentSupportsServerBrowser(threadRef.environmentId);
-  return (): ReadonlyArray<TabMenuEntry> => {
+  const browserMenu = useFileBrowserMenu(threadRef.environmentId, threadRef);
+  return async (): Promise<ReadonlyArray<TabMenuEntry>> => {
     switch (surface?.kind) {
       case "device":
         return [{ label: gt`Rename`, run: onRename }];
@@ -211,6 +215,12 @@ export function useToolTabMenuEntries(pane: ChatPane, tab: ToolTab, onRename: ()
             label: gt`Copy path`,
             run: () => copyWorkspaceFilePath(workspaceRoot ?? null, relativePath, m),
           },
+          ...(workspaceRoot
+            ? menuEntriesOf(
+                await browserMenu.readItems(relativePath),
+                (id) => void browserMenu.run(id, workspaceRoot, relativePath),
+              )
+            : []),
         ];
       }
       case "preview": {

@@ -9,7 +9,7 @@ import { assetEnvironment } from "~/state/assets";
 import { readPreparedConnection, useEnvironmentScope } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
-/** Mints a URL that serves a host file's bytes; null when this connection cannot read files. */
+/** Mints a URL that serves a host file, to save or to view; null when this connection cannot read files. */
 export function useFileUrl(environmentId: EnvironmentId | null) {
   const gt = useGT();
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
@@ -18,12 +18,19 @@ export function useFileUrl(environmentId: EnvironmentId | null) {
     refresh: true,
   });
   if (!canReadFiles || environmentId === null) return null;
-  return async (cwd: string, path: string) => {
+  return async (cwd: string, path: string, use: "save" | "view" = "save") => {
     const httpBaseUrl = readPreparedConnection(environmentId)?.httpBaseUrl;
     if (!httpBaseUrl) throw new Error(gt`Reconnect to the environment and try again.`);
     const result = await createUrl({
       environmentId,
-      input: { resource: { _tag: "draft-workspace-file", cwd, path, disposition: "attachment" } },
+      input: {
+        resource: {
+          _tag: "draft-workspace-file",
+          cwd,
+          path,
+          ...(use === "save" ? { disposition: "attachment" } : {}),
+        },
+      },
     });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);

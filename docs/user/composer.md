@@ -253,6 +253,7 @@ In the VS Code-like layout, several images in a sent message stand in one number
 
 - **Web and desktop**: Right-click media to save it or copy its path/URL. In a conversation, choose **Cite** on an image to put it into your next message and describe it, or **Add to chat** on a video.
 - **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to T3 Code if you switched away during the download; the copy finishes then.
+- **Web and desktop**: Right-click media or an HTML or PDF link to [open it in another browser](./browser.md#open-in-another-browser).
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
 File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.

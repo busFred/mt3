@@ -539,7 +539,7 @@ function PaneTabFrame({
   tab: PaneTab;
   title: string;
   onClose: () => void;
-  menuEntries: ReturnType<typeof useChatTabMenuEntries>;
+  menuEntries: Parameters<ReturnType<typeof usePaneTabMenu>>[1];
   /** Takes the place of the button while the user renames the tab. */
   nameInput?: ReactNode;
   mark?: ReactNode;
@@ -569,7 +569,7 @@ function PaneTabFrame({
         const isMeant = menuPressed.current || isMenuFromOpenKey(event.nativeEvent);
         menuPressed.current = false;
         if (!isMeant) return event.preventDefault();
-        if (nameInput === null) void openMenu(event, menuEntries());
+        if (nameInput === null) void openMenu(event, menuEntries);
       }}
       className={cn(
         "relative before:pointer-events-none before:absolute before:inset-y-0 before:z-10 before:w-0.5 before:bg-primary data-[chat-pane-insert=before]:before:start-0 data-[chat-pane-insert=after]:before:end-0 [&:not([data-chat-pane-insert])]:before:hidden",

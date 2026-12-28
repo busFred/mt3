@@ -52,7 +52,7 @@ The **Scheduled tasks** tab lists the [tasks](./project-settings.md#scheduled-ta
 
 A thread has the same menu wherever you right-click it: in the sessions list, on its tab, or on its header. To cite selected text or ask about it in a side chat, right-click the selection.
 
-Right-click a tab, or press `Shift+F10` on it, to close it, the others, those to its right, or all tabs in the group. You are asked once before terminals end. The menu also has actions for that kind of tab, such as **Copy path** for a file or **Duplicate** for a browser.
+Right-click a tab, or press `Shift+F10` on it, to close it, the others, those to its right, or all tabs in the group. You are asked once before terminals end. The menu also has actions for that kind of tab, such as **Copy path** and [opening it in a browser](./browser.md#open-in-another-browser) for a file or **Duplicate** for a browser.
 
 The tab of a chat that waits for you comes to the front of its row, the longest wait first, and goes back to its place once you answer. The tab you have open stays where it is, and no tab moves while you point at the row, drag a tab or have a menu open. Drag a waiting tab to give it another place.
 

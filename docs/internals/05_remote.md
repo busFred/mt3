@@ -119,6 +119,26 @@ through `/api/preview/tunnel` on the environment's own origin:
 - The port check runs once per click and is skipped for a way over another host, which it cannot test.
 - Agents cannot open file windows: not supported for any provider. It is a view for a person at the screen.
 
+## Links and files in the computer's own browsers
+
+[`InstalledBrowsers.ts`](../../apps/desktop/src/shell/InstalledBrowsers.ts) lists them on Linux and Windows and
+starts one. The decisions and traps:
+
+- **The page names a browser by its id, never a command.** The desktop app looks the id up in a list it makes
+  itself, takes only `http` and `https`, and starts the program with an argument list, never through a shell.
+- **A file's address uses the connection's own `httpBaseUrl`,** which this computer already reaches: a private
+  address, SSH's local forward or the tunnel's name. Never pass it through `useOpenInSystemBrowser`, which
+  would take the forward's `127.0.0.1` for the other machine's own and forward it again.
+- **Ask for the path relative to the folder.** Only then does the address of an HTML page also serve the files
+  beside it. An absolute path outside the folder serves that one file.
+- **The address stays in the browser's history.** It is signed and needs no sign-in, so its limits in
+  [`AssetAccess.ts`](../../apps/server/src/assets/AssetAccess.ts) are the protection: one hour, and one file, or
+  for a page the previewable, not hidden files in its folder and below. Never widen them for this menu.
+- T3 Code's own process has `CHROME_DESKTOP` set, by which Chromium browsers take themselves for T3 Code, so
+  started programs do not get it.
+- macOS offers only the default browser: nothing lists the others yet.
+- Agents cannot open these browsers: not supported for any provider. It puts a window on a person's screen.
+
 ## Set up this computer
 
 [`ComputerSetup.ts`](../../apps/desktop/src/setup/ComputerSetup.ts) changes the system with administrator

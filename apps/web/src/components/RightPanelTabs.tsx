@@ -9,6 +9,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useProjects, useServerConfigs, readThreadShell } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { IssueTrackerKind } from "@t3tools/contracts/issue";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
@@ -92,6 +93,8 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { useBrowserDefaults } from "~/browser/browserDefaults";
+import { type BrowserMenuAction, isBrowserMenuAction } from "~/browser/browserMenu";
+import { useFileBrowserMenu } from "~/browser/useFileBrowserMenu";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
@@ -171,6 +174,8 @@ export interface RightPanelTabsProps {
   onCloseAllSurfaces: () => void;
   onMoveSurfaces?: (surfaceIds: readonly string[], targetId: string) => void;
   onCopyFilePath: (relativePath: string) => void;
+  /** Where the files of the tabs are. Absent where tabs hold no files. */
+  fileHost?: { readonly threadRef: ScopedThreadRef; readonly cwd: string } | undefined;
   onDuplicateBrowser?: (surface: RightPanelSurface) => void;
   onAddBrowser: () => void;
   /** Keep separate from the DOM click handler so a MouseEvent cannot become a profile id. */
@@ -1565,6 +1570,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   };
 
   const { readSideChatMenu } = useSideChatMenu();
+  const { fileHost } = props;
+  const fileBrowserMenu = useFileBrowserMenu(props.environmentId, fileHost?.threadRef ?? null);
   const handleTabContextMenu = async (event: ReactMouseEvent, surface: RightPanelSurface) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1575,7 +1582,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     const surfaceIndex = props.surfaces.findIndex((entry) => entry.id === surface.id);
     if (surfaceIndex < 0) return;
 
-    const items: ContextMenuItem<TabContextMenuAction | ThreadActionMenuId>[] = [];
+    const items: ContextMenuItem<TabContextMenuAction | ThreadActionMenuId | BrowserMenuAction>[] =
+      [];
     const threadRef =
       surface.kind === "thread" && props.environmentId !== null
         ? scopeThreadRef(props.environmentId, surface.threadId)
@@ -1592,8 +1600,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     }
     if (surface.kind === "device" && props.onRenameDevice)
       items.push({ id: "rename", label: gt`Rename` });
+    const position = { x: event.clientX, y: event.clientY };
+    const source = contextMenuSourceOf(event);
     if (surface.kind === "file" && surface.attachment === undefined) {
       items.push({ id: "copy-path", label: gt`Copy path` });
+      if (fileHost) items.push(...(await fileBrowserMenu.readItems(surface.relativePath)));
     }
     const menuPreviewTabId = previewTabIdOf(surface, props.previewSessions);
     const menuOverlay = menuPreviewTabId ? (props.desktopByTabId[menuPreviewTabId] ?? null) : null;
@@ -1643,11 +1654,12 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       );
     }
 
-    const action = await api.contextMenu.show(
-      items,
-      { x: event.clientX, y: event.clientY },
-      contextMenuSourceOf(event),
-    );
+    const action = await api.contextMenu.show(items, position, source);
+    if (action !== null && isBrowserMenuAction(action)) {
+      if (surface.kind === "file" && fileHost)
+        await fileBrowserMenu.run(action, fileHost.cwd, surface.relativePath);
+      return;
+    }
     switch (action) {
       case "open-in-main-view":
         if (surface.kind === "thread" || surface.kind === "linked-thread") {

@@ -6,6 +6,7 @@ import type {
   ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ProjectEntry } from "@t3tools/contracts/project";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
@@ -17,6 +18,8 @@ import * as Cause from "effect/Cause";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
+import { isBrowserMenuAction } from "~/browser/browserMenu";
+import { useFileBrowserMenu } from "~/browser/useFileBrowserMenu";
 import { dismissChatOverlaysIn } from "~/components/chat/dismissChatOverlaysIn";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
@@ -60,6 +63,8 @@ import { type PreviewAction, subscribePreviewAction } from "../preview/previewAc
 
 interface FileBrowserPanelProps {
   environmentId: EnvironmentId;
+  /** The thread beside which the integrated browser opens a file. */
+  threadRef?: ScopedThreadRef;
   cwd: string;
   projectName: string;
   selectedPath: string | null;
@@ -179,6 +184,7 @@ const MAX_FOLDERS_OPENED_WITH_PARENT = 16;
 
 export default function FileBrowserPanel({
   environmentId,
+  threadRef,
   cwd,
   projectName,
   selectedPath: requestedPath,
@@ -201,6 +207,7 @@ export default function FileBrowserPanel({
   const appendToComposer = useAppendToComposer();
   const view = useOwnerWindow();
   const fileContextMenu = useFileContextMenu(environmentId);
+  const fileBrowserMenu = useFileBrowserMenu(environmentId, threadRef ?? null);
   const downloadFile = useFileDownload(environmentId);
   const copyFile = useFileCopy(environmentId);
   const {
@@ -277,6 +284,7 @@ export default function FileBrowserPanel({
           [
             ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in new tab` }] : []),
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
+            ...(isFile ? await fileBrowserMenu.readItems(relativePath) : []),
             ...fileMenuItems,
             ...(downloadFile && item.kind !== "directory"
               ? [
@@ -300,6 +308,10 @@ export default function FileBrowserPanel({
           pointerIsFresh ? pointer.source : undefined,
         );
         if (clicked === null) return;
+        if (isBrowserMenuAction(clicked)) {
+          await fileBrowserMenu.run(clicked, cwd, relativePath);
+          return;
+        }
         // Open-with submenu ids are absent from the top-level item list.
         const isFileMenuAction =
           fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");

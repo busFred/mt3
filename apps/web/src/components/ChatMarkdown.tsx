@@ -210,6 +210,8 @@ import {
 import { textDirection } from "~/textDirection";
 import { useOpenLink } from "../browser/useOpenLink";
 import { loopbackWebPort, useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
+import { isOwnBrowserFile } from "../browser/browserMenu";
+import { useOpenFileInBrowser } from "../browser/useOpenFileInBrowser";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
@@ -1007,8 +1009,9 @@ function useChatMarkdownState(
   const openIssueLink = useOpenIssueLink(threadRef, pullRequestPanelRef);
   const openDeferredMarkdownLink = useOpenLink(threadRef);
   const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
-  const openExternalLink = (href: string) =>
-    openInSystemBrowser(href).catch((cause: unknown) => {
+  const openFileInBrowser = useOpenFileInBrowser(environmentId);
+  const openExternalLink = (href: string, browserId: string | null = null) =>
+    openInSystemBrowser(href, browserId).catch((cause: unknown) => {
       reportMarkdownActionFailure({ operation: "open-link-external", target: href }, cause);
       toastManager.add(
         stackedThreadToast({
@@ -1363,6 +1366,16 @@ function useChatMarkdownState(
         onOpenInBrowser={
           canPreviewFiles && isBrowserPreviewFile(fileLinkMeta.filePath)
             ? () => openMarkdownFileInPreview(fileLinkMeta.filePath)
+            : undefined
+        }
+        onOpenInOwnBrowser={
+          openFileInBrowser && cwd && isOwnBrowserFile(fileLinkMeta.filePath)
+            ? (browserId) =>
+                void openFileInBrowser(
+                  cwd,
+                  resolveHostPath().then(({ absolutePath }) => absolutePath),
+                  browserId,
+                )
             : undefined
         }
       >
@@ -1928,7 +1941,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                   );
                 }
               },
-              openExternal: (target) => openExternalLink(target),
+              openExternal: openExternalLink,
               copyLink: (target) =>
                 writeTextToClipboard(target, {
                   target: "link",

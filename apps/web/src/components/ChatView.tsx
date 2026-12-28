@@ -5320,6 +5320,11 @@ export default function ChatView(props: ChatViewProps) {
           onCloseAllSurfaces={closeAllRightPanelSurfacesStable}
           onMoveSurfaces={moveRightPanelSurfacesStable}
           onCopyFilePath={copyRightPanelFilePathStable}
+          fileHost={
+            gitCwd || activeProjectCwd
+              ? { threadRef: activeThreadRef, cwd: gitCwd ?? activeProjectCwd ?? "" }
+              : undefined
+          }
           onAddBrowser={() => createBrowserSurface()}
           onAddBrowserInProfile={createBrowserSurfaceStable}
           onDuplicateBrowser={duplicateBrowserSurfaceStable}

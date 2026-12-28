@@ -2731,6 +2731,7 @@ function FilePreviewPanelContent({
                 <FileBrowserPanel
                   key={`${environmentId}:${browseRoot ?? cwd}`}
                   environmentId={environmentId}
+                  threadRef={threadRef}
                   cwd={browseRoot ?? cwd}
                   projectName={browseRoot ?? projectName}
                   hostFolder={browseRoot !== null}

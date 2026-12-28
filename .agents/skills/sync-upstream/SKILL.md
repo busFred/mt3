@@ -1427,4 +1427,17 @@ vp test run apps/server/stories/QueueAndHolds.story.ts -t 'answer'
 vp test run apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx -t 'waiting answer'
 ```
 
+**Links and files open in any installed browser:** the menu of a web link and of an HTML, PDF, picture or
+video file has "Open in browser" with the integrated browser, the default one and every browser installed
+on the computer the owner sits at, also for a file on another machine; plain rows where only the default one
+is known. Upstream has "Open in system browser" for links only. The desktop app takes a browser's id, never a
+command, and agents have no tool for it. Expect the menu in every place, no line from the second command,
+and passing tests:
+
+```bash
+git grep -lE 'browserMenuItems\(|useFileBrowserMenu\(' -- apps/web/src
+git grep -nE '(list|openIn)InstalledBrowser' -- apps/server/src
+vp test run apps/desktop/src/shell/InstalledBrowsers.test.ts apps/web/src/components/chat/externalLinkContextMenu.test.ts
+```
+
 When the owner decides something new like this, add it here in the same commit.
