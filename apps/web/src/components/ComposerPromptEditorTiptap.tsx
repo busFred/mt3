@@ -483,7 +483,7 @@ function labelWordsEdits(
       else leave(otherwise);
     },
     pass: (event) => {
-      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.altKey)) {
         leave("behind");
         editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event));
         return true;
