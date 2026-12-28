@@ -10,7 +10,7 @@ interface Wait {
   readonly tags: ReadonlyArray<string> | undefined;
 }
 
-export function longWaitDeadline({ since, tags }: Wait, setting: number | null): number | null {
+function longWaitDeadline({ since, tags }: Wait, setting: number | null): number | null {
   const limit: ThreadLongWait | null = threadLongWaitOf(tags) ?? setting;
   if (since == null || limit === null || limit === "never") return null;
   const began = Date.parse(since);

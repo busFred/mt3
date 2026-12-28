@@ -14,7 +14,7 @@ const SMALLEST: Size = { width: 280, height: 48 };
 const AROUND: Size = { width: 32, height: 136 };
 
 /** Null is the size that follows from the text. */
-export function fitCommentSize(
+function fitCommentSize(
   size: Size,
   room: { readonly width: number; readonly height: number },
 ): Size {
