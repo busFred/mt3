@@ -40,6 +40,25 @@ it("takes the place whose surroundings match the page, not the first with the sa
   assert.include(inText(SOURCE), { startLine: 11, endLine: 12 });
 });
 
+it("names the very words, and takes a few bare words only when they stand in one place", () => {
+  const cut = (marked: string, page = { before: "", after: "" }) => {
+    const lines = latexLineFinder({ ...page, marked })!(SOURCE)!;
+    const rows = SOURCE.split("\n").slice(lines.startLine - 1, lines.endLine);
+    rows[rows.length - 1] = rows.at(-1)!.slice(0, lines.endColumn - 1);
+    rows[0] = rows[0]!.slice(lines.startColumn - 1);
+    return [lines.score > 0, lines.startLine, rows.join("\n")];
+  };
+  assert.deepEqual(cut("front thread", TABLE_PAGE), [true, 6, "front thread"]);
+  assert.deepEqual(cut("Café oﬃce"), [true, 7, "Caf\\'e office"]);
+  assert.deepEqual(cut("It never does the work it-\nself, so that it can answer"), [
+    true,
+    12,
+    "It never does the work itself, so that it can answer",
+  ]);
+  assert.isFalse(cut("front thread")[0]);
+  assert.isNull(latexLineFinder({ before: "", marked: "is", after: "" }));
+});
+
 it("finds no place in a source of another text", () => {
   const find = latexLineFinder({
     before: "The weather in the mountains changed twice before noon, and ",
@@ -63,18 +82,22 @@ it.effect("prefers the source nearest to the PDF, and searches up to the project
           };
           await write(NodePath.join(home, "other", "words.tex"));
           await NodeFSP.mkdir(NodePath.join(project, "build"), { recursive: true });
-          const search = () =>
+          const search = (page = TABLE_PAGE) =>
             findLatexSource({
               path,
               startFolder: NodePath.join(project, "build"),
               projectRoot: project,
               homeDirectory: home,
-              page: TABLE_PAGE,
+              page,
               signal: new AbortController().signal,
             });
           assert.isNull(await search());
           await write(NodePath.join(project, "old", "draft", "words.tex"));
           await write(NodePath.join(project, "text", "words.tex"));
+          assert.isNull(
+            await search({ before: "", marked: "Top card", after: "" }),
+            "The draft holds the same words",
+          );
           assert.include(await search(), {
             path: NodePath.join(project, "text", "words.tex"),
             startLine: 6,

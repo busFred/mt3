@@ -3,7 +3,7 @@ import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import type * as Path from "effect/Path";
 
-/** Words marked in a PDF, with the page text around them. */
+/** Words marked in a PDF, with the page text around them; that is empty where a viewer gives the words only. */
 export interface MarkedPdfText {
   readonly before: string;
   readonly marked: string;
@@ -15,6 +15,9 @@ export interface LatexLines {
   readonly score: number;
   readonly startLine: number;
   readonly endLine: number;
+  /** One-based, the end exclusive. Whole lines when only the place is sure, not the very words. */
+  readonly startColumn: number;
+  readonly endColumn: number;
 }
 
 // Pieces of ten letters are rarely shared by chance, and short enough to survive the markup.
@@ -22,6 +25,8 @@ const PIECE = 10;
 const CONTEXT = 300;
 const ANCHOR = 20;
 const MIN_PIECES = 12;
+// Without the text around them, fewer letters than this are taken only when they stand in one place.
+const MIN_ALONE = 4;
 const MIN_SCORE = 0.25;
 // How far source and page may drift apart over one window: column widths, macros, footnotes.
 const DRIFT = 128;
@@ -151,8 +156,13 @@ function bestPlace(window: PageWindow, source: string, from: number): Place | nu
   return best && best.score >= MIN_SCORE && best.score * window.count >= MIN_PIECES ? best : null;
 }
 
-/** Where `anchor`, which stands at `at` in the window, is in the source. */
-function anchorPlace(place: Place, anchor: string, at: number, source: string): number {
+/** Where `anchor`, which stands at `at` in the window, is in the source, and whether it is really there. */
+function anchorPlace(
+  place: Place,
+  anchor: string,
+  at: number,
+  source: string,
+): { readonly at: number; readonly isExact: boolean } {
   let nearest = place.hits[0]!;
   for (const hit of place.hits) {
     if (Math.abs(hit[0] - at) < Math.abs(nearest[0] - at)) nearest = hit;
@@ -162,17 +172,56 @@ function anchorPlace(place: Place, anchor: string, at: number, source: string): 
   const before = source.lastIndexOf(anchor, expected);
   const found =
     before === -1 || (behind !== -1 && behind - expected < expected - before) ? behind : before;
-  return found !== -1 && Math.abs(found - expected) <= DRIFT ? found : expected;
+  const isExact = found !== -1 && Math.abs(found - expected) <= DRIFT;
+  return { at: isExact ? found : expected, isExact };
 }
 
-function lineAt(source: string, place: number): number {
+function lineAt(source: string, place: number): { readonly line: number; readonly start: number } {
   let line = 1;
+  let start = 0;
   const breaks = /\r\n|\r|\n/g;
   for (let match = breaks.exec(source); match && match.index < place; match = breaks.exec(source)) {
     line += 1;
+    start = match.index + match[0].length;
   }
-  return line;
+  return { line, start };
 }
+
+function linesBetween(
+  source: string,
+  { from, to, isExact }: { readonly from: number; readonly to: number; readonly isExact: boolean },
+): Omit<LatexLines, "score"> {
+  const first = lineAt(source, from);
+  const last = lineAt(source, Math.max(from, to));
+  const rest = source.slice(last.start);
+  const lineEnd = rest.search(/[\r\n]/);
+  return {
+    startLine: first.line,
+    endLine: last.line,
+    startColumn: isExact ? from - first.start + 1 : 1,
+    endColumn: isExact
+      ? Math.max(from, to) - last.start + 2
+      : (lineEnd === -1 ? rest.length : lineEnd) + 1,
+  };
+}
+
+/** Finds few words by themselves. With several places in one source the score says so. */
+function wordsFinder(marked: string): (source: string) => LatexLines | null {
+  return (source) => {
+    const { text, places } = reduceLatex(source);
+    const start = text.indexOf(marked);
+    if (start === -1) return null;
+    const isOnlyOne = text.indexOf(marked, start + 1) === -1;
+    const to = places[start + marked.length - 1]!;
+    return {
+      score: isOnlyOne ? 1 : 0,
+      ...linesBetween(source, { from: places[start]!, to, isExact: true }),
+    };
+  };
+}
+
+const isAlone = (page: MarkedPdfText) =>
+  letters(page.before + page.after) === "" && letters(page.marked).length < PIECE + MIN_PIECES - 1;
 
 /** Null when the page holds too little text to tell one place from another. */
 export function latexLineFinder(
@@ -181,6 +230,7 @@ export function latexLineFinder(
   const marked = letters(page.marked);
   const before = letters(page.before).slice(-CONTEXT);
   const after = letters(page.after).slice(0, CONTEXT);
+  if (isAlone(page)) return marked.length < MIN_ALONE ? null : wordsFinder(marked);
   if (marked === "") return null;
   const isShort = marked.length <= CONTEXT;
   const startWindow = pageWindow(before + (isShort ? marked + after : marked.slice(0, CONTEXT)));
@@ -195,18 +245,16 @@ export function latexLineFinder(
     const startPlace = bestPlace(startWindow, text, 0);
     if (!startPlace) return null;
     const start = anchorPlace(startPlace, head, before.length, text);
-    const endPlace = isShort ? startPlace : bestPlace(endWindow, text, start);
-    const end = endPlace
-      ? anchorPlace(endPlace, tail, tailAt, text) + tail.length - 1
-      : start + head.length - 1;
-    const startLine = lineAt(source, places[start]!);
+    const endPlace = isShort ? startPlace : bestPlace(endWindow, text, start.at);
+    const last = endPlace ? anchorPlace(endPlace, tail, tailAt, text) : null;
+    const end = last ? last.at + tail.length - 1 : start.at + head.length - 1;
     return {
       score: startPlace.score,
-      startLine,
-      endLine: Math.max(
-        startLine,
-        lineAt(source, places[Math.max(start, Math.min(end, text.length - 1))]!),
-      ),
+      ...linesBetween(source, {
+        from: places[start.at]!,
+        to: places[Math.max(start.at, Math.min(end, text.length - 1))]!,
+        isExact: start.isExact && last?.isExact === true,
+      }),
     };
   };
 }
@@ -240,6 +288,7 @@ export async function findLatexSource(input: {
   const { path, signal } = input;
   const find = latexLineFinder(input.page);
   if (!find) return null;
+  const needsOnlyOne = isAlone(input.page);
   const holds = (folder: string, item: string) => {
     const relative = path.relative(folder, item);
     return (
@@ -251,6 +300,7 @@ export async function findLatexSource(input: {
   let files = 0;
   let bytes = 0;
   let entries = 0;
+  let places = 0;
   let best: (LatexSource & { readonly depth: number; readonly changedAt: number }) | null = null;
 
   const readSource = async (file: string, depth: number) => {
@@ -262,6 +312,7 @@ export async function findLatexSource(input: {
     const source = await NodeFSP.readFile(file, "utf8").catch(() => null);
     const lines = source === null ? null : find(source);
     if (source === null || !lines) return;
+    places += lines.score === 0 ? 2 : 1;
     const isBetter =
       !best ||
       lines.score > best.score ||
@@ -319,13 +370,14 @@ export async function findLatexSource(input: {
     folder = parent;
   }
   const found = best as LatexSource | null;
-  return (
-    found && {
-      score: found.score,
-      path: found.path,
-      startLine: found.startLine,
-      endLine: found.endLine,
-      text: found.text,
-    }
-  );
+  if (!found || (needsOnlyOne && places !== 1)) return null;
+  return {
+    score: found.score,
+    path: found.path,
+    startLine: found.startLine,
+    endLine: found.endLine,
+    startColumn: found.startColumn,
+    endColumn: found.endColumn,
+    text: found.text,
+  };
 }
