@@ -3501,13 +3501,21 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   await discard();
   expect(files()).toEqual(["before.pdf"]);
 
+  const pasteCopied = () =>
+    comment
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
+      );
   await openComment();
-  comment
-    .element()
-    .dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
-    );
+  pasteCopied();
   await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "copied.pdf"]));
+  pasteCopied();
+  const labels = () => comment.element().textContent.split("copied.pdf").length - 1;
+  await vi.waitFor(() => expect(labels()).toBe(2));
+  await undo();
+  await vi.waitFor(() => expect(labels()).toBe(1));
+  expect(files()).toEqual(["before.pdf", "copied.pdf"]);
   await undo();
   await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
   await redo();

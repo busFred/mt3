@@ -1727,6 +1727,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    contextRecords,
     movesPastedFiles: props.movesPastedFiles,
     listAssist,
     hasSuggestions: suggestionListId !== undefined,
@@ -1898,12 +1899,13 @@ function ComposerPromptEditorTiptapInner(
 
   const capturedPastes = useRef(new WeakMap<ClipboardEvent, PastedComposerClipboard>());
 
-  const importPasted = (paste: PastedComposerClipboard) =>
-    importPastedComposerText(
-      paste,
-      readCallbacks().importContextFragment,
-      readCallbacks().movesPastedFiles,
-    );
+  const importPasted = (paste: PastedComposerClipboard) => {
+    const { importContextFragment, movesPastedFiles, contextRecords } = readCallbacks();
+    const imported = importPastedComposerText(paste, importContextFragment, movesPastedFiles);
+    // What was there before the paste does not leave with its undo.
+    const pictureIds = imported.pictureIds.filter((id) => !contextRecords.has(id));
+    return { ...imported, pictureIds };
+  };
 
   /** `newLineAt` inserts on a fresh line created at that block boundary, in the same undo step. */
   const insertClipboardText = (
