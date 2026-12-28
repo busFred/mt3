@@ -48,6 +48,8 @@ const DIVISION_COST = 2_500;
 const NEXT_DIVISION_COST = 6_000;
 const CODE_GAP_COST = 50_000;
 const SHORT_LINE_COST = 2_000_000;
+// High enough that a line is rather loose than its neighbor much shorter.
+const SHORTNESS_COST = 2;
 const LONE_LAST_WORD_COST = 3_000;
 
 const endsDivided = (box: TextBox) => box.breakAfter === "hyphen" || box.breakAfter === "dash";
@@ -126,7 +128,10 @@ function lineCost(fit: Fit, isLast: boolean, boxCount: number, isFirst: boolean,
   }
   if (fit.growth < -SPACE_SHRINK - 1e-6) return Infinity;
   if (staysShort(fit)) {
-    return SHORT_LINE_COST * (1 + fit.room / column / 2) + (fit.startsInCode ? CODE_GAP_COST : 0);
+    return (
+      SHORT_LINE_COST * (1 + (SHORTNESS_COST * fit.room) / column) +
+      (fit.startsInCode ? CODE_GAP_COST : 0)
+    );
   }
   const strain = Math.abs(fit.growth < 0 ? fit.growth / 0.3 : fit.growth / 0.6);
   return (1 + 100 * strain ** 3) ** 2;
