@@ -464,7 +464,7 @@ export function useQueuedRunEdit(input: {
     const copyIds = machineFileCopyIds(context?.records);
     const isOwn = ({ id }: ChatAttachment) => !copyIds.has(id);
     const threadRef = { environmentId, threadId: activeThreadId };
-    const openedMessageUpdatedAt = resume ? readOpenedAt(target) : message?.updatedAt;
+    const openedMessageUpdatedAt = (resume ? readOpenedAt(target) : null) ?? message?.updatedAt;
     if (!resume) rememberOpenedAt(target, openedMessageUpdatedAt);
     queuedRunEdits.begin(
       editKey,

@@ -16562,6 +16562,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Queued run ${queuedRun.id} has no user message.`,
       });
     }
+    // Only an app that can't hold a message, such as the official phone app, sends no opening time.
+    if (command.openedMessageUpdatedAt === undefined && isRunBeingEdited(queuedRun)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This message is open for editing on another device.",
+      });
+    }
     if (
       command.openedMessageUpdatedAt !== undefined &&
       !DateTime.Equivalence(command.openedMessageUpdatedAt, queuedMessage.updatedAt)

@@ -282,7 +282,7 @@ describe("Spec: Queue and Holds", () => {
 
         Story.when(
           end === "save"
-            ? Thread.editQueued(t1, 0, { text: "NEW" })
+            ? Thread.editQueued(t1, 0, { text: "NEW", opened: "now" })
             : end === "cancel"
               ? Thread.holdForEdit(t1, 0, false)
               : end === "remove"
@@ -418,6 +418,8 @@ describe("Spec: Queue and Holds", () => {
       Story.when(Thread.holdForEdit(t1, 0)),
       Story.when(Thread.editQueued(t1, 0, { text: "AGENT", unlessEdited: true })),
       Story.rejected("OrchestratorCommandRejectedError", /is editing this queued message/),
+      Story.when(Thread.editQueued(t1, 0, { text: "PHONE" })),
+      Story.rejected("OrchestratorCommandRejectedError", /open for editing on another device/),
       Story.when(Thread.editQueued(t1, 0, { text: "NEW", opened: "now" })),
       Story.when(Thread.editQueued(t1, 0, { text: "STALE", opened: "before" })),
       Story.rejected("OrchestratorCommandRejectedError", /was changed since it was opened/),
