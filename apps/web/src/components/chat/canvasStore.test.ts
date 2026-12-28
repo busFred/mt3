@@ -247,8 +247,8 @@ it("adds a column once the content is higher than the ones before it, and is slo
     1, 1, 1, 2, 2, 3,
   ]);
   // A line more or less does not move the chat to and fro.
-  expect(filled(850, 2)).toBe(2);
-  expect(filled(700, 2)).toBe(1);
+  expect(filled(961, 2)).toBe(2);
+  expect(filled(960, 2)).toBe(1);
   expect(filled(9200, 1)).toBe(10);
   // A chat that is not laid out yet keeps what it had.
   expect(filledChatColumns(5000, 0, 2)).toBe(2);

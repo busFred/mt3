@@ -125,19 +125,17 @@ export function resolveChatColumns({
 
 /** What a message box and its margins cover of the last column, whatever is in it now. */
 const COVERED_PX = 140;
-/** Less than this share of a column scrolls instead of standing in a column that is almost empty. */
-const FILLED_SHARE = 0.25;
-/** A column goes only once its content would leave this share of the ones before it empty. */
-const EMPTY_SHARE = 0.15;
+/** A column joins once the content would fill this share of it, not for a single line. */
+const JOINS_AT = 0.25;
+/** It goes again below this share. Heights are only estimates while a chat opens. */
+const GOES_BELOW = 0.1;
 
 /** The columns that content of this height fills, or `shown` while it is close to that. */
 export function filledChatColumns(content: number, columnHeight: number, shown: number | null) {
   if (columnHeight <= 0) return shown;
-  const room = (count: number) => Math.max(1, count * columnHeight - COVERED_PX);
+  const reaches = (count: number, share: number) =>
+    content > Math.max(1, (count - 1 + share) * columnHeight - COVERED_PX);
   let count = 1;
-  while (count < MAX_CHAT_COLUMNS && content > room(count) + FILLED_SHARE * columnHeight)
-    count += 1;
-  return shown !== null && count < shown && content > room(shown - 1) * (1 - EMPTY_SHARE)
-    ? shown
-    : count;
+  while (count < MAX_CHAT_COLUMNS && reaches(count + 1, JOINS_AT)) count += 1;
+  return shown !== null && count < shown && reaches(shown, GOES_BELOW) ? shown : count;
 }
