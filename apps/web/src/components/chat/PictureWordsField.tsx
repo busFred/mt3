@@ -1,6 +1,7 @@
 import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
 import { type ClipboardEvent, type KeyboardEvent, type RefObject, use } from "react";
 
+import { cn } from "../../lib/utils";
 import { Textarea } from "../ui/textarea";
 import { type OptionNoteTools, OptionNoteToolsContext } from "./OptionNoteBox";
 import { type NoteMentions, useNoteMentions } from "./useNoteMentions";
@@ -34,8 +35,7 @@ function FieldWithMentions({
 }: PictureWordsFieldProps & { tools: OptionNoteTools }) {
   const { inputRef, words, onChange, onNewPictures } = props;
   const set = (next: string, cursor: number) => {
-    if (next.length > PICTURE_WORDS_MAX_CHARS) return;
-    onChange(next);
+    onChange(next.slice(0, PICTURE_WORDS_MAX_CHARS));
     inputRef.current?.ownerDocument.defaultView?.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(cursor, cursor);
@@ -116,6 +116,20 @@ function Field({
         onKeyDown={onKeyDown}
         {...(onPaste && { onPaste })}
       />
+      {words.length >= PICTURE_WORDS_MAX_CHARS * 0.8 ? (
+        <span
+          className={cn(
+            "self-end text-xs tabular-nums",
+            words.length >= PICTURE_WORDS_MAX_CHARS
+              ? "text-destructive-foreground"
+              : words.length >= PICTURE_WORDS_MAX_CHARS * 0.9
+                ? "text-warning-foreground"
+                : "text-muted-foreground",
+          )}
+        >
+          {words.length.toLocaleString("en-US")} / {PICTURE_WORDS_MAX_CHARS.toLocaleString("en-US")}
+        </span>
+      ) : null}
       {mentions?.menu}
     </>
   );
