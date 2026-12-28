@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  drawPseudocodeFormulas,
   MAX_PSEUDOCODE_BYTES,
   MAX_PSEUDOCODE_DEPTH,
   MAX_PSEUDOCODE_FORMULAS,
@@ -171,15 +172,35 @@ describe("readPseudocode", () => {
 
   it("refuses text without an algorithm and text over a limit", () => {
     expect(() => read("  % only a comment\n")).toThrow("no algorithm lines");
+    expect(() => read("for each x\n  print \\n")).toThrow("no algorithm lines");
+    expect(() => read(`\\State $${"x".repeat(5000)}$`)).toThrow("a formula longer");
+    expect(() => read(String.raw`\State $\def\a{xx}\a$`)).toThrow("defines a command");
+    expect(plain(read(String.raw`\State $\defeq \left($`).rows[0]!.content)).toContain("defeq");
     expect(() => read("x".repeat(MAX_PSEUDOCODE_BYTES + 1))).toThrow("KiB");
     expect(() => read("\\STATE\n".repeat(MAX_PSEUDOCODE_LINES + 1))).toThrow("lines");
-    expect(() => read("$x$".repeat(MAX_PSEUDOCODE_FORMULAS + 1))).toThrow("formulas");
+    expect(() => read("\\State " + "$x$".repeat(MAX_PSEUDOCODE_FORMULAS + 1))).toThrow("formulas");
     for (const open of ["\\IF{a}", "\\If{a}{"]) {
       expect(() => read(open.repeat(MAX_PSEUDOCODE_DEPTH + 1))).toThrow("deep");
       expect(() => read(open.repeat(MAX_PSEUDOCODE_DEPTH))).not.toThrow();
     }
     const repeated = `\\SetKw{A}{${"x".repeat(1000)}}${"\\A".repeat(60_000)}`;
     expect(() => read(repeated)).toThrow("typeset");
+  });
+
+  it("reads a caption with a short one for lists", () => {
+    expect(plain(read(String.raw`\caption[Short]{Detailed}\State x`).caption)).toBe("Detailed");
+  });
+
+  it("draws each formula once, and refuses more than a page can show", () => {
+    const drawn: Array<string> = [];
+    const draw = (elements: number) => (tex: string) => {
+      drawn.push(tex);
+      return "<b></b>".repeat(elements);
+    };
+    const algorithm = read(String.raw`\caption{$a$}\If{$b$}\State \textbf{$a$}\EndIf`);
+    expect([...drawPseudocodeFormulas(algorithm, draw(1)).keys()]).toEqual(["a", "b"]);
+    expect(drawn).toEqual(["a", "b"]);
+    expect(() => drawPseudocodeFormulas(algorithm, draw(20_000))).toThrow("formulas");
   });
 
   it("gets through hostile text", () => {

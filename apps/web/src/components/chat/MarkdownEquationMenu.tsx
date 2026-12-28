@@ -74,12 +74,15 @@ export function useEquationMenu() {
     event.preventDefault();
     event.stopPropagation();
     const source = equationSource(element);
-    const inDialog = element.closest("[data-slot=dialog-popup]") !== null;
+    // Not in its own dialog, nor in an algorithm, whose formulas are not drawn as pictures.
+    const canEnlarge =
+      element.closest("[data-slot=dialog-popup]") === null &&
+      element.querySelector(":scope > svg") !== null;
     void api.contextMenu
       .show(
         [
-          ...(inDialog ? [] : [{ id: "enlarge", label: gt`Enlarge` }]),
-          { id: "latex", label: gt`Copy LaTeX`, separatorBefore: !inDialog },
+          ...(canEnlarge ? [{ id: "enlarge", label: gt`Enlarge` }] : []),
+          { id: "latex", label: gt`Copy LaTeX`, separatorBefore: canEnlarge },
           { id: "dollars", label: gt`Copy LaTeX with $ signs` },
           { id: "mathml", label: gt`Copy MathML` },
         ],

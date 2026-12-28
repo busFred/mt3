@@ -200,6 +200,30 @@ describe("copying rendered links", () => {
   });
 });
 
+describe("copying a drawn algorithm", () => {
+  it("gives its LaTeX, and the words of a part with the LaTeX of their formulas", () => {
+    const latex = "\\begin{algorithm}\n\\State let $x$ be\n\\end{algorithm}\n";
+    const root = document.createElement("div");
+    root.innerHTML = `<p>Intro</p><div data-markdown-pseudocode="" data-markdown-copy="${latex}"><div><span>let </span><span data-markdown-math="inline" data-markdown-copy="\\(x\\)"><i>x</i></span><span> be</span></div></div>`;
+    document.body.append(root);
+    const row = root.querySelector("[data-markdown-pseudocode] > div")!;
+    const copy = (start: Node, end: Node) => {
+      const range = document.createRange();
+      range.setStart(start, 0);
+      range.setEnd(end, end.childNodes.length);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return chatMarkdownClipboardPayload(selection);
+    };
+    const whole = copy(root, root);
+    expect(whole?.text).toBe(`Intro\n\n${latex.trim()}`);
+    expect(whole?.html).toContain(`<pre><code>${latex.trim()}</code></pre>`);
+    expect(copy(row, row)?.text).toBe("let \\(x\\) be");
+    root.remove();
+  });
+});
+
 describe("copying a selection with a diagram at its edge", () => {
   const diagramSource = "```mermaid\ngraph TD\n```";
   it.each([

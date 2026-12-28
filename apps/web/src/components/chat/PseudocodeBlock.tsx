@@ -1,6 +1,6 @@
 import { T, Var } from "gt-react";
 import katex from "katex";
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { createContext, Fragment, type CSSProperties, type ReactNode, use } from "react";
 
 import "katex/dist/katex.min.css";
 import "../../fonts/latin-modern/latin-modern.css";
@@ -14,15 +14,28 @@ import {
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import {
-  type Pseudocode,
+  drawPseudocodeFormulas,
   type PseudocodeInline,
   type PseudocodeRow,
   readPseudocode,
 } from "@t3tools/shared/pseudocode";
 
-function read(source: string, math: boolean): Pseudocode | string {
+const drawFormula = (tex: string) =>
+  katex.renderToString(tex, {
+    throwOnError: false,
+    errorColor: "var(--destructive)",
+    trust: false,
+    strict: "ignore",
+    maxSize: 20,
+    maxExpand: 1000,
+  });
+
+const FormulasContext = createContext<ReadonlyMap<string, string>>(new Map());
+
+function read(source: string, math: boolean) {
   try {
-    return readPseudocode(source, { math });
+    const algorithm = readPseudocode(source, { math });
+    return { algorithm, formulas: drawPseudocodeFormulas(algorithm, drawFormula) };
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -43,51 +56,54 @@ export default function PseudocodeBlock({
 }) {
   const family = useClientSettings((settings) => settings.fontFamilyPseudocode).trim();
   const size = useClientSettings((settings) => settings.fontSizePseudocode);
-  const algorithm = read(source, math);
-  if (typeof algorithm === "string") {
+  const result = read(source, math);
+  if (typeof result === "string") {
     return (
       <>
         <div className="px-3 pt-1 text-xs text-destructive">
           <T>
-            Unable to draw this algorithm: <Var>{algorithm}</Var>
+            Unable to draw this algorithm: <Var>{result}</Var>
           </T>
         </div>
         {children}
       </>
     );
   }
+  const { algorithm, formulas } = result;
   const digits = String(algorithm.rows.findLast((row) => row.number !== null)?.number ?? "").length;
   return (
-    <div
-      className="overflow-x-auto px-3 pt-1 pb-3 leading-normal text-(--code-foreground)"
-      data-thread-find-ignore
-      data-markdown-pseudocode=""
-      data-markdown-copy={copyMarkdown}
-      style={
-        {
-          "--numbers": `${Math.max(2, digits) * 0.36}em`,
-          // KaTeX enlarges its letters for the text of other fonts. They are Latin Modern's own.
-          "--math-size": family === "" ? "1em" : "1.21em",
-          "--mono-font": family === "" ? '"Latin Modern Mono"' : "var(--font-mono)",
-          fontFamily: appearanceFontStack(family, `"${PSEUDOCODE_FONT_FAMILY}", serif`),
-          fontSize: size === null ? `${pseudocodeFontScale(family)}em` : `${size}px`,
-        } as CSSProperties
-      }
-    >
-      <div className="border-t-2 border-b border-current" style={{ paddingBlock: "0.2em" }}>
-        <strong>
-          <T>Algorithm</T> <span className="before:content-[counter(algorithm)]" />
-          {algorithm.caption.length === 0 ? null : ":"}
-        </strong>{" "}
-        <Inline nodes={algorithm.caption} />
+    <FormulasContext value={formulas}>
+      <div
+        className="overflow-x-auto px-3 pt-1 pb-3 leading-normal text-(--code-foreground)"
+        data-thread-find-ignore
+        data-markdown-pseudocode=""
+        data-markdown-copy={copyMarkdown}
+        style={
+          {
+            "--numbers": `${Math.max(2, digits) * 0.36}em`,
+            // KaTeX enlarges its letters for the text of other fonts. They are Latin Modern's own.
+            "--math-size": family === "" ? "1em" : "1.21em",
+            "--mono-font": family === "" ? '"Latin Modern Mono"' : "var(--font-mono)",
+            fontFamily: appearanceFontStack(family, `"${PSEUDOCODE_FONT_FAMILY}", serif`),
+            fontSize: size === null ? `${pseudocodeFontScale(family)}em` : `${size}px`,
+          } as CSSProperties
+        }
+      >
+        <div className="border-t-2 border-b border-current" style={{ paddingBlock: "0.2em" }}>
+          <strong>
+            <T>Algorithm</T> <span className="before:content-[counter(algorithm)]" />
+            {algorithm.caption.length === 0 ? null : ":"}
+          </strong>{" "}
+          <Inline nodes={algorithm.caption} />
+        </div>
+        <div className="border-b-2 border-current" style={{ paddingBlock: "0.3em" }}>
+          {algorithm.rows.map((row, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- a changed source is read again as a whole
+            <Row key={index} row={row} verticalLines={algorithm.verticalLines} />
+          ))}
+        </div>
       </div>
-      <div className="border-b-2 border-current" style={{ paddingBlock: "0.3em" }}>
-        {algorithm.rows.map((row, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- a changed source is read again as a whole
-          <Row key={index} row={row} verticalLines={algorithm.verticalLines} />
-        ))}
-      </div>
-    </div>
+    </FormulasContext>
   );
 }
 
@@ -178,19 +194,12 @@ function Inline({ nodes }: { nodes: ReadonlyArray<PseudocodeInline> }): ReactNod
 }
 
 function Formula({ tex }: { tex: string }) {
+  const markup = use(FormulasContext).get(tex) ?? "";
   return (
     <span
-      ref={(element) => {
-        if (element === null) return;
-        katex.render(tex, element, {
-          throwOnError: false,
-          errorColor: "var(--destructive)",
-          trust: false,
-          strict: "ignore",
-          maxSize: 20,
-          maxExpand: 1000,
-        });
-      }}
+      data-markdown-math="inline"
+      data-markdown-copy={`\\(${tex}\\)`}
+      dangerouslySetInnerHTML={{ __html: markup }}
     />
   );
 }

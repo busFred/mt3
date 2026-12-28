@@ -40,8 +40,20 @@ describe("fenceLatexAlgorithms", () => {
     }
   });
 
+  it("gets through a long line of spaces", () => {
+    const text = `${" ".repeat(200_000)}x\n${ALGORITHM}`;
+    // A minute with a search that goes back for each space, far over the time a test has.
+    expect(fenceLatexAlgorithms(text)).toContain("~~~~~~~algorithm");
+  });
+
   it("fences one that is still being written", () => {
     const text = "\\begin{algorithm}\n\n\\State x";
     expect(fenceLatexAlgorithms(text, true)).toBe("~~~~~~~algorithm \n\n\\State x");
+  });
+
+  it("leaves pseudocode in plain words an ordinary code block", () => {
+    const block = { language: "pseudocode", text: "", start: undefined, isClosed: true };
+    expect(pseudocodeSource({ ...block, code: "for each x\n  visit(x)\n" })).toBeNull();
+    expect(pseudocodeSource({ ...block, code: "\\State x\n" })).toMatchObject({ isFenced: true });
   });
 });
