@@ -279,6 +279,7 @@ export const CLIENT_SETTING_TRAVEL = {
   // Hides emails and keys on screen.
   broadcastMode: "power",
   mathRenderingEnabled: "shared",
+  justifiedText: "shared",
   // Kept in the app's storage, not in its settings file.
   theme: "shared",
   appearanceMode: "shared",

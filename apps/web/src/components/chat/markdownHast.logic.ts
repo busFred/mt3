@@ -15,6 +15,14 @@ export function plainHastText(node: unknown): string | null {
     ) {
       return child.value;
     }
+    // The element that `justifiedTree` puts around text.
+    if (
+      child?.type === "element" &&
+      child.properties?.dataJustifyText !== undefined &&
+      child.children.length === 1
+    ) {
+      return plainHastText(child);
+    }
     return null;
   });
   return parts.every((part) => part !== null) ? parts.join("") : null;

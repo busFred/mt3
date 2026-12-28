@@ -284,6 +284,15 @@ export const LOOK_GROUP = {
               differs: "computer",
             },
             {
+              id: "justified-text",
+              name: msg("Justified text"),
+              help: msg(
+                "Agents' answers have even edges on both sides, as in a book. Long words may be divided.",
+              ),
+              differs: "computer",
+              keywords: [msg("justify block alignment hyphen hyphenation")],
+            },
+            {
               id: "math-rendering",
               name: msg("Show math"),
               help: msg("Displays formulas instead of their source text."),

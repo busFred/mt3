@@ -1,0 +1,203 @@
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
+import { expect, it, vi } from "vite-plus/test";
+
+import "~/index.css";
+import { render, type Screen } from "../../../../test/render";
+import { readAloudController } from "../../../speech/readAloud";
+import { hoverReadAloudWord, readAloudHighlightRoot } from "../../../speech/readAloudHighlight";
+import ChatMarkdown from "../../ChatMarkdown";
+import { collectFindRuns } from "../threadFindHighlights";
+
+const WORDS =
+  "The reconnection problem is considered fixed. When the laptop woke up, the client kept its old subscription and waited for events that the server had already stopped sending, so the conversation looked frozen until somebody reloaded the window.";
+const ANSWER = `${WORDS}
+
+It **now notices the interruption immediately**, asks \`resumeFrom()\` for everything after the last sequence number, and is described in [the notes about connections between machines](https://example.com/notes) and in \`src/connectionManager.ts\`, which has considerably more *background information about reconnecting* than this.
+
+- **Waking up:** the subscription is considered interrupted after fifteen seconds without a heartbeat, notwithstanding an apparently healthy socket.
+  - A nested entry that is comfortably longer than the column, so that it also needs several lines to be shown.
+- [ ] Compatibility: older servers ignore the additional parameter and answer with a complete snapshot, as before.
+
+1. ${WORDS}
+
+> [!NOTE]
+> ${WORDS}
+
+## A heading that is certainly longer than the narrow column of this test
+
+| Name | Meaning |
+| --- | --- |
+| one | ${WORDS} |
+`;
+
+function answer(text: string, props: Partial<Parameters<typeof ChatMarkdown>[0]> = {}) {
+  return (
+    <div style={{ width: 380 }}>
+      <ChatMarkdown cwd="/tmp/project" text={text} justified {...props} />
+    </div>
+  );
+}
+
+const rootOf = (screen: Screen) => screen.container.querySelector<HTMLElement>(".chat-markdown")!;
+const justified = (screen: Screen) => [
+  ...rootOf(screen).querySelectorAll<HTMLElement>("[data-justified]"),
+];
+const waitUntilFitted = (screen: Screen, count = 1) =>
+  vi.waitFor(() => expect(justified(screen).length).toBeGreaterThanOrEqual(count));
+
+/** Without the ids of the hints, which are new in each copy. */
+const withoutIds = (html: string) => html.replaceAll(/base-ui-_r_\w+_/g, "id");
+
+function textPoint(root: Element, offset: number): [Node, number] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  for (let node = walker.nextNode() as Text; ; node = walker.nextNode() as Text) {
+    if (left <= node.length) return [node, left];
+    left -= node.length;
+  }
+}
+
+/** The text at the end of each line but the last. */
+function lineEnds(block: HTMLElement): string[] {
+  return [...block.querySelectorAll('wbr[data-justify-part], [data-justify-part="hyphen"]')].map(
+    (mark) => {
+      const range = document.createRange();
+      range.setStart(block, 0);
+      range.setEndBefore(mark);
+      return range.toString();
+    },
+  );
+}
+
+it("copies, finds and reads the same as plain text", async () => {
+  await using plain = await render(answer(ANSWER, { justified: false }));
+  await using screen = await render(answer(ANSWER));
+  await waitUntilFitted(screen, 7);
+  const [before, after] = [rootOf(plain), rootOf(screen)];
+  expect(after.textContent).toBe(before.textContent);
+  expect(collectFindRuns(after).map((run) => run.text)).toEqual(
+    collectFindRuns(before).map((run) => run.text),
+  );
+  expect(before.querySelector("[data-justify], [data-justify-text]")).toBeNull();
+  expect(after.querySelectorAll("table [data-justify], h2 [data-justify-text]")).toHaveLength(0);
+
+  const selection = getSelection()!;
+  const copied = (root: HTMLElement, from: number, to: number) => {
+    selection.setBaseAndExtent(...textPoint(root, from), ...textPoint(root, to));
+    return { payload: copiedPayload(), text: selection.toString() };
+  };
+  const copiedPayload = () => {
+    const { html, ...rest } = chatMarkdownClipboardPayload(selection)!;
+    return { ...rest, html: withoutIds(html) };
+  };
+  const { length } = before.textContent;
+  for (let from = 3; from < length - 60; from += 97) {
+    for (const size of [9, 55, 400]) {
+      const to = Math.min(length, from + size);
+      expect(copied(after, from, to)).toEqual(copied(before, from, to));
+    }
+  }
+  selection.selectAllChildren(before);
+  const whole = copiedPayload();
+  selection.selectAllChildren(after);
+  expect(copiedPayload()).toEqual(whole);
+});
+
+it("fills its lines without wide gaps and goes back to plain text", async () => {
+  await using plain = await render(answer(ANSWER, { justified: false }));
+  await using screen = await render(answer(ANSWER));
+  await waitUntilFitted(screen, 7);
+  const range = document.createRange();
+  for (const block of justified(screen)) {
+    const { right } = block.getBoundingClientRect();
+    range.selectNodeContents(block);
+    expect(range.getBoundingClientRect().right).toBeLessThanOrEqual(right + 1);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text) {
+      const font = getComputedStyle(node.parentElement!);
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+      const normal = context.measureText(" ").width;
+      for (const { index } of node.data.matchAll(/ /g)) {
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        expect(range.getBoundingClientRect().width).toBeLessThanOrEqual(2 * normal + 0.1);
+      }
+    }
+  }
+  await screen.rerender(answer(ANSWER, { justified: false }));
+  expect(withoutIds(rootOf(screen).innerHTML)).toBe(withoutIds(rootOf(plain).innerHTML));
+});
+
+it("keeps shown lines and a selection in them while text arrives", async () => {
+  const words = `${WORDS} It now ${WORDS}`.split(" ");
+  const part = (count: number) =>
+    answer(`${WORDS}\n\n${words.slice(0, count).join(" ")}`, {
+      isStreaming: true,
+      streamingId: "reply",
+    });
+  await using screen = await render(part(20));
+  await waitUntilFitted(screen, 2);
+  getSelection()!.setBaseAndExtent(
+    ...textPoint(rootOf(screen), 20),
+    ...textPoint(rootOf(screen), 90),
+  );
+  const selected = getSelection()!.toString();
+  let ends = lineEnds(justified(screen)[1]!);
+  for (let count = 21; count <= words.length; count += 3) {
+    await screen.rerender(part(count));
+    const next = lineEnds(justified(screen)[1]!);
+    expect(next.slice(0, ends.length)).toEqual(ends);
+    ends = next;
+  }
+  expect(ends.length).toBeGreaterThan(5);
+  expect(getSelection()!.toString()).toBe(selected);
+});
+
+it("lets React change links and code inside a fitted paragraph", async () => {
+  const text = (label: string, code: string) =>
+    `The change is described in considerable detail in [${label}](https://example.com/notes) and in \`${code}\`, which takes the last acknowledged number and returns **the missing events** or a complete snapshot.`;
+  await using screen = await render(answer(text("the notes", "resume")));
+  await waitUntilFitted(screen);
+  for (const [label, code] of [
+    ["the considerably longer notes about connections", "src/notes.ts"],
+    ["notes", "resume from there"],
+    ["**bold** notes", "src/notes.ts"],
+  ] as const) {
+    const next = text(label, code);
+    await screen.rerender(answer(next));
+    await using fresh = await render(answer(next, { justified: false }));
+    expect(rootOf(screen).textContent).toBe(rootOf(fresh).textContent);
+    expect(justified(screen)).toHaveLength(1);
+  }
+  await screen.rerender(answer("Gone."));
+  expect(rootOf(screen).textContent).toBe("Gone.");
+});
+
+it("points Read Aloud at a whole word from either side of its hyphen", async () => {
+  using _spy = vi.spyOn(readAloudController, "isReading").mockReturnValue(true);
+  await using screen = await render(
+    <div ref={readAloudHighlightRoot("reply")}>{answer(ANSWER, { speechOffsets: true })}</div>,
+  );
+  await waitUntilFitted(screen, 7);
+  const hyphens = rootOf(screen).querySelectorAll('[data-justify-part="hyphen"]');
+  expect(hyphens.length).toBeGreaterThan(0);
+  const pointed = (node: Node, offset: number) => {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + 1);
+    const { left, top, width, height } = range.getBoundingClientRect();
+    const [clientX, clientY] = [left + width / 2, top + height / 2];
+    const target = document.elementFromPoint(clientX, clientY)!;
+    hoverReadAloudWord("reply", { target, clientX, clientY } as unknown as MouseEvent);
+    return [...CSS.highlights.get("t3-read-aloud-hover")!].map(String);
+  };
+  for (const hyphen of hyphens) {
+    const [before, after] = [hyphen.previousSibling!, hyphen.nextSibling!];
+    const text = before.firstChild ?? before;
+    const start = /[^ ]+$/.exec(before.textContent!)![0];
+    const end = /^[^ ]+/.exec(after.textContent!)![0];
+    expect(pointed(text, text.textContent!.length - 1)).toEqual([start + end]);
+    expect(pointed(after.firstChild ?? after, 0)).toEqual([start + end]);
+  }
+});

@@ -108,6 +108,8 @@ import {
   renderCodexInlineDirectivesAsMarkdown,
 } from "../markdown/markdownText";
 import { renderSkillInlineMarkdownChildren } from "./chat/SkillInlineText";
+import { justifiedTree } from "./chat/justifiedText/justifiedTree";
+import { useJustifiedText } from "./chat/justifiedText/useJustifiedText";
 import {
   resolveMarkdownMediaPreview,
   type ExpandedImagePreview,
@@ -317,6 +319,8 @@ interface ChatMarkdownProps {
   skills?: ReadonlyArray<ProviderMentionSkill>;
   className?: string;
   lineBreaks?: boolean;
+  /** Sets paragraphs and list items in lines of even length. */
+  justified?: boolean;
   parseRawHtml?: boolean;
   onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   onRunShellCommand?: ((command: string) => void) | undefined;
@@ -788,6 +792,7 @@ function useChatMarkdownState(
     headingLevelOffset = 0,
     sourceControlContent = false,
     sourceControlMediaRepository,
+    justified = false,
   }: ChatMarkdownProps,
   streamingBlocks: MarkdownStreamBlocks | null | undefined,
 ) {
@@ -1410,6 +1415,7 @@ function useChatMarkdownState(
     workspaceMutationId,
     inlineCodeFileLinkMetaByText,
     inline,
+    justified,
     mathEnabled,
     pseudocodeEnabled,
     isStreaming,
@@ -1528,6 +1534,9 @@ function MarkdownCode({
   );
 }
 
+/** React makes the text around chips itself, so such a paragraph is never justified. */
+const PLAIN_PARAGRAPH = { "data-justify": undefined };
+
 const CHAT_MARKDOWN_COMPONENTS = {
   h1: markdownHeadingRenderer(1),
   h2: markdownHeadingRenderer(2),
@@ -1548,7 +1557,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   p: function MarkdownParagraph({ node: _node, children, ...props }) {
     const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
     return (
-      <p {...props}>
+      <p {...props} {...PLAIN_PARAGRAPH}>
         {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
       </p>
     );
@@ -1592,7 +1601,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   li: function MarkdownListItem({ node: _node, children, ...props }) {
     const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
     return (
-      <li {...props}>
+      <li {...props} {...PLAIN_PARAGRAPH}>
         {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
       </li>
     );
@@ -1654,6 +1663,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       markdownFileLinkMetaByHref,
       sourceControlContent,
       threadRef,
+      justified,
       openMarkdownMedia,
       openChangeRequestLink,
       startDeferredLinkOpen,
@@ -1979,7 +1989,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
           }}
         >
           {faviconHost && hasText && !isPullRequestAutolink ? (
-            <MarkdownExternalLinkContent host={faviconHost} plainText={plainHastText(node)}>
+            <MarkdownExternalLinkContent
+              host={faviconHost}
+              plainText={plainHastText(node)}
+              ownText={justified}
+            >
               {linkChildren}
             </MarkdownExternalLinkContent>
           ) : (
@@ -2536,12 +2550,15 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
     homeDirectory,
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
+    justified,
     onTaskListChange,
     skills,
     sourceControlContent,
   } = state;
   const options: MarkdownIslandOptions = {
     components: CHAT_MARKDOWN_COMPONENTS,
+    // Its own component would make the text of the paragraphs in it with React.
+    rendersInside: (node) => justified && node.tagName === "blockquote",
     variant: String(headingLevelOffset),
     // The inline code map only holds spans the resolver below accepts, so it cannot change an island.
     islandInputs: [
@@ -2636,7 +2653,10 @@ const MarkdownSource = memo(function MarkdownSource({
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+        ? renderHastWithIslands(
+            islandState.justified ? justifiedTree(entry.tree) : entry.tree,
+            markdownIslandOptions(islandState),
+          )
         : render.element(entry)}
     </ChatMarkdownTextContext>
   );
@@ -2721,6 +2741,10 @@ function ChatMarkdown({
       { text, tree, inline, ...props },
       canSplitStreamingBlocks ? streamingBlocks : undefined,
     );
+  useJustifiedText(markdownRef, {
+    enabled: componentState.justified,
+    streamed: keepBlocks === true,
+  });
   const { openEquationMenu, equationDialog } = useEquationMenu();
   const searching = use(MarkdownFindContext);
   const Root = inline ? "span" : "div";

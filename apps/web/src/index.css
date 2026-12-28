@@ -2527,6 +2527,28 @@ code {
   text-decoration: none;
 }
 
+/* Justified text: a line ends only at the marks that justifiedText/ puts in, and the browser fills
+   it. The mark inside a word is drawn here, so that no search, copy or voice meets the hyphen. */
+.chat-markdown [data-justified] {
+  text-align: justify;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.chat-markdown [data-justified] > :is(blockquote, div, dl, ol, p, section, table, ul) {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.chat-markdown [data-justify-part="hyphen"]::before {
+  content: "-\200B" / "";
+  letter-spacing: 0;
+  white-space: normal;
+}
+
 /* Triple-click selection stops at block-level boxes, flex items included, so file chips in
    prose stay inline-level down to the icon and label. Chromium also stops it at
    draggable="true" (desktop native file drags) unless user-select is set back to text. */

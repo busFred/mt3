@@ -1,13 +1,20 @@
 import type { Element, ElementContent, Properties, Root, RootContent } from "hast";
 import { find, html as htmlSchema, svg as svgSchema } from "property-information";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
-import { createElement, Fragment as ReactFragment, type ReactNode } from "react";
+import {
+  type ComponentType,
+  createElement,
+  Fragment as ReactFragment,
+  type ReactNode,
+} from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
 export interface MarkdownIslandOptions {
   readonly components: Partial<Components>;
   /** Elements that need their React component; everything else renders as static HTML. */
   readonly isIsland: (node: Element) => boolean;
+  /** Islands whose children render as they would outside one. */
+  readonly rendersInside?: (node: Element) => boolean;
   /** What a static element's component would have added, or the node itself when nothing. */
   readonly staticElement: (node: Element) => Element;
   /** Separates static HTML that `staticElement` renders differently, such as a heading offset. */
@@ -149,6 +156,14 @@ function renderContent(
   if (node.type === "text") return node.value;
   if (node.type !== "element") return null;
   if (plan.islands.has(node)) {
+    const component = options.components[node.tagName as "blockquote"];
+    if (component && options.rendersInside?.(node)) {
+      return createElement(
+        component as ComponentType<Record<string, unknown>>,
+        { ...shallowProps(node, options.components), node, key },
+        ...node.children.map((child, index) => renderContent(child, index, options, plan)),
+      );
+    }
     return createElement(
       ReactFragment,
       { key },
@@ -195,6 +210,7 @@ export function renderHastWithIslands(tree: Root, options: MarkdownIslandOptions
       if (island) {
         plan.islands.add(child);
         below = true;
+        if (options.rendersInside?.(child)) visit(child);
         continue;
       }
       if (visit(child)) {
