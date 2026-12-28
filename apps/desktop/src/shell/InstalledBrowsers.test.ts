@@ -47,6 +47,13 @@ describe("parseDesktopEntry", () => {
   it.each(["NoDisplay=true", "Hidden=true", "Terminal=true"])("leaves out %s", (line) => {
     assert.isNull(parseDesktopEntry(entry("firefox %u", line)));
   });
+
+  it("leaves out a command that puts the address inside a script", () => {
+    assert.isNull(parseDesktopEntry(entry('sh -c "firefox %u"')));
+    assert.deepStrictEqual(parseDesktopEntry(entry("browser --url=%u"))?.args(PAGE), [
+      `--url=${PAGE}`,
+    ]);
+  });
 });
 
 it("reads the browsers Windows lists, in any language", () => {

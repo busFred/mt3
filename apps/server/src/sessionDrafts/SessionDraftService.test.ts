@@ -418,7 +418,7 @@ it.effect("keeps unsent text for the other computers and refuses a box that is b
     yield* onServer(
       Effect.gen(function* () {
         const drafts = yield* SessionDraftService.SessionDraftService;
-        const { unsent, text, attachments } = yield* drafts.openUnsent({ threadId });
+        const { unsent, storedIds, text, attachments } = yield* drafts.openUnsent({ threadId });
         assert.deepInclude(unsent, { revision: 2, writer: "laptop", isEmpty: false });
         assert.strictEqual(text, "Half a sentence");
         assert.deepStrictEqual(
@@ -429,6 +429,9 @@ it.effect("keeps unsent text for the other computers and refuses a box that is b
           attachments.map(({ id }) => id),
           first.id,
         );
+        // Another computer sends its change without sending the unchanged file again.
+        assert.deepStrictEqual(storedIds, [first.id, second.id]);
+        yield* fileSystem.remove(path.join(attachmentsDir, `${first.id}.txt`));
         yield* drafts.saveUnsent({ ...save, revision: 2, text: "One", attachments: [first] });
         assert.deepStrictEqual(yield* keptFiles, [`${first.id}.txt`]);
         const emptied = yield* drafts.saveUnsent({ ...save, revision: 3, text: "" });

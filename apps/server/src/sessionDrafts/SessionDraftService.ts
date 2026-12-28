@@ -330,16 +330,18 @@ const make = Effect.gen(function* () {
     }
   });
 
+  // A decoding error would quote the draft, so it goes no further.
+  const readContent = (row: StoredContent) =>
+    decodeContent({ context: row.contextJson, attachments: row.attachmentsJson }).pipe(
+      Effect.mapError(() => failed("The stored draft cannot be read by this version.")),
+    );
+
   /** The draft's content with fresh uploads in the attachments folder, as the box has them. */
   const withFreshUploads = Effect.fn("SessionDraftService.withFreshUploads")(function* (
     row: StoredContent,
     folder: string,
   ) {
-    // A decoding error would quote the draft, so it goes no further.
-    const { attachments, context } = yield* decodeContent({
-      context: row.contextJson,
-      attachments: row.attachmentsJson,
-    }).pipe(Effect.mapError(() => failed("The stored draft cannot be read by this version.")));
+    const { attachments, context } = yield* readContent(row);
     const fresh = attachments.map((attachment) => ({
       ...attachment,
       id: ChatAttachmentId.make(
@@ -504,7 +506,12 @@ const make = Effect.gen(function* () {
     function* ({ threadId }) {
       const row = yield* readUnsent(threadId);
       if (row === undefined) return yield* changedElsewhere();
-      return { unsent: toUnsent(row), ...(yield* withFreshUploads(row, row.folder)) };
+      const { attachments } = yield* readContent(row);
+      return {
+        unsent: toUnsent(row),
+        storedIds: attachments.map(({ id }) => id),
+        ...(yield* withFreshUploads(row, row.folder)),
+      };
     },
     (effect, input) => locks.withLock(input.threadId, effect),
   );

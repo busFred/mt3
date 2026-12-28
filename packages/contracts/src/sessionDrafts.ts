@@ -10,6 +10,7 @@ import {
 } from "./baseSchemas.ts";
 import {
   ChatAttachment,
+  ChatAttachmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "./chatAttachment.ts";
@@ -128,6 +129,8 @@ export type SessionUnsentOpenInput = typeof SessionUnsentOpenInput.Type;
 /** The files are fresh uploads. */
 export const SessionUnsentOpenResult = Schema.Struct({
   unsent: SessionUnsent,
+  /** What the server calls each attachment it keeps. A box can save an unchanged file under it. */
+  storedIds: Schema.Array(ChatAttachmentId),
   text: Schema.String,
   context: Schema.optionalKey(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),

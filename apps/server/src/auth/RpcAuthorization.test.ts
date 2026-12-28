@@ -1322,7 +1322,7 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       [WS_METHODS.sessionDraftsRemove]: () => handle("remove", { id }),
       [WS_METHODS.sessionDraftsSaveUnsent]: () => handle("saveUnsent", unsent),
       [WS_METHODS.sessionDraftsOpenUnsent]: () =>
-        handle("openUnsent", { unsent, text: "", attachments: [] }),
+        handle("openUnsent", { unsent, storedIds: [], text: "", attachments: [] }),
     });
     const callAll = Effect.fn(function* (
       scopes: ReadonlyArray<AuthEnvironmentScope>,

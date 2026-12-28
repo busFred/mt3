@@ -32,7 +32,6 @@ import {
 } from "../../composerDraftStore";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  collectComposerContextReferences,
   machineFileCopyIds,
 } from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -48,7 +47,7 @@ import {
   waitForRevertedMessage,
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
-import { recallComposerMessage } from "./composerPromptHistory";
+import { type AttachmentChip, recallComposerMessage } from "./composerPromptHistory";
 import {
   asKnownContextRecord,
   fileContextReference,
@@ -237,7 +236,13 @@ export async function rewindToMessage(input: {
 
 type RestoredMessage =
   | { readonly error: string; readonly prompt?: never }
-  | { readonly error: null; readonly prompt: string; readonly promptBefore: string };
+  | {
+      readonly error: null;
+      readonly prompt: string;
+      readonly promptBefore: string;
+      /** The draft's files, by the id of the message's attachment they came from. */
+      readonly files: ReadonlyMap<string, ComposerImageAttachment | ComposerFileAttachment>;
+    };
 
 /**
  * Puts a message's text, mentions and attachments in a composer draft, below what it holds.
@@ -255,6 +260,7 @@ export async function restoreMessageToDraft(input: {
   readonly beforeWrite?: () => Promise<ReadonlyArray<string>>;
   /** The message takes the place of what the draft holds, unless this says no once the files are here. */
   readonly canReplace?: () => boolean;
+  readonly heldFiles?: ReadonlyMap<string, File>;
   /** The message was saved before it was sent, so its text comes back unchanged. */
   readonly isUnsent?: boolean;
 }): Promise<RestoredMessage> {
@@ -281,6 +287,7 @@ export async function restoreMessageToDraft(input: {
       environmentId,
       httpBaseUrl: connection.httpBaseUrl,
       createAssetUrl: input.createAssetUrl,
+      ...(input.heldFiles && { heldFiles: input.heldFiles }),
     });
     const store = useComposerDraftStore.getState();
     const draft = input.canReplace ? null : store.getComposerDraft(draftTarget);
@@ -315,7 +322,7 @@ export async function restoreMessageToDraft(input: {
     const records = message.context?.records ?? [];
     // Page annotations go back as drafts; the store replaces by id, so a held id gets a fresh one.
     const heldAnnotations = store.getComposerDraft(draftTarget)?.previewAnnotations ?? [];
-    const annotationChips = new Map<string, string>();
+    const annotationChips = new Map<string, AttachmentChip>();
     const annotationIdByScreenshot = new Map<string, string>();
     const previewAnnotations = records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -337,6 +344,7 @@ export async function restoreMessageToDraft(input: {
     const images: ComposerImageAttachment[] = [];
     const restoredFiles: ComposerFileAttachment[] = [];
     const chipsByAttachmentId = new Map<string, ComposerContextReference>();
+    const draftFiles = new Map<string, ComposerImageAttachment | ComposerFileAttachment>();
     files.forEach((file, index) => {
       const attachment = {
         // An annotation finds its screenshot by sharing its id.
@@ -355,22 +363,19 @@ export async function restoreMessageToDraft(input: {
           previewUrl: URL.createObjectURL(file),
         };
         images.push(image);
+        draftFiles.set(original.id, image);
         reference = imageContextReference(image);
       } else {
         const restoredFile = { ...attachment, type: "file" as const };
         restoredFiles.push(restoredFile);
+        if (original) draftFiles.set(original.id, restoredFile);
         reference = fileContextReference(restoredFile);
       }
       if (original) chipsByAttachmentId.set(original.id, reference);
     });
-    // The sent text names attachments by their old chip ids; point those chips at the copies.
-    const sentLabels = new Map(
-      collectComposerContextReferences(message.text).map(({ contextId, label }) => [
-        contextId,
-        label,
-      ]),
-    );
-    const attachmentChips = new Map([
+    // The sent text names attachments by their old chip ids; point those chips at the copies. Each
+    // mention keeps its own words.
+    const attachmentChips = new Map<string, AttachmentChip>([
       ...annotationChips,
       ...records.flatMap((record) => {
         const chip =
@@ -378,8 +383,12 @@ export async function restoreMessageToDraft(input: {
             ? chipsByAttachmentId.get(record.attachmentId)
             : undefined;
         if (chip === undefined) return [];
-        const label = sentLabels.get(record.contextId) ?? chip.label;
-        return [[record.contextId, formatInlineContextReference({ ...chip, label })] as const];
+        return [
+          [
+            record.contextId,
+            (label: string) => formatInlineContextReference({ ...chip, label }),
+          ] as const,
+        ];
       }),
       ...[...outOfReach].flatMap(([contextId, copyContextId]) => {
         const copy = records.find((record) => record.contextId === copyContextId);
@@ -472,7 +481,7 @@ export async function restoreMessageToDraft(input: {
     }
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
-    return { error: null, prompt: nextPrompt, promptBefore: currentPrompt };
+    return { error: null, prompt: nextPrompt, promptBefore: currentPrompt, files: draftFiles };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : m(msg("Failed to revert thread state.")),

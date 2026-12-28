@@ -80,6 +80,7 @@ import { planAdvanceToNextThread } from "../../advanceToNextThread";
 import { loadedVscodeLayout } from "../../vscodeLayout";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
+import { paneWindowInUse } from "../../threadPopoutStore";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import {
   beginBackgroundDraftSubmissionByRef,
@@ -497,6 +498,7 @@ export function useComposerSend(input: ComposerSendInput) {
     },
   ) => {
     e?.preventDefault();
+    const windowAtSend = paneWindowInUse();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -1906,6 +1908,7 @@ export function useComposerSend(input: ComposerSendInput) {
           void loadedVscodeLayout()?.closeThreadChat(
             router,
             scopeThreadRef(environmentId, threadIdForSend),
+            windowAtSend,
           );
         }
         void recordPromptSent(environmentId);

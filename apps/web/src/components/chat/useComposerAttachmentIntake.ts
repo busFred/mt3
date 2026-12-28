@@ -724,6 +724,7 @@ export function useComposerAttachmentIntake(input: {
       const shown = preparingImages.filter(({ hidden }) => !hidden);
       nameInText(shown);
       namedIds = new Set(shown.map(({ id }) => id));
+      pendingInsertion?.dispose();
       pendingInsertion = undefined;
     }
     await keepDistinctFiles(applyLocalPathFallbacks());

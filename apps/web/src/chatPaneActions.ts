@@ -1496,15 +1496,20 @@ export async function closeChatTab(
 }
 
 /**
- * Closes a session's chat in every window, once the user is done with it. Returns what puts its tabs
- * back, or null without a tab.
+ * Closes a session's chat in every window, or only in `onlyWindow`, once the user is done with it.
+ * Returns what puts its tabs back, or null without a tab.
  */
-export async function closeThreadChat(router: AnyRouter, threadRef: ScopedThreadRef) {
+export async function closeThreadChat(
+  router: AnyRouter,
+  threadRef: ScopedThreadRef,
+  onlyWindow?: number,
+) {
   const target = threadChatTarget(threadRef);
   const key = chatTabKey(target);
   // A window's bar names it for good, while a later window can get the id of one that closed.
   const places: { readonly bar: string; readonly place: ClosedPaneTab }[] = [];
   for (const windowId of paneWindowIds(currentPaneLayouts())) {
+    if (onlyWindow !== undefined && windowId !== onlyWindow) continue;
     const pane = findChatPane(currentChatPaneLayout(windowId), target);
     if (!pane) continue;
     const bar = paneWindowBar(currentPaneLayouts(), windowId);

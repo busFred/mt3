@@ -183,13 +183,16 @@ export function recallableComposerPrompt(
   return trimmed;
 }
 
+/** The new chip of a restored attachment, or what makes it from the words of each mention. */
+export type AttachmentChip = string | ((label: string) => string);
+
 /**
  * A sent message's text as the composer can hold it, with the mention records its chips need.
  * `attachmentChips` maps the context ids of attachments put back in the draft to their new chips.
  */
 export function recallComposerMessage(
   message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
-  attachmentChips: ReadonlyMap<string, string> = new Map(),
+  attachmentChips: ReadonlyMap<string, AttachmentChip> = new Map(),
   isUnsent = false,
 ): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
   const records = message.context?.records ?? [];
@@ -205,7 +208,10 @@ export function recallComposerMessage(
         ]),
         isUnsent,
       ),
-      (occurrence) => attachmentChips.get(occurrence.contextId) ?? occurrence.source,
+      ({ contextId, label, source }) => {
+        const chip = attachmentChips.get(contextId);
+        return typeof chip === "function" ? chip(label) : (chip ?? source);
+      },
     ),
     collectComposerPromptInlineTokens,
   );

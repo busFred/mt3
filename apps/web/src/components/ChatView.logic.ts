@@ -766,10 +766,15 @@ export async function prepareRevertedMessageAttachments(input: {
   environmentId: EnvironmentId;
   httpBaseUrl: string;
   createAssetUrl: Parameters<typeof resolveFileAttachmentUrl>[0]["createAssetUrl"];
+  /** Attachments whose files are here already, by id. */
+  heldFiles?: ReadonlyMap<string, File>;
 }): Promise<File[]> {
-  const { message, ...source } = input;
+  const { message, heldFiles, ...source } = input;
   return Promise.all(
-    (message.attachments ?? []).map((attachment) => loadAttachmentFile({ ...source, attachment })),
+    (message.attachments ?? []).map(
+      (attachment) =>
+        heldFiles?.get(attachment.id) ?? loadAttachmentFile({ ...source, attachment }),
+    ),
   );
 }
 

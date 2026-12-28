@@ -61,7 +61,9 @@ export function parseDesktopEntry(text: string) {
   const name = unescapeEntryString(entry?.get("Name") ?? "").replace(/ web browser$/i, "");
   if (!entry || !command || !name) return null;
   if (["NoDisplay", "Hidden", "Terminal"].some((key) => entry.get(key) === "true")) return null;
-  const takesUrl = rest.some((arg) => /%[uUfF]/.test(arg));
+  const urlArgs = rest.filter((arg) => /%[uUfF]/.test(arg));
+  // Inside a longer argument, such as a script for a shell, the address could become a command.
+  if (urlArgs.some((arg) => !/^(?:--?[\w-]+=)?%[uUfF]$/.test(arg))) return null;
   return {
     name,
     command,
@@ -74,7 +76,7 @@ export function parseDesktopEntry(text: string) {
         );
         return filled === "" ? [] : [filled];
       });
-      return takesUrl ? args : [...args, url];
+      return urlArgs.length > 0 ? args : [...args, url];
     },
   };
 }

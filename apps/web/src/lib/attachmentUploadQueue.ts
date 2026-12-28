@@ -490,6 +490,22 @@ export function startAttachmentUpload(input: {
   });
 }
 
+/** Gives a draft's file an upload the server already has. */
+export function adoptAttachmentUpload(input: {
+  readonly environmentId: EnvironmentId;
+  readonly image: ComposerImageAttachment | ComposerFileAttachment;
+  readonly draftTarget: ComposerThreadTarget;
+  readonly attachmentId: string;
+}): void {
+  cancelAttachmentUpload(input.image.id);
+  setUploadState(input.image.id, {
+    status: "ready",
+    environmentId: input.environmentId,
+    attachmentId: input.attachmentId,
+  });
+  stampDraftFileUpload(input, input.attachmentId);
+}
+
 function cancelAttachmentUpload(imageId: string): void {
   const held = heldUploads.get(imageId);
   if (!held) {

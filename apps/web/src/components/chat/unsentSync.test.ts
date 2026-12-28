@@ -1,0 +1,180 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { SessionUnsent } from "@t3tools/contracts/sessionDrafts";
+import * as Schema from "effect/Schema";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+
+import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";
+import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import { startUnsentSync, type UnsentServer } from "./unsentSync";
+
+const updatedAt = "2026-01-01T00:00:00.000Z";
+let count = 0;
+
+/** A session's server, and a message box of this app on it. */
+function makeSession() {
+  const environmentId = EnvironmentId.make("machine");
+  const threadId = ThreadId.make(`thread-${(count += 1)}`);
+  const draftTarget = scopeThreadRef(environmentId, threadId);
+  const store = useComposerDraftStore.getState;
+  const listeners = new Set<(unsent: SessionUnsent | null) => void>();
+  const state = {
+    unsent: null as SessionUnsent | null,
+    text: "",
+    isUnfinished: false,
+    /** Runs once, before the answer to the next save or fetch. */
+    beforeAnswer: () => {},
+  };
+  const write = (text: string, writer = "another computer") => {
+    state.text = text;
+    const revision = (state.unsent?.revision ?? 0) + 1;
+    state.unsent = { revision, writer, isEmpty: text === "", updatedAt };
+    for (const listener of listeners) listener(state.unsent);
+    return state.unsent;
+  };
+  const answerLater = async () => {
+    const { beforeAnswer } = state;
+    state.beforeAnswer = () => {};
+    await Promise.resolve();
+    beforeAnswer();
+  };
+  const server: UnsentServer = {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      listener(state.unsent);
+      return () => listeners.delete(listener);
+    },
+    save: async ({ text, writer, revision }) => {
+      await answerLater();
+      return revision === (state.unsent?.revision ?? 0) ? write(text, writer) : "changed";
+    },
+    open: async () => {
+      const { unsent, text } = state;
+      await answerLater();
+      return unsent && { unsent, text, attachments: [], storedIds: [] };
+    },
+    restore: async ({ text }, { canReplace }) => {
+      if (!canReplace()) return { error: "Changed meanwhile." };
+      store().setPrompt(draftTarget, text);
+      return { error: null, prompt: text, promptBefore: "", files: new Map() };
+    },
+  };
+  return {
+    state,
+    write,
+    key: composerTargetKey(draftTarget),
+    box: () => store().getComposerDraft(draftTarget)?.prompt ?? "",
+    type: (text: string) => store().setPrompt(draftTarget, text),
+    send: () => store().clearComposerContent(draftTarget),
+    show: () => {
+      const onOffer = vi.fn<(since: string | null) => void>();
+      const shown = startUnsentSync(
+        { environmentId, threadId, draftTarget },
+        {
+          server,
+          isUnfinished: () => state.isUnfinished,
+          isBoxTaken: () => false,
+          onBoxReplaced: () => {},
+          onOffer,
+        },
+      );
+      return { ...shown, onOffer };
+    },
+  };
+}
+const later = () => vi.advanceTimersByTimeAsync(5_000);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("saves a pause in typing and follows another computer", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("Half a sentence");
+  await later();
+  expect(session.state.text).toBe("Half a sentence");
+  session.write("A whole sentence.");
+  await later();
+  expect(session.box()).toBe("A whole sentence.");
+  session.write("");
+  await later();
+  expect(session.box()).toBe("");
+  shown.stop();
+});
+
+it("does not save the box of an older browser tab over newer text", async () => {
+  const session = makeSession();
+  session.write("Typed in the newer tab");
+  session.type("An older text");
+  writeLocalStorageValue(
+    "t3code:unsent-synced:v1",
+    () => ({ [session.key]: { revision: 1, content: "what the newer tab holds" } }),
+    {},
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ revision: Schema.Number, content: Schema.String }),
+    ),
+  );
+  const { onOffer, stop } = session.show();
+  await later();
+  expect(session.state.text).toBe("Typed in the newer tab");
+  expect(session.box()).toBe("An older text");
+  expect(onOffer).toHaveBeenLastCalledWith(updatedAt);
+  stop();
+});
+
+it("leaves nothing on the server of a message sent during its first save", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("A message");
+  session.state.beforeAnswer = () => {
+    session.send();
+    shown.stop();
+  };
+  await later();
+  expect(session.state.unsent).toMatchObject({ revision: 2, isEmpty: true });
+});
+
+it("shows the newest text after the session was left and opened again during a fetch", async () => {
+  const session = makeSession();
+  const first = session.show();
+  let second: ReturnType<typeof session.show> | undefined;
+  session.state.beforeAnswer = () => {
+    first.stop();
+    session.write("Newer");
+    second = session.show();
+  };
+  session.write("Older");
+  await later();
+  expect(session.box()).toBe("Newer");
+  second?.stop();
+});
+
+it("does not replace a key that waits beside an empty box", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.state.isUnfinished = true;
+  session.write("From elsewhere");
+  await later();
+  expect(session.box()).toBe("");
+  expect(shown.onOffer).toHaveBeenLastCalledWith(updatedAt);
+  session.state.isUnfinished = false;
+  await shown.sync();
+  expect(session.box()).toBe("From elsewhere");
+  shown.stop();
+});
+
+it("never saves a text that names a key", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type(`Use ghp\\_9${"aBCd5".repeat(7)} here`);
+  await later();
+  expect(session.state.unsent).toBeNull();
+  shown.stop();
+});

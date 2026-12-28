@@ -268,7 +268,8 @@ export function useSessionDrafts(input: {
     return false;
   };
 
-  const save = async (wantedSendAt?: string): Promise<boolean> => {
+  /** Without `wantedSendAt` a time the draft had before stays; null saves it without one. */
+  const save = async (wantedSendAt?: string | null): Promise<boolean> => {
     const composer = composerRef.current;
     const contents = composer?.getSendContext();
     if (!composer || !contents || !showsBox() || input.isReverting) return false;
@@ -358,7 +359,10 @@ export function useSessionDrafts(input: {
     if (fileBlockReason !== null) return refuse(m(msg("Draft not saved")), fileBlockReason);
     if (!composer.validateProviderInput(snapshot.messageText)) return false;
 
-    const sendAt = wantedSendAt ?? (isAhead(keptSendAt, new Date()) ? keptSendAt : null);
+    const sendAt =
+      wantedSendAt === undefined && isAhead(keptSendAt, new Date())
+        ? keptSendAt
+        : (wantedSendAt ?? null);
     const unsettled = unsettledSaves.get(routeThreadKey);
     const id =
       unsettled && !composerDraftContentChanged(unsettled.box, box)

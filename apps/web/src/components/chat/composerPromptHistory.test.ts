@@ -49,6 +49,17 @@ describe("recallableComposerPrompt", () => {
     }
   });
 
+  it("keeps the words of each mention of one picture", () => {
+    const text = (id: string) =>
+      `![The menu](t3-context://v1/image/${id}) and ![its button](t3-context://v1/image/${id})`;
+    const record = { version: 1, records: [] } as const;
+    const chip = (label: string) => `![${label}](t3-context://v1/image/new)`;
+    expect(
+      recallComposerMessage({ text: text("old"), context: record }, new Map([["old", chip]]), true)
+        .prompt,
+    ).toBe(text("new"));
+  });
+
   it("strips only real trailing review comments", () => {
     const review = (note: string) =>
       `<review_comment sectionId="s" filePath="f.ts" startIndex="1" endIndex="1">${note}</review_comment>`;

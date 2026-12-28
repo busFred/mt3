@@ -520,6 +520,7 @@ export function messageSentTogether(
       ? { senderThreadId: first.senderThreadId }
       : {}),
     ...(sameSender && first.linkedSender !== undefined ? { linkedSender: first.linkedSender } : {}),
+    ...(sameSender && first.programName !== undefined ? { programName: first.programName } : {}),
     ...(records.length === 0 ? {} : { context: { version: 1 as const, records } }),
     text: onlyOwn
       ? restoreAttachmentOnlyBootstrapPrompt(plainText, attachments.length > 0)
