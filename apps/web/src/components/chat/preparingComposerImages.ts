@@ -71,6 +71,11 @@ export function usePreparingComposerImages(targetKey: string) {
   );
 }
 
+/** A hook of its own, so that the message box gets the same list while its text changes. */
+export function useShownPreparingComposerImages(targetKey: string) {
+  return usePreparingComposerImages(targetKey).filter((image) => !image.hidden);
+}
+
 export function getPreparingComposerImages(
   targetKey: string,
 ): ReadonlyArray<PreparingComposerImage> {

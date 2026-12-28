@@ -12,7 +12,7 @@ import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
-import { OptionNoteToolsContext } from "./OptionNoteBox";
+import type { OptionNoteTools } from "./OptionNoteBox";
 import { PictureWordsField } from "./PictureWordsField";
 import { picturesToDescribeAtom } from "./picturesToDescribe";
 
@@ -71,8 +71,9 @@ export function ComposerPictureChip({
   const chipRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const tools = use(OptionNoteToolsContext);
   const newPicturesRef = useRef<ReadonlyArray<string>>([]);
+  // From the open window: reading the tools here would draw every label anew on each key press.
+  const movePicturesRef = useRef<OptionNoteTools["onMovePictures"]>(null);
   const takeNewPictures = () => {
     const taken = newPicturesRef.current;
     newPicturesRef.current = [];
@@ -130,7 +131,7 @@ export function ComposerPictureChip({
             if (!next && reason !== "escape-key") rename();
             const dropped = next ? [] : takeNewPictures();
             if (dropped.length > 0)
-              tools?.onMovePictures({ pictureIds: dropped, joins: false }, "");
+              movePicturesRef.current?.({ pictureIds: dropped, joins: false }, "");
             setOpen(next, reason === "escape-key");
           }}
         >
@@ -197,7 +198,8 @@ export function ComposerPictureChip({
                       setWords(next);
                       edits.typing(next);
                     }}
-                    onNewPictures={(contextIds) => {
+                    onNewPictures={(contextIds, movePictures) => {
+                      movePicturesRef.current = movePictures;
                       newPicturesRef.current = [...newPicturesRef.current, ...contextIds];
                     }}
                     onSave={save}

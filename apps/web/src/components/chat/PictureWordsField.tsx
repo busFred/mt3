@@ -12,7 +12,10 @@ interface PictureWordsFieldProps {
   words: string;
   onChange: (words: string) => void;
   /** Pasted here, so they belong to the message and the words only name them. */
-  onNewPictures: (contextIds: ReadonlyArray<string>) => void;
+  onNewPictures: (
+    contextIds: ReadonlyArray<string>,
+    movePictures: OptionNoteTools["onMovePictures"],
+  ) => void;
   onSave: () => void;
 }
 
@@ -57,7 +60,10 @@ function FieldWithMentions({
     tools.nameNewPictures(pictures, (named) => {
       const before = value.slice(0, selectionStart).replace(/(\S)$/u, "$1 ");
       const inserted = `${before}${named.map((picture) => picture.words).join(", ")}`;
-      onNewPictures(named.flatMap(({ contextId, isNew }) => (isNew ? [contextId] : [])));
+      onNewPictures(
+        named.flatMap(({ contextId, isNew }) => (isNew ? [contextId] : [])),
+        tools.onMovePictures,
+      );
       set(
         `${inserted}${value.slice(selectionEnd).replace(/^(?=[\p{L}\p{N}])/u, " ")}`,
         inserted.length,
