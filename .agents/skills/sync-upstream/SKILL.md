@@ -1028,6 +1028,34 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'before it is sent'
 grep -n '<SendOptions' apps/web/src/components/chat/ChatComposer.tsx
 ```
 
+**What is typed and not sent follows the person to their other computers,** kept by the session's server
+(`session_unsent`). It never overwrites or brings back other text: only an empty box, or one unchanged
+since the last exchange, is filled. Otherwise one line above the box offers the other text, with **Use
+it** and **Keep mine**. A key in the text, or one that waits beside it, stays on its computer. Not for a
+new session before its first message. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/unsentSync.test.ts apps/web/src/components/chat/unsentText.test.ts
+```
+
+**Send and close the tab** (`Alt+Enter`, VS Code-like layout) stands behind the arrow right of Send. It
+closes only the tab it was pressed in, once the message is sent or queued. Expect one line each:
+
+```bash
+grep -n 'composer.sendAndCloseTab' packages/shared/src/keybindings.ts
+grep -n 'windowAtSend,' apps/web/src/components/chat/useComposerSend.ts
+```
+
+**A hidden session list slides out** when the mouse rests on its strip, over the chat and without moving
+it, and goes away when the mouse leaves. Its pin, and the strip's button, switch between the two at once.
+The strip shows how many sessions wait. **In a narrow window** the open tab always stays in view and
+waiting tabs shrink to their icons at the front. Expect passing tests and one line:
+
+```bash
+vp test run apps/web/src/lib/keepTabInView.browser.test.ts apps/web/src/tabFront.logic.test.ts
+grep -rln '<ListPeek' apps/web/src
+```
+
 **`t3 update` asks one question** for the service and the desktop app together. Expect one line:
 
 ```bash
