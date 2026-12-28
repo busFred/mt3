@@ -1500,8 +1500,8 @@ vp test run apps/web/src/reactCompilerCoverage.test.ts
 ```
 
 **A picture keeps the words it was put on:** marked words become the label of a pasted, dropped or
-attached picture (of the first, when there are several), before and after sending. Its click opens a small
-window with the picture, Description, Replace picture…, Remove and Save, without explaining text. A
+attached picture (of the first, when there are several), before and after sending. A click on its number or
+pencil opens a small window with the picture, Description, Replace picture…, Remove and Save, without explaining text. A
 picture put over a marked label takes over the words, and one undo brings the old picture back. The words
 may be 4,000 characters long (`PICTURE_WORDS_MAX_CHARS`, also in the pattern that reads a label), with a count
 below the field from 80 percent on; a longer paste keeps what fits. They wrap in a field that grows and can
@@ -1516,6 +1516,28 @@ image they mean (`namePicturesInAnswer`). Expect passing tests:
 ```bash
 vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx apps/web/src/components/chat/composerContextUndo.test.ts
 vp test run packages/shared/src/composerContextReferences.test.ts -t 'words and number'
+```
+
+**The words of a label are edited in the text.** Labels of pictures and quotes look alike: the person's words in
+full, wrapping with the text, a quote's first words before them in small gray, whole on mouse rest, and a pencil
+at the end on mouse rest or while the caret is inside. A click or an arrow key goes into the words, a plain text
+field (`LabelWords`); Enter or Escape leaves it, Backspace at its start does nothing. The pencil and a double click
+open the box as before, the only place for a comment with formatting or pictures. One edit is one undo step.
+Without words a label shows its name and the pencil. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx -t 'where they stand|pasted lines'
+```
+
+**The message box has tables:** a button after the lists, and pasted tables of web pages, spreadsheets and
+Markdown; code with tabs stays text. Tab goes through the cells and adds a row at the end, Enter breaks the line in
+a cell and does not send, and strips with + and a right-click change the size, "Remove" rows apart from "Add" rows.
+Each is one undo step. The message holds a Markdown table with `<br>` and `\|`, and a sent one breaks its lines
+there too. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerTables.browser.test.tsx apps/web/src/components/ChatView.browser.test.tsx -t 'table'
+vp test run apps/web/src/markdown/wordsHast.test.ts -t 'table cells of user messages'
 ```
 
 **Send and stop are plain squares** of 28 px in the VS Code-like layout: send has the text color with the
