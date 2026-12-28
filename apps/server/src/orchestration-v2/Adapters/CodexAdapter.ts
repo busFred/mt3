@@ -1011,6 +1011,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly models?: ReadonlyArray<ServerProviderModel>;
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
+    readonly pseudocode?: boolean | undefined;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly homeWidgetsAvailable?: boolean;
@@ -1054,6 +1055,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               model: input.modelSelection.model,
               reasoningEffort: effort ?? undefined,
               agentFeedback: input.agentFeedback ?? "off",
+              pseudocode: input.pseudocode,
             },
             {
               browser: input.browserToolsAvailable ?? true,
@@ -9556,6 +9558,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               modelSelection: turnInput.modelSelection,
               hasT3Mcp: mcpSession !== undefined,
               agentFeedback: turnInput.agentFeedback ?? "off",
+              pseudocode: turnInput.pseudocode,
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               homeWidgetsAvailable: Option.exists(

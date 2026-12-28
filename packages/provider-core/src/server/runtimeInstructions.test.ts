@@ -2,10 +2,24 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   buildRuntimeInstructions,
+  PSEUDOCODE_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
+  it("names pseudocode only when it is drawn, and changes nothing else", () => {
+    const off = buildRuntimeInstructions({ harness: "Codex" });
+    assert.equal(buildRuntimeInstructions({ harness: "Codex", pseudocode: false }), off);
+    assert.notInclude(off, "pseudocode");
+    assert.equal(
+      buildRuntimeInstructions({ harness: "Codex", pseudocode: true }).replace(
+        ` ${PSEUDOCODE_INSTRUCTIONS}`,
+        "",
+      ),
+      off,
+    );
+  });
+
   it("lists a multi-folder thread's folders and leaves single-folder text unchanged", () => {
     const base = { runtimeMode: "full-access", interactionMode: "default" } as const;
     const single = buildRuntimeInstructions({ harness: "Codex" });

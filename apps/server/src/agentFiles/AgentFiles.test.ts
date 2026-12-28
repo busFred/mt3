@@ -368,6 +368,7 @@ it.effect("shows the text each agent gets from T3 Code", () =>
         assert.include(contents, "<runtime_info>");
         assert.include(contents, "### Questions to the user");
         assert.notInclude(contents, "<user_request>");
+        assert.notInclude(contents, "pseudocode");
       }
       assert.strictEqual(
         yield* failureOf(

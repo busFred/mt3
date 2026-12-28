@@ -18,6 +18,7 @@ import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructi
 export const addedInstructions = Effect.fn("addedInstructions")(function* (
   driver: ProviderDriverKind,
   agentFeedback: AgentFeedbackMode,
+  pseudocode: boolean,
 ) {
   switch (driver as string) {
     case "claudeAgent": {
@@ -32,6 +33,7 @@ export const addedInstructions = Effect.fn("addedInstructions")(function* (
         cwd: null,
         mcpServers: { "t3-code": { type: "http", url: "" } },
         agentFeedback,
+        pseudocode,
         browserToolsAvailable: true,
         deviceToolsAvailable: true,
       });
@@ -41,7 +43,10 @@ export const addedInstructions = Effect.fn("addedInstructions")(function* (
     }
     case "codex":
       return Object.values(
-        buildCodexAdditionalContext({ agentFeedback, model: "" }, { browser: true, device: true }),
+        buildCodexAdditionalContext(
+          { agentFeedback, pseudocode, model: "" },
+          { browser: true, device: true },
+        ),
       )
         .map((entry) => entry.value.trim())
         .join("\n\n");
@@ -57,12 +62,12 @@ export const addedInstructions = Effect.fn("addedInstructions")(function* (
       });
       return [
         prompt.slice(0, prompt.lastIndexOf("<user_request>")).trim(),
-        buildRuntimeInstructions({ agentFeedback, harness: "Antigravity" }),
+        buildRuntimeInstructions({ agentFeedback, pseudocode, harness: "Antigravity" }),
       ].join("\n\n");
     }
     case "muse":
       return [
-        buildRuntimeInstructions({ agentFeedback, harness: "Muse Code" }),
+        buildRuntimeInstructions({ agentFeedback, pseudocode, harness: "Muse Code" }),
         T3_CODE_QUESTION_INSTRUCTIONS,
         T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
       ].join("\n\n");
