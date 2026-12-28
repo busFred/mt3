@@ -3363,15 +3363,21 @@ it("a picture pasted into the comment on a quote comes and goes with it, and is 
   await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
   await userEvent.keyboard("{Enter}");
   await expect.element(comment).not.toBeInTheDocument();
-  const named = quoteOf(
-    threadRef,
-    `Not like ![one.png](t3-context://v1/image/image_${draft()!.images[0]!.id})`,
-  );
-  await vi.waitFor(() => expect(draft()?.prompt).toBe(`See ${named} `));
+  const id = draft()!.images[0]!.id;
+  const named = (words: string, behind = "") =>
+    quoteOf(threadRef, `Not like ![${words}](t3-context://v1/image/image_${id})${behind}`);
+  await vi.waitFor(() => expect(draft()?.prompt).toBe(`See ${named("one.png")} `));
   await undo();
   await vi.waitFor(() => expect(pictures()).toEqual([]));
   await redo();
   await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
+
+  await userEvent.click(page.getByRole("button", { name: /^Preview/ }), { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Edit description…" }));
+  await expect.element(page.getByRole("textbox", { name: "Description" }).last()).toHaveFocus();
+  await userEvent.keyboard("the menu{Enter}!{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(draft()?.prompt).toBe(`See ${named("the menu", "!")} `));
 
   await userEvent.click(edit);
   await expect.element(comment).toHaveFocus();
@@ -3387,7 +3393,7 @@ it("a picture pasted into the comment on a quote comes and goes with it, and is 
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "message.dispatch",
-        text: `See ${named}`,
+        text: `See ${named("the menu", "!")}`,
         attachments: [expect.objectContaining({ name: "one.png" })],
         context: expect.objectContaining({
           records: [expect.objectContaining({ kind: "image", name: "one.png" })],

@@ -4717,7 +4717,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           label.click();
           return;
         }
-        nameImageInText(reference);
+        if (!note?.readSnapshot().contextIds.includes(contextId)) {
+          // The label opens its window by itself once the comment that holds it is open.
+          const quote = composerFormRef.current?.querySelector<HTMLElement>(
+            `[data-assistant-citation-chip][data-markdown-copy*="${CSS.escape(contextId)}"] [data-citation-comment-trigger]`,
+          );
+          if (quote) quote.click();
+          else nameImageInText(reference);
+        }
         appAtomRegistry.set(picturesToDescribeAtom, [id]);
       },
       replace: editor
