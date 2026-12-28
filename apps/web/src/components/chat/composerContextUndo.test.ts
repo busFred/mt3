@@ -116,8 +116,13 @@ describe("reconcileAttachmentContextReferences", () => {
     const retained = retention();
     const shown = { ...image, id: "shown" };
     const label = "[Image #1](t3-context://v1/image/image_shown)";
-    let images: ComposerImageAttachment[] = [shown];
-    const change = (before: string, after: string, history?: "undo" | "redo") => {
+    let held: ComposerImageAttachment[] = [shown];
+    const change = (
+      before: string,
+      after: string,
+      history?: "undo" | "redo",
+      images: ComposerImageAttachment[] = held,
+    ) => {
       const { imagesToRemove, imagesToRestore } = reconcileAttachmentContextReferences({
         referencedContextIds: new Set(after === label ? ["image_shown"] : []),
         files: [],
@@ -126,14 +131,16 @@ describe("reconcileAttachmentContextReferences", () => {
         change: { before, after, history, named: true },
         retained,
       });
-      images = [...images.filter(({ id }) => !imagesToRemove.includes(id)), ...imagesToRestore];
-      return images.length;
+      held = [...images.filter(({ id }) => !imagesToRemove.includes(id)), ...imagesToRestore];
+      return held.length;
     };
     expect(change("", label)).toBe(1);
     expect(change(label, "", "undo")).toBe(1);
     expect(change("", label, "redo")).toBe(1);
     expect(change(label, "")).toBe(0);
     expect(change("", label, "undo")).toBe(1);
+    // A caret move that still sees the draft without the picture.
+    expect(change(label, label, undefined, [])).toBe(1);
     expect(change(label, "", "undo")).toBe(1);
     expect(change("", label, "redo")).toBe(1);
     expect(change(label, "", "redo")).toBe(0);

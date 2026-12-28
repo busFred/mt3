@@ -151,10 +151,9 @@ export function reconcileAttachmentContextReferences(input: {
   const { swappedImages } = input.retained;
   const { change } = input;
   const fromHistory = change?.history !== undefined;
+  const namesBefore = new Set(collectInlineContextIds(change?.before ?? ""));
   const lostNames = new Set(
-    collectInlineContextIds(change?.before ?? "").filter(
-      (contextId) => !input.referencedContextIds.has(contextId),
-    ),
+    [...namesBefore].filter((contextId) => !input.referencedContextIds.has(contextId)),
   );
   // What an undo brings back leaves again with the redo, and what an edit or a redo brings back
   // with the undo. The other way only takes the label.
@@ -174,7 +173,8 @@ export function reconcileAttachmentContextReferences(input: {
   const imagesToRestore = [...input.referencedContextIds].flatMap((contextId) => {
     const swapped = liveImages.has(contextId) ? undefined : swappedImages.get(contextId);
     if (!swapped) return [];
-    swappedImages.set(contextId, { ...swapped, leavesWith });
+    // A caret move can follow before the draft shows the picture again.
+    if (!namesBefore.has(contextId)) swappedImages.set(contextId, { ...swapped, leavesWith });
     return [swapped.image];
   });
   const liveFileContextIds = new Set<string>(
@@ -205,7 +205,8 @@ export function reconcileAttachmentContextReferences(input: {
   });
   const queuedAttachmentsToRestore = (input.removedQueuedAttachments ?? []).flatMap((entry) => {
     if (!isReferenced(entry)) return [];
-    if (isQueuedImageAttachment(entry.attachment))
+    const returnsNow = !entry.contextIds.some((contextId) => namesBefore.has(contextId));
+    if (returnsNow && isQueuedImageAttachment(entry.attachment))
       restoredImageIds.set(entry.attachment.id, leavesWith);
     return [entry.attachment];
   });
