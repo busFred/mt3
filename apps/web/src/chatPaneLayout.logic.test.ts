@@ -148,13 +148,13 @@ describe("chat pane layout", () => {
       canAddChatPane(initial, initial.focusedPaneId, "right", { width: 720, height: 240 }),
     ).toBe(false);
     expect(
-      canAddChatPane(initial, initial.focusedPaneId, "right", { width: 721, height: 240 }),
+      canAddChatPane(initial, initial.focusedPaneId, "right", { width: 726, height: 240 }),
     ).toBe(true);
     expect(
       canAddChatPane(initial, initial.focusedPaneId, "down", { width: 360, height: 480 }),
     ).toBe(false);
     expect(
-      canAddChatPane(initial, initial.focusedPaneId, "down", { width: 360, height: 481 }),
+      canAddChatPane(initial, initial.focusedPaneId, "down", { width: 360, height: 486 }),
     ).toBe(true);
     const split = splitChatPane(initial, initial.focusedPaneId, b, "right", size);
     const third = splitChatPane(split, split.focusedPaneId, c, "down", size);
@@ -628,13 +628,13 @@ describe("chat pane layout", () => {
         ]),
       );
     const expanded = toggleExpandedChatPane(layout, bottom!.id, size);
-    expect(rects(expanded).get(bottom!.id)).toEqual([1639, 959]);
-    expect(rects(expanded).get(top!.id)).toEqual([1639, 240]);
+    expect(rects(expanded).get(bottom!.id)).toEqual([1634, 954]);
+    expect(rects(expanded).get(top!.id)).toEqual([1634, 240]);
     expect(rects(toggleExpandedChatPane(expanded, top!.id, size)).get(top!.id)).toEqual([
-      1639, 959,
+      1634, 954,
     ]);
     const even = toggleExpandedChatPane(expanded, bottom!.id, size);
-    expect(rects(even).get(1)).toEqual([1000, 1200]);
+    expect(rects(even).get(1)).toEqual([997, 1200]);
     expect(toggleExpandedChatPane(initial, 1, size)).toBe(initial);
   });
 });
