@@ -238,7 +238,7 @@ export interface ComposerPromptEditorHandle {
   /** Takes out the label of a picture that cannot be had. The user's words for it stay as text. */
   dropPictureLabel: (contextId: string, fileName: string) => void;
   readSelectionRange: () => { start: number; end: number };
-  captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
+  captureAttachmentInsertion: (replacedId?: string) => ComposerAttachmentInsertion | undefined;
   format: (format: ComposerFormat) => void;
   waitForComposition: (signal: AbortSignal) => Promise<void> | undefined;
   requestSelectionRange: (value: string, range: { start: number; end: number }) => void;
@@ -914,6 +914,7 @@ function ComposerContextReferenceNodeView({
     <NodeViewWrapper
       as="span"
       className={CHIP_NODE_SELECTION_CLASS_NAME}
+      data-context-id={attrs.contextId}
       onKeyDown={(event: ReactKeyboardEvent<HTMLElement>) => {
         // Paste and drop still add chips while dictation makes the editor read-only; a focused chip removes itself.
         if (
@@ -2820,9 +2821,9 @@ function ComposerPromptEditorTiptapInner(
         readSnapshot();
         return selectionRangeRef.current;
       },
-      captureAttachmentInsertion: () =>
+      captureAttachmentInsertion: (replacedId) =>
         editor
-          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current)
+          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current, replacedId)
           : undefined,
       format: (format) => {
         if (!editor) return;

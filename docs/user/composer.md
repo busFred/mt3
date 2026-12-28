@@ -28,7 +28,8 @@ Attach up to **100 files** per message:
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
-- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Turn on **Settings → Sessions → Sending messages → Describe new pictures** to be asked for the words each time you add one. Click the label to change the words, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one. To speak of the same image again later in the message, click the number on its small picture in the VS Code-like layout: its label goes in where the cursor is, or takes the words you marked.
+- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Turn on **Settings → Sessions → Sending messages → Describe new pictures** to be asked for the words each time you add one. Click the label to change the words, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one. You can type the words while the image is still being prepared.
+- **Speak of the same image again**: On web and desktop, type `@` where its label should go and pick the image, such as `@1` for picture 1. You can also right-click its small picture and choose **Name it here in the text**, or click its number in the VS Code-like layout. If you marked words first, the last two turn them into the label. The same right-click menu changes the description, replaces the image everywhere the text names it, or copies it.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
 
 In the desktop app, when the thread's environment runs on this computer, drag a
@@ -229,7 +230,7 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 - **Narrow the `@` list**: The row on top of the list shows only **Files**, **Sessions**, **Projects** or **Models**. Typing does the same: `@:file`, `@:session`, `@:project` or `@:model`, a space, then what you look for. `@:` lists the filters.
 - **Files of another machine (`@`)**: On web and desktop, choose the machine at the right end of that row, or type `@:file{` and pick it. The list then searches the folder of the same project on that machine. See [below](#files-of-another-machine).
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
-- **Cut and delete**: On web and desktop, an image goes when you cut or delete its chip. Images without a chip go when you select everything first, such as with `Ctrl+A`. Undo brings them back, and pasting a cut draft elsewhere brings its images and files along. To keep the images in the draft instead, change **Settings → Sessions → Sending messages → Cut and delete take pictures along**.
+- **Cut and delete**: On web and desktop, an image goes when you cut or delete its chip. Images without a chip go when you select everything first, such as with `Ctrl+A`. Undo brings them back, also after a click on an image's **×**, and pasting a cut draft elsewhere brings its images and files along. To keep the images in the draft instead, change **Settings → Sessions → Sending messages → Cut and delete take pictures along**.
 
 ### Files of another machine
 

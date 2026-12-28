@@ -333,6 +333,8 @@ export function useComposerAttachmentIntake(input: {
       readonly focus?: boolean;
       /** Opens the window for a picture's description. The setting decides when it is left out. */
       readonly describe?: boolean;
+      /** The picture in the text whose place the new one takes. */
+      readonly replacedId?: string;
       /** Another text of the same answer, which gets the labels of the pictures. */
       readonly note?: ComposerPromptEditorHandle | undefined;
       /** Opened by a caller whose own preparation (a recording, a file read) came first. */
@@ -708,7 +710,9 @@ export function useComposerAttachmentIntake(input: {
     // and drop it if a fallback insert mutates promptRef before the editor flushes.
     let pendingInsertion =
       imageAttachmentsGetChips && !insertedAny
-        ? (options?.note ?? composerEditorRef.current)?.captureAttachmentInsertion()
+        ? (options?.note ?? composerEditorRef.current)?.captureAttachmentInsertion(
+            options?.replacedId,
+          )
         : undefined;
     // The label stands at once, so its window opens now and the text around it stays in order.
     // A picture that takes the place of another waits, or a failure would cost both.

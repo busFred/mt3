@@ -3265,7 +3265,6 @@ it("pictures removed with the x come back with undo, and go again with redo", as
     { labels: [two], pictures: [two] },
     { labels: [], pictures: [] },
   ]);
-  await userEvent.click(box);
   for (const expected of [steps[1], steps[0]]) {
     await undo();
     await vi.waitFor(() => expect(state()).toEqual(expected));

@@ -25,6 +25,7 @@ import {
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
+import type { ComposerContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { parseMentionFilter, type MentionKind } from "@t3tools/shared/composerTrigger";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { matchesPullRequestQuery } from "@t3tools/shared/pullRequestComposerTrigger";
@@ -82,6 +83,30 @@ const MISSING_DESCRIPTION = msg("project not there");
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
+export interface MentionablePicture {
+  readonly reference: ComposerContextReference;
+  /** Missing on a picture that carries none, such as a SnapShot. */
+  readonly number: number | undefined;
+  readonly fileName: string;
+  readonly file: File | null;
+  readonly previewUrl: string;
+}
+
+/** By number, description or file name. The picture of a typed number comes first. */
+function matchPictures(pictures: ReadonlyArray<MentionablePicture>, query: string) {
+  const sought = query.trim().toLowerCase();
+  const texts = ({ number, reference, fileName }: MentionablePicture) =>
+    `picture ${number ?? ""} ${reference.label} ${fileName}`.toLowerCase();
+  return pictures
+    .filter((picture) => texts(picture).includes(sought))
+    .toSorted(
+      (left, right) =>
+        Number(String(right.number) === sought) - Number(String(left.number) === sought) ||
+        (left.number ?? Infinity) - (right.number ?? Infinity) ||
+        0,
+    );
+}
+
 /** Builds the @, /, $ and # suggestion lists, running the searches each trigger needs. */
 export function useComposerMenuItems({
   composerTrigger,
@@ -107,6 +132,7 @@ export function useComposerMenuItems({
   workspaceSkillsScanning,
   questionAttachmentTarget,
   answersQuestion,
+  pictures,
   modelMentions,
 }: {
   readonly composerTrigger: ComposerTrigger | null;
@@ -132,6 +158,7 @@ export function useComposerMenuItems({
   readonly workspaceSkillsScanning: boolean;
   readonly questionAttachmentTarget: DraftId | null;
   readonly answersQuestion: boolean;
+  readonly pictures: ReadonlyArray<MentionablePicture>;
   readonly modelMentions: {
     readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
     readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
@@ -373,6 +400,19 @@ export function useComposerMenuItems({
           ? workspaceEntries.entries
           : [];
       return [
+        ...(searches("file") && !isFileSearchElsewhere
+          ? matchPictures(pictures, pathTriggerQuery)
+          : []
+        ).map(({ reference, number, fileName, file, previewUrl }) => ({
+          id: `picture:${reference.contextId}`,
+          type: "picture" as const,
+          reference,
+          file,
+          previewUrl,
+          label:
+            number === undefined ? messages(msg("Picture")) : messages(msg`Picture ${{ number }}`),
+          description: reference.label || fileName,
+        })),
         ...(searches("session")
           ? matchComposerThreadItems(
               {

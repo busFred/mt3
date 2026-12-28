@@ -4,6 +4,7 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
+import type { ComposerContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -42,6 +43,7 @@ import { Badge } from "../ui/badge";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
@@ -113,6 +115,16 @@ export type ComposerCommandItem =
       id: string;
       type: "thread";
       thread: ScopedThreadRef;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      /** A picture of this message, which picking names in the text once more. */
+      type: "picture";
+      reference: ComposerContextReference;
+      file: File | null;
+      previewUrl: string;
       label: string;
       description: string;
     }
@@ -414,6 +426,20 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       ) : null}
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
+      ) : null}
+      {props.item.type === "picture" ? (
+        <span className="-my-1 size-6 shrink-0 overflow-hidden border border-border bg-muted">
+          {props.item.file ? (
+            <ComposerImageThumbnail
+              file={props.item.file}
+              alt=""
+              className="size-full object-cover"
+              fallback={null}
+            />
+          ) : props.item.previewUrl ? (
+            <img src={props.item.previewUrl} alt="" className="size-full object-cover" />
+          ) : null}
+        </span>
       ) : null}
       {props.item.type === "search-all" ? (
         <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
