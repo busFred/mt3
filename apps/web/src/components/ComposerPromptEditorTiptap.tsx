@@ -773,7 +773,9 @@ function formattedCommentWords(comment: string): string | null {
     return null;
   }
   const wordsOf = ({ type, text, attrs, content = [] }: JSONContent): string =>
-    text ?? attrs?.source ?? content.map(wordsOf).join(type === "paragraph" ? "" : " ");
+    type === "hardBreak"
+      ? " "
+      : (text ?? attrs?.source ?? content.map(wordsOf).join(type === "paragraph" ? "" : " "));
   return blocks.map(wordsOf).join(" ").replace(/\s+/g, " ").trim();
 }
 

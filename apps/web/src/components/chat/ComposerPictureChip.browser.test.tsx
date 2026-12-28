@@ -159,7 +159,8 @@ it.each([
   const words = page.getByRole("textbox", { name, exact: true });
   const both = (first: string) => `the ${label(first)} here ${label("button")}`;
   await userEvent.click(words.first());
-  await caretKeys("{Home}", "{Backspace}", "my ", "{End}", " x");
+  // In one go: a pause would make two undo steps of it.
+  await userEvent.keyboard("{Home}{Backspace}my {End} x");
   await markdown().toBe(both("my button x"));
   await undo();
   await markdown().toBe(both("button"));
