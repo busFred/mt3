@@ -1,3 +1,4 @@
+import { useClientSettings } from "~/hooks/useSettings";
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { OptionNote } from "@t3tools/shared/questionAnswers";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -22,7 +23,7 @@ import { CircleHelpIcon, Maximize2Icon } from "lucide-react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { PendingUserInput } from "../../session-logic";
 import { questionDraftKey } from "../../questionAnswers";
-import { useQuestionPlaces } from "../../questionAttachments";
+import { useQuestionPlaces, useQuestionWindows } from "../../questionAttachments";
 import { derivePendingUserInputProgress, takesOptionNotes } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Button } from "../ui/button";
@@ -290,7 +291,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const cardRef = useRef<HTMLDivElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const questionTextId = useId();
-  const [large, setLarge] = useState(false);
+  const windowKey = questionDraftKey(threadRef.environmentId, threadRef.threadId, prompt.requestId);
+  const large = useQuestionWindows((windows) => windows[windowKey]) === true;
+  const setLarge = (next: boolean) => useQuestionWindows.setState({ [windowKey]: next });
   const [cardPlaces] = useState(() => new Map<string, number>());
   const [largePlaces] = useState(() => new Map<string, number>());
   // Keep question identity stable for its shortcut listener.
@@ -313,6 +316,15 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
   const backgroundThread = use(BackgroundThreadContext);
+  const opensAsWindow = useClientSettings((settings) => settings.questionOpensAs) === "window";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- where the keyboard is when a question first shows is known only then; its window must not take it from a terminal or another field
+  useEffect(() => {
+    if (!opensAsWindow || backgroundThread) return;
+    if (useQuestionWindows.getState()[windowKey] !== undefined) return;
+    const focused = ownerDocument.activeElement;
+    const typesElsewhere = isEditableFocused(focused) && !isComposerEditorElement(focused);
+    useQuestionWindows.setState({ [windowKey]: !typesElsewhere });
+  }, [opensAsWindow, backgroundThread, windowKey, ownerDocument]);
   const shortcutOptionCount =
     activeQuestion && !responseDisabled && !backgroundThread
       ? Math.min(activeQuestion.options.length, 9)
@@ -438,16 +450,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               {questionIndex + 1}/{prompt.questions.length}
             </ComposerBanner.Count>
           ) : null}
-          {showsContext ? (
-            <ComposerBanner.Dismiss
-              type="button"
-              aria-label={gt`Open the question large`}
-              title={gt`Open the question large`}
-              onClick={() => setLarge(true)}
-            >
-              <Maximize2Icon className="size-3.5" />
-            </ComposerBanner.Dismiss>
-          ) : null}
+          <ComposerBanner.Dismiss
+            type="button"
+            aria-label={gt`Open the question large`}
+            title={gt`Open the question large`}
+            onClick={() => setLarge(true)}
+          >
+            <Maximize2Icon className="size-3.5" />
+          </ComposerBanner.Dismiss>
           {prompt.dismissible ? (
             <DismissQuestionButton
               disabled={disabled || isResponding}
@@ -536,6 +546,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           onAnswerSlot={onAnswerSlot}
           onDismiss={prompt.dismissible ? () => onDismiss(prompt.requestId) : undefined}
           onClose={() => setLarge(false)}
+          onFold={() => onToggle(prompt.requestId)}
+          showsContext={showsContext}
         />
       ) : null}
     </div>

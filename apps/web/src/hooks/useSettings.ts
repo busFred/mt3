@@ -917,6 +917,7 @@ const shareableClientSettings = Struct.pick(ClientSettingsFields.fields, [
   "composerFormattingButtons",
   "composerListAssist",
   "composerDescribePictures",
+  "questionOpensAs",
   "composerCutTakesPictures",
   "composerCutTakesNamedPictures",
   "composerCutTakesUnnamedPictures",

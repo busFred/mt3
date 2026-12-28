@@ -114,9 +114,7 @@ function linkState(
         from,
         (view) => {
           const element = view.dom.ownerDocument.createElement("span");
-          element.className = selected
-            ? "composer-link composer-chip-range-selected"
-            : "composer-link";
+          element.className = selected ? "select-none composer-chip-range-selected" : "select-none";
           element.contentEditable = "false";
           elements.add(element, { label, destination });
           return element;

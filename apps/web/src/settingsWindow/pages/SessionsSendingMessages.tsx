@@ -69,6 +69,15 @@ export default function SessionsSendingMessages() {
             { value: "turn", label: gt`Whole turn` },
           ]}
         />
+        <SelectRow
+          id="question-opens-as"
+          setting="questionOpensAs"
+          options={[
+            { value: "row", label: gt`One line` },
+            { value: "card", label: gt`Card` },
+            { value: "window", label: gt`Window` },
+          ]}
+        />
         <SwitchRow id="remind-unasked-questions" setting="remindUnaskedQuestions" />
         <SwitchRow id="prompt-suggestions" setting="promptSuggestionsEnabled" />
       </Section>

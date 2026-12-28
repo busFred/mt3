@@ -206,6 +206,14 @@ export const SESSIONS_GROUP = {
               differs: "project",
             },
             {
+              id: "question-opens-as",
+              name: msg("A new question opens as"),
+              help: msg(
+                "As one line it leaves the message box to your message; click the line to answer. A question never opens by itself while you write.",
+              ),
+              differs: "computer",
+            },
+            {
               id: "remind-unasked-questions",
               name: msg("Send agents back when they ask without a card"),
               help: msg("You are only told about questions on a card."),

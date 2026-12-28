@@ -230,6 +230,7 @@ export const CLIENT_SETTING_TRAVEL = {
   composerFormattingButtons: "shared",
   composerListAssist: "shared",
   composerDescribePictures: "shared",
+  questionOpensAs: "shared",
   composerCutTakesPictures: "shared",
   composerCutTakesNamedPictures: "shared",
   composerCutTakesUnnamedPictures: "shared",
