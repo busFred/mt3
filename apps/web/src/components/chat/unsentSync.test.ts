@@ -12,7 +12,7 @@ import {
 import { adoptAttachmentUpload } from "../../lib/attachmentUploadQueue";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
 import { type OtherUnsent, startUnsentSync, type UnsentServer } from "./unsentSync";
-import { joinUnsentTexts } from "./unsentText.logic";
+import { joinUnsentTexts } from "@t3tools/shared/unsentTexts";
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
 let count = 0;

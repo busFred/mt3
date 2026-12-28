@@ -49,7 +49,7 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { type AttachmentChip, recallComposerMessage } from "./composerPromptHistory";
-import { joinUnsentTexts } from "./unsentText.logic";
+import { joinUnsentTexts } from "@t3tools/shared/unsentTexts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { composerFilesHaveSameBytes } from "./composerAttachmentFiles";
 import {

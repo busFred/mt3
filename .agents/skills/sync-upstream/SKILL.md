@@ -1100,7 +1100,7 @@ and has **Use both** (nothing of either is lost; a second reply target becomes a
 new session before its first message. Expect passing tests:
 
 ```bash
-vp test run apps/web/src/components/chat/unsentSync.test.ts apps/web/src/components/chat/unsentText.test.ts
+vp test run apps/web/src/components/chat/unsentSync.test.ts apps/web/src/components/chat/unsentText.test.ts packages/shared/src/unsentTexts.test.ts
 ```
 
 **Send and close the tab** (`Alt+Enter`, VS Code-like layout) stands behind the arrow right of Send. It
