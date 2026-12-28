@@ -119,6 +119,15 @@ On web and desktop, a wide chat can show its messages in columns, like a newspap
 
 Git-backed projects show branch and worktree controls below the composer before the first message. The VS Code-like layout keeps them visible after the thread starts.
 
+## Justified text
+
+T3 Code can give the paragraphs and lists of agents' answers even edges on both sides, as in a book. It is off by default. Turn it on in **Settings → Look → Chat → Justified text**, for web and desktop.
+
+- Long English words may be divided at the end of a line. A line that cannot be filled without wide gaps stays shorter.
+- Copying, find and Read Aloud work as with plain text. A copied word has no hyphen in it.
+- These stay as they are: headings, tables, code, your own messages, paragraphs with skill or model chips, and text in other scripts.
+- It needs Chromium: the desktop app, Chrome or Edge. Other browsers show plain text.
+
 ## Math
 
 Web and desktop render LaTeX by default in agent replies and Markdown previews. Turn it off in **Settings → Look → Chat → Show math**. To enable it on mobile, use **Settings → Appearance → Render math** there.

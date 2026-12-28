@@ -178,6 +178,23 @@ A picture that people can enlarge takes `hoverPreviewProps`
 ([`hoverPreview.ts`](../../apps/web/src/components/media/hoverPreview.ts)); a click on the larger one is
 passed on to that element, so it must be the one that opens the viewer.
 
+## Justified text
+
+[`justifiedText/`](../../apps/web/src/components/chat/justifiedText) decides the line breaks of a
+paragraph itself and writes them into the page React has drawn. That is safe only under these rules:
+
+- A text node is replaced only where React sets the whole text of an element. Beside other nodes, and
+  anywhere in a link, React keeps the node and would later remove one that is gone. `justifiedTree` puts
+  such text in a `data-justify-text` span first. A component that renders text of its own beside elements
+  needs that span too.
+- A paragraph that React draws through a component has no `data-justify` mark and stays plain.
+- What is ours carries `data-justify-part` or `data-justify-text`. The hyphen comes from the style sheet, so
+  no text of the page holds it. Copying takes the marks out. Code that reads one text node as whole words
+  meets halves of a divided word: use `textAcrossHyphen`.
+- Both copies of a row at a column's seam have the same plan because the plan is kept by width and text.
+  A plan that depended on anything else would put the copies out of line.
+- While a width changes the text is plain, and is fitted once at rest.
+
 ## Tool tabs in the VS Code-like layout
 
 The right panel's tools are tabs in chat groups there. A tool tab in the pane layout only points at a
