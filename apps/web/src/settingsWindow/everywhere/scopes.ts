@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import {
+  EVERYWHERE,
   type EverywhereScope,
   everywhereKey,
   isClientSetting,
@@ -11,7 +12,6 @@ import {
   valueOnMachine,
 } from "@t3tools/shared/everywhereSettings";
 import type * as Schema from "effect/Schema";
-import { msg } from "gt-react";
 
 export interface EverywhereMachine {
   readonly id: EnvironmentId;
@@ -37,12 +37,18 @@ export interface Difference {
   readonly value: Schema.Json | undefined;
 }
 
+/**
+ * Why a machine does not have its value yet: it is off, or its version is too old for the setting.
+ * "unreachable" is both: such a machine keeps only its own values, so nothing can wait for it.
+ */
+type NotYet = "off" | "old" | "unreachable";
+
 export interface SettingPlaces {
   readonly everywhere: Schema.Json | undefined;
-  readonly machines: ReadonlyArray<EverywhereMachine & Difference>;
+  readonly machines: ReadonlyArray<
+    EverywhereMachine & Difference & { readonly notYet?: NotYet | undefined }
+  >;
   readonly projects: ReadonlyArray<EverywhereProject & Difference & { readonly fromFile: boolean }>;
-  /** Names for "Different for …", projects first. */
-  readonly differentFor: ReadonlyArray<string>;
 }
 
 /**
@@ -95,7 +101,13 @@ export function settingPlaces(input: {
           ? input.clientValue
           : commonValue(setting, input.machines, hereId);
 
-  const machines = input.machines.map((machine) => {
+  const notYet = ({ settings, keepsEverywhere }: EverywhereMachine): NotYet | undefined => {
+    if (keepsEverywhere) return settings === null ? "off" : undefined;
+    if (forApps) return "old";
+    return settings === null ? "unreachable" : undefined;
+  };
+  const machines = input.machines.map((known) => {
+    const machine = { ...known, notYet: notYet(known) };
     if (only !== undefined) return { ...machine, value: undefined };
     const chosen = entries[everywhereKey(setting, { kind: "machine", id: machine.id })];
     if (chosen?.value !== undefined) return { ...machine, value: chosen.value };
@@ -114,21 +126,50 @@ export function settingPlaces(input: {
       fromFile: chosen?.value === undefined && own?.fromFile === true,
     };
   });
-  return {
-    everywhere,
-    machines,
-    projects,
-    differentFor: differentFor(projects, machines),
-  };
+  return { everywhere, machines, projects };
 }
 
-export function differentForText([first, second, third, ...rest]: ReadonlyArray<string>) {
-  if (first === undefined) return null;
-  if (second === undefined) return msg`Different for ${{ first }}`;
-  if (third === undefined) return msg`Different for ${{ first }} and ${{ second }}`;
-  return rest.length === 0
-    ? msg`Different for ${{ first }}, ${{ second }} and ${{ third }}`
-    : msg`Different for ${{ first }}, ${{ second }} and ${{ more: rest.length + 1 }} more`;
+export interface ValueInUse {
+  readonly value: Schema.Json;
+  readonly count: number;
+}
+
+const countValues = (values: ReadonlyArray<Schema.Json | undefined>): ReadonlyArray<ValueInUse> => {
+  const counts = new Map<string, ValueInUse>();
+  for (const value of values) {
+    if (value === undefined) continue;
+    const text = canonicalizeJson(value);
+    counts.set(text, { value, count: (counts.get(text)?.count ?? 0) + 1 });
+  }
+  return [...counts.values()].sort((left, right) => right.count - left.count);
+};
+
+/** The value each machine has; undefined for one nobody can tell it of. */
+export const machineValue = (
+  { everywhere }: SettingPlaces,
+  { value, notYet }: SettingPlaces["machines"][number],
+) => (notYet === "unreachable" ? undefined : value === undefined ? everywhere : value);
+
+/** How many machines and projects have which value; null while one value holds everywhere. */
+export function valuesInUse(places: SettingPlaces): {
+  readonly machines: ReadonlyArray<ValueInUse>;
+  /** New machines get a value that no machine has. */
+  readonly onlyNew: boolean;
+  readonly projects: ReadonlyArray<ValueInUse>;
+} | null {
+  const { everywhere } = places;
+  if (everywhere === undefined) return null;
+  const machines = countValues(
+    places.machines.length < 2
+      ? []
+      : places.machines.map((machine) => machineValue(places, machine)),
+  );
+  const onlyNew =
+    machines.length > 0 && !machines.some(({ value }) => sameValue(value, everywhere));
+  const projects = countValues(places.projects.map(({ value }) => value));
+  const differs = machines.length > 1 || onlyNew;
+  if (!differs && projects.length === 0) return null;
+  return { machines: differs ? machines : [], onlyNew, projects };
 }
 
 /** One row's part of a setting that is saved as a whole, such as the style of commit messages. */
@@ -136,12 +177,6 @@ export interface SettingPart {
   readonly read: (whole: Schema.Json) => Schema.Json;
   readonly write: (whole: Schema.Json, part: Schema.Json) => Schema.Json;
 }
-
-const differentFor = (
-  projects: ReadonlyArray<EverywhereProject & Difference>,
-  machines: ReadonlyArray<EverywhereMachine & Difference>,
-) =>
-  [...projects, ...machines].filter(({ value }) => value !== undefined).map(({ label }) => label);
 
 /** The same places, seen from one part: a place that differs only in another part is the same. */
 export function placesOfPart(places: SettingPlaces, part: SettingPart): SettingPlaces {
@@ -152,9 +187,11 @@ export function placesOfPart(places: SettingPlaces, part: SettingPart): SettingP
     const value = place.value === undefined ? undefined : part.read(place.value);
     return { ...place, value: sameValue(value, shared) ? undefined : value };
   };
-  const projects = places.projects.map(own);
-  const machines = places.machines.map(own);
-  return { everywhere: shared, projects, machines, differentFor: differentFor(projects, machines) };
+  return {
+    everywhere: shared,
+    projects: places.projects.map(own),
+    machines: places.machines.map(own),
+  };
 }
 
 /** Several settings that one row shows, as one value: an object by setting name. */
@@ -166,7 +203,7 @@ export function placesTogether(
   const everywhere = each.map((places) => places.everywhere);
   if (first === undefined || everywhere.some((value) => value === undefined)) {
     return first === undefined || first.everywhere === undefined
-      ? { everywhere: undefined, machines: [], projects: [], differentFor: [] }
+      ? { everywhere: undefined, machines: [], projects: [] }
       : { ...first, everywhere: undefined };
   }
   const join = (values: ReadonlyArray<Schema.Json | undefined>) =>
@@ -187,7 +224,6 @@ export function placesTogether(
     everywhere: Object.fromEntries(names.map((name, index) => [name, everywhere[index] ?? null])),
     machines,
     projects,
-    differentFor: differentFor(projects, machines),
   };
 }
 
@@ -226,4 +262,56 @@ export function changesForPart(
     ...places.projects.flatMap((place) => follow(place, projectScope(place))),
     ...places.machines.flatMap((place) => follow(place, machineScope(place))),
   ];
+}
+
+/**
+ * What to save, whole by whole, when some machines, projects and new machines ("everywhere") get
+ * `value`. Every other machine keeps the value it has, also when new machines get another.
+ */
+export function changesForPlaces(
+  places: SettingPlaces,
+  part: SettingPart | undefined,
+  scopes: ReadonlyArray<EverywhereScope>,
+  value: Schema.Json | undefined,
+): ReadonlyArray<PlaceChange> {
+  const { everywhere } = places;
+  if (everywhere === undefined) return [];
+  const read = (whole: Schema.Json) => (part === undefined ? whole : part.read(whole));
+  const wholeOf = (place: Difference) => (place.value === undefined ? everywhere : place.value);
+  const wholes = [everywhere, ...places.machines.map(wholeOf), ...places.projects.map(wholeOf)];
+  const changed = (whole: Schema.Json) => {
+    const next = value === undefined ? read(everywhere) : value;
+    const written = part === undefined ? next : part.write(whole, next);
+    // A value the part has no name for, such as own colors, comes from a place that has it.
+    return sameValue(read(written), next)
+      ? written
+      : (wholes.find((held) => sameValue(read(held), next)) ?? written);
+  };
+  const isNamed = (scope: EverywhereScope) =>
+    scopes.some((named) => everywhereKey("", named) === everywhereKey("", scope));
+  const forNew = isNamed(EVERYWHERE);
+  const shared = forNew ? changed(everywhere) : everywhere;
+  const machines = places.machines.flatMap((machine): ReadonlyArray<PlaceChange> => {
+    const scope: EverywhereScope = { kind: "machine", id: machine.id };
+    const named = isNamed(scope);
+    const whole = named ? changed(wholeOf(machine)) : wholeOf(machine);
+    const own = sameValue(whole, shared) ? undefined : whole;
+    // Also when nothing changes for a named one: it may hold another value nobody saw yet, which
+    // it would keep when it comes back.
+    return named || !sameValue(own, machine.value) ? [{ scope, value: own }] : [];
+  });
+  const projects = places.projects.flatMap((project): ReadonlyArray<PlaceChange> => {
+    const scope: EverywhereScope = { kind: "project", key: project.key };
+    const own = project.value;
+    if (isNamed(scope)) {
+      if (value === undefined && part === undefined) return [{ scope, value: undefined }];
+      const whole = changed(wholeOf(project));
+      return [{ scope, value: part !== undefined && sameValue(whole, shared) ? undefined : whole }];
+    }
+    // One that differs only in another part keeps that and follows this one.
+    return forNew && part && own !== undefined && sameValue(read(own), read(everywhere))
+      ? [{ scope, value: changed(own) }]
+      : [];
+  });
+  return [...(forNew ? [{ scope: EVERYWHERE, value: shared }] : []), ...machines, ...projects];
 }

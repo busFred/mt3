@@ -25,12 +25,14 @@ import {
   readClientSetting,
   readTrustedEntries,
   setDifference,
+  setDifferences,
   setProjectOnOlderMachines,
   standardValue,
   subscribeClientSetting,
 } from "./everywhereStore";
 import {
   changesForPart,
+  changesForPlaces,
   type EverywhereMachine,
   type EverywhereProject,
   placesOfPart,
@@ -99,6 +101,8 @@ export interface EverywhereSetting {
   readonly places: SettingPlaces;
   /** Saves a value for everywhere, a machine or a project; undefined makes it the same again. */
   readonly set: (scope: EverywhereScope, value: Schema.Json | undefined) => void;
+  /** Gives all of them the value at once; the other machines keep theirs. */
+  readonly assign: (scopes: ReadonlyArray<EverywhereScope>, value: Schema.Json | undefined) => void;
   /** T3 Code's own value; undefined where it has none. */
   readonly standard: Schema.Json | undefined;
 }
@@ -155,11 +159,30 @@ export function useEverywhereSetting(
     return typeof setting === "string" && first !== undefined ? first : placesTogether(names, each);
   };
   const whole = wholeIn(entries);
-  const saveOne = (name: string, scope: EverywhereScope, value: Schema.Json | undefined) => {
-    setDifference(name, scope, value);
+  const saveOnOlder = (name: string, scope: EverywhereScope, value: Schema.Json | undefined) => {
     if (scope.kind !== "project") return;
     const copies = projects.find(({ key }) => key === scope.key)?.copies ?? [];
     setProjectOnOlderMachines(copies, name, value);
+  };
+  const saveOne = (name: string, scope: EverywhereScope, value: Schema.Json | undefined) => {
+    setDifference(name, scope, value);
+    saveOnOlder(name, scope, value);
+  };
+  const assign: EverywhereSetting["assign"] = (scopes, value) => {
+    // What the others keep is saved along, so it must not come from just anyone.
+    const places = wholeIn(readTrustedEntries());
+    const changes = changesForPlaces(places, part, scopes, value).flatMap((change) =>
+      names.map((name) => ({
+        setting: name,
+        scope: change.scope,
+        value:
+          typeof setting === "string"
+            ? change.value
+            : (change.value as Readonly<Record<string, Schema.Json>> | undefined)?.[name],
+      })),
+    );
+    setDifferences(changes);
+    for (const change of changes) saveOnOlder(change.setting, change.scope, change.value);
   };
   const save = (scope: EverywhereScope, value: Schema.Json | undefined) => {
     if (typeof setting === "string") return saveOne(setting, scope, value);
@@ -175,9 +198,10 @@ export function useEverywhereSetting(
       : standards.includes(undefined)
         ? undefined
         : (Object.fromEntries(names.map((name, index) => [name, standards[index]])) as Schema.Json);
-  if (part === undefined) return { places: whole, set: save, standard };
+  if (part === undefined) return { places: whole, set: save, assign, standard };
   return {
     places: placesOfPart(whole, part),
+    assign,
     standard: part.read(standard ?? null),
     set: (scope, value) => {
       // The other parts are saved along, so they must not come from just anyone.

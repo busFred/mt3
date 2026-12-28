@@ -32,7 +32,7 @@ import {
 import {
   everywhereEntriesAtom,
   everywhereMachinesAtom,
-  setDifference,
+  setDifferences,
   setEverywhere,
   setProjectOnOlderMachines,
 } from "./everywhereStore";
@@ -141,8 +141,8 @@ export function EverywhereScope({ children }: { readonly children: ReactNode }) 
 const keepScope = () => undefined;
 
 /**
- * The values of one project or machine, on a screen of its own. What is saved there is that
- * place's difference, so it also reaches a machine that is off now.
+ * The values of one project or machine, or of several that share theirs, on a screen of its own.
+ * What is saved there is their difference, so it also reaches a machine that is off now.
  */
 export function PlaceScope({
   place,
@@ -151,19 +151,39 @@ export function PlaceScope({
   readonly place:
     | { readonly kind: "machine"; readonly id: string }
     /** `group` is the session list's key for the project. */
-    | { readonly kind: "project"; readonly group: string };
+    | { readonly kind: "project"; readonly group: string }
+    | { readonly kind: "several"; readonly scopes: ReadonlyArray<Place> };
   readonly children: ReactNode;
 }) {
+  const machines = useAtomValue(everywhereMachinesAtom);
+  const groups = useSettingsProjectGroups();
+  const search = (() => {
+    if (place.kind === "machine") return { machine: place.id };
+    if (place.kind === "project") return { project: place.group };
+    // One of them that is on shows the value they all have.
+    const own = machines.filter(({ id }) =>
+      place.scopes.some((scope) => scope.kind === "machine" && scope.id === id),
+    );
+    const machine = own.find(({ settings }) => settings !== null) ?? own[0];
+    if (machine !== undefined) return { machine: machine.id };
+    const group = groups.find(({ memberProjects }) => copiesIn(place.scopes, memberProjects)[0]);
+    return group === undefined ? {} : { project: group.projectKey };
+  })();
   return (
-    <SettingsScopeProvider
-      key={place.kind === "machine" ? place.id : place.group}
-      search={place.kind === "machine" ? { machine: place.id } : { project: place.group }}
-      onChange={keepScope}
-    >
+    <SettingsScopeProvider key={JSON.stringify(place)} search={search} onChange={keepScope}>
       <PlaceValues place={place}>{children}</PlaceValues>
     </SettingsScopeProvider>
   );
 }
+
+const copiesIn = (
+  scopes: ReadonlyArray<Place>,
+  members: ReturnType<typeof useSettingsProjectGroups>[number]["memberProjects"],
+) =>
+  members.filter((copy) => {
+    const key = everywhereProjectKey({ ...copy, projectId: copy.id });
+    return scopes.some((scope) => scope.kind === "project" && scope.key === key);
+  });
 
 function PlaceValues({ place, children }: Parameters<typeof PlaceScope>[0]) {
   const scope = useSettingsScope();
@@ -172,19 +192,23 @@ function PlaceValues({ place, children }: Parameters<typeof PlaceScope>[0]) {
   const copies =
     place.kind === "machine"
       ? []
-      : (groups.find(({ projectKey }) => projectKey === place.group)?.memberProjects ?? []);
+      : place.kind === "several"
+        ? groups.flatMap(({ memberProjects }) => copiesIn(place.scopes, memberProjects))
+        : (groups.find(({ projectKey }) => projectKey === place.group)?.memberProjects ?? []);
   // A group in the session list can hold several folders of one repository.
   const places: ReadonlyArray<Place> =
     place.kind === "machine"
       ? [place]
-      : [
-          ...new Set(copies.map((copy) => everywhereProjectKey({ ...copy, projectId: copy.id }))),
-        ].map((key) => ({ kind: "project", key }));
+      : place.kind === "several"
+        ? place.scopes
+        : [
+            ...new Set(copies.map((copy) => everywhereProjectKey({ ...copy, projectId: copy.id }))),
+          ].map((key) => ({ kind: "project", key }));
   const [first] = places;
   const targets = scope.targets.map((target) => ({
     ...target,
     settings: withServerSettings(target.settings, (setting) =>
-      first === undefined || (place.kind === "project" && !canDifferPerProject(setting))
+      first === undefined || (first.kind === "project" && !canDifferPerProject(setting))
         ? undefined
         : entries[everywhereKey(setting, first)]?.value,
     ),
@@ -194,8 +218,18 @@ function PlaceValues({ place, children }: Parameters<typeof PlaceScope>[0]) {
     targets[0] ??
     null;
   const set = (setting: string, value: Schema.Json | undefined) => {
-    for (const own of places) setDifference(setting, own, value);
-    if (place.kind === "project") {
+    // A machine that has what new machines get follows them, as in the table.
+    const follows = places.some(({ kind }) => kind === "everywhere");
+    setDifferences(
+      places
+        .filter(({ kind }) => kind !== "everywhere" || value !== undefined)
+        .map((scope) => ({
+          setting,
+          scope,
+          value: follows && scope.kind === "machine" ? undefined : value,
+        })),
+    );
+    if (copies.length > 0) {
       setProjectOnOlderMachines(
         copies.map(({ environmentId, id }) => ({ environmentId, projectId: id })),
         setting,
@@ -222,6 +256,7 @@ function PlaceValues({ place, children }: Parameters<typeof PlaceScope>[0]) {
         target,
         everywhere: {
           ofOnePlace: true,
+          ofSeveral: place.kind === "several",
           clientValues: {},
           save,
           clear: (setting) => set(setting, undefined),

@@ -23,6 +23,7 @@ export function textKind({
 }): SettingKind {
   return {
     kind: "own",
+    start: () => "",
     text: (value) => {
       const text = typeof value === "string" ? value.trim() : "";
       if (text === "") return empty;

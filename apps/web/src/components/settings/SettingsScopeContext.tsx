@@ -119,6 +119,8 @@ function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironm
  */
 export interface EverywhereAccess {
   readonly ofOnePlace: boolean;
+  /** Several places that share their values: the scope only names one of them. */
+  readonly ofSeveral?: boolean;
   readonly clientValues: Partial<ClientSettings>;
   /** Saves what applies everywhere and returns the rest, for each machine as before. */
   readonly save: (patch: ScopedSettingsPatch) => ScopedSettingsPatch;

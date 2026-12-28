@@ -29,7 +29,7 @@ const switchIn = (settings: ServerSettings, { id }: Copy, instanceId: ProviderIn
  */
 export function useAccountInProjects({ account, environmentId }: OpenAccount): {
   readonly places: SettingPlaces;
-  readonly set: (projectKey: string, enabled: Schema.Json | undefined) => void;
+  readonly set: (projectKeys: ReadonlyArray<string>, enabled: Schema.Json | undefined) => void;
 } {
   const gt = useGT();
   const { instanceId, enabled } = account;
@@ -69,8 +69,8 @@ export function useAccountInProjects({ account, environmentId }: OpenAccount): {
     })
     .sort((left, right) => left.label.localeCompare(right.label));
 
-  const set = async (projectKey: string, value: Schema.Json | undefined) => {
-    const copies = byKey.get(projectKey)?.copies ?? [];
+  const set = async (projectKeys: ReadonlyArray<string>, value: Schema.Json | undefined) => {
+    const copies = projectKeys.flatMap((key) => byKey.get(key)?.copies ?? []);
     const ids = new Map<EnvironmentId, Copy["id"][]>();
     for (const copy of copies) {
       ids.set(copy.environmentId, [...(ids.get(copy.environmentId) ?? []), copy.id]);
@@ -110,8 +110,7 @@ export function useAccountInProjects({ account, environmentId }: OpenAccount): {
       everywhere: enabled,
       machines: [],
       projects: listed,
-      differentFor: listed.filter(({ value }) => value !== undefined).map(({ label }) => label),
     },
-    set: (projectKey, value) => void set(projectKey, value),
+    set: (projectKeys, value) => void set(projectKeys, value),
   };
 }
