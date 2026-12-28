@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fenceLatexAlgorithms, pseudocodeSource } from "./latexAlgorithms";
+import { fenceLatexAlgorithms, pseudocodeSource } from "./latexAlgorithms.ts";
 
 const ALGORITHM = "\\begin{algorithm}[H]\n\\caption{a\\_b}\n\n\\State x\n\\end{algorithm}\n";
 

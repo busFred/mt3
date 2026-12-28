@@ -472,7 +472,7 @@ says otherwise, in Latin Modern unless a font is picked. Agents are told only wh
 instructions stay as they are to the byte. Expect passing tests:
 
 ```bash
-vp test run apps/web/src/markdown/pseudocode.test.ts apps/web/src/markdown/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
+vp test run packages/shared/src/pseudocode.test.ts packages/shared/src/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
 ```
 
 **Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside

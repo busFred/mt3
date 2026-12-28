@@ -18,7 +18,7 @@ import {
   type PseudocodeInline,
   type PseudocodeRow,
   readPseudocode,
-} from "../../markdown/pseudocode";
+} from "@t3tools/shared/pseudocode";
 
 function read(source: string, math: boolean): Pseudocode | string {
   try {

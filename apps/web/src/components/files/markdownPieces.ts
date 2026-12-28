@@ -10,7 +10,7 @@ import {
 import { transformMarkdownUrls } from "~/components/chat/markdownRenderer";
 import { markdownUrlTransform } from "~/components/chat/markdownUrlTransform";
 import { hastSize } from "~/markdown/htmlBlocks";
-import { algorithmStarts, fenceLatexAlgorithms } from "~/markdown/latexAlgorithms";
+import { algorithmStarts, fenceLatexAlgorithms } from "@t3tools/shared/latexAlgorithms";
 import { wordsBlocks } from "~/markdown/wordsHast";
 
 // About one screen of rendered Markdown.

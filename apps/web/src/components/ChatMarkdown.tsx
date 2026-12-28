@@ -231,7 +231,7 @@ import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPre
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
 import { MarkdownFindContext } from "./chat/markdownFindContext";
 import { createMarkdownRenderer, type MarkdownParseOptions } from "./chat/markdownRenderer";
-import { fenceLatexAlgorithms, pseudocodeSource } from "../markdown/latexAlgorithms";
+import { fenceLatexAlgorithms, pseudocodeSource } from "@t3tools/shared/latexAlgorithms";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import {
   type MarkdownIslandOptions,

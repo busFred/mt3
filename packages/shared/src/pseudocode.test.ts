@@ -7,7 +7,7 @@ import {
   MAX_PSEUDOCODE_LINES,
   type PseudocodeInline,
   readPseudocode,
-} from "./pseudocode";
+} from "./pseudocode.ts";
 
 const MARKS = { bold: "*", italic: "/", mono: "`", caps: "^" };
 
