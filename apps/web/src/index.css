@@ -326,6 +326,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-attention: var(--attention);
   --color-attention-edge: var(--attention-edge);
   --color-attention-foreground: var(--attention-foreground);
+  --color-long-wait: var(--long-wait);
+  --color-long-wait-edge: var(--long-wait-edge);
+  --color-long-wait-foreground: var(--long-wait-foreground);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -1556,6 +1559,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --attention: var(--color-yellow-500);
   --attention-edge: var(--color-yellow-600);
   --attention-foreground: var(--color-yellow-700);
+  /* The same rows once they have waited too long. */
+  --long-wait: var(--color-red-500);
+  --long-wait-edge: var(--color-red-700);
+  --long-wait-foreground: var(--color-red-800);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
@@ -1618,6 +1625,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --success-foreground: var(--color-emerald-400);
     --done: var(--color-emerald-400);
     --attention-foreground: var(--color-yellow-400);
+    --long-wait-edge: var(--color-red-500);
+    --long-wait-foreground: var(--color-red-300);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);

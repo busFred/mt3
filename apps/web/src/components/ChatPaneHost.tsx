@@ -220,7 +220,7 @@ import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { resolveSidebarStatusDot, SidebarDottedIcon } from "./sidebar/SidebarStatusDot";
 import { needsYouSurfaceClassName } from "./sidebar/needsYouSurface";
 import { useHeldTabRows, useTabFront } from "./useTabFront";
-import { useTabNeedsYou, WaitingTabMark } from "./WaitingTabs";
+import { useTabLongWait, useTabNeedsYou, WaitingTabMark } from "./WaitingTabs";
 
 function usePaneTabTitle(target: PaneTab) {
   const gt = useGT();
@@ -266,6 +266,7 @@ function RecentTabOption({
 }) {
   const title = usePaneTabTitle(tab);
   const needsYou = useTabNeedsYou(tab);
+  const longWait = useTabLongWait(tab);
   return (
     <button
       type="button"
@@ -275,7 +276,7 @@ function RecentTabOption({
       onClick={onSelect}
       className={cn(
         "relative flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground",
-        needsYou && needsYouSurfaceClassName(false),
+        needsYou && needsYouSurfaceClassName(false, "row", longWait),
       )}
     >
       <PaneTabIcon tab={tab} />
@@ -448,7 +449,8 @@ function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
     (shell) => (shell ? resolveSidebarStatusDot(shell, isUnread) : null),
   );
   const needsYou = useTabNeedsYou(tab);
-  const dot = needsYou ? "attention" : ownDot;
+  const longWait = useTabLongWait(tab);
+  const dot = needsYou ? (longWait ? "long-wait" : "attention") : ownDot;
   const statusLabel = {
     connecting: gt`Connecting`,
     reconnecting: gt`Reconnecting`,
@@ -553,6 +555,7 @@ function PaneTabFrame({
   const openMenu = usePaneTabMenu(pane, tab);
   const selected = pane.activeTabKey === chatTabKey(tab);
   const needsYou = useTabNeedsYou(tab);
+  const longWait = useTabLongWait(tab);
   const stuckPlace = useStuckTabPlace(pane, chatTabKey(tab));
   const isShrinkable = needsYou !== undefined && !selected && nameInput === null;
   const menuPressed = useRef(false);
@@ -585,7 +588,7 @@ function PaneTabFrame({
         isShrinkable && "group-data-short/tabs:w-8 group-data-short/tabs:overflow-hidden",
         stuckPlace !== -1 &&
           "group-data-short/tabs:sticky group-data-short/tabs:start-[calc(var(--stuck-place)*2rem)] group-data-short/tabs:z-10",
-        needsYou && needsYouSurfaceClassName(selected, "tab"),
+        needsYou && needsYouSurfaceClassName(selected, "tab", longWait),
       )}
     >
       {nameInput ?? (
@@ -815,6 +818,7 @@ function OtherPaneTab({ pane, tab }: { pane: ChatPane; tab: PaneTab }) {
   const router = useRouter();
   const title = usePaneTabTitle(tab);
   const needsYou = useTabNeedsYou(tab);
+  const longWait = useTabLongWait(tab);
   return (
     <button
       type="button"
@@ -823,7 +827,7 @@ function OtherPaneTab({ pane, tab }: { pane: ChatPane; tab: PaneTab }) {
       onPointerDown={(event) => startChatPaneTabDrag(event.nativeEvent, tab, title)}
       className={cn(
         "relative flex min-h-7 min-w-0 max-w-56 shrink-0 cursor-pointer select-none items-center gap-1.5 px-2 text-sm text-muted-foreground hover:bg-(--surface-raised) focus-visible:outline-2 focus-visible:outline-ring",
-        needsYou && needsYouSurfaceClassName(false, "tab"),
+        needsYou && needsYouSurfaceClassName(false, "tab", longWait),
       )}
     >
       {isChatTab(tab) ? <ChatTabStatusIcon tab={tab} /> : <ToolTabIcon tab={tab} />}
@@ -901,6 +905,7 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
   const router = useRouter();
   const title = usePaneTabTitle(tab);
   const needsYou = useTabNeedsYou(tab);
+  const longWait = useTabLongWait(tab);
   const row = useRef<HTMLDivElement>(null);
   const needle = foldSearchText(query.trim());
   if (needle !== "" && !foldSearchText(title).includes(needle)) return null;
@@ -916,7 +921,10 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
   return (
     <div
       ref={row}
-      className={cn("group/menu-tab relative", needsYou && needsYouSurfaceClassName(false))}
+      className={cn(
+        "group/menu-tab relative",
+        needsYou && needsYouSurfaceClassName(false, "row", longWait),
+      )}
       onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onAuxClick={(event) => {
         if (event.button === 1) close();

@@ -10,6 +10,7 @@ import {
   MAX_CHAT_LINE_WIDTH,
   MAX_GLASS_OPACITY,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MAX_WAIT_MINUTES,
   MIN_APPEARANCE_CONTRAST,
   MIN_CHAT_LINE_WIDTH,
   MIN_GLASS_OPACITY,
@@ -294,6 +295,24 @@ export const ROW_BINDINGS: Readonly<Partial<Record<SettingId, RowBinding>>> = {
       unit: msg("days"),
       min: MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
       max: MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+      none: msg("Never"),
+    },
+  },
+  "long-wait": {
+    setting: "client.longWaitMinutes",
+    part: {
+      read: (minutes) => minutes !== null,
+      write: (minutes, on) => (on === true ? (minutes ?? 15) : null),
+    },
+    kind: SWITCH,
+  },
+  "long-wait-minutes": {
+    setting: "client.longWaitMinutes",
+    kind: {
+      kind: "number",
+      unit: msg("minutes"),
+      min: 1,
+      max: MAX_WAIT_MINUTES,
       none: msg("Never"),
     },
   },

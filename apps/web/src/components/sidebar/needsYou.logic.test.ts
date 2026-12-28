@@ -64,7 +64,9 @@ it("marks the tab of each open chat that asks, and of the session whose section 
   const settled = thread("settled", { hasPendingUserInput: true, settledOverride: "settled" });
   const beside = asking("beside", 2, false);
   const marks = (threads: readonly EnvironmentThreadShell[]) =>
-    [...chatsNeedingYou(threads, now)].toSorted(([a], [b]) => a.localeCompare(b));
+    [...chatsNeedingYou(threads, now)]
+      .map(([key, { kind }]) => [key, kind] as const)
+      .toSorted(([a], [b]) => a.localeCompare(b));
   expect(marks([owner, member, settled, beside, thread("calm")])).toEqual([
     [keyOf(beside), "beside"],
     [keyOf(member), "input"],

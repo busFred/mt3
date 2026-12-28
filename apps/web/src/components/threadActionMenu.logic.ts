@@ -1,6 +1,7 @@
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadLongWait } from "@t3tools/contracts/threadTags";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -23,6 +24,8 @@ export type ThreadActionMenuId =
   | "auto-settle"
   | "auto-settle:enabled"
   | "auto-settle:disabled"
+  | "long-wait"
+  | `long-wait:${string}`
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
@@ -125,6 +128,8 @@ export interface ThreadActionMenuState {
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
+  /** Its own limit before it turns red, null for the one in the settings. Missing where no row turns red. */
+  readonly longWait?: ThreadLongWait | null;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
@@ -321,6 +326,39 @@ function autoSettleChildren(
       label: resolve(msg({ context: "auto-settle never" })`Never`),
       checked: !enabled,
     },
+  ];
+}
+
+const LONG_WAIT_CHOICES = [
+  { limit: 5, label: msg("After 5 minutes") },
+  { limit: 15, label: msg("After 15 minutes") },
+  { limit: 30, label: msg("After 30 minutes") },
+  { limit: 60, label: msg("After 1 hour") },
+  { limit: 240, label: msg("After 4 hours") },
+  { limit: "never", label: msg({ context: "a waiting session turns red" })`Never` },
+] as const;
+
+/** What a choice in the menu sets. Null follows the settings. */
+export function longWaitChoice(action: string): ThreadLongWait | null {
+  const value = action.slice("long-wait:".length);
+  return LONG_WAIT_CHOICES.find(({ limit }) => String(limit) === value)?.limit ?? null;
+}
+
+function longWaitChildren(
+  current: ThreadLongWait | null,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  return [
+    {
+      id: "long-wait:settings",
+      label: resolve(msg("Follow settings")),
+      checked: current === null,
+    },
+    ...LONG_WAIT_CHOICES.map(({ limit, label }) => ({
+      id: `long-wait:${limit}` as const,
+      label: resolve(label),
+      checked: current === limit,
+    })),
   ];
 }
 
@@ -733,6 +771,15 @@ export function buildSharedThreadMenuItems(
               id: "auto-settle" as const,
               label: resolve(msg("Auto-settle")),
               children: autoSettleChildren(state.autoSettleEnabled, resolve),
+            },
+          ]
+        : []),
+      ...(state.longWait !== undefined && !isSideChat
+        ? [
+            {
+              id: "long-wait" as const,
+              label: resolve(msg("Turn red when waiting")),
+              children: longWaitChildren(state.longWait, resolve),
             },
           ]
         : []),

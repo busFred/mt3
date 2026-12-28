@@ -20,6 +20,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadLongWait } from "@t3tools/contracts/threadTags";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
@@ -401,6 +402,9 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
+  const setLongWaitMutation = useOrchestrationCommand(threadEnvironment.setLongWait, {
+    reportFailure: false,
+  });
   const leaveSectionMutation = useOrchestrationCommand(threadEnvironment.leaveSection, {
     reportFailure: false,
   });
@@ -1432,6 +1436,14 @@ export function useThreadActions() {
       leaveSectionMutation({
         environmentId: thread.environmentId,
         input: { threadId: thread.id, tags: thread.source.tags },
+      }),
+    setThreadLongWait: (
+      thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "source">,
+      limit: ThreadLongWait | null,
+    ) =>
+      setLongWaitMutation({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, tags: thread.source.tags, limit },
       }),
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({

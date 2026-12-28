@@ -9,6 +9,11 @@ import { cn } from "../lib/utils";
 import { environmentThreadShells } from "../state/threads";
 import { chatsNeedingYou } from "./sidebar/needsYou.logic";
 import type { NeedsYouKind } from "./sidebar/needsYouKind";
+import type { LongWait } from "./sidebar/needsYouSurface";
+import { useLongWait } from "./sidebar/useLongWait";
+import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
+import { useThreadShell } from "../state/entities";
+import { useUiStateStore } from "../uiStateStore";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const chatsNeedingYouAtom = Atom.make((get) => {
@@ -34,12 +39,27 @@ export const waitingTabKeysAtom = Atom.make((get) =>
     .join("\n"),
 ).pipe(Atom.withLabel("web-waiting-tab-keys"));
 
-const kindOf = (tab: PaneTab, chats: ReadonlyMap<string, NeedsYouKind>) =>
+const waitOf = (tab: PaneTab, chats: ReturnType<typeof chatsNeedingYou>) =>
   tab.kind === "server" ? chats.get(scopedThreadKey(tab.threadRef)) : undefined;
 
 /** What the chat in this tab waits for, as its session's row in the list shows it. */
 export const useTabNeedsYou = (tab: PaneTab): NeedsYouKind | undefined =>
-  useAtomValue(chatsNeedingYouAtom, (chats) => kindOf(tab, chats));
+  useAtomValue(chatsNeedingYouAtom, (chats) => waitOf(tab, chats)?.kind);
+
+/** Whether the chat in this tab has waited too long, as its session's row in the list shows it. */
+export function useTabLongWait(tab: PaneTab): LongWait | null {
+  const since = useAtomValue(chatsNeedingYouAtom, (chats) => waitOf(tab, chats)?.since);
+  const threadRef = tab.kind === "server" && since != null ? tab.threadRef : null;
+  const shell = useThreadShell(threadRef);
+  const localLastVisitedAt = useUiStateStore((state) =>
+    threadRef === null ? undefined : state.threadLastVisitedAtById[scopedThreadKey(threadRef)],
+  );
+  return useLongWait({
+    since,
+    tags: shell?.source.tags,
+    lastVisitedAt: resolveThreadLastVisitedAt(shell?.lastVisitedAt, localLastVisitedAt),
+  });
+}
 
 /**
  * At one end of the strip: a mark for a waiting tab that is scrolled out of sight there. It stands
@@ -53,7 +73,7 @@ export function WaitingTabMark({
   readonly end: boolean;
 }) {
   const waiting = useAtomValue(chatsNeedingYouAtom, (chats) =>
-    tabs.flatMap((tab) => (kindOf(tab, chats) === undefined ? [] : [chatTabKey(tab)])).join(" "),
+    tabs.flatMap((tab) => (waitOf(tab, chats) === undefined ? [] : [chatTabKey(tab)])).join(" "),
   );
   return waiting === "" ? null : <Mark key={`${waiting}:${tabs.length}`} end={end} />;
 }

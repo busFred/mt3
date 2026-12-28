@@ -184,6 +184,7 @@ import type { NeedsYouKind } from "./needsYouKind";
 import {
   resolveSidebarStatusDot,
   SidebarRowEnd,
+  type DrawnStatusDot,
   type SidebarStatusDot,
   SidebarRowTitle,
 } from "./SidebarStatusDot";
@@ -194,6 +195,7 @@ import type {
 } from "./SidebarSessionChildren";
 import { useSessionOpen } from "./openSessions";
 import { needsYouSurfaceClassName } from "./needsYouSurface";
+import { useLongWait } from "./useLongWait";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -341,7 +343,7 @@ export function SidebarProviderStack(props: {
   );
 }
 
-export function SidebarRowTime(props: { dot: SidebarStatusDot | null; children: ReactNode }) {
+export function SidebarRowTime(props: { dot: DrawnStatusDot | null; children: ReactNode }) {
   return (
     <SidebarRowEnd dot={props.dot}>
       <span className="text-xs leading-4.5 font-normal tabular-nums text-secondary-label">
@@ -935,6 +937,7 @@ type SidebarThreadRowProps = {
   sessionRow?: boolean;
   /** What the session waits for, on its row at the top of the list. */
   needsYou?: NeedsYouKind | undefined;
+  waitsSince?: string | null | undefined;
   /** The color of the project folder this row sits in. */
   projectColor?: ProjectIconColor | undefined;
   /** Moves a pinned session one place up or down. */
@@ -1259,6 +1262,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const sectionLabel = props.sectionDot ? gt`A thread in its sections needs you` : null;
   const openChatLabel = hidesOpenChat ? gt`The open chat is in its sections` : null;
   const { needsYou } = props;
+  const longWait = useLongWait({
+    since: needsYou ? props.waitsSince : null,
+    tags: thread.source.tags,
+    lastVisitedAt,
+  });
   const pinnedRow = props.sessionRow === true && props.section === "pinned" && !needsYou;
   const waitLabel = needsYou ? needsYouLabel(gt, needsYou) : null;
   // The status takes the time's place, wherever the layout puts the time.
@@ -1457,7 +1465,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.isActive &&
       "forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
     needsYou
-      ? needsYouSurfaceClassName(props.isActive || isSelected)
+      ? needsYouSurfaceClassName(props.isActive || isSelected, "row", longWait)
       : props.isActive
         ? cn(
             "text-sidebar-foreground",
@@ -2021,7 +2029,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
   const sessionDot = needsYou
-    ? "attention"
+    ? longWait
+      ? "long-wait"
+      : "attention"
     : (props.sectionDot ??
       (pendingSync ? "waiting" : resolveSidebarStatusDot({ ...thread, lastVisitedAt }, isUnread)));
   const NeedsYouIcon = needsYou ? NEEDS_YOU_ICONS[needsYou] : null;
@@ -2032,7 +2042,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "size-3.5 shrink-0",
         !props.SessionControls && "absolute start-1.25 top-1.75",
-        "text-attention-foreground",
+        longWait ? "text-long-wait-foreground" : "text-attention-foreground",
       )}
     />
   ) : null;

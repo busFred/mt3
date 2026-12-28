@@ -195,6 +195,21 @@ export const LOOK_GROUP = {
               help: msg("Folds running sessions into their own section."),
               differs: "computer",
             },
+            {
+              id: "long-wait",
+              name: msg("Red when a session waits too long"),
+              help: msg(
+                "Its row and its tab turn from yellow to red, lighter once you have opened it. Right-click a session to give it a limit of its own.",
+              ),
+              differs: "computer",
+              keywords: [msg("Needs attention"), msg("Yellow")],
+            },
+            {
+              id: "long-wait-minutes",
+              name: msg("Turns red after"),
+              differs: "computer",
+              indent: true,
+            },
           ],
         },
         {

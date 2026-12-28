@@ -469,10 +469,15 @@ export const ChatMinLineWidth = Schema.Int.check(
 export const ChatColumnsWhenNarrow = Schema.Literals(["keep", "one", "fewer"]);
 export type ChatColumnsWhenNarrow = typeof ChatColumnsWhenNarrow.Type;
 
-/** What the columns button in a chat changes unless the user switches it there. */
 export const PulledOutWindowClose = Schema.Literals(["ask", "close", "return"]);
 export type PulledOutWindowClose = typeof PulledOutWindowClose.Type;
 
+export const MAX_WAIT_MINUTES = 1440;
+export const WaitMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: MAX_WAIT_MINUTES }),
+);
+
+/** What the columns button in a chat changes unless the user switches it there. */
 export const ChatColumnsButtonScope = Schema.Literals(["tab", "every"]);
 export type ChatColumnsButtonScope = typeof ChatColumnsButtonScope.Type;
 
@@ -696,11 +701,13 @@ export const ClientSettingsFields = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_QUIT_CONFIRMATION_MODE)),
   ),
   keepRunningInTray: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** The user's own Settle or Snooze also closes the session's tab. */
+  /** Minutes a session may wait for the user before it turns red. Null keeps it yellow. */
+  longWaitMinutes: Schema.NullOr(WaitMinutes).pipe(Schema.withDecodingDefault(Effect.succeed(15))),
   /** What becomes of the tabs of a window that was pulled out of another one. */
   pulledOutWindowClose: PulledOutWindowClose.pipe(
     Schema.withDecodingDefault(Effect.succeed("ask" as const)),
   ),
+  /** The user's own Settle or Snooze also closes the session's tab. */
   closeTabOnSettle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   closeTabOnSnooze: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),

@@ -1,0 +1,55 @@
+import { useGT } from "gt-react";
+import { ChevronDownIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { cn } from "~/lib/utils";
+import { SIDEBAR_BAND_CLASS_NAME } from "./SidebarSectionLine";
+
+export type SidebarTopSection = "needs-you" | "drafts" | "pinned";
+
+/** The thin bar over the sessions that need the user, the drafts or the pinned sessions. */
+export function SidebarTopSectionBar(props: {
+  section: SidebarTopSection;
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+  isDropTarget?: boolean;
+  /** Beside the count, as while the rows are folded away. */
+  mark?: ReactNode;
+}) {
+  const gt = useGT();
+  const label = {
+    "needs-you": gt`Needs attention`,
+    drafts: gt`Drafts`,
+    pinned: gt({ context: "sidebar section" })`Pinned`,
+  }[props.section];
+  return (
+    <li className={cn(SIDEBAR_BAND_CLASS_NAME, "sidebar-divider-ground forced-colors:border")}>
+      <button
+        type="button"
+        data-sidebar-row={`top:${props.section}`}
+        aria-expanded={props.expanded}
+        onClick={props.onToggle}
+        className="flex h-5 w-full cursor-pointer items-center gap-1.5 ps-1.5 pe-2 text-start text-xs outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+            !props.expanded && "-rotate-90",
+          )}
+        />
+        <span
+          className={cn(
+            "min-w-0 truncate font-semibold",
+            props.isDropTarget ? "text-primary" : "text-sidebar-foreground",
+          )}
+        >
+          {label}
+        </span>
+        <span className="shrink-0 tabular-nums text-sidebar-muted-foreground">{props.count}</span>
+        {props.mark}
+      </button>
+    </li>
+  );
+}

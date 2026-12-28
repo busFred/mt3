@@ -21,7 +21,7 @@ import {
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
-import { threadSectionOf } from "@t3tools/contracts/threadTags";
+import { threadLongWaitOf, threadSectionOf } from "@t3tools/contracts/threadTags";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import {
   joinableGroups,
@@ -36,6 +36,7 @@ import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
+  longWaitChoice,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
   type ThreadActionMenuState,
@@ -139,6 +140,7 @@ export function useThreadActionMenu(input: {
     markThreadUnread,
     turnThreadIntoProject,
     leaveThreadSection,
+    setThreadLongWait,
   } = useThreadActions();
   const windowWorkspaceId = useWorkspaceWindow();
   const setThreadGroups = useSetThreadGroups();
@@ -225,6 +227,7 @@ export function useThreadActionMenu(input: {
           : readWorkspace(windowWorkspaceId)?.pins.get(scopedThreadKey(threadRef))) != null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
+      ...(shared ? { longWait: threadLongWaitOf(thread.source.tags) } : {}),
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
       canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
       isRegeneratingTitle,
@@ -342,6 +345,12 @@ export function useThreadActionMenu(input: {
           failureToast(title, squashAtomCommandFailure(result), m);
         }
       };
+      if (action.startsWith("long-wait:")) {
+        await reportFailure(m(msg("Could not change when the session turns red")), () =>
+          setThreadLongWait(thread, longWaitChoice(action)),
+        );
+        return;
+      }
       switch (action) {
         case "group":
           openThreadGroupDialog({ kind: "add", threads: [thread] });

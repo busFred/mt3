@@ -68,7 +68,8 @@ export function listNeedsYou(input: {
     .toSorted(longestWaitFirst);
 }
 
-const NOBODY_WAITS: ReadonlyMap<string, NeedsYouKind> = new Map();
+type ChatWait = Pick<NeedsYouEntry, "kind" | "since">;
+const NOBODY_WAITS: ReadonlyMap<string, ChatWait> = new Map();
 
 /**
  * Which chats need the user, for their tabs: by the rule of the list, but each chat on its own. A
@@ -77,7 +78,7 @@ const NOBODY_WAITS: ReadonlyMap<string, NeedsYouKind> = new Map();
 export function chatsNeedingYou(
   threads: readonly EnvironmentThreadShell[],
   now: string,
-): ReadonlyMap<string, NeedsYouKind> {
+): ReadonlyMap<string, ChatWait> {
   const asking = threads.filter(
     (thread) =>
       resolveThreadRequest(thread) !== null &&
@@ -104,6 +105,6 @@ export function chatsNeedingYou(
       threads: [...new Set([...asking, ...owners])],
       sectionThreadsOf,
       childrenOf: () => [],
-    }).map(({ key, kind }) => [key, kind]),
+    }).map(({ key, kind, since }) => [key, { kind, since }]),
   );
 }

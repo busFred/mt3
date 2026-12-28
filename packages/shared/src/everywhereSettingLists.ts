@@ -200,6 +200,7 @@ export const CLIENT_SETTING_TRAVEL = {
   browserAutoShowFloatingPreview: "shared",
   confirmQuit: "shared",
   pulledOutWindowClose: "shared",
+  longWaitMinutes: "shared",
   closeTabOnSettle: "shared",
   closeTabOnSnooze: "shared",
   confirmThreadArchive: "shared",

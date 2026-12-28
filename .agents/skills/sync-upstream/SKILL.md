@@ -508,21 +508,22 @@ git grep -n -e '--roundness: 0;' -- apps/web/src/index.css
 git grep -nE 'rounded(-[a-z]+)?-\[[0-9.]+(rem|px|%)\]' -- 'apps/web/src/**/*.tsx' ':!*.test.tsx'
 ```
 
-**One list, in this order, without the headings "Needs you", "Pinned" and "Sessions":** sessions that
-wait for the owner, unsent drafts, pinned sessions, the section **Workspaces**, then the
-heading **Projects** with its buttons, a band like the one of Workspaces. Workspaces open and close
+**One list, in this order, each part under a thin bar with its count:** **Needs attention** (sessions
+that wait for the owner), **Drafts**, **Pinned**, the section **Workspaces**, then the
+heading **Projects** with its buttons, a band like the one of Workspaces. A click on a bar folds its part, remembered per device; folded, it still
+lists the open session and shows a dot while something waits. An empty part has no bar. Workspaces open and close
 like a project, remembered per device; closed, the dot of the most urgent one stands beside the word. The
 section is not there where there are no workspaces to offer (a workspace's own window, a browser). Each
-waiting session is moved to the top, also a pinned one or one in a closed project: in yellow, no state
-word, one flash when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
-and the flash, the section and the heading, the dot, and nothing from the last line:
+waiting session is moved to the top, also a pinned one or one in a closed project, listed only there: in
+yellow, later red, no state word, one flash when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
+and the flash, the section and the heading, the dot, and the three bars from the last line:
 
 ```bash
 vp test run apps/web/src/components/sidebar/needsYou.logic.test.ts
-grep -nE '\.\.\.needsYou\.map\(\(\{ key, thread, kind|flashNeedsYou\(' apps/web/src/components/Sidebar.tsx
+grep -nE '\.\.\.shownNeedsYou\.map\(\(\{ key, thread, kind|flashNeedsYou\(' apps/web/src/components/Sidebar.tsx
 grep -nE '<(SidebarProjectsHeading|WorkspaceSection)$' apps/web/src/components/Sidebar.tsx
 grep -n '<WorkspacesDot />' apps/web/src/workspaces/WorkspaceList.tsx
-grep -nE 'needs-you-header|"pinned-group"' apps/web/src/components/Sidebar.tsx
+grep -nE 'topBar\("(drafts|pinned)"|^ +"needs-you",$' apps/web/src/components/Sidebar.tsx
 ```
 
 **Only projects scroll.** Waiting sessions, drafts, pins, Workspaces and the Projects heading stay, in
@@ -630,10 +631,14 @@ grep -rn 'requestCollapseSessionList()' apps/web/src/components
 
 **Everything that asks the owner is yellow,** also a question the agent does not wait for: the row, the tab,
 the dots of tab, project and workspace, the arrow's list and the mark at the row's end. Only the row's
-label and the order in the list still tell the two apart (`"beside"`). Expect no line:
+label and the order in the list still tell the two apart (`"beside"`). **After 15 minutes without an answer the
+row and the tab turn red** (`longWaitMinutes`, `null` for never), solid until the session is opened, pale
+with a red mark after that. A right-click sets another time for one session (thread tag `long-wait:`). Expect no
+line from the first command and passing tests:
 
 ```bash
 grep -rnE '"beside".*(info|working)|needsYou.*info' apps/web/src/components --include=*.ts --include=*.tsx
+vp test run packages/contracts/src/threadTags.test.ts
 ```
 
 **Pinned and waiting sessions** show the title over the full width, up to two lines, and below it one
@@ -1421,13 +1426,16 @@ vp test run apps/web/src/workspaces/mentionPlace.test.ts apps/web/src/workspaces
 ```
 
 **The `@` menu has a row on top: All, Files, Sessions, Projects, Models, and at the right the machine** whose
-files it searches, those not connected in gray. Clicking there and typing `@:file{machine}` are one thing. A file of
+files it searches, those not connected in gray. Left and Right go through that row, Up and Down through the list.
+Projects of all connected machines are listed, the session's own machine first, others with the machine's name.
+Clicking there and typing `@:file{machine}` are one thing. A file of
 another machine is a chip with the machine's name. The agent gets a copy made when the message is sent, or only
 the path of a folder or a file that is too large, which the chip says before. If that machine is off, the message
 is not sent and stays. Expect passing tests and one line:
 
 ```bash
 vp test run packages/shared/src/composerTrigger.test.ts -t 'parseMentionFilter'
+vp test run packages/client-runtime/src/composerThreadItems.test.ts
 grep -n 'readMachineFileCopies({' apps/web/src/components/chat/useComposerSend.ts
 ```
 

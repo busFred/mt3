@@ -2,15 +2,16 @@ import {
   NAVIGATION_ENTRY_LABELS,
   OPTIONAL_NAVIGATION_ENTRIES,
 } from "@t3tools/client-runtime/navigation-entries";
+import { DEFAULT_UNIFIED_SETTINGS, MAX_WAIT_MINUTES } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
 
 import { useHiddenNavigationEntries } from "~/hooks/useHiddenNavigationEntries";
 
 import { useLayoutMode } from "~/hooks/useSettings";
 import { useSettingsWindowLocation } from "../location";
-import { SelectRow, SwitchRow } from "../rows";
+import { Lockable, SelectRow, SwitchRow, useSettingValue } from "../rows";
 import { ProjectColorRow } from "../rows/ProjectColorRow";
-import { ButtonControl, SwitchControl, ValueText } from "../ui/controls";
+import { ButtonControl, NumberControl, SwitchControl, ValueText } from "../ui/controls";
 import { Page } from "../ui/Page";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
@@ -19,6 +20,7 @@ import { SubScreen } from "../ui/SubScreen";
 export default function LookSessionList() {
   const gt = useGT();
   const { screen, openScreen } = useSettingsWindowLocation();
+  const layoutMode = useLayoutMode();
   if (screen?.name === "links") return <LinksScreen />;
   return (
     <Page id="look-session-list">
@@ -45,6 +47,7 @@ export default function LookSessionList() {
       </Section>
       <Section id="session-list-sessions">
         <SwitchRow id="working-shelf" setting="sidebarWorkingShelfEnabled" />
+        {layoutMode === "vscode" ? <LongWaitRows /> : null}
       </Section>
       <Section id="session-list-buttons">
         <Row
@@ -57,6 +60,43 @@ export default function LookSessionList() {
         />
       </Section>
     </Page>
+  );
+}
+
+function LongWaitRows() {
+  const gt = useGT();
+  const { value, mixed, lockedReason, set } = useSettingValue("longWaitMinutes");
+  return (
+    <>
+      <Row
+        id="long-wait"
+        control={
+          <Lockable reason={lockedReason}>
+            <SwitchControl
+              checked={mixed ? false : value !== null}
+              mixed={mixed}
+              onChange={(on) => set(on ? (DEFAULT_UNIFIED_SETTINGS.longWaitMinutes ?? 15) : null)}
+            />
+          </Lockable>
+        }
+      />
+      {value === null ? null : (
+        <Row
+          id="long-wait-minutes"
+          control={
+            <Lockable reason={lockedReason}>
+              <NumberControl
+                value={mixed ? null : value}
+                unit={gt`minutes`}
+                min={1}
+                max={MAX_WAIT_MINUTES}
+                onCommit={set}
+              />
+            </Lockable>
+          }
+        />
+      )}
+    </>
   );
 }
 

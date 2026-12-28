@@ -319,8 +319,9 @@ import {
 import { projectAccentColor } from "../projectIdentity";
 import { useProjectRowColors } from "../state/projectColors";
 import { listNeedsYou, type NeedsYouEntry } from "./sidebar/needsYou.logic";
-import type { NeedsYouKind } from "./sidebar/needsYouKind";
-import { mostUrgentSidebarDot } from "./sidebar/SidebarStatusDot";
+import { type SidebarTopSection, SidebarTopSectionBar } from "./sidebar/SidebarTopSectionBar";
+import { useAnyLongWait } from "./sidebar/useLongWait";
+import { mostUrgentSidebarDot, SidebarDot } from "./sidebar/SidebarStatusDot";
 import { onCollapseSessionListRequested } from "./sidebar/collapseRequest";
 import { keepUnderPointer } from "./sidebar/keepUnderPointer";
 import { closeSessions } from "./sidebar/openSessions";
@@ -462,6 +463,9 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
+const TOP_FOLDED_KEY = "t3code:sidebar:top-folded";
+const TopFolded = Schema.Array(Schema.String);
+const NO_TOP_FOLDED: readonly string[] = [];
 const WORKSPACES_EXPANDED_KEY = "t3code:sidebar:workspaces-expanded";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
@@ -668,6 +672,7 @@ function useSidebarThreads(input: {
     false,
     Schema.Boolean,
   );
+  const [topFolded, setTopFolded] = useLocalStorage(TOP_FOLDED_KEY, NO_TOP_FOLDED, TopFolded);
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
@@ -724,6 +729,14 @@ function useSidebarThreads(input: {
       ? list
       : list.filter((thread) => !needsYouKeys.has(threadShellKey(thread)));
   const pinnedThreads = inPlace(partition.pinnedThreads);
+  // A folded section still lists the open session, as a folded project does.
+  const shownNeedsYou = topFolded.includes("needs-you")
+    ? needsYou.filter(({ key }) => key === routeRowThreadKey)
+    : needsYou;
+  const shownPinnedThreads =
+    vscodeLayout && topFolded.includes("pinned")
+      ? routeThreadOnly(pinnedThreads, routeRowThreadKey)
+      : pinnedThreads;
   const activeThreads = inPlace(partition.activeThreads);
   const workingThreads = inPlace(partition.workingThreads);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
@@ -818,8 +831,8 @@ function useSidebarThreads(input: {
         )
       : [];
   const listedThreads = [
-    ...needsYou.map(({ thread }) => thread),
-    ...pinnedThreads,
+    ...shownNeedsYou.map(({ thread }) => thread),
+    ...shownPinnedThreads,
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
@@ -850,6 +863,15 @@ function useSidebarThreads(input: {
   return {
     ...partition,
     needsYou,
+    shownNeedsYou,
+    shownPinnedThreads,
+    topFolded,
+    toggleTopSection: (section: SidebarTopSection) =>
+      setTopFolded((folded) =>
+        folded.includes(section)
+          ? folded.filter((other) => other !== section)
+          : [...folded, section],
+      ),
     // With the threads of their sections, which stepping visits after them.
     needsYouRowKeys: new Set([
       ...needsYouKeys,
@@ -1749,8 +1771,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     needsYou,
+    shownNeedsYou,
     needsYouRowKeys,
     pinnedThreads,
+    shownPinnedThreads,
+    topFolded,
+    toggleTopSection,
     draggableThreadKeys,
     activeThreads,
     workingThreads,
@@ -1978,11 +2004,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
-  const { draftIds, routeDraftComposer } = useSidebarDrafts(
+  const { draftIds: allDraftIds, routeDraftComposer } = useSidebarDrafts(
     loadedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
     excludedEnvironmentIds,
+  );
+  const foldsDrafts = vscodeLayout && topFolded.includes("drafts");
+  const draftIds = foldsDrafts
+    ? allDraftIds.filter((id) => id === routeDraftIdForRows)
+    : allDraftIds;
+  const hasLongWait = useAnyLongWait(
+    needsYou.map(({ since, thread }) => ({ since, tags: thread.source.tags })),
   );
   // Draft rows sit above the threads, below the ones that wait, so jumps and traversal follow that order.
   // Search hides them, so they drop out while it is open.
@@ -2929,7 +2962,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
     showThreadList &&
-    draftIds.length === 0 &&
+    allDraftIds.length === 0 &&
     !hasProjectFolders &&
     needsYou.length === 0 &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
@@ -3009,7 +3042,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return [];
     }
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
-    const pinnedRows = rowsOf(pinnedThreads, "pinned");
+    const pinnedRows = rowsOf(shownPinnedThreads, "pinned");
     items.push(...pinnedRows);
     items.push({ kind: "marker", marker: "pinned-divider" });
     const activeRows = folderRows?.flat() ?? rowsOf(activeThreads, "active");
@@ -3076,7 +3109,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }, [cancelThreadDrag, dragState, draggingShelfRow, needsYou, placement, sidebarListItems]);
   // Only order, section, or draft changes need layout reads and motion.
   const listMotionLayoutKey = [
-    needsYou.map(({ key }) => key).join("\n"),
+    shownNeedsYou.map(({ key }) => key).join("\n"),
     sidebarListItemsKey,
     projectFolders
       ?.map(
@@ -3095,6 +3128,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledShelfExpanded,
     showEmptyState,
     workspacesExpanded,
+    topFolded.join(","),
+    needsYou.length > 0,
+    allDraftIds.length > 0,
+    pinnedThreads.length > 0,
     topSlot !== null,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
@@ -4708,7 +4745,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
-                      needsYouKind?: NeedsYouKind,
+                      wait?: Pick<NeedsYouEntry, "kind" | "since">,
                       lastInProject?: boolean,
                     ) => {
                       const threadKey = scopedThreadKey(
@@ -4798,11 +4835,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           isActive={active}
                           sessionRow={vscodeLayout}
-                          needsYou={needsYouKind}
+                          needsYou={wait?.kind}
+                          waitsSince={wait?.since}
                           onMovePin={
                             vscodeLayout &&
                             section === "pinned" &&
-                            needsYouKind === undefined &&
+                            wait === undefined &&
                             draggableThreadKeys.has(threadKey)
                               ? movePin
                               : undefined
@@ -4878,15 +4916,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     };
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
+                    const topBar = (section: SidebarTopSection, count: number, mark?: ReactNode) =>
+                      vscodeLayout && count > 0 ? (
+                        <SidebarTopSectionBar
+                          key={`top:${section}`}
+                          section={section}
+                          count={count}
+                          expanded={!topFolded.includes(section)}
+                          onToggle={() => toggleTopSection(section)}
+                          isDropTarget={section === "pinned" && dragTargetSection === "pinned"}
+                          mark={topFolded.includes(section) ? mark : null}
+                        />
+                      ) : null;
                     const items: ReactNode[] = [
-                      ...needsYou.map(({ key, thread, kind }) =>
+                      topBar(
+                        "needs-you",
+                        needsYou.length,
+                        <SidebarDot dot={hasLongWait ? "long-wait" : "attention"} />,
+                      ),
+                      ...shownNeedsYou.map(({ key, thread, kind, since }) =>
                         renderThreadRow(
                           thread,
                           sectionByThreadKey.get(key) ?? "active",
                           undefined,
-                          kind,
+                          { kind, since },
                         ),
                       ),
+                      topBar("drafts", allDraftIds.length),
                       <SidebarDraftBlock
                         key="draft-sessions"
                         draftIds={draftIds}
@@ -5173,11 +5229,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       switch (item.marker) {
                         case "pinned-header":
                           items.push(
+                            topBar("pinned", pinnedThreads.length),
                             <SidebarDragBoundary
                               key="pinned-header"
                               marker="pinned-header"
                               label={gt({ context: "sidebar section" })`Pinned`}
-                              visible={from !== null}
+                              visible={from !== null && !(vscodeLayout && pinnedThreads.length > 0)}
                               isDropTarget={dragTargetSection === "pinned"}
                             />,
                           );
