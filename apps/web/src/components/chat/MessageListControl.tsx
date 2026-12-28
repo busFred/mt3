@@ -212,36 +212,38 @@ function ListedMessageRow(props: {
           {formatDayAwareTimestamp(sentAt, props.timestampFormat, undefined, undefined, m)}
         </span>
       </button>
-      <span
-        className={cn(
-          "flex shrink-0",
-          !isPinned &&
-            "opacity-0 group-focus-within/listed:opacity-100 group-hover/listed:opacity-100",
-        )}
-      >
-        <SharedTooltipTrigger
-          label={pinLabel}
-          render={
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              aria-pressed={isPinned}
-              aria-label={pinLabel}
-              onClick={() =>
-                pins?.setPin(
-                  message
-                    ? pinOf(message)
-                    : { messageId, isOwn, preview: entry.preview ?? "", sentAt },
-                  !isPinned,
-                )
-              }
-            />
-          }
+      {message === null || pins?.canPin(message) ? (
+        <span
+          className={cn(
+            "flex shrink-0",
+            !isPinned &&
+              "opacity-0 group-focus-within/listed:opacity-100 group-hover/listed:opacity-100",
+          )}
         >
-          <PinIcon className={cn("size-3.5", isPinned && "fill-current")} />
-        </SharedTooltipTrigger>
-      </span>
+          <SharedTooltipTrigger
+            label={pinLabel}
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-pressed={isPinned}
+                aria-label={pinLabel}
+                onClick={() =>
+                  pins?.setPin(
+                    message
+                      ? pinOf(message)
+                      : { messageId, isOwn, preview: entry.preview ?? "", sentAt },
+                    !isPinned,
+                  )
+                }
+              />
+            }
+          >
+            <PinIcon className={cn("size-3.5", isPinned && "fill-current")} />
+          </SharedTooltipTrigger>
+        </span>
+      ) : null}
     </div>
   );
 }

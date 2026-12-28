@@ -23,14 +23,16 @@ import { pinOf } from "./messageList.logic";
 interface MessagePins {
   readonly pins: ReadonlyArray<SessionPin>;
   readonly setPin: (pin: SessionPin, isPinned: boolean) => void;
+  /** No for a message on its way: if it fails, nothing is left to go to. */
+  readonly canPin: (message: ChatMessage) => boolean;
 }
 
 /** Null where a session keeps no pins, or this person may not change it. */
 export const MessagePinsCtx = createContext<MessagePins | null>(null);
 
 const NO_PINS = "[]";
-/** The list comes by its own way, a moment after the answer to the request. */
-const LIST_ARRIVES_WITHIN_MS = 1_000;
+/** The list comes by its own way after the answer to the request, and may be on its way for a while. */
+const LIST_ARRIVES_WITHIN_MS = 10_000;
 
 interface PinChange {
   readonly threadId: ThreadId;
@@ -51,10 +53,11 @@ export function MessagePinsProvider(props: {
   readonly isOn: boolean;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly unsent: ReadonlyArray<ChatMessage>;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const { isOn, environmentId, threadId } = props;
+  const { isOn, environmentId, threadId, unsent } = props;
   const live = useEnvironmentQuery(
     isOn ? sessionDraftEnvironment.live({ environmentId, input: { threadId } }) : null,
   );
@@ -62,10 +65,15 @@ export function MessagePinsProvider(props: {
   // The same subscription tells about every pause in typing, which must not draw the chat again.
   const key = live.data?.pins ? JSON.stringify(live.data.pins) : NO_PINS;
   const [changes, setChanges] = useState<ReadonlyArray<PinChange>>([]);
-  const pins = withChanges(
-    JSON.parse(key) as ReadonlyArray<SessionPin>,
-    changes.filter((change) => change.threadId === threadId),
-  );
+  const saved = JSON.parse(key) as ReadonlyArray<SessionPin>;
+  const isInList = ({ pin, isPinned }: PinChange) =>
+    saved.some(({ messageId }) => messageId === pin.messageId) === isPinned;
+  const own = changes.filter((change) => change.threadId === threadId);
+  if (own.some(isInList)) {
+    setChanges(changes.filter((change) => change.threadId !== threadId || !isInList(change)));
+  }
+  const pins = withChanges(saved, own);
+  const unsentIds = new Set(unsent.map(({ id }) => id));
   const setPin = useStableCallback(async (pin: SessionPin, isPinned: boolean) => {
     const change = { threadId, pin, isPinned };
     const drop = () => setChanges((all) => all.filter((entry) => entry !== change));
@@ -85,7 +93,15 @@ export function MessagePinsProvider(props: {
   });
   return (
     <MessagePinsCtx
-      value={isOn ? { pins, setPin: (pin, isPinned) => void setPin(pin, isPinned) } : null}
+      value={
+        isOn
+          ? {
+              pins,
+              setPin: (pin, isPinned) => void setPin(pin, isPinned),
+              canPin: ({ id, streaming }) => !streaming && !unsentIds.has(id),
+            }
+          : null
+      }
     >
       {props.children}
     </MessagePinsCtx>
@@ -96,7 +112,7 @@ export function MessagePinsProvider(props: {
 export function MessagePinButton({ message }: { readonly message: ChatMessage }) {
   const gt = useGT();
   const pins = use(MessagePinsCtx);
-  if (!pins || message.streaming) return null;
+  if (!pins?.canPin(message)) return null;
   const isPinned = pins.pins.some(({ messageId }) => messageId === message.id);
   const label = isPinned ? gt`Unpin this message` : gt`Pin this message`;
   return (
@@ -124,7 +140,7 @@ const OWN_MENU = "a, button, img, video, audio, input, textarea, [contenteditabl
 export function useMessagePinMenu(message: ChatMessage | null) {
   const gt = useGT();
   const pins = use(MessagePinsCtx);
-  if (!pins || message === null || message.streaming) return undefined;
+  if (message === null || !pins?.canPin(message)) return undefined;
   return (event: MouseEvent<HTMLElement>) => {
     if (event.defaultPrevented) return;
     const isPinned = pins.pins.some(({ messageId }) => messageId === message.id);

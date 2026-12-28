@@ -1619,6 +1619,29 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const goToEntry = useTimelineJump({
     rows,
     historyControls,
+    unfold: (entryId) => {
+      const entry = timelineEntries.find(
+        (each) => each.id === entryId || (each.kind === "message" && each.message.id === entryId),
+      );
+      if (!entry) return false;
+      const { attempt } = entry;
+      const foldInput = {
+        timelineEntries,
+        latestRun,
+        runningRunId,
+        isWorking,
+        runlessWorkActive,
+        toolCallVisibility,
+        revealedMessageId,
+      };
+      const runId = timelineTurnFoldRunIdsByEntryId(foldInput, m).get(entry.id);
+      const openedFolds = runId ? expandRunFold(runFolds, runId) : runFolds;
+      const attemptId =
+        attempt?.status === "superseded" && !expandedAttemptIds.has(attempt.id) ? attempt.id : null;
+      setRunFolds(openedFolds);
+      if (attemptId) setExpandedAttemptIds(new Set(expandedAttemptIds).add(attemptId));
+      return openedFolds !== runFolds || attemptId !== null;
+    },
     onReach: (index) => {
       navigateTimeline();
       const rowId = rows[index]?.id;

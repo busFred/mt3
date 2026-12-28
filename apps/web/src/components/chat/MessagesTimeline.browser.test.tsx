@@ -42,6 +42,7 @@ import { AudioPreview } from "../files/AudioPreview";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
+import { MessagePinsCtx } from "./MessagePins";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { SecretRequestCard, fillPendingSecretRequest } from "./SecretRequestCard";
 import { TimelineMinimap } from "./TimelineMinimap";
@@ -565,6 +566,42 @@ describe("MessagesTimeline work rows", () => {
 
     expect(screen.text()).toContain("Follow-up");
     expect(screen.text()).toContain("Interim findings");
+  });
+
+  it("goes to a pinned message inside a folded turn", async () => {
+    const runId = RunId.make("folded-run");
+    const settled = { startedAt: CREATED_AT, completedAt: CREATED_AT };
+    const target = document.createElement("div");
+    document.body.append(target);
+    const pins = [
+      {
+        messageId: MessageId.make("interim"),
+        isOwn: false,
+        preview: "The pin",
+        sentAt: CREATED_AT,
+      },
+    ];
+    await using screen = await renderElement(
+      <MessagePinsCtx value={{ pins, setPin: () => {}, canPin: () => true }}>
+        <MessagesTimeline
+          {...baseProps()}
+          messageListTarget={target}
+          latestRun={{ runId, status: "completed", ...settled }}
+          timelineEntries={[
+            message("Check the services", { runId }, "prompt"),
+            message("Interim findings", { role: "assistant", runId }, "interim"),
+            work("work-step", { runId, label: "Ran check", tone: "tool" }),
+            work("work-test", { runId, label: "Ran tests", tone: "tool" }),
+            message("Done", { role: "assistant", runId }, "final"),
+          ]}
+        />
+      </MessagePinsCtx>,
+    );
+    expect(screen.text()).not.toContain("Interim findings");
+    target.querySelector("button")!.click();
+    await page.getByText("The pin").click();
+    await vi.waitFor(() => expect(screen.text()).toContain("Interim findings"));
+    target.remove();
   });
 
   it("pins the live end immediately when the timeline narrows or shrinks during a turn", async () => {

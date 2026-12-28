@@ -4620,6 +4620,7 @@ export default function ChatView(props: ChatViewProps) {
                       keepsDrafts &&
                       serverConfig?.environment.capabilities.messagePins === true
                     }
+                    unsent={optimisticUserMessages}
                     environmentId={environmentId}
                     threadId={threadId}
                   >

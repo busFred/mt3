@@ -23,6 +23,8 @@ const showsEntry = (row: MessagesTimelineRow, entryId: string) =>
 export function useTimelineJump(input: {
   readonly rows: ReadonlyArray<MessagesTimelineRow>;
   readonly historyControls: HistoryControls | undefined;
+  /** Opens what the entry is folded in, and says whether there was anything to open. */
+  readonly unfold: (entryId: string) => boolean;
   readonly onReach: (rowIndex: number) => void;
 }) {
   const m = useMessages();
@@ -33,9 +35,11 @@ export function useTimelineJump(input: {
   const requestedRef = useRef<{ target: typeof target; firstRowId: string | undefined } | null>(
     null,
   );
+  const unfoldedRef = useRef<typeof target>(null);
   // The target whose jump ended, here or without a result.
   const endedRef = useRef<typeof target>(null);
   const reach = useEffectEvent(input.onReach);
+  const unfold = useEffectEvent(input.unfold);
   const { rows, historyControls } = input;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list once the target's row is there, and asks for older pages until then
   useEffect(() => {
@@ -44,6 +48,10 @@ export function useTimelineJump(input: {
     if (index >= 0) {
       endedRef.current = target;
       reach(index);
+      return;
+    }
+    if (unfoldedRef.current !== target && unfold(target.entryId)) {
+      unfoldedRef.current = target;
       return;
     }
     if (historyControls?.loading) return;
