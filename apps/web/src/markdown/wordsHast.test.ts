@@ -335,6 +335,17 @@ describe("wordsHast", () => {
     );
   });
 
+  it("breaks lines in the table cells of user messages", () => {
+    const markdown = "a<br>b\n\n| a<br>b |\n| --- |\n| `<br>` **c<br>d**<i> |";
+    const html = wordsHtml(markdown, {
+      escapeHtml: true,
+      extensions: { userMessage: true },
+    });
+    expect(html).toContain("a&#x3C;br>b</p>");
+    expect(html).toContain("a<br>b</th>");
+    expect(html).toMatch(/<code[^>]*>&#x3C;br><\/code> <strong>c<br>d<\/strong>&#x3C;i><\/td>/);
+  });
+
   it("gives elements the source positions components read", () => {
     // A wide item's text is parsed again on its own, so its link has no place in the message.
     const markdown =

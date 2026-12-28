@@ -2,9 +2,16 @@ import { T, useGT } from "gt-react";
 import { type ComponentProps, use, useId, useRef, useState } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
+import {
+  PICTURE_WORDS_MAX_CHARS,
+  sanitizeInlineContextLabel,
+} from "@t3tools/shared/composerContextReferences";
+import { PencilIcon } from "lucide-react";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { ComposerContextActionsContext } from "../composerContextActions";
-import { ImageChipButton } from "../contextChipParts";
+import { ContextChipAction } from "../ContextChip";
+import { ImageChipButton, useImageChipLabel } from "../contextChipParts";
+import { PictureLabel } from "../media/PictureLabel";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
@@ -12,12 +19,21 @@ import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
+import {
+  isInLabelWords,
+  LabelWords,
+  type LabelWordsEdits,
+  NO_BREAK,
+  WordsCount,
+} from "./LabelWords";
 import type { OptionNoteTools } from "./OptionNoteBox";
 import { PictureWordsField } from "./PictureWordsField";
 import { picturesToDescribeAtom } from "./picturesToDescribe";
 
 export interface ComposerLabelEdits {
   readonly editable: () => boolean;
+  /** The same words where they stand in the text. */
+  readonly inPlace: LabelWordsEdits;
   /** `newPictures` joined the message with these words, so they leave with their undo. */
   readonly rename: (label: string, newPictures: ReadonlyArray<string>) => void;
   /** Words not saved yet, which the label takes if the text leaves before they are. */
@@ -30,7 +46,13 @@ export interface ComposerLabelEdits {
   readonly focusBehind: () => void;
 }
 
-/** The label of a picture in the message box. It opens a small window for its words and picture. */
+const wordsAsStored = (words: string) =>
+  words.trim() ? sanitizeInlineContextLabel(words, "image") : "";
+
+/**
+ * The label of a picture in the message box. Its words are edited where they stand, and in a small
+ * window that has the picture too.
+ */
 export function ComposerPictureChip({
   imageId,
   label,
@@ -68,7 +90,11 @@ export function ComposerPictureChip({
   const [enlarged, setEnlarged] = useState(false);
   const [words, setWords] = useState(label);
   const inputId = useId();
-  const chipRef = useRef<HTMLButtonElement>(null);
+  const chipRef = useRef<HTMLElement>(null);
+  const [editing, setEditing] = useState(false);
+  // The name of the file is the label then, but not something to go on typing behind.
+  const [emptied, setEmptied] = useState(false);
+  const accessibleName = useImageChipLabel({ ...chip, name: label });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const newPicturesRef = useRef<ReadonlyArray<string>>([]);
@@ -94,31 +120,79 @@ export function ComposerPictureChip({
     setOpen(false);
   };
 
+  const openWindow = () => {
+    if (!edits?.editable()) {
+      actions.expandImage(imageId);
+      return;
+    }
+    setWords(label);
+    setEnlarged(false);
+    setOpen(true);
+  };
+
   return (
     <>
       <SharedTooltipTrigger
         render={
-          <ImageChipButton
-            {...chip}
-            ref={chipRef}
-            name={label}
-            inFull={hasOwnWords}
-            aria-haspopup={edits ? "dialog" : undefined}
-            aria-expanded={edits ? open : undefined}
-            onClick={() => {
-              if (!edits?.editable()) {
-                actions.expandImage(imageId);
-                return;
-              }
-              setWords(label);
-              setEnlarged(false);
-              setOpen(true);
-            }}
-          />
+          edits && (hasOwnWords || editing) ? (
+            <PictureLabel
+              ref={chipRef}
+              number={chip.number}
+              runsOn
+              role="group"
+              aria-label={accessibleName}
+              onClick={({ target }) => {
+                if (!isInLabelWords(target) || !edits.editable()) openWindow();
+              }}
+              onDoubleClick={openWindow}
+            >
+              <LabelWords
+                words={!hasOwnWords && emptied ? "" : label}
+                asStored={wordsAsStored}
+                maxLength={PICTURE_WORDS_MAX_CHARS}
+                label={gt`Description`}
+                edits={{
+                  ...edits.inPlace,
+                  write: (next, isPaste) => {
+                    setEmptied(!next.trim());
+                    edits.inPlace.write(next, isPaste);
+                  },
+                }}
+                onEditing={(next) => {
+                  setEditing(next);
+                  if (!next) setEmptied(false);
+                }}
+              />
+              {editing ? (
+                <WordsCount length={label.length} max={PICTURE_WORDS_MAX_CHARS} className="ms-1" />
+              ) : null}
+              {chip.suffix ? <span className="ms-[0.33em] text-3xs">{chip.suffix}</span> : null}
+              {NO_BREAK}
+              <ContextChipAction
+                data-label-pencil=""
+                aria-label={gt`Edit description`}
+                aria-haspopup="dialog"
+                aria-expanded={open}
+              >
+                <PencilIcon aria-hidden="true" />
+              </ContextChipAction>
+            </PictureLabel>
+          ) : (
+            <ImageChipButton
+              {...chip}
+              ref={chipRef}
+              name={label}
+              inFull={hasOwnWords}
+              trailing={edits ? <PencilIcon aria-hidden="true" data-label-pencil="always" /> : null}
+              aria-haspopup={edits ? "dialog" : undefined}
+              aria-expanded={edits ? open : undefined}
+              onClick={openWindow}
+            />
+          )
         }
         label={tooltip}
         className="whitespace-pre-wrap"
-        disabled={open}
+        disabled={open || editing}
       />
       {edits ? (
         <Popover

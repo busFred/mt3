@@ -40,7 +40,12 @@ export function startTextMenu(): void {
     if (threadPopoutName !== null && !popout) return;
     const itemId = await showContextMenuFallback(
       own
-        ? [...items, ...own.items.map((item, index) => ({ ...item, separatorBefore: index === 0 }))]
+        ? [
+            ...items,
+            ...own.items.map((item, index) =>
+              index === 0 ? { ...item, separatorBefore: true } : item,
+            ),
+          ]
         : items,
       position,
       source,

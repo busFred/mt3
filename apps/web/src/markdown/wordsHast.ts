@@ -1040,6 +1040,22 @@ function expandChildren(children: ElementContent[]) {
   };
 }
 
+/** The message box writes a line break in a table cell as `<br>`; other HTML stays as typed. */
+function breakCellLines(node: Element) {
+  node.children = node.children.flatMap((child): ElementContent[] => {
+    if (isElementNode(child) && child.tagName !== "code") breakCellLines(child);
+    if (child.type !== "text") return [child];
+    return child.value
+      .split(/<br[ \t]*\/?>/i)
+      .flatMap((value, index): ElementContent[] => [
+        ...(index > 0
+          ? [{ type: "element" as const, tagName: "br", properties: {}, children: [] }]
+          : []),
+        ...(value ? [{ type: "text" as const, value }] : []),
+      ]);
+  });
+}
+
 function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: boolean) {
   let loose: boolean | undefined;
   const listIsLoose = () => (loose ??= isLooseList(node, walk.source));
@@ -1127,6 +1143,8 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
       props.dataInlineCode = "";
     } else if (tagName === "ol" && walk.options.extensions.userMessage) {
       keepListNumbers(child, walk.source);
+    } else if ((tagName === "td" || tagName === "th") && walk.options.extensions.userMessage) {
+      breakCellLines(child);
     } else if (tagName === "li") {
       // A block directive can become a paragraph during transform, making a tight list loose.
       if (

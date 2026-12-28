@@ -816,12 +816,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --picture-surface: color-mix(in oklab, var(--primary) 8%, white);
   --picture-field: color-mix(in oklab, var(--primary) 20%, white);
   --picture-edge: color-mix(in oklab, var(--primary) 50%, white);
+  --picture-quote: color-mix(in oklab, black 62%, white);
 
   @variant dark {
     --picture-ink: color-mix(in oklab, var(--primary) 25%, white);
     --picture-surface: color-mix(in oklab, var(--primary) 25%, black);
     --picture-field: color-mix(in oklab, var(--primary) 45%, black);
     --picture-edge: color-mix(in oklab, var(--primary) 80%, white);
+    --picture-quote: color-mix(in oklab, white 72%, black);
   }
 }
 
@@ -883,6 +885,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
     [data-composer-chip-selected] > & {
       background: color-mix(in srgb, Highlight 30%, var(--picture-surface));
+    }
+  }
+}
+
+[data-label-pencil] {
+  flex-shrink: 0;
+  align-self: center;
+  width: 1em;
+  height: 1em;
+  margin-inline-start: 0.25em;
+  vertical-align: -0.125em;
+
+  /* Its place is kept, so that no word moves when the pointer comes. */
+  @media (hover: hover) {
+    [data-runs-on]:not(:hover, :focus-within)
+      &:not([data-label-pencil="always"], [data-popup-open], [aria-expanded="true"]) {
+      opacity: 0;
     }
   }
 }
@@ -3151,6 +3170,73 @@ code {
   background: Highlight;
   opacity: 0.3;
   pointer-events: none;
+}
+
+/* A table in the message box, with its places to add a column or a row. */
+.composer-tiptap .composer-table {
+  display: grid;
+  grid-template-columns: fit-content(calc(100% - 1.125rem)) 1rem;
+  gap: 0.125rem;
+  margin-block: 0.25rem;
+}
+
+.composer-tiptap .composer-table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.composer-tiptap .composer-table table {
+  border-collapse: collapse;
+}
+
+.composer-tiptap .composer-table td {
+  position: relative;
+  min-width: 6rem;
+  max-width: 24rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--input);
+  text-align: start;
+  vertical-align: top;
+}
+
+.composer-tiptap .composer-table tr:first-child > td {
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+  font-weight: 600;
+}
+
+.composer-tiptap .composer-table .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: Highlight;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.composer-tiptap [data-table-add] {
+  display: flex;
+  visibility: hidden;
+  align-items: center;
+  justify-content: center;
+  min-height: 1rem;
+  border: 1px solid var(--input);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  user-select: none;
+
+  & > svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--foreground) 9%, transparent);
+    color: var(--foreground);
+  }
+}
+
+.composer-tiptap[contenteditable="true"] [data-current-table] [data-table-add] {
+  visibility: visible;
 }
 
 /* Rich-text task lists render as real checkboxes. Tiptap's TaskItem NodeView

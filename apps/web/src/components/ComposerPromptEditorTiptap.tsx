@@ -22,6 +22,7 @@ import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
 import { useGT } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
+import { CellSelection } from "@tiptap/pm/tables";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import {
   AllSelection,
@@ -48,6 +49,7 @@ import {
 import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
 import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import {
+  assistantCitationCommentText,
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
@@ -145,6 +147,15 @@ import {
   hasNewListNumbers,
 } from "@t3tools/client-runtime/composer-editor/list-numbers";
 import {
+  ComposerTableExtensions,
+  convertTypedTable,
+  handleTableKey,
+  pasteTableCells,
+  selectBelowTable,
+  serializeTableCells,
+  tableCellAt,
+} from "@t3tools/client-runtime/composer-editor/tables";
+import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
   type ComposerHistoryStep,
@@ -152,6 +163,7 @@ import {
   groupUndoByChangeKind,
   markAsClipboardEdit,
   markAsCompositionReplace,
+  markChangeKind,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import {
   collectInlineContextIds,
@@ -160,6 +172,7 @@ import {
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { sanitizeInlineContextLabel } from "@t3tools/shared/composerContextReferences";
 import type { ComposerLabelEdits } from "./chat/ComposerPictureChip";
+import { focusLabelWords, isInLabelWords, type LabelWordsEdits } from "./chat/LabelWords";
 import { isPictureName } from "~/lib/composerContextRecords";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
@@ -200,6 +213,8 @@ import {
 } from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
+import { useTableMenu } from "./chat/composerTableMenu";
+import { ComposerTableNodeView } from "./chat/ComposerTableNodeView";
 import {
   findAssistantCitationOccurrence,
   readStoredAssistantCitationComment,
@@ -407,6 +422,77 @@ function resolveAssistantCitationOccurrence(
     run,
     target.node.attrs.citation as AssistantCitation,
   );
+}
+
+/** Edits the words of a chip where they stand. `withWords` gives its attributes with other words. */
+function labelWordsEdits(
+  editor: TiptapEditor,
+  getPos: () => number | undefined,
+  withWords: (attrs: ProseMirrorNode["attrs"], words: string) => ProseMirrorNode["attrs"],
+): LabelWordsEdits {
+  const chipHere = () => {
+    const pos = getPos();
+    const node = pos === undefined ? null : editor.state.doc.nodeAt(pos);
+    return pos !== undefined && node?.type.name.startsWith("composer-") ? { pos, node } : null;
+  };
+  const putCaret = (pos: number) => {
+    editor.view.focus();
+    const { tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos)));
+    revealCaretOnceDrawn(editor);
+  };
+  const leave: LabelWordsEdits["leave"] = (to, skipsSpace) => {
+    const chip = chipHere();
+    if (!chip) editor.view.focus();
+    else if (to === "before") putCaret(chip.pos);
+    else if (skipsSpace) putCaret(caretBehindChip(editor.state.doc, chip.pos));
+    else putCaret(chip.pos + chip.node.nodeSize);
+  };
+  return {
+    editable: () => editor.isEditable,
+    write: (words, isPaste) => {
+      const chip = chipHere();
+      if (!chip) return;
+      const attrs = withWords(chip.node.attrs, words);
+      if (attrs.source === chip.node.attrs.source) return;
+      const tr = editor.state.tr.setNodeMarkup(chip.pos, undefined, attrs, chip.node.marks);
+      editor.view.dispatch(
+        isPaste ? markAsClipboardEdit(tr, "paste") : markChangeKind(tr, "label"),
+      );
+    },
+    step: (direction) => {
+      const before = chipHere()?.node.attrs.source;
+      const isDone = direction === "undo" ? editor.commands.undo() : editor.commands.redo();
+      const after = chipHere()?.node.attrs.source;
+      if (isDone && (after === undefined || after === before)) editor.view.focus();
+    },
+    enter: () => {
+      const chip = chipHere();
+      if (!chip) return;
+      const { tr } = editor.state;
+      const behind = TextSelection.create(tr.doc, chip.pos + chip.node.nodeSize);
+      if (!tr.selection.eq(behind)) editor.view.dispatch(tr.setSelection(behind));
+    },
+    leave,
+    leaveToLine: (x, y, otherwise) => {
+      const chip = chipHere();
+      const { top, bottom } = editor.view.dom.getBoundingClientRect();
+      const at = y > top && y < bottom ? editor.view.posAtCoords({ left: x, top: y }) : null;
+      const isInChip = chip && at && at.pos >= chip.pos && at.pos <= chip.pos + chip.node.nodeSize;
+      if (at && !isInChip) putCaret(at.pos);
+      else leave(otherwise);
+    },
+    pass: (event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.altKey)) {
+        leave("behind");
+        editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event));
+        return true;
+      }
+      if (event.key !== "Tab" || !tableCellAt(editor.state.selection.$from)) return false;
+      editor.view.focus();
+      return handleTableKey(editor, event);
+    },
+  };
 }
 
 const RichComposerSkillsContext = createContext<ReadonlyArray<ServerProviderSkill>>([]);
@@ -671,6 +757,28 @@ const ComposerCitationExtension = Node.create({
   },
 });
 
+/** What a comment says without its marks, or null for a line of plain text. */
+function formattedCommentWords(comment: string): string | null {
+  const words = assistantCitationCommentText(comment);
+  const blocks: JSONContent[] = buildTiptapContent(words, () => null);
+  const [line] = blocks;
+  if (
+    words === comment &&
+    blocks.length === 1 &&
+    line?.type === "paragraph" &&
+    (line.content ?? []).every(
+      ({ type, marks }) => (type === "text" || type === "composer-mention") && !marks?.length,
+    )
+  ) {
+    return null;
+  }
+  const wordsOf = ({ type, text, attrs, content = [] }: JSONContent): string =>
+    type === "hardBreak"
+      ? " "
+      : (text ?? attrs?.source ?? content.map(wordsOf).join(type === "paragraph" ? "" : " "));
+  return blocks.map(wordsOf).join(" ").replace(/\s+/g, " ").trim();
+}
+
 function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
   const commentContext = use(ComposerCitationCommentContext);
   const citation = node.attrs.citation as AssistantCitation;
@@ -803,6 +911,13 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     >
       <AssistantCitationChip
         citation={citation}
+        commentWords={{
+          formatted: citation.comment ? formattedCommentWords(citation.comment) : null,
+          edits: labelWordsEdits(editor, getPos, (attrs, words) => {
+            const next = withAssistantCitationComment(attrs.citation as AssistantCitation, words);
+            return { ...attrs, citation: next, source: serializeAssistantCitation(next) };
+          }),
+        }}
         commentEditor={{
           Field: CitationCommentField,
           open: commentTarget !== null,
@@ -889,6 +1004,12 @@ function ComposerContextReferenceNodeView({
   const attrs = node.attrs as ComposerContextReference;
   const edits: ComposerLabelEdits = {
     editable: () => editor.isEditable,
+    inPlace: labelWordsEdits(editor, getPos, (current, words) => {
+      const reference = current as ComposerContextReference;
+      const record = records.get(reference.contextId);
+      const name = record?.kind === "image" ? record.record.name : "";
+      return labelledContextReference(reference, words.trim() ? words : name);
+    }),
     rename: (words, newPictures) => {
       const next = labelledContextReference(attrs, words);
       const pos = getPos();
@@ -1509,6 +1630,17 @@ function createComposerExtensions(richText: boolean) {
                 }),
           ),
           ComposerListNumbersExtension,
+          ...ComposerTableExtensions.map((extension) =>
+            extension.name === "table"
+              ? extension.extend({
+                  addNodeView() {
+                    return ReactNodeViewRenderer(ComposerTableNodeView, {
+                      contentDOMElementTag: "tbody",
+                    });
+                  },
+                })
+              : extension,
+          ),
           ComposerTaskListExtension,
           ComposerTaskItemExtension.extend({
             addInputRules() {
@@ -1587,6 +1719,7 @@ function ComposerPromptEditorTiptapInner(
     importContextFragment,
     listAssist,
     hasSuggestions: suggestionListId !== undefined,
+    isSuggesting: activeSuggestionId !== undefined,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -1827,9 +1960,9 @@ function ComposerPromptEditorTiptapInner(
     const editorInstance = (view.dom as TiptapEditorHTMLElement).editor;
     if (editorInstance) {
       const $paste = onNewLine ? view.state.doc.resolve(newLineAt) : view.state.selection.$from;
-      const nested = ["listItem", "taskItem", "blockquote"].some((name) =>
-        hasAncestor($paste, name),
-      );
+      const inCell = hasAncestor($paste, "tableCell");
+      const nested =
+        inCell || ["listItem", "taskItem", "blockquote"].some((name) => hasAncestor($paste, name));
       const options = { styling: richText, literalText, literalLength, isKnownModel };
       const pastedList =
         !onNewLine &&
@@ -1847,6 +1980,7 @@ function ComposerPromptEditorTiptapInner(
         skillLabelFor,
         { styling: richText, blocks: !nested, literalText, literalLength, isKnownModel },
         (content) => {
+          const cells = inCell ? cellsToPaste(text, skillLabelFor, isKnownModel) : null;
           editorInstance
             .chain()
             .command(({ tr }) => {
@@ -1860,7 +1994,7 @@ function ComposerPromptEditorTiptapInner(
             })
             // Pasted chips and lines would split shown Markdown, so parse it first.
             .command(collapseShownMarkdownSource)
-            .command(({ tr, commands }) => {
+            .command(({ tr, state, commands }) => {
               if (pastedList) {
                 // Open edges join the first item to the caret's item and the last to the rest of it.
                 const $at = tr.selection.$from;
@@ -1877,7 +2011,21 @@ function ComposerPromptEditorTiptapInner(
               const nodes = Array.isArray(content)
                 ? content.map((json) => tr.doc.type.schema.nodeFromJSON(json))
                 : [];
-              if (nodes.length < 2 || !nodes.every((node) => node.isBlock)) {
+              if (cells) {
+                pasteTableCells(state, tr.doc.type.schema.nodeFromJSON(cells));
+                return true;
+              }
+              if (inCell && nodes.every((node) => node.isBlock)) {
+                const lineBreak = tr.doc.type.schema.nodes.hardBreak!.create();
+                const lines = nodes.flatMap((node, index) => [
+                  ...(index > 0 ? [lineBreak] : []),
+                  ...node.children,
+                ]);
+                tr.replaceSelection(new Slice(Fragment.from(lines), 0, 0));
+                return true;
+              }
+              const hasTable = nodes.some((node) => node.type.name === "table");
+              if ((nodes.length < 2 && !hasTable) || !nodes.every((node) => node.isBlock)) {
                 return commands.insertContent(content);
               }
               // Open paragraph edges join the caret's line and the text after it, as typed lines do.
@@ -1885,6 +2033,7 @@ function ComposerPromptEditorTiptapInner(
               tr.replaceSelection(
                 new Slice(Fragment.from(nodes), open(nodes[0]!), open(nodes.at(-1)!)),
               );
+              if (nodes.at(-1)!.type.name === "table") selectBelowTable(tr);
               return true;
             })
             .command(({ tr }) => {
@@ -1958,6 +2107,7 @@ function ComposerPromptEditorTiptapInner(
           },
         },
         handleKeyDown: (view, event) => {
+          const instance = (view.dom as TiptapEditorHTMLElement).editor;
           if (
             (event.key === "Backspace" || event.key === "Delete") &&
             view.editable &&
@@ -2104,6 +2254,10 @@ function ComposerPromptEditorTiptapInner(
             if (horizontal && adjacent?.type.name.startsWith("composer-")) {
               event.preventDefault();
               event.stopPropagation();
+              const chipPos = direction === -1 ? $from.pos - adjacent.nodeSize : $from.pos;
+              if (focusLabelWords(view.nodeDOM(chipPos), direction === -1 ? "end" : "start")) {
+                return true;
+              }
               view.dispatch(
                 view.state.tr
                   .setSelection(
@@ -2113,6 +2267,16 @@ function ComposerPromptEditorTiptapInner(
               );
               return true;
             }
+          }
+          if (
+            richText &&
+            instance &&
+            !readCallbacks().isSuggesting &&
+            handleTableKey(instance, event)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
           }
           // Native tab order skips citation comment buttons inside the editor.
           if (
@@ -2181,7 +2345,11 @@ function ComposerPromptEditorTiptapInner(
                 newlineInCode(view.state, dispatch)
               );
             }
-            if (convertCodeFenceOnEnter(view.state, (tr) => view.dispatch(tr))) {
+            const typedTable = convertTypedTable(view.state, (markdown) =>
+              buildTiptapContent(markdown, skillLabelFor, { isKnownModel }),
+            );
+            if (typedTable) view.dispatch(typedTable);
+            if (typedTable || convertCodeFenceOnEnter(view.state, (tr) => view.dispatch(tr))) {
               event.preventDefault();
               event.stopPropagation();
               return true;
@@ -2197,7 +2365,6 @@ function ComposerPromptEditorTiptapInner(
             if (!(event instanceof editorWindow.KeyboardEvent)) {
               Object.assign(event, lastKeydownRef.current);
             }
-            const instance = (view.dom as TiptapEditorHTMLElement).editor;
             const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
             const isListItem = richText && (instance?.isActive("listItem") ?? false);
             const handled = handler?.("Enter", event, isTaskItem || isListItem) ?? false;
@@ -2380,6 +2547,8 @@ function ComposerPromptEditorTiptapInner(
 
   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
     if (isInOwnWindow(event)) return;
+    // The words of a label take text; a picture alone goes to the message.
+    if (isInLabelWords(event.target) && event.clipboardData.getData("text/plain")) return;
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,
@@ -2977,14 +3146,20 @@ function ComposerPromptEditorTiptapInner(
   );
 
   const listNumbers = useListNumberMenu();
+  const openTableMenu = useTableMenu();
 
   const handleCopyCut = (event: React.ClipboardEvent<HTMLElement>, cut: boolean) => {
     const build = buildContextClipboardFragment;
     if (!editor || (cut && !editor.isEditable) || isInOwnWindow(event)) return;
+    if (isInLabelWords(event.target)) return;
     const clipboardData = event.clipboardData;
     const { from, to } = editor.state.selection;
     if (from === to) return;
-    const text = serializeSelection(editor.state.doc, from, to);
+    const { selection } = editor.state;
+    const text =
+      selection instanceof CellSelection
+        ? serializeTableCells(selection)
+        : serializeSelection(editor.state.doc, from, to);
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
     const everything = editor.state.selection instanceof AllSelection;
     const fragment = contextIds.length > 0 || everything ? build?.(contextIds, everything) : null;
@@ -3016,14 +3191,18 @@ function ComposerPromptEditorTiptapInner(
               "relative grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)",
               containerClassName,
             )}
+            // Not on the editor's own element: React puts tables and code blocks beside it.
+            onContextMenu={(event) => {
+              if (editor && richText && !isInOwnWindow(event) && !openTableMenu(editor, event))
+                listNumbers.openMenu(editor, event);
+            }}
+            onPasteCapture={onClipboardPasteCaptureStable}
+            onCopyCapture={(event) => handleCopyCut(event, false)}
+            onCutCapture={(event) => handleCopyCut(event, true)}
           >
             <EditorContent
               editor={editor}
               className="col-start-1 row-start-1"
-              onContextMenu={(event) => {
-                if (editor && richText && !isInOwnWindow(event))
-                  listNumbers.openMenu(editor, event);
-              }}
               onKeyDown={(event) => {
                 if (
                   event.key === "Control" ||
@@ -3036,9 +3215,6 @@ function ComposerPromptEditorTiptapInner(
               }}
               onKeyUp={(event) => onPageScrollKeyUp?.(event.key)}
               onBlur={onPageScrollRelease}
-              onPasteCapture={onClipboardPasteCaptureStable}
-              onCopyCapture={(event) => handleCopyCut(event, false)}
-              onCutCapture={(event) => handleCopyCut(event, true)}
             />
             {editor && richText ? <ComposerLinks editor={editor} /> : null}
             {editor ? <ListNumberWindow editor={editor} place={listNumbers} /> : null}
@@ -3086,6 +3262,16 @@ function insertMarkdownParagraphs(
     return;
   }
   insertContent(blocks as JSONContent[]);
+}
+
+/** A pasted table fills the cells from the caret on, instead of standing in one. */
+function cellsToPaste(
+  text: string,
+  skillLabelFor: (name: string) => SkillMeta | null,
+  isKnownModel: IsKnownModel,
+): JSONContent | null {
+  const [table, ...rest] = buildTiptapContent(text.trim(), skillLabelFor, { isKnownModel });
+  return table?.type === "table" && rest.length === 0 ? (table as JSONContent) : null;
 }
 
 /**

@@ -116,7 +116,7 @@ describe("ComposerFormatBar", () => {
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(button("Italic")).toHaveFocus();
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
-    await expect.element(button("List assist")).toHaveFocus();
+    await expect.element(button("Table")).toHaveFocus();
     await userEvent.keyboard("{Tab}");
     await expect.element(text()).toHaveFocus();
   });

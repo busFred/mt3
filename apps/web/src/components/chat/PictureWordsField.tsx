@@ -1,8 +1,8 @@
 import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
 import { type ClipboardEvent, type KeyboardEvent, type RefObject, use } from "react";
 
-import { cn } from "../../lib/utils";
 import { Textarea } from "../ui/textarea";
+import { WordsCount } from "./LabelWords";
 import { type OptionNoteTools, OptionNoteToolsContext } from "./OptionNoteBox";
 import { type NoteMentions, useNoteMentions } from "./useNoteMentions";
 
@@ -122,20 +122,7 @@ function Field({
         onKeyDown={onKeyDown}
         {...(onPaste && { onPaste })}
       />
-      {words.length >= PICTURE_WORDS_MAX_CHARS * 0.8 ? (
-        <span
-          className={cn(
-            "self-end text-xs tabular-nums",
-            words.length >= PICTURE_WORDS_MAX_CHARS
-              ? "text-destructive-foreground"
-              : words.length >= PICTURE_WORDS_MAX_CHARS * 0.9
-                ? "text-warning-foreground"
-                : "text-muted-foreground",
-          )}
-        >
-          {words.length.toLocaleString("en-US")} / {PICTURE_WORDS_MAX_CHARS.toLocaleString("en-US")}
-        </span>
-      ) : null}
+      <WordsCount length={words.length} max={PICTURE_WORDS_MAX_CHARS} className="self-end" />
       {mentions?.menu}
     </>
   );

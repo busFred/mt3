@@ -20,6 +20,16 @@ The composer renders Markdown live as you type and reveals raw markers when your
 - On web and desktop, the button at the top right of a code block turns its line wrap off and on.
 - In code blocks, `Enter` keeps indentation, `Tab` / `Shift+Tab` indents selected lines, and closing ` ``` ` + Enter (or two blank lines) exits the block.
 
+### Tables
+
+On web and desktop, **Table** in the row of buttons puts in a table of three columns and two rows. Pasting a table from a web page, a spreadsheet or Markdown makes one too, and so does `Shift+Enter` (or `Enter`, where that starts a new line) behind the line of dashes of a typed one.
+
+- `Tab` and `Shift+Tab` go from cell to cell. `Tab` in the last cell adds a row.
+- `Enter` starts a new line inside the cell. `Ctrl+Enter` (macOS: `Cmd+Enter`) sends the message.
+- The arrow keys leave the table at its edges. `Up` in the first row makes a line above a table that starts the message.
+- While the cursor is in the table, the strips with **+** add a column or a row. Right-click a cell to add rows and columns in other places, or to remove a row, a column or the table.
+- Cells hold one paragraph with bold, italic, code, links, `@` names, images and quotes, but no lists or code blocks.
+
 ## Attach files
 
 Attach up to **100 files** per message:
@@ -30,7 +40,7 @@ Attach up to **100 files** per message:
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
-- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Turn on **Settings → Sessions → Sending messages → Describe new pictures** to be asked for the words each time you add one. Click the label to change the words, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one. You can type the words while the image is still being prepared. In the words, `@` names a file, session, project, model or another image, and a pasted image joins the message and is named, such as `picture 3`. A label is one line of plain text of up to 4,000 characters, so these names are words there and not links. The phone apps read labels of up to 512 characters; a longer one shows there as an image that is not available, or as raw text.
+- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Turn on **Settings → Sessions → Sending messages → Describe new pictures** to be asked for the words each time you add one. Click the words of the label to change them right there; `Enter` or `Escape` leaves them. Click its number or its pencil, or double-click the label, to see the image, change the words in a larger field, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one. You can type the words while the image is still being prepared. In the words, `@` names a file, session, project, model or another image, and a pasted image joins the message and is named, such as `picture 3`. A label is one line of plain text of up to 4,000 characters, so these names are words there and not links. The phone apps read labels of up to 512 characters; a longer one shows there as an image that is not available, or as raw text.
 - **Speak of the same image again**: On web and desktop, type `@` where its label should go and pick the image, such as `@1` for picture 1. You can also right-click its small picture and choose **Name it here in the text**, or click its number in the VS Code-like layout. If you marked words first, the last two turn them into the label. The same right-click menu changes the description, replaces the image everywhere the text names it, or copies it.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
 
@@ -80,7 +90,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Quote a message
 
-- **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. Click the pencil on the chip, or `Ctrl`+click (macOS: `Cmd`+click) the chip, to add or edit a comment; click the chip to jump back to the source. The comment takes the same formatting, lists, `@` names and pasted images or files as your message, and its images count among those of the message. Drag its corner to resize it; this computer remembers the size, and a double-click on the corner brings the standard size back.
+- **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. The label shows the first quoted words in gray, then your comment. Click the comment to change it right there, or click the pencil, double-click the label or `Ctrl`+click (macOS: `Cmd`+click) the gray words to open its box; click the gray words to jump back to the source. A comment with formatting or images is changed only in the box. The comment takes the same formatting, lists, `@` names and pasted images or files as your message, and its images count among those of the message. Drag its corner to resize it; this computer remembers the size, and a double-click on the corner brings the standard size back.
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. In an HTML preview in the chat, select text and tap the **Cite** button that appears. Tap a quote chip to edit its comment, remove it, or jump to the source.
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).

@@ -13,6 +13,7 @@ import {
   threadLinkContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 
+import { pastedTableMarkdown } from "./pastedTable";
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
 import { readThreadShell } from "~/state/entities";
 
@@ -36,7 +37,9 @@ export function readPastedComposerClipboard(
   const plain = readPastedPlainText(clipboardData);
   if (plainTextOnly) return { text: plain, context: null, hasCopiedContext: false };
   const html = clipboardData.getData("text/html");
-  const text = literalText ? plain : restorePastedMarkdownLinks(plain, html);
+  const text = literalText
+    ? plain
+    : (pastedTableMarkdown(plain, html) ?? restorePastedMarkdownLinks(plain, html));
   const copied =
     decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
     decodeComposerContextClipboardHtml(html);

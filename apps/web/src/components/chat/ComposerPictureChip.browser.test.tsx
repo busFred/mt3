@@ -1,4 +1,6 @@
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -131,25 +133,90 @@ it("puts a new picture over a marked label and keeps its words", async () => {
   await markdown().toBe(`the ${link("close button", "one")}`);
 });
 
+const caretKeys = async (...keys: string[]) => {
+  for (const key of keys) await userEvent.keyboard(key);
+};
+const quote = (comment?: string) =>
+  serializeAssistantCitation({
+    version: 1,
+    environmentId: EnvironmentId.make("environment-one"),
+    threadId: ThreadId.make("thread-one"),
+    messageId: MessageId.make("message-one"),
+    text: "It costs nothing, so send it again whenever the server asks for it",
+    start: 0,
+    end: 65,
+    prefix: "",
+    suffix: "",
+    ...(comment === undefined ? {} : { comment }),
+  });
+
+it.each([
+  ["a picture", "Description", (words: string) => link(words, "one")],
+  ["a quote", "Comment on the quote", quote],
+])("edits the words of %s where they stand", async (_kind, name, label) => {
+  const { MessageBox } = setup(`the ${label("button")} here ${label("button")}`);
+  await using _view = await render(<MessageBox />);
+  const words = page.getByRole("textbox", { name, exact: true });
+  const both = (first: string) => `the ${label(first)} here ${label("button")}`;
+  await userEvent.click(words.first());
+  // In one go: a pause would make two undo steps of it.
+  await userEvent.keyboard("{Home}{Backspace}my {End} x");
+  await markdown().toBe(both("my button x"));
+  await undo();
+  await markdown().toBe(both("button"));
+  await expect.element(words.first()).toHaveFocus();
+  await userEvent.keyboard("{ControlOrMeta>}y{/ControlOrMeta}");
+  await caretKeys("{Enter}", "!");
+  await markdown().toBe(`the ${label("my button x")}! here ${label("button")}`);
+
+  await caretKeys("{ArrowLeft}", "{ArrowLeft}");
+  await expect.element(words.first()).toHaveFocus();
+  await caretKeys("s", "{Home}", "{ArrowLeft}", "X");
+  await markdown().toBe(`the X${label("my button xs")}! here ${label("button")}`);
+  await caretKeys("{ArrowRight}", "a ", "{Escape}", "{Backspace}");
+  await markdown().toBe(`the X! here ${label("button")}`);
+});
+
+it("takes pasted lines as words of a label, and gives an emptied picture its file name", async () => {
+  const { MessageBox } = setup(`the ${link("button", "one")}`);
+  await using _view = await render(<MessageBox />);
+  const words = page.getByRole("textbox", { name: "Description" });
+  await userEvent.click(words);
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", "**two**\nlines");
+  words
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await markdown().toBe(`the ${link("**two** lines", "one")}`);
+  await userEvent.keyboard("{Shift>}{Home}{/Shift}{Backspace}");
+  await markdown().toBe(`the ${link("one.png", "one")}`);
+  await userEvent.keyboard("one [[or] two");
+  await markdown().toBe(`the ${link("one or two", "one")}`);
+  await undo();
+  await undo();
+  await undo();
+  await markdown().toBe(`the ${link("button", "one")}`);
+});
+
 it("changes the words in the label's window with Enter, and not with Escape", async () => {
   const { MessageBox, actions } = setup(`the ${link("button", "one")} here`);
   await using _view = await render(<MessageBox />);
-  const chip = (name: string) =>
-    page.getByRole("button", { name: `Image attachment, ${name}`, exact: false });
-  await chip("button").click();
-  const field = page.getByRole("textbox", { name: "Description" });
+  const pencil = page.getByRole("button", { name: "Edit description" });
+  await pencil.click();
+  const field = page.getByRole("dialog").getByRole("textbox", { name: "Description" });
   await expect.element(field).toHaveFocus();
   await userEvent.keyboard("other{Escape}");
   await markdown().toBe(`the ${link("button", "one")} here`);
   await expect.element(field).not.toBeInTheDocument();
-  await chip("button").click();
+  await pencil.click();
   await expect.element(field).toHaveValue("button");
   await userEvent.keyboard(" that closes{Enter}");
   await markdown().toBe(`the ${link("button that closes", "one")} here`);
   await expect.element(text()).toHaveFocus();
   await undo();
   await markdown().toBe(`the ${link("button", "one")} here`);
-  await chip("button").click();
+  await pencil.click();
   await page.getByRole("button", { name: "Remove" }).click();
   await markdown().toBe("the button here");
   expect(actions.retirePicture).toHaveBeenCalledWith("image_one" as ComposerContextId);
@@ -179,8 +246,9 @@ it("keeps the words that are being typed while the picture is large, and shows t
   await userEvent.keyboard("!");
   await page.elementLocator(document.body).click({ position: { x: 2, y: 2 } });
   await markdown().toBe(`the ${link(`${LONG_WORDS}!`, "one")}`);
-  const chip = page.getByRole("button", { name: LONG_WORDS, exact: false });
-  await expect.element(chip).toHaveTextContent(`${LONG_WORDS}!`);
-  const name = chip.element().querySelector('[data-slot="context-chip-label"]')!;
-  expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+  const words = page.getByRole("textbox", { name: "Description" });
+  await expect.element(words).toHaveTextContent(`${LONG_WORDS}!`);
+  const box = text().element().getBoundingClientRect();
+  expect(words.element().getClientRects().length).toBeGreaterThan(1);
+  expect(words.element().getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
 });

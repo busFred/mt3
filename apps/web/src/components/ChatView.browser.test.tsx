@@ -3296,7 +3296,7 @@ it("a new picture is described while it is prepared, and nothing typed gets lost
     useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id));
   const labels = () =>
     [...(draft()?.prompt.matchAll(/\[([^\]]*)\]\(t3-context/g) ?? [])].map(([, label]) => label);
-  const words = page.getByRole("textbox", { name: "Description" });
+  const words = page.getByRole("dialog").getByRole("textbox", { name: "Description" });
 
   await pastePicture(box.element(), "one.png", 4);
   await expect.element(words).toHaveFocus();
@@ -3314,7 +3314,7 @@ it("a new picture is described while it is prepared, and nothing typed gets lost
   await expect.element(box).toHaveFocus();
   await vi.waitFor(() => expect(labels()).toEqual(["the first", "the second"]));
 
-  await userEvent.click(box.getByRole("button", { name: /the first/ }));
+  await userEvent.click(box.getByRole("button", { name: "Edit description" }).first());
   await expect.element(words).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect.element(box).toHaveFocus();
@@ -3389,6 +3389,36 @@ it("a picture pasted into the comment on a quote comes and goes with it, and is 
       }),
     ),
   );
+});
+
+it("the keys of a table stay in it, and Ctrl+Enter in a label sends the message", async () => {
+  const thread = threadWithHistory("table-keys", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const table = (mine: string, last: string) =>
+    `| a | b |\n| --- | --- |\n| 1 | ${mine} |\n| ${last} |  |`;
+  await act(async () =>
+    useComposerDraftStore
+      .getState()
+      .setPrompt(threadRef, "| a | b |\n| --- | --- |\n| 1 | " + quoteOf(threadRef, "mine") + " |"),
+  );
+  await userEvent.click(page.getByRole("cell", { name: "1", exact: true }));
+  await userEvent.keyboard("{Tab}{Tab}new{Enter}line");
+  await expect
+    .poll(() => readComposerDraftPrompt(threadRef)?.trim())
+    .toBe(table(quoteOf(threadRef, "mine"), "new<br>line"));
+  await userEvent.click(page.getByRole("textbox", { name: "Comment on the quote" }));
+  await userEvent.keyboard("{End}!{Control>}{Enter}{/Control}");
+  await expect
+    .poll(() => dispatchedCommands())
+    .toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        text: table(quoteOf(threadRef, "mine!"), "new<br>line"),
+      }),
+    );
 });
 
 it("a draft that could not be saved leaves the message box as it was", async () => {
