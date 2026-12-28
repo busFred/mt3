@@ -4559,6 +4559,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly originTargetKey: string;
       readonly selection?: { start: number; end: number };
       readonly focus?: boolean;
+      readonly note?: ComposerPromptEditorHandle | undefined;
     },
     verifiedTarget?: FolderDropTarget,
   ): boolean => {
@@ -4573,6 +4574,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const text = `${paths
       .map((path) => (isLiteralPendingAnswer ? path : serializeComposerFileLink(path)))
       .join(" ")} `;
+    if (options.note) return options.note.insertText(text);
     const prompt = promptRef.current;
     const selection = options.selection ?? readLiveComposerSelection();
     const inserted = applyPromptReplacementStable(
@@ -4592,6 +4594,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly originTargetKey: string;
       readonly selection?: { start: number; end: number };
       readonly focus?: boolean;
+      readonly note?: ComposerPromptEditorHandle | undefined;
     },
   ) => {
     // The editor now shows another draft, so no path goes in. A file that can upload still
@@ -4617,6 +4620,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         {
           originTargetKey: options.originTargetKey,
           selection: initialSelection,
+          note: options.note,
           ...(options.focus === undefined ? {} : { focus: options.focus }),
         },
         target,
@@ -4638,6 +4642,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const selection = promptRef.current === promptBeforeConvert ? initialSelection : undefined;
     const inserted = commitLocalFileFallbackPathsStable(paths, {
       originTargetKey: options.originTargetKey,
+      note: options.note,
       ...(selection === undefined ? {} : { selection }),
       ...(options.focus === undefined ? {} : { focus: options.focus }),
     });

@@ -247,6 +247,8 @@ export interface ComposerPromptEditorHandle {
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
+  /** Puts text in at the caret, as a paste does. */
+  insertText: (text: string) => boolean;
   /**
    * Lets undo take pictures away again that joined the draft from outside the box, together with
    * the text that is about to be set.
@@ -2062,6 +2064,7 @@ function ComposerPromptEditorTiptapInner(
     }
     return true;
   };
+  const insertClipboardTextStable = useStableCallback(insertClipboardText);
 
   const editor = useEditor(
     {
@@ -3054,6 +3057,10 @@ function ComposerPromptEditorTiptapInner(
         );
         return true;
       },
+      insertText: (text) =>
+        editor?.isDestroyed === false &&
+        editor.isEditable &&
+        insertClipboardTextStable(editor.view, { text, context: null, hasCopiedContext: false }),
       readSelectionRange: () => {
         readSnapshot();
         return selectionRangeRef.current;

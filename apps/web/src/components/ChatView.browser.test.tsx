@@ -1197,7 +1197,7 @@ it("pastes oversized local files as path chips in full access and keeps the limi
     type: "application/x-7z-compressed",
   });
   Object.defineProperty(archive, "size", { value: 51 * 1024 * 1024 });
-  const dispatchFilePaste = (files: File[]) => {
+  const dispatchFilePaste = (files: File[], target = editor) => {
     const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
       value: {
@@ -1213,7 +1213,7 @@ it("pastes oversized local files as path chips in full access and keeps the limi
           format === "text/plain" ? files.map((file) => file.name).join("\n") : "",
       },
     });
-    editor.element().dispatchEvent(event);
+    target.element().dispatchEvent(event);
   };
 
   {
@@ -1261,6 +1261,35 @@ it("pastes oversized local files as path chips in full access and keeps the limi
   await vi.waitFor(() =>
     expect(readComposerDraftPrompt(threadRef)).toMatch(
       /^check this \[note\.txt\]\(t3-context:\/\/v1\/file\/[^)]+\) \[Fight Night Round 3 \(USA\)\.7z\]\(\/tmp\/Fight%20Night%20Round%203%20%28USA%29\.7z\) please$/,
+    ),
+  );
+  await act(() => {
+    useComposerDraftStore.getState().clearComposerContent(threadRef);
+  });
+
+  // In the comment on a quote the path stays there.
+  await act(() => {
+    useComposerDraftStore.getState().setPrompt(threadRef, `See ${quoteOf(threadRef)} `);
+  });
+  await userEvent.click(page.getByRole("button", { name: /to citation/ }));
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await expect.element(comment).toHaveFocus();
+  await userEvent.keyboard("As in");
+  {
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getPathForFile: (file: File) => `/tmp/${file.name}`,
+      getWindowZoomFactor: () => 1,
+    });
+    await act(() => {
+      dispatchFilePaste([archive], comment);
+    });
+  }
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(readComposerDraftPrompt(threadRef)).toBe(
+      `See ${quoteOf(threadRef, "As in [Fight Night Round 3 (USA).7z](/tmp/Fight%20Night%20Round%203%20%28USA%29.7z)")} `,
     ),
   );
   await act(() => {
