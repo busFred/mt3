@@ -7,6 +7,7 @@ import {
   spokenWordAt,
   type ReadAloudCue,
 } from "@t3tools/shared/read-aloud";
+import { textAcrossHyphen } from "../components/chat/justifiedText/dividedWord";
 import { isElementOfAnyWindow } from "../lib/ownerWindow";
 import { readAloudController } from "./readAloud";
 
@@ -361,17 +362,28 @@ function wordAtPoint(id: string, event: MouseEvent) {
   // A popped-out thread renders in another window's document, which owns its own coordinates.
   const caret = root && caretAt(root.ownerDocument, event.clientX, event.clientY);
   if (!caret || !isText(caret.node) || !root?.contains(caret.node)) return null;
-  const { start, end } = spokenWordAt(caret.node.data, caret.offset);
+  const { node, offset } = caret;
+  const before = textAcrossHyphen(node, "previousSibling");
+  const after = textAcrossHyphen(node, "nextSibling");
+  const from = before?.length ?? 0;
+  const { start, end } = spokenWordAt(
+    `${before?.data ?? ""}${node.data}${after?.data ?? ""}`,
+    from + offset,
+  );
   if (start === end) return null;
   const word = document.createRange();
-  word.setStart(caret.node, start);
-  word.setEnd(caret.node, end);
+  if (before && start < from) word.setStart(before, start);
+  else word.setStart(node, start - from);
+  if (after && end > from + node.length) word.setEnd(after, end - from - node.length);
+  else word.setEnd(node, end - from);
   // A caret lands on the nearest word even past the end of a line; only the word itself counts.
-  const box = word.getBoundingClientRect();
-  return event.clientX >= box.left &&
-    event.clientX <= box.right &&
-    event.clientY >= box.top &&
-    event.clientY <= box.bottom
+  return [...word.getClientRects()].some(
+    (box) =>
+      event.clientX >= box.left &&
+      event.clientX <= box.right &&
+      event.clientY >= box.top &&
+      event.clientY <= box.bottom,
+  )
     ? word
     : null;
 }
