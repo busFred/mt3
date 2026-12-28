@@ -210,7 +210,9 @@ export function ColumnValue({
   readonly places: ReadonlyArray<EverywhereScope>;
 }) {
   const textOf = useSettingValueText(kind);
-  if (kind.kind === "number") return <KindNumber kind={kind} value={value} onChange={onChange} />;
+  if (kind.kind === "number" && (value !== null || kind.none === undefined)) {
+    return <KindNumber kind={kind} value={value} onChange={onChange} />;
+  }
   if (kind.kind === "own" && (value === undefined || !isOption(kind, value))) {
     const shown = value ?? start ?? null;
     return (

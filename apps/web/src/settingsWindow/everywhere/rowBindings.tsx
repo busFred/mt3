@@ -218,7 +218,7 @@ export const ROW_BINDINGS: Readonly<Partial<Record<SettingId, RowBinding>>> = {
       unit: msg("characters"),
       min: MIN_CHAT_LINE_WIDTH,
       max: MAX_CHAT_LINE_WIDTH,
-      none: msg("T3 Code's own width"),
+      none: msg("Standard"),
     },
   },
   "default-diff-file-state": {

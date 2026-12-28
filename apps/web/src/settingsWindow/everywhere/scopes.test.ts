@@ -193,6 +193,42 @@ describe("changesForPlaces", () => {
     expect(changesForPlaces(places, undefined, scopes, value)).toEqual(changes);
   });
 
+  it("gives the only machine what new machines get", () => {
+    const alone: SettingPlaces = {
+      everywhere: 30,
+      machines: [{ ...machine("a", 30), value: undefined }],
+      projects: [],
+    };
+    expect(changesForPlaces(alone, undefined, [everywhere], 15)).toEqual([
+      { scope: everywhere, value: 15 },
+      { scope: scope("a"), value: undefined },
+    ]);
+  });
+
+  it("leaves a project alone unless every machine changes, and always one with a t3.json", () => {
+    const orLocal: SettingPart = {
+      read: (whole) => whole ?? "local",
+      write: (_, value) => value,
+    };
+    const start: SettingPlaces = {
+      everywhere: "worktree",
+      machines: [
+        { ...machine("a", 5), value: undefined },
+        { ...machine("b", 5), value: undefined },
+      ],
+      projects: [
+        { key: "file", label: "file", value: "worktree", fromFile: true },
+        { key: "own", label: "own", value: "worktree", fromFile: false },
+      ],
+    };
+    const changed = (scopes: Parameters<typeof changesForPlaces>[2]) =>
+      changesForPlaces(start, orLocal, scopes, "local").flatMap(({ scope }) =>
+        scope.kind === "project" ? [scope.key] : [],
+      );
+    expect(changed([everywhere])).toEqual([]);
+    expect(changed([everywhere, scope("a"), scope("b")])).toEqual(["own"]);
+  });
+
   it("keeps the other parts of each machine, and copies a value only a machine can name", () => {
     type Colors = { scheme: string; size: number };
     const scheme: SettingPart = {

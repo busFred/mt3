@@ -290,10 +290,14 @@ export function changesForPlaces(
   const isNamed = (scope: EverywhereScope) =>
     scopes.some((named) => everywhereKey("", named) === everywhereKey("", scope));
   const forNew = isNamed(EVERYWHERE);
+  // With one machine the table has no rows for machines: what new ones get is what it gets.
+  const isNamedMachine = ({ id }: EverywhereMachine) =>
+    isNamed({ kind: "machine", id }) || (forNew && places.machines.length === 1);
+  const forAll = forNew && places.machines.every(isNamedMachine);
   const shared = forNew ? changed(everywhere) : everywhere;
   const machines = places.machines.flatMap((machine): ReadonlyArray<PlaceChange> => {
     const scope: EverywhereScope = { kind: "machine", id: machine.id };
-    const named = isNamed(scope);
+    const named = isNamedMachine(machine);
     const whole = named ? changed(wholeOf(machine)) : wholeOf(machine);
     const own = sameValue(whole, shared) ? undefined : whole;
     // Also when nothing changes for a named one: it may hold another value nobody saw yet, which
@@ -308,8 +312,12 @@ export function changesForPlaces(
       const whole = changed(wholeOf(project));
       return [{ scope, value: part !== undefined && sameValue(whole, shared) ? undefined : whole }];
     }
-    // One that differs only in another part keeps that and follows this one.
-    return forNew && part && own !== undefined && sameValue(read(own), read(everywhere))
+    // One that differs only in another part keeps that and follows its machine in this one.
+    return forAll &&
+      part &&
+      own !== undefined &&
+      !project.fromFile &&
+      sameValue(read(own), read(everywhere))
       ? [{ scope, value: changed(own) }]
       : [];
   });
