@@ -735,24 +735,30 @@ describe("composerDraftStore context persistence", () => {
       vi.resetModules();
       const second = await import("./composerDraftStore");
       const box = () => second.useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt;
-      expect(second.loadSavedComposerDraft(threadRef)).toBe(false);
+      expect(second.loadSavedComposerDraft(threadRef, () => true)).toBe(false);
 
       first.useComposerDraftStore.getState().setPrompt(threadRef, "newer");
       await vi.advanceTimersByTimeAsync(300);
-      expect(second.loadSavedComposerDraft(threadRef)).toBe(true);
+      expect(second.loadSavedComposerDraft(threadRef, () => true)).toBe(true);
       expect(box()).toBe("newer");
-      expect(second.loadSavedComposerDraft(threadRef)).toBe(false);
+      expect(second.loadSavedComposerDraft(threadRef, () => true)).toBe(false);
 
       first.useComposerDraftStore.getState().clearComposerContent(threadRef);
       await vi.advanceTimersByTimeAsync(300);
-      expect(second.loadSavedComposerDraft(threadRef)).toBe(true);
+      expect(second.loadSavedComposerDraft(threadRef, () => true)).toBe(true);
       expect(box()).toBeUndefined();
 
       first.useComposerDraftStore.getState().setPrompt(threadRef, "of the first");
       await vi.advanceTimersByTimeAsync(300);
       second.useComposerDraftStore.getState().setPrompt(threadRef, "of the second");
-      expect(second.loadSavedComposerDraft(threadRef)).toBe(false);
+      expect(second.loadSavedComposerDraft(threadRef, () => true)).toBe(false);
       expect(savedDraft()?.prompt).toBe("of the second");
+
+      // Written here, but saved by both: the other tab's text is no reason to drop it.
+      first.useComposerDraftStore.getState().setPrompt(threadRef, "of the first again");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(second.loadSavedComposerDraft(threadRef, () => false)).toBe(false);
+      expect(box()).toBe("of the second");
     });
     const openEditorBeforeUpload = async (seed: (uploader: DraftActions) => void) => {
       const { uploader, editor } = await openTabs(seed);

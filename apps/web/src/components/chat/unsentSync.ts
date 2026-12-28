@@ -53,6 +53,8 @@ const storedIdOf = ({ file }: BoxFile) => file && storedIds.get(file);
 const busyKeys = new Set<string>();
 /** Of those, the ones that changed meanwhile. */
 const missedKeys = new Set<string>();
+/** What the box held when it came from this browser's own storage, so nobody typed it in this window. */
+const loadedKeys = new Map<string, string>();
 /** Of each shown session. Work that outlives its own sync goes on with the shown one. */
 const shownSyncs = new Map<string, () => Promise<unknown>>();
 
@@ -359,8 +361,13 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     }, delay);
   };
 
+  if (!loadedKeys.has(key)) loadedKeys.set(key, boxKey());
   const followOtherTabs = () => {
-    if (loadSavedComposerDraft(draftTarget)) host.onBoxReplaced();
+    const isUntouched = (box: ComposerThreadDraftState | null) =>
+      ["", (box?.synced ?? NOTHING_SYNCED).content, loadedKeys.get(key)].includes(unsentKey(box));
+    if (!loadSavedComposerDraft(draftTarget, isUntouched)) return;
+    loadedKeys.set(key, boxKey());
+    host.onBoxReplaced();
   };
   followOtherTabs();
   let lastBox = readBox(target);

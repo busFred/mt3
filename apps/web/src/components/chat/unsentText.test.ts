@@ -47,6 +47,14 @@ describe("joinUnsentTexts", () => {
     expect(joinUnsentTexts("Half a sen", "Half a sentence.")).toBe("Half a sentence.");
   });
 
+  it("quotes the message that only the second one replies to", () => {
+    const join = (first: string, second: string) => joinUnsentTexts(first, second, "“Done”");
+    expect(join("One. Two.", "One. Three.")).toBe("One. Two.\n\n“Done”\n\nThree.");
+    expect(join("One. Two.", "One.")).toBe("One. Two.\n\n“Done”");
+    expect(join("One.", "One. Two.")).toBe("One.\n\n“Done”\n\nTwo.");
+    expect(join("", "One.")).toBe("“Done”\n\nOne.");
+  });
+
   it("does not cut into a code block, a table or a link", () => {
     const code = (last: string) => `\`\`\`\na. b\n\n${last}\n\`\`\``;
     expect(joinUnsentTexts(code("one"), code("two"))).toBe(`${code("one")}\n\n${code("two")}`);

@@ -77,38 +77,59 @@ function paragraphsOf(text: string): string[] {
   return lines.length > 0 ? [...paragraphs, lines.join("\n")] : paragraphs;
 }
 
-/** Where a sentence or line ends outside of links, code and bold text. */
+/** Where a sentence or line ends. */
 const SENTENCE_END = /[.!?:]\s+|\n/g;
-const count = (text: string, mark: string) => text.split(mark).length - 1;
-const isClosed = (text: string) =>
-  count(text, "[") === count(text, "]") &&
-  count(text, "(") === count(text, ")") &&
-  count(text, "`") % 2 === 0 &&
-  count(text, "**") % 2 === 0;
+/** What opens and closes a link, a piece of code or bold text. */
+const MARKS = /\*\*|[[\]()`]/g;
+
+const sharedLength = (one: string, other: string) => {
+  const most = Math.min(one.length, other.length);
+  let length = 0;
+  while (length < most && one.charCodeAt(length) === other.charCodeAt(length)) length += 1;
+  return length;
+};
 
 /** The end of a paragraph from its first sentence that the other one does not start with. */
 function withoutSharedSentences(paragraph: string, other: string): string {
   if (FENCE.test(paragraph) || paragraph.startsWith("|")) return paragraph;
+  const shared = sharedLength(paragraph, other);
+  const open = { "[": 0, "(": 0, "`": 0, "**": 0 };
+  let read = 0;
   let end = 0;
   for (const { index, 0: mark } of paragraph.matchAll(SENTENCE_END)) {
-    const start = paragraph.slice(0, index + mark.length);
-    if (!other.startsWith(start)) break;
-    if (isClosed(start)) end = start.length;
+    const next = index + mark.length;
+    if (next > shared) break;
+    for (const [found] of paragraph.slice(read, next).matchAll(MARKS)) {
+      if (found === "]") open["["] -= 1;
+      else if (found === ")") open["("] -= 1;
+      else open[found as keyof typeof open] += 1;
+    }
+    read = next;
+    if (open["["] === 0 && open["("] === 0 && open["`"] % 2 === 0 && open["**"] % 2 === 0) {
+      end = next;
+    }
   }
   return paragraph.slice(end);
 }
 
-/** Two texts that grew apart as one: all of the first, then what only the second one has. */
-export function joinUnsentTexts(first: string, second: string): string {
+/**
+ * Two texts that grew apart as one: all of the first, then what only the second one has. `replyQuote`
+ * is the message that only the second one replies to, for a message replies to one.
+ */
+export function joinUnsentTexts(first: string, second: string, replyQuote = ""): string {
   const [one, two] = [first.trim(), second.trim()];
-  if (one.startsWith(two)) return first;
-  if (two.startsWith(one)) return second;
+  if (replyQuote === "") {
+    if (one.startsWith(two)) return first;
+    if (two.startsWith(one)) return second;
+  }
+  const parts = (rest: ReadonlyArray<string>) =>
+    [first.trimEnd(), replyQuote, ...rest].filter((part) => part !== "").join("\n\n");
+  if (one.startsWith(two)) return parts([]);
+  if (two.startsWith(one)) return parts([two.slice(one.length).trim()]);
   const ours = paragraphsOf(one);
   const theirs = paragraphsOf(two);
   const shared = theirs.findIndex((paragraph, index) => paragraph !== ours[index]);
-  if (shared === -1) return first;
+  if (shared === -1) return parts([]);
   const [next = "", ...others] = theirs.slice(shared);
-  return [first.trimEnd(), withoutSharedSentences(next, ours[shared] ?? ""), ...others].join(
-    "\n\n",
-  );
+  return parts([withoutSharedSentences(next, ours[shared] ?? ""), ...others]);
 }

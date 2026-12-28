@@ -49,6 +49,8 @@ import {
 import { readPreparedConnection } from "../../state/session";
 import { type AttachmentChip, recallComposerMessage } from "./composerPromptHistory";
 import { joinUnsentTexts } from "./unsentText.logic";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { composerFilesHaveSameBytes } from "./composerAttachmentFiles";
 import {
   asKnownContextRecord,
   fileContextReference,
@@ -300,8 +302,27 @@ export async function restoreMessageToDraft(input: {
     const store = useComposerDraftStore.getState();
     const isReplacing = input.canReplace !== undefined && !input.joinedFiles;
     const draft = isReplacing ? null : store.getComposerDraft(draftTarget);
+    const joinedFiles = new Map(input.joinedFiles);
+    if (input.joinedFiles) {
+      // After a reload only their content tells which files both have.
+      const taken = new Set(joinedFiles.values());
+      for (const [index, file] of files.entries()) {
+        const original = message.attachments?.[index];
+        for (const own of [...(draft?.images ?? []), ...(draft?.files ?? [])]) {
+          if (!original || taken.has(own) || own.type !== original.type || !own.file) continue;
+          if (!(await composerFilesHaveSameBytes(own.file, file))) continue;
+          taken.add(own);
+          joinedFiles.set(original.id, own);
+          break;
+        }
+      }
+    }
+    const added = files.flatMap((file, index) => {
+      const original = message.attachments?.[index];
+      return original && joinedFiles.has(original.id) ? [] : [{ file, original }];
+    });
     if (
-      (draft?.images.length ?? 0) + (draft?.files.length ?? 0) + files.length >
+      (draft?.images.length ?? 0) + (draft?.files.length ?? 0) + added.length >
       PROVIDER_SEND_TURN_MAX_ATTACHMENTS
     ) {
       throw new Error(
@@ -352,22 +373,21 @@ export async function restoreMessageToDraft(input: {
     const restoredFiles: ComposerFileAttachment[] = [];
     const chipsByAttachmentId = new Map<string, ComposerContextReference>();
     const draftFiles = new Map<string, ComposerImageAttachment | ComposerFileAttachment>();
-    for (const [id, file] of input.joinedFiles ?? []) {
+    for (const [id, file] of joinedFiles) {
       chipsByAttachmentId.set(
         id,
         file.type === "image" ? imageContextReference(file) : fileContextReference(file),
       );
     }
-    files.forEach((file, index) => {
+    for (const { file, original } of added) {
       const attachment = {
         // An annotation finds its screenshot by sharing its id.
-        id: annotationIdByScreenshot.get(message.attachments?.[index]?.id ?? "") ?? randomUUID(),
+        id: annotationIdByScreenshot.get(original?.id ?? "") ?? randomUUID(),
         name: file.name,
         mimeType: file.type,
         sizeBytes: file.size,
         file,
       };
-      const original = message.attachments?.[index];
       let reference;
       if (original?.type === "image") {
         const image = {
@@ -385,7 +405,7 @@ export async function restoreMessageToDraft(input: {
         reference = fileContextReference(restoredFile);
       }
       if (original) chipsByAttachmentId.set(original.id, reference);
-    });
+    }
     // The sent text names attachments by their old chip ids; point those chips at the copies. Each
     // mention keeps its own words.
     const attachmentChips = new Map<string, AttachmentChip>([
@@ -456,14 +476,23 @@ export async function restoreMessageToDraft(input: {
       attachmentChips,
       input.isUnsent,
     );
-    const nextPrompt =
-      restoredPrompt.length === 0
+    // The reply shows above the composer, not in the text. One picked since then wins.
+    const reply = records
+      .filter(isResponseContextRecord)
+      .find((record) => message.text.includes(record.contextId));
+    const ownReply = store.getComposerDraft(draftTarget)?.replyTo;
+    const isSecondReply = reply && ownReply && ownReply.contextId !== reply.contextId;
+    const nextPrompt = input.joinedFiles
+      ? joinUnsentTexts(
+          currentPrompt,
+          restoredPrompt,
+          isSecondReply ? serializeAssistantCitation(reply.citation) : "",
+        )
+      : restoredPrompt.length === 0
         ? currentPrompt
-        : input.joinedFiles
-          ? joinUnsentTexts(currentPrompt, restoredPrompt)
-          : currentPrompt.length > 0
-            ? `${currentPrompt}\n\n${restoredPrompt}`
-            : restoredPrompt;
+        : currentPrompt.length > 0
+          ? `${currentPrompt}\n\n${restoredPrompt}`
+          : restoredPrompt;
     store.setPrompt(draftTarget, nextPrompt);
     // The restored prompt already carries the chips; these add only their records.
     store.addThreadContexts(draftTarget, mentions.threadContexts, { appendReference: false });
@@ -487,13 +516,7 @@ export async function restoreMessageToDraft(input: {
         store.addPreviewAnnotation(draftTarget, annotation, { appendReference: false });
       }
     }
-    // The reply shows above the composer, not in the text. One picked since then wins.
-    const reply = records
-      .filter(isResponseContextRecord)
-      .find((record) => message.text.includes(record.contextId));
-    if (reply && !store.getComposerDraft(draftTarget)?.replyTo) {
-      store.setReplyTo(draftTarget, reply);
-    }
+    if (reply && !ownReply) store.setReplyTo(draftTarget, reply);
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
     return { error: null, prompt: nextPrompt, promptBefore: currentPrompt, files: draftFiles };

@@ -5264,12 +5264,17 @@ export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): vo
 
 /**
  * Loads the box another tab saved since this one last read it, and says whether it did. A tab that
- * was open all along would otherwise speak for a text that is long gone. Edits made here win.
+ * was open all along would otherwise speak for a text that is long gone. Edits made here win, and
+ * `isUntouched` tells whether the box here still holds nothing of its own.
  */
-export function loadSavedComposerDraft(threadRef: ScopedThreadRef): boolean {
+export function loadSavedComposerDraft(
+  threadRef: ScopedThreadRef,
+  isUntouched: (box: ComposerThreadDraftState | null) => boolean,
+): boolean {
   const state = composerDraftStore.getState();
   const key = resolveComposerDraftKey(state, threadRef);
   if (!key || state.sendingDraftsByThreadKey[key] !== undefined) return false;
+  if (!isUntouched(state.draftsByThreadKey[key] ?? null)) return false;
   if (!flushComposerDrafts()) return false;
   const known = composerDraftLastWrite?.local ?? composerDraftLoadedState;
   let stored;
