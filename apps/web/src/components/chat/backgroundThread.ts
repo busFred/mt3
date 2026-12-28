@@ -7,5 +7,8 @@ import { createContext } from "react";
  */
 export const BackgroundThreadContext = createContext(false);
 
+/** True for the chat behind a question that has a native window of its own. Only the question shows. */
+export const QuestionWindowContext = createContext(false);
+
 /** True only for a thread kept mounted out of sight under Settings or Usage. */
 export const HiddenThreadContext = createContext(false);

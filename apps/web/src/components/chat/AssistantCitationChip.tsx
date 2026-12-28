@@ -30,11 +30,13 @@ import {
   useSideChatParentId,
 } from "../../lib/assistantCitationNavigation";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import { useNativeTitlebarHeight } from "../../lib/windowControlsOverlay";
 import { cn } from "~/lib/utils";
 import { ContextChip, ContextChipAction } from "../ContextChip";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useCitationCommentSize } from "./citationCommentSize";
+import { movePopup } from "./movePopup";
 import {
   AssistantCitationCommentEditor,
   type AssistantCitationCommentEditorHandle,
@@ -287,9 +289,11 @@ export function AssistantCitationChip({
   const [unavailableSourceAnchor, setUnavailableSourceAnchor] =
     useState<AssistantCitationSourceAnchor | null>(null);
   const commentOpen = commentEditor?.open ?? false;
-  // While its corner is pulled the popup stays put, or it would grow away from the pointer.
+  // Where the user moved the popup. While its corner is pulled it stays put too, or it would grow
+  // away from the pointer.
   const [pinnedAt, setPinnedAt] = useState<DOMRect | null>(null);
   if (!commentOpen && pinnedAt) setPinnedAt(null);
+  const titleBarHeight = useNativeTitlebarHeight();
   const commentSize = useCitationCommentSize();
   const newPictures = () => editorRef.current?.newPictures() ?? [];
   const sourceAnchor = commentEditor?.sourceAnchor;
@@ -480,6 +484,8 @@ export function AssistantCitationChip({
                       : undefined
                 }
                 anchor={popupAnchor}
+                // Moved to the lower edge, it goes up as its text grows, not to the other side.
+                collisionAvoidance={pinnedAt ? { side: "shift", align: "shift" } : undefined}
                 initialFocus={() => {
                   commentFieldRef.current?.focusAtEnd();
                   return false;
@@ -506,9 +512,13 @@ export function AssistantCitationChip({
                 aria-label={gt`Edit citation comment`}
                 padding="none"
                 variant="bare"
-                onPointerDown={(event) => event.stopPropagation()}
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  if (event.currentTarget.contains(event.target as Node))
+                    movePopup(event, titleBarHeight, setPinnedAt);
+                }}
               >
-                <ComposerSurface.Shell className="max-w-none">
+                <ComposerSurface.Shell className="max-w-none cursor-move touch-none">
                   <ComposerSurface.Host className="px-3 py-2 font-(family-name:--font-composer,var(--font-sans)) text-foreground">
                     <AssistantCitationCommentEditor
                       key={serializeAssistantCitation(citation)}

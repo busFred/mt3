@@ -3749,6 +3749,10 @@ code {
   }
 }
 
+:root[data-layout-mode="vscode"] [data-question-tabs] {
+  --primary: var(--contrast-foreground);
+}
+
 :root[data-layout-mode="vscode"] :is([data-question-title], [data-question-window-title]) {
   --contrast-muted-foreground: var(--contrast-foreground);
   --primary: var(--contrast-foreground);

@@ -514,7 +514,10 @@ describe("the large window and notes", () => {
     await expect.poll(box).toEqual([8, 8, 984, 584]);
     await page.viewport(1200, 800);
     await expect.poll(box).toEqual([124, 66, 1052, 718]);
-    await userEvent.dblClick(page.getByText("asked", { exact: false }).last());
-    await expect.poll(box).toEqual([24, 16, 1152, 768]);
+    const title = page.getByText("asked", { exact: false }).last();
+    await userEvent.dblClick(title);
+    await expect.poll(box).toEqual([0, 0, 1200, 800]);
+    await userEvent.dblClick(title);
+    await expect.poll(box).toEqual([124, 66, 1052, 718]);
   });
 });

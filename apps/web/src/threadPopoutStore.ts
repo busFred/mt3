@@ -49,6 +49,8 @@ type PopoutContent =
       readonly threadRef: ScopedThreadRef;
       readonly ChatView: typeof import("./components/ChatView").default;
       readonly panes: null;
+      /** Set for a window that shows only this question of the thread, by `questionDraftKey`. */
+      readonly questionKey?: string;
     }
   | { readonly threadRef: null; readonly ChatView: null; readonly panes: PoppedOutPanes };
 
@@ -455,6 +457,23 @@ export function openThreadPopout(
     const { ChatView, ensurePierreIconSprite } = await loadChat();
     return { content: { threadRef, ChatView, panes: null }, ensurePierreIconSprite };
   });
+}
+
+/** As `openThreadPopout`, for one question of the thread, whose chat stays where it is. */
+export function openQuestionPopout(
+  threadRef: ScopedThreadRef,
+  questionKey: string,
+  loadChat: () => Promise<typeof import("./components/threadPopoutChat")>,
+  bounds: ThreadPopoutBounds | undefined,
+): Promise<boolean> {
+  return openPopout(
+    `question:${questionKey}`,
+    async () => {
+      const { ChatView, ensurePierreIconSprite } = await loadChat();
+      return { content: { threadRef, ChatView, panes: null, questionKey }, ensurePierreIconSprite };
+    },
+    bounds,
+  );
 }
 
 /** As `openThreadPopout`, for a window of tab groups. */

@@ -3,7 +3,7 @@ import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { OptionNote } from "@t3tools/shared/questionAnswers";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   memo,
   use,
@@ -24,6 +24,11 @@ import { BackgroundThreadContext } from "./backgroundThread";
 import type { PendingUserInput } from "../../session-logic";
 import { questionDraftKey } from "../../questionAnswers";
 import { useQuestionPlaces, useQuestionWindows } from "../../questionAttachments";
+import {
+  isQuestionPoppedOut,
+  popOutQuestion,
+  questionPopoutsSupported,
+} from "../../questionPopout";
 import { threadPopoutWindow } from "../../threadPopoutStore";
 import { derivePendingUserInputProgress, takesOptionNotes } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
@@ -36,6 +41,7 @@ import { answerBoxShortcutDigit } from "./answerBoxShortcutDigit";
 import { QUESTION_CARD_SELECTOR } from "./composerFocusRedirect";
 import { usePlainMessageActions } from "./plainMessageActions";
 import { QuestionCardDialog } from "./QuestionCardDialog";
+import { QuestionTabs } from "./QuestionTabs";
 import {
   hasQuestionContext,
   QuestionAskedAt,
@@ -297,8 +303,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const ownerWindow = useOwnerWindow();
   const ownerDocument = ownerWindow.document;
   const large = useQuestionWindows((windows) => windows[windowKey]) === ownerWindow;
-  const setLarge = (next: boolean) =>
-    useQuestionWindows.setState({ [windowKey]: next ? ownerWindow : null });
+  const m = useMessages();
+  const showInOwnWindow = () => popOutQuestion(threadRef, windowKey, m);
+  const setLarge = (next: boolean) => {
+    if (next && isQuestionPoppedOut(windowKey)) showInOwnWindow();
+    else useQuestionWindows.setState({ [windowKey]: next ? ownerWindow : null });
+  };
   const [cardPlaces] = useState(() => new Map<string, number>());
   const [largePlaces] = useState(() => new Map<string, number>());
   // Keep question identity stable for its shortcut listener.
@@ -395,6 +405,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
   const takesNotes = takesOptionNotes(activeQuestion);
   const showsContext = hasQuestionContext(prompt, activeQuestion);
+  const isAnswered = (index: number) =>
+    holdsAnswer(derivePendingUserInputProgress(prompt.questions, answers, index));
   const options = {
     question: activeQuestion,
     selected,
@@ -449,11 +461,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           ) : null}
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="flex-nowrap">
-          {prompt.questions.length > 1 ? (
-            <ComposerBanner.Count>
-              {questionIndex + 1}/{prompt.questions.length}
-            </ComposerBanner.Count>
-          ) : null}
           <ComposerBanner.Dismiss
             type="button"
             aria-label={gt`Open the question large`}
@@ -529,14 +536,19 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           </div>
         </ComposerBanner.Body>
       </ComposerBanner.Scroll>
+      <QuestionTabs
+        prompt={prompt}
+        questionIndex={questionIndex}
+        isAnswered={isAnswered}
+        onShowQuestion={onShowQuestion}
+        className="justify-end px-1 pb-1"
+      />
       {large ? (
         <QuestionCardDialog
           prompt={prompt}
           question={activeQuestion}
           questionIndex={questionIndex}
-          isAnswered={(index) =>
-            holdsAnswer(derivePendingUserInputProgress(prompt.questions, answers, index))
-          }
+          isAnswered={isAnswered}
           onCite={onCite}
           onPasteOutside={onPasteOutside}
           onShowQuestion={onShowQuestion}
@@ -551,6 +563,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           onDismiss={prompt.dismissible ? () => onDismiss(prompt.requestId) : undefined}
           onClose={() => setLarge(false)}
           onFold={() => onToggle(prompt.requestId)}
+          onOwnWindow={questionPopoutsSupported ? showInOwnWindow : undefined}
           showsContext={showsContext}
         />
       ) : null}

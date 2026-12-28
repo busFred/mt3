@@ -275,7 +275,7 @@ import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import { HandoffRow, PendingMergeBackRow } from "./chat/V2LifecycleRow";
-import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { BackgroundThreadContext, QuestionWindowContext } from "./chat/backgroundThread";
 import {
   assistantCitationFromLocation,
   selectAssistantCitationHref,
@@ -680,6 +680,7 @@ export default function ChatView(props: ChatViewProps) {
   const paneSlots = paneLayout ? use(paneLayout.ChatPaneSlots) : null;
   const backgroundThread = use(BackgroundThreadContext);
   const inactivePane = paneSlots !== null && backgroundThread;
+  const showsOnlyQuestion = use(QuestionWindowContext);
   // A chat whose tool tab has the focus keeps its shortcuts, not the keyboard.
   const takesFocus = !inactivePane && paneSlots?.focused !== false;
   const view = useOwnerWindow();
@@ -4421,7 +4422,9 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
-      {paneSlots === null && rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+      {paneSlots === null && rightPanelControlsAtRoot && !embedded && !showsOnlyQuestion
+        ? panelLayoutControls
+        : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
@@ -4442,7 +4445,7 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
+        {embedded || showsOnlyQuestion ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -5294,7 +5297,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded || terminalBar !== null ? null : (
+        {embedded || showsOnlyQuestion || terminalBar !== null ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
@@ -5310,12 +5313,16 @@ export default function ChatView(props: ChatViewProps) {
             onAddTerminalContext={addTerminalContextToDraftStable}
           />
         )}
-        {activeThreadRef && !embedded ? (
+        {activeThreadRef && !embedded && !showsOnlyQuestion ? (
           <RightPanelTerminalReconciler threadRef={activeThreadRef} />
         ) : null}
       </div>
 
-      {rightPanelPresent && activeThreadRef && !embedded && paneSlots === null ? (
+      {rightPanelPresent &&
+      activeThreadRef &&
+      !embedded &&
+      !showsOnlyQuestion &&
+      paneSlots === null ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
           threadRef={activeThreadRef}
@@ -5431,7 +5438,9 @@ export default function ChatView(props: ChatViewProps) {
       {embedded || backgroundThread || poppedOut ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
-      {inactivePane ? null : <ThreadVisitWatermark threadRef={routeThreadRef} />}
+      {inactivePane || showsOnlyQuestion ? null : (
+        <ThreadVisitWatermark threadRef={routeThreadRef} />
+      )}
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
         onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}

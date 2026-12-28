@@ -28,6 +28,7 @@ import {
 } from "../threadRoutes";
 import {
   closeAllThreadPopouts,
+  closePopout,
   closeThreadPopout,
   revealThreadPopout,
   useThreadPopoutStore,
@@ -35,6 +36,8 @@ import {
   type PanePopout,
   type WindowPopout,
 } from "../threadPopoutStore";
+import { holdQuestionInPopout } from "../questionPopout";
+import { QuestionWindowContext } from "./chat/backgroundThread";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
@@ -64,7 +67,9 @@ function createPopoutRouter(router: AppRouter): AppRouter {
       .getState()
       .popouts.find(
         (popout): popout is ThreadPopout =>
-          popout.panes === null && isThreadRoutePathname(location.pathname, popout.threadRef),
+          popout.panes === null &&
+          popout.questionKey === undefined &&
+          isThreadRoutePathname(location.pathname, popout.threadRef),
       );
     if (target === undefined) {
       void window.desktopBridge?.revealWindow();
@@ -174,7 +179,7 @@ function PopoutFrame({
 }
 
 function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
-  const { threadRef, ChatView } = popout;
+  const { threadRef, ChatView, questionKey } = popout;
   const router = useRouter();
   const [popoutRouter] = useState(() => createPopoutRouter(router));
   const shell = useQuietThreadShell(threadRef);
@@ -199,8 +204,13 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
     }) === "missing";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native window once its thread is deleted, archived or hidden by a tag filter
   useEffect(() => {
-    if (gone) closeThreadPopout(threadRef);
-  }, [gone, threadRef]);
+    if (gone) closePopout(popout);
+  }, [gone, popout]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a question is in the native window for as long as that is open
+  useEffect(
+    () => (questionKey === undefined ? undefined : holdQuestionInPopout(popout, questionKey)),
+    [popout, questionKey],
+  );
   const broadcasting = useBroadcastMode(popout.window);
   const composerRef = useRef<ChatComposerHandle | null>(null);
 
@@ -209,11 +219,13 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
     <PopoutFrame popout={popout} title={broadcasting ? APP_DISPLAY_NAME : (shell?.title ?? "")}>
       <RouterContextProvider router={popoutRouter}>
         <ComposerHandleContext value={composerRef}>
-          <ChatView
-            environmentId={threadRef.environmentId}
-            threadId={threadRef.threadId}
-            routeKind="server"
-          />
+          <QuestionWindowContext value={questionKey !== undefined}>
+            <ChatView
+              environmentId={threadRef.environmentId}
+              threadId={threadRef.threadId}
+              routeKind="server"
+            />
+          </QuestionWindowContext>
         </ComposerHandleContext>
       </RouterContextProvider>
     </PopoutFrame>

@@ -181,6 +181,8 @@ function Field({
       ) : null}
       <TextareaFrame
         ref={frameRef}
+        data-comment-text=""
+        className="cursor-auto touch-auto"
         onPointerDown={onEdit}
         onFocus={() => {
           if (targetRef.current) tools?.onFocus(targetRef.current);
