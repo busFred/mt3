@@ -1413,3 +1413,54 @@ it.each([
     expect(editor.state.selection.anchor).toBe(collapsed ? end : 1);
   },
 );
+
+const orderedKeys = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+
+async function pressInList(initial: string, caretBefore: string, keys: string) {
+  await using stack = new AsyncDisposableStack();
+  const screen = stack.use(await mountEditor(initial));
+  const { editor } = screen;
+  let caret = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (caret < 0 && node.isText && node.text!.includes(caretBefore)) {
+      caret = pos + node.text!.indexOf(caretBefore);
+    }
+  });
+  await act(async () => {
+    editor.view.focus();
+    editor.commands.setTextSelection(caret);
+  });
+  await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+  await userEvent.keyboard(keys);
+  const environment = stack.move();
+  return {
+    editor,
+    text: () => serializeEditorDoc(editor.state.doc).value,
+    [Symbol.asyncDispose]: () => environment.disposeAsync(),
+  };
+}
+
+it.each([
+  ["the first number", "1. a\n2. b\n3. c", "a", "{Backspace}", "a\n1. b\n2. c", "a\n\n2. b\n3. c"],
+  [
+    "a middle number",
+    "1. a\n2. b\n3. c",
+    "b",
+    "{Backspace}",
+    "1. a\n\nb\n\n2. c",
+    "1. a\n\nb\n\n3. c",
+  ],
+  ["a typed number", "1. a\n5. b\n6. c", "a", "{Backspace}", "a\n\n5. b\n6. c", "1. a\n5. b\n6. c"],
+])("renumbers a list after %s went, as an undo step of its own", async (_, ...test) => {
+  const [initial, caretBefore, keys, after, undone] = test;
+  await using box = await pressInList(initial, caretBefore, keys);
+  expect(box.text()).toBe(after);
+  await userEvent.keyboard(`{${orderedKeys}>}z{/${orderedKeys}}`);
+  expect(box.text()).toBe(undone);
+});
+
+it("joins a typed item to the list above, and what follows goes on from it", async () => {
+  await using box = await pressInList("1. a\n2. b\n\nend\n\n3. c", "end", "3. ");
+  expect(box.text()).toBe("1. a\n2. b\n3. end\n4. c");
+  expect(box.editor.state.doc.childCount).toBe(1);
+});
