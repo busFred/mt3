@@ -845,8 +845,16 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     if (!current || current.type.name !== "composer-citation") return false;
     const currentCitation = current.attrs.citation as AssistantCitation;
     const next = withAssistantCitationComment(currentCitation, comment);
-    // An unchanged comment would still record an undo step that does nothing.
-    if (next.comment === currentCitation.comment) return true;
+    if (next.comment === currentCitation.comment) {
+      // Only the files of an answer join without words. Anything else would be an undo step that does nothing.
+      const fileIds = pictureIds.filter((id) => id.startsWith("file_"));
+      if (fileIds.length > 0) {
+        editor.view.dispatch(
+          moveDraftPictures(editor.state.tr, { pictureIds: fileIds, joins: true }),
+        );
+      }
+      return true;
+    }
     const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
       ...current.attrs,
       citation: next,
@@ -1727,6 +1735,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    contextRecords,
     movesPastedFiles: props.movesPastedFiles,
     listAssist,
     hasSuggestions: suggestionListId !== undefined,
@@ -1898,12 +1907,13 @@ function ComposerPromptEditorTiptapInner(
 
   const capturedPastes = useRef(new WeakMap<ClipboardEvent, PastedComposerClipboard>());
 
-  const importPasted = (paste: PastedComposerClipboard) =>
-    importPastedComposerText(
-      paste,
-      readCallbacks().importContextFragment,
-      readCallbacks().movesPastedFiles,
-    );
+  const importPasted = (paste: PastedComposerClipboard) => {
+    const { importContextFragment, movesPastedFiles, contextRecords } = readCallbacks();
+    const imported = importPastedComposerText(paste, importContextFragment, movesPastedFiles);
+    // What was there before the paste does not leave with its undo.
+    const pictureIds = imported.pictureIds.filter((id) => !contextRecords.has(id));
+    return { ...imported, pictureIds };
+  };
 
   /** `newLineAt` inserts on a fresh line created at that block boundary, in the same undo step. */
   const insertClipboardText = (
