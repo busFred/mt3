@@ -22,10 +22,10 @@ The composer renders Markdown live as you type and reveals raw markers when your
 
 ### Tables
 
-On web and desktop, **Table** in the row of buttons puts in a table of three columns and two rows. Pasting a table from a web page, a spreadsheet or Markdown makes one too, and so does `Shift+Enter` (or `Enter`, where that starts a new line) behind the line of dashes of a typed one.
+On web and desktop, **Table** in the row of buttons puts in a table of three columns and two rows. Pasting a table from a web page, a spreadsheet or Markdown makes one too, and so does `Shift+Enter` (or `Enter`, where that starts a new line) behind the line of dashes of a typed one. Plain text with tabs becomes a table only when it does not look like code.
 
 - `Tab` and `Shift+Tab` go from cell to cell. `Tab` in the last cell adds a row.
-- `Enter` starts a new line inside the cell. `Ctrl+Enter` (macOS: `Cmd+Enter`) sends the message.
+- `Enter` starts a new line inside the cell. With several cells marked it goes into the first one. `Ctrl+Enter` (macOS: `Cmd+Enter`) sends the message.
 - The arrow keys leave the table at its edges. `Up` in the first row makes a line above a table that starts the message.
 - While the cursor is in the table, the strips with **+** add a column or a row. Right-click a cell to add rows and columns in other places, or to remove a row, a column or the table.
 - Cells hold one paragraph with bold, italic, code, links, `@` names, images and quotes, but no lists or code blocks.
