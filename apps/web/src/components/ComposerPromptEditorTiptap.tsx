@@ -23,7 +23,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { useGT } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
 import { CellSelection } from "@tiptap/pm/tables";
-import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction, redoDepth } from "@tiptap/pm/history";
 import {
   AllSelection,
   EditorState,
@@ -866,6 +866,8 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     const to = removeOnCancel.after && doc.textBetween(end, end + 1) === " " ? end + 1 : end;
     // A read-only composer (dictation) can still receive a new citation, so Cancel must undo it.
     editor.commands.deleteRange({ from, to });
+    // Or the box would open by itself when undo brings the quote back.
+    commentContext.onOpenChange(citeKey, false);
     if (editor.isEditable) editor.view.focus();
   };
 
@@ -2119,6 +2121,17 @@ function ComposerPromptEditorTiptapInner(
             view.state.selection instanceof AllSelection
           ) {
             view.dispatch(view.state.tr.setMeta(DELETES_ALL_META, true));
+            return true;
+          }
+          // Without a redo left, the key would fall through to Ctrl+Z.
+          if (
+            event.shiftKey &&
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            event.key.toLowerCase() === "z" &&
+            redoDepth(view.state) === 0
+          ) {
+            event.preventDefault();
             return true;
           }
           // An open list gets the arrows before anything that would move the caret.
