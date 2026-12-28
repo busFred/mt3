@@ -3548,10 +3548,18 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   await redo();
   await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf"]));
 
-  await openComment();
-  dropFiles(comment.element(), [pdf("kept.pdf")]);
+  // The words of the comment stay as they are.
+  for (const leave of [() => userEvent.keyboard("{Enter}"), () => userEvent.click(box)]) {
+    await openComment();
+    dropFiles(comment.element(), [pdf("kept.pdf")]);
+    await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf", "kept.pdf"]));
+    await leave();
+    await expect.element(comment).not.toBeInTheDocument();
+    await undo();
+    await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf"]));
+  }
+  await redo();
   await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf", "kept.pdf"]));
-  await userEvent.click(box);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(

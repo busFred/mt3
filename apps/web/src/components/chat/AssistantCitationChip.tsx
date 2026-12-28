@@ -304,9 +304,11 @@ export function AssistantCitationChip({
       draft: draftCommentRef.current,
       savedComment: citation.comment,
     });
-    if (dismissal.kind === "commit")
-      return commentEditor?.onSave(dismissal.comment, newPictures()) ?? true;
-    return dismissal.kind !== "keep-open";
+    if (dismissal.kind === "keep-open") return false;
+    const joined = newPictures();
+    if (dismissal.kind === "close" && joined.length === 0) return true;
+    const comment = dismissal.kind === "commit" ? dismissal.comment : (citation.comment ?? "");
+    return commentEditor?.onSave(comment, joined) ?? true;
   };
   // Closing unmounts the editor, which would discard its dictation, so it stays open until that lands.
   const settleDraftOnClose = (reason: string): boolean => {
