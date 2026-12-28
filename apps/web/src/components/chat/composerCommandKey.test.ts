@@ -36,6 +36,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     composerEditorRef: {
       current: {
         focus: vi.fn(),
+        hasUnsavedWords: () => false,
         notePictures: vi.fn(),
         removeLabels: () => false,
         dropPictureLabel: () => {},
