@@ -286,3 +286,5 @@ A file outside the workspace, opened from an agent's link or from [the file list
 ## HTML and PDF files in the file viewer
 
 On web and desktop, HTML and PDF files open rendered (HTML previews are sandboxed from your T3 Code session; line-specific HTML links open source view). On mobile, PDFs open in the native iOS viewer or an installed Android viewer.
+
+To quote a PDF, mark the words and select **Quote**, or press `alt+k` in a PDF of the workspace. When the LaTeX source lies near the PDF (its folder, or above it up to the project), the quote points to the lines in the `.tex` file and names the marked words. Otherwise it holds the words and their page.

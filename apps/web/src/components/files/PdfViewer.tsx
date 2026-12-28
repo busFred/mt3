@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -27,6 +28,10 @@ import {
   FileSurfaceLoading,
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
+import { FileSelectionToolbar, resolveVisibleSelectionPlacement } from "./FileSelectionToolbar";
+import { useRegisterFileQuote } from "./fileQuoteAction";
+import { PdfQuoteContext } from "./PdfQuotes";
+import { readPdfSelection } from "./pdfSelection";
 import { readBoundedDocument } from "./readBoundedDocument";
 import { previewErrorText } from "./previewFailureMessages";
 import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
@@ -217,7 +222,7 @@ function PdfPage(props: {
         aria-label={gt`Page ${{ number: String(index + 1) }}`}
         className="block h-full w-full"
       />
-      <div ref={text} data-pdf-text-layer />
+      <div ref={text} data-pdf-text-layer data-pdf-page={index + 1} />
       {links.length ? (
         <div className="pointer-events-none absolute inset-0">
           {links.map((link) => {
@@ -265,6 +270,37 @@ function PdfPage(props: {
         </div>
       ) : null}
     </>
+  );
+}
+
+function PdfQuoteBar({ viewer }: { viewer: HTMLElement | null }) {
+  const quotePdf = useContext(PdfQuoteContext);
+  const quote = (focusComposer: boolean) => {
+    const selection = viewer && readPdfSelection(viewer);
+    if (!selection || !quotePdf) return false;
+    quotePdf(selection, focusComposer);
+    viewer.ownerDocument.getSelection()?.removeAllRanges();
+    return true;
+  };
+  useRegisterFileQuote(quotePdf ? () => quote(false) : null);
+  if (!quotePdf) return null;
+  return (
+    <FileSelectionToolbar
+      container={viewer}
+      resolveSelection={() => {
+        const selection = viewer && readPdfSelection(viewer);
+        const placement =
+          selection &&
+          resolveVisibleSelectionPlacement(
+            viewer.getBoundingClientRect(),
+            Array.from(selection.range.getClientRects()),
+          );
+        return placement
+          ? { range: { startLine: selection.startPage, endLine: selection.endPage }, placement }
+          : null;
+      }}
+      onQuote={() => void quote(true)}
+    />
   );
 }
 
@@ -328,6 +364,11 @@ export default function PdfViewer(props: {
   const [findError, setFindError] = useState<string | null>(null);
   const [match, setMatch] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
+  const [viewer, setViewer] = useState<HTMLDivElement | null>(null);
+  const [attachViewer] = useState(() => (node: HTMLDivElement | null) => {
+    scroll.current = node;
+    setViewer(node);
+  });
   const find = useRef<HTMLInputElement>(null);
   const findText = useRef<{
     pdf: PDFDocumentProxy;
@@ -797,6 +838,7 @@ export default function PdfViewer(props: {
           {props.actions}
         </div>
       ) : null}
+      <PdfQuoteBar viewer={ready ? viewer : null} />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {ready && findOpen ? (
           <div className="absolute top-2 right-3 z-10 w-[min(18rem,calc(100%-1.5rem))]">
@@ -865,7 +907,7 @@ export default function PdfViewer(props: {
           </div>
         ) : null}
         <div
-          ref={scroll}
+          ref={attachViewer}
           role="region"
           aria-label={props.title}
           tabIndex={0}

@@ -7,6 +7,8 @@ import type {
   FilesystemGetMetadataResult,
 } from "@t3tools/contracts/filesystem";
 import type {
+  ProjectFindPdfSourceInput,
+  ProjectFindPdfSourceResult,
   ProjectReadFileInput,
   ProjectReadFileResult,
   ProjectWriteFileInput,
@@ -34,6 +36,7 @@ import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
+import { findLatexSource } from "./latexSource.ts";
 
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
 // A file that was opened below the read limit can grow past it while somebody types.
@@ -43,6 +46,7 @@ const SAVE_COMPARE_MAX_BYTES = 8 * PROJECT_READ_FILE_MAX_BYTES;
 // the default four-thread pool to the rest of the server.
 const FILE_READ_LANES = 2;
 const FILE_READ_TIMEOUT = "10 seconds";
+const PDF_SOURCE_TIMEOUT = "8 seconds";
 const decodeBase64 = Schema.decodeUnknownSync(Schema.Uint8ArrayFromBase64);
 
 // NTFS reaches .git through trailing dots/spaces, stream suffixes and GIT~1; compare uppercased names.
@@ -175,6 +179,13 @@ export class WorkspaceFileSystem extends Context.Service<
       input: ProjectReadFileInput,
     ) => Effect.Effect<
       ProjectReadFileResult,
+      WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
+    >;
+    /** The LaTeX lines behind words marked in a PDF, when their file lies near it. */
+    readonly findPdfSource: (
+      input: ProjectFindPdfSourceInput,
+    ) => Effect.Effect<
+      ProjectFindPdfSourceResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
     /** Writes inside a known workspace only. */
@@ -687,6 +698,38 @@ export const make = Effect.gen(function* () {
     return yield* readTarget(input, target, PROJECT_READ_FILE_MAX_BYTES);
   });
 
+  const findPdfSource: WorkspaceFileSystem["Service"]["findPdfSource"] = Effect.fn(
+    "WorkspaceFileSystem.findPdfSource",
+  )(function* (input) {
+    const target = yield* resolveReadTarget({ cwd: input.cwd, relativePath: input.relativePath });
+    const pdfPath = target.realTargetPath;
+    if (pdfPath === null) return { source: null };
+    const resolveRealpath = yield* Realpath;
+    const homeDirectory = yield* HostProcess.HomeDirectory;
+    const realFolder = (folder: string) =>
+      Effect.promise(() => resolveRealpath(path.resolve(folder)).catch(() => path.resolve(folder)));
+    const found = yield* Effect.gen(function* () {
+      const projectRoot = yield* realFolder(input.cwd);
+      const home = yield* realFolder(homeDirectory);
+      const source = yield* Effect.promise((signal) =>
+        findLatexSource({ path, pdfPath, projectRoot, homeDirectory: home, page: input, signal }),
+      );
+      return source && { ...source, projectRoot };
+    }).pipe(Effect.timeoutOption(PDF_SOURCE_TIMEOUT));
+    const source = Option.getOrNull(found);
+    if (!source) return { source: null };
+    return {
+      source: {
+        path: isInsideRealRoot(source.projectRoot, source.path)
+          ? path.relative(source.projectRoot, source.path).replaceAll(path.sep, "/")
+          : source.path,
+        startLine: source.startLine,
+        endLine: source.endLine,
+        text: source.text,
+      },
+    };
+  });
+
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
   const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
     input: ProjectWriteFileInput,
@@ -972,7 +1015,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile, writeHostFile });
+  return WorkspaceFileSystem.of({ getMetadata, readFile, findPdfSource, writeFile, writeHostFile });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

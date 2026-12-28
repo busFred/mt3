@@ -188,7 +188,7 @@ export function ComposerPictureChip({
               ref={chipRef}
               name={label}
               inFull={hasOwnWords}
-              trailing={edits ? <PencilIcon aria-hidden="true" data-label-pencil="always" /> : null}
+              trailing={edits ? <PencilIcon aria-hidden="true" data-label-pencil="" /> : null}
               aria-haspopup={edits ? "dialog" : undefined}
               aria-expanded={edits ? open : undefined}
               onClick={openWindow}

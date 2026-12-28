@@ -94,6 +94,7 @@ function FileQuoteCard(props: {
   const theme = useRenderedAppearance();
   const language = getFiletypeFromFileName(props.record.filePath);
   const { lines, code } = fileQuotePreview(props.record);
+  const isPdfText = /^pages? /.test(props.record.rangeLabel);
   const plain = lines.map((line) => <span key={line.number}>{line.text}</span>);
 
   return (
@@ -110,14 +111,19 @@ function FileQuoteCard(props: {
         <CitationCardTitle>{props.label}</CitationCardTitle>
         <span
           dir="ltr"
-          className={cn(fileToolResultGridClassName, "mt-0.5 text-left font-mono text-xs")}
+          className={cn(
+            "mt-0.5 text-left font-mono text-xs",
+            isPdfText ? "block" : fileToolResultGridClassName,
+          )}
         >
-          <span
-            aria-hidden
-            className={cn(fileToolResultLineNumberClassName, "whitespace-pre opacity-80")}
-          >
-            {lines.map((line) => line.number).join("\n")}
-          </span>
+          {isPdfText ? null : (
+            <span
+              aria-hidden
+              className={cn(fileToolResultLineNumberClassName, "whitespace-pre opacity-80")}
+            >
+              {lines.map((line) => line.number).join("\n")}
+            </span>
+          )}
           <span className="min-w-0 opacity-90 saturate-65 *:block *:min-h-lh *:truncate *:whitespace-pre">
             {code && language !== "text" ? (
               <RenderErrorBoundary fallback={plain} resetKeys={[code, language, theme]}>

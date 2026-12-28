@@ -53,6 +53,7 @@ import {
   shouldAnimateSnapShotArrival,
 } from "../../lib/snapShotAnimation";
 import { getRestingComposerImagePreviewCounts } from "../composerFooterLayout";
+import { PdfQuotes } from "../files/PdfQuotes";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { AttachmentImage } from "../media/AttachmentImage";
@@ -706,10 +707,14 @@ export function ComposerAttachmentFileList({
 
 export function ComposerFilePreviewDialog({
   file,
+  environmentId,
+  draftTarget,
   onRemove,
   onPreviewFileIdChange,
 }: {
   readonly file: ComposerFileAttachment;
+  readonly environmentId: EnvironmentId;
+  readonly draftTarget: ScopedThreadRef | DraftId;
   readonly onRemove: (fileId: string) => void;
   readonly onPreviewFileIdChange: (fileId: string | null) => void;
 }) {
@@ -728,27 +733,35 @@ export function ComposerFilePreviewDialog({
         showCloseButton={false}
       >
         <DialogTitle className="sr-only">{file.name}</DialogTitle>
-        <AttachmentFilePreview
-          key={file.id}
-          name={file.name}
-          mimeType={file.mimeType}
-          sizeBytes={file.sizeBytes}
-          file={file.file}
-          origin={gt({ context: "where an attachment comes from: the unsent message" })`Draft`}
-          {...(file.uploadedAttachmentId && file.uploadEnvironmentId
-            ? {
-                asset: {
-                  environmentId: file.uploadEnvironmentId,
-                  attachmentId: file.uploadedAttachmentId,
-                },
-              }
-            : {})}
-          onRemove={() => {
-            onRemove(file.id);
-            onClose();
-          }}
-          onClose={onClose}
-        />
+        <PdfQuotes
+          environmentId={environmentId}
+          draftTarget={draftTarget}
+          filePath={file.name}
+          cwd={null}
+          onQuoted={onClose}
+        >
+          <AttachmentFilePreview
+            key={file.id}
+            name={file.name}
+            mimeType={file.mimeType}
+            sizeBytes={file.sizeBytes}
+            file={file.file}
+            origin={gt({ context: "where an attachment comes from: the unsent message" })`Draft`}
+            {...(file.uploadedAttachmentId && file.uploadEnvironmentId
+              ? {
+                  asset: {
+                    environmentId: file.uploadEnvironmentId,
+                    attachmentId: file.uploadedAttachmentId,
+                  },
+                }
+              : {})}
+            onRemove={() => {
+              onRemove(file.id);
+              onClose();
+            }}
+            onClose={onClose}
+          />
+        </PdfQuotes>
       </DialogPopup>
     </Dialog>
   );

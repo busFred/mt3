@@ -446,7 +446,7 @@ export function AssistantCitationChip({
                 citation.comment ? gt`Edit citation comment` : gt`Add comment to citation`
               }
               data-citation-comment-trigger="true"
-              data-label-pencil={comment ? "" : "always"}
+              data-label-pencil=""
               render={<ContextChipAction />}
             >
               <PencilIcon aria-hidden="true" />

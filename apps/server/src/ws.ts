@@ -4902,6 +4902,18 @@ const layerWsRpc = (
                   }),
               ),
             ),
+          [WS_METHODS.projectsFindPdfSource]: (input) =>
+            workspaceFileSystem.findPdfSource(input).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProjectReadFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    ...projectFileFailureContext(cause),
+                    cause,
+                  }),
+              ),
+            ),
           [WS_METHODS.projectsWriteFile]: (input) =>
             workspaceFileSystem.writeFile(input).pipe(
               Effect.mapError(

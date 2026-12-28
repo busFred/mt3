@@ -11,6 +11,7 @@ import {
 } from "@t3tools/shared/diffExcerpt";
 import {
   FILE_COMMENT_SECTION_TITLE,
+  FILE_EXCERPT_SECTION_TITLE,
   inferReviewCommentFenceLanguage,
   isFileReviewSectionId,
   resolveReviewCommentSectionTitle,
@@ -109,6 +110,69 @@ export function buildFileReviewComment(input: {
     text: trimmedText,
     diff: selectedLines.join("\n"),
     fenceLanguage: inferReviewCommentFenceLanguage(input.filePath),
+  };
+}
+
+interface PdfMark {
+  readonly id: string;
+  readonly pdfPath: string;
+  readonly startPage: number;
+  readonly endPage: number;
+  readonly marked: string;
+}
+
+const pdfPages = ({ startPage, endPage }: PdfMark) =>
+  startPage === endPage ? `page ${startPage}` : `pages ${startPage} to ${endPage}`;
+
+/** The text of a PDF whose source is not known. */
+export function buildPdfReviewComment(mark: PdfMark): ReviewCommentContext {
+  return {
+    id: mark.id,
+    sectionId: `file:${mark.pdfPath}`,
+    sectionTitle: FILE_EXCERPT_SECTION_TITLE,
+    filePath: mark.pdfPath,
+    startIndex: mark.startPage - 1,
+    endIndex: mark.endPage - 1,
+    rangeLabel: pdfPages(mark),
+    text: "",
+    diff: mark.marked.trim(),
+    fenceLanguage: "text",
+  };
+}
+
+const MARKED_WORDS_SHOWN = 160;
+
+/** The LaTeX lines that a mark in a PDF comes from. Its section names the exact words. */
+export function buildPdfSourceReviewComment(
+  mark: PdfMark & {
+    readonly source: {
+      readonly path: string;
+      readonly startLine: number;
+      readonly endLine: number;
+      readonly text: string;
+    };
+  },
+): ReviewCommentContext {
+  const { source } = mark;
+  const words = mark.marked.replace(/\s+/g, " ").trim();
+  const shown =
+    words.length > MARKED_WORDS_SHOWN
+      ? `${words.slice(0, MARKED_WORDS_SHOWN / 2)} … ${words.slice(-MARKED_WORDS_SHOWN / 2)}`
+      : words;
+  const comment = buildFileReviewComment({
+    id: mark.id,
+    filePath: source.path,
+    startLine: source.startLine,
+    endLine: source.endLine,
+    text: "",
+    contents: "",
+  });
+  const pdfName = mark.pdfPath.split(/[\\/]/).at(-1);
+  return {
+    ...comment,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
+    sectionTitle: `“${shown}” on ${pdfPages(mark)} of ${pdfName}`,
+    diff: source.text,
   };
 }
 

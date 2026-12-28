@@ -896,14 +896,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   height: 1em;
   margin-inline-start: 0.25em;
   vertical-align: -0.125em;
-
-  /* Its place is kept, so that no word moves when the pointer comes. */
-  @media (hover: hover) {
-    [data-runs-on]:not(:hover, :focus-within)
-      &:not([data-label-pencil="always"], [data-popup-open], [aria-expanded="true"]) {
-      opacity: 0;
-    }
-  }
 }
 
 /* The border of the message box around a picture, which stands on the lightest surface. */

@@ -164,6 +164,7 @@ import {
   FileSurfaceFailure,
   FileSurfaceLoading,
 } from "./fileSurfaceChrome";
+import { PdfQuotes } from "./PdfQuotes";
 import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnlySourcePreview";
 import {
   type FileLineSelectionRange,
@@ -2763,7 +2764,18 @@ function FilePreviewPanelContent({
       </div>
     </div>
   );
-  return <FileQuoteActionContext value={quoteAction}>{panel}</FileQuoteActionContext>;
+  return (
+    <FileQuoteActionContext value={quoteAction}>
+      <PdfQuotes
+        environmentId={environmentId}
+        draftTarget={composerDraftTarget}
+        filePath={attachment ? attachment.name : relativePath}
+        cwd={attachment ? null : cwd}
+      >
+        {panel}
+      </PdfQuotes>
+    </FileQuoteActionContext>
+  );
 }
 
 // A draft has no thread yet, so its download is scoped to the draft's workspace instead.

@@ -337,6 +337,7 @@ export const make = Effect.gen(function* () {
       peerLinks: true,
       threadHandoffBlocked: true,
       hostFileWrites: true,
+      pdfSourceSearch: true,
       sessionDrafts: true,
       unsentText: true,
       messagePins: true,
