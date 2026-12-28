@@ -66,8 +66,8 @@ export type ComposerCommandItem =
         label: string;
         add: (mention: DraftMention) => void;
       };
-      /** A file of the same project on another machine, `path` below its folder there. */
-      onMachine?: { environmentId: EnvironmentId; cwd: string; label: string };
+      /** A file or a whole project of another machine, `path` below `cwd` there. Only a project has a `name`. */
+      onMachine?: { environmentId: EnvironmentId; cwd: string; label: string; name?: string };
     }
   | {
       id: string;
@@ -532,6 +532,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
               className="size-3.5 shrink-0"
             />
             <span className="truncate">{props.item.elsewhere.label}</span>
+          </span>
+        ) : null}
+        {props.item.type === "path" && props.item.onMachine?.name !== undefined ? (
+          <span className="max-w-[40%] shrink-0 truncate text-secondary-label text-xs">
+            {props.item.onMachine.label}
           </span>
         ) : null}
       </span>

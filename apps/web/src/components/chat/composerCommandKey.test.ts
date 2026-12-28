@@ -67,6 +67,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     setComposerHighlightedItemId: vi.fn(),
     dismissComposerTrigger: vi.fn(),
     nudgeComposerMenuHighlight: vi.fn(),
+    stepMentionTab: vi.fn(() => false),
     onSelectComposerItem: vi.fn(),
     resolveActiveComposerTrigger: () => ({ trigger: null }),
     readComposerSnapshot: () => ({ value: prompt }),
@@ -168,6 +169,7 @@ describe("composer menu arrows", () => {
   function setupOpenMenu(overrides: Partial<Parameters<typeof composerCommandKeyHandler>[0]> = {}) {
     const { input, submitComposer } = setup("/\nSecond paragraph", true);
     const nudgeComposerMenuHighlight = vi.fn();
+    const stepMentionTab = vi.fn(() => true);
     const onKey = composerCommandKeyHandler({
       ...input,
       ...overrides,
@@ -186,10 +188,12 @@ describe("composer menu arrows", () => {
         trigger: { kind: "slash-command", query: "", rangeStart: 0, rangeEnd: 1 },
       }),
       nudgeComposerMenuHighlight,
+      stepMentionTab,
     });
     return {
       onKey,
       nudgeComposerMenuHighlight,
+      stepMentionTab,
       onSelectComposerItem: input.onSelectComposerItem,
       submitComposer,
     };
@@ -216,6 +220,16 @@ describe("composer menu arrows", () => {
     const { onKey, nudgeComposerMenuHighlight } = setupOpenMenu();
     expect(onKey("ArrowDown", keyEvent("ArrowDown", false))).toBe(true);
     expect(nudgeComposerMenuHighlight).toHaveBeenCalledWith("ArrowDown");
+  });
+
+  it("goes from tab to tab with the left and right arrows", () => {
+    const { onKey, stepMentionTab } = setupOpenMenu();
+    expect(onKey("ArrowRight", keyEvent("ArrowRight", false))).toBe(true);
+    expect(stepMentionTab).toHaveBeenLastCalledWith(1);
+    expect(onKey("ArrowLeft", keyEvent("ArrowLeft", false))).toBe(true);
+    expect(stepMentionTab).toHaveBeenLastCalledWith(-1);
+    expect(onKey("ArrowLeft", { ...keyEvent("ArrowLeft", false), ctrlKey: true })).toBe(false);
+    expect(setup("text", true).onKey("ArrowLeft", keyEvent("ArrowLeft", false))).toBe(false);
   });
 
   it.each(["ctrlKey", "altKey", "metaKey"] as const)(

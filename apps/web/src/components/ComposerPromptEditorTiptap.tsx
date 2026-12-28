@@ -1557,6 +1557,7 @@ function ComposerPromptEditorTiptapInner(
     isPathQueryActive,
     importContextFragment,
     listAssist,
+    hasSuggestions: suggestionListId !== undefined,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -1936,6 +1937,14 @@ function ComposerPromptEditorTiptapInner(
           ) {
             view.dispatch(view.state.tr.setMeta(DELETES_ALL_META, true));
             return true;
+          }
+          // An open list gets the arrows before anything that would move the caret.
+          if (/^Arrow(?:Up|Down|Left|Right)$/u.test(event.key) && readCallbacks().hasSuggestions) {
+            if (readCallbacks().onCommandKeyDown?.(event.key, event)) {
+              event.preventDefault();
+              event.stopPropagation();
+              return true;
+            }
           }
           if (isTimelineScrollKey(event.key)) {
             const { onPageScrollKeyDown, onPageScrollRelease } = readCallbacks();

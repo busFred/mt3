@@ -20,6 +20,7 @@ import {
   isPathSuggestionCurrent,
   replaceTextRange,
 } from "../../composer-logic";
+import { mentionTabBeside } from "./MentionFilterRow";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   environmentContextReference,
@@ -186,8 +187,11 @@ export function useNoteMentions({
     }
     const mention = mentionOf(item, pictures);
     if (!mention) return;
-    if (mention.record && !inWords) tools.addRecord(mention.record);
-    insert(trigger, `${inWords ? mention.words : mention.chip} `);
+    // An answer to an agent's question carries no machines.
+    const asWords =
+      inWords || (item.type === "path" && item.onMachine && tools.search.answersQuestion);
+    if (mention.record && !asWords) tools.addRecord(mention.record);
+    insert(trigger, `${asWords ? mention.words : mention.chip} `);
   });
   const dismiss = useStableCallback(() => dismissTrigger(trigger));
   const refocus = useStableCallback(focus);
@@ -203,6 +207,10 @@ export function useNoteMentions({
     if ((key === "ArrowDown" || key === "ArrowUp") && items.length > 0) {
       const step = key === "ArrowDown" ? 1 : -1;
       highlight(items[(active + step + items.length) % items.length]?.id ?? null);
+      return true;
+    }
+    if ((key === "ArrowLeft" || key === "ArrowRight") && found.mentionFilterRow) {
+      ask(mentionTabBeside(found.mentionFilterRow, key === "ArrowRight" ? 1 : -1));
       return true;
     }
     const item = items[active];

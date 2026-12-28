@@ -195,9 +195,8 @@ export function useComposerMenuItems({
     (mentionFilter.kind === null || mentionFilter.kind === kind);
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   const projects = useProjects();
-  // An answer to an agent's question carries no files of other machines.
-  const mentionMachines = useMentionMachines({
-    isOpen: isPathTrigger && !answersQuestion,
+  const knownMachines = useMentionMachines({
+    isOpen: isPathTrigger,
     environmentId,
     gitCwd,
     projects,
@@ -205,6 +204,8 @@ export function useComposerMenuItems({
       (project) => project.environmentId === environmentId && project.id === activeProjectId,
     ),
   });
+  // An answer to an agent's question carries no files of other machines.
+  const mentionMachines = answersQuestion ? [] : knownMachines;
   const offersMentionMachines = gitCwd !== null && mentionMachines.length > 1;
   const namedMachine = mentionFilter.machine;
   const mentionMachine =
@@ -449,12 +450,22 @@ export function useComposerMenuItems({
               environmentId,
               query: pathTriggerQuery,
               isFiltered,
+              machines: new Map(
+                knownMachines.flatMap((machine) =>
+                  machine.connected ? [[machine.environmentId, machine.name] as const] : [],
+                ),
+              ),
             })
           : []
         ).map((item) => ({
           ...item,
+          path: item.onMachine?.name ?? item.path,
           pathKind: "directory" as const,
-          searchTarget: { environmentId, cwd: gitCwd, query: pathTriggerQuery.trim() },
+          searchTarget: {
+            environmentId: item.onMachine?.environmentId ?? environmentId,
+            cwd: item.onMachine?.cwd ?? gitCwd,
+            query: pathTriggerQuery.trim(),
+          },
         })),
         ...fileEntries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,

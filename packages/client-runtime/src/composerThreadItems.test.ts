@@ -38,6 +38,22 @@ it("references projects by their host folder, leaving out other machines, archiv
     expected,
   );
   expect(matchComposerProjectItems({ projects, environmentId, query: "shared" })).toEqual(expected);
+  const machines = new Map([[EnvironmentId.make("other"), "Laptop"]]);
+  expect(
+    matchComposerProjectItems({
+      projects: projects.toReversed(),
+      environmentId,
+      query: "common",
+      machines,
+    }),
+  ).toEqual([
+    ...expected,
+    {
+      ...expected[0],
+      id: "project:other:remote",
+      onMachine: { environmentId: "other", cwd: "/work/", name: "Shared code", label: "Laptop" },
+    },
+  ]);
   expect(matchComposerProjectItems({ projects, environmentId, query: "" })).toEqual([]);
   expect(matchComposerProjectItems({ projects, environmentId, query: "missing" })).toEqual([]);
 

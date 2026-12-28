@@ -62,6 +62,7 @@ import {
 } from "@t3tools/client-runtime/secret-request";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isTriggerAtPromptStart, serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { joinedPath } from "@t3tools/shared/path";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
@@ -347,6 +348,7 @@ import {
   ComposerCommandMenu,
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
+import { mentionTabBeside } from "./MentionFilterRow";
 import {
   ComposerAttachButton,
   ComposerAttachInput,
@@ -3248,9 +3250,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             machine: item.onMachine.label,
           })
         : null;
-      const replacement = machineFile
-        ? `${formatInlineContextReference(environmentContextReference(machineFile))} `
-        : `${serializeComposerFileLink(item.path)} `;
+      // An answer to an agent's question carries no machines, so it names the place in words.
+      const inWords = machineFile?.file && activePendingProgress !== null;
+      const replacement = inWords
+        ? `${joinedPath(machineFile.file.cwd, machineFile.file.path)} (${machineFile.file.machine}) `
+        : machineFile
+          ? `${formatInlineContextReference(environmentContextReference(machineFile))} `
+          : `${serializeComposerFileLink(item.path)} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,
@@ -3260,7 +3266,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
       });
       if (applied) {
-        if (machineFile) {
+        if (machineFile && !inWords) {
           addComposerDraftEnvironmentContexts(composerDraftTarget, [machineFile], {
             appendReference: false,
           });
@@ -3533,6 +3539,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const nextItem = composerMenuItems[nextIndex];
     setComposerHighlightedItemId(nextItem?.id ?? null);
     setComposerHighlightedSearchKey(composerMenuSearchKey);
+  };
+
+  const stepMentionTab = (step: 1 | -1) => {
+    if (!mentionFilterRow) return false;
+    onMentionQueryStable(mentionTabBeside(mentionFilterRow, step));
+    return true;
   };
 
   const blurMobileComposerAfterSend = () => {
@@ -3968,6 +3980,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerHighlightedItemId,
       dismissComposerTrigger,
       nudgeComposerMenuHighlight,
+      stepMentionTab,
       onSelectComposerItem,
       resolveActiveComposerTrigger,
       readComposerSnapshot,

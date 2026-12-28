@@ -30,6 +30,14 @@ export interface MentionFilterRowModel {
   readonly machine: MentionMachine | undefined;
 }
 
+/** The `@` query of the tab beside the shown one, around the end. */
+export function mentionTabBeside({ filter, kinds }: MentionFilterRowModel, step: 1 | -1): string {
+  const tabs = [null, ...kinds];
+  const next = tabs[(tabs.indexOf(filter.kind) + step + tabs.length) % tabs.length] ?? null;
+  const query = filter.stage === "search" ? filter.query : "";
+  return formatMentionFilter({ kind: next, machine: null, query });
+}
+
 const tabClassName = (selected: boolean) =>
   cn(
     "flex h-full min-w-0 cursor-pointer items-center border-e border-t-2 border-e-(--chat-composer-attached-outline) px-3 text-sm outline-none",

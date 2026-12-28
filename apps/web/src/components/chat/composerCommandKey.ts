@@ -82,6 +82,7 @@ export function composerCommandKeyHandler(input: {
   readonly setComposerHighlightedItemId: Dispatch<SetStateAction<string | null>>;
   readonly dismissComposerTrigger: (trigger: ComposerTrigger | null) => void;
   readonly nudgeComposerMenuHighlight: (key: "ArrowDown" | "ArrowUp") => void;
+  readonly stepMentionTab: (step: 1 | -1) => boolean;
   readonly onSelectComposerItem: (item: ComposerCommandItem) => void;
   readonly resolveActiveComposerTrigger: () => { trigger: ComposerTrigger | null };
   readonly readComposerSnapshot: () => { value: string };
@@ -130,6 +131,7 @@ export function composerCommandKeyHandler(input: {
     setComposerHighlightedItemId,
     dismissComposerTrigger,
     nudgeComposerMenuHighlight,
+    stepMentionTab,
     onSelectComposerItem,
     resolveActiveComposerTrigger,
     readComposerSnapshot,
@@ -271,6 +273,7 @@ export function composerCommandKeyHandler(input: {
         key === "ArrowUp" ||
         key === "Enter" ||
         key === "Tab" ||
+        key === "ArrowLeft" ||
         key === "ArrowRight")
         ? resolveActiveComposerTrigger().trigger
         : null;
@@ -302,6 +305,15 @@ export function composerCommandKeyHandler(input: {
       ) {
         nudgeComposerMenuHighlight(key);
         return true;
+      }
+      if (
+        (key === "ArrowLeft" || key === "ArrowRight") &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.isComposing
+      ) {
+        return stepMentionTab(key === "ArrowRight" ? 1 : -1);
       }
       if ((key === "Enter" || key === "Tab") && selectedItem) {
         onSelectComposerItem(selectedItem);
