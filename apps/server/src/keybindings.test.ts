@@ -479,10 +479,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
 
   it.effect.each([
     { saved: [], without: ["mod+shift+n"], local: ["mod+alt+n"] },
-    // A command the user gave a key of their own stays as it is.
+    // Both stay as they are once the user gave one a key of their own.
     {
       saved: [{ key: "f7", command: "chat.newLocal" as const }],
-      without: ["mod+shift+n"],
+      without: ["mod+alt+n"],
       local: ["f7", "mod+shift+n"],
     },
   ])("gives Ctrl+Shift+N in saved shortcuts to a session without a project", (example) =>

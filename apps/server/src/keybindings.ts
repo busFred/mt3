@@ -124,11 +124,17 @@ function defaultKeybinding(command: KeybindingRule["command"], key: string): Key
   return rule;
 }
 
+/** The two that change keys with each other. */
+const STOCK_NEW_THREAD_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+  { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
+  { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
+];
+
 const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly id: string;
   readonly match: KeybindingRule;
-  /** Skips commands with any saved rule besides `match`, since the user changed those. */
-  readonly onlyStock?: true;
+  /** Applies only while the user changed none of these: neither the command nor what has its key. */
+  readonly onlyStock?: ReadonlyArray<KeybindingRule>;
   readonly add?: KeybindingRule;
   readonly replaceWith?: KeybindingRule;
   /** Applies only while this command keeps the key, as `match` still answers it otherwise. */
@@ -149,13 +155,13 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   {
     id: "thread.next:add-ctrl+tab",
     match: defaultKeybinding("thread.next", "mod+shift+]"),
-    onlyStock: true,
+    onlyStock: [defaultKeybinding("thread.next", "mod+shift+]")],
     add: defaultKeybinding("thread.next", "ctrl+tab"),
   },
   {
     id: "thread.previous:add-ctrl+shift+tab",
     match: defaultKeybinding("thread.previous", "mod+shift+["),
-    onlyStock: true,
+    onlyStock: [defaultKeybinding("thread.previous", "mod+shift+[")],
     add: defaultKeybinding("thread.previous", "ctrl+shift+tab"),
   },
   {
@@ -200,14 +206,14 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   },
   {
     id: "chat.newWithoutProject:mod+shift+n",
-    match: { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
-    onlyStock: true,
+    match: STOCK_NEW_THREAD_KEYBINDINGS[0]!,
+    onlyStock: STOCK_NEW_THREAD_KEYBINDINGS,
     replaceWith: defaultKeybinding("chat.newWithoutProject", "mod+shift+n"),
   },
   {
     id: "chat.newLocal:mod+alt+n",
-    match: { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
-    onlyStock: true,
+    match: STOCK_NEW_THREAD_KEYBINDINGS[1]!,
+    onlyStock: STOCK_NEW_THREAD_KEYBINDINGS,
     replaceWith: defaultKeybinding("chat.newLocal", "mod+alt+n"),
   },
   // Saved configs keep the old Cmd+Shift+3/4 defaults, which macOS takes for screenshots; they
@@ -689,11 +695,14 @@ const make = Effect.fn("Keybindings.make")(function* (options: {
         ({ match, yieldsTo, onlyStock }) =>
           customConfig.some((entry) => isSameKeybindingRule(entry, match)) &&
           (yieldsTo === undefined || keepsKey(yieldsTo, match.key)) &&
-          !(
-            onlyStock &&
-            customConfig.some(
-              (entry) => entry.command === match.command && !isSameKeybindingRule(entry, match),
-            )
+          (onlyStock ?? []).every(
+            (stock) =>
+              customConfig.some((entry) => isSameKeybindingRule(entry, stock)) &&
+              !customConfig.some(
+                (entry) =>
+                  !isSameKeybindingRule(entry, stock) &&
+                  (entry.command === stock.command || hasSameShortcutContext(entry, stock)),
+              ),
           ),
       );
       for (const { add } of matchedDefaults) {
