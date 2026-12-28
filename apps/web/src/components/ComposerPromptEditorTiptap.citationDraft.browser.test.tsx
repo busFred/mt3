@@ -9,7 +9,7 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import {
   ComposerPromptEditorTiptap as ComposerPromptEditor,
   type ComposerPromptEditorHandle,
@@ -149,9 +149,19 @@ it("keeps the following word whole when typing after a citation saved mid-text",
   );
   const comment = page.getByLabelText("Comment on selected text");
   await expect.element(comment).toHaveFocus();
-  await userEvent.keyboard("note{Enter}");
-  await expect.element(comment).not.toBeInTheDocument();
-  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  await userEvent.keyboard("note");
+  {
+    // The keys until the next frame would be lost, so the focus is back before one is drawn.
+    using _timers = fakeTimers();
+    await act(async () => {
+      comment
+        .element()
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        );
+    });
+    expect(document.activeElement).toBe(page.getByTestId("composer-editor").element());
+  }
   await userEvent.keyboard("x");
 
   await expect

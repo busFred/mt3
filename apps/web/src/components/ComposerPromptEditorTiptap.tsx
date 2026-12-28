@@ -865,8 +865,8 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     const from = removeOnCancel.before && doc.textBetween(pos - 1, pos) === " " ? pos - 1 : pos;
     const to = removeOnCancel.after && doc.textBetween(end, end + 1) === " " ? end + 1 : end;
     // A read-only composer (dictation) can still receive a new citation, so Cancel must undo it.
-    const chain = editor.chain();
-    (editor.isEditable ? chain.focus() : chain).deleteRange({ from, to }).run();
+    editor.commands.deleteRange({ from, to });
+    if (editor.isEditable) editor.view.focus();
   };
 
   const sentRef = useRef(false);
@@ -880,9 +880,13 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       if (sent) editor.view.focus();
       return;
     }
-    const caret = caretBehindChip(editor.state.doc, pos);
+    // Tiptap's own focus command waits a frame, and the keys until then would be lost.
+    editor.view.focus();
+    const { tr } = editor.state;
+    tr.setSelection(TextSelection.create(tr.doc, caretBehindChip(tr.doc, pos)));
     // The send's controlled rewrite may still be pending; emitting this caret move would restore the old prompt.
-    editor.chain().setMeta(SILENT_SELECTION_META, sent).focus(caret).run();
+    editor.view.dispatch(tr.setMeta(SILENT_SELECTION_META, sent));
+    revealCaretOnceDrawn(editor);
   };
 
   return (
