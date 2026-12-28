@@ -2172,7 +2172,6 @@ function FilePreviewPanelContent({
   const handleQuoteShortcut = (event: ReactKeyboardEvent) => {
     if (
       previewPath === null ||
-      attachment !== undefined ||
       event.nativeEvent.isComposing ||
       isPanelTextField(event.nativeEvent) ||
       resolveShortcutCommand(event.nativeEvent, keybindings, { context: FILE_SHORTCUT_CONTEXT }) !==
@@ -2182,7 +2181,8 @@ function FilePreviewPanelContent({
     }
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat && !quoteSelectionRef.current?.()) addFileMention(previewPath);
+    if (event.repeat || quoteSelectionRef.current?.() || attachment !== undefined) return;
+    addFileMention(previewPath);
   };
 
   const showsHeader = breadcrumbPath !== null && breadcrumbTrail !== null;
@@ -2770,7 +2770,8 @@ function FilePreviewPanelContent({
         environmentId={environmentId}
         draftTarget={composerDraftTarget}
         filePath={attachment ? attachment.name : relativePath}
-        cwd={attachment ? null : cwd}
+        isAttached={attachment !== undefined}
+        cwd={cwd}
       >
         {panel}
       </PdfQuotes>

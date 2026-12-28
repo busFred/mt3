@@ -53,7 +53,7 @@ import {
   shouldAnimateSnapShotArrival,
 } from "../../lib/snapShotAnimation";
 import { getRestingComposerImagePreviewCounts } from "../composerFooterLayout";
-import { PdfQuotes } from "../files/PdfQuotes";
+import { AttachedPdfQuotes } from "../files/PdfQuotes";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { AttachmentImage } from "../media/AttachmentImage";
@@ -709,12 +709,14 @@ export function ComposerFilePreviewDialog({
   file,
   environmentId,
   draftTarget,
+  cwd,
   onRemove,
   onPreviewFileIdChange,
 }: {
   readonly file: ComposerFileAttachment;
   readonly environmentId: EnvironmentId;
   readonly draftTarget: ScopedThreadRef | DraftId;
+  readonly cwd: string | null;
   readonly onRemove: (fileId: string) => void;
   readonly onPreviewFileIdChange: (fileId: string | null) => void;
 }) {
@@ -733,11 +735,11 @@ export function ComposerFilePreviewDialog({
         showCloseButton={false}
       >
         <DialogTitle className="sr-only">{file.name}</DialogTitle>
-        <PdfQuotes
+        <AttachedPdfQuotes
           environmentId={environmentId}
           draftTarget={draftTarget}
           filePath={file.name}
-          cwd={null}
+          cwd={cwd}
           onQuoted={onClose}
         >
           <AttachmentFilePreview
@@ -761,7 +763,7 @@ export function ComposerFilePreviewDialog({
             }}
             onClose={onClose}
           />
-        </PdfQuotes>
+        </AttachedPdfQuotes>
       </DialogPopup>
     </Dialog>
   );

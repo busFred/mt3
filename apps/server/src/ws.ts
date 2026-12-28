@@ -4908,7 +4908,7 @@ const layerWsRpc = (
                 (cause) =>
                   new ProjectReadFileError({
                     cwd: input.cwd,
-                    relativePath: input.relativePath,
+                    relativePath: input.relativePath ?? ".",
                     ...projectFileFailureContext(cause),
                     cause,
                   }),

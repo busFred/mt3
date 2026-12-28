@@ -6257,6 +6257,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   file={previewFile}
                   environmentId={environmentId}
                   draftTarget={attachmentDraftTarget}
+                  cwd={gitCwd}
                   onRemove={removeComposerFile}
                   onPreviewFileIdChange={setPreviewFileId}
                 />

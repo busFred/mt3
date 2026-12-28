@@ -511,8 +511,11 @@ const PdfSourceText = Schema.String.check(Schema.isMaxLength(PDF_SOURCE_TEXT_MAX
 /** Words marked in a PDF, with the page text around them, to find the LaTeX lines they come from. */
 export const ProjectFindPdfSourceInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
-  // Workspace-relative or absolute host path, as in ProjectReadFileInput.
-  relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
+  // Workspace-relative or absolute host path, as in ProjectReadFileInput. Left out for an attached
+  // PDF, whose folder is not known: the workspace is searched instead.
+  relativePath: Schema.optional(
+    Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
+  ),
   before: PdfSourceText,
   marked: PdfSourceText,
   after: PdfSourceText,

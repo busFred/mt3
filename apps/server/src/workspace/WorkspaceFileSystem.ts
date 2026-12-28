@@ -46,7 +46,7 @@ const SAVE_COMPARE_MAX_BYTES = 8 * PROJECT_READ_FILE_MAX_BYTES;
 // the default four-thread pool to the rest of the server.
 const FILE_READ_LANES = 2;
 const FILE_READ_TIMEOUT = "10 seconds";
-const PDF_SOURCE_TIMEOUT = "8 seconds";
+const PDF_SOURCE_TIMEOUT = "4 seconds";
 const decodeBase64 = Schema.decodeUnknownSync(Schema.Uint8ArrayFromBase64);
 
 // NTFS reaches .git through trailing dots/spaces, stream suffixes and GIT~1; compare uppercased names.
@@ -701,9 +701,9 @@ export const make = Effect.gen(function* () {
   const findPdfSource: WorkspaceFileSystem["Service"]["findPdfSource"] = Effect.fn(
     "WorkspaceFileSystem.findPdfSource",
   )(function* (input) {
-    const target = yield* resolveReadTarget({ cwd: input.cwd, relativePath: input.relativePath });
-    const pdfPath = target.realTargetPath;
-    if (pdfPath === null) return { source: null };
+    const { cwd, relativePath } = input;
+    const target = relativePath ? yield* resolveReadTarget({ cwd, relativePath }) : null;
+    if (target?.realTargetPath === null) return { source: null };
     const resolveRealpath = yield* Realpath;
     const homeDirectory = yield* HostProcess.HomeDirectory;
     const realFolder = (folder: string) =>
@@ -712,7 +712,14 @@ export const make = Effect.gen(function* () {
       const projectRoot = yield* realFolder(input.cwd);
       const home = yield* realFolder(homeDirectory);
       const source = yield* Effect.promise((signal) =>
-        findLatexSource({ path, pdfPath, projectRoot, homeDirectory: home, page: input, signal }),
+        findLatexSource({
+          path,
+          startFolder: target?.realTargetPath ? path.dirname(target.realTargetPath) : projectRoot,
+          projectRoot,
+          homeDirectory: home,
+          page: input,
+          signal,
+        }),
       );
       return source && { ...source, projectRoot };
     }).pipe(Effect.timeoutOption(PDF_SOURCE_TIMEOUT));

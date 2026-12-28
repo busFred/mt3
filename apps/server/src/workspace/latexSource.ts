@@ -226,12 +226,12 @@ export interface LatexSource extends LatexLines {
 }
 
 /**
- * Looks for the lines behind marked PDF text in the folder of the PDF and then in the folders
+ * Looks for the lines behind marked PDF text in `startFolder` and then in the folders
  * above it, up to the project. The person's home folder is never searched as a whole.
  */
 export async function findLatexSource(input: {
   readonly path: Path.Path;
-  readonly pdfPath: string;
+  readonly startFolder: string;
   readonly projectRoot: string;
   readonly homeDirectory: string;
   readonly page: MarkedPdfText;
@@ -300,7 +300,7 @@ export async function findLatexSource(input: {
     }
   };
 
-  let folder = path.dirname(input.pdfPath);
+  let folder = input.startFolder;
   const isInProject = holds(input.projectRoot, folder);
   for (let parents = 0; !signal.aborted; parents += 1) {
     const isHomeOrAbove = holds(folder, input.homeDirectory);

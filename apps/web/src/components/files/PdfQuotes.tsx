@@ -2,14 +2,16 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { PDF_SOURCE_TEXT_MAX_LENGTH } from "@t3tools/contracts/project";
-import { createContext, type ReactNode } from "react";
+import { type ComponentProps, createContext, type ReactNode, useRef } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { buildPdfReviewComment, buildPdfSourceReviewComment } from "~/reviewCommentContext";
 import { projectEnvironment } from "~/state/projects";
-import { serverEnvironment } from "~/state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { nextFileCommentId } from "./fileCommentAnnotations";
+import { FileQuoteActionContext, type QuoteFileSelection } from "./fileQuoteAction";
 import type { PdfSelection } from "./pdfSelection";
 
 type QuotePdf = (selection: PdfSelection, focusComposer: boolean) => void;
@@ -26,15 +28,16 @@ const bothEnds = (text: string) =>
 export function PdfQuotes(props: {
   readonly environmentId: EnvironmentId;
   readonly draftTarget: ScopedThreadRef | DraftId;
-  /** The name of an attached PDF, or its path on the machine when `cwd` is set. */
+  /** The PDF's path on the machine, or its name when it is attached. */
   readonly filePath: string | null;
-  /** The workspace the PDF is opened from, so that its LaTeX source can be looked for. */
+  readonly isAttached: boolean;
+  /** The workspace where its LaTeX source can lie. */
   readonly cwd: string | null;
-  /** The words are in the message, whose box takes the cursor. */
+  /** For a window over the message: it closes, and the message box takes the cursor. */
   readonly onQuoted?: () => void;
   readonly children: ReactNode;
 }) {
-  const { environmentId, draftTarget, filePath, cwd } = props;
+  const { environmentId, draftTarget, filePath, isAttached, cwd } = props;
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const findsSource = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -44,7 +47,8 @@ export function PdfQuotes(props: {
     reportFailure: false,
     refresh: true,
   });
-  const quote = async (selection: PdfSelection, focus: boolean) => {
+  const quote = async (selection: PdfSelection, focusComposer: boolean) => {
+    const focus = focusComposer || props.onQuoted !== undefined;
     if (filePath === null) return;
     const { startPage, endPage, before, marked, after } = selection;
     const mark = { id: nextFileCommentId(), pdfPath: filePath, startPage, endPage, marked };
@@ -53,7 +57,13 @@ export function PdfQuotes(props: {
         ? null
         : await findSource({
             environmentId,
-            input: { cwd, relativePath: filePath, before, marked: bothEnds(marked), after },
+            input: {
+              cwd,
+              ...(isAttached ? {} : { relativePath: filePath }),
+              before,
+              marked: bothEnds(marked),
+              after,
+            },
           });
     const source = result?._tag === "Success" ? result.value.source : null;
     addReviewComment(
@@ -67,5 +77,38 @@ export function PdfQuotes(props: {
     <PdfQuoteContext value={filePath === null ? null : (...args) => void quote(...args)}>
       {props.children}
     </PdfQuoteContext>
+  );
+}
+
+const FILE_SHORTCUT = { context: { fileFocus: true } };
+
+/** A window that shows an attached file. Its marked PDF words can be quoted with the shortcut too. */
+export function AttachedPdfQuotes({
+  children,
+  ...props
+}: Omit<ComponentProps<typeof PdfQuotes>, "isAttached">) {
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const quoteSelection = useRef<QuoteFileSelection | null>(null);
+  const quoteAction = {
+    shortcutLabel: shortcutLabelForCommand(keybindings, "file.quoteSelection", FILE_SHORTCUT),
+    quoteSelection,
+  };
+  return (
+    <FileQuoteActionContext value={quoteAction}>
+      <PdfQuotes {...props} isAttached>
+        <div
+          className="contents"
+          onKeyDown={(event) => {
+            const command = resolveShortcutCommand(event.nativeEvent, keybindings, FILE_SHORTCUT);
+            if (command !== "file.quoteSelection" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) quoteSelection.current?.();
+          }}
+        >
+          {children}
+        </div>
+      </PdfQuotes>
+    </FileQuoteActionContext>
   );
 }

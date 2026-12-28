@@ -66,7 +66,7 @@ it.effect("prefers the source nearest to the PDF, and searches up to the project
           const search = () =>
             findLatexSource({
               path,
-              pdfPath: NodePath.join(project, "build", "main.pdf"),
+              startFolder: NodePath.join(project, "build"),
               projectRoot: project,
               homeDirectory: home,
               page: TABLE_PAGE,
