@@ -7,6 +7,7 @@ import { readAloudController } from "../../../speech/readAloud";
 import { hoverReadAloudWord, readAloudHighlightRoot } from "../../../speech/readAloudHighlight";
 import ChatMarkdown from "../../ChatMarkdown";
 import { collectFindRuns } from "../threadFindHighlights";
+import { readDivideWord } from "./wordDivision";
 
 const WORDS =
   "The reconnection problem is considered fixed. When the laptop woke up, the client kept its old subscription and waited for events that the server had already stopped sending, so the conversation looked frozen until somebody reloaded the window.";
@@ -71,6 +72,7 @@ function lineEnds(block: HTMLElement): string[] {
 
 it("copies, finds and reads the same as plain text", async () => {
   await using plain = await render(answer(ANSWER, { justified: false }));
+  expect(readDivideWord()).toBeNull();
   await using screen = await render(answer(ANSWER));
   await waitUntilFitted(screen, 7);
   const [before, after] = [rootOf(plain), rootOf(screen)];
