@@ -4,6 +4,8 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
+import { flatToPm, markdownToFlat, serializeEditorDoc } from "./richTextDoc.ts";
+
 // A link stays Markdown text in the document. It is drawn as its label until the caret touches
 // it, so undo, copy and the sent prompt never see the difference.
 
@@ -57,15 +59,37 @@ const linksByBlock = new WeakMap<ProseMirrorNode, ReadonlyArray<BlockLink>>();
 function blockLinks(block: ProseMirrorNode): ReadonlyArray<BlockLink> {
   const known = linksByBlock.get(block);
   if (known) return known;
-  // Code and chips keep their place as one character that no link syntax matches.
-  let text = "";
-  block.forEach((child) => {
-    const isCode = child.marks.some((mark) => mark.type.name === "code");
-    text += child.isText && !isCode ? child.text! : "￼".repeat(child.nodeSize);
-  });
-  const links = text.includes("](") ? inlineMarkdownLinks(text) : NO_LINKS;
+  const links = block.textContent.includes("](") ? parseBlockLinks(block) : NO_LINKS;
   linksByBlock.set(block, links);
   return links;
+}
+
+// Drawn emphasis has no delimiters left in the document, and an address can hold some. So the
+// Markdown is parsed, not what the block shows.
+function parseBlockLinks(block: ProseMirrorNode): ReadonlyArray<BlockLink> {
+  const doc = block.type.schema.topNodeType.create(null, block);
+  const map = serializeEditorDoc(doc);
+  const place = (offset: number) => flatToPm(map, markdownToFlat(map, offset));
+  return inlineMarkdownLinks(map.value).flatMap((link) => {
+    const from = place(link.start);
+    const to = place(link.end);
+    // A chip is written as a link too.
+    let hasChip = false;
+    doc.nodesBetween(from, to, (node) => {
+      if (node.isLeaf && !node.isText) hasChip = true;
+    });
+    if (hasChip) return [];
+    const words = doc.textBetween(place(link.labelStart), place(link.labelEnd));
+    const isPlain = words === map.value.slice(link.labelStart, link.labelEnd);
+    return [
+      {
+        start: from - 1,
+        end: to - 1,
+        label: isPlain ? link.label : words.trim(),
+        destination: link.destination,
+      },
+    ];
+  });
 }
 
 function placedLinks(doc: ProseMirrorNode): PlacedLink[] {
@@ -82,7 +106,6 @@ function placedLinks(doc: ProseMirrorNode): PlacedLink[] {
 }
 
 interface LinkState {
-  readonly focused: boolean;
   /** Where a link shows its Markdown. */
   readonly open: ReadonlyArray<number>;
   readonly decorations: DecorationSet;
@@ -130,7 +153,7 @@ function linkState(
       Decoration.inline(from, to, { class: "composer-link-source" }),
     );
   }
-  return { focused, open, decorations: DecorationSet.create(doc, decorations) };
+  return { open, decorations: DecorationSet.create(doc, decorations) };
 }
 
 /** Where the caret goes to edit the Markdown of a drawn link. */
@@ -154,21 +177,20 @@ export const ComposerLinkExtension = Extension.create({
   addProseMirrorPlugins() {
     const elements = composerLinkElements(this.editor);
     let held = false;
-    const setFocus = (view: EditorView, focused: boolean) => {
-      view.dispatch(view.state.tr.setMeta(linksKey, focused).setMeta("addToHistory", false));
+    // Not in the state: switching drafts replaces that while the keyboard stays.
+    let focused = false;
+    const setFocus = (view: EditorView, next: boolean) => {
+      focused = next;
+      view.dispatch(view.state.tr.setMeta(linksKey, true).setMeta("addToHistory", false));
       return false;
     };
     return [
       new Plugin<LinkState>({
         key: linksKey,
         state: {
-          init: (_, state) =>
-            linkState(state, { focused: false, held: false, wasOpen: () => false }, elements),
+          init: (_, state) => linkState(state, { focused, held, wasOpen: () => false }, elements),
           apply(tr, old, _, state) {
-            const focused = (tr.getMeta(linksKey) as boolean | undefined) ?? old.focused;
-            if (!tr.docChanged && !tr.selectionSet && tr.getMeta(linksKey) === undefined) {
-              return old;
-            }
+            if (!tr.docChanged && !tr.selectionSet && !tr.getMeta(linksKey)) return old;
             const open = new Set(old.open.map((from) => tr.mapping.map(from)));
             return linkState(state, { focused, held, wasOpen: (from) => open.has(from) }, elements);
           },

@@ -37,7 +37,7 @@ describe("importPastedComposerText", () => {
       [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment!)!,
     });
     expect(paste.hasCopiedContext).toBe(true);
-    const text = importPastedComposerText(paste, importAll(imported));
+    const { text } = importPastedComposerText(paste, importAll(imported));
     expect(text).toBe(`See ${chip("Fix the login flow")}`);
     expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment!.records]);
   });
@@ -56,7 +56,7 @@ describe("importPastedComposerText", () => {
   });
 
   it("makes a chip of a v2 link pasted without T3's clipboard format", () => {
-    const text = importPastedComposerText(
+    const { text } = importPastedComposerText(
       clipboard({ "text/plain": "[Login](t3-thread://v2/env-1/thread-1)" }),
       importAll([]),
     );
@@ -64,7 +64,7 @@ describe("importPastedComposerText", () => {
     const withBrackets = clipboard({
       "text/plain": String.raw`[Fix \[login\]](https://app.t3.codes/threads/env-1/thread-1)`,
     });
-    expect(importPastedComposerText(withBrackets, importAll([]))).toBe(chip("Fix login"));
+    expect(importPastedComposerText(withBrackets, importAll([])).text).toBe(chip("Fix login"));
   });
 
   it("brings the pictures of a fully copied draft along, also when it had no text", () => {
@@ -84,7 +84,8 @@ describe("importPastedComposerText", () => {
       records: [picture],
     })!;
     for (const text of ["", "words"]) {
-      const paste = clipboard({ "text/plain": text, [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment });
+      const data = { "text/plain": text, [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment };
+      const paste = clipboard(data);
       const unnamed: Array<ReadonlySet<string>> = [];
       expect(paste.hasCopiedContext).toBe(true);
       importPastedComposerText(paste, (_, ids) => {
@@ -97,7 +98,7 @@ describe("importPastedComposerText", () => {
 
   it("imports CRLF and CR clipboard text with LF line breaks", () => {
     expect(
-      importPastedComposerText(clipboard({ "text/plain": "x\r\n\r\ny\rz" }), () => new Map()),
+      importPastedComposerText(clipboard({ "text/plain": "x\r\n\r\ny\rz" }), () => new Map()).text,
     ).toBe("x\n\ny\nz");
   });
 });

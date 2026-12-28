@@ -432,6 +432,16 @@ describe("the large window and notes", () => {
       await expect.element(large).toBeInTheDocument();
       expect(back.query()).toBeNull();
     }
+    {
+      // The same question, open in another app window.
+      const [key] = Object.keys(useQuestionWindows.getState());
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      useQuestionWindows.setState({ [key!]: frame.contentWindow });
+      await using _elsewhere = await render(<Card />);
+      await expect.element(large).toBeInTheDocument();
+      expect(back.query()).toBeNull();
+      frame.remove();
+    }
     useQuestionWindows.setState({}, true);
     const field = document.body.appendChild(document.createElement("input"));
     field.focus();

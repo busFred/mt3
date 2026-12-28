@@ -83,7 +83,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { countPreparingComposerImages, invalidatePendingSubmit } from "./preparingComposerImages";
-import type { QueuedAttachmentContextBinding } from "./composerContextUndo";
+import type {
+  QueuedAttachmentContextBinding,
+  RetainedAttachmentContextPayloads,
+} from "./composerContextUndo";
 import { matchRestorableQueuedAttachment } from "./queuedMessageEdit";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
@@ -126,6 +129,10 @@ export function useComposerContextImport(input: {
   };
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
+  readonly retainedPictures: Pick<
+    RetainedAttachmentContextPayloads,
+    "takenPictures" | "arrivingPictures"
+  >;
 }) {
   const m = useStableCallback(useMessages());
   const {
@@ -144,6 +151,7 @@ export function useComposerContextImport(input: {
     addComposerFilesToDraft,
     removedQueuedAttachments,
     onRestoreQueuedAttachment,
+    retainedPictures,
   } = input;
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
   const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
@@ -265,6 +273,7 @@ export function useComposerContextImport(input: {
             ...(record.source ? { source: record.source } : {}),
           }
         : null;
+    const contextId = toKindScopedComposerContextId(record.kind, localId);
     const ownsAttachment = () => {
       // Resolving the question or setting its attachments aside ends the slot this holds.
       if (questionPreparation) return questionPreparation.owns();
@@ -273,7 +282,7 @@ export function useComposerContextImport(input: {
       const draft = getComposerDraft(composerDraftTarget);
       const references = new Set(collectInlineContextIds(draft?.prompt ?? ""));
       return (
-        references.has(toKindScopedComposerContextId(record.kind, localId)) ||
+        references.has(contextId) ||
         (record.kind === "image" &&
           references.has(previewAnnotationContextId(localId)) &&
           draft?.previewAnnotations.some((annotation) => annotation.id === localId))
@@ -284,6 +293,13 @@ export function useComposerContextImport(input: {
     // Question cleanup can move an accepted image. Prepare its saved record before publishing it.
     const serialized = stagedImage ? await serializeComposerImages([stagedImage], []) : [];
     if (stagedImage && !ownsAttachment()) return;
+    // The deletion or undo that took it can be reversed, so it waits there.
+    if (stagedImage && unnamed && retainedPictures.takenPictures.has(contextId)) {
+      retainedPictures.takenPictures.set(contextId, {
+        image: { ...stagedImage, previewUrl: URL.createObjectURL(file) },
+      });
+      return;
+    }
     const metadata = { name: record.name, mimeType: file.type, sizeBytes: file.size };
     const allowDuplicates =
       getComposerDraft(composerDraftTarget)?.previewAnnotations.some(
@@ -382,6 +398,9 @@ export function useComposerContextImport(input: {
     const questionPreparation = questionAttachmentTarget
       ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
       : null;
+    const { arrivingPictures } = retainedPictures;
+    const contextId = toKindScopedComposerContextId(record.kind, localId);
+    if (unnamed) arrivingPictures.add(contextId);
     const fail = (reason: string) => {
       invalidatePendingSubmit(attachmentTargetKey);
       toastManager.add({
@@ -403,6 +422,7 @@ export function useComposerContextImport(input: {
     )
       .catch(() => fail(m(msg("Downloading it from the source failed."))))
       .finally(() => {
+        arrivingPictures.delete(contextId);
         endAttachmentAddition(addition);
         questionPreparation?.release();
         releaseRequests?.();

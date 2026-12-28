@@ -1,6 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import type { Editor } from "@tiptap/core";
+import { EditorState } from "@tiptap/pm/state";
 import { createRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -116,8 +117,37 @@ it("draws a pasted link at once, with room to go on typing", async () => {
   expect(box.chips()).toEqual(["the links start at"]);
   await userEvent.keyboard("next");
   expect(box.text()).toBe(`${WEB} next`);
-  await userEvent.keyboard("{Home}");
-  await expect.poll(() => [box.editor.state.selection.from, box.chips()]).toEqual([1, []]);
+  // A redraw from the words just typed can put the caret back.
+  await expect
+    .poll(async () => {
+      await userEvent.keyboard("{Home}");
+      return [box.editor.state.selection.from, box.chips()];
+    })
+    .toEqual([1, []]);
   await userEvent.keyboard("x ");
   expect(box.text()).toBe(`x ${WEB} next`);
+});
+
+it("opens the address as it is written, and names code in its words", async () => {
+  const value = "[a `b` *c*](https://example.com/?q=*foo*&r=_x_) **[d](https://d.example)**";
+  await using box = await mountBox(value);
+  expect(box.chips()).toEqual(["a b c", "d"]);
+  expect(box.source().every((width) => width === 0)).toBe(true);
+  await userEvent.click(box.getByText("a b c"));
+  expect(box.open.mock.lastCall).toEqual(["https://example.com/?q=*foo*&r=_x_"]);
+  await userEvent.click(box.getByText("a b c"), { modifiers: ["Control"] });
+  await expect.poll(box.chips).toEqual(["d"]);
+  expect(box.text()).toBe(value);
+});
+
+it("shows the Markdown at the caret also after the draft changed under the keyboard", async () => {
+  await using box = await mountBox(`${WEB} ok`);
+  await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
+  await act(() => {
+    const { doc, plugins } = box.editor.state;
+    box.editor.view.updateState(EditorState.create({ doc, plugins }));
+  });
+  await userEvent.keyboard("{Control>}{Home}{/Control}");
+  await expect.poll(box.chips).toEqual([]);
 });

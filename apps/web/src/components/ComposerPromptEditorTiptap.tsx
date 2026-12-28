@@ -132,6 +132,11 @@ import {
   indentedNewlineInCodeBlock,
   selectionInOneCodeBlock,
 } from "@t3tools/client-runtime/composer-editor/code-block";
+import {
+  draftPictureMoves,
+  type DraftPictureMove,
+  moveDraftPictures,
+} from "@t3tools/client-runtime/composer-editor/draft-pictures";
 import { ComposerLinkExtension } from "@t3tools/client-runtime/composer-editor/links";
 import {
   COMPOSER_UNDO_GROUP_DELAY,
@@ -219,6 +224,8 @@ export interface ComposerPromptEditorHandle {
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
+  /** Lets undo take pictures away again that joined the draft from outside the box. */
+  notePictures: (pictureIds: ReadonlyArray<string>) => void;
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   format: (format: ComposerFormat) => void;
@@ -281,11 +288,11 @@ export interface ComposerPromptEditorProps {
     textChanged: boolean,
     /** Set when the change came from undo or redo. */
     history?: ComposerHistoryStep,
-    /** Everything was selected and then cut or deleted. */
-    tookEverything?: boolean,
   ) => void;
-  /** The same in a box without text, where nothing changes. */
-  onTakeEverything?: (() => void) | undefined;
+  /** The pictures without a place in the text that leave when all of it is cut or deleted. */
+  readUnnamedPictures?: (() => ReadonlyArray<string>) | undefined;
+  /** Those pictures left or came back, also through undo and redo. */
+  onMovePictures?: ((move: DraftPictureMove) => void) | undefined;
   onVisibleSelectionChange?: () => void;
   onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
   onPageScrollKeyDown?: (key: TimelineScrollKey, repeat: boolean) => boolean;
@@ -1299,6 +1306,10 @@ export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
   );
 }
 
+/** Marks a deletion in an empty box, which changes no text but can take pictures. */
+const DELETES_ALL_META = "composerDeletesAll";
+const unnamedPictureReaders = new WeakMap<TiptapEditor, () => ReadonlyArray<string>>();
+
 /** Decide grouping in dispatch middleware before the history plugin applies the transaction. */
 const ComposerUndoGroupingExtension = Extension.create<
   Record<string, never>,
@@ -1310,6 +1321,18 @@ const ComposerUndoGroupingExtension = Extension.create<
   },
   dispatchTransaction({ transaction, next }) {
     this.storage.previous = groupUndoByChangeKind(transaction, this.storage.previous);
+    if (
+      (transaction.docChanged || transaction.getMeta(DELETES_ALL_META)) &&
+      this.editor.state.selection instanceof AllSelection &&
+      !isHistoryTransaction(transaction) &&
+      draftPictureMoves(transaction).length === 0 &&
+      serializeEditorDoc(transaction.doc).value === ""
+    ) {
+      moveDraftPictures(transaction, {
+        pictureIds: unnamedPictureReaders.get(this.editor)?.() ?? [],
+        joins: false,
+      });
+    }
     next(transaction);
   },
 });
@@ -1465,7 +1488,8 @@ function ComposerPromptEditorTiptapInner(
     placeholderClassName,
     placeholderSuffix,
     onChange,
-    onTakeEverything,
+    readUnnamedPictures,
+    onMovePictures,
     onVisibleSelectionChange,
     onCommandKeyDown,
     onPageScrollKeyDown,
@@ -1487,7 +1511,8 @@ function ComposerPromptEditorTiptapInner(
   // The editor config is built once, so its handlers reach the current callbacks through here.
   const lastKeydownRef = useRef({ code: "", shiftKey: false });
   const readCallbacks = useStableCallback(() => ({
-    onTakeEverything,
+    readUnnamedPictures,
+    onMovePictures,
     onChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
@@ -1620,7 +1645,6 @@ function ComposerPromptEditorTiptapInner(
       [updated.state.selection.$from.nodeBefore, updated.state.selection.$from.nodeAfter].some(
         (node) => node?.isInline && node.isAtom && !node.isText && node.type.name !== "hardBreak",
       );
-    const history = composerHistoryStep(transaction, stateBefore, updated.state);
     readCallbacks().onChange(
       nextValue,
       nextCursor,
@@ -1628,11 +1652,7 @@ function ComposerPromptEditorTiptapInner(
       suppressTrigger,
       contextIds,
       previousSnapshot.value !== nextValue,
-      history,
-      history === undefined &&
-        stateBefore.selection instanceof AllSelection &&
-        previousSnapshot.value !== "" &&
-        nextValue === "",
+      composerHistoryStep(transaction, stateBefore, updated.state),
     );
   };
 
@@ -1676,7 +1696,8 @@ function ComposerPromptEditorTiptapInner(
     const { text: pastedText } = paste;
     if (!pastedText) {
       if (!paste.context?.records.length) return false;
-      importPastedComposerText(paste, readCallbacks().importContextFragment);
+      const { pictureIds } = importPastedComposerText(paste, readCallbacks().importContextFragment);
+      view.dispatch(moveDraftPictures(view.state.tr, { pictureIds, joins: true }));
       return true;
     }
     const onNewLine = newLineAt !== undefined;
@@ -1709,7 +1730,8 @@ function ComposerPromptEditorTiptapInner(
       );
       return true;
     }
-    let text = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    const imported = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    let { text } = imported;
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>
       token?.type === "secret" ||
@@ -1762,6 +1784,7 @@ function ComposerPromptEditorTiptapInner(
             .chain()
             .command(({ tr }) => {
               markAsClipboardEdit(tr, "paste");
+              moveDraftPictures(tr, { pictureIds: imported.pictureIds, joins: true });
               if (onNewLine) {
                 tr.insert(newLineAt, tr.doc.type.schema.nodes.paragraph!.create());
                 tr.setSelection(TextSelection.create(tr.doc, newLineAt + 1));
@@ -1874,7 +1897,8 @@ function ComposerPromptEditorTiptapInner(
             snapshotRef.current.value === "" &&
             view.state.selection instanceof AllSelection
           ) {
-            readCallbacks().onTakeEverything?.();
+            view.dispatch(view.state.tr.setMeta(DELETES_ALL_META, true));
+            return true;
           }
           if (isTimelineScrollKey(event.key)) {
             const { onPageScrollKeyDown, onPageScrollRelease } = readCallbacks();
@@ -2203,7 +2227,7 @@ function ComposerPromptEditorTiptapInner(
           const captured = capturedPastes.current.get(event);
           capturedPastes.current.delete(event);
           const paste =
-            captured ?? readPastedComposerClipboard(clipboardData, literalText || isInCode(view));
+            captured ?? readPastedComposerClipboard(clipboardData, isInCode(view), literalText);
           if (!captured && clipboardData.files.length > 0 && !paste.context?.records.length)
             return false;
           if (!insertClipboardText(view, paste)) return false;
@@ -2231,7 +2255,11 @@ function ComposerPromptEditorTiptapInner(
               // Between list items a paragraph does not fit; ProseMirror's drop adds an item there.
               if (!$target.parent.canReplaceWith(index, index, paragraph)) return false;
               view.focus();
-              return insertClipboardText(view, readPastedComposerClipboard(data, literalText), pos);
+              return insertClipboardText(
+                view,
+                readPastedComposerClipboard(data, false, literalText),
+                pos,
+              );
             }
           }
           view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
@@ -2239,9 +2267,19 @@ function ComposerPromptEditorTiptapInner(
           view.focus();
           return insertClipboardText(
             view,
-            readPastedComposerClipboard(data, literalText || isInCode(view)),
+            readPastedComposerClipboard(data, isInCode(view), literalText),
           );
         },
+      },
+      onCreate: ({ editor: created }) => {
+        unnamedPictureReaders.set(created, () =>
+          isApplyingControlledUpdateRef.current
+            ? []
+            : (readCallbacks().readUnnamedPictures?.() ?? []),
+        );
+      },
+      onTransaction: ({ transaction }) => {
+        for (const move of draftPictureMoves(transaction)) readCallbacks().onMovePictures?.(move);
       },
       onUpdate: ({ editor: updated, transaction }) => {
         // Undo can restore a chip for a skill or model the environment no longer offers.
@@ -2270,7 +2308,8 @@ function ComposerPromptEditorTiptapInner(
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,
-        plainTextOnly || literalText || (editor !== null && isInCode(editor.view)),
+        plainTextOnly || (editor !== null && isInCode(editor.view)),
+        literalText,
       );
       capturedPastes.current.set(event.nativeEvent, paste);
       return paste;
@@ -2701,6 +2740,9 @@ function ComposerPromptEditorTiptapInner(
               ),
         );
       },
+      notePictures: (pictureIds) => {
+        editor?.view.dispatch(moveDraftPictures(editor.state.tr, { pictureIds, joins: true }));
+      },
       pasteAtCodeBlockEnd: (text) => {
         if (!editor?.isEditable) return false;
         const { view } = editor;
@@ -2821,7 +2863,7 @@ function ComposerPromptEditorTiptapInner(
     if (from === to) return;
     const text = serializeSelection(editor.state.doc, from, to);
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
-    const everything = !literalText && editor.state.selection instanceof AllSelection;
+    const everything = editor.state.selection instanceof AllSelection;
     const fragment = contextIds.length > 0 || everything ? build?.(contextIds, everything) : null;
     event.preventDefault();
     clipboardData.setData("text/plain", text);
@@ -2834,12 +2876,11 @@ function ComposerPromptEditorTiptapInner(
         .chain()
         .focus()
         .command(({ tr }) => {
-          markAsClipboardEdit(tr, "cut");
+          markAsClipboardEdit(tr, "cut").setMeta(DELETES_ALL_META, true);
           return true;
         })
         .deleteSelection()
         .run();
-      if (everything && text === "") onTakeEverything?.();
     }
   };
 

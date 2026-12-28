@@ -7,8 +7,9 @@ it("finds the links a sent message would show, and leaves code, images and plain
     String.raw`see [ the links](https://youtu.be/x?t=1) [a\]b](<a b.md> "t") ![i](x.png) ` +
     "`[no](x)` [none] (x) [](y) [empty]() [![i](x.png)](https://a.b)";
   expect(
-    inlineMarkdownLinks(text).map(({ start, end, ...link }) => ({
-      ...link,
+    inlineMarkdownLinks(text).map(({ start, end, label, destination }) => ({
+      label,
+      destination,
       source: text.slice(start, end),
     })),
   ).toEqual([

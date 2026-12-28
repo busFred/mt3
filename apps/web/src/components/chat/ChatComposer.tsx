@@ -247,14 +247,16 @@ import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
+import type { DraftPictureMove } from "@t3tools/client-runtime/composer-editor/draft-pictures";
 import type { ComposerHistoryStep } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type ComposerTextChange,
+  movePictures,
   type QueuedAttachmentContextBinding,
   reconcileAttachmentContextReferences,
-  reconcileUnnamedPictures,
   retireReplacedPictures,
+  unnamedPictureIds,
   useRetainedContextPayloads,
 } from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
@@ -2040,6 +2042,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ...standaloneComposerImages,
   ]);
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
+  const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
   const {
     loadThreadTranscript,
     countReservedAttachments,
@@ -2063,6 +2066,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     addComposerFilesToDraft,
     removedQueuedAttachments: activeRemovedEditingQueuedAttachments,
     onRestoreQueuedAttachment: onRestoreEditingQueuedAttachment,
+    retainedPictures: retainedContextPayloads,
   });
 
   const answeringPendingQuestion = activePendingProgress !== null;
@@ -2290,8 +2294,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     syncComposerDraftPersistedAttachments,
   ]);
 
-  const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
-
   const swapPictures = ({
     imagesToRemove,
     imagesToRestore,
@@ -2316,25 +2318,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     for (const fileId of filesToRemove) removeComposerDraftFile(attachmentDraftTarget, fileId);
     if (filesToRestore.length > 0) addComposerDraftFiles(attachmentDraftTarget, filesToRestore);
   };
-  const swapUnnamedPictures = (change: ComposerTextChange) => {
-    const { remove, restore } = reconcileUnnamedPictures({
-      change,
-      images: standaloneComposerImages,
+  const readUnnamedPicturesStable = useStableCallback(() =>
+    cutTakes.unnamed
+      ? unnamedPictureIds({
+          images: standaloneComposerImages,
+          queued: queuedAttachmentBindings,
+          namedContextIds: new Set([
+            ...(isLiteralPendingAnswer ? [] : collectInlineContextIds(promptRef.current)),
+            ...contextIdsInNotes,
+          ]),
+          arriving: retainedContextPayloads.arrivingPictures,
+        })
+      : [],
+  );
+  const onMovePicturesStable = useStableCallback((move: DraftPictureMove) => {
+    const changes = movePictures({
+      move,
+      images: composerImages,
       queued: queuedAttachmentBindings,
       removedQueued: activeRemovedEditingQueuedAttachments ?? [],
-      namedContextIds: new Set([...collectInlineContextIds(change.before), ...contextIdsInNotes]),
-      retained: retainedContextPayloads.unnamedPictures,
+      taken: retainedContextPayloads.takenPictures,
     });
-    swapPictures({
-      imagesToRemove: remove.images.map((image) => image.id),
-      imagesToRestore: [...restore.images],
-    });
-    for (const attachment of remove.queued) onRemoveEditingQueuedAttachment(attachment.id);
-    for (const attachment of restore.queued) onRestoreEditingQueuedAttachment?.(attachment);
-  };
-  const onTakeEverythingStable = useStableCallback(() =>
-    swapUnnamedPictures({ before: "", after: "", tookEverything: true, ...cutTakes }),
-  );
+    swapPictures(changes);
+    for (const id of changes.queuedIdsToRemove) onRemoveEditingQueuedAttachment(id);
+    for (const attachment of changes.queuedToRestore)
+      onRestoreEditingQueuedAttachment?.(attachment);
+  });
   const onPromptChange = (
     nextPrompt: string,
     nextCursor: number,
@@ -2343,14 +2352,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     contextIds: string[],
     textChanged: boolean,
     history?: ComposerHistoryStep,
-    tookEverything?: boolean,
   ) => {
     const change: ComposerTextChange = {
       before: promptRef.current,
       after: nextPrompt,
       history,
-      tookEverything,
-      ...cutTakes,
+      named: cutTakes.named,
     };
     refreshWorkspaceSnapshotOnTyping();
     const updateTrigger = () => {
@@ -2384,7 +2391,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       swapPictures(changes);
       swapFiles(changes);
-      swapUnnamedPictures(change);
       return;
     }
     onTypingGuardDraftChange();
@@ -2401,7 +2407,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setComposerCursor(nextCursor);
     updateTrigger();
-    if (textChanged) swapUnnamedPictures(change);
     if (contextIds.length === 0 && composerContextRecords.size === 0) return;
     const referenced = new Set(contextIds);
     const retained = retainedContextPayloads;
@@ -2526,7 +2531,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ),
           ]),
           files: [],
-          change: { before, after, history, ...cutTakes },
+          change: { before, after, history, named: cutTakes.named },
           images: composerImages,
           previewAnnotations: [],
           retained: retainedContextPayloads,
@@ -4120,7 +4125,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return false;
     }
     if (options?.clipboardPaste) {
-      text = importPastedComposerText(options.clipboardPaste, importContextFragment);
+      const imported = importPastedComposerText(options.clipboardPaste, importContextFragment);
+      text = imported.text;
+      composerEditorRef.current?.notePictures(imported.pictureIds);
     }
     const prompt = promptRef.current;
     const cursor =
@@ -4598,10 +4605,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (!canStorePastedSecrets) return false;
     setPendingKeys((current) => appendPendingKeys(current, paste.secrets), attachmentTargetKey);
-    const remaining = importPastedComposerText(
+    const { text: remaining, pictureIds } = importPastedComposerText(
       { ...clipboard, text: paste.text },
       importContextFragment,
     );
+    composerEditorRef.current?.notePictures(pictureIds);
     if (selection && (remaining || selection.start !== selection.end)) {
       applyPromptReplacement(selection.start, selection.end, remaining);
     } else if (remaining) {
@@ -5143,13 +5151,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       clipboardData,
       bypassAutoAttachment,
       (plainTextOnly) =>
-        readPastedComposerClipboard(clipboardData, plainTextOnly || isLiteralPendingAnswer),
+        readPastedComposerClipboard(clipboardData, plainTextOnly, isLiteralPendingAnswer),
       { appendAtEnd: true, trusted: options.trusted },
     );
     if (routed.handled) return true;
     const paste = routed.paste;
     if (paste.text === "" && paste.context?.records.length) {
-      importPastedComposerText(paste, importContextFragment);
+      const { pictureIds } = importPastedComposerText(paste, importContextFragment);
+      composerEditorRef.current?.notePictures(pictureIds);
       focusComposer();
       return true;
     }
@@ -5893,7 +5902,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   skills={selectedProviderSkills}
                   className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                   onChange={onPromptChangeStable}
-                  onTakeEverything={onTakeEverythingStable}
+                  readUnnamedPictures={readUnnamedPicturesStable}
+                  onMovePictures={onMovePicturesStable}
                   onCommandKeyDown={onComposerCommandKeyStable}
                   onPageScrollKeyDown={onPageScrollKeyDown}
                   onPageScrollKeyUp={onPageScrollKeyUp}

@@ -13,9 +13,14 @@ import {
 } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
 
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import {
+  COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  encodeComposerContextFragment,
+} from "@t3tools/shared/composerContextClipboard";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { AllSelection, TextSelection } from "@tiptap/pm/state";
@@ -75,6 +80,8 @@ function Composer({
   onChange,
   onCommandKeyDown = () => false,
   importContextFragment,
+  readUnnamedPictures,
+  onMovePictures,
   literalText = false,
   disabled = false,
   editorRef = createRef<ComposerPromptEditorHandle>(),
@@ -87,6 +94,8 @@ function Composer({
   onChange?: ComposerPromptEditorProps["onChange"] | undefined;
   onCommandKeyDown?: ComposerPromptEditorProps["onCommandKeyDown"] | undefined;
   importContextFragment?: ComposerPromptEditorProps["importContextFragment"];
+  readUnnamedPictures?: ComposerPromptEditorProps["readUnnamedPictures"];
+  onMovePictures?: ComposerPromptEditorProps["onMovePictures"];
   literalText?: boolean;
   disabled?: boolean;
   editorRef?: ComposerPromptEditorProps["editorRef"];
@@ -112,6 +121,8 @@ function Composer({
       onPaste={() => {}}
       onCommandKeyDown={onCommandKeyDown}
       importContextFragment={importContextFragment}
+      readUnnamedPictures={readUnnamedPictures}
+      onMovePictures={onMovePictures}
       literalText={literalText}
     />
   );
@@ -648,25 +659,83 @@ async function focusAt(editor: Editor, position: number | "end") {
   vi.runOnlyPendingTimers();
 }
 
-it("tells a deletion of everything from one of the last word, and undo from redo", async () => {
-  const onChange = vi.fn<ComposerPromptEditorProps["onChange"]>();
-  await using composerScreen = await mountEditor("word", true, [], onChange);
-  const { editor } = composerScreen;
-  const last = () => {
-    const [value, , , , , , history, tookEverything] = onChange.mock.lastCall ?? [];
-    return { value, history, tookEverything };
+it("moves pictures without a label with the change they left or came with", async () => {
+  const moves: string[] = [];
+  let shown = ["image_a"];
+  const picture = {
+    version: 1 as const,
+    kind: "image" as const,
+    contextId: ComposerContextId.make("image_copied"),
+    label: "a.png",
+    attachmentId: "a",
+    name: "a.png",
+    mimeType: "image/png",
+    sizeBytes: 1,
+  };
+  const fragment = encodeComposerContextFragment({
+    version: 1,
+    source: { environmentId: EnvironmentId.make("env-1") },
+    records: [picture],
+  })!;
+  await using screen = await render(
+    <Composer
+      value="ok"
+      richTextEnabled
+      skills={[]}
+      readUnnamedPictures={() => shown}
+      onMovePictures={({ pictureIds, joins }) => {
+        moves.push(`${joins ? "+" : "-"}${pictureIds.join()}`);
+        shown = joins ? [...shown, ...pictureIds] : shown.filter((id) => !pictureIds.includes(id));
+      }}
+      importContextFragment={() => {
+        shown = [...shown, "image_pasted"];
+        return new Map([["image_copied", "image_pasted"]]);
+      }}
+    />,
+  );
+  const editor = editorIn(screen.container);
+  const undo = "{Control>}z{/Control}";
+  const redo = "{Control>}{Shift>}z{/Shift}{/Control}";
+  const deleteAll = "{Control>}a{/Control}{Delete}";
+  const press = async (keys: string) => {
+    moves.length = 0;
+    await userEvent.keyboard(keys);
+    return [serializeEditorDoc(editor.state.doc).value, ...moves];
   };
   await act(() => editor.commands.focus("end"));
   await expect.poll(() => editor.view.hasFocus()).toBe(true);
-  await userEvent.keyboard("{Control>}{Backspace}{/Control}");
-  expect(last()).toEqual({ value: "", history: undefined, tookEverything: false });
-  await userEvent.keyboard("{Control>}z{/Control}");
-  expect(last()).toEqual({ value: "word", history: "undo", tookEverything: false });
-  await userEvent.keyboard("{Control>}a{/Control}{Delete}");
-  expect(last()).toEqual({ value: "", history: undefined, tookEverything: true });
-  await userEvent.keyboard("{Control>}z{/Control}");
-  await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
-  expect(last()).toEqual({ value: "", history: "redo", tookEverything: false });
+
+  expect(await press("{Control>}{Backspace}{/Control}")).toEqual([""]);
+  expect(await press(undo)).toEqual(["ok"]);
+  expect(await press(deleteAll)).toEqual(["", "-image_a"]);
+  // The same words again, now without the picture: undo leaves it away.
+  await press("ok");
+  expect(await press(deleteAll)).toEqual([""]);
+  expect(await press(undo)).toEqual(["ok"]);
+  expect(await press(undo)).toEqual([""]);
+  expect(await press(undo)).toEqual(["ok", "+image_a"]);
+  expect(await press(redo)).toEqual(["", "-image_a"]);
+  await press(undo);
+
+  // A box with only a picture.
+  await act(() => editor.commands.setTextSelection(3));
+  expect(await press("{Control>}{Backspace}{/Control}")).toEqual([""]);
+  expect(await press(deleteAll)).toEqual(["", "-image_a"]);
+  expect(await press(undo)).toEqual(["", "+image_a"]);
+
+  for (const text of ["", "words"]) {
+    moves.length = 0;
+    await act(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      clipboardData.setData(COMPOSER_CONTEXT_CLIPBOARD_MIME, fragment);
+      editor.view.dom.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, cancelable: true }),
+      );
+    });
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(text);
+    expect(await press(undo)).toEqual(["", "-image_pasted"]);
+  }
 });
 
 describe("Markdown markers around styled text", () => {

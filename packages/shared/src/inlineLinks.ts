@@ -4,6 +4,8 @@ import { decodeString } from "micromark-util-decode-string";
 export interface InlineMarkdownLink {
   readonly start: number;
   readonly end: number;
+  readonly labelStart: number;
+  readonly labelEnd: number;
   readonly label: string;
   readonly destination: string;
 }
@@ -19,17 +21,23 @@ export function inlineMarkdownLinks(text: string): InlineMarkdownLink[] {
   );
   let images = 0;
   let label = "";
+  let labelStart = 0;
+  let labelEnd = 0;
   let destination = "";
   for (const [step, token] of events) {
     if (token.type === "image") images += step === "enter" ? 1 : -1;
     if (images > 0 || step === "enter") continue;
     const start = token.start.offset;
     const end = token.end.offset;
-    if (token.type === "labelText") label = decodeString(text.slice(start, end)).trim();
-    else if (token.type === "resourceDestinationString") {
+    if (token.type === "labelText") {
+      label = decodeString(text.slice(start, end)).trim();
+      labelStart = start;
+      labelEnd = end;
+    } else if (token.type === "resourceDestinationString") {
       destination = decodeString(text.slice(start, end));
     } else if (token.type === "link") {
-      if (label && destination) links.push({ start, end, label, destination });
+      if (label && destination)
+        links.push({ start, end, labelStart, labelEnd, label, destination });
       label = "";
       destination = "";
     }

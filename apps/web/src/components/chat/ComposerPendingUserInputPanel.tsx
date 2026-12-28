@@ -292,8 +292,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const optionsRef = useRef<HTMLDivElement>(null);
   const questionTextId = useId();
   const windowKey = questionDraftKey(threadRef.environmentId, threadRef.threadId, prompt.requestId);
-  const large = useQuestionWindows((windows) => windows[windowKey]) === true;
-  const setLarge = (next: boolean) => useQuestionWindows.setState({ [windowKey]: next });
+  // The panel's own window: a thread pop-out has its own keys and focus.
+  const ownerWindow = useOwnerWindow();
+  const ownerDocument = ownerWindow.document;
+  const large = useQuestionWindows((windows) => windows[windowKey]) === ownerWindow;
+  const setLarge = (next: boolean) =>
+    useQuestionWindows.setState({ [windowKey]: next ? ownerWindow : null });
   const [cardPlaces] = useState(() => new Map<string, number>());
   const [largePlaces] = useState(() => new Map<string, number>());
   // Keep question identity stable for its shortcut listener.
@@ -305,9 +309,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     activeQuestion?.options.map((option) =>
       progress.selectedOptionValues.includes(option.value ?? option.label),
     ) ?? [];
-
-  // The panel's own window: a thread pop-out has its own keys and focus.
-  const ownerDocument = useOwnerWindow().document;
 
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
@@ -323,8 +324,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     if (useQuestionWindows.getState()[windowKey] !== undefined) return;
     const focused = ownerDocument.activeElement;
     const typesElsewhere = isEditableFocused(focused) && !isComposerEditorElement(focused);
-    useQuestionWindows.setState({ [windowKey]: !typesElsewhere });
-  }, [opensAsWindow, backgroundThread, windowKey, ownerDocument]);
+    useQuestionWindows.setState({ [windowKey]: typesElsewhere ? null : ownerWindow });
+  }, [opensAsWindow, backgroundThread, windowKey, ownerWindow, ownerDocument]);
   const shortcutOptionCount =
     activeQuestion && !responseDisabled && !backgroundThread
       ? Math.min(activeQuestion.options.length, 9)

@@ -26,6 +26,7 @@ import {
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { toastManager } from "../ui/toast";
+import type { RetainedAttachmentContextPayloads } from "./composerContextUndo";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { useComposerContextImport } from "./useComposerContextImport";
 
@@ -70,6 +71,7 @@ it.each([
   { kind: "file", edit: "delete" },
   { kind: "image", edit: "delete" },
   { kind: "image", edit: "retain" },
+  { kind: "image", edit: "take-unnamed" },
   { kind: "file", edit: "undo" },
   { kind: "file", edit: "retain" },
   { kind: "file", edit: "switch" },
@@ -158,6 +160,7 @@ it.each([
   const downloaded = deferred<Response>();
   const requested = deferred<void>();
   const settled = deferred<void>();
+  const takenPictures: RetainedAttachmentContextPayloads["takenPictures"] = new Map();
   const input = {
     environmentId: thread.environmentId,
     linkedEnvironments: new Map(),
@@ -170,6 +173,7 @@ it.each([
     pendingUserInputs: isQuestion ? [request] : [],
     composerContextRecords: new Map(),
     composerImages: [],
+    retainedPictures: { takenPictures, arrivingPictures: new Set<string>() },
     pendingThreadImportsRef: { current: new Map() },
     addComposerFilesToDraft: (files: Parameters<typeof store.addFiles>[1]) =>
       store.addFiles(target, files, { appendReference: !isQuestion }),
@@ -249,6 +253,8 @@ it.each([
     const remapped = importer.importContextRecords(
       annotated ? [attachment, annotation] : [attachment],
       sourceEnvironmentId,
+      undefined,
+      edit === "take-unnamed" ? new Set([contextId]) : undefined,
     );
     pastedContextId = remapped.get(contextId);
     pastedPrompt = formatInlineContextReference({
@@ -262,6 +268,10 @@ it.each([
   });
   if (edit !== "cached") expect(pendingDraftWork.has(target)).toBe(true);
   await act(() => {
+    if (edit === "take-unnamed") {
+      expect(input.retainedPictures.arrivingPictures).toEqual(new Set([pastedContextId]));
+      takenPictures.set(pastedContextId!, null);
+    }
     if (edit === "delete" || edit === "delete-annotation" || edit === "undo") {
       store.setPrompt(target, "Keep this edit");
     }
@@ -313,6 +323,11 @@ it.each([
     return;
   }
   const draft = store.getComposerDraft(target)!;
+  if (edit === "take-unnamed") {
+    expect(draft.images).toEqual([]);
+    expect(takenPictures.get(pastedContextId!)).toMatchObject({ image: { name: "notes.txt" } });
+    return;
+  }
   expect(draft.prompt).toBe(
     edit === "delete" || edit === "delete-annotation" ? "Keep this edit" : pastedPrompt,
   );
@@ -394,6 +409,7 @@ it.each([
       pendingUserInputs: [],
       composerContextRecords: new Map(),
       composerImages: [],
+      retainedPictures: { takenPictures: new Map(), arrivingPictures: new Set() },
       pendingThreadImportsRef: { current: new Map() },
       addComposerFilesToDraft: (files: Parameters<typeof store.addFiles>[1]) =>
         store.addFiles(target, files, { appendReference: true }),
@@ -501,6 +517,7 @@ it.each([
       pendingUserInputs: [],
       composerContextRecords: new Map(),
       composerImages: [],
+      retainedPictures: { takenPictures: new Map(), arrivingPictures: new Set() },
       pendingThreadImportsRef: { current: new Map() },
       addComposerFilesToDraft: (
         files: Parameters<typeof store.addFiles>[1],

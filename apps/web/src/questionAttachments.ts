@@ -65,8 +65,8 @@ import { toastManager } from "./components/ui/toast";
  */
 export const useQuestionPlaces = create<Record<string, "open" | "closed" | "folded">>(() => ({}));
 
-/** Whether an open question has its own window, by `questionDraftKey`. Unset, it was never open. */
-export const useQuestionWindows = create<Record<string, boolean>>(() => ({}));
+/** The app window that shows a question large, by `questionDraftKey`. Unset, none ever did. */
+export const useQuestionWindows = create<Record<string, Window | null>>(() => ({}));
 
 // Tracks pending question requests observed open so off-screen voice commits ignore requests
 // that resolved after the user switched threads.
