@@ -130,8 +130,8 @@ describe("tables in the message box", () => {
     ],
     ["tabbed text", "a\tb|c\n1\t2\n", "", "| a | b\\|c |\n| --- | --- |\n| 1 | 2 |\n"],
     ["Markdown", "|a|b|\n|-|-|\n|1|2|", "", SMALL],
-    ["code", "int\ta;\nint\tb;", "", "int\ta;\nint\tb;"],
-    ["code with tabs in front", "\ta\tb\n\tc\td", "", "\ta\tb\n\tc\td"],
+    ["code", "var\tx = 1\nvar\ty = 2", "", "var\tx = 1\nvar\ty = 2"],
+    ["code with tabs in front", "a\tb\n\tc", "", "a\tb\n\tc"],
     [
       "a code view",
       "1\tif x\n2\tpass",
@@ -154,6 +154,21 @@ describe("tables in the message box", () => {
     await userEvent.keyboard("{End}");
     paste("2\n3");
     await markdown().toBe("| a | b |  |\n| --- | --- | --- |\n| 12<br>3 | x | y |\n|  | z | w |\n");
+    await userEvent.click(cell("w"));
+    await userEvent.keyboard("{End}");
+    paste("var\tx = 1\nvar\ty = 2");
+    await markdown().toBe(
+      "| a | b |  |\n| --- | --- | --- |\n| 12<br>3 | x | y |\n|  | z | wvar\tx = 1<br>var\ty = 2 |\n",
+    );
+  });
+
+  it("goes into the first of several marked cells with Enter instead of sending", async () => {
+    await using _screen = await render(<MessageBox value={SMALL} />);
+    await userEvent.click(cell("2"));
+    await userEvent.click(cell("1"), { modifiers: ["Shift"] });
+    await expect.poll(() => document.querySelectorAll(".selectedCell").length).toBe(2);
+    await userEvent.keyboard("{Enter}x");
+    await markdown().toBe("| a | b |\n| --- | --- |\n| x1 | 2 |\n");
   });
 
   it("makes one of a typed head with Enter behind its line of dashes", async () => {

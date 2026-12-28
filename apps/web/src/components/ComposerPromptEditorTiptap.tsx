@@ -23,7 +23,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { useGT } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
 import { CellSelection } from "@tiptap/pm/tables";
-import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction, redoDepth } from "@tiptap/pm/history";
 import {
   AllSelection,
   EditorState,
@@ -247,6 +247,8 @@ export interface ComposerPromptEditorHandle {
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
+  /** Puts text in at the caret, as a paste does. */
+  insertText: (text: string) => boolean;
   /**
    * Lets undo take pictures away again that joined the draft from outside the box, together with
    * the text that is about to be set.
@@ -298,6 +300,8 @@ export interface ComposerPromptEditorProps {
         unnamed: ReadonlySet<string>,
       ) => ReadonlyMap<string, string>)
     | undefined;
+  /** Files pasted with their labels leave with an undo or discard, not with their labels. */
+  movesPastedFiles?: boolean | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   disabled: boolean;
   workspaceUnavailable?: boolean;
@@ -865,8 +869,10 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     const from = removeOnCancel.before && doc.textBetween(pos - 1, pos) === " " ? pos - 1 : pos;
     const to = removeOnCancel.after && doc.textBetween(end, end + 1) === " " ? end + 1 : end;
     // A read-only composer (dictation) can still receive a new citation, so Cancel must undo it.
-    const chain = editor.chain();
-    (editor.isEditable ? chain.focus() : chain).deleteRange({ from, to }).run();
+    editor.commands.deleteRange({ from, to });
+    // Or the box would open by itself when undo brings the quote back.
+    commentContext.onOpenChange(citeKey, false);
+    if (editor.isEditable) editor.view.focus();
   };
 
   const sentRef = useRef(false);
@@ -880,9 +886,13 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       if (sent) editor.view.focus();
       return;
     }
-    const caret = caretBehindChip(editor.state.doc, pos);
+    // Tiptap's own focus command waits a frame, and the keys until then would be lost.
+    editor.view.focus();
+    const { tr } = editor.state;
+    tr.setSelection(TextSelection.create(tr.doc, caretBehindChip(tr.doc, pos)));
     // The send's controlled rewrite may still be pending; emitting this caret move would restore the old prompt.
-    editor.chain().setMeta(SILENT_SELECTION_META, sent).focus(caret).run();
+    editor.view.dispatch(tr.setMeta(SILENT_SELECTION_META, sent));
+    revealCaretOnceDrawn(editor);
   };
 
   return (
@@ -1717,6 +1727,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    movesPastedFiles: props.movesPastedFiles,
     listAssist,
     hasSuggestions: suggestionListId !== undefined,
     isSuggesting: activeSuggestionId !== undefined,
@@ -1887,6 +1898,13 @@ function ComposerPromptEditorTiptapInner(
 
   const capturedPastes = useRef(new WeakMap<ClipboardEvent, PastedComposerClipboard>());
 
+  const importPasted = (paste: PastedComposerClipboard) =>
+    importPastedComposerText(
+      paste,
+      readCallbacks().importContextFragment,
+      readCallbacks().movesPastedFiles,
+    );
+
   /** `newLineAt` inserts on a fresh line created at that block boundary, in the same undo step. */
   const insertClipboardText = (
     view: EditorView,
@@ -1896,7 +1914,7 @@ function ComposerPromptEditorTiptapInner(
     const { text: pastedText } = paste;
     if (!pastedText) {
       if (!paste.context?.records.length) return false;
-      const { pictureIds } = importPastedComposerText(paste, readCallbacks().importContextFragment);
+      const { pictureIds } = importPasted(paste);
       view.dispatch(moveDraftPictures(view.state.tr, { pictureIds, joins: true }));
       return true;
     }
@@ -1930,7 +1948,7 @@ function ComposerPromptEditorTiptapInner(
       );
       return true;
     }
-    const imported = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    const imported = importPasted(paste);
     let { text } = imported;
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>
@@ -2056,6 +2074,7 @@ function ComposerPromptEditorTiptapInner(
     }
     return true;
   };
+  const insertClipboardTextStable = useStableCallback(insertClipboardText);
 
   const editor = useEditor(
     {
@@ -2115,6 +2134,17 @@ function ComposerPromptEditorTiptapInner(
             view.state.selection instanceof AllSelection
           ) {
             view.dispatch(view.state.tr.setMeta(DELETES_ALL_META, true));
+            return true;
+          }
+          // Without a redo left, the key would fall through to Ctrl+Z.
+          if (
+            event.shiftKey &&
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            event.key.toLowerCase() === "z" &&
+            redoDepth(view.state) === 0
+          ) {
+            event.preventDefault();
             return true;
           }
           // An open list gets the arrows before anything that would move the caret.
@@ -3037,6 +3067,10 @@ function ComposerPromptEditorTiptapInner(
         );
         return true;
       },
+      insertText: (text) =>
+        editor?.isDestroyed === false &&
+        editor.isEditable &&
+        insertClipboardTextStable(editor.view, { text, context: null, hasCopiedContext: false }),
       readSelectionRange: () => {
         readSnapshot();
         return selectionRangeRef.current;

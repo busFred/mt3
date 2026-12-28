@@ -77,11 +77,17 @@ export function ListNumberWindow({
 }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const focusText = () => {
+    if (!editor.isDestroyed) editor.view.focus();
+  };
   return (
     <Popover
       open={asked !== null}
-      onOpenChange={(open) => {
-        if (!open) close();
+      onOpenChange={(open, { reason }) => {
+        if (open) return;
+        close();
+        // Closing takes a moment, in which the next keys already belong to the text.
+        if (reason === "escape-key") focusText();
       }}
     >
       <PopoverPopup
@@ -96,7 +102,7 @@ export function ListNumberWindow({
           return inputRef.current;
         }}
         finalFocus={() => {
-          if (!editor.isDestroyed) editor.view.focus();
+          focusText();
           return false;
         }}
       >
@@ -109,6 +115,7 @@ export function ListNumberWindow({
             const number = Number(inputRef.current?.value);
             if (asked && Number.isInteger(number)) setNumber(editor, asked.itemPos, number);
             close();
+            focusText();
           }}
           onKeyDown={(event) => {
             if (event.key !== "Escape") event.stopPropagation();

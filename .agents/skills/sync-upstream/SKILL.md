@@ -897,7 +897,8 @@ git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 its description window opens before the picture is ready; what is typed there is never lost, whatever
 happens to the picture. A picture can be named again from the `@` list, where the message's pictures come
 first, and from the right-click menu of its tile, which has no entry to remove it. "Replace picture…" there
-swaps every label of it in one undo step, also in the comments on quotes. Expect passing tests and three lines:
+swaps every label of it in one undo step, also in the comments on quotes, and "Edit description…" opens the
+comment when only that names the picture. Expect passing tests and three lines:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pictures removed with the x|described while it is prepared|Replace picture reaches"
@@ -906,19 +907,20 @@ grep -n 'matchPictures(pictures, pathTriggerQuery)' apps/web/src/components/chat
 grep -n 'Name it here in the text' apps/web/src/components/chat/pictureMenu.ts
 ```
 
-**The comment on a quote is a small message box** (`CitationCommentField`): the tool row on top of it, the `@`
-list, and pasted pictures and files, which belong to the message, count in its numbers, come and go with undo
-and leave with a discarded comment, also the files of an answer to a question, which no words name. Its corner changes the size, never beyond the window, and each computer
-remembers it. The comment stays inside the quote's link with no new field, so everything that asks what a text
-names must use `collectNamedContextReferences`, and what shows or searches a comment never shows link syntax.
-A picture's description has the `@` list and takes pasted pictures too, but only as words such as
-`picture 3`: a label is one line of plain text, also on the phones, so it has no tool row. Near its limit
-(`wordsThatFit`) only what is put in gets shorter, never the words that stood there. Expect passing
-tests and three files:
+**The comment on a quote is a small message box** (`CitationCommentField`): the tool row on top of it, the `@` list, and
+pasted pictures and files, which belong to the message, count in its numbers, come and go with undo and leave with a
+discarded comment, also the files of an answer to a question, which no words name. A file that goes in by its path stays
+in the comment too. Undo of a discard brings the quote back without its box. Its corner changes the size, never beyond
+the window, and each computer remembers it. The comment stays inside the quote's link with no new field, so everything
+that asks what a text names must use `collectNamedContextReferences`, and what shows or searches a comment never shows
+link syntax. A picture's description has the `@` list and takes pasted pictures too, but only as words such as
+`picture 3`: a label is one line of plain text, also on the phones, so it has no tool row. Near its limit (`wordsThatFit`) only
+what is put in gets shorter, never the words that stood there. Expect passing tests and three files:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t "into the comment on a quote|nearly full description"
 vp test run packages/shared/src/composerContextReferences.test.ts apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx
+vp test run apps/web/src/components/ComposerPromptEditorTiptap.citationDraft.browser.test.tsx
 git grep -lF 'useNoteMentions({' -- apps/web/src/components/chat ':!*OptionNoteBox*'
 ```
 
@@ -1532,8 +1534,9 @@ picture put over a marked label takes over the words, and one undo brings the ol
 may be 4,000 characters long (`PICTURE_WORDS_MAX_CHARS`, also in the pattern that reads a label), with a count
 below the field from 80 percent on; a longer paste keeps what fits. They wrap in a field that grows and can
 be dragged larger, and stand in full in the message box and the sent message; only a long file name is cut.
-Apps from before read 512 characters and take a longer label for ordinary text. After Save or Enter the caret
-stands behind the label, in sight. Opening the picture large, or a click
+Apps from before read 512 characters and take a longer label for ordinary text. After Save, Enter
+or Escape the caret stands behind the label, in sight, within the same key event, so the next keys are never
+lost to the closing window. Opening the picture large, or a click
 elsewhere, never loses what was typed; Escape leaves the old words. A file
 name that is only an id reads "Picture 1". The agent reads the words and the picture's number, and gets the
 pictures in that order. In the answer to a question too, where the agent reads the words and which attached
@@ -1549,21 +1552,26 @@ full, wrapping with the text, a quote's first words before them in small gray, w
 at the end on mouse rest or while the caret is inside. A click or an arrow key goes into the words, a plain text
 field (`LabelWords`); Enter or Escape leaves it, Backspace at its start does nothing. The pencil and a double click
 open the box as before, the only place for a comment with formatting or pictures. One edit is one undo step.
-Without words a label shows its name and the pencil. Expect passing tests:
+Without words a label shows its name and the pencil. A label pasted into another one gives only its words.
+Expect passing tests:
 
 ```bash
-vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx -t 'where they stand|pasted lines'
+vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx -t 'where they stand|pasted lines|copied label'
 ```
 
-**The message box has tables:** a button after the lists, and pasted tables of web pages, spreadsheets and
-Markdown; code with tabs stays text. Tab goes through the cells and adds a row at the end, Enter breaks the line in
-a cell and does not send, and strips with + and a right-click change the size, "Remove" rows apart from "Add" rows.
-Each is one undo step. The message holds a Markdown table with `<br>` and `\|`, and a sent one breaks its lines
-there too. Expect passing tests:
+**The message box has tables:** a button after the lists, and pasted tables of web pages, spreadsheets and Markdown.
+Text with tabs alone is a table only when nothing in it looks like code (`LOOKS_LIKE_CODE`): in doubt it stays text,
+also inside a cell. Tab goes through the cells and adds a row at the end, Enter breaks the line in a cell and does not
+send, with several cells marked it goes into the first, and strips with + and a right-click change the size, "Remove"
+rows apart from "Add" rows. Each is one undo step. The message holds a Markdown table with `<br>` and `\|`, and a sent
+one breaks its lines there too. The shared reader of labels takes the `\|` back before it cleans and counts the words.
+Expect passing tests:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerTables.browser.test.tsx apps/web/src/components/ChatView.browser.test.tsx -t 'table'
 vp test run apps/web/src/markdown/wordsHast.test.ts -t 'table cells of user messages'
+vp test run apps/web/src/composer-rich-text-doc.test.ts -t 'table'
+vp test run packages/shared/src/composerContextReferences.test.ts -t 'pipe in a table cell'
 ```
 
 **Send and stop are plain squares** of 28 px in the VS Code-like layout: send has the text color with the

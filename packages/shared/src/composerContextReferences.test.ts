@@ -7,10 +7,13 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
   formatComposerContextHref,
+  formatComposerContextReference,
   isImageReferencesOnly,
   parseComposerContextHref,
   attachmentsInPictureOrder,
+  PICTURE_WORDS_MAX_CHARS,
   projectComposerContextForProvider,
+  replaceComposerContextReferences,
   restoreAttachmentOnlyBootstrapPrompt,
   sanitizeComposerContextLabel,
   stripAttachmentOnlyBootstrapPrompt,
@@ -208,6 +211,23 @@ describe("provider projection", () => {
     expect(
       projectComposerContextForProvider({ text: text.split(" is ")[0]!, records: [records[2]!] }),
     ).not.toContain("picture:");
+  });
+
+  it("reads a label with a pipe in a table cell, and keeps the cell whole for the agent", () => {
+    const cell = (label: string) => `| ![${label}](t3-context://v1/image/image_a) | b |`;
+    expect(collectComposerContextReferences(cell("A \\|B"))[0]?.label).toBe("A |B");
+    expect(projectComposerContextForProvider({ text: cell("A \\|B"), records: [] })).toContain(
+      "| [Image: A \\|B; ref=image_a] | b |",
+    );
+    expect(
+      replaceComposerContextReferences(cell("A \\|B"), (reference) =>
+        formatComposerContextReference({ ...reference, contextId: ctx("image_b") }),
+      ),
+    ).toBe(cell("A \\|B").replace("image_a", "image_b"));
+    const full = "\\|".repeat(PICTURE_WORDS_MAX_CHARS);
+    expect(collectComposerContextReferences(cell(full))[0]?.label).toHaveLength(
+      PICTURE_WORDS_MAX_CHARS,
+    );
   });
 
   it("expands assistant citations with and without context references", () => {

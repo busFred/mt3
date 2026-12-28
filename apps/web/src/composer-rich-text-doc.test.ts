@@ -24,6 +24,7 @@ import {
   flatToPm,
   markdownToFlat,
   pmToFlat,
+  serializedMarkdownOffset,
   serializeEditorDoc,
   serializeSelection,
   skillChipReplacements,
@@ -881,6 +882,29 @@ describe("tables", () => {
         );
       }
     });
+  });
+
+  it("breaks a cell's line at <br>, but not in code", () => {
+    const value = "| `x <br> y`<br>z |\n| --- |\n";
+    expect(build(value).firstChild!.textBetween(0, 14, "", "/")).toBe("x <br> y/z");
+    expect(serializeEditorDoc(build(value)).value).toBe(value);
+  });
+
+  it("reads as many backslashes before a | as were written", () => {
+    const text = "\\| \\\\| \\\\\\| `\\|`";
+    const [table] = buildTiptapContent("| x |\n| --- |\n", () => null);
+    const typed = JSON.parse(
+      JSON.stringify({ type: "doc", content: [table] }).replace('"x"', JSON.stringify(text)),
+    );
+    const { value } = serializeEditorDoc(ProseMirrorNode.fromJSON(schema, typed));
+    expect(build(value).textContent).toBe(text.replaceAll("`", ""));
+  });
+
+  it("keeps the caret in the text below a table that was written more tightly", () => {
+    const value = "|a|b|\n|-|-|\n|1|2|\n\nend";
+    const { value: written } = serializeEditorDoc(build(value));
+    expect(serializedMarkdownOffset(value, written, value.length)).toBe(written.length);
+    expect(serializedMarkdownOffset(value, written, value.length - 2)).toBe(written.length - 2);
   });
 
   it("reads a table that stands close to its text, and keeps the cells its head has no place for", () => {

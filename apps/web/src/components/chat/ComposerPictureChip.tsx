@@ -113,11 +113,16 @@ export function ComposerPictureChip({
       edits?.rename(next || label, newPictures);
     }
   };
-  const savedRef = useRef(false);
+  // Closing takes a moment, in which the next keys already belong to the text.
+  const leftRef = useRef(false);
+  const leave = (skipOthers = false) => {
+    leftRef.current = true;
+    setOpen(false, skipOthers);
+    if (!hidden) edits?.focusBehind();
+  };
   const save = () => {
-    savedRef.current = true;
     rename();
-    setOpen(false);
+    leave();
   };
 
   const openWindow = () => {
@@ -202,11 +207,13 @@ export function ComposerPictureChip({
               cancel();
               return;
             }
+            if (leftRef.current) return;
             if (!next && reason !== "escape-key") rename();
             const dropped = next ? [] : takeNewPictures();
             if (dropped.length > 0)
               movePicturesRef.current?.({ pictureIds: dropped, joins: false }, "");
-            setOpen(next, reason === "escape-key");
+            if (reason === "escape-key") leave(true);
+            else setOpen(next);
           }}
         >
           <PopoverPopup
@@ -220,6 +227,7 @@ export function ComposerPictureChip({
               if (enlarged) setEnlarged(false);
             }}
             initialFocus={() => {
+              leftRef.current = false;
               const input = inputRef.current;
               // A file name is there to be typed over, words are there to go on with.
               if (hasOwnWords) input?.setSelectionRange(label.length, label.length);
@@ -227,9 +235,7 @@ export function ComposerPictureChip({
               return input;
             }}
             finalFocus={() => {
-              const saved = savedRef.current;
-              savedRef.current = false;
-              if (!hidden) (saved ? edits.focusBehind : edits.focusText)();
+              if (!hidden && !leftRef.current) edits.focusText();
               return false;
             }}
             onPointerDown={(event) => event.stopPropagation()}

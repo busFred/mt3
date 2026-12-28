@@ -199,6 +199,28 @@ it("takes pasted lines as words of a label, and gives an emptied picture its fil
   await markdown().toBe(`the ${link("button", "one")}`);
 });
 
+it("takes only the words of a copied label into another one", async () => {
+  const { MessageBox } = setup(`the ${link("button", "one")}`);
+  await using _view = await render(<MessageBox />);
+  const pasteLabels = (field: Element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", ` of ${link("the menu", "two")}`);
+    field.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+  };
+  const words = page.getByRole("textbox", { name: "Description" });
+  await userEvent.click(words);
+  await userEvent.keyboard("{End}");
+  pasteLabels(words.element());
+  await markdown().toBe(`the ${link("button of the menu", "one")}`);
+  await page.getByRole("button", { name: "Edit description" }).click();
+  const field = page.getByRole("dialog").getByRole("textbox", { name: "Description" });
+  await expect.element(field).toHaveFocus();
+  pasteLabels(field.element());
+  await expect.element(field).toHaveValue("button of the menu of the menu");
+});
+
 it("changes the words in the label's window with Enter, and not with Escape", async () => {
   const { MessageBox, actions } = setup(`the ${link("button", "one")} here`);
   await using _view = await render(<MessageBox />);
@@ -206,19 +228,21 @@ it("changes the words in the label's window with Enter, and not with Escape", as
   await pencil.click();
   const field = page.getByRole("dialog").getByRole("textbox", { name: "Description" });
   await expect.element(field).toHaveFocus();
-  await userEvent.keyboard("other{Escape}");
-  await markdown().toBe(`the ${link("button", "one")} here`);
+  // The key right behind Escape or Enter is for the text, though the window is still closing.
+  await userEvent.keyboard("other{Escape}!");
+  await markdown().toBe(`the ${link("button", "one")}! here`);
   await expect.element(field).not.toBeInTheDocument();
   await pencil.click();
   await expect.element(field).toHaveValue("button");
-  await userEvent.keyboard(" that closes{Enter}");
-  await markdown().toBe(`the ${link("button that closes", "one")} here`);
-  await expect.element(text()).toHaveFocus();
+  await userEvent.keyboard(" that closes{Enter}?");
+  await markdown().toBe(`the ${link("button that closes", "one")}?! here`);
   await undo();
-  await markdown().toBe(`the ${link("button", "one")} here`);
+  await markdown().toBe(`the ${link("button that closes", "one")}! here`);
+  await undo();
+  await markdown().toBe(`the ${link("button", "one")}! here`);
   await pencil.click();
   await page.getByRole("button", { name: "Remove" }).click();
-  await markdown().toBe("the button here");
+  await markdown().toBe("the button! here");
   expect(actions.retirePicture).toHaveBeenCalledWith("image_one" as ComposerContextId);
   expect(actions.expandImage).not.toHaveBeenCalled();
 });

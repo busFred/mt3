@@ -491,7 +491,8 @@ export function AssistantCitationChip({
                           (activeElement !== null &&
                             commentPopupRef.current?.contains(activeElement))
                         ) {
-                          commentEditor.onRestoreFocus?.();
+                          // React drops focus events while it takes the popup away.
+                          queueMicrotask(() => commentEditor.onRestoreFocus?.());
                         }
                         return false;
                       }

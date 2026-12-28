@@ -1197,7 +1197,7 @@ it("pastes oversized local files as path chips in full access and keeps the limi
     type: "application/x-7z-compressed",
   });
   Object.defineProperty(archive, "size", { value: 51 * 1024 * 1024 });
-  const dispatchFilePaste = (files: File[]) => {
+  const dispatchFilePaste = (files: File[], target = editor) => {
     const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
       value: {
@@ -1213,7 +1213,7 @@ it("pastes oversized local files as path chips in full access and keeps the limi
           format === "text/plain" ? files.map((file) => file.name).join("\n") : "",
       },
     });
-    editor.element().dispatchEvent(event);
+    target.element().dispatchEvent(event);
   };
 
   {
@@ -1261,6 +1261,35 @@ it("pastes oversized local files as path chips in full access and keeps the limi
   await vi.waitFor(() =>
     expect(readComposerDraftPrompt(threadRef)).toMatch(
       /^check this \[note\.txt\]\(t3-context:\/\/v1\/file\/[^)]+\) \[Fight Night Round 3 \(USA\)\.7z\]\(\/tmp\/Fight%20Night%20Round%203%20%28USA%29\.7z\) please$/,
+    ),
+  );
+  await act(() => {
+    useComposerDraftStore.getState().clearComposerContent(threadRef);
+  });
+
+  // In the comment on a quote the path stays there.
+  await act(() => {
+    useComposerDraftStore.getState().setPrompt(threadRef, `See ${quoteOf(threadRef)} `);
+  });
+  await userEvent.click(page.getByRole("button", { name: /to citation/ }));
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await expect.element(comment).toHaveFocus();
+  await userEvent.keyboard("As in");
+  {
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getPathForFile: (file: File) => `/tmp/${file.name}`,
+      getWindowZoomFactor: () => 1,
+    });
+    await act(() => {
+      dispatchFilePaste([archive], comment);
+    });
+  }
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(readComposerDraftPrompt(threadRef)).toBe(
+      `See ${quoteOf(threadRef, "As in [Fight Night Round 3 (USA).7z](/tmp/Fight%20Night%20Round%203%20%28USA%29.7z)")} `,
     ),
   );
   await act(() => {
@@ -3363,15 +3392,21 @@ it("a picture pasted into the comment on a quote comes and goes with it, and is 
   await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
   await userEvent.keyboard("{Enter}");
   await expect.element(comment).not.toBeInTheDocument();
-  const named = quoteOf(
-    threadRef,
-    `Not like ![one.png](t3-context://v1/image/image_${draft()!.images[0]!.id})`,
-  );
-  await vi.waitFor(() => expect(draft()?.prompt).toBe(`See ${named} `));
+  const id = draft()!.images[0]!.id;
+  const named = (words: string, behind = "") =>
+    quoteOf(threadRef, `Not like ![${words}](t3-context://v1/image/image_${id})${behind}`);
+  await vi.waitFor(() => expect(draft()?.prompt).toBe(`See ${named("one.png")} `));
   await undo();
   await vi.waitFor(() => expect(pictures()).toEqual([]));
   await redo();
   await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
+
+  await userEvent.click(page.getByRole("button", { name: /^Preview/ }), { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Edit description…" }));
+  await expect.element(page.getByRole("textbox", { name: "Description" }).last()).toHaveFocus();
+  await userEvent.keyboard("the menu{Enter}!{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(draft()?.prompt).toBe(`See ${named("the menu", "!")} `));
 
   await userEvent.click(edit);
   await expect.element(comment).toHaveFocus();
@@ -3387,7 +3422,7 @@ it("a picture pasted into the comment on a quote comes and goes with it, and is 
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "message.dispatch",
-        text: `See ${named}`,
+        text: `See ${named("the menu", "!")}`,
         attachments: [expect.objectContaining({ name: "one.png" })],
         context: expect.objectContaining({
           records: [expect.objectContaining({ kind: "image", name: "one.png" })],
@@ -3413,15 +3448,33 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   using _uploads = acceptAttachmentUploads();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const box = page.getByTestId("composer-editor");
+  const pdf = (name: string) => new File([name], name, { type: "application/pdf" });
+  await userEvent.click(box);
+  dropFiles(box.element(), [pdf("copied.pdf")]);
+  await expect.element(box).toHaveTextContent("copied.pdf");
+  const copied = new DataTransfer();
+  await vi.waitFor(async () => {
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+    box
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("copy", { clipboardData: copied, bubbles: true, cancelable: true }),
+      );
+    expect(copied.getData("text/html")).toContain("data-t3-context-fragment");
+  });
+  await act(async () =>
+    useComposerDraftStore
+      .getState()
+      .clearComposerContent(scopeThreadRef(ENVIRONMENT_ID, thread.id)),
+  );
   askQuestion(thread, "Color");
   await expect.element(page.getByText("Color?")).toBeVisible();
-  const box = page.getByTestId("composer-editor");
   const comment = page.getByRole("textbox", { name: "Comment on selected text" });
   const files = () =>
     Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
       .filter(([key]) => key.includes("Color"))
       .flatMap(([, draft]) => draft.files.map(({ name }) => name));
-  const pdf = (name: string) => new File([name], name, { type: "application/pdf" });
   const openComment = async () => {
     await userEvent.click(page.getByRole("button", { name: /citation comment|to citation/ }));
     await expect.element(comment).toHaveFocus();
@@ -3445,6 +3498,20 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   await userEvent.keyboard("As in ");
   dropFiles(comment.element(), [pdf("with.pdf")]);
   await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "with.pdf"]));
+  await discard();
+  expect(files()).toEqual(["before.pdf"]);
+
+  await openComment();
+  comment
+    .element()
+    .dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
+    );
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "copied.pdf"]));
+  await undo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
+  await redo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "copied.pdf"]));
   await discard();
   expect(files()).toEqual(["before.pdf"]);
 

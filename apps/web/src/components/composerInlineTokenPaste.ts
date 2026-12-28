@@ -108,9 +108,13 @@ export function importPastedComposerText(
     fragment: ComposerContextClipboardFragment,
     unnamed: ReadonlySet<string>,
   ) => ReadonlyMap<string, string>,
+  movesFiles = false,
 ): {
   readonly text: string;
-  /** Pictures that join the draft with this paste, beside the text or named in it. */
+  /**
+   * Pictures that join the draft with this paste, beside the text or named in it. With `movesFiles`
+   * also the files.
+   */
   readonly pictureIds: ReadonlyArray<string>;
 } {
   const rewrittenIds =
@@ -120,7 +124,8 @@ export function importPastedComposerText(
     ...collectNamedContextReferences(pastedText).map(({ contextId }) => contextId),
   ]);
   const pictureIds = (fragment?.records ?? []).flatMap(({ kind, contextId }) => {
-    const id = kind === "image" && pasted.has(contextId) ? rewrittenIds?.get(contextId) : undefined;
+    const moves = kind === "image" || (movesFiles && kind === "file");
+    const id = moves && pasted.has(contextId) ? rewrittenIds?.get(contextId) : undefined;
     return id ? [id] : [];
   });
   if (!rewrittenIds || [...rewrittenIds.keys()].every((contextId) => unnamed.has(contextId))) {

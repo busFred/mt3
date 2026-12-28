@@ -215,6 +215,7 @@ function Field({
             contextRecords={tools?.contextRecords ?? NO_RECORDS}
             buildContextClipboardFragment={tools?.buildContextClipboardFragment}
             importContextFragment={tools?.importContextFragment}
+            movesPastedFiles={tools?.isAnswer}
             {...mentions?.listProps}
             isPathQueryActive={() => mentions?.isOpen ?? false}
             skills={[]}

@@ -153,6 +153,7 @@ export function useComposerAttachmentIntake(input: {
       readonly originTargetKey: string;
       readonly selection?: { start: number; end: number };
       readonly focus?: boolean;
+      readonly note?: ComposerPromptEditorHandle | undefined;
     },
   ) => Promise<{
     readonly insertedCount: number;
@@ -616,6 +617,7 @@ export function useComposerAttachmentIntake(input: {
         const promptBeforeInsert = promptRef.current;
         const fallbackResult = await insertLocalFileFallbackPaths(localPathFallbacks, {
           originTargetKey: attachmentTargetKey,
+          ...(options?.note ? { note: options.note } : {}),
           ...(selection === undefined ? {} : { selection }),
           ...(options?.focus === undefined ? {} : { focus: options.focus }),
         }).catch(() => ({ insertedCount: 0, failedEntries: localPathFallbacks, draftLeft: false }));

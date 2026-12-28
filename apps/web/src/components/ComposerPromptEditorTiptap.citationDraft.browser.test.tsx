@@ -9,7 +9,7 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import {
   ComposerPromptEditorTiptap as ComposerPromptEditor,
   type ComposerPromptEditorHandle,
@@ -149,9 +149,19 @@ it("keeps the following word whole when typing after a citation saved mid-text",
   );
   const comment = page.getByLabelText("Comment on selected text");
   await expect.element(comment).toHaveFocus();
-  await userEvent.keyboard("note{Enter}");
-  await expect.element(comment).not.toBeInTheDocument();
-  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  await userEvent.keyboard("note");
+  {
+    // The keys until the next frame would be lost, so the focus is back before one is drawn.
+    using _timers = fakeTimers();
+    await act(async () => {
+      comment
+        .element()
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        );
+    });
+    expect(document.activeElement).toBe(page.getByTestId("composer-editor").element());
+  }
   await userEvent.keyboard("x");
 
   await expect
@@ -201,4 +211,30 @@ it("keeps the citation comment open and draft intact when undoing past the comme
   // Redo in the comment field still restores the undone comment text.
   await userEvent.keyboard("{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}");
   await expect.poll(() => comment.element().textContent).toBe("ab");
+});
+
+it("redo takes a discarded quote away again after undo brought it back", async () => {
+  const editorRef = createRef<ComposerPromptEditorHandle>();
+  await using screen = await render(
+    <Composer question={false} editorRef={editorRef} initialPrompt="" />,
+  );
+  const box = page.getByTestId("composer-editor");
+  const prompt = (text: string) =>
+    expect.element(screen.getByRole("status")).toHaveAttribute("data-prompt", text);
+  await userEvent.click(box);
+  await userEvent.keyboard("draft");
+  await userEvent.click(screen.getByRole("button", { name: "Cite" }));
+  const comment = page.getByLabelText("Comment on selected text");
+  await expect.element(comment).toHaveFocus();
+  await userEvent.keyboard("words{Escape}");
+  await userEvent.click(page.getByRole("button", { name: "Discard" }));
+  await prompt("draft");
+  await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+  await prompt(`draft ${serializeAssistantCitation(citation)} `);
+  await expect.element(comment).not.toBeInTheDocument();
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}");
+  await prompt("draft");
+  // With nothing left to redo, the key does nothing.
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}!");
+  await prompt("draft!");
 });
