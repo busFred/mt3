@@ -31,6 +31,9 @@ and the newest `bd recall release-*` note first.
    Always run the packages' own tests, which no app's suite covers (v0.1.17-rev.7's first run
    failed in `packages/shared`): `vp run --parallel --concurrency-limit 3 --filter '!t3'
    --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/desktop' test`.
+   Run the whole web suite too, in halves as the workflow does: in `apps/web`,
+   `npx vp test run --shard 1/2` and `2/2`. `check:changed` misses some affected files
+   (v0.1.18-rev.4's first run failed on `markdown-clipboard.test.ts`).
 3. The release workflow runs the full suite and publishes nothing if a test fails, so a full
    local server run (about an hour here) is optional; ask the owner.
 4. If the extension submodule moved, push its branch first so the gitlink resolves.
@@ -56,6 +59,8 @@ branches, `gh run cancel <id>`, then move the tag:
 `git push origin :refs/tags/<tag>`, `git tag -f <tag> <fixed>`, push the tag again.
 Confirm first with `gh release view <tag>` that no release was created. Overwriting a published
 release is emergency-only; see `fork-sync-policy`.
+If only a step at GitHub failed (v0.1.18-rev.4: HTTP 500 while creating the release), keep the
+tag and run `gh run rerun <id> --failed`.
 
 **After it publishes:** `gh workflow disable release.yml` and `release-desktop.yml`, `gh variable delete PAUSE_NIGHTLY`,
 check `gh release view <tag>` (stable, not draft), and save `bd remember --key release-<version>`
