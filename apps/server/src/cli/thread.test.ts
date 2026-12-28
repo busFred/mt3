@@ -13,13 +13,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Runtime from "effect/Runtime";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import * as Command from "effect/cli/Command";
 import { vi } from "vite-plus/test";
-import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import { AcpMcpBridgeError, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -450,6 +451,68 @@ it.effect("send answers the question a thread waits on instead of queuing behind
       tool: "t3_thread_send",
       args: { threadId, message: "Start over", mode: "queue", freshContext: true },
     });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
+it.effect("send --from-program tells sent, sent before, waiting and an older server apart", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-program-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const calls: Array<readonly [string, unknown]> = [];
+    const send = (outcome: "sent" | "already_sent" | "waiting" | "older", ...flags: string[]) =>
+      Command.runWith(threadCommand, { version: "0.0.0" })([
+        "send",
+        "--base-dir",
+        baseDir,
+        ...flags,
+        threadId,
+        "Done",
+      ]).pipe(
+        provideToolSession((tool, args) => {
+          calls.push([tool, args]);
+          return outcome === "older"
+            ? Effect.fail(
+                new AcpMcpBridgeError({
+                  message: "refused",
+                  rpcError: { code: -32602, message: `Tool '${tool}' not found` },
+                }),
+              )
+            : Effect.succeed({ structuredContent: { threadId, outcome, runId: null } });
+        }),
+      );
+    const program = ["--from-program", "cluster", "--key", "job-7"];
+    yield* send("sent", ...program);
+    yield* send("already_sent", "--key", "job-7");
+    assert.deepStrictEqual(calls, [
+      ["t3_thread_send_once", { threadId, message: "Done", programName: "cluster", key: "job-7" }],
+      ["t3_thread_send_once", { threadId, message: "Done", key: "job-7" }],
+    ]);
+    const code = (error: object) => Runtime.getErrorExitCode(error);
+    assert.strictEqual(code(yield* Effect.flip(send("waiting", ...program))), 3);
+    calls.length = 0;
+    assert.strictEqual(code(yield* Effect.flip(send("older", ...program))), 4);
+    assert.lengthOf(calls, 1);
+    yield* Effect.flip(send("sent", "--from-program", "two\nlines"));
+    yield* Effect.flip(send("sent", "--fresh", ...program));
+    assert.lengthOf(calls, 1);
   }).pipe(
     Effect.scoped,
     Effect.provide(

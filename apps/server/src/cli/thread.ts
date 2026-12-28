@@ -15,6 +15,8 @@ import {
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadPullRequest,
   OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadSendOnceInput,
+  OrchestratorMcpThreadSendOnceResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   type OrchestratorMcpThreadDetail,
@@ -145,6 +147,32 @@ export class ThreadNeedsInputError extends Schema.TaggedError<ThreadNeedsInputEr
   }
 }
 
+/** The thread waits for the user, whose answer this message must not pass for. */
+export class ThreadWaitsForUserError extends Schema.TaggedError<ThreadWaitsForUserError>()(
+  "ThreadWaitsForUserError",
+  { threadId: ThreadId },
+) {
+  override readonly [Runtime.errorReported] = false;
+  override readonly [Runtime.errorExitCode] = 3;
+
+  override get message(): string {
+    return `Thread ${this.threadId} waits for the user's answer. Nothing was sent.`;
+  }
+}
+
+/** Without this a plain send would be the only way, and that one can count as the user's answer. */
+export class ThreadSendOnceMissingError extends Schema.TaggedError<ThreadSendOnceMissingError>()(
+  "ThreadSendOnceMissingError",
+  {},
+) {
+  override readonly [Runtime.errorReported] = false;
+  override readonly [Runtime.errorExitCode] = 4;
+
+  override get message(): string {
+    return "The running T3 Code server is too old for --from-program and --key. Nothing was sent. Update T3 Code, then retry.";
+  }
+}
+
 export class ThreadRunEndedError extends Schema.TaggedError<ThreadRunEndedError>()(
   "ThreadRunEndedError",
   { threadId: ThreadId, status: Schema.String, error: Schema.optional(Schema.String) },
@@ -158,6 +186,8 @@ export class ThreadRunEndedError extends Schema.TaggedError<ThreadRunEndedError>
 
 const ThreadCliError = Schema.Union([
   ThreadServerNotRunningError,
+  ThreadWaitsForUserError,
+  ThreadSendOnceMissingError,
   ThreadServerUnreachableError,
   ThreadToolFailedError,
   ThreadToolMissingError,
@@ -1322,6 +1352,36 @@ const answerPendingQuestion = Effect.fn("cli.thread.answerPendingQuestion")(func
   return requestId;
 });
 
+const decodeSendOnce = Schema.decodeEffect(OrchestratorMcpThreadSendOnceInput);
+
+const sendOnce = Effect.fn("cli.thread.sendOnce")(function* (
+  tools: ThreadTools,
+  input: OrchestratorMcpThreadSendOnceInput,
+  flags: { readonly wait: boolean; readonly json: boolean },
+) {
+  const { threadId } = input;
+  const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
+  const sent = yield* tools
+    .call("t3_thread_send_once", input, OrchestratorMcpThreadSendOnceResult)
+    .pipe(
+      Effect.catchTags({
+        ThreadToolMissingError: () => Effect.fail(new ThreadSendOnceMissingError()),
+      }),
+    );
+  if (sent.outcome === "waiting") return yield* new ThreadWaitsForUserError({ threadId });
+  if (flags.wait && sent.runId !== null) {
+    return yield* finishRun(tools, {
+      threadId,
+      runId: sent.runId,
+      json: flags.json,
+      followWakes,
+    });
+  }
+  yield* flags.json
+    ? printJson(sent)
+    : Console.log(sent.outcome === "sent" ? "Sent." : "Already sent.");
+});
+
 const threadSendCommand = Command.make("send", {
   ...projectLocationFlags,
   thread: threadArgument,
@@ -1332,18 +1392,53 @@ const threadSendCommand = Command.make("send", {
     ),
     Flag.withDefault(false),
   ),
+  fromProgram: Flag.String("from-program").pipe(
+    Flag.withDescription(
+      "Marks the message as sent by the program of this name. It is never taken as the user's answer: while the thread waits on a question or an approval, nothing is sent and the exit code is 3.",
+    ),
+    Flag.optional,
+  ),
+  key: Flag.String("key").pipe(
+    Flag.withDescription(
+      "Sends the message only once per thread and key, also after a restart. A second send does nothing and exits with 0. Like --from-program, it answers no question.",
+    ),
+    Flag.optional,
+  ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted. A thread waiting on a question gets it as the answer.",
+    "Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted. A thread waiting on a question gets it as the answer, unless --from-program or --key is given. Those need a running T3 Code of this version or newer; with an older one nothing is sent and the exit code is 4.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const threadId = yield* decodeThreadId(flags.thread);
       const message = yield* readMessageArgument(flags.message);
       const output = yield* readOutputSchema(flags.outputSchema);
+      if (Option.isSome(flags.fromProgram) || Option.isSome(flags.key)) {
+        if (flags.fresh || Option.isSome(flags.outputSchema)) {
+          return yield* new ThreadUsageError({
+            detail: "--fresh and --output-schema can't be used with --from-program or --key.",
+          });
+        }
+        const input = yield* decodeSendOnce({
+          threadId,
+          message,
+          ...(Option.isSome(flags.fromProgram) ? { programName: flags.fromProgram.value } : {}),
+          ...(Option.isSome(flags.key) ? { key: flags.key.value } : {}),
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ThreadUsageError({
+                detail:
+                  "--from-program takes a name of up to 60 characters on one line, and --key a text of up to 200.",
+                cause,
+              }),
+          ),
+        );
+        return yield* withThreadTools(flags, (tools) => sendOnce(tools, input, flags));
+      }
       yield* withThreadTools(
         flags,
         Effect.fn("cli.thread.send")(function* (tools) {

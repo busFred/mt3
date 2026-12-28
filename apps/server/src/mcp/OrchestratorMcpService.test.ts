@@ -33,6 +33,7 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
+  withMessageSenderNote,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
@@ -501,6 +502,8 @@ const layerIsolatedMcpEnvironment = (options: {
   readonly settings?: TestServerSettingsInput;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly adapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
+  /** The database's file, for a test that starts the server again. */
+  readonly databasePath?: string;
   readonly wrapThreads?: (
     real: ThreadManagementService.ThreadManagementService["Service"],
   ) => ThreadManagementService.ThreadManagementService["Service"];
@@ -512,7 +515,11 @@ const layerIsolatedMcpEnvironment = (options: {
   const layerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: `t3-${options.name}-`,
   }).pipe(Layer.provide(NodeServices.layer));
-  const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
+  const layerDatabase = (
+    options.databasePath === undefined
+      ? SqlitePersistence.layerMemory
+      : SqlitePersistence.layerFromPath(options.databasePath)
+  ).pipe(Layer.provide(NodeServices.layer));
   const layerSettings = ServerSettings.layerTest(options.settings ?? {});
   const layerAdapters = ProviderAdapterRegistry.layerFromAdapters(options.adapters);
   const layerStores = Layer.mergeAll(
@@ -5209,6 +5216,108 @@ describe("OrchestratorMcpService thread stop", () => {
           assert.deepEqual(yield* interrupts(childThreadId), [expected]);
         }).pipe(Effect.provide(layerTest));
       }),
+  );
+
+  it.effect("a program's message is no answer, and goes out once per key", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("mcp-program-send");
+      const environment = layerIsolatedMcpEnvironment({
+        name: "mcp-program-send",
+        databasePath: `${cwd}/state.sqlite`,
+        adapters: [liveAdapter(cwd)],
+      });
+      // Each run of the command is another client.
+      const runs = ["one", "two"].map((name) => ({
+        ...client,
+        requestNamespace: `client:${name}`,
+        client: { ...client.client!, sessionId: name },
+      }));
+      const send = (run: number, key: string, message = "The job ended") =>
+        Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
+          service.sendOnceToThread(runs[run]!, { threadId, message, programName: 'job "7"', key }),
+        );
+      const messages = Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+        Effect.map(orchestrator.getThreadProjection(threadId), (thread) =>
+          thread.messages.filter(({ programName }) => programName !== undefined),
+        ),
+      );
+      const request = (
+        id: string,
+        status: "pending" | "resolved",
+        responseCapability:
+          | { readonly type: "message" }
+          | { readonly type: "live"; readonly providerSessionId: ProviderSessionId },
+      ) =>
+        Effect.gen(function* () {
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const now = yield* DateTime.now;
+          yield* projections.apply({
+            id: EventId.make(`${id}:${status}`),
+            type: "runtime-request.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: RuntimeRequestId.make(id),
+              nodeId: NodeId.make(`node:${id}`),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "user_input",
+              status,
+              responseCapability,
+              createdAt: now,
+              resolvedAt: status === "resolved" ? now : null,
+            },
+          });
+        });
+      const live = {
+        type: "live" as const,
+        providerSessionId: ProviderSessionId.make("session:question"),
+      };
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create"),
+          threadId,
+          projectId: ProjectId.make("project:mcp-program-send"),
+          title: "Program",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        // A card the agent does not wait on stays open, and is no reason to refuse.
+        yield* request("card", "pending", { type: "message" });
+        const both = yield* Effect.all([send(0, "k1"), send(1, "k1")], {
+          concurrency: "unbounded",
+        });
+        assert.deepEqual(both.map(({ outcome }) => outcome).toSorted(), ["already_sent", "sent"]);
+        const [message, ...others] = yield* messages;
+        assert.lengthOf(others, 0);
+        assert.equal(
+          withMessageSenderNote(message!, message!.text),
+          '[T3 Code: the program "job \\"7\\"" sent this message, not the user.]\n\nThe job ended',
+        );
+        const { runtimeRequests } = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(runtimeRequests.find(({ id }) => id === "card")?.status, "pending");
+
+        yield* request("question", "pending", live);
+        assert.equal((yield* send(0, "k2")).outcome, "waiting");
+        assert.equal((yield* send(0, "k1")).outcome, "already_sent");
+        assert.lengthOf(yield* messages, 1);
+        // What was refused can be sent with the same key later.
+        yield* request("question", "resolved", live);
+        assert.equal((yield* send(1, "k2")).outcome, "sent");
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(send(0, "k3", "/logout"))));
+      }).pipe(Effect.provide(environment));
+      yield* Effect.gen(function* () {
+        assert.equal((yield* send(0, "k2")).outcome, "already_sent");
+        assert.lengthOf(yield* messages, 2);
+      }).pipe(Effect.provide(environment));
+    }),
   );
 
   it.effect("t3_thread_send refuses a different message under a clientRequestId already used", () =>

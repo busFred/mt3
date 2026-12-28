@@ -27,6 +27,7 @@ import {
   isRunBeingEdited,
   isRunHeldForLater,
   isBlockingRuntimeRequest,
+  startsWithProviderCommand,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
@@ -56,6 +57,8 @@ import {
   type OrchestratorMcpListScheduledTasksInput,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadForceStopInput,
+  type OrchestratorMcpThreadSendOnceInput,
+  type OrchestratorMcpThreadSendOnceResult,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
   type OrchestratorMcpThreadListInput,
@@ -298,6 +301,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadSendInput,
   ) => Effect.Effect<OrchestratorMcpThreadSendResult, OrchestratorMcpFailure>;
+  readonly sendOnceToThread: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpThreadSendOnceInput,
+  ) => Effect.Effect<OrchestratorMcpThreadSendOnceResult, OrchestratorMcpFailure>;
   readonly waitForThread: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadWaitInput,
@@ -4855,6 +4862,61 @@ const make = Effect.gen(function* () {
           : {}),
       } satisfies OrchestratorMcpThreadSendResult;
     }),
+    sendOnceToThread: Effect.fn("OrchestratorMcpService.sendOnceToThread")(
+      function* (scope, input) {
+        if (scope.thread !== undefined) {
+          return yield* failure("invalid_request", "Agents send with t3_thread_send.");
+        }
+        if (startsWithProviderCommand(input.message)) {
+          return yield* failure(
+            "invalid_request",
+            "The message starts like a command. Put a word before it. Nothing was sent.",
+          );
+        }
+        const { limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
+        yield* assertTargetWithinLimits(limits, target.thread, scope.client);
+        yield* assertSendableThread(target.thread, undefined);
+        // Each run of the command is another client, so the key counts for the thread, not for it.
+        const once = `once:${stablePart(input.threadId)}:${stablePart(yield* requestKey(input.key))}`;
+        const { threadId } = input;
+        return yield* threadManagement
+          .sendToThread({
+            projectId: target.thread.projectId,
+            commandId: CommandId.make(`command:mcp:${once}`),
+            messageId: MessageId.make(`message:mcp:${once}`),
+            threadId,
+            ...(input.programName === undefined ? {} : { programName: input.programName }),
+            refuseWhileWaiting: true,
+            text: input.message,
+            attachments: [],
+            mode: "queue",
+            createdBy: "agent",
+            creationSource: "mcp",
+          })
+          .pipe(
+            Effect.map(({ dispatch, run }): OrchestratorMcpThreadSendOnceResult => ({
+              threadId,
+              outcome: dispatch.replayed === true ? "already_sent" : "sent",
+              runId: run.id,
+            })),
+            Effect.catchTags({
+              OrchestratorThreadWaitsForUserError: () =>
+                Effect.succeed({ threadId, outcome: "waiting" as const, runId: null }),
+              // It was sent; the user has taken it back since.
+              ThreadManagementDurableRunProjectionError: () =>
+                Effect.succeed({ threadId, outcome: "already_sent" as const, runId: null }),
+            }),
+            Effect.mapError((error) =>
+              isThreadManagementError(error)
+                ? threadManagementFailure(error)
+                : failure(
+                    "orchestration_error",
+                    `Unable to send to thread ${threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+            ),
+          );
+      },
+    ),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
       // Older linked peers send 50 s wait slices and treat invalid_request as terminal.

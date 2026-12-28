@@ -31,6 +31,8 @@ import {
   OrchestratorMcpTaskCancelResult,
   OrchestratorMcpTaskStatusInput,
   OrchestratorMcpThreadForceStopInput,
+  OrchestratorMcpThreadSendOnceInput,
+  OrchestratorMcpThreadSendOnceResult,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadListInput,
@@ -346,6 +348,19 @@ const ThreadForceStopTool = Tool.make("t3_thread_force_stop", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
+const ThreadSendOnceTool = Tool.make("t3_thread_send_once", {
+  description:
+    "Send a program's message to a thread. Nothing is sent while the thread waits for the user, or for a `key` that was sent before.",
+  parameters: OrchestratorMcpThreadSendOnceInput,
+  success: OrchestratorMcpThreadSendOnceResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Send a program's message to a T3 thread")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
 const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
   description:
     "Move THIS thread with its code and edits. Call this even if the destination is unlinked or unknown: the move card handles linking. Stop at a safe point when the user is leaving. `environmentId` suggests a machine. Call this instead of asking in chat, then end your turn. Put remaining work in `continuationPrompt`.",
@@ -421,6 +436,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadWaitTool,
   ThreadInterruptTool,
   ThreadForceStopTool,
+  ThreadSendOnceTool,
   EnvironmentLinksTool,
   EnvironmentLinkTool,
   EnvironmentUnlinkTool,

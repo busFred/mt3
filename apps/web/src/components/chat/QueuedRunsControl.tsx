@@ -1089,7 +1089,8 @@ function QueuedRow(props: {
     attribution === "agent" && props.message ? messageSenderReference(props.message) : null;
   const senderRef = sender === null ? null : threadReferenceRef(sender, props.environmentId);
   const taskTitle = useScheduledTaskTitle(props.environmentId, scheduledTaskId);
-  const senderTitle = useThreadTitle(senderRef, props.environmentId) || sender?.title?.trim();
+  const threadTitle = useThreadTitle(senderRef, props.environmentId);
+  const senderTitle = props.message?.programName ?? (threadTitle || sender?.title?.trim());
   const linkedSenderEnvironment = useEnvironment(
     props.message?.linkedSender?.environmentId ?? null,
   );
