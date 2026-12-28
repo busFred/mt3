@@ -219,7 +219,8 @@ describe("copying a drawn algorithm", () => {
     const whole = copy(root, root);
     expect(whole?.text).toBe(`Intro\n\n${latex.trim()}`);
     expect(whole?.html).toContain(`<pre><code>${latex.trim()}</code></pre>`);
-    expect(copy(row, row)?.text).toBe("let \\(x\\) be");
+    expect(copy(row, row)?.text).toBe(latex.trim());
+    expect(copy(row.children[1]!, row.children[2]!)?.text).toBe("\\(x\\) be");
     root.remove();
   });
 });

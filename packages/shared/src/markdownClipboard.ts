@@ -1679,6 +1679,10 @@ export function chatMarkdownClipboardPayload(
       htmls.push(sanitizedHtmlFrom(container));
       continue;
     }
+    const algorithm = ancestorElement?.closest("[data-markdown-pseudocode]");
+    if (algorithm && range.toString().trim() === algorithm.textContent?.trim()) {
+      container.replaceChildren(algorithm.cloneNode(true));
+    }
     // A range inside a formula would clone only KaTeX's glyphs, not the wrapper holding the TeX.
     const math = mathWrapperOf(ancestorElement);
     if (math) {

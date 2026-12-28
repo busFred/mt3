@@ -5262,6 +5262,33 @@ export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): vo
   composerDebouncedStorage.flush();
 }
 
+/**
+ * Loads the box another tab saved since this one last read it, and says whether it did. A tab that
+ * was open all along would otherwise speak for a text that is long gone. Edits made here win.
+ */
+export function loadSavedComposerDraft(threadRef: ScopedThreadRef): boolean {
+  const state = composerDraftStore.getState();
+  const key = resolveComposerDraftKey(state, threadRef);
+  if (!key || state.sendingDraftsByThreadKey[key] !== undefined) return false;
+  if (!flushComposerDrafts()) return false;
+  const known = composerDraftLastWrite?.local ?? composerDraftLoadedState;
+  let stored;
+  try {
+    stored = readStoredComposerDraftState();
+  } catch {
+    return false;
+  }
+  if (!known || !stored) return false;
+  // As JSON, which has no fields without a value.
+  const own = JSON.parse(JSON.stringify(known.draftsByThreadKey[key] ?? null)) as unknown;
+  if (sameSaved(own, stored.draftsByThreadKey[key] ?? null)) return false;
+  const saved = normalizeCurrentPersistedComposerDraftStoreState(stored).draftsByThreadKey[key];
+  composerDraftStore.setState(({ draftsByThreadKey: { [key]: _old, ...others } }) => ({
+    draftsByThreadKey: saved ? { ...others, [key]: toHydratedThreadDraft(saved) } : others,
+  }));
+  return true;
+}
+
 export function useComposerThreadDraft(threadRef: ComposerThreadTarget): ComposerThreadDraftState {
   return useComposerDraftStore((state) => {
     return getComposerDraftState(state, threadRef) ?? EMPTY_THREAD_DRAFT;

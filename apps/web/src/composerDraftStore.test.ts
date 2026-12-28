@@ -728,6 +728,32 @@ describe("composerDraftStore context persistence", () => {
       const editorStore = await openStore();
       return { uploader, editor: editorStore.getState(), editorStore };
     };
+    it("loads what the other tab saved or sent, but keeps an edit of its own", async () => {
+      const first = await import("./composerDraftStore");
+      first.useComposerDraftStore.getState().setPrompt(threadRef, "both");
+      await vi.advanceTimersByTimeAsync(300);
+      vi.resetModules();
+      const second = await import("./composerDraftStore");
+      const box = () => second.useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt;
+      expect(second.loadSavedComposerDraft(threadRef)).toBe(false);
+
+      first.useComposerDraftStore.getState().setPrompt(threadRef, "newer");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(second.loadSavedComposerDraft(threadRef)).toBe(true);
+      expect(box()).toBe("newer");
+      expect(second.loadSavedComposerDraft(threadRef)).toBe(false);
+
+      first.useComposerDraftStore.getState().clearComposerContent(threadRef);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(second.loadSavedComposerDraft(threadRef)).toBe(true);
+      expect(box()).toBeUndefined();
+
+      first.useComposerDraftStore.getState().setPrompt(threadRef, "of the first");
+      await vi.advanceTimersByTimeAsync(300);
+      second.useComposerDraftStore.getState().setPrompt(threadRef, "of the second");
+      expect(second.loadSavedComposerDraft(threadRef)).toBe(false);
+      expect(savedDraft()?.prompt).toBe("of the second");
+    });
     const openEditorBeforeUpload = async (seed: (uploader: DraftActions) => void) => {
       const { uploader, editor } = await openTabs(seed);
       await saveFirstImage(uploader);

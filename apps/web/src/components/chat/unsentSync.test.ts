@@ -206,6 +206,20 @@ it("deletes on the server what was deleted while its save was on its way", async
   again.stop();
 });
 
+it("keeps a key on this computer, also one in quotes", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type(
+    'curl -H "Authorization: Bearer ghp_KEYBODY"'.replace(
+      "KEYBODY",
+      "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0dF3gHJ",
+    ),
+  );
+  await later();
+  expect(session.state.saves).toBe(0);
+  shown.stop();
+});
+
 it("keeps a failed message for its box, and empties the server only after the send", async () => {
   const session = makeSession();
   const shown = session.show();

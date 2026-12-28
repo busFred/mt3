@@ -9,6 +9,7 @@ import {
   type ComposerImageAttachment,
   composerTargetKey,
   type ComposerThreadDraftState,
+  loadSavedComposerDraft,
   resolveComposerDraftKey,
   type SyncedUnsent,
   useComposerDraftStore,
@@ -339,6 +340,10 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     }, delay);
   };
 
+  const followOtherTabs = () => {
+    if (loadSavedComposerDraft(draftTarget)) host.onBoxReplaced();
+  };
+  followOtherTabs();
   let lastBox = readBox(target);
   const stopBox = useComposerDraftStore.subscribe((store) => {
     const box = store.getComposerDraft(draftTarget);
@@ -354,10 +359,11 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     if (nextStep() !== "save") void sync();
     else if (timer === undefined) saveLater();
   });
-  const onHide = () => {
+  const onVisibility = () => {
     if (document.visibilityState === "hidden") void sync();
+    else followOtherTabs();
   };
-  document.addEventListener("visibilitychange", onHide);
+  document.addEventListener("visibilitychange", onVisibility);
 
   return {
     sync,
@@ -371,7 +377,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       stopBox();
       stopLive();
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onHide);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (shownSyncs.get(key) === sync) shownSyncs.delete(key);
       if (busyKeys.has(key) || nextStep() === "save") void sync();
     },
