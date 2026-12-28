@@ -22,6 +22,7 @@ import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
 import { useGT } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
+import { CellSelection } from "@tiptap/pm/tables";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import {
   AllSelection,
@@ -145,6 +146,14 @@ import {
   hasNewListNumbers,
 } from "@t3tools/client-runtime/composer-editor/list-numbers";
 import {
+  ComposerTableExtensions,
+  convertTypedTable,
+  handleTableKey,
+  pasteTableCells,
+  selectBelowTable,
+  serializeTableCells,
+} from "@t3tools/client-runtime/composer-editor/tables";
+import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
   type ComposerHistoryStep,
@@ -200,6 +209,8 @@ import {
 } from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
+import { useTableMenu } from "./chat/composerTableMenu";
+import { ComposerTableNodeView } from "./chat/ComposerTableNodeView";
 import {
   findAssistantCitationOccurrence,
   readStoredAssistantCitationComment,
@@ -1509,6 +1520,17 @@ function createComposerExtensions(richText: boolean) {
                 }),
           ),
           ComposerListNumbersExtension,
+          ...ComposerTableExtensions.map((extension) =>
+            extension.name === "table"
+              ? extension.extend({
+                  addNodeView() {
+                    return ReactNodeViewRenderer(ComposerTableNodeView, {
+                      contentDOMElementTag: "tbody",
+                    });
+                  },
+                })
+              : extension,
+          ),
           ComposerTaskListExtension,
           ComposerTaskItemExtension.extend({
             addInputRules() {
@@ -1827,9 +1849,9 @@ function ComposerPromptEditorTiptapInner(
     const editorInstance = (view.dom as TiptapEditorHTMLElement).editor;
     if (editorInstance) {
       const $paste = onNewLine ? view.state.doc.resolve(newLineAt) : view.state.selection.$from;
-      const nested = ["listItem", "taskItem", "blockquote"].some((name) =>
-        hasAncestor($paste, name),
-      );
+      const inCell = hasAncestor($paste, "tableCell");
+      const nested =
+        inCell || ["listItem", "taskItem", "blockquote"].some((name) => hasAncestor($paste, name));
       const options = { styling: richText, literalText, literalLength, isKnownModel };
       const pastedList =
         !onNewLine &&
@@ -1847,6 +1869,7 @@ function ComposerPromptEditorTiptapInner(
         skillLabelFor,
         { styling: richText, blocks: !nested, literalText, literalLength, isKnownModel },
         (content) => {
+          const cells = inCell ? cellsToPaste(text, skillLabelFor, isKnownModel) : null;
           editorInstance
             .chain()
             .command(({ tr }) => {
@@ -1860,7 +1883,7 @@ function ComposerPromptEditorTiptapInner(
             })
             // Pasted chips and lines would split shown Markdown, so parse it first.
             .command(collapseShownMarkdownSource)
-            .command(({ tr, commands }) => {
+            .command(({ tr, state, commands }) => {
               if (pastedList) {
                 // Open edges join the first item to the caret's item and the last to the rest of it.
                 const $at = tr.selection.$from;
@@ -1877,7 +1900,21 @@ function ComposerPromptEditorTiptapInner(
               const nodes = Array.isArray(content)
                 ? content.map((json) => tr.doc.type.schema.nodeFromJSON(json))
                 : [];
-              if (nodes.length < 2 || !nodes.every((node) => node.isBlock)) {
+              if (cells) {
+                pasteTableCells(state, tr.doc.type.schema.nodeFromJSON(cells));
+                return true;
+              }
+              if (inCell && nodes.every((node) => node.isBlock)) {
+                const lineBreak = tr.doc.type.schema.nodes.hardBreak!.create();
+                const lines = nodes.flatMap((node, index) => [
+                  ...(index > 0 ? [lineBreak] : []),
+                  ...node.children,
+                ]);
+                tr.replaceSelection(new Slice(Fragment.from(lines), 0, 0));
+                return true;
+              }
+              const hasTable = nodes.some((node) => node.type.name === "table");
+              if ((nodes.length < 2 && !hasTable) || !nodes.every((node) => node.isBlock)) {
                 return commands.insertContent(content);
               }
               // Open paragraph edges join the caret's line and the text after it, as typed lines do.
@@ -1885,6 +1922,7 @@ function ComposerPromptEditorTiptapInner(
               tr.replaceSelection(
                 new Slice(Fragment.from(nodes), open(nodes[0]!), open(nodes.at(-1)!)),
               );
+              if (nodes.at(-1)!.type.name === "table") selectBelowTable(tr);
               return true;
             })
             .command(({ tr }) => {
@@ -1958,6 +1996,7 @@ function ComposerPromptEditorTiptapInner(
           },
         },
         handleKeyDown: (view, event) => {
+          const instance = (view.dom as TiptapEditorHTMLElement).editor;
           if (
             (event.key === "Backspace" || event.key === "Delete") &&
             view.editable &&
@@ -2147,6 +2186,16 @@ function ComposerPromptEditorTiptapInner(
             event.stopPropagation();
             return true;
           }
+          if (
+            richText &&
+            instance &&
+            !readCallbacks().hasSuggestions &&
+            handleTableKey(instance, event)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+          }
           if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
             event.preventDefault();
             return true;
@@ -2181,7 +2230,11 @@ function ComposerPromptEditorTiptapInner(
                 newlineInCode(view.state, dispatch)
               );
             }
-            if (convertCodeFenceOnEnter(view.state, (tr) => view.dispatch(tr))) {
+            const typedTable = convertTypedTable(view.state, (markdown) =>
+              buildTiptapContent(markdown, skillLabelFor, { isKnownModel }),
+            );
+            if (typedTable) view.dispatch(typedTable);
+            if (typedTable || convertCodeFenceOnEnter(view.state, (tr) => view.dispatch(tr))) {
               event.preventDefault();
               event.stopPropagation();
               return true;
@@ -2197,7 +2250,6 @@ function ComposerPromptEditorTiptapInner(
             if (!(event instanceof editorWindow.KeyboardEvent)) {
               Object.assign(event, lastKeydownRef.current);
             }
-            const instance = (view.dom as TiptapEditorHTMLElement).editor;
             const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
             const isListItem = richText && (instance?.isActive("listItem") ?? false);
             const handled = handler?.("Enter", event, isTaskItem || isListItem) ?? false;
@@ -2977,6 +3029,7 @@ function ComposerPromptEditorTiptapInner(
   );
 
   const listNumbers = useListNumberMenu();
+  const openTableMenu = useTableMenu();
 
   const handleCopyCut = (event: React.ClipboardEvent<HTMLElement>, cut: boolean) => {
     const build = buildContextClipboardFragment;
@@ -2984,7 +3037,11 @@ function ComposerPromptEditorTiptapInner(
     const clipboardData = event.clipboardData;
     const { from, to } = editor.state.selection;
     if (from === to) return;
-    const text = serializeSelection(editor.state.doc, from, to);
+    const { selection } = editor.state;
+    const text =
+      selection instanceof CellSelection
+        ? serializeTableCells(selection)
+        : serializeSelection(editor.state.doc, from, to);
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
     const everything = editor.state.selection instanceof AllSelection;
     const fragment = contextIds.length > 0 || everything ? build?.(contextIds, everything) : null;
@@ -3016,14 +3073,18 @@ function ComposerPromptEditorTiptapInner(
               "relative grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)",
               containerClassName,
             )}
+            // Not on the editor's own element: React puts tables and code blocks beside it.
+            onContextMenu={(event) => {
+              if (editor && richText && !isInOwnWindow(event) && !openTableMenu(editor, event))
+                listNumbers.openMenu(editor, event);
+            }}
+            onPasteCapture={onClipboardPasteCaptureStable}
+            onCopyCapture={(event) => handleCopyCut(event, false)}
+            onCutCapture={(event) => handleCopyCut(event, true)}
           >
             <EditorContent
               editor={editor}
               className="col-start-1 row-start-1"
-              onContextMenu={(event) => {
-                if (editor && richText && !isInOwnWindow(event))
-                  listNumbers.openMenu(editor, event);
-              }}
               onKeyDown={(event) => {
                 if (
                   event.key === "Control" ||
@@ -3036,9 +3097,6 @@ function ComposerPromptEditorTiptapInner(
               }}
               onKeyUp={(event) => onPageScrollKeyUp?.(event.key)}
               onBlur={onPageScrollRelease}
-              onPasteCapture={onClipboardPasteCaptureStable}
-              onCopyCapture={(event) => handleCopyCut(event, false)}
-              onCutCapture={(event) => handleCopyCut(event, true)}
             />
             {editor && richText ? <ComposerLinks editor={editor} /> : null}
             {editor ? <ListNumberWindow editor={editor} place={listNumbers} /> : null}
@@ -3086,6 +3144,16 @@ function insertMarkdownParagraphs(
     return;
   }
   insertContent(blocks as JSONContent[]);
+}
+
+/** A pasted table fills the cells from the caret on, instead of standing in one. */
+function cellsToPaste(
+  text: string,
+  skillLabelFor: (name: string) => SkillMeta | null,
+  isKnownModel: IsKnownModel,
+): JSONContent | null {
+  const [table, ...rest] = buildTiptapContent(text.trim(), skillLabelFor, { isKnownModel });
+  return table?.type === "table" && rest.length === 0 ? (table as JSONContent) : null;
 }
 
 /**

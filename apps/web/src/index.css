@@ -3153,6 +3153,73 @@ code {
   pointer-events: none;
 }
 
+/* A table in the message box, with its places to add a column or a row. */
+.composer-tiptap .composer-table {
+  display: grid;
+  grid-template-columns: fit-content(calc(100% - 1.125rem)) 1rem;
+  gap: 0.125rem;
+  margin-block: 0.25rem;
+}
+
+.composer-tiptap .composer-table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.composer-tiptap .composer-table table {
+  border-collapse: collapse;
+}
+
+.composer-tiptap .composer-table td {
+  position: relative;
+  min-width: 6rem;
+  max-width: 24rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--input);
+  text-align: start;
+  vertical-align: top;
+}
+
+.composer-tiptap .composer-table tr:first-child > td {
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+  font-weight: 600;
+}
+
+.composer-tiptap .composer-table .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: Highlight;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.composer-tiptap [data-table-add] {
+  display: flex;
+  visibility: hidden;
+  align-items: center;
+  justify-content: center;
+  min-height: 1rem;
+  border: 1px solid var(--input);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  user-select: none;
+
+  & > svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--foreground) 9%, transparent);
+    color: var(--foreground);
+  }
+}
+
+.composer-tiptap[contenteditable="true"] [data-current-table] [data-table-add] {
+  visibility: visible;
+}
+
 /* Rich-text task lists render as real checkboxes. Tiptap's TaskItem NodeView
    builds the <li> imperatively with only a data-checked attribute (no
    data-type), so items are targeted that way. Indentation comes from list

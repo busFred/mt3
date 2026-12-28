@@ -1,6 +1,7 @@
 import type { CommandProps, Editor, JSONContent } from "@tiptap/core";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import { markListsRebuilt } from "@t3tools/client-runtime/composer-editor/list-numbers";
+import { insertTable } from "@t3tools/client-runtime/composer-editor/tables";
 import { collapseShownMarkdownSource } from "@t3tools/client-runtime/composer-editor/markdown-source";
 import {
   flatToMarkdown,
@@ -18,12 +19,19 @@ import {
 } from "./composerBlockFormat";
 
 const MARKS = ["bold", "italic", "strike", "code"] as const;
-const BLOCKS = ["codeBlock", "blockquote", "bulletList", "orderedList", "taskList"] as const;
+const BLOCKS = [
+  "codeBlock",
+  "blockquote",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "table",
+] as const;
 
 export type ComposerMarkFormat = (typeof MARKS)[number];
-export type ComposerFormat = ComposerMarkFormat | ComposerBlockFormat | "link";
+export type ComposerFormat = ComposerMarkFormat | ComposerBlockFormat | "table" | "link";
 
-const isMark = (format: ComposerFormat): format is ComposerMarkFormat =>
+export const isMark = (format: ComposerFormat): format is ComposerMarkFormat =>
   (MARKS as readonly string[]).includes(format);
 
 /** Text styles are plain Markdown while the caret is in them, so they are read from a parsed copy. */
@@ -64,6 +72,10 @@ export function applyComposerFormat(
   view.focus();
   if (isMark(format)) {
     editor.chain().command(collapseShownMarkdownSource).toggleMark(format).scrollIntoView().run();
+    return;
+  }
+  if (format === "table") {
+    view.dispatch(insertTable(editor.state));
     return;
   }
   const { doc, selection, schema, tr } = editor.state;

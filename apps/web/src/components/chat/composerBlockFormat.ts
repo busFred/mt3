@@ -5,6 +5,7 @@ import {
 import {
   isClosingFence,
   parseOpeningFence,
+  readTableLines,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 
 export type ComposerListFormat = "bulletList" | "orderedList" | "taskList";
@@ -12,7 +13,14 @@ export type ComposerBlockFormat = ComposerListFormat | "blockquote" | "codeBlock
 
 export type ComposerTextEdit = { value: string; start: number; end: number };
 
-type Line = { text: string; start: number; end: number; fence: number | null };
+type Line = {
+  text: string;
+  start: number;
+  end: number;
+  fence: number | null;
+  /** A row of a table is part of the table, not a line that can take a style. */
+  inTable: boolean;
+};
 type Replaced = { text: string; before: number; after: number };
 
 const QUOTE = /^>[ \t]?/;
@@ -23,8 +31,19 @@ const RULE = /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 function readLines(value: string): Line[] {
   let start = 0;
   let open: { fence: string; index: number } | null = null;
-  return value.split("\n").map((text, index) => {
-    const line: Line = { text, start, end: start + text.length, fence: open?.index ?? null };
+  let tableEnd = 0;
+  return value.split("\n").map((text, index, texts) => {
+    if (!open && index >= tableEnd) {
+      const table = readTableLines(texts, index);
+      if (table) tableEnd = index + table.rows.length + 1;
+    }
+    const line: Line = {
+      text,
+      start,
+      end: start + text.length,
+      fence: open?.index ?? null,
+      inTable: index < tableEnd,
+    };
     start = line.end + 1;
     if (open) {
       if (isClosingFence(text, open.fence)) open = null;
@@ -106,7 +125,7 @@ function toggleCodeBlock(
     };
   }
   const touched = lines.slice(first, last + 1);
-  if (touched.some((line) => line.fence !== null)) return null;
+  if (touched.some((line) => line.fence !== null || line.inTable)) return null;
   const body = touched.map((line) => line.text).join("\n");
   const longest = Math.max(2, ...[...body.matchAll(/`+/g)].map(([run]) => run.length));
   const fenceText = "`".repeat(longest + 1);
@@ -136,6 +155,7 @@ export function toggleComposerBlock(
     index >= first &&
     index <= last &&
     line.fence === null &&
+    !line.inTable &&
     !RULE.test(line.text) &&
     (first === last || line.text.trim() !== "");
   const touched = lines.filter(isTouched);

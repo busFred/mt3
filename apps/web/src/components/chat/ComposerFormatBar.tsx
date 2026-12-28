@@ -16,6 +16,7 @@ import {
   ListTodoIcon,
   SquareCodeIcon,
   StrikethroughIcon,
+  TableIcon,
   TextQuoteIcon,
 } from "lucide-react";
 import { Fragment, type RefObject, useRef, useState } from "react";
@@ -49,7 +50,7 @@ import {
   type ComposerAttachActions,
 } from "./ComposerAttachmentStrip";
 import { composerFloatingLayerProps } from "./composerEventScope";
-import { type ComposerFormat, readComposerFormats } from "./composerFormatCommands";
+import { type ComposerFormat, isMark, readComposerFormats } from "./composerFormatCommands";
 import { countFittingFormatItems, type FormatBarSizes } from "./composerFormatFit";
 
 type Item = { format: ComposerFormat | "attach" | "listAssist"; group: number };
@@ -67,6 +68,7 @@ const ITEMS: readonly Item[] = [
   { format: "orderedList", group: 3 },
   { format: "taskList", group: 3 },
   { format: "listAssist", group: 3 },
+  { format: "table", group: 4 },
 ];
 const ICONS = {
   bold: BoldIcon,
@@ -79,6 +81,7 @@ const ICONS = {
   bulletList: ListIcon,
   orderedList: ListOrderedIcon,
   taskList: ListTodoIcon,
+  table: TableIcon,
 };
 const KEYS: Partial<Record<ComposerFormat, { key: string; shiftKey?: boolean }>> = {
   bold: { key: "b" },
@@ -87,6 +90,9 @@ const KEYS: Partial<Record<ComposerFormat, { key: string; shiftKey?: boolean }>>
   code: { key: "e" },
 };
 const NO_FORMATS: ComposerFormat[] = [];
+
+/** Puts something into the text, so it has no pressed state. */
+const isInsertion = (format: ComposerFormat) => format === "link" || format === "table";
 
 /** The text style's own shortcut, unless a command of the app has the same keys and takes them. */
 function shortcutOf(
@@ -171,6 +177,7 @@ export function ComposerFormatBar({
     bulletList: gt`Bulleted list`,
     orderedList: gt`Numbered list`,
     taskList: gt`Task list`,
+    table: gt({ context: "noun, rows and columns" })`Table`,
   };
   const items = ITEMS.filter((item) => item.format !== "attach" || attach !== null);
   const count = countFittingFormatItems(
@@ -180,7 +187,11 @@ export function ComposerFormatBar({
   const shown = items.slice(0, count);
   const hidden = items.slice(count);
   const inCode = active.includes("codeBlock");
-  const isDisabled = (format: ComposerFormat) => disabled || (inCode && format !== "codeBlock");
+  const inTable = active.includes("table");
+  const isDisabled = (format: ComposerFormat) =>
+    disabled ||
+    (inCode && format !== "codeBlock") ||
+    (inTable && format !== "link" && !isMark(format));
   const run = (format: ComposerFormat) => editorRef.current?.format(format);
   const toggleListAssist = () => void updateClientSettings({ composerListAssist: !listAssist });
   const listAssistHint = listAssist
@@ -303,7 +314,7 @@ export function ComposerFormatBar({
                     data-format-item=""
                     aria-label={labels[format]}
                     render={
-                      format === "link" ? (
+                      isInsertion(format) ? (
                         <Button
                           type="button"
                           variant="ghost"
@@ -387,7 +398,7 @@ export function ComposerFormatBar({
               return (
                 <Fragment key={format}>
                   {divider ? <MenuSeparator /> : null}
-                  {format === "link" ? (
+                  {isInsertion(format) ? (
                     <MenuItem disabled={isDisabled(format)} onClick={select}>
                       <Icon />
                       {labels[format]}
