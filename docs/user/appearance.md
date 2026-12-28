@@ -119,9 +119,19 @@ On web and desktop, a wide chat can show its messages in columns, like a newspap
 
 Git-backed projects show branch and worktree controls below the composer before the first message. The VS Code-like layout keeps them visible after the thread starts.
 
+## Pinned messages
+
+In the VS Code-like layout you can pin a message and go back to it with one click.
+
+- Pin it with the pin below the message, or with a right-click on it. The same place takes the pin away.
+- The pin button at the top right of the chat lists the pinned messages. A click goes to the message.
+- The list has two more tabs: **My messages**, and **Answers** with the last answer of each round. What agents wrote to each other is in neither.
+- Left and Right change the tab, Up and Down go through the list, Enter goes to the message.
+- Pins are kept with the session, so every window and computer shows the same ones. The phone apps don't show them.
+
 ## Justified text
 
-T3 Code can give the paragraphs and lists of agents' answers even edges on both sides, as in a book. It is off by default. Turn it on in **Settings → Look → Chat → Justified text**, for web and desktop.
+T3 Code can give the paragraphs and lists of agents' answers even edges on both sides, as in a book. It is on from the start. Turn it off in **Settings → Look → Chat → Justified text**, for web and desktop.
 
 - Long English words may be divided at the end of a line. A line that cannot be filled without wide gaps stays shorter.
 - Copying, find and Read Aloud work as with plain text. A copied word has no hyphen in it.

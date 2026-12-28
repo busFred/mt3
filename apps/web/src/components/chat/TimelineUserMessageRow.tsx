@@ -96,6 +96,7 @@ import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { AnsweredCardButton } from "./AnsweredCard";
 import { CarriedMessages } from "./CarriedMessages";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessagePinButton } from "./MessagePins";
 import { MessageReplyButton } from "./MessageReplyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -1196,6 +1197,7 @@ function UserTimelineRow({
         {row.projectedItem && !folded ? (
           <MessageReplyButton message={row.message} itemId={row.projectedItem.sourceItemId} />
         ) : null}
+        <MessagePinButton message={row.message} />
         {promptLink !== null && (
           <MessageCopyButton
             text={promptLink}

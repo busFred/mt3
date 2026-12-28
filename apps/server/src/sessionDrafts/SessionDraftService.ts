@@ -1,4 +1,8 @@
-import { SESSION_DRAFTS_MAX, SessionDraftError } from "@t3tools/contracts/sessionDrafts";
+import {
+  SESSION_DRAFTS_MAX,
+  SESSION_PINS_MAX,
+  SessionDraftError,
+} from "@t3tools/contracts/sessionDrafts";
 import type {
   SessionDraft,
   SessionDraftId,
@@ -15,6 +19,9 @@ import type {
   SessionUnsentOpenInput,
   SessionUnsentOpenResult,
   SessionUnsentSaveInput,
+  SessionPin,
+  SessionPinSetInput,
+  SessionPinSetResult,
 } from "@t3tools/contracts/sessionDrafts";
 import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -104,6 +111,10 @@ export class SessionDraftService extends Context.Service<
     readonly openUnsent: (
       input: SessionUnsentOpenInput,
     ) => Effect.Effect<SessionUnsentOpenResult, SessionDraftError>;
+    /** Pins a message, or takes its pin away. */
+    readonly setPin: (
+      input: SessionPinSetInput,
+    ) => Effect.Effect<SessionPinSetResult, SessionDraftError>;
     readonly deleteForThread: (threadId: ThreadId) => Effect.Effect<void, SessionDraftError>;
   }
 >()("t3/sessionDrafts/SessionDraftService") {}
@@ -281,7 +292,18 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => failed("Could not read this session's drafts.", cause)),
     );
     const unsent = yield* readUnsent(threadId);
-    return { drafts: rows.map(toDraft), ...(unsent && { unsent: toUnsent(unsent) }) };
+    const pins = yield* sql<Omit<SessionPin, "isOwn"> & { readonly isOwn: number }>`
+      SELECT message_id AS "messageId", is_own AS "isOwn", preview, sent_at AS "sentAt"
+      FROM session_pins WHERE thread_id = ${threadId} ORDER BY sent_at, message_id
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => failed("Could not read this session's pins.", cause)),
+    );
+    return {
+      drafts: rows.map(toDraft),
+      ...(unsent && { unsent: toUnsent(unsent) }),
+      ...(pins.length > 0 && { pins: pins.map((pin) => ({ ...pin, isOwn: pin.isOwn === 1 })) }),
+    };
   });
 
   const read = (threadId: ThreadId, id: SessionDraftId) =>
@@ -709,6 +731,9 @@ const make = Effect.gen(function* () {
       const unsent = yield* sql<{ readonly id: string }>`
         DELETE FROM session_unsent WHERE thread_id = ${threadId} RETURNING folder AS "id"
       `.pipe(Effect.mapError((cause) => failed("Could not delete the unsent text.", cause)));
+      yield* sql`DELETE FROM session_pins WHERE thread_id = ${threadId}`.pipe(
+        Effect.mapError((cause) => failed("Could not delete the session's pins.", cause)),
+      );
       if (removed.length + unsent.length === 0) return;
       yield* Effect.forEach([...removed, ...unsent], ({ id }) => removeFolder(id), {
         discard: true,
@@ -716,6 +741,37 @@ const make = Effect.gen(function* () {
       yield* notifyChanged;
     },
     (effect, threadId) => locks.withLock(threadId, effect.pipe(Effect.uninterruptible)),
+  );
+
+  const setPin: SessionDraftService["Service"]["setPin"] = Effect.fn("SessionDraftService.setPin")(
+    function* ({ threadId, pin, isPinned }) {
+      if (isPinned) {
+        const shell = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError((cause) => failed("Could not read the session.", cause)));
+        if (shell === null || shell.deletedAt != null) {
+          return yield* failed("This session no longer exists.");
+        }
+        const stored = yield* sql`
+          INSERT INTO session_pins (thread_id, message_id, is_own, preview, sent_at)
+          SELECT ${threadId}, ${pin.messageId}, ${pin.isOwn ? 1 : 0}, ${pin.preview}, ${pin.sentAt}
+          WHERE (SELECT COUNT(*) FROM session_pins
+            WHERE thread_id = ${threadId} AND message_id != ${pin.messageId}) < ${SESSION_PINS_MAX}
+          ON CONFLICT (thread_id, message_id) DO UPDATE SET preview = excluded.preview
+          RETURNING message_id
+        `.pipe(Effect.mapError((cause) => failed("Could not pin the message.", cause)));
+        if (stored.length === 0) {
+          return yield* failed(`A session keeps at most ${SESSION_PINS_MAX} pinned messages.`);
+        }
+      } else {
+        yield* sql`
+          DELETE FROM session_pins WHERE thread_id = ${threadId} AND message_id = ${pin.messageId}
+        `.pipe(Effect.mapError((cause) => failed("Could not take the pin away.", cause)));
+      }
+      yield* PubSub.publish(changes, undefined);
+      return { isPinned };
+    },
+    (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
   );
 
   // Before anyone can save, so no folder belongs to a save in progress.
@@ -743,6 +799,7 @@ const make = Effect.gen(function* () {
       }>`
         SELECT thread_id AS "threadId" FROM session_drafts
         UNION SELECT thread_id FROM session_unsent
+        UNION SELECT thread_id FROM session_pins
       `;
       for (const { threadId } of rows) {
         const shell = yield* threads.getThreadShell(threadId);
@@ -766,6 +823,7 @@ const make = Effect.gen(function* () {
     remove,
     saveUnsent,
     openUnsent,
+    setPin,
     deleteForThread,
   });
 });

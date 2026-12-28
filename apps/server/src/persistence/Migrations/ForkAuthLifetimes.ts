@@ -18,6 +18,7 @@ const missingParts = Effect.gen(function* () {
     readonly lastThreads: number;
     readonly sessionDrafts: number;
     readonly sessionUnsent: number;
+    readonly sessionPins: number;
   }>`
     SELECT
       (SELECT COUNT(*) FROM pragma_table_info('auth_pairing_links')
@@ -37,7 +38,9 @@ const missingParts = Effect.gen(function* () {
       (SELECT COUNT(*) FROM sqlite_master
         WHERE type = 'table' AND name = 'session_drafts') AS "sessionDrafts",
       (SELECT COUNT(*) FROM sqlite_master
-        WHERE type = 'table' AND name = 'session_unsent') AS "sessionUnsent"
+        WHERE type = 'table' AND name = 'session_unsent') AS "sessionUnsent",
+      (SELECT COUNT(*) FROM sqlite_master
+        WHERE type = 'table' AND name = 'session_pins') AS "sessionPins"
   `;
   return {
     pairingLifetime: row?.pairingLifetime === 0,
@@ -49,6 +52,7 @@ const missingParts = Effect.gen(function* () {
     lastThreads: row?.lastThreads === 0,
     sessionDrafts: row?.sessionDrafts === 0,
     sessionUnsent: row?.sessionUnsent === 0,
+    sessionPins: row?.sessionPins === 0,
   };
 });
 
@@ -63,7 +67,8 @@ export const forkSchemaPending = missingParts.pipe(
       missing.gatePlaces ||
       missing.lastThreads ||
       missing.sessionDrafts ||
-      missing.sessionUnsent,
+      missing.sessionUnsent ||
+      missing.sessionPins,
   ),
 );
 
@@ -125,6 +130,18 @@ export const applyForkSchema = Effect.gen(function* () {
         writer TEXT NOT NULL,
         revision INTEGER NOT NULL,
         updated_at TEXT NOT NULL
+      )
+    `;
+  }
+  if (missing.sessionPins) {
+    yield* sql`
+      CREATE TABLE session_pins (
+        thread_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        is_own INTEGER NOT NULL,
+        preview TEXT NOT NULL,
+        sent_at TEXT NOT NULL,
+        PRIMARY KEY (thread_id, message_id)
       )
     `;
   }

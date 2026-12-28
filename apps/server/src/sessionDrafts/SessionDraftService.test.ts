@@ -1,5 +1,11 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { OrchestrationV2ThreadHandoff } from "@t3tools/contracts/orchestrationV2";
@@ -442,6 +448,48 @@ it.effect("keeps unsent text for the other computers and refuses a box that is b
         assert.isUndefined(
           Option.getOrThrow(yield* drafts.subscribe(threadId).pipe(Stream.runHead)).unsent,
         );
+      }),
+    );
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("keeps a session's pinned messages in the order of the chat until it is deleted", () =>
+  Effect.gen(function* () {
+    const threadId = yield* createThread("pins");
+    const other = yield* createThread("other");
+    const pin = (id: string, minute: number) => ({
+      messageId: MessageId.make(id),
+      isOwn: true,
+      preview: id,
+      sentAt: `2026-01-01T00:0${minute}:00.000Z`,
+    });
+    const pinsOf = (id: ThreadId) =>
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const { pins = [] } = Option.getOrThrow(yield* drafts.subscribe(id).pipe(Stream.runHead));
+        return pins.map(({ preview }) => preview);
+      });
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        for (const [id, minute] of [
+          ["later", 2],
+          ["first", 1],
+          ["later", 2],
+        ] as const) {
+          yield* drafts.setPin({ threadId, pin: pin(id, minute), isPinned: true });
+        }
+        yield* drafts.setPin({ threadId: other, pin: pin("later", 2), isPinned: true });
+        yield* drafts.setPin({ threadId: other, pin: pin("later", 2), isPinned: false });
+      }),
+    );
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        assert.deepStrictEqual(yield* pinsOf(threadId), ["first", "later"]);
+        assert.deepStrictEqual(yield* pinsOf(other), []);
+        yield* drafts.deleteForThread(threadId);
+        assert.deepStrictEqual(yield* pinsOf(threadId), []);
       }),
     );
   }).pipe(Effect.provide(makeLayer())),

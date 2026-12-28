@@ -135,6 +135,7 @@ it("keeps the title readable in a narrow group and everything else in one menu",
             sharedThreadRef={{ environmentId, threadId: ThreadId.make("thread") }}
             linkedItems={null}
             linkedItemsRef={null}
+            messageListRef={null}
             changes={
               <FileSurfaceAction label="Changes" onPress={openChanges}>
                 <FileDiffIcon />

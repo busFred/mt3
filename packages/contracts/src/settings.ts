@@ -923,7 +923,7 @@ export const ClientSettingsFields = Schema.Struct({
   broadcastMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Agents' answers have lines of even length, with divided words. */
-  justifiedText: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  justifiedText: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** This device's telemetry choice. Unreadable values decode as `off`, never as the default. */
   telemetryTier: SavedTelemetryTier,
   /** When the user made the choice, so a newer choice on a host is not lowered by an older one. */

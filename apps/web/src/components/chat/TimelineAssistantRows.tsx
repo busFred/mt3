@@ -33,6 +33,7 @@ import {
   readThreadTurnItems,
 } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessagePinButton } from "./MessagePins";
 import { MessageReplyButton } from "./MessageReplyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
@@ -311,6 +312,7 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <MessageReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      <MessagePinButton message={message} />
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}

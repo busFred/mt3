@@ -476,15 +476,27 @@ gray box of code (`bare`). Expect passing tests:
 vp test run packages/shared/src/pseudocode.test.ts packages/shared/src/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
 ```
 
-**Agents' answers can have even edges on both sides.** `justifiedText` is off until the owner says
-otherwise. Off, the page has today's structure and the rules for dividing words are not loaded. On: only
-paragraphs and lists of agents' answers, US English division, no gap over twice a normal space, a short line
-rather than a wide gap, and nothing of ours in what is copied. Upstream changes to `ChatMarkdown.tsx` can
-drop the marks without an error. Expect one line, then passing tests:
+**Agents' answers have even edges on both sides.** `justifiedText` is on from the start. Off, the page has
+today's structure and the rules for dividing words are not loaded. On: only paragraphs and lists of agents'
+answers, US English division, no gap over twice a normal space, a short line rather than a wide gap, and
+nothing of ours in what is copied. Upstream changes to `ChatMarkdown.tsx` can drop the marks without an
+error. Expect one line, then passing tests:
 
 ```bash
 git grep -n 'justifiedTree(entry.tree)' -- apps/web/src/components/ChatMarkdown.tsx
 vp test run apps/web/src/components/chat/justifiedText
+```
+
+**Messages can be pinned.** The pin stands below every message of a person and every last answer, and in the
+right-click menu. The button in the chat's header lists the pins, and beside them the person's own messages
+and the last answer of each round, never what agents wrote to each other. Pins live on the session's server
+with the drafts, so every window has the same ones; an older server or a session that is not saved yet has
+none. Not supported on purpose: a tool for agents, the phone apps, the extension. Expect two lines, then
+passing tests:
+
+```bash
+git grep -n '<MessagePinsProvider\|<MessageListControl' -- apps/web/src/components
+vp test run apps/server/src/sessionDrafts/SessionDraftService.test.ts
 ```
 
 **Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside

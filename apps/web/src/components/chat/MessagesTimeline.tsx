@@ -113,6 +113,8 @@ import type { AnsweredCard } from "@t3tools/shared/agentText";
 import { FrozenQuestionCard } from "./AnsweredCard";
 import type { QuestionCardTarget } from "./timelineRowContext";
 import { useTimelineJump } from "./useTimelineJump";
+import { MessageListControl } from "./MessageListControl";
+import { useMessagePinMenu } from "./MessagePins";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   resolveTimelineIsAtEnd,
@@ -284,6 +286,12 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
 } as const satisfies MaintainScrollAtEndOptions;
 
 const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
+/** Marks the row a jump went to, until its color has faded. */
+const REACHED_ROW_COLOR = "color-mix(in srgb, var(--primary) 24%, transparent)";
+const REACHED_ROW_FRAMES = [
+  { backgroundColor: REACHED_ROW_COLOR, offset: 0 },
+  { backgroundColor: REACHED_ROW_COLOR, offset: 0.5 },
+];
 
 export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
@@ -309,6 +317,8 @@ interface MessagesTimelineProps {
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
+  /** In the chat's header, for the button with the pinned messages. */
+  messageListTarget?: HTMLElement | null;
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
@@ -462,6 +472,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
+  messageListTarget = null,
   isWorking,
   syncing = false,
   runlessWorkActive = false,
@@ -1610,11 +1621,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
     historyControls,
     onReach: (index) => {
       navigateTimeline();
-      void listRef.current?.scrollToIndex({
-        index,
-        animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-      });
+      const rowId = rows[index]?.id;
+      void listRef.current
+        ?.scrollToIndex({
+          index,
+          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+        })
+        .then(() => {
+          if (rowId === undefined) return;
+          timelineViewportElement
+            ?.querySelector(`[data-timeline-row-id="${CSS.escape(rowId)}"]`)
+            ?.animate(REACHED_ROW_FRAMES, { duration: 1_600, easing: "ease-out" });
+        });
     },
   });
   const sharedState: TimelineRowSharedState = {
@@ -2177,6 +2196,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 ) : null}
               </TooltipScrollDismissArea>
             </div>
+            {messageListTarget ? (
+              <MessageListControl
+                target={messageListTarget}
+                rows={rows}
+                timestampFormat={timestampFormat}
+                onLoadEarlier={
+                  historyControls?.hasMoreHistory ? () => historyControls.onLoadEarlier() : null
+                }
+                isLoading={historyControls?.loading ?? false}
+                onGoTo={goToEntry}
+              />
+            ) : null}
             {/* Here and not in its row, which goes away when it scrolls out of the chat. */}
             {openQuestionCard ? (
               <TimelineRowCtx value={sharedState}>
@@ -2354,9 +2385,11 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
   const isExpandedToolGroupHeader =
     (row.kind === "work-toggle" || row.kind === "work-live" || row.kind === "thinking") &&
     row.expanded === true;
+  const openPinMenu = useMessagePinMenu(row.kind === "message" ? row.message : null);
 
   return (
     <div
+      onContextMenu={openPinMenu}
       className={cn(
         isWorkLogRow || isWorkLogEvent
           ? undefined

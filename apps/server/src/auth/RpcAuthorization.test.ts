@@ -1285,6 +1285,7 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       WS_METHODS.sessionDraftsRemove,
       WS_METHODS.sessionDraftsSaveUnsent,
       WS_METHODS.sessionDraftsOpenUnsent,
+      WS_METHODS.sessionDraftsSetPin,
     ] as const;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
@@ -1323,6 +1324,7 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       [WS_METHODS.sessionDraftsSaveUnsent]: () => handle("saveUnsent", unsent),
       [WS_METHODS.sessionDraftsOpenUnsent]: () =>
         handle("openUnsent", { unsent, storedIds: [], text: "", attachments: [] }),
+      [WS_METHODS.sessionDraftsSetPin]: () => handle("setPin", { isPinned: true }),
     });
     const callAll = Effect.fn(function* (
       scopes: ReadonlyArray<AuthEnvironmentScope>,
@@ -1357,6 +1359,16 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
         attachments: [],
       }).pipe(Effect.ignore);
       yield* client[WS_METHODS.sessionDraftsOpenUnsent]({ threadId }).pipe(Effect.ignore);
+      yield* client[WS_METHODS.sessionDraftsSetPin]({
+        threadId,
+        pin: {
+          messageId: MessageId.make("message-1"),
+          isOwn: true,
+          preview: "",
+          sentAt: draft.createdAt,
+        },
+        isPinned: true,
+      }).pipe(Effect.ignore);
       return [...handled];
     });
 
@@ -1369,6 +1381,7 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       "remove",
       "saveUnsent",
       "openUnsent",
+      "setPin",
     ];
     expect(yield* callAll([AuthOrchestrationOperateScope], "one-time-token")).toEqual(all);
     expect(yield* callAll([AuthOrchestrationReadScope], "one-time-token")).toEqual([]);

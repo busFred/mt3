@@ -162,6 +162,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.sessionDraftsRemove]: "sessionDrafts",
   [WS_METHODS.sessionDraftsSaveUnsent]: "sessionDrafts",
   [WS_METHODS.sessionDraftsOpenUnsent]: "sessionDrafts",
+  [WS_METHODS.sessionDraftsSetPin]: "sessionDrafts",
   [WS_METHODS.homeWidgetsApplyEdits]: "homeWidgets",
   [WS_METHODS.scheduledTasksUpsert]: "scheduledTasks",
   [WS_METHODS.scheduledTasksSetEnabled]: "scheduledTasks",

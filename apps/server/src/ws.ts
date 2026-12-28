@@ -4186,6 +4186,7 @@ const layerWsRpc = (
           [WS_METHODS.sessionDraftsRemove]: (input) => sessionDrafts.remove(input),
           [WS_METHODS.sessionDraftsSaveUnsent]: (input) => sessionDrafts.saveUnsent(input),
           [WS_METHODS.sessionDraftsOpenUnsent]: (input) => sessionDrafts.openUnsent(input),
+          [WS_METHODS.sessionDraftsSetPin]: (input) => sessionDrafts.setPin(input),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.delete(input)),
