@@ -82,7 +82,7 @@ export function parseDesktopEntry(text: string) {
 }
 
 /** The entries a `mimeapps.list` adds to, and takes from, the ones that open web addresses. */
-export function parseMimeApps(text: string) {
+function parseMimeApps(text: string) {
   const sections = parseIni(text);
   const idsIn = (name: string) =>
     WEB_SCHEMES.flatMap((scheme) => listOf(sections.get(name)?.get(scheme)));
