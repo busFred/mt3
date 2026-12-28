@@ -3440,16 +3440,47 @@ function dropFiles(target: Element, files: ReadonlyArray<File>) {
   );
 }
 
-it("a file dropped into the comment on a quote in an answer comes and goes with it", async () => {
-  const history = threadWithHistory("quoted-file", 1);
+const pdf = (name: string) => new File([name], name, { type: "application/pdf" });
+
+function runningThread(id: string) {
+  const history = threadWithHistory(id, 1);
   const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
-  const thread = { ...history, runs: [run] };
+  return { ...history, runs: [run] };
+}
+
+/** An open question whose answer holds a quote and a file. */
+async function answerWithQuote(thread: ReturnType<typeof runningThread>) {
+  const box = page.getByTestId("composer-editor");
+  askQuestion(thread, "Color");
+  await expect.element(page.getByText("Color?")).toBeVisible();
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  const files = () =>
+    Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
+      .filter(([key]) => key.includes("Color"))
+      .flatMap(([, draft]) => draft.files.map(({ name }) => name));
+  const openComment = async () => {
+    await userEvent.click(page.getByRole("button", { name: /citation comment|to citation/ }));
+    await expect.element(comment).toHaveFocus();
+  };
+
+  await userEvent.click(box);
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", quoteOf(scopeThreadRef(ENVIRONMENT_ID, thread.id)));
+  box
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  dropFiles(box.element(), [pdf("before.pdf")]);
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
+  return { box, comment, files, openComment };
+}
+
+it("a file dropped into the comment on a quote in an answer goes when the comment is discarded", async () => {
+  const thread = runningThread("quoted-file");
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   using _uploads = acceptAttachmentUploads();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   const box = page.getByTestId("composer-editor");
-  const pdf = (name: string) => new File([name], name, { type: "application/pdf" });
   await userEvent.click(box);
   dropFiles(box.element(), [pdf("copied.pdf")]);
   await expect.element(box).toHaveTextContent("copied.pdf");
@@ -3468,31 +3499,12 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
       .getState()
       .clearComposerContent(scopeThreadRef(ENVIRONMENT_ID, thread.id)),
   );
-  askQuestion(thread, "Color");
-  await expect.element(page.getByText("Color?")).toBeVisible();
-  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
-  const files = () =>
-    Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
-      .filter(([key]) => key.includes("Color"))
-      .flatMap(([, draft]) => draft.files.map(({ name }) => name));
-  const openComment = async () => {
-    await userEvent.click(page.getByRole("button", { name: /citation comment|to citation/ }));
-    await expect.element(comment).toHaveFocus();
-  };
+  const { comment, files, openComment } = await answerWithQuote(thread);
   const discard = async () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(page.getByRole("button", { name: "Discard" }));
     await expect.element(comment).not.toBeInTheDocument();
   };
-
-  await userEvent.click(box);
-  const clipboardData = new DataTransfer();
-  clipboardData.setData("text/plain", quoteOf(scopeThreadRef(ENVIRONMENT_ID, thread.id)));
-  box
-    .element()
-    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  dropFiles(box.element(), [pdf("before.pdf")]);
-  await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
 
   await openComment();
   await userEvent.keyboard("As in ");
@@ -3538,6 +3550,17 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   await redo();
   await openComment();
   expect(files()).toEqual(["before.pdf"]);
+});
+
+it("a file in the saved comment on a quote in an answer comes and goes with it", async () => {
+  const thread = runningThread("saved-file");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const { box, comment, files, openComment } = await answerWithQuote(thread);
+
+  await openComment();
   await userEvent.keyboard("See the file");
   dropFiles(comment.element(), [pdf("saved.pdf")]);
   await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf"]));

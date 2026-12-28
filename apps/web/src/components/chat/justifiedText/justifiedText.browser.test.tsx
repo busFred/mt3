@@ -210,7 +210,10 @@ it("points Read Aloud at a whole word from either side of its hyphen", async () 
     <div ref={readAloudHighlightRoot("reply")}>{answer(ANSWER, { speechOffsets: true })}</div>,
   );
   await waitUntilFitted(screen, 7);
-  const hyphens = rootOf(screen).querySelectorAll('[data-justify-part="hyphen"]');
+  // A link keeps its own click, and which words end a line depends on the fonts here.
+  const hyphens = rootOf(screen).querySelectorAll(
+    '[data-justify-part="hyphen"]:not(a [data-justify-part])',
+  );
   expect(hyphens.length).toBeGreaterThan(0);
   const pointed = (node: Node, offset: number) => {
     const range = document.createRange();

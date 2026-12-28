@@ -84,6 +84,11 @@ class FakeElement {
     return Object.hasOwn(this.attributes, name);
   }
 
+  /** Supports lists of plain `[attribute]` selectors. */
+  matches(selector: string): boolean {
+    return selector.split(", ").some((part) => this.hasAttribute(part.slice(1, -1)));
+  }
+
   closest(): FakeElement | null {
     return null;
   }
