@@ -160,6 +160,8 @@ const browserTestProject = {
       "entities",
       "dompurify",
       "jszip",
+      "hyphen/hyphen.js",
+      "hyphen/patterns/en-us.js",
       "katex",
       "pdfjs-dist",
       "sql.js",

@@ -49,6 +49,7 @@ export default function LookChat() {
           ]}
         />
         <SwitchRow id="open-threads-at-last-user-message" setting="openThreadsAtLastUserMessage" />
+        <SwitchRow id="justified-text" setting="justifiedText" />
         <SwitchRow id="math-rendering" setting="mathRenderingEnabled" />
         <SwitchRow id="pseudocode" setting="pseudocodeEnabled" />
       </Section>

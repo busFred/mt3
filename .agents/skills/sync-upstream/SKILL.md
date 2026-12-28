@@ -476,6 +476,17 @@ gray box of code (`bare`). Expect passing tests:
 vp test run packages/shared/src/pseudocode.test.ts packages/shared/src/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
 ```
 
+**Agents' answers can have even edges on both sides.** `justifiedText` is off until the owner says
+otherwise. Off, the page has today's structure and the rules for dividing words are not loaded. On: only
+paragraphs and lists of agents' answers, US English division, no gap over twice a normal space, a short line
+rather than a wide gap, and nothing of ours in what is copied. Upstream changes to `ChatMarkdown.tsx` can
+drop the marks without an error. Expect one line, then passing tests:
+
+```bash
+git grep -n 'justifiedTree(entry.tree)' -- apps/web/src/components/ChatMarkdown.tsx
+vp test run apps/web/src/components/chat/justifiedText
+```
+
 **Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside
 an edge that resized the window. Since Electron 42 that edge lies outside the page. Expect no line:
 

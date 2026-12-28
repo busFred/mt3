@@ -949,6 +949,7 @@ const shareableClientSettings = Struct.pick(ClientSettingsFields.fields, [
   "glassOpacity",
   "htmlPreviewWidth",
   "inAppNotificationsEnabled",
+  "justifiedText",
   "layoutMode",
   "mathRenderingEnabled",
   "notificationMode",

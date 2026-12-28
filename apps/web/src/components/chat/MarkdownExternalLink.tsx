@@ -54,10 +54,16 @@ function leadingExternalLinkTextLength(text: string): number {
 }
 
 // Keep short labels such as PR numbers intact in narrow table columns.
-function breakableExternalLinkText(text: string): ReactNode[] {
+function breakableExternalLinkText(text: string, ownText: boolean): ReactNode[] {
   return Array.from(text.matchAll(/\s+|\S+/g), ({ 0: word, index: start }) =>
     word.length <= 16 ? (
-      word
+      ownText ? (
+        <span key={start} data-justify-text="">
+          {word}
+        </span>
+      ) : (
+        word
+      )
     ) : (
       <span key={start} className="[overflow-wrap:anywhere]">
         {word}
@@ -69,10 +75,13 @@ function breakableExternalLinkText(text: string): ReactNode[] {
 export function MarkdownExternalLinkContent({
   host,
   plainText,
+  ownText = false,
   children,
 }: {
   host: string;
   plainText: string | null;
+  /** Gives each word an element of its own, which justified text can divide. */
+  ownText?: boolean;
   children: ReactNode;
 }) {
   if (plainText) {
@@ -83,7 +92,7 @@ export function MarkdownExternalLinkContent({
           <MarkdownLinkFavicon host={host} />
           {plainText.slice(0, leadingLength)}
         </span>
-        {breakableExternalLinkText(plainText.slice(leadingLength))}
+        {breakableExternalLinkText(plainText.slice(leadingLength), ownText)}
       </>
     );
   }
@@ -99,7 +108,7 @@ export function MarkdownExternalLinkContent({
           <MarkdownLinkFavicon host={host} />
           {firstChild.slice(0, leadingLength)}
         </span>
-        {breakableExternalLinkText(firstChild.slice(leadingLength))}
+        {breakableExternalLinkText(firstChild.slice(leadingLength), ownText)}
         {childNodes.slice(1)}
       </>
     );
