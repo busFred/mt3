@@ -211,6 +211,8 @@ export function ComposerPictureChip({
         >
           <PopoverPopup
             anchor={chipRef}
+            // The message box stands at the lower edge, where long words have no room.
+            side="top"
             align="start"
             padding="compact"
             data-picture-label={enlarged ? "behind" : ""}

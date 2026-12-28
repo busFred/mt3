@@ -143,7 +143,9 @@ function hasTooLongWord(sums: Sums, column: number) {
   let start = 0;
   for (let end = 1; end <= boxes.length; end++) {
     if (end < boxes.length && boxes[end - 1]!.breakAfter === "none") continue;
-    if ((width[end]! - width[start]!) * (1 - LETTER_CHANGE) > column + 1) return true;
+    // The letters of the last line never move closer together.
+    const most = end === boxes.length ? column + 0.01 : (column + 1) / (1 - LETTER_CHANGE);
+    if (width[end]! - width[start]! > most) return true;
     start = end;
   }
   return false;
