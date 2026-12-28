@@ -896,11 +896,11 @@ git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 (`removeLabels`), so undo brings back both and redo takes both. A new picture's label stands at once and
 its description window opens before the picture is ready; what is typed there is never lost, whatever
 happens to the picture. A picture can be named again from the `@` list, where the message's pictures come
-first, and from the right-click menu of its tile, which has no entry to remove it. Expect passing tests and
-three lines:
+first, and from the right-click menu of its tile, which has no entry to remove it. "Replace picture…" there
+swaps every label of it in one undo step, also in the comments on quotes. Expect passing tests and three lines:
 
 ```bash
-vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pictures removed with the x|described while it is prepared"
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pictures removed with the x|described while it is prepared|Replace picture reaches"
 grep -n 'removeLabels(contextIds, pictureId)' apps/web/src/components/chat/ChatComposer.tsx
 grep -n 'matchPictures(pictures, pathTriggerQuery)' apps/web/src/components/chat/useComposerMenuItems.ts
 grep -n 'Name it here in the text' apps/web/src/components/chat/pictureMenu.ts

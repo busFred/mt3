@@ -3491,6 +3491,77 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   );
 });
 
+it("Replace picture reaches every label of it, also in the comment on a quote", async () => {
+  const thread = threadWithHistory("replace-quoted", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const draft = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  const idOf = (name: string) => draft()?.images.find((image) => image.name === name)?.id;
+  const label = (name: string) => `![one.png](t3-context://v1/image/image_${idOf(name)})`;
+  const shows = (name: string, prompt: string) =>
+    vi.waitFor(() => {
+      expect(draft()?.images.map((image) => image.name)).toEqual([name]);
+      expect(draft()?.prompt.trim()).toBe(prompt);
+    });
+  const choose = async (item: string) => {
+    await userEvent.click(page.getByRole("button", { name: /^Preview/ }), { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: item }));
+  };
+  const replaceWith = async (name: string, size: number) => {
+    const file = await pictureFile(name, size);
+    const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementationOnce(function (
+      this: HTMLInputElement,
+    ) {
+      const chosen = new DataTransfer();
+      chosen.items.add(file);
+      this.files = chosen.files;
+      this.dispatchEvent(new Event("change"));
+    });
+    await choose("Replace picture…");
+    click.mockRestore();
+  };
+  await act(async () =>
+    useComposerDraftStore.getState().setPrompt(threadRef, `See ${quoteOf(threadRef)} and `),
+  );
+  const box = page.getByTestId("composer-editor");
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await userEvent.click(page.getByRole("button", { name: /to citation/ }));
+  await expect.element(comment).toHaveFocus();
+  await pastePicture(comment.element(), "one.png", 4);
+  await vi.waitFor(() => expect(idOf("one.png")).toBeDefined());
+  await userEvent.keyboard("{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+  await userEvent.click(box);
+  await userEvent.keyboard("{Control>}{End}{/Control}");
+  const inQuote = (name: string) => `See ${quoteOf(threadRef, label(name))} and`;
+  const one = inQuote("one.png");
+  await shows("one.png", one);
+
+  await replaceWith("two.png", 5);
+  await vi.waitFor(() => expect(idOf("two.png")).toBeDefined());
+  const two = inQuote("two.png");
+  await shows("two.png", two);
+  await userEvent.click(box);
+  await undo();
+  await shows("one.png", one);
+  await redo();
+  await shows("two.png", two);
+
+  await userEvent.keyboard("{Control>}{End}{/Control}");
+  await choose("Name it here in the text");
+  await shows("two.png", `${two} ${label("two.png")}`);
+  const both = draft()!.prompt.trim();
+  await replaceWith("three.png", 6);
+  await vi.waitFor(() => expect(idOf("three.png")).toBeDefined());
+  await shows("three.png", `${inQuote("three.png")} ${label("three.png")}`);
+  await userEvent.click(box);
+  await undo();
+  await shows("two.png", both);
+});
+
 it("a file and a picture dropped together into the comment on a quote both stay in it", async () => {
   const thread = threadWithHistory("quoted-both", 1);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
