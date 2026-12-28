@@ -173,6 +173,7 @@ it.each([
     pendingUserInputs: isQuestion ? [request] : [],
     composerContextRecords: new Map(),
     composerImages: [],
+    readCommentContextIds: () => [],
     retainedPictures: { takenPictures, arrivingPictures: new Set<string>() },
     pendingThreadImportsRef: { current: new Map() },
     addComposerFilesToDraft: (files: Parameters<typeof store.addFiles>[1]) =>
@@ -409,6 +410,7 @@ it.each([
       pendingUserInputs: [],
       composerContextRecords: new Map(),
       composerImages: [],
+      readCommentContextIds: () => [],
       retainedPictures: { takenPictures: new Map(), arrivingPictures: new Set() },
       pendingThreadImportsRef: { current: new Map() },
       addComposerFilesToDraft: (files: Parameters<typeof store.addFiles>[1]) =>
@@ -517,6 +519,7 @@ it.each([
       pendingUserInputs: [],
       composerContextRecords: new Map(),
       composerImages: [],
+      readCommentContextIds: () => [],
       retainedPictures: { takenPictures: new Map(), arrivingPictures: new Set() },
       pendingThreadImportsRef: { current: new Map() },
       addComposerFilesToDraft: (
