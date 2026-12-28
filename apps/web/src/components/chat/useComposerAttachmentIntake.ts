@@ -2,6 +2,7 @@ import { useMessages, msg } from "gt-react";
 
 import { getFormattingLocale } from "~/i18n/runtime";
 import type { ChatComposerProps } from "./ChatComposer";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatFileAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -17,7 +18,8 @@ import { collectComposerContextReferences } from "@t3tools/shared/composerContex
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
-  type DraftId,
+  type ComposerThreadTarget,
+  DraftId,
   composerFileDedupKey,
   composerFileMatchesReattachMarker,
   composerFileNeedsReattach,
@@ -73,6 +75,7 @@ import {
   isPreparingComposerImage,
   joinPreparedImagesToDraft,
   movedPreparingImageThread,
+  type PreparingComposerImage,
   removePreparingComposerImages,
 } from "./preparingComposerImages";
 
@@ -128,7 +131,6 @@ export function useComposerAttachmentIntake(input: {
     readonly addedIds: ReadonlyArray<string>;
     readonly committedIds: ReadonlyArray<string>;
   };
-  readonly removeComposerImageFromDraft: (imageId: string) => void;
   readonly insertAttachmentReferences: (
     references: ReadonlyArray<ComposerContextReference>,
     selection?: { start: number; end: number },
@@ -180,12 +182,139 @@ export function useComposerAttachmentIntake(input: {
     addComposerImage,
     addComposerImagesToDraft,
     addComposerFilesToDraft,
-    removeComposerImageFromDraft,
     insertAttachmentReferences,
     createLocalFileFallbackPathResolver,
     insertLocalFileFallbackPaths,
   } = input;
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
+
+  /** Compresses placed pictures and hands them to their draft, except those removed meanwhile. */
+  const prepareImages = async (
+    images: ReadonlyArray<PreparingComposerImage>,
+    options: {
+      readonly target: ComposerThreadTarget;
+      readonly threadId: ThreadId;
+      readonly store: (images: ComposerImageAttachment[]) => string[];
+      /** Runs in the same tick, before a send that waits for the pictures goes on. */
+      readonly onReady?: (stored: ReadonlyArray<ComposerImageAttachment>, moved: boolean) => void;
+    },
+  ): Promise<{ readonly refused: ReadonlyArray<ComposerImageAttachment> }> => {
+    const { target, threadId } = options;
+    const targetKey = composerTargetKey(target);
+    const compressed: { id: string; file: File }[] = [];
+    // Keyed by image so a failure whose tile was removed (even mid-compression) is not reported.
+    const compressionErrors = new Map<string, string>();
+    for (const image of images) {
+      const { id, file } = image;
+      const movedThread = movedPreparingImageThread(image);
+      // Removed from the strip while an earlier image was compressing.
+      if (!isPreparingComposerImage(movedThread ? composerTargetKey(movedThread) : targetKey, id))
+        continue;
+      // A rejection must still reach the cleanup below: a leaked
+      // placeholder would block sending from this draft for good.
+      const result = await prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
+        resize: readResizeImageAttachments(),
+      }).catch(() => ({ ok: false, reason: "unreadable" }) as const);
+      if (!result.ok) {
+        compressionErrors.set(
+          id,
+          result.reason === "unreadable"
+            ? m(msg`'${{ name: file.name }}' could not be read as an image.`)
+            : m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`),
+        );
+        continue;
+      }
+      await inheritComposerImageThumbnail(file, result.file);
+      await readComposerImageBytes(result.file);
+      rememberComposerImageSource(file, result.file);
+      compressed.push({ id, file: result.file });
+    }
+    const movedThread = images.map(movedPreparingImageThread).find(Boolean);
+    const completionTargetKey = movedThread ? composerTargetKey(movedThread) : targetKey;
+    const nextImages: ComposerImageAttachment[] = compressed
+      .filter(({ id }) => isPreparingComposerImage(completionTargetKey, id))
+      .map(({ id, file }) => ({
+        type: "image",
+        id,
+        name: file.name.trim() ? file.name : "image",
+        mimeType: file.type,
+        sizeBytes: file.size,
+        previewUrl: URL.createObjectURL(file),
+        file,
+      }));
+    const unrestoredImageNames: string[] = [];
+    const draftStore = useComposerDraftStore.getState();
+    const storedImageIds = joinPreparedImagesToDraft(
+      () =>
+        new Set(
+          movedThread
+            ? draftStore.addImages(movedThread, nextImages, {
+                onCapacityExceeded: (image) => unrestoredImageNames.push(image.name),
+                ...(images[0]?.addition ? { addition: images[0].addition } : {}),
+              })
+            : options.store(nextImages),
+        ),
+    );
+    const completionErrors = [...compressionErrors]
+      .filter(([id]) => isPreparingComposerImage(completionTargetKey, id))
+      .map(([, message]) => message)
+      .slice(-1);
+    // Keep the placeholders until the draft decides whether the recovered images fit,
+    // so a held send can be cancelled before the last placeholder disappears.
+    const stillPreparingIds = removePreparingComposerImages(
+      completionTargetKey,
+      new Set(images.map((image) => image.id)),
+      { cancelSubmission: completionErrors.length > 0 || unrestoredImageNames.length > 0 },
+    );
+    if (questionAttachmentTarget && !movedThread)
+      changeQuestionAttachmentPreparation(DraftId.make(targetKey), -stillPreparingIds.size);
+    const storedImages = nextImages.filter((image) => storedImageIds.has(image.id));
+    const refused = nextImages.filter((image) => !storedImageIds.has(image.id));
+    // The draft may be gone by now; revoking a URL the store already revoked is harmless.
+    for (const image of refused) URL.revokeObjectURL(image.previewUrl);
+    options.onReady?.(storedImages, movedThread !== undefined);
+    // Only failures are reported here. Success must not pass `null`: by
+    // now other work (a failed send, an overlapping paste) may have set a
+    // thread error this call knows nothing about, and clearing it would
+    // swallow that message.
+    if (unrestoredImageNames.length > 0) {
+      completionErrors.push(
+        m(
+          msg`${{ names: unrestoredImageNames.join(", ") }} could not be restored: the composer is at its ${{ limit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }}-attachment limit.`,
+        ),
+      );
+    }
+    if (completionErrors.length > 0) {
+      setThreadError(threadId, completionErrors.join("\n"));
+    }
+    if (movedThread && storedImages.length > 0) {
+      const serialized = await serializeComposerImages(storedImages, []);
+      await draftStore.appendPersistedAttachments(movedThread, storedImages, serialized);
+    }
+    return { refused };
+  };
+
+  /** Undo brings back a picture that left while it was being prepared. */
+  const prepareAgain = (target: ComposerThreadTarget, image: PreparingComposerImage) => {
+    const targetKey = composerTargetKey(target);
+    if (
+      !activeThreadId ||
+      isPreparingComposerImage(targetKey, image.id) ||
+      getComposerDraft(target)?.images.some(({ id }) => id === image.id)
+    )
+      return;
+    addPreparingComposerImages(targetKey, [image]);
+    if (questionAttachmentTarget) changeQuestionAttachmentPreparation(DraftId.make(targetKey), 1);
+    void prepareImages([image], {
+      target,
+      threadId: activeThreadId,
+      store: (images) =>
+        useComposerDraftStore.getState().addImages(target, images, {
+          allowDuplicates: true,
+          ...(image.addition ? { addition: image.addition } : {}),
+        }),
+    });
+  };
 
   const stageAddition = async (
     addition: AttachmentAddition,
@@ -542,106 +671,36 @@ export function useComposerAttachmentIntake(input: {
       pendingInsertion = undefined;
     }
 
-    const compressed: { id: string; file: File }[] = [];
-    // Keyed by image so a failure whose tile was removed (even mid-compression) is not reported.
-    const compressionErrors = new Map<string, string>();
-    for (const image of preparingImages) {
-      const { id, file } = image;
-      const movedThread = movedPreparingImageThread(image);
-      // Removed from the strip while an earlier image was compressing.
-      if (
-        !isPreparingComposerImage(
-          movedThread ? composerTargetKey(movedThread) : attachmentTargetKey,
-          id,
-        )
-      )
-        continue;
-      // A rejection must still reach the cleanup below: a leaked
-      // placeholder would block sending from this draft for good.
-      const result = await prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
-        resize: readResizeImageAttachments(),
-      }).catch(() => ({ ok: false, reason: "unreadable" }) as const);
-      if (!result.ok) {
-        compressionErrors.set(
-          id,
-          result.reason === "unreadable"
-            ? m(msg`'${{ name: file.name }}' could not be read as an image.`)
-            : m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`),
+    const { refused } = await prepareImages(preparingImages, {
+      target: attachmentDraftTarget,
+      threadId,
+      store: (images) =>
+        images.length === 1 && images[0]
+          ? addComposerImage(images[0], addition)
+          : images.length > 1
+            ? addComposerImagesToDraft(images, addition)
+            : [],
+      onReady: (storedImages, moved) => {
+        pendingInsertion?.dispose();
+        stagedCount += storedImages.length;
+        if (storedImages.length === 0 || !imageAttachmentsGetChips || moved) return;
+        const storedImageIds = new Set(storedImages.map(({ id }) => id));
+        const earlier =
+          existingImageCount +
+          composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
+        const references = storedImages.map((image, index) =>
+          imageContextReference(image, earlier + index + 1),
         );
-        continue;
-      }
-      await inheritComposerImageThumbnail(file, result.file);
-      await readComposerImageBytes(result.file);
-      rememberComposerImageSource(file, result.file);
-      compressed.push({ id, file: result.file });
-    }
-    pendingInsertion?.dispose();
-    const movedThread = preparingImages.map(movedPreparingImageThread).find(Boolean);
-    const completionTargetKey = movedThread ? composerTargetKey(movedThread) : attachmentTargetKey;
-    const nextImages: ComposerImageAttachment[] = compressed
-      .filter(({ id }) => isPreparingComposerImage(completionTargetKey, id))
-      .map(({ id, file }) => ({
-        type: "image",
-        id,
-        name: file.name.trim() ? file.name : "image",
-        mimeType: file.type,
-        sizeBytes: file.size,
-        previewUrl: URL.createObjectURL(file),
-        file,
-      }));
-    const unrestoredImageNames: string[] = [];
-    const draftStore = useComposerDraftStore.getState();
-    const storedImageIds = joinPreparedImagesToDraft(
-      () =>
-        new Set(
-          movedThread
-            ? draftStore.addImages(movedThread, nextImages, {
-                onCapacityExceeded: (image) => unrestoredImageNames.push(image.name),
-                addition,
-              })
-            : nextImages.length === 1 && nextImages[0]
-              ? addComposerImage(nextImages[0], addition)
-              : nextImages.length > 1
-                ? addComposerImagesToDraft(nextImages, addition)
-                : [],
-        ),
-    );
-    const completionErrors = [...compressionErrors]
-      .filter(([id]) => isPreparingComposerImage(completionTargetKey, id))
-      .map(([, message]) => message)
-      .slice(-1);
-    // Keep the placeholders until the draft decides whether the recovered images fit,
-    // so a held send can be cancelled before the last placeholder disappears.
-    const stillPreparingIds = removePreparingComposerImages(
-      completionTargetKey,
-      new Set(preparingImages.map((image) => image.id)),
-      { cancelSubmission: completionErrors.length > 0 || unrestoredImageNames.length > 0 },
-    );
-    if (questionAttachmentTarget && !movedThread)
-      changeQuestionAttachmentPreparation(questionAttachmentTarget, -stillPreparingIds.size);
-    const storedImages = nextImages.filter((image) => storedImageIds.has(image.id));
-    stagedCount += storedImages.length;
-    // The draft may be gone by now; revoking a URL the store already revoked is harmless.
-    for (const image of nextImages) {
-      if (!storedImageIds.has(image.id)) URL.revokeObjectURL(image.previewUrl);
-    }
-    if (storedImages.length > 0 && imageAttachmentsGetChips && !movedThread) {
-      const earlier =
-        existingImageCount +
-        composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
-      const references = storedImages.map((image, index) =>
-        imageContextReference(image, earlier + index + 1),
-      );
-      insertedAny =
-        joinPreparedImagesToDraft(() =>
-          insertAttachmentReferences(
-            references,
-            undefined,
-            pendingInsertion,
-            describe ? false : options?.focus,
-          ),
-        ) || insertedAny;
-      if (describe) {
+        insertedAny =
+          joinPreparedImagesToDraft(() =>
+            insertAttachmentReferences(
+              references,
+              undefined,
+              pendingInsertion,
+              describe ? false : options?.focus,
+            ),
+          ) || insertedAny;
+        if (!describe) return;
         // Words marked before the picture came are its description already.
         const labels = new Map<string, string>(
           collectComposerContextReferences(promptRef.current).map((named) => [
@@ -657,29 +716,9 @@ export function useComposerAttachmentIntake(input: {
             return label === undefined || label === reference?.label ? [id] : [];
           }),
         );
-      }
-    }
-    // Only failures are reported here. Success must not pass `null`: by
-    // now other work (a failed send, an overlapping paste) may have set a
-    // thread error this call knows nothing about, and clearing it would
-    // swallow that message.
-    if (unrestoredImageNames.length > 0) {
-      completionErrors.push(
-        m(
-          msg`${{ names: unrestoredImageNames.join(", ") }} could not be restored: the composer is at its ${{ limit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }}-attachment limit.`,
-        ),
-      );
-    }
-    if (completionErrors.length > 0) {
-      setThreadError(threadId, completionErrors.join("\n"));
-    }
-    if (movedThread && storedImages.length > 0) {
-      const serialized = await serializeComposerImages(storedImages, []);
-      await draftStore.appendPersistedAttachments(movedThread, storedImages, serialized);
-    }
-    const refusedKeys = new Set(
-      nextImages.filter(({ id }) => !storedImageIds.has(id)).map(composerImageDedupKey),
-    );
+      },
+    });
+    const refusedKeys = new Set(refused.map(composerImageDedupKey));
     return {
       inserted: insertedAny,
       staged: stagedCount,
@@ -705,20 +744,6 @@ export function useComposerAttachmentIntake(input: {
     files: File[],
     options?: Parameters<typeof stageComposerAttachments>[1],
   ): Promise<boolean> => (await stageComposerAttachments(files, options)).inserted;
-
-  const removeComposerImage = (imageId: string) => {
-    if (
-      removePreparingComposerImages(attachmentTargetKey, new Set([imageId]), {
-        cancelSubmission: true,
-      }).size > 0
-    ) {
-      // Its compression finishes in the background and is dropped.
-      if (questionAttachmentTarget)
-        changeQuestionAttachmentPreparation(questionAttachmentTarget, -1);
-      return;
-    }
-    removeComposerImageFromDraft(imageId);
-  };
 
   const foldPastedText = (
     plainText: string,
@@ -798,7 +823,7 @@ export function useComposerAttachmentIntake(input: {
   return {
     addComposerAttachments,
     stageComposerAttachments,
-    removeComposerImage,
+    prepareAgain,
     foldPastedText,
   };
 }

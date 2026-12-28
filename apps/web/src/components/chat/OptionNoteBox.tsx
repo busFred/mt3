@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import type { DraftPictureMove } from "@t3tools/client-runtime/composer-editor/draft-pictures";
 import type { ComposerHistoryStep } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import { useGT } from "gt-react";
 import { createContext, type RefObject, use, useRef, useState } from "react";
@@ -24,7 +25,7 @@ export interface OptionNoteTarget {
 /** What the message box lends a note, whose pictures belong to the answer. */
 export interface OptionNoteTools extends Pick<
   ComposerPromptEditorProps,
-  "contextRecords" | "richTextEnabled" | "listAssist" | "onMovePictures"
+  "contextRecords" | "richTextEnabled" | "listAssist"
 > {
   readonly contextActions: ComposerContextActions;
   readonly onPaste: (
@@ -38,6 +39,7 @@ export interface OptionNoteTools extends Pick<
     contextIds: ReadonlyArray<string>,
     history: ComposerHistoryStep | undefined,
   ) => void;
+  readonly onMovePictures: (move: DraftPictureMove, note: string) => void;
   readonly onFocus: (note: OptionNoteTarget) => void;
   readonly onClose: (note: OptionNoteTarget) => void;
 }
@@ -132,7 +134,7 @@ export function OptionNoteBox({
             onChange(next);
             tools.onTextChange(text, next, contextIds, history);
           }}
-          onMovePictures={tools.onMovePictures}
+          onMovePictures={(move) => tools.onMovePictures(move, text)}
           onCommandKeyDown={onKey}
           onPaste={onPaste}
         />

@@ -133,7 +133,10 @@ import {
   type ComposerDispatchMode,
   type ForkLatest,
 } from "@t3tools/client-runtime/state/composer-dispatch";
-import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
+import {
+  addedOrderIndex,
+  type AttachmentAddition,
+} from "@t3tools/client-runtime/state/attachments";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
   providerSkillHasFile,
@@ -174,6 +177,7 @@ import {
   readPastedPlainText,
 } from "../composerInlineTokenPaste";
 import {
+  changeQuestionAttachmentPreparation,
   createPendingUserInputVoicePersistentDraft,
   hasActiveVoiceInputForQuestionRequest,
   questionAttachmentDraftId,
@@ -230,7 +234,8 @@ import {
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
-  type DraftId,
+  type ComposerThreadTarget,
+  DraftId,
   composerFileNeedsReattach,
   composerDraftHasNonPromptContent,
   composerDraftHasUserContent,
@@ -252,6 +257,7 @@ import type { ComposerHistoryStep } from "@t3tools/client-runtime/composer-edito
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type ComposerTextChange,
+  type DraftPicture,
   movePictures,
   type QueuedAttachmentContextBinding,
   reconcileAttachmentContextReferences,
@@ -440,7 +446,10 @@ import {
   cancelHeldComposerSend,
   composerAttachmentCancelGeneration,
   countPreparingComposerImages,
+  getPreparingComposerImages,
   invalidatePendingSubmit,
+  isReadyPicture,
+  removePreparingComposerImages,
   useComposerSendHeld,
   usePreparingComposerImages,
   useSubmitAfterPreparingImages,
@@ -1867,18 +1876,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       usePendingUserInputAnswers.getState()[key]?.[question.id]?.optionNotes ?? NO_OPTION_NOTES
     );
   };
-  const removeComposerImageFromDraft = (imageId: string) => {
-    if (questionAttachmentTarget && activePendingIsResponding) return;
-    releaseAttachmentUpload(imageId);
-    removeComposerDraftImage(attachmentDraftTarget, imageId);
+  /** An answer and its notes are no prompt of its draft, so a label goes from here. */
+  const removeLabelInNotes = (contextId: string) => {
     const question = activePendingProgress?.activeQuestion;
     if (!questionAttachmentTarget || !question) return;
-    // An answer is no prompt of its draft, so its label goes from here.
-    const contextId = toKindScopedComposerContextId("image", imageId);
     Object.entries(readOptionNotes()).forEach(([optionValue, { text }]) => {
       const { prompt: note } = removeInlineContextReference(text, contextId);
       if (note !== text) onNoteActivePendingUserInputOption(question.id, optionValue, note);
     });
+  };
+  const removeComposerImageFromDraft = (imageId: string) => {
+    if (questionAttachmentTarget && activePendingIsResponding) return;
+    releaseAttachmentUpload(imageId);
+    takePicture(attachmentDraftTarget, imageId);
+    const question = activePendingProgress?.activeQuestion;
+    if (!questionAttachmentTarget || !question) return;
+    const contextId = toKindScopedComposerContextId("image", imageId);
+    removeLabelInNotes(contextId);
     const { prompt: answer } = removeInlineContextReference(promptRef.current, contextId);
     if (answer === promptRef.current) return;
     onChangeActivePendingUserInputCustomAnswer(
@@ -1900,6 +1914,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       releaseAttachmentUpload(fileId);
     }
     removeComposerDraftFile(attachmentDraftTarget, fileId);
+  };
+  // What the user removes beside the text goes through the text, so undo brings it back there.
+  const removeComposerFile = (fileId: string) => {
+    if (questionAttachmentTarget && activePendingIsResponding) return;
+    const contextId = toKindScopedComposerContextId("file", fileId);
+    if (!composerEditorRef.current?.removeLabels([contextId])) removeComposerFileFromDraft(fileId);
+  };
+  const removePicture = (contextIds: ReadonlyArray<string>, pictureId: string) => {
+    if (questionAttachmentTarget && activePendingIsResponding) return;
+    contextIds.forEach(removeLabelInNotes);
+    if (composerEditorRef.current?.removeLabels(contextIds, pictureId)) return;
+    onMovePicturesStable({ pictureIds: [pictureId], joins: false });
+  };
+  const removeComposerImage = (imageId: string) => {
+    const contextId = toKindScopedComposerContextId("image", imageId);
+    removePicture([contextId], contextId);
+  };
+  const removeQueuedAttachment = (attachmentId: string) => {
+    const entry = queuedAttachmentBindings.find(({ attachment }) => attachment.id === attachmentId);
+    if (!entry || !isQueuedImageAttachment(entry.attachment)) {
+      onRemoveEditingQueuedAttachment(attachmentId);
+      return;
+    }
+    removePicture(entry.contextIds, entry.contextIds[0] ?? attachmentId);
   };
 
   const addComposerDraftReviewComment = useComposerDraftStore((store) => store.addReviewComment);
@@ -2294,6 +2332,45 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     syncComposerDraftPersistedAttachments,
   ]);
 
+  const picturesIn = (target: ComposerThreadTarget) => {
+    const pictures: DraftPicture[] = [...(getComposerDraft(target)?.images ?? [])];
+    for (const image of getPreparingComposerImages(composerTargetKey(target)))
+      pictures.splice(addedOrderIndex(pictures, image.addition), 0, image);
+    return pictures;
+  };
+  /** The server keeps the upload until it expires: a cut picture can be pasted in another window. */
+  const takePicture = (target: ComposerThreadTarget, imageId: string) => {
+    const pictures = picturesIn(target);
+    const index = pictures.findIndex(({ id }) => id === imageId);
+    if (index >= 0) {
+      const behind = pictures.slice(index + 1).map(({ id }) => id);
+      retainedContextPayloads.attachmentsBehind.set(imageId, new Set(behind));
+    }
+    const targetKey = composerTargetKey(target);
+    const cancelled = removePreparingComposerImages(targetKey, new Set([imageId]), {
+      cancelSubmission: true,
+    });
+    // Its compression finishes in the background and is dropped.
+    if (questionAttachmentTarget && cancelled.size > 0)
+      changeQuestionAttachmentPreparation(DraftId.make(targetKey), -1);
+    removeComposerDraftImage(target, imageId);
+  };
+  /** Where an attachment that comes back belongs: ahead of those that were behind it. */
+  const placeBefore = (attachmentId: string) => ({
+    began: 0,
+    later: retainedContextPayloads.attachmentsBehind.get(attachmentId) ?? new Set<string>(),
+  });
+  const returnPicture = (target: ComposerThreadTarget, picture: DraftPicture) => {
+    const addition = placeBefore(picture.id);
+    if (!isReadyPicture(picture)) {
+      prepareAgain(target, { ...picture, addition });
+      return;
+    }
+    const shown = picture.previewUrl
+      ? cloneComposerImageForRetry(picture)
+      : { ...picture, previewUrl: URL.createObjectURL(picture.file) };
+    addComposerDraftImages(target, [shown], { allowDuplicates: true, addition });
+  };
   const swapPictures = ({
     imagesToRemove,
     imagesToRestore,
@@ -2301,12 +2378,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ReturnType<typeof reconcileAttachmentContextReferences>,
     "imagesToRemove" | "imagesToRestore"
   >) => {
-    // The server keeps the upload until it expires: a cut picture can be pasted in another window.
-    for (const imageId of imagesToRemove) removeComposerDraftImage(attachmentDraftTarget, imageId);
-    if (imagesToRestore.length === 0) return;
-    addComposerDraftImages(attachmentDraftTarget, imagesToRestore.map(cloneComposerImageForRetry), {
-      allowDuplicates: true,
-    });
+    for (const imageId of imagesToRemove) takePicture(attachmentDraftTarget, imageId);
+    for (const picture of imagesToRestore) returnPicture(attachmentDraftTarget, picture);
   };
   const swapFiles = ({
     filesToRemove,
@@ -2315,13 +2388,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ReturnType<typeof reconcileAttachmentContextReferences>,
     "filesToRemove" | "filesToRestore"
   >) => {
-    for (const fileId of filesToRemove) removeComposerDraftFile(attachmentDraftTarget, fileId);
-    if (filesToRestore.length > 0) addComposerDraftFiles(attachmentDraftTarget, filesToRestore);
+    for (const fileId of filesToRemove) {
+      const files = getComposerDraft(attachmentDraftTarget)?.files ?? [];
+      const behind = files.slice(files.findIndex(({ id }) => id === fileId) + 1);
+      retainedContextPayloads.attachmentsBehind.set(fileId, new Set(behind.map(({ id }) => id)));
+      removeComposerDraftFile(attachmentDraftTarget, fileId);
+    }
+    for (const file of filesToRestore) {
+      addComposerDraftFiles(attachmentDraftTarget, [file], {
+        allowDuplicates: true,
+        addition: placeBefore(file.id),
+      });
+    }
   };
   const readUnnamedPicturesStable = useStableCallback(() =>
     cutTakes.unnamed
       ? unnamedPictureIds({
-          images: standaloneComposerImages,
+          images: [...standaloneComposerImages, ...allPreparingComposerImages],
           queued: queuedAttachmentBindings,
           namedContextIds: new Set([
             ...(isLiteralPendingAnswer ? [] : collectInlineContextIds(promptRef.current)),
@@ -2331,23 +2414,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         })
       : [],
   );
-  const onMovePicturesStable = useStableCallback((move: DraftPictureMove) => {
+  const onMovePicturesStable = useStableCallback((move: DraftPictureMove, note?: string) => {
+    // Each note and the answer has its own undo, and a picture stays while another names it.
+    const others = Object.values(readOptionNotes()).flatMap(({ text }) =>
+      text === note ? [] : collectInlineContextIds(text),
+    );
+    if (note !== undefined) others.push(...collectInlineContextIds(promptRef.current));
     const changes = movePictures({
-      move,
-      imagesIn: (target) => getComposerDraft(target)?.images ?? [],
+      move: move.joins
+        ? move
+        : { ...move, pictureIds: move.pictureIds.filter((id) => !others.includes(id)) },
+      imagesIn: picturesIn,
       queued: queuedAttachmentBindings,
       removedQueued: activeRemovedEditingQueuedAttachments ?? [],
       taken: retainedContextPayloads.takenPictures,
       homes: retainedContextPayloads.pictureHomes,
       target: attachmentDraftTarget,
     });
-    for (const { id, target } of changes.imagesToRemove) removeComposerDraftImage(target, id);
-    for (const { image, target } of changes.imagesToRestore) {
-      const shown = image.previewUrl
-        ? cloneComposerImageForRetry(image)
-        : { ...image, previewUrl: URL.createObjectURL(image.file) };
-      addComposerDraftImages(target, [shown], { allowDuplicates: true });
-    }
+    for (const { id, target } of changes.imagesToRemove) takePicture(target, id);
+    for (const { image, target } of changes.imagesToRestore) returnPicture(target, image);
     for (const id of changes.queuedIdsToRemove) onRemoveEditingQueuedAttachment(id);
     for (const attachment of changes.queuedToRestore)
       onRestoreEditingQueuedAttachment?.(attachment);
@@ -2393,7 +2478,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         files: composerFiles,
         keepsUnnamedFiles: true,
         change,
-        images: composerImages,
+        images: [...composerImages, ...allPreparingComposerImages],
         previewAnnotations: [],
         retained: retainedContextPayloads,
       });
@@ -2504,7 +2589,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       queuedAttachments: queuedAttachmentBindings,
       removedQueuedAttachments: activeRemovedEditingQueuedAttachments ?? [],
       change,
-      images: composerImages,
+      images: [...composerImages, ...allPreparingComposerImages],
       previewAnnotations: composerPreviewAnnotations,
       retained: retainedContextPayloads,
     });
@@ -2540,7 +2625,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ]),
           files: [],
           change: { before, after, history, named: cutTakes.named },
-          images: composerImages,
+          images: [...composerImages, ...allPreparingComposerImages],
           previewAnnotations: [],
           retained: retainedContextPayloads,
         }),
@@ -4173,7 +4258,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const { images, queuedIds } = retireReplacedPictures({
       replaced: replaced.filter((contextId) => !inNotes.has(contextId)),
       prompt: promptRef.current,
-      images: composerImagesRef.current,
+      images: picturesIn(attachmentDraftTarget),
       queued: activeEditingQueuedAttachments ?? [],
       swapped: retainedContextPayloads.swappedImages,
     });
@@ -4403,7 +4488,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertLocalFileFallbackPathsStable = useStableCallback(insertLocalFileFallbackPaths);
 
-  const { addComposerAttachments, stageComposerAttachments, removeComposerImage, foldPastedText } =
+  const { addComposerAttachments, stageComposerAttachments, prepareAgain, foldPastedText } =
     useComposerAttachmentIntake({
       activeThreadId,
       activePendingProgress,
@@ -4434,7 +4519,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       addComposerImage,
       addComposerImagesToDraft,
       addComposerFilesToDraft,
-      removeComposerImageFromDraft,
       insertAttachmentReferences,
       createLocalFileFallbackPathResolver,
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
@@ -5585,7 +5669,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onNameImage={editorLikeLayout ? nameImageInTextStable : undefined}
         onFileOpen={onFileOpen}
         onRemoveImage={removeComposerImage}
-        onRemoveFile={removeComposerFileFromDraft}
+        onRemoveFile={removeComposerFile}
       />
     ) : null;
   const composerAttachmentFileList =
@@ -5600,7 +5684,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         attachmentDraftTarget={attachmentDraftTarget}
         canOperateThread={canOperateThread}
         onPreviewFile={setPreviewFileId}
-        onRemoveFile={removeComposerFileFromDraft}
+        onRemoveFile={removeComposerFile}
       />
     ) : null;
   const optionNoteTools: OptionNoteTools = {
@@ -5861,7 +5945,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     environmentId={environmentId}
                     onNameImage={editorLikeLayout ? nameQueuedImageInText : undefined}
                     onOpen={onFileOpen}
-                    onRemove={onRemoveEditingQueuedAttachment}
+                    onRemove={removeQueuedAttachment}
                   />
                   {composerAttachmentMediaRow}
                 </div>
@@ -5880,7 +5964,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               {previewFile && !speechInput.freezesEditor ? (
                 <ComposerFilePreviewDialog
                   file={previewFile}
-                  onRemove={removeComposerFileFromDraft}
+                  onRemove={removeComposerFile}
                   onPreviewFileIdChange={setPreviewFileId}
                 />
               ) : null}

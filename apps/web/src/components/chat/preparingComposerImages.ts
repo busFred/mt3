@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 
 import {
+  type ComposerImageAttachment,
   composerDraftHasUserContent,
   composerTargetKey,
   type ComposerThreadDraftState,
@@ -23,6 +24,10 @@ export interface PreparingComposerImage {
   /** Places its tile where the finished image will join the draft. */
   readonly addition?: AttachmentAddition;
 }
+
+export const isReadyPicture = (
+  picture: ComposerImageAttachment | PreparingComposerImage,
+): picture is ComposerImageAttachment => "type" in picture;
 
 const NO_PREPARING_IMAGES: ReadonlyArray<PreparingComposerImage> = [];
 

@@ -136,6 +136,7 @@ import {
   draftPictureMoves,
   type DraftPictureMove,
   moveDraftPictures,
+  removeDraftLabels,
 } from "@t3tools/client-runtime/composer-editor/draft-pictures";
 import { ComposerLinkExtension } from "@t3tools/client-runtime/composer-editor/links";
 import {
@@ -229,6 +230,11 @@ export interface ComposerPromptEditorHandle {
    * the text that is about to be set.
    */
   notePictures: (pictureIds: ReadonlyArray<string>, withNextText: boolean) => void;
+  /**
+   * Takes these labels out of the text, and the picture with them. False when there was nothing
+   * to take.
+   */
+  removeLabels: (contextIds: ReadonlyArray<string>, pictureId?: string) => boolean;
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   format: (format: ComposerFormat) => void;
@@ -2753,6 +2759,14 @@ function ComposerPromptEditorTiptapInner(
       notePictures: (pictureIds, withNextText) => {
         if (withNextText) nextTextPicturesRef.current = pictureIds;
         else editor?.view.dispatch(moveDraftPictures(editor.state.tr, { pictureIds, joins: true }));
+      },
+      removeLabels: (contextIds, pictureId) => {
+        if (!editor) return false;
+        const pictureIds = pictureId === undefined ? [] : [pictureId];
+        const tr = removeDraftLabels(editor.state.tr, contextIds, pictureIds);
+        if (!tr.docChanged) return false;
+        editor.view.dispatch(markAsClipboardEdit(tr, "cut"));
+        return true;
       },
       pasteAtCodeBlockEnd: (text) => {
         if (!editor?.isEditable) return false;
