@@ -237,7 +237,7 @@ export async function rewindToMessage(input: {
 
 type RestoredMessage =
   | { readonly error: string; readonly prompt?: never }
-  | { readonly error: null; readonly prompt: string };
+  | { readonly error: null; readonly prompt: string; readonly promptBefore: string };
 
 /**
  * Puts a message's text, mentions and attachments in a composer draft, below what it holds.
@@ -253,6 +253,8 @@ export async function restoreMessageToDraft(input: {
     typeof prepareRevertedMessageAttachments
   >[0]["createAssetUrl"];
   readonly beforeWrite?: () => Promise<ReadonlyArray<string>>;
+  /** The message was saved before it was sent, so its text comes back unchanged. */
+  readonly isUnsent?: boolean;
 }): Promise<RestoredMessage> {
   const m = await getMessages();
   const { environmentId, draftTarget } = input;
@@ -421,7 +423,11 @@ export async function restoreMessageToDraft(input: {
       );
     }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
-    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, attachmentChips);
+    const { prompt: restoredPrompt, mentions } = recallComposerMessage(
+      message,
+      attachmentChips,
+      input.isUnsent,
+    );
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt
@@ -460,7 +466,7 @@ export async function restoreMessageToDraft(input: {
     }
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
-    return { error: null, prompt: nextPrompt };
+    return { error: null, prompt: nextPrompt, promptBefore: currentPrompt };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : m(msg("Failed to revert thread state.")),

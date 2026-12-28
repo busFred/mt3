@@ -121,10 +121,8 @@ function stripInlineTerminalLabels(prompt: string, headers: ReadonlyArray<string
   return result;
 }
 
-export function recallableComposerPrompt(
-  messageText: string,
-  keptContextIds: ReadonlySet<string> = new Set(),
-): string {
+/** A sent text without what was put around the user's words. */
+function withoutSentContext(messageText: string): string {
   let prompt = trimMessageText(messageText);
   if (prompt.startsWith(CLAUDE_ULTRATHINK_PREFIX)) {
     prompt = prompt.slice(CLAUDE_ULTRATHINK_PREFIX.length);
@@ -154,7 +152,16 @@ export function recallableComposerPrompt(
     if (legacy.tag === "terminal_context") terminalHeaders.push(...headers);
     end = trimmedEnd(prompt, legacy.start);
   }
-  prompt = stripInlineTerminalLabels(prompt.slice(0, end), terminalHeaders);
+  return stripInlineTerminalLabels(prompt.slice(0, end), terminalHeaders);
+}
+
+export function recallableComposerPrompt(
+  messageText: string,
+  keptContextIds: ReadonlySet<string> = new Set(),
+  /** The text was never sent, so all of it is the user's own. */
+  isUnsent = false,
+): string {
+  let prompt = isUnsent ? messageText : withoutSentContext(messageText);
 
   // Chips without a record the draft can hold would render as unavailable.
   for (const reference of collectComposerContextReferences(prompt).toReversed()) {
@@ -165,6 +172,7 @@ export function recallableComposerPrompt(
     prompt = prompt.slice(0, start) + prompt.slice(end);
   }
 
+  if (isUnsent) return prompt;
   const trimmed = trimMessageText(prompt);
   if (
     trimmed === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT ||
@@ -182,6 +190,7 @@ export function recallableComposerPrompt(
 export function recallComposerMessage(
   message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
   attachmentChips: ReadonlyMap<string, string> = new Map(),
+  isUnsent = false,
 ): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
@@ -194,6 +203,7 @@ export function recallComposerMessage(
           ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
           ...attachmentChips.keys(),
         ]),
+        isUnsent,
       ),
       (occurrence) => attachmentChips.get(occurrence.contextId) ?? occurrence.source,
     ),

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildComposerPromptHistoryEntries,
   recallableComposerPrompt,
+  recallComposerMessage,
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
@@ -36,6 +37,16 @@ describe("recallableComposerPrompt", () => {
     expect(recallableComposerPrompt(code)).toBe(code);
     expect(recallableComposerPrompt(`Ultrathink:\n${code}`)).toBe(code);
     expect(recallableComposerPrompt(`![image](t3-context://v1/image/img-1)\n${code}`)).toBe(code);
+  });
+
+  it("brings a text that was never sent back unchanged", () => {
+    for (const text of [
+      "PLEASE IMPLEMENT THIS PLAN:\nstep\nstep2",
+      "Ultrathink:\n  about this\n",
+      "Why?\n<terminal_context>\n- shell line 1:\n  okay\n</terminal_context>",
+    ]) {
+      expect(recallComposerMessage({ text }, undefined, true).prompt).toBe(text);
+    }
   });
 
   it("strips only real trailing review comments", () => {
