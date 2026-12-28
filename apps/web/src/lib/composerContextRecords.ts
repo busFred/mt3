@@ -571,9 +571,12 @@ function pictureName(fileName: string, number: number): string {
   return NAMELESS_PICTURE.test(fileName.trim()) ? mSource(msg`Picture ${{ number }}`) : fileName;
 }
 
+const withoutExtension = (name: string) => name.replace(/\.\w+$/, "");
+
 /** Whether a picture's label is a name it got, not words of the user. */
 export const isPictureName = (label: string, fileName: string): boolean =>
-  label === sanitizeComposerContextLabel(fileName, "image") ||
+  // Compression can give the file another ending after its label was made.
+  withoutExtension(label) === withoutExtension(sanitizeComposerContextLabel(fileName, "image")) ||
   (NAMELESS_PICTURE.test(fileName.trim()) && /^Picture \d+$/.test(label));
 
 export function fileContextReference(file: ComposerFileAttachment): ComposerContextReference {

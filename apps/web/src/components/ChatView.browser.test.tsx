@@ -3217,6 +3217,103 @@ it("a picture pasted into an option's note goes out with the answer, named where
   );
 });
 
+/** One picture as a clipboard holds it, with pixels of its own for each size. */
+async function pastePicture(target: Element, name: string, size: number) {
+  const canvas = new OffscreenCanvas(size, size);
+  canvas.getContext("2d");
+  const png = await canvas.convertToBlob({ type: "image/png" });
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([png], name, { type: "image/png" }));
+  target.dispatchEvent(
+    new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+  );
+}
+const undo = () => userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+const redo = () => userEvent.keyboard("{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}");
+
+it("pictures removed with the x come back with undo, and go again with redo", async () => {
+  const thread = threadWithHistory("remove-undo", 1);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const box = page.getByTestId("composer-editor");
+  await userEvent.click(box);
+  await userEvent.keyboard("see ");
+  const draft = () =>
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  const state = () => ({
+    labels: [...(draft()?.prompt.matchAll(/image_([\w-]+)/g) ?? [])].map(([, id]) => id),
+    pictures: draft()?.images.map(({ id }) => id) ?? [],
+  });
+  for (const [name, size] of [
+    ["one.png", 4],
+    ["two.png", 5],
+  ] as const) {
+    await pastePicture(box.element(), name, size);
+    await vi.waitFor(() => expect(draft()?.images.at(-1)?.name).toBe(name));
+  }
+  const [one, two] = state().pictures as [string, string];
+  expect(state()).toEqual({ labels: [one, two], pictures: [one, two] });
+
+  const steps = [state()];
+  for (const name of ["one.png", "two.png"]) {
+    await userEvent.click(page.getByRole("button", { name: `Remove ${name}`, exact: true }));
+    await vi.waitFor(() => expect(state()).not.toEqual(steps.at(-1)));
+    steps.push(state());
+  }
+  expect(steps.slice(1)).toEqual([
+    { labels: [two], pictures: [two] },
+    { labels: [], pictures: [] },
+  ]);
+  for (const expected of [steps[1], steps[0]]) {
+    await undo();
+    await vi.waitFor(() => expect(state()).toEqual(expected));
+  }
+  for (const expected of [steps[1], steps[2]]) {
+    await redo();
+    await vi.waitFor(() => expect(state()).toEqual(expected));
+  }
+});
+
+it("a new picture is described while it is prepared, and nothing typed gets lost", async () => {
+  const thread = threadWithHistory("describe", 1);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    composerDescribePictures: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const compressed = Promise.withResolvers<void>();
+  compression.gate = compressed.promise;
+  using _compression = { [Symbol.dispose]: () => (compression.gate = null) };
+  const box = page.getByTestId("composer-editor");
+  await userEvent.click(box);
+  await userEvent.keyboard("see ");
+  const draft = () =>
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  const labels = () =>
+    [...(draft()?.prompt.matchAll(/\[([^\]]*)\]\(t3-context/g) ?? [])].map(([, label]) => label);
+  const words = page.getByRole("textbox", { name: "Description" });
+
+  await pastePicture(box.element(), "one.png", 4);
+  await expect.element(words).toHaveFocus();
+  await pastePicture(box.element(), "two.png", 5);
+  await vi.waitFor(() => expect(labels()).toEqual(["one.png", "two.png"]));
+  await userEvent.keyboard("the first{Enter}");
+  await expect.element(words).toHaveValue("two.png");
+  await userEvent.keyboard("the sec");
+  expect(draft()?.images ?? []).toEqual([]);
+
+  compressed.resolve();
+  await vi.waitFor(() => expect(draft()?.images).toHaveLength(2));
+  await expect.element(words).toHaveFocus();
+  await userEvent.keyboard("ond{Enter}");
+  await expect.element(box).toHaveFocus();
+  await vi.waitFor(() => expect(labels()).toEqual(["the first", "the second"]));
+});
+
 it("a draft that could not be saved leaves the message box as it was", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("draft-save-fails", 1);

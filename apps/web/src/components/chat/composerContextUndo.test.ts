@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { type ComposerImageAttachment, DraftId } from "../../composerDraftStore";
 import { buildMessageContext, previewAnnotationContextId } from "../../lib/composerContextRecords";
 import {
+  type DraftPicture,
   movePictures,
   reconcileAttachmentContextReferences,
   type RetainedAttachmentContextPayloads,
@@ -46,6 +47,7 @@ function retention(): RetainedAttachmentContextPayloads {
     swappedImages: new Map(),
     restoredQueuedImageIds: new Map(),
     pictureHomes: new Map(),
+    attachmentsBehind: new Map(),
     takenPictures: new Map(),
     arrivingPictures: new Set(),
   };
@@ -116,12 +118,12 @@ describe("reconcileAttachmentContextReferences", () => {
     const retained = retention();
     const shown = { ...image, id: "shown" };
     const label = "[Image #1](t3-context://v1/image/image_shown)";
-    let held: ComposerImageAttachment[] = [shown];
+    let held: DraftPicture[] = [shown];
     const change = (
       before: string,
       after: string,
       history?: "undo" | "redo",
-      images: ComposerImageAttachment[] = held,
+      images: DraftPicture[] = held,
     ) => {
       const { imagesToRemove, imagesToRestore } = reconcileAttachmentContextReferences({
         referencedContextIds: new Set(after === label ? ["image_shown"] : []),

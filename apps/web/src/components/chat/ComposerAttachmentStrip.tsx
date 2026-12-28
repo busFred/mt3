@@ -65,6 +65,7 @@ import {
 } from "./ExpandedImagePreview";
 import type { EditedImage } from "./ImageAnnotationOverlay";
 import { PierreEntryIcon } from "./PierreEntryIcon";
+import { type PictureMenuPlace, pictureMenuTriggers } from "./pictureMenu";
 import {
   SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
   SnapShotAttachmentDetails,
@@ -242,6 +243,7 @@ export function ComposerAttachmentMediaRow({
   canOperateThread,
   onExpandImage,
   onNameImage,
+  onImageMenu,
   onCopySnapshot,
   onSaveImageEdit,
   onFileOpen,
@@ -268,6 +270,10 @@ export function ComposerAttachmentMediaRow({
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
   /** Puts the image's label into the text once more, where the caret is. */
   readonly onNameImage: ((image: ComposerImageAttachment) => void) | undefined;
+  readonly onImageMenu: (
+    image: ComposerImageAttachment | PreparingComposerImage,
+    place: PictureMenuPlace,
+  ) => void;
   readonly onFileOpen: (attachment: ChatFileAttachment) => void;
   readonly onRemoveImage: (imageId: string) => void;
   readonly onRemoveFile: (fileId: string) => void;
@@ -315,6 +321,7 @@ export function ComposerAttachmentMediaRow({
             <SnapShotAttachmentFrame
               key={image.id}
               data-chat-composer-expanded-image="true"
+              {...pictureMenuTriggers((place) => onImageMenu(image, place))}
               aria-hidden={snapShotAnimationPending || undefined}
               inert={snapShotAnimationPending || undefined}
               arrival={snapShotArrival}
@@ -452,6 +459,8 @@ export function ComposerAttachmentMediaRow({
                 <Button
                   variant="media-close"
                   size="icon-xs"
+                  // The caret stays in the text, so undo works right after.
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => onRemoveImage(image.id)}
                   aria-label={gt`Remove ${{ name: image.name }}`}
                 >
@@ -821,6 +830,7 @@ export function ComposerQueuedAttachmentRow({
   pictureNumbers,
   environmentId,
   onNameImage,
+  onImageMenu,
   onOpen,
   onRemove,
 }: {
@@ -836,6 +846,11 @@ export function ComposerQueuedAttachmentRow({
   readonly onNameImage:
     | ((attachment: ChatImageAttachment, contextId: ComposerContextId) => void)
     | undefined;
+  readonly onImageMenu: (
+    attachment: ChatImageAttachment,
+    contextId: ComposerContextId,
+    place: PictureMenuPlace,
+  ) => void;
   readonly onRemove: (attachmentId: string) => void;
 }) {
   const gt = useGT();
@@ -877,6 +892,9 @@ export function ComposerQueuedAttachmentRow({
           <div
             key={attachment.id}
             className="relative h-16 w-16 overflow-hidden rounded-lg border border-border/80 bg-background"
+            {...(contextId && isQueuedImageAttachment(attachment)
+              ? pictureMenuTriggers((place) => onImageMenu(attachment, contextId, place))
+              : {})}
           >
             {attachment.type === "image" && url ? (
               <img
@@ -904,6 +922,7 @@ export function ComposerQueuedAttachmentRow({
               variant="media-close"
               size="icon-xs"
               className="absolute right-1 top-1"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => onRemove(attachment.id)}
               aria-label={gt`Remove ${{ name: attachment.name }}`}
             >

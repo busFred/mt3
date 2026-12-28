@@ -842,6 +842,20 @@ vp test run packages/shared/src/questionAnswers.test.ts apps/web/src/questionAns
 git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 ```
 
+**Undo never leaves a picture's label without its picture.** The × on a picture goes through the text
+(`removeLabels`), so undo brings back both and redo takes both. A new picture's label stands at once and
+its description window opens before the picture is ready; what is typed there is never lost, whatever
+happens to the picture. A picture can be named again from the `@` list, where the message's pictures come
+first, and from the right-click menu of its tile, which has no entry to remove it. Expect passing tests and
+three lines:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pictures removed with the x|described while it is prepared"
+grep -n 'removeLabels(contextIds, pictureId)' apps/web/src/components/chat/ChatComposer.tsx
+grep -n 'matchPictures(pictures, pathTriggerQuery)' apps/web/src/components/chat/useComposerMenuItems.ts
+grep -n 'Name it here in the text' apps/web/src/components/chat/pictureMenu.ts
+```
+
 **The large question window stays inside the app and is resized** by its edges, corners and the line between
 text and answers, and moved by its top row. A double-click brings the standard size back. Each computer
 remembers it. It is never over the system's buttons, and fits itself into a smaller app window without

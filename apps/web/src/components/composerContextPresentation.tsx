@@ -71,6 +71,7 @@ import {
   UnresolvedChip,
 } from "./contextChipParts";
 import { type ComposerLabelEdits, ComposerPictureChip } from "./chat/ComposerPictureChip";
+import type { PreparingComposerImage } from "./chat/preparingComposerImages";
 
 export interface ComposerImageContextAttachment extends Omit<ComposerImageAttachment, "file"> {
   readonly file: File | null;
@@ -125,6 +126,7 @@ export function composerContextRecordsFromDraft(input: {
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   images?: ReadonlyArray<ComposerImageAttachment>;
+  preparingImages?: ReadonlyArray<PreparingComposerImage>;
   files?: ReadonlyArray<ComposerFileAttachment>;
   existingAttachments?:
     | ReadonlyArray<{
@@ -163,6 +165,20 @@ export function composerContextRecordsFromDraft(input: {
         });
       }
     }
+  }
+  for (const { id, name, file } of input.preparingImages ?? []) {
+    records.set(imageContextReference({ id, name }).contextId, {
+      kind: "image",
+      record: {
+        type: "image",
+        id,
+        name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        previewUrl: "",
+        file,
+      },
+    });
   }
   for (const record of input.images ?? []) {
     records.set(imageContextReference(record).contextId, {
@@ -271,6 +287,7 @@ function ImageContextChip(props: {
       label={props.label || props.record.name}
       hasOwnWords={props.label !== "" && !isPictureName(props.label, props.record.name)}
       previewUrl={props.record.previewUrl || null}
+      file={props.record.file}
       edits={props.edits}
       size={formatAttachmentSize(props.record.sizeBytes, messages, locale)}
       suffix={suffix}

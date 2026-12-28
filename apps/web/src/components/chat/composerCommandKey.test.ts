@@ -37,6 +37,8 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
       current: {
         focus: vi.fn(),
         notePictures: vi.fn(),
+        removeLabels: () => false,
+        dropPictureLabel: () => {},
         format: vi.fn(),
         focusAt: vi.fn(),
         focusAtEnd: vi.fn(),
