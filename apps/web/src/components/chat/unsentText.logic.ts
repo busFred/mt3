@@ -10,7 +10,7 @@ import {
 /** What this app last had in common with the session's server. */
 export interface SyncedUnsent {
   readonly revision: number;
-  /** `unsentKey` of the box at that revision. */
+  /** `unsentKey` of the box at that revision. Empty also when the box dropped its text since. */
   readonly content: string;
 }
 
@@ -53,5 +53,8 @@ export function nextUnsentStep(input: {
     if (remote.isEmpty) return isUnchangedHere && box !== "" ? "empty" : "adopt";
     return box === "" || isUnchangedHere ? "take" : "offer";
   }
-  return isUnchangedHere ? "none" : "save";
+  // The box dropped this very text, and the app closed before the server heard of it.
+  const isDroppedHere =
+    remote?.revision === synced.revision && !remote.isEmpty && synced.content === "";
+  return isUnchangedHere && !isDroppedHere ? "none" : "save";
 }

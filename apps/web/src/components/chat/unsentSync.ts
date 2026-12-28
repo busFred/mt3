@@ -9,6 +9,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   composerTargetKey,
+  composerDraftHasUserContent,
   type ComposerThreadDraftState,
   useComposerDraftStore,
 } from "../../composerDraftStore";
@@ -29,6 +30,7 @@ import { withReplyReference } from "./useComposerSend";
 
 const SAVE_AFTER_MS = 1_000;
 const RETRY_AFTER_MS = 30_000;
+const MAX_RETRIES = 5;
 const STORAGE_KEY = "t3code:unsent-synced:v1";
 const StoredSynced = Schema.Record(
   Schema.String,
@@ -52,21 +54,38 @@ const filesOf = (box: ComposerThreadDraftState | null): BoxFile[] =>
 
 /** Per session, by this open app. */
 const syncedByKey = new Map<string, SyncedUnsent>();
+/** Sessions whose box dropped the text the server still has. */
+const droppedKeys = new Set<string>();
+/** Notes at once that a text was sent or deleted, so it does not come back after a restart. */
+function noteDropped(key: string) {
+  const synced = syncedByKey.get(key);
+  if (!synced || synced.content === "" || droppedKeys.has(key)) return;
+  droppedKeys.add(key);
+  const dropped = { revision: synced.revision, content: "" };
+  writeLocalStorageValue(
+    STORAGE_KEY,
+    (stored) => ({ ...stored, [key]: dropped }),
+    NONE,
+    StoredSynced,
+  );
+}
 /**
  * Another browser tab writes the same storage for a box of its own. So a stored entry counts only
- * while it names what this box holds; otherwise this box knows of nothing on the server.
+ * while it names what this box holds, or a text that was dropped; otherwise this box knows of
+ * nothing on the server.
  */
 function syncedOf(key: string, box: string): SyncedUnsent {
   let synced = syncedByKey.get(key);
   if (!synced) {
     const stored = readLocalStorageValue(STORAGE_KEY, NONE, StoredSynced)[key];
-    synced = stored && stored.content === box ? stored : NOTHING_SYNCED;
+    synced = stored && [box, ""].includes(stored.content) ? stored : NOTHING_SYNCED;
     syncedByKey.set(key, synced);
   }
   return synced;
 }
 function setSynced(key: string, synced: SyncedUnsent) {
   syncedByKey.set(key, synced);
+  droppedKeys.delete(key);
   writeLocalStorageValue(
     STORAGE_KEY,
     ({ [key]: _, ...others }) => (synced.content === "" ? others : { ...others, [key]: synced }),
@@ -75,8 +94,17 @@ function setSynced(key: string, synced: SyncedUnsent) {
   );
 }
 
-/** The server's names for the files it keeps, by the box's, so that neither side sends them again. */
-const storedIds = new Map<string, ChatAttachmentId>();
+/** The server's names for the files it keeps, so that neither side sends them again. */
+const storedIds = new WeakMap<File, ChatAttachmentId>();
+const storedIdOf = ({ file }: BoxFile) => file && storedIds.get(file);
+/** An edited picture keeps its id in the box but is another file, so both are noted. */
+const storedBoxIds = new Set<string>();
+function noteStored({ id, file }: BoxFile, storedId: ChatAttachmentId) {
+  if (!file) return;
+  storedIds.set(file, storedId);
+  storedBoxIds.add(id);
+}
+
 /** Sessions whose save or fetch is on its way. */
 const busyKeys = new Set<string>();
 /** Of those, the ones that changed meanwhile. */
@@ -85,8 +113,10 @@ const missedKeys = new Set<string>();
 const syncLater = new Map<string, (delay?: number) => void>();
 
 /** Text leaves on its own here, so a key anywhere in it stays, also one the editor escaped. */
-const namesKey = (prompt: string) =>
-  detectPastedSecrets(prompt.replace(/\\([_*~-])/g, "$1").replace(/\s+/g, "\n")) !== null;
+function namesKey(prompt: string) {
+  const plain = prompt.replace(/\\([_*~=-])/g, "$1");
+  return [plain, plain.replace(/\s+/g, "\n")].some((text) => detectPastedSecrets(text) !== null);
+}
 
 /** The box as a message for the server, or null while it holds something that must not leave. */
 async function boxContent(
@@ -101,7 +131,7 @@ async function boxContent(
   const attachments = await Promise.all(
     files.map(async (image): Promise<ChatAttachment> => {
       const { type, name, mimeType, sizeBytes, source } = image;
-      const id = checksUploads ? undefined : storedIds.get(image.id);
+      const id = checksUploads ? undefined : storedIdOf(image);
       if (id) return { type, id, name, mimeType, sizeBytes, ...(source ? { source } : {}) };
       startAttachmentUpload({ environmentId, image, draftTarget });
       const ready = checksUploads
@@ -132,7 +162,7 @@ async function boxContent(
 function releaseFiles(files: ReadonlyArray<BoxFile>) {
   releaseDraftAttachments(files);
   for (const file of files) {
-    storedIds.delete(file.id);
+    storedBoxIds.delete(file.id);
     if (file.type === "image" && file.previewUrl.startsWith("blob:")) {
       URL.revokeObjectURL(file.previewUrl);
     }
@@ -184,6 +214,8 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   /** The other text that was found to differ from the one here. */
   let offeredRevision = 0;
 
+  let retries = 0;
+
   const boxKey = () => unsentKey(readBox(target));
 
   /** False when it is worth another try. */
@@ -201,7 +233,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       checksUploads = false;
       filesOf(box).forEach((file, index) => {
         const stored = content.attachments[index];
-        if (stored) storedIds.set(file.id, stored.id);
+        if (stored) noteStored(file, stored.id);
       });
       setSynced(key, { revision: saved.revision, content: unsentKey(box) });
       return true;
@@ -245,7 +277,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       offeredRevision = unsent.revision;
       return false;
     }
-    const filesByName = new Map(files.map((file) => [storedIds.get(file.id), file.file]));
+    const filesByName = new Map(files.map((file) => [storedIdOf(file), file.file]));
     const restored = await server.restore(opened, {
       heldFiles: new Map(
         attachments.flatMap(({ id }, index) => {
@@ -265,7 +297,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       const image = restored.files.get(attachment.id);
       if (!image) return release([attachment]);
       adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId: attachment.id });
-      if (names[index]) storedIds.set(image.id, names[index]);
+      if (names[index]) noteStored(image, names[index]);
     });
     setSynced(key, { revision: unsent.revision, content: boxKey() });
     host.onBoxReplaced();
@@ -276,7 +308,15 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     if (remote === undefined) return "none";
     const box = boxKey();
     const synced = syncedOf(key, box);
-    const step = nextUnsentStep({ synced, box, remote, writer: WRITER });
+    const isEdited = filesOf(readBox(target)).some(
+      (file) => storedBoxIds.has(file.id) && !storedIdOf(file),
+    );
+    const step = nextUnsentStep({
+      synced,
+      box: isEdited ? `${box} edited` : box,
+      remote,
+      writer: WRITER,
+    });
     // A key that is not stored yet is the person's own, though the text does not name it.
     return step === "take" && host.isUnfinished() ? "offer" : step;
   };
@@ -324,14 +364,20 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       const shown = syncLater.get(key);
       if (missedKeys.delete(key)) (shown ?? saveLater)();
       else if (isStopped) shown?.();
-      else if (!isDone && step !== "offer") saveLater(RETRY_AFTER_MS);
+      else if (!isDone && step !== "offer" && timer === undefined && retries < MAX_RETRIES) {
+        retries += 1;
+        saveLater(RETRY_AFTER_MS);
+      }
     }
     return isDone;
   };
 
   const saveLater = (delay = SAVE_AFTER_MS) => {
     clearTimeout(timer);
-    timer = setTimeout(() => void sync(), delay);
+    timer = setTimeout(() => {
+      timer = undefined;
+      void sync();
+    }, delay);
   };
 
   let lastBox = readBox(target);
@@ -339,6 +385,8 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     const box = store.getComposerDraft(draftTarget);
     if (box === lastBox) return;
     lastBox = box;
+    retries = 0;
+    if (!box || !composerDraftHasUserContent(box)) noteDropped(key);
     saveLater();
   });
   syncLater.set(key, saveLater);

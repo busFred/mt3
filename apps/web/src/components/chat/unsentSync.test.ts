@@ -4,11 +4,21 @@ import type { SessionUnsent } from "@t3tools/contracts/sessionDrafts";
 import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";
-import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import {
+  type ComposerImageAttachment,
+  composerTargetKey,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
+import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import { adoptAttachmentUpload } from "../../lib/attachmentUploadQueue";
 import { startUnsentSync, type UnsentServer } from "./unsentSync";
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
+const STORAGE_KEY = "t3code:unsent-synced:v1";
+const Stored = Schema.Record(
+  Schema.String,
+  Schema.Struct({ revision: Schema.Number, content: Schema.String }),
+);
 let count = 0;
 
 /** A session's server, and a message box of this app on it. */
@@ -22,6 +32,9 @@ function makeSession() {
     unsent: null as SessionUnsent | null,
     text: "",
     isUnfinished: false,
+    isRefusing: false,
+    saves: 0,
+    savedFiles: [] as ReadonlyArray<string>,
     /** Runs once, before the answer to the next save or fetch. */
     beforeAnswer: () => {},
   };
@@ -44,8 +57,11 @@ function makeSession() {
       listener(state.unsent);
       return () => listeners.delete(listener);
     },
-    save: async ({ text, writer, revision }) => {
+    save: async ({ text, attachments, writer, revision }) => {
+      state.saves += 1;
       await answerLater();
+      if (state.isRefusing) return "failed";
+      state.savedFiles = attachments.map(({ id }) => id);
       return revision === (state.unsent?.revision ?? 0) ? write(text, writer) : "changed";
     },
     open: async () => {
@@ -66,9 +82,29 @@ function makeSession() {
     box: () => store().getComposerDraft(draftTarget)?.prompt ?? "",
     type: (text: string) => store().setPrompt(draftTarget, text),
     send: () => store().clearComposerContent(draftTarget),
-    show: () => {
+    addPicture: (attachmentId: string, content: string) => {
+      const file = new File([content], "shot.png", { type: "image/png" });
+      const image = {
+        type: "image" as const,
+        id: `picture-${count}`,
+        name: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        previewUrl: "",
+        file,
+      };
+      store().addImages(draftTarget, [image]);
+      adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId });
+      return image;
+    },
+    editPicture: (image: ComposerImageAttachment, attachmentId: string, content: string) => {
+      const file = new File([content], "shot.png", { type: "image/png" });
+      store().replaceImageFile(draftTarget, image.id, file);
+      adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId });
+    },
+    show: (start = startUnsentSync) => {
       const onOffer = vi.fn<(since: string | null) => void>();
-      const shown = startUnsentSync(
+      const shown = start(
         { environmentId, threadId, draftTarget },
         {
           server,
@@ -113,13 +149,10 @@ it("does not save the box of an older browser tab over newer text", async () => 
   session.write("Typed in the newer tab");
   session.type("An older text");
   writeLocalStorageValue(
-    "t3code:unsent-synced:v1",
+    STORAGE_KEY,
     () => ({ [session.key]: { revision: 1, content: "what the newer tab holds" } }),
     {},
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({ revision: Schema.Number, content: Schema.String }),
-    ),
+    Stored,
   );
   const { onOffer, stop } = session.show();
   await later();
@@ -139,6 +172,56 @@ it("leaves nothing on the server of a message sent during its first save", async
   };
   await later();
   expect(session.state.unsent).toMatchObject({ revision: 2, isEmpty: true });
+});
+
+it("does not bring back a sent message when the app closed before the server heard of it", async () => {
+  const session = makeSession();
+  const before = session.show();
+  session.type("A message");
+  await later();
+  session.state.isRefusing = true;
+  session.send();
+  await later();
+  before.stop();
+  await later();
+  session.state.isRefusing = false;
+  const stored = readLocalStorageValue(STORAGE_KEY, {}, Stored);
+  vi.resetModules();
+  const storage = await import("../../hooks/useLocalStorage");
+  storage.writeLocalStorageValue(STORAGE_KEY, () => stored, {}, Stored);
+  const restarted = await import("./unsentSync");
+  const shown = session.show(restarted.startUnsentSync);
+  await later();
+  expect(session.box()).toBe("");
+  expect(session.state.unsent).toMatchObject({ revision: 2, isEmpty: true });
+  shown.stop();
+});
+
+it("sends an edited picture, and an unchanged one only once", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  const picture = session.addPicture("upload-1", "first");
+  await later();
+  session.type("Look");
+  await later();
+  expect(session.state.savedFiles).toEqual(["upload-1"]);
+  session.editPicture(picture, "upload-2", "other");
+  await later();
+  expect(session.state.savedFiles).toEqual(["upload-2"]);
+  shown.stop();
+});
+
+it("stops trying after a while", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.state.isRefusing = true;
+  session.type("Refused");
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  expect(session.state.saves).toBe(6);
+  session.type("Refused again");
+  await later();
+  expect(session.state.saves).toBe(7);
+  shown.stop();
 });
 
 it("shows the newest text after the session was left and opened again during a fetch", async () => {
