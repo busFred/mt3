@@ -48,6 +48,7 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { type AttachmentChip, recallComposerMessage } from "./composerPromptHistory";
+import { joinUnsentTexts } from "./unsentText.logic";
 import {
   asKnownContextRecord,
   fileContextReference,
@@ -260,6 +261,11 @@ export async function restoreMessageToDraft(input: {
   readonly beforeWrite?: () => Promise<ReadonlyArray<string>>;
   /** The message takes the place of what the draft holds, unless this says no once the files are here. */
   readonly canReplace?: () => boolean;
+  /**
+   * Keeps what the draft holds after all, and writes what both texts start with only once. Names
+   * the draft's files that the message has too, by the id of its attachment.
+   */
+  readonly joinedFiles?: ReadonlyMap<string, ComposerImageAttachment | ComposerFileAttachment>;
   readonly heldFiles?: ReadonlyMap<string, File>;
   /** The message was saved before it was sent, so its text comes back unchanged. */
   readonly isUnsent?: boolean;
@@ -274,7 +280,9 @@ export async function restoreMessageToDraft(input: {
   );
   const message = {
     ...input.message,
-    attachments: input.message.attachments?.filter(({ id }) => !copyIds.has(id)),
+    attachments: input.message.attachments?.filter(
+      ({ id }) => !copyIds.has(id) && !input.joinedFiles?.has(id),
+    ),
   };
   try {
     if (input.composerHasPendingAttachments) {
@@ -290,7 +298,8 @@ export async function restoreMessageToDraft(input: {
       ...(input.heldFiles && { heldFiles: input.heldFiles }),
     });
     const store = useComposerDraftStore.getState();
-    const draft = input.canReplace ? null : store.getComposerDraft(draftTarget);
+    const isReplacing = input.canReplace !== undefined && !input.joinedFiles;
+    const draft = isReplacing ? null : store.getComposerDraft(draftTarget);
     if (
       (draft?.images.length ?? 0) + (draft?.files.length ?? 0) + files.length >
       PROVIDER_SEND_TURN_MAX_ATTACHMENTS
@@ -315,10 +324,8 @@ export async function restoreMessageToDraft(input: {
         ),
       });
     }
-    if (input.canReplace) {
-      if (!input.canReplace()) throw new Error("The draft was changed meanwhile.");
-      store.clearComposerContent(draftTarget);
-    }
+    if (input.canReplace?.() === false) throw new Error("The draft was changed meanwhile.");
+    if (isReplacing) store.clearComposerContent(draftTarget);
     const records = message.context?.records ?? [];
     // Page annotations go back as drafts; the store replaces by id, so a held id gets a fresh one.
     const heldAnnotations = store.getComposerDraft(draftTarget)?.previewAnnotations ?? [];
@@ -345,6 +352,12 @@ export async function restoreMessageToDraft(input: {
     const restoredFiles: ComposerFileAttachment[] = [];
     const chipsByAttachmentId = new Map<string, ComposerContextReference>();
     const draftFiles = new Map<string, ComposerImageAttachment | ComposerFileAttachment>();
+    for (const [id, file] of input.joinedFiles ?? []) {
+      chipsByAttachmentId.set(
+        id,
+        file.type === "image" ? imageContextReference(file) : fileContextReference(file),
+      );
+    }
     files.forEach((file, index) => {
       const attachment = {
         // An annotation finds its screenshot by sharing its id.
@@ -446,9 +459,11 @@ export async function restoreMessageToDraft(input: {
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt
-        : currentPrompt.length > 0
-          ? `${currentPrompt}\n\n${restoredPrompt}`
-          : restoredPrompt;
+        : input.joinedFiles
+          ? joinUnsentTexts(currentPrompt, restoredPrompt)
+          : currentPrompt.length > 0
+            ? `${currentPrompt}\n\n${restoredPrompt}`
+            : restoredPrompt;
     store.setPrompt(draftTarget, nextPrompt);
     // The restored prompt already carries the chips; these add only their records.
     store.addThreadContexts(draftTarget, mentions.threadContexts, { appendReference: false });
@@ -458,17 +473,17 @@ export async function restoreMessageToDraft(input: {
     store.addTerminalContexts(
       draftTarget,
       terminalContexts.filter((context) =>
-        restoredPrompt.includes(terminalContextReference(context).contextId),
+        nextPrompt.includes(terminalContextReference(context).contextId),
       ),
       { appendReference: false },
     );
     for (const comment of reviewComments) {
-      if (restoredPrompt.includes(reviewCommentContextId(comment.id))) {
+      if (nextPrompt.includes(reviewCommentContextId(comment.id))) {
         store.addReviewComment(draftTarget, comment, { appendReference: false });
       }
     }
     for (const annotation of previewAnnotations) {
-      if (restoredPrompt.includes(previewAnnotationContextId(annotation.id))) {
+      if (nextPrompt.includes(previewAnnotationContextId(annotation.id))) {
         store.addPreviewAnnotation(draftTarget, annotation, { appendReference: false });
       }
     }

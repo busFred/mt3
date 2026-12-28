@@ -11,7 +11,8 @@ import {
 } from "../../composerDraftStore";
 import { adoptAttachmentUpload } from "../../lib/attachmentUploadQueue";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
-import { startUnsentSync, type UnsentServer } from "./unsentSync";
+import { type OtherUnsent, startUnsentSync, type UnsentServer } from "./unsentSync";
+import { joinUnsentTexts } from "./unsentText.logic";
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
 let count = 0;
@@ -64,9 +65,10 @@ function makeSession() {
       await answerLater();
       return unsent && { unsent, text, attachments: [], storedIds: [] };
     },
-    restore: async ({ text }, { canReplace }) => {
+    restore: async ({ text }, { canReplace, joinedFiles }) => {
       if (!canReplace()) return { error: "Changed meanwhile." };
-      store().setPrompt(draftTarget, text);
+      const own = store().getComposerDraft(draftTarget)?.prompt ?? "";
+      store().setPrompt(draftTarget, joinedFiles ? joinUnsentTexts(own, text) : text);
       return { error: null, prompt: text, promptBefore: "", files: new Map() };
     },
   };
@@ -100,7 +102,7 @@ function makeSession() {
       adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId });
     },
     show: (start = startUnsentSync) => {
-      const onOffer = vi.fn<(since: string | null) => void>();
+      const onOffer = vi.fn<(other: OtherUnsent | null) => void>();
       const shown = start(
         { environmentId, threadId, draftTarget },
         {
@@ -289,7 +291,7 @@ it("does not replace a key that waits beside an empty box", async () => {
   session.write("From elsewhere");
   await later();
   expect(session.box()).toBe("");
-  expect(shown.onOffer).toHaveBeenLastCalledWith(updatedAt);
+  expect(shown.onOffer).toHaveBeenLastCalledWith({ since: updatedAt, content: null });
   session.state.isUnfinished = false;
   await shown.sync();
   expect(session.box()).toBe("From elsewhere");
@@ -302,5 +304,26 @@ it("never saves a text that names a key", async () => {
   session.type(`Use ghp\\_9${"aBCd5".repeat(7)} here`);
   await later();
   expect(session.state.unsent).toBeNull();
+  shown.stop();
+});
+
+it("puts two texts together for all computers", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("Make the list shorter.");
+  await later();
+  session.type("Make the list shorter. Keep the dates.");
+  session.write("Make the list shorter. Drop the icons.");
+  await later();
+  expect(session.box()).toBe("Make the list shorter. Keep the dates.");
+  expect(shown.onOffer).toHaveBeenLastCalledWith({
+    since: updatedAt,
+    content: { text: "Make the list shorter. Drop the icons.", files: [] },
+  });
+  expect(await shown.useBoth()).toBe(true);
+  await later();
+  expect(session.box()).toBe("Make the list shorter. Keep the dates.\n\nDrop the icons.");
+  expect(session.state.text).toBe(session.box());
+  expect(shown.onOffer).toHaveBeenLastCalledWith(null);
   shown.stop();
 });

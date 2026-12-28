@@ -57,3 +57,58 @@ export function nextUnsentStep(input: {
   }
   return isUnchangedHere ? "none" : "save";
 }
+
+const FENCE = /^\s*(`{3,}|~{3,}|\$\$)/;
+
+/** The paragraphs of a text. A code block or formula stays in one piece. */
+function paragraphsOf(text: string): string[] {
+  const paragraphs: string[] = [];
+  let lines: string[] = [];
+  let fence: string | undefined;
+  for (const line of text.trim().split("\n")) {
+    const mark = FENCE.exec(line)?.[1];
+    if (mark && (fence === undefined || fence === mark)) fence = fence ? undefined : mark;
+    if (line.trim() !== "" || fence) lines.push(line);
+    else if (lines.length > 0) {
+      paragraphs.push(lines.join("\n"));
+      lines = [];
+    }
+  }
+  return lines.length > 0 ? [...paragraphs, lines.join("\n")] : paragraphs;
+}
+
+/** Where a sentence or line ends outside of links, code and bold text. */
+const SENTENCE_END = /[.!?:]\s+|\n/g;
+const count = (text: string, mark: string) => text.split(mark).length - 1;
+const isClosed = (text: string) =>
+  count(text, "[") === count(text, "]") &&
+  count(text, "(") === count(text, ")") &&
+  count(text, "`") % 2 === 0 &&
+  count(text, "**") % 2 === 0;
+
+/** The end of a paragraph from its first sentence that the other one does not start with. */
+function withoutSharedSentences(paragraph: string, other: string): string {
+  if (FENCE.test(paragraph) || paragraph.startsWith("|")) return paragraph;
+  let end = 0;
+  for (const { index, 0: mark } of paragraph.matchAll(SENTENCE_END)) {
+    const start = paragraph.slice(0, index + mark.length);
+    if (!other.startsWith(start)) break;
+    if (isClosed(start)) end = start.length;
+  }
+  return paragraph.slice(end);
+}
+
+/** Two texts that grew apart as one: all of the first, then what only the second one has. */
+export function joinUnsentTexts(first: string, second: string): string {
+  const [one, two] = [first.trim(), second.trim()];
+  if (one.startsWith(two)) return first;
+  if (two.startsWith(one)) return second;
+  const ours = paragraphsOf(one);
+  const theirs = paragraphsOf(two);
+  const shared = theirs.findIndex((paragraph, index) => paragraph !== ours[index]);
+  if (shared === -1) return first;
+  const [next = "", ...others] = theirs.slice(shared);
+  return [first.trimEnd(), withoutSharedSentences(next, ours[shared] ?? ""), ...others].join(
+    "\n\n",
+  );
+}

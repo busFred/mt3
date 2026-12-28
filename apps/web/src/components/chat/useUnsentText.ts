@@ -16,14 +16,14 @@ import { pendingDraftWork } from "./pendingDraftWork";
 import { hasPendingKeys } from "./pendingKeys";
 import { countPreparingComposerImages } from "./preparingComposerImages";
 import { unsentServer } from "./unsentServer";
-import { startUnsentSync } from "./unsentSync";
+import { type OtherUnsent, startUnsentSync } from "./unsentSync";
 
 const isUnfinished = (key: string) =>
   hasPendingKeys(key) || pendingDraftWork.has(key) || countPreparingComposerImages(key) > 0;
 
 /**
  * The shown session's message box on all of the person's computers. A box with text of its own is
- * never replaced: `otherSince` then says since when there is another text.
+ * never replaced: `other` is then the text that waits.
  */
 export function useUnsentText(input: {
   /** The session's server keeps unsent text and answers, and this person may operate it. */
@@ -41,9 +41,10 @@ export function useUnsentText(input: {
   const { environmentId, threadId, isOn, isBoxTaken, composerRef, promptRef, saveDraft } = input;
   const key = composerTargetKey(scopeThreadRef(environmentId, threadId));
   const syncRef = useRef<ReturnType<typeof startUnsentSync>>(null);
-  const [offered, setOffered] = useState<{ readonly key: string; readonly since: string } | null>(
-    null,
-  );
+  const [offered, setOffered] = useState<{
+    readonly key: string;
+    readonly other: OtherUnsent;
+  } | null>(null);
   const isBoxEmpty = () =>
     !isUnfinished(key) &&
     !composerDraftHasUserContent(
@@ -71,7 +72,7 @@ export function useUnsentText(input: {
       isUnfinished: () => isUnfinished(boxKey),
       isBoxTaken: readIsBoxTaken,
       onBoxReplaced: () => onBoxReplaced(boxKey),
-      onOffer: (since) => setOffered(since === null ? null : { key: boxKey, since }),
+      onOffer: (other) => setOffered(other && { key: boxKey, other }),
     });
     syncRef.current = started;
     return () => {
@@ -85,16 +86,21 @@ export function useUnsentText(input: {
     if (!isBoxTaken) void syncRef.current?.sync();
   }, [isBoxTaken]);
 
+  const showNotFetched = () =>
+    toastManager.add({
+      type: "warning",
+      title: gt`The other text could not be fetched. Try again.`,
+    });
+
   return {
-    otherSince: offered?.key === key ? offered.since : null,
+    other: offered?.key === key ? offered.other : null,
+    useBoth: async () => {
+      if ((await syncRef.current?.useBoth()) === false) showNotFetched();
+    },
     /** Keeps this box's text as a draft of the session, then shows the other computer's. */
     useOther: async () => {
       if (!isBoxEmpty() && !(await saveDraft(null))) return;
-      if ((await syncRef.current?.sync()) !== false) return;
-      toastManager.add({
-        type: "warning",
-        title: gt`The other text could not be fetched. Try again.`,
-      });
+      if ((await syncRef.current?.sync()) === false) showNotFetched();
     },
     keepMine: () => void syncRef.current?.keepMine(),
   };

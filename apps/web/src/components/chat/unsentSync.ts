@@ -146,8 +146,17 @@ export interface UnsentServer {
     options: {
       readonly heldFiles: ReadonlyMap<string, File>;
       readonly canReplace: () => boolean;
+      /** Set to add it to the box: the files of the box it has too, by its attachment's id. */
+      readonly joinedFiles?: ReadonlyMap<string, BoxFile>;
     },
   ) => ReturnType<typeof restoreMessageToDraft>;
+}
+
+/** Another text than the one in the box. */
+export interface OtherUnsent {
+  readonly since: string;
+  /** Null until it was fetched. */
+  readonly content: { readonly text: string; readonly files: ReadonlyArray<string> } | null;
 }
 
 /** What the message box lends the sync of the shown session. */
@@ -159,7 +168,7 @@ export interface UnsentHost {
   readonly isBoxTaken: () => boolean;
   /** The box got other content. */
   readonly onBoxReplaced: () => void;
-  readonly onOffer: (since: string | null) => void;
+  readonly onOffer: (other: OtherUnsent | null) => void;
 }
 
 /** Keeps the box of one session the same as on the person's other computers until stopped. */
@@ -172,11 +181,17 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   let checksUploads = false;
   let isStopped = false;
   /** The other text that was found to differ from the one here. */
-  let offeredRevision = 0;
+  let offered: { readonly revision: number; readonly content: OtherUnsent["content"] } | null =
+    null;
 
   let retries = 0;
 
   const boxKey = () => unsentKey(readBox(target));
+  const offerOther = () => {
+    if (!remote) return;
+    const content = offered?.revision === remote.revision ? offered.content : null;
+    host.onOffer({ since: remote.updatedAt, content });
+  };
   const setSynced = (synced: SyncedUnsent) =>
     useComposerDraftStore.getState().setSyncedUnsent(draftTarget, synced);
 
@@ -215,7 +230,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   };
 
   /** Fetches the other text, for the box or only to compare it. False when it is not in the box. */
-  const take = async () => {
+  const take = async (isJoining = false) => {
     const expected = boxKey();
     const opened = await server.open();
     if (opened === null) return false;
@@ -240,19 +255,22 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       setSynced({ revision: unsent.revision, content: unsentKey(before) });
       return true;
     }
-    if (nextStep() !== "take") {
+    if (nextStep() !== (isJoining ? "offer" : "take")) {
       release(attachments);
-      offeredRevision = unsent.revision;
+      offered = {
+        revision: unsent.revision,
+        content: { text, files: attachments.map(({ name }) => name) },
+      };
       return false;
     }
-    const filesByName = new Map(files.map((file) => [storedIdOf(file), file.file]));
+    const filesByName = new Map(files.map((file) => [storedIdOf(file), file]));
+    const held = attachments.flatMap(({ id }, index) => {
+      const file = filesByName.get(names[index]);
+      return names[index] && file ? [[id, file] as const] : [];
+    });
     const restored = await server.restore(opened, {
-      heldFiles: new Map(
-        attachments.flatMap(({ id }, index) => {
-          const file = filesByName.get(names[index]);
-          return names[index] && file ? [[id, file] as const] : [];
-        }),
-      ),
+      heldFiles: new Map(held.flatMap(([id, { file }]) => (file ? [[id, file] as const] : []))),
+      ...(isJoining && { joinedFiles: new Map(held) }),
       canReplace: () =>
         !isStopped && boxKey() === expected && !host.isBoxTaken() && !host.isUnfinished(),
     });
@@ -260,14 +278,15 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       release(attachments);
       return false;
     }
-    releaseFiles(files);
+    if (!isJoining) releaseFiles(files);
     attachments.forEach((attachment, index) => {
       const image = restored.files.get(attachment.id);
       if (!image) return release([attachment]);
       adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId: attachment.id });
       if (names[index] && image.file) storedIds.set(image.file, names[index]);
     });
-    setSynced({ revision: unsent.revision, content: boxKey() });
+    // Both together are new to the server and the other computers.
+    setSynced({ revision: unsent.revision, content: isJoining ? "" : boxKey() });
     host.onBoxReplaced();
     return true;
   };
@@ -295,8 +314,8 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     if (step !== "offer") host.onOffer(null);
     if (step === "none" || !remote) {
       if (step !== "save") return true;
-    } else if (step === "offer" && (offeredRevision === remote.revision || host.isUnfinished())) {
-      host.onOffer(remote.updatedAt);
+    } else if (step === "offer" && (offered?.revision === remote.revision || host.isUnfinished())) {
+      offerOther();
       return false;
     } else if (step !== "save") {
       if (host.isBoxTaken()) return true;
@@ -317,7 +336,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     let isDone = false;
     try {
       isDone = await (step === "save" ? save() : take());
-      if (!isDone && step !== "save" && remote) host.onOffer(remote.updatedAt);
+      if (!isDone && step !== "save") offerOther();
     } finally {
       busyKeys.delete(key);
       // The box may have changed, or the session been left, while this was on its way.
@@ -367,6 +386,18 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
 
   return {
     sync,
+    /** Adds the other text below the one here. False when both stayed as they were. */
+    useBoth: async () => {
+      if (busyKeys.has(key) || host.isBoxTaken() || host.isUnfinished()) return false;
+      busyKeys.add(key);
+      try {
+        return await take(true);
+      } finally {
+        busyKeys.delete(key);
+        missedKeys.delete(key);
+        void (shownSyncs.get(key) ?? sync)();
+      }
+    },
     /** The next save replaces the other computer's text. */
     keepMine: () => {
       setSynced({ revision: remote?.revision ?? 0, content: "" });

@@ -1059,8 +1059,8 @@ grep -n '<SendOptions' apps/web/src/components/chat/ChatComposer.tsx
 
 **What is typed and not sent follows the person to their other computers,** kept by the session's server
 (`session_unsent`). It never overwrites or brings back other text: only an empty box, or one unchanged
-since the last exchange, is filled. Otherwise one line above the box offers the other text, with **Use
-it** and **Keep mine**. A key in the text, or one that waits beside it, stays on its computer. Not for a
+since the last exchange, is filled. Otherwise one line above the box offers the other text, opens to show it,
+and has **Use both** (nothing of either is lost), **Use the other** and **Keep mine**. A key in the text, or one that waits beside it, stays on its computer. Not for a
 new session before its first message. Expect passing tests:
 
 ```bash

@@ -4925,11 +4925,13 @@ export default function ChatView(props: ChatViewProps) {
                                       <BackgroundWorkBar key={routeThreadKey} item={workBar} />
                                     ) : null}
                                     {queuedRunsControl}
-                                    {unsentText.otherSince !== null ? (
+                                    {unsentText.other !== null ? (
                                       <OtherUnsentText
-                                        since={unsentText.otherSince}
+                                        key={`unsent:${routeThreadKey}`}
+                                        other={unsentText.other}
                                         timestampFormat={timestampFormat}
                                         blockedReason={editBlockedReason}
+                                        onUseBoth={unsentText.useBoth}
                                         onUse={unsentText.useOther}
                                         onKeepMine={unsentText.keepMine}
                                       />
