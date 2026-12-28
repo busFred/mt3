@@ -1,16 +1,16 @@
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   changesForPart,
-  differentForText,
+  changesForPlaces,
   type EverywhereMachine,
   placesOfPart,
   type SettingPart,
   type SettingPlaces,
   settingPlaces,
+  valuesInUse,
 } from "./scopes";
 
 const SETTING = "laterMessageHoldMinutes";
@@ -29,6 +29,9 @@ const machine = (
       : ({ ...DEFAULT_SERVER_SETTINGS, laterMessageHoldMinutes: minutes } as ServerSettings),
   keepsEverywhere,
 });
+
+const differing = ({ machines }: SettingPlaces) =>
+  machines.filter(({ value }) => value !== undefined).map(({ label }) => label);
 
 describe("settingPlaces", () => {
   it.each([
@@ -76,7 +79,7 @@ describe("settingPlaces", () => {
       hereId: "here",
     });
     expect(places.everywhere).toBe(everywhere);
-    expect(places.differentFor).toEqual(differentFor);
+    expect(differing(places)).toEqual(differentFor);
   });
 
   it("shows a value from t3.json as the project's until the project gets its own", () => {
@@ -111,14 +114,13 @@ describe("a part of a setting", () => {
       { ...machine("templates", 5), value: { mode: "repo", templates: true } },
     ],
     projects: [],
-    differentFor: ["mode", "both", "templates"],
   };
   const scope = (id: string) => ({ kind: "machine", id }) as const;
 
   it("differs only where that part does", () => {
     const seen = placesOfPart(places, templates);
     expect(seen.everywhere).toBe(false);
-    expect(seen.differentFor).toEqual(["both", "templates"]);
+    expect(differing(seen)).toEqual(["both", "templates"]);
   });
 
   it("keeps the other parts when it is set everywhere or made the same", () => {
@@ -135,10 +137,100 @@ describe("a part of a setting", () => {
   });
 });
 
-it("shortens a long list of differences", () => {
-  expect(differentForText([])).toBeNull();
-  const text = (names: string[]) => mSource(differentForText(names) ?? "");
-  expect(text(["comsipp", "pgx"])).toBe("Different for comsipp and pgx");
-  expect(text(["comsipp", "pgx", "a"])).toBe("Different for comsipp, pgx and a");
-  expect(text(["comsipp", "pgx", "a", "b"])).toBe("Different for comsipp, pgx and 2 more");
+describe("changesForPlaces", () => {
+  const scope = (id: string) => ({ kind: "machine", id }) as const;
+  const everywhere = { kind: "everywhere" } as const;
+  const places: SettingPlaces = {
+    everywhere: 13,
+    machines: [
+      { ...machine("a", 5), value: undefined },
+      { ...machine("off", null), value: undefined },
+      { ...machine("b", 5), value: 15 },
+    ],
+    projects: [
+      { key: "own", label: "own", value: 15, fromFile: false },
+      { key: "follows", label: "follows", value: undefined, fromFile: false },
+    ],
+  };
+
+  it.each([
+    {
+      name: "another value for new machines leaves every machine its own",
+      scopes: [everywhere],
+      value: 15,
+      changes: [
+        { scope: everywhere, value: 15 },
+        { scope: scope("a"), value: 13 },
+        { scope: scope("off"), value: 13 },
+        { scope: scope("b"), value: undefined },
+      ],
+    },
+    {
+      // Also one that seems to have it: it may be off with another value.
+      name: "one value for all is said to each machine, and projects keep theirs",
+      scopes: [everywhere, scope("a"), scope("off"), scope("b")],
+      value: 13,
+      changes: [
+        { scope: everywhere, value: 13 },
+        { scope: scope("a"), value: undefined },
+        { scope: scope("off"), value: undefined },
+        { scope: scope("b"), value: undefined },
+      ],
+    },
+    {
+      name: "null is a value",
+      scopes: [scope("a")],
+      value: null,
+      changes: [{ scope: scope("a"), value: null }],
+    },
+    {
+      name: "a project goes by its machine again",
+      scopes: [{ kind: "project", key: "own" } as const],
+      value: undefined,
+      changes: [{ scope: { kind: "project", key: "own" }, value: undefined }],
+    },
+  ])("$name", ({ scopes, value, changes }) => {
+    expect(changesForPlaces(places, undefined, scopes, value)).toEqual(changes);
+  });
+
+  it("keeps the other parts of each machine, and copies a value only a machine can name", () => {
+    type Colors = { scheme: string; size: number };
+    const scheme: SettingPart = {
+      read: (whole) => (whole as Colors).scheme,
+      write: (whole, value) =>
+        value === "own" ? whole : ({ ...(whole as Colors), scheme: value } as Colors),
+    };
+    const colors: SettingPlaces = {
+      everywhere: { scheme: "blue", size: 1 },
+      machines: [
+        { ...machine("size", 5), value: { scheme: "blue", size: 2 } },
+        { ...machine("own", 5), value: { scheme: "own", size: 3 } },
+      ],
+      projects: [],
+    };
+    expect(changesForPlaces(colors, scheme, [everywhere], "red")).toEqual([
+      { scope: everywhere, value: { scheme: "red", size: 1 } },
+    ]);
+    expect(changesForPlaces(colors, scheme, [scope("size")], "own")).toEqual([
+      { scope: scope("size"), value: { scheme: "own", size: 3 } },
+    ]);
+  });
+});
+
+it("counts which value holds where, and says nothing while it is one", () => {
+  const places = (values: ReadonlyArray<number | undefined>): SettingPlaces => ({
+    everywhere: 13,
+    machines: values.map((value, index) => ({ ...machine(`m${index}`, 5), value })),
+    projects: [],
+  });
+  expect(valuesInUse(places([undefined, 13]))).toBeNull();
+  expect(valuesInUse(places([15, undefined, undefined]))).toEqual({
+    machines: [
+      { value: 13, count: 2 },
+      { value: 15, count: 1 },
+    ],
+    onlyNew: false,
+    projects: [],
+  });
+  expect(valuesInUse(places([15, 15]))).toMatchObject({ onlyNew: true });
 });

@@ -19,6 +19,7 @@ import { Checkbox } from "../ui/checkbox";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { cellClass, lineClass, machineCellClass } from "../ui/machine-table";
 import { machineWorkAtom } from "./machineWork";
 import {
   inUpdateOrder,
@@ -94,12 +95,6 @@ const APP_LABELS = {
   "server-and-app": msg("Server, app"),
   app: msg("App"),
 } as const;
-
-const cellClass =
-  "h-9 border-b border-border pe-6 py-1.5 text-start align-middle font-normal whitespace-nowrap";
-/** One height for ticks and words, so that they stand on one line. */
-const lineClass = "flex h-5 items-center gap-2";
-const machineCellClass = cn(cellClass, "sticky start-0 z-1 bg-background");
 
 function UpdateEverythingDialogContent({
   version,

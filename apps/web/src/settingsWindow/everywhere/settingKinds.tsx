@@ -3,6 +3,8 @@ import type * as Schema from "effect/Schema";
 import { type Msg, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+
 import { NumberControl, SelectControl, SwitchControl } from "../ui/controls";
 
 type Json = Schema.Json;
@@ -12,7 +14,7 @@ export interface SettingChoice {
   readonly label: string | Msg;
 }
 
-/** How a setting's value is shown and changed, in its row and for each project and machine. */
+/** How a setting's value is shown and changed, in its row and in its table of machines. */
 export type SettingKind =
   | { readonly kind: "switch" }
   | {
@@ -38,15 +40,15 @@ export type SettingKind =
       readonly kind: "own";
       /** Fixed choices besides a value of its own, such as "None". */
       readonly options?: readonly SettingChoice[];
-      /** The value its own control starts with when everywhere is one of the options. */
+      /** The value its own control starts with, such as in a new column. */
       readonly start?: () => Json | null;
       readonly text: (value: Json) => string | Msg;
       readonly control: (props: {
         readonly value: Json;
         readonly onChange: (value: Json) => void;
         readonly disabled: boolean;
-        /** The project or machine; absent on the row itself. */
-        readonly place?: EverywhereScope;
+        /** The machines and projects that have this value; absent on the row itself. */
+        readonly places?: ReadonlyArray<EverywhereScope>;
       }) => ReactNode;
     };
 
@@ -78,6 +80,32 @@ export function useSettingValueText(kind: SettingKind): (value: Json) => string 
   };
 }
 
+function KindNumber({
+  kind,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  readonly kind: Extract<SettingKind, { kind: "number" }>;
+  readonly value: Json | undefined;
+  readonly onChange: (value: Json) => void;
+  readonly disabled?: boolean;
+}) {
+  const m = useMessages();
+  return (
+    <NumberControl
+      value={value === undefined || value === null ? null : numberOf(kind, value)}
+      {...(value === null && kind.none !== undefined ? { placeholder: m(kind.none) } : {})}
+      onCommit={(next) => onChange(kind.write ? kind.write(next) : next)}
+      unit={kind.unit === undefined ? undefined : m(kind.unit)}
+      min={kind.min ?? 0}
+      {...(kind.max === undefined ? {} : { max: kind.max })}
+      {...(kind.step === undefined ? {} : { step: kind.step })}
+      disabled={disabled}
+    />
+  );
+}
+
 /** A row's control. Without a value, no machine that knows it is connected. */
 export function SettingValueControl({
   kind,
@@ -98,17 +126,7 @@ export function SettingValueControl({
     return <SwitchControl checked={value === true} onChange={onChange} disabled={off} />;
   }
   if (kind.kind === "number") {
-    return (
-      <NumberControl
-        value={value === undefined || value === null ? null : numberOf(kind, value)}
-        onCommit={(next) => onChange(kind.write ? kind.write(next) : next)}
-        unit={kind.unit === undefined ? undefined : m(kind.unit)}
-        min={kind.min ?? 0}
-        {...(kind.max === undefined ? {} : { max: kind.max })}
-        {...(kind.step === undefined ? {} : { step: kind.step })}
-        disabled={off}
-      />
-    );
+    return <KindNumber kind={kind} value={value} onChange={onChange} disabled={off} />;
   }
   if (kind.kind === "own") {
     if (value === undefined) return null;
@@ -124,9 +142,7 @@ export function SettingValueControl({
             { value: OWN, label: gt`Its own` },
           ]}
           onChange={(next) =>
-            onChange(
-              next === OWN ? ownStart(kind, value, value) : (options[Number(next)]?.value ?? null),
-            )
+            onChange(next === OWN ? ownStart(kind, value) : (options[Number(next)]?.value ?? null))
           }
           disabled={off}
         />
@@ -149,81 +165,66 @@ export function SettingValueControl({
   );
 }
 
+const OWN = "own";
+
 const isOption = (kind: SettingKind, value: Json) =>
   kind.kind === "own" && kind.options?.some((option) => sameValue(option.value, value)) === true;
 
-function ownStart(kind: SettingKind, value: Json | undefined, everywhere: Json): Json {
-  const current = value ?? everywhere;
-  return kind.kind === "own" && isOption(kind, current) ? (kind.start?.() ?? current) : current;
+const ownStart = (kind: SettingKind, value: Json): Json =>
+  kind.kind === "own" && isOption(kind, value) ? (kind.start?.() ?? value) : value;
+
+/** Fixed values up to this many all have a column; more of them only while in use. */
+const MOST_FIXED_COLUMNS = 4;
+
+/** The values that always have a column, and those a new column can be picked from. */
+export function columnChoices(kind: SettingKind): {
+  readonly always: ReadonlyArray<Json>;
+  readonly picks: ReadonlyArray<SettingChoice>;
+} {
+  if (kind.kind === "switch") return { always: [false, true], picks: [] };
+  const options = kind.kind === "number" ? [] : (kind.options ?? []);
+  return kind.kind === "choice" && options.length > MOST_FIXED_COLUMNS
+    ? { always: [], picks: options }
+    : { always: options.map(({ value }) => value), picks: [] };
 }
 
-/** Whether a difference shows the setting's own control below its line. */
-export const showsOwnControl = (kind: SettingKind, value: Json | undefined) =>
-  kind.kind === "own" && value !== undefined && !isOption(kind, value);
+/** What a new column starts with; null when it cannot be made now, as no model is known. */
+export function columnStart(kind: SettingKind, inUse: ReadonlyArray<Json>): Json | undefined {
+  if (kind.kind !== "own" || kind.start === undefined) return undefined;
+  return kind.start() ?? inUse.find((value) => !isOption(kind, value)) ?? null;
+}
 
-const SAME = "same";
-const OWN = "own";
-
-/** The control of one project or machine: "Same", or a value of its own. */
-export function DifferenceControl({
+/** The value in the head of a column: the setting's own control, or a name where it is fixed. */
+export function ColumnValue({
   kind,
-  name,
   value,
-  everywhere,
+  start,
   onChange,
+  places,
 }: {
   readonly kind: SettingKind;
-  /** The project or machine. */
-  readonly name: string;
-  /** Undefined: the same as everywhere. */
+  /** Undefined in a new column. */
   readonly value: Json | undefined;
-  readonly everywhere: Json;
-  readonly onChange: (value: Json | undefined) => void;
+  readonly start: Json | undefined;
+  readonly onChange: (value: Json) => void;
+  readonly places: ReadonlyArray<EverywhereScope>;
 }) {
-  const gt = useGT();
-  const m = useMessages();
   const textOf = useSettingValueText(kind);
-  const same = gt({ context: "as everywhere" })`Same`;
-  if (kind.kind === "number") {
+  if (kind.kind === "number") return <KindNumber kind={kind} value={value} onChange={onChange} />;
+  if (kind.kind === "own" && (value === undefined || !isOption(kind, value))) {
+    const shown = value ?? start ?? null;
     return (
-      <NumberControl
-        label={name}
-        value={value === undefined ? null : numberOf(kind, value)}
-        placeholder={same}
-        onCommit={(next) => onChange(kind.write ? kind.write(next) : next)}
-        onClear={() => onChange(undefined)}
-        unit={kind.unit === undefined ? undefined : m(kind.unit)}
-        min={kind.min ?? 0}
-        {...(kind.max === undefined ? {} : { max: kind.max })}
-        {...(kind.step === undefined ? {} : { step: kind.step })}
-      />
+      <>
+        {kind.start === undefined && value !== undefined ? <span>{textOf(value)}</span> : null}
+        {kind.control({ value: shown, onChange, disabled: false, places })}
+      </>
     );
   }
-  const options: readonly SettingChoice[] =
-    kind.kind === "switch"
-      ? [false, true].map((option) => ({ value: option, label: textOf(option) }))
-      : (kind.options ?? []);
-  const place = options.findIndex((option) => sameValue(option.value, value));
+  const text = value === undefined ? "" : textOf(value);
   return (
-    <SelectControl
-      label={name}
-      className="w-47.5"
-      {...(value === undefined ? { variant: "ghost" as const } : {})}
-      placeholder={same}
-      value={value === undefined ? null : place === -1 ? OWN : String(place)}
-      options={[
-        { value: SAME, label: same },
-        ...options.map(({ label }, index) => ({ value: String(index), label: m(label) })),
-        // A value of its own that no option stands for.
-        ...(kind.kind === "own" || (value !== undefined && place === -1)
-          ? [{ value: OWN, label: kind.kind === "own" ? gt`Its own` : textOf(value ?? null) }]
-          : []),
-      ]}
-      onChange={(next) => {
-        if (next === SAME) onChange(undefined);
-        else if (next === OWN) onChange(ownStart(kind, value, everywhere));
-        else onChange(options[Number(next)]?.value);
-      }}
-    />
+    <Tooltip>
+      <TooltipTrigger render={<span className="max-w-40 truncate" />}>{text}</TooltipTrigger>
+      <TooltipPopup>{text}</TooltipPopup>
+    </Tooltip>
   );
 }

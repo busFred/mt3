@@ -29,7 +29,7 @@ interface RowProps {
   readonly indent?: boolean;
   /** The ⋯ button, in its own narrow column. */
   readonly more?: ReactNode;
-  /** The line under the row, such as "Different for comsipp and pgx". */
+  /** The line under the row, such as "13 on 6 machines, 15 on 3". */
   readonly note?: ReactNode;
   /** Puts a tall control, such as a text box or a list, below the name at full width. */
   readonly wide?: boolean;
@@ -66,7 +66,7 @@ function RowWithDifferences({
   readonly binding: RowBinding;
 }) {
   const m = useMessages();
-  const { places, set, standard } = useEverywhereSetting(binding.setting, binding.part);
+  const { places, assign, standard } = useEverywhereSetting(binding.setting, binding.part);
   const { setting, name, note } = props;
   const differs = setting?.differs;
   const differences = useDifferences({
@@ -80,7 +80,7 @@ function RowWithDifferences({
         : [binding.setting].flat().every(canDifferPerProject)
           ? "project"
           : "machine",
-    onChange: set,
+    onAssign: assign,
   });
   return (
     <VisibleRow

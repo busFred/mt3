@@ -33,8 +33,9 @@ function Actions({
   onEdit,
 }: ProjectActionsView) {
   const gt = useGT();
-  const { scope } = useSettingsScope();
-  const ofProject = scope.kind === "project" ? scope.group.displayName : undefined;
+  const { scope, everywhere } = useSettingsScope();
+  const ofProject =
+    scope.kind === "project" && !everywhere?.ofSeveral ? scope.group.displayName : undefined;
   return (
     <SubScreen
       title={gt`Project actions`}
@@ -42,9 +43,11 @@ function Actions({
       help={
         ofProject !== undefined
           ? gt`Commands you can start with one click in ${{ project: ofProject }}.`
-          : scope.kind === "all"
-            ? gt`Commands you can start with one click, in every project.`
-            : gt`Commands you can start with one click on ${{ machine: scope.label }}.`
+          : everywhere?.ofSeveral
+            ? gt`Commands you can start with one click.`
+            : scope.kind === "all"
+              ? gt`Commands you can start with one click, in every project.`
+              : gt`Commands you can start with one click on ${{ machine: scope.label }}.`
       }
       action={
         <div className="flex items-center gap-2">

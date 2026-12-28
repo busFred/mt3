@@ -564,8 +564,14 @@ export function setDifferences(changes: ReadonlyArray<EverywhereChange>): void {
     );
 
     if (scope.kind !== "everywhere" || value === undefined || before === undefined) continue;
+    // One that gets a value of its own in the same change is only written to once.
+    const named = new Set(
+      changes.flatMap((change) =>
+        change.setting === setting && change.scope.kind === "machine" ? change.scope.id : [],
+      ),
+    );
     for (const machine of machines) {
-      if (machine.keepsEverywhere || machine.settings === null) continue;
+      if (machine.keepsEverywhere || machine.settings === null || named.has(machine.id)) continue;
       const own = commonValue(setting, [machine], null);
       if (own !== undefined && canonicalizeJson(own) === canonicalizeJson(before)) {
         onOlderMachines.push(() => setOlderMachine(machine.id, serverSettingPatch(setting, value)));

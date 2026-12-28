@@ -245,7 +245,7 @@ function Models({ open: { account, environmentId } }: { readonly open: OpenAccou
 function LongSessions({ open }: { readonly open: OpenAccount }) {
   const gt = useGT();
   const m = useMessages();
-  const { places, set, standard } = useAccountIdleCompaction(open);
+  const { places, set, assign, standard } = useAccountIdleCompaction(open);
   const kind: SettingKind = {
     kind: "choice",
     options: [
@@ -260,7 +260,7 @@ function LongSessions({ open }: { readonly open: OpenAccount }) {
     places,
     standard,
     of: "machine",
-    onChange: set,
+    onAssign: assign,
   });
   return (
     <Section id="account-sessions">
@@ -459,9 +459,11 @@ function UseIt({ open }: { readonly open: OpenAccount }) {
     kind: { kind: "switch" },
     places: inProjects.places,
     of: "project",
-    onChange: (scope, value) => {
-      if (scope.kind === "project") inProjects.set(scope.key, value);
-    },
+    onAssign: (scopes, value) =>
+      inProjects.set(
+        scopes.flatMap((scope) => (scope.kind === "project" ? scope.key : [])),
+        value,
+      ),
   });
   // Claude and Codex always have a first account, which can only go back to how it was.
   const staysListed = isDefault && (driver === "claudeAgent" || driver === "codex");

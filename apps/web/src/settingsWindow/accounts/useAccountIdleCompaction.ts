@@ -4,7 +4,6 @@ import { accountSettingKey, readAccountSetting } from "@t3tools/shared/everywher
 import type { EverywhereScope } from "@t3tools/shared/everywhereSettings";
 import type * as Schema from "effect/Schema";
 
-import type { SettingPlaces } from "../everywhere/scopes";
 import { type EverywhereSetting, useEverywhereSetting } from "../everywhere/useSettingPlaces";
 import type { OpenAccount } from "./useAccount";
 import { useAccountOnMachines } from "./useAccountOnMachines";
@@ -16,7 +15,12 @@ export function useAccountIdleCompaction({
   settings,
 }: OpenAccount): EverywhereSetting {
   const name = "accountIdleCompaction";
-  const { places: all, set, standard } = useEverywhereSetting(accountSettingKey(name, instanceId));
+  const {
+    places: all,
+    set,
+    assign,
+    standard,
+  } = useEverywhereSetting(accountSettingKey(name, instanceId));
   const { editConfig } = useAccountOnMachines(instanceId, driver);
   const write = (ids: ReadonlyArray<string>, mode: Schema.Json | undefined) =>
     void editConfig(ids as ReadonlyArray<EnvironmentId>, "idleCompaction", () => mode);
@@ -28,9 +32,9 @@ export function useAccountIdleCompaction({
         everywhere: resolveIdleCompaction(settings, instanceId),
         machines: [],
         projects: [],
-        differentFor: [],
       },
       set: (_scope, mode) => write([environmentId], mode),
+      assign: (_scopes, mode) => write([environmentId], mode),
       standard,
     };
   }
@@ -41,13 +45,25 @@ export function useAccountIdleCompaction({
       machine.settings === null ||
       readAccountSetting(machine.settings, { name, accountId: instanceId }) !== undefined,
   );
-  const places: SettingPlaces = {
-    ...all,
-    machines,
-    differentFor: machines.filter(({ value }) => value !== undefined).map(({ label }) => label),
-  };
+  const places = { ...all, machines };
   return {
     places,
+    assign: (scopes, mode) => {
+      // One that lacks the account is like a new machine: it may get the account later.
+      const lacking = scopes.some(({ kind }) => kind === "everywhere")
+        ? all.machines.filter((machine) => !machines.includes(machine))
+        : [];
+      assign([...scopes, ...lacking.map(({ id }) => ({ kind: "machine", id }) as const)], mode);
+      const older = machines.filter(
+        ({ id, keepsEverywhere }) =>
+          !keepsEverywhere && scopes.some((scope) => scope.kind === "machine" && scope.id === id),
+      );
+      if (older.length > 0)
+        write(
+          older.map(({ id }) => id),
+          mode,
+        );
+    },
     standard,
     set: (scope: EverywhereScope, mode: Schema.Json | undefined) => {
       set(scope, mode);

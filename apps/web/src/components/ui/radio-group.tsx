@@ -1,5 +1,6 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
+import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -31,4 +32,22 @@ function Radio({ className, ...props }: RadioPrimitive.Root.Props) {
   );
 }
 
-export { RadioGroup, Radio, Radio as RadioGroupItem };
+/**
+ * One choice of a group that no element can hold, such as a row of a table: the browser itself
+ * goes by `name`. Black on white like a contrast checkbox.
+ */
+function NativeRadio({ className, ...props }: Omit<React.ComponentProps<"input">, "type">) {
+  return (
+    <input
+      type="radio"
+      className={cn(
+        "relative inline-block size-4.5 shrink-0 cursor-pointer appearance-none rounded-full border border-foreground/55 bg-background align-middle outline-none before:absolute before:inset-0.75 before:rounded-full checked:border-foreground checked:before:bg-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-64 sm:size-4 forced-colors:checked:before:bg-[Highlight] pointer-coarse:after:absolute pointer-coarse:after:-inset-3",
+        className,
+      )}
+      data-slot="native-radio"
+      {...props}
+    />
+  );
+}
+
+export { RadioGroup, Radio, NativeRadio, Radio as RadioGroupItem };
