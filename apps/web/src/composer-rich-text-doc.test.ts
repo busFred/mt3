@@ -30,6 +30,7 @@ import {
   stepCaretAcrossStyledEdge,
   surroundSelectionWithMark,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
+import { ComposerTableExtensions } from "@t3tools/client-runtime/composer-editor/tables";
 
 function stubAtom(name: string, attrs: Record<string, { default: unknown }>) {
   return Node.create({
@@ -84,6 +85,7 @@ const schema = getSchemaByResolvedExtensions(
     ComposerCodeBlockExtension,
     ...ComposerListExtensions,
     ...ComposerBlockExtensions,
+    ...ComposerTableExtensions,
   ]),
 );
 
@@ -847,4 +849,62 @@ describe("surroundSelectionWithMark", () => {
       selected,
     );
   });
+});
+
+describe("tables", () => {
+  const picture = "[left | right](t3-context://v1/image/image_a)";
+  const build = (value: string) =>
+    ProseMirrorNode.fromJSON(
+      schema,
+      buildDocJson(value, (name) => ({ label: name, description: null })),
+    );
+
+  it.each([
+    "| a | b |\n| --- | --- |\n| 1 | 2 |\n",
+    "above\n\n| a | b |\n| :--- | ---: |\n| **1** | `x \\| y` |\n|  | two<br>lines |\n\nbelow",
+    "above\n\n\n| a |\n| :---: |\n\n\nbelow",
+    "| a |\n| --- |\n| 1 |\n\n| b |\n| --- |\n| 2 |\n\n- item\n\n| c |\n| --- |\n",
+    `| ${picture.replace("|", "\\|")} | $5 \\| $6 |\n| --- | --- |\n`,
+  ])("keeps %j as it is written", (value) => {
+    const doc = build(value);
+    doc.check();
+    expect(doc.children.some(({ type }) => type.name === "table")).toBe(true);
+    const map = serializeEditorDoc(doc);
+    expect(map.value).toBe(value);
+    // Each place of the caret in the text comes back from the Markdown to where it was.
+    doc.descendants((node, pos) => {
+      if (!node.isTextblock) return;
+      for (let offset = 0; offset <= node.content.size; offset += 1) {
+        const flat = pmToFlat(map, pos + 1 + offset);
+        expect(flatToPm(map, markdownToFlat(map, flatToMarkdown(map, flat)))).toBe(
+          pos + 1 + offset,
+        );
+      }
+    });
+  });
+
+  it("reads a table that stands close to its text, and keeps the cells its head has no place for", () => {
+    const doc = build("text\na|b\n-|-\n1|2|3\n> quote");
+    expect(doc.children.map(({ type }) => type.name)).toEqual(["paragraph", "table", "blockquote"]);
+    expect(serializeEditorDoc(doc).value).toBe(
+      "text\n\n| a | b |  |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n\n> quote",
+    );
+  });
+
+  it("takes a picture's words with a | out of a cell unchanged", () => {
+    const doc = build(`| ${picture.replace("|", "\\|")} |\n| --- |\n`);
+    let label: unknown;
+    doc.descendants(({ attrs }) => {
+      label ??= attrs.label;
+    });
+    expect(label).toBe("left | right");
+  });
+
+  it.each(["| a | b |\n| --- |", "- a | b\n- | -", "```\n| a |\n| - |\n```"])(
+    "leaves %j alone",
+    (value) => {
+      expect(build(value).children.some(({ type }) => type.name === "table")).toBe(false);
+      expect(roundTrip(value).value).toBe(value);
+    },
+  );
 });
