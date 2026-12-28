@@ -193,6 +193,11 @@ export function handleTableKey(editor: Editor, event: KeyboardEvent): boolean {
     );
     return true;
   }
+  if (event.key === "Enter" && selection instanceof CellSelection) {
+    const { top, left } = selectedRect(state);
+    view.dispatch(selectCell(state.tr, { ...place, row: top, column: left }));
+    return true;
+  }
   if (!(selection instanceof TextSelection)) return false;
   if (event.key === "Enter") {
     return editor

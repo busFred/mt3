@@ -156,6 +156,15 @@ describe("tables in the message box", () => {
     await markdown().toBe("| a | b |  |\n| --- | --- | --- |\n| 12<br>3 | x | y |\n|  | z | w |\n");
   });
 
+  it("goes into the first of several marked cells with Enter instead of sending", async () => {
+    await using _screen = await render(<MessageBox value={SMALL} />);
+    await userEvent.click(cell("2"));
+    await userEvent.click(cell("1"), { modifiers: ["Shift"] });
+    await expect.poll(() => document.querySelectorAll(".selectedCell").length).toBe(2);
+    await userEvent.keyboard("{Enter}x");
+    await markdown().toBe("| a | b |\n| --- | --- |\n| x1 | 2 |\n");
+  });
+
   it("makes one of a typed head with Enter behind its line of dashes", async () => {
     await using _screen = await render(<MessageBox value="" />);
     await userEvent.click(page.getByRole("textbox"));
