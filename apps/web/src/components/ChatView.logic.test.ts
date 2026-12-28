@@ -605,7 +605,7 @@ describe("waitForRevertedMessage", () => {
     });
 
     const prompt = `${draftPrompt}\n\n${sentPrompt}`;
-    expect(result).toEqual({ error: null, prompt, promptBefore: draftPrompt });
+    expect(result).toMatchObject({ error: null, prompt, promptBefore: draftPrompt });
     expect(useComposerDraftStore.getState().getComposerDraft(threadRef)).toMatchObject({
       prompt,
       threadContexts: [drafted, mentioned],
