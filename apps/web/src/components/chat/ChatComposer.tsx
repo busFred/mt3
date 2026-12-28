@@ -524,6 +524,8 @@ export interface ChatComposerHandle {
     },
   ) => Promise<boolean> | null;
   getAttachmentTargetKey: () => string;
+  /** Words in an open window of a picture or quote, which the draft does not hold yet. */
+  hasUnsavedWords: () => boolean;
   /** The largest such file `threadRef`'s composer stages, or why it can't; null for another thread. */
   attachmentLimitFor: (
     threadRef: ScopedThreadRef,
@@ -5582,6 +5584,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
       },
       getAttachmentTargetKey: () => attachmentTargetKeyRef.current,
+      hasUnsavedWords: () => composerEditorRef.current?.hasUnsavedWords() ?? false,
       attachmentLimitFor: (threadRef, file) => {
         if (!composerBelongsToThread(threadRef)) return null;
         // Images are compressed during intake, so only the app ceiling applies before reading.

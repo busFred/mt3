@@ -62,6 +62,7 @@ import {
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
   reviewCommentContextId,
+  reviewCommentContextRecord,
   reviewCommentContextReference,
   reviewCommentFromRecord,
   terminalContextDraftFromRecord,
@@ -242,6 +243,13 @@ export async function rewindToMessage(input: {
 const isSameAnnotation = (one: PreviewAnnotationPayload, other: PreviewAnnotationPayload) => {
   const [first, second] = [one, other].map((annotation) =>
     JSON.stringify(previewAnnotationContextRecord({ ...annotation, id: "same" })),
+  );
+  return first === second;
+};
+
+const isSameReviewComment = (one: ReviewCommentContext, other: ReviewCommentContext) => {
+  const [first, second] = [one, other].map((comment) =>
+    JSON.stringify(reviewCommentContextRecord({ ...comment, id: "same" })),
   );
   return first === second;
 };
@@ -493,6 +501,16 @@ export async function restoreMessageToDraft(input: {
       const record = asKnownContextRecord(candidate);
       if (record?.kind !== "review-comment") continue;
       const imported = reviewCommentFromRecord(record);
+      const kept = input.joinedFiles
+        ? heldReviewComments.find((held) => isSameReviewComment(held, imported))
+        : undefined;
+      if (kept) {
+        attachmentChips.set(
+          record.contextId,
+          formatInlineContextReference(reviewCommentContextReference(kept)),
+        );
+        continue;
+      }
       const restored = [...heldReviewComments, ...reviewComments].some(
         (entry) => entry.id === imported.id,
       )

@@ -71,6 +71,9 @@ export function useUnsentText(input: {
       server: unsentServer(target, createAssetUrl),
       isUnfinished: () => isUnfinished(boxKey),
       isBoxTaken: readIsBoxTaken,
+      hasUnsavedWords: () =>
+        composerRef.current?.getAttachmentTargetKey() === boxKey &&
+        composerRef.current.hasUnsavedWords(),
       onBoxReplaced: () => onBoxReplaced(boxKey),
       onOffer: (other) => setOffered(other && { key: boxKey, other }),
     });
@@ -79,7 +82,7 @@ export function useUnsentText(input: {
       syncRef.current = null;
       started.stop();
     };
-  }, [isOn, environmentId, threadId, readIsBoxTaken, onBoxReplaced, createAssetUrl]);
+  }, [isOn, environmentId, threadId, readIsBoxTaken, onBoxReplaced, createAssetUrl, composerRef]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a text that waited for an answered question goes into the box
   useEffect(() => {

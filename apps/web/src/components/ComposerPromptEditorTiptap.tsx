@@ -261,6 +261,7 @@ export interface ComposerPromptEditorHandle {
   removeLabels: (contextIds: ReadonlyArray<string>, pictureId?: string) => boolean;
   /** Takes out the label of a picture that cannot be had. The user's words for it stay as text. */
   dropPictureLabel: (contextId: string, fileName: string) => void;
+  hasUnsavedWords: () => boolean;
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: (replacedId?: string) => ComposerAttachmentInsertion | undefined;
   format: (format: ComposerFormat) => void;
@@ -3081,6 +3082,8 @@ function ComposerPromptEditorTiptapInner(
         editor?.isDestroyed === false &&
         editor.isEditable &&
         insertClipboardTextStable(editor.view, { text, context: null, hasCopiedContext: false }),
+      hasUnsavedWords: () =>
+        citationDraftRef.current !== null || (editor !== null && typedPictureWords.has(editor)),
       readSelectionRange: () => {
         readSnapshot();
         return selectionRangeRef.current;

@@ -3,6 +3,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUnsent, SessionUnsentOpenResult } from "@t3tools/contracts/sessionDrafts";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 
 import {
   type ComposerFileAttachment,
@@ -73,12 +74,25 @@ const untilSent = (target: ScopedThreadRef) =>
     });
   });
 
-/** Text leaves on its own here, so a key anywhere in it stays: escaped by the editor or in quotes. */
-function namesKey(prompt: string) {
-  const plain = prompt.replace(/\\([_*~=-])/g, "$1");
-  return [plain, plain.replace(/[\s"'`(),;<>]+/g, "\n")].some(
-    (text) => detectPastedSecrets(text) !== null,
-  );
+/** A key anywhere in a text: escaped by the editor, in quotes, in an address. */
+function namesKey(text: string) {
+  const plain = text.replace(/\\([_*~=-])/g, "$1");
+  return [
+    plain,
+    plain.replace(/[\s"'`(),;<>]+/g, "\n"),
+    plain.replace(/[\s"'`(),;<>[\]{}|&?=/:#@]+/g, "\n"),
+  ].some((variant) => detectPastedSecrets(variant) !== null);
+}
+
+/** Text leaves on its own here, so a key in any part of it keeps all of it here. */
+function holdsKey(content: unknown): boolean {
+  if (typeof content === "string") {
+    return (
+      namesKey(content) ||
+      collectAssistantCitations(content).some(({ citation }) => holdsKey(citation))
+    );
+  }
+  return typeof content === "object" && content !== null && Object.values(content).some(holdsKey);
 }
 
 /** The box as a message for the server, or null while it holds something that must not leave. */
@@ -89,8 +103,9 @@ async function boxContent(
 ) {
   if (!box || unsentKey(box) === "") return { text: "", attachments: [] };
   const { environmentId, draftTarget } = target;
-  if (namesKey(box.prompt)) return null;
   const files = filesOf(box);
+  const withoutFiles = buildMessageContext({ ...box, attachments: [] });
+  if (holdsKey([box.prompt, box.replyTo, withoutFiles, files.map(({ name }) => name)])) return null;
   const attachments = await Promise.all(
     files.map(async (image): Promise<ChatAttachment> => {
       const { type, name, mimeType, sizeBytes, source } = image;
@@ -168,6 +183,8 @@ export interface UnsentHost {
   readonly isUnfinished: () => boolean;
   /** Something else holds the box, such as an open question. */
   readonly isBoxTaken: () => boolean;
+  /** Words in an open window of a picture or quote, which would close with a new text. */
+  readonly hasUnsavedWords: () => boolean;
   /** The box got other content. */
   readonly onBoxReplaced: () => void;
   readonly onOffer: (other: OtherUnsent | null) => void;
@@ -185,6 +202,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   /** The other text that was found to differ from the one here. */
   let offered: { readonly revision: number; readonly content: OtherUnsent["content"] } | null =
     null;
+  let shownRevision = 0;
 
   let retries = 0;
 
@@ -192,6 +210,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   const offerOther = () => {
     if (!remote) return;
     const content = offered?.revision === remote.revision ? offered.content : null;
+    shownRevision = remote.revision;
     host.onOffer({ since: remote.updatedAt, content });
   };
   const setSynced = (synced: SyncedUnsent) =>
@@ -274,7 +293,11 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       heldFiles: new Map(held.flatMap(([id, { file }]) => (file ? [[id, file] as const] : []))),
       ...(isJoining && { joinedFiles: new Map(held) }),
       canReplace: () =>
-        !isStopped && boxKey() === expected && !host.isBoxTaken() && !host.isUnfinished(),
+        !isStopped &&
+        boxKey() === expected &&
+        !host.isBoxTaken() &&
+        !host.isUnfinished() &&
+        !host.hasUnsavedWords(),
     });
     if (restored.error !== null) {
       release(attachments);
@@ -321,6 +344,10 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       return false;
     } else if (step !== "save") {
       if (host.isBoxTaken()) return true;
+      if (host.hasUnsavedWords()) {
+        saveLater();
+        return true;
+      }
       if (step === "empty" && host.isUnfinished()) return true;
       if (step === "empty") {
         const files = filesOf(readBox(target));
@@ -338,7 +365,10 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     let isDone = false;
     try {
       isDone = await (step === "save" ? save() : take());
-      if (!isDone && step !== "save") offerOther();
+      if (!isDone && step !== "save") {
+        if (step === "take" && host.hasUnsavedWords()) saveLater();
+        else offerOther();
+      }
     } finally {
       busyKeys.delete(key);
       // The box may have changed, or the session been left, while this was on its way.
@@ -395,7 +425,9 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     sync,
     /** Adds the other text below the one here. False when both stayed as they were. */
     useBoth: async () => {
-      if (busyKeys.has(key) || host.isBoxTaken() || host.isUnfinished()) return false;
+      if (busyKeys.has(key) || host.isBoxTaken() || host.isUnfinished() || host.hasUnsavedWords()) {
+        return false;
+      }
       busyKeys.add(key);
       try {
         return await take(true);
@@ -405,9 +437,9 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
         void (shownSyncs.get(key) ?? sync)();
       }
     },
-    /** The next save replaces the other computer's text. */
+    /** The next save replaces the text that was shown. A newer one is shown first. */
     keepMine: () => {
-      setSynced({ revision: remote?.revision ?? 0, content: "" });
+      setSynced({ revision: shownRevision, content: "" });
       return sync();
     },
     stop: () => {

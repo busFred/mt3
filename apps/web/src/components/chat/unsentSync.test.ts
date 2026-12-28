@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { SessionUnsent } from "@t3tools/contracts/sessionDrafts";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
@@ -12,6 +12,7 @@ import {
 import { adoptAttachmentUpload } from "../../lib/attachmentUploadQueue";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
 import { type OtherUnsent, startUnsentSync, type UnsentServer } from "./unsentSync";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { joinUnsentTexts } from "@t3tools/shared/unsentTexts";
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
@@ -29,6 +30,7 @@ function makeSession() {
     text: "",
     isUnfinished: false,
     isRefusing: false,
+    hasUnsavedWords: false,
     saves: 0,
     savedFiles: [] as ReadonlyArray<string>,
     /** Runs once, before the answer to the next save or fetch. */
@@ -80,6 +82,18 @@ function makeSession() {
     type: (text: string) => store().setPrompt(draftTarget, text),
     send: (options?: { readonly keepSavedUntil: Promise<unknown> }) =>
       store().clearComposerContent(draftTarget, options),
+    addComment: (text: string, diff: string) =>
+      store().addReviewComment(draftTarget, {
+        id: "comment",
+        sectionId: "file",
+        sectionTitle: "File comment",
+        filePath: "notes.txt",
+        startIndex: 0,
+        endIndex: 0,
+        rangeLabel: "L1",
+        text,
+        diff,
+      }),
     addPicture: (attachmentId: string, content: string) => {
       const file = new File([content], "shot.png", { type: "image/png" });
       const image = {
@@ -109,6 +123,7 @@ function makeSession() {
           server,
           isUnfinished: () => state.isUnfinished,
           isBoxTaken: () => false,
+          hasUnsavedWords: () => state.hasUnsavedWords,
           onBoxReplaced: () => {},
           onOffer,
         },
@@ -304,6 +319,75 @@ it("never saves a text that names a key", async () => {
   session.type(`Use ghp\\_9${"aBCd5".repeat(7)} here`);
   await later();
   expect(session.state.unsent).toBeNull();
+  shown.stop();
+});
+
+it.each(["the comment", "the lines", "a quote", "an address"])(
+  "keeps a text on this computer that has a key in %s",
+  async (place) => {
+    const key = `ghp_9${"aBCd5".repeat(7)}`;
+    const session = makeSession();
+    const shown = session.show();
+    if (place === "the comment") session.addComment(`Remove\n${key}`, "");
+    if (place === "the lines") session.addComment("Remove this", `+one\n+TOKEN="${key}"`);
+    if (place === "an address") session.type(`See https://example.com/?token=${key}&page=2`);
+    if (place === "a quote") {
+      session.type(
+        serializeAssistantCitation({
+          version: 1,
+          environmentId: EnvironmentId.make("machine"),
+          threadId: ThreadId.make("other"),
+          messageId: MessageId.make("answer"),
+          text: "Set the token",
+          start: 0,
+          end: 13,
+          prefix: "",
+          suffix: "",
+          comment: `Like ${key} here`,
+        }),
+      );
+    }
+    await later();
+    expect(session.state.saves).toBe(0);
+    shown.stop();
+  },
+);
+
+it("waits with another text while words stand in an open window", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("One");
+  await later();
+  session.state.beforeAnswer = () => (session.state.hasUnsavedWords = true);
+  session.write("Two");
+  await later();
+  session.write("Three");
+  await later();
+  expect(session.box()).toBe("One");
+  expect(shown.onOffer).toHaveBeenLastCalledWith(null);
+  session.state.hasUnsavedWords = false;
+  await later();
+  expect(session.box()).toBe("Three");
+  shown.stop();
+});
+
+it("shows a newer text before the one here replaces it", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("Mine");
+  session.write("Theirs");
+  await later();
+  session.write("Theirs, longer");
+  void shown.keepMine();
+  await later();
+  expect(session.state.text).toBe("Theirs, longer");
+  expect(shown.onOffer).toHaveBeenLastCalledWith({
+    since: updatedAt,
+    content: { text: "Theirs, longer", files: [] },
+  });
+  void shown.keepMine();
+  await later();
+  expect(session.state.text).toBe("Mine");
   shown.stop();
 });
 
