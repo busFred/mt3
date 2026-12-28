@@ -126,7 +126,12 @@ import { persist, type PersistStorage, type StorageValue } from "zustand/middlew
 import { useShallow } from "zustand/react/shallow";
 import { draftModelSelectionApplies } from "./lib/chatThreadActions";
 import { createComposerDraftImageStorage } from "./lib/composerDraftImageStorage";
-import { createDeferredStorage, createMemoryStorage, mergeTabRecord } from "./lib/storage";
+import {
+  createDeferredStorage,
+  createMemoryStorage,
+  mergeTabRecord,
+  sameSaved,
+} from "./lib/storage";
 import { getDefaultServerModel } from "./providerModels";
 import {
   replaceComposerContextReferences,
@@ -210,7 +215,7 @@ function mergeComposerDraftStates(
   cleared: ReadonlySet<string>,
 ): PersistedComposerDraftStoreState {
   const pick = <K extends keyof PersistedComposerDraftStoreState>(key: K) => {
-    const value = Equal.equals(local[key], baseline[key]) ? stored[key] : local[key];
+    const value = sameSaved(local[key], baseline[key]) ? stored[key] : local[key];
     return value === undefined ? {} : { [key]: value };
   };
   return {
@@ -224,7 +229,7 @@ function mergeComposerDraftStates(
         (draft.attachments.length > 0 || !cleared.has(key)) &&
         persistedComposerDraftHasUserContent(previous) &&
         persistedComposerDraftHasUserContent(draft) &&
-        Equal.equals(draft.attachments, previous.attachments)
+        sameSaved(draft.attachments, previous.attachments)
           ? { ...draft, attachments: saved?.attachments ?? [] }
           : draft,
     ),

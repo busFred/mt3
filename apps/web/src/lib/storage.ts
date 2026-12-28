@@ -115,6 +115,25 @@ export function createDeferredStorage<TValue>(
   };
 }
 
+/**
+ * Whether two values saved as JSON are the same. `Equal.equals` hashes what both sides share,
+ * which reads every byte of a draft's pictures.
+ */
+export function sameSaved(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (typeof left !== "object" || typeof right !== "object" || !left || !right) return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(right, key) &&
+        sameSaved(left[key as keyof typeof left], right[key as keyof typeof right]),
+    )
+  );
+}
+
 /** Applies only the entries `local` changed since `baseline` over what other tabs stored. */
 export function mergeTabRecord<V>(
   stored: Readonly<Record<string, V>> | undefined,
@@ -124,7 +143,7 @@ export function mergeTabRecord<V>(
 ): Record<string, V> {
   const merged = { ...stored };
   for (const key of new Set([...Object.keys(local), ...Object.keys(baseline)])) {
-    if (Equal.equals(local[key], baseline[key])) continue;
+    if (sameSaved(local[key], baseline[key])) continue;
     const value = local[key];
     if (value === undefined) delete merged[key];
     else if (mergeChanged && baseline[key] !== undefined)
