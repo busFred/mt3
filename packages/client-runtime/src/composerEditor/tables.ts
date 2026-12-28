@@ -275,7 +275,7 @@ const TABLE_ROLES: Partial<Record<string, string>> = {
   tableCell: "cell",
 };
 
-export const ComposerTableExtension = Node.create({
+const ComposerTableExtension = Node.create({
   name: "table",
   group: "block",
   content: "tableRow+",
