@@ -1507,9 +1507,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
       pinEndOnResize(previous.height);
     },
   );
-  const columnsEndHeight = useSyncExternalStore(
-    timelineColumns.subscribe,
-    timelineColumns.endHeight,
+  const columnsEndHeight = useSyncExternalStore(timelineColumns.subscribe, () =>
+    timelineColumns.endHeight(listIdentityKey),
   );
   const followColumnsEnd = useStableCallback(() => {
     if (!maintainScrollAtEnd) return;
@@ -2107,6 +2106,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 {leadingColumns > 0 && canvas && attachedViewport ? (
                   <TimelineColumns
                     controller={timelineColumns}
+                    threadKey={listIdentityKey}
                     scrollNode={attachedViewport.scrollNode}
                     rows={rows}
                     columnCount={leadingColumns}

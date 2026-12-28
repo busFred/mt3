@@ -99,6 +99,7 @@ function MovedBlockNote({
  */
 export function TimelineColumns({
   controller,
+  threadKey,
   scrollNode,
   rows,
   columnCount,
@@ -110,6 +111,7 @@ export function TimelineColumns({
   renderRow,
 }: {
   readonly controller: TimelineColumnsController;
+  readonly threadKey: string;
   readonly scrollNode: HTMLElement;
   readonly rows: ReadonlyArray<MessagesTimelineRow>;
   readonly columnCount: number;
@@ -125,7 +127,7 @@ export function TimelineColumns({
   const ranges = useSyncExternalStore(controller.subscribe, controller.ranges);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- places the columns against the list's laid-out rows before paint
   useLayoutEffect(() => {
-    controller.committed({ rows, columnCount, columnWidth, composerInset });
+    controller.committed({ threadKey, rows, columnCount, columnWidth, composerInset });
   });
   const moved = useSyncExternalStore(controller.subscribe, controller.moved);
   const noteAt = (column: number, edge: MovedBlock["edge"]) => {
