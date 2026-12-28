@@ -4,7 +4,9 @@ import {
   ContextMenuSource,
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
+  DesktopInstalledBrowserSchema,
   DesktopMediaReadSchema,
+  DesktopOpenInBrowserInputSchema,
   DesktopRemoteFileManagerSchema,
   DesktopRemoteFolderInputSchema,
   DesktopRemoteFolderResultSchema,
@@ -46,6 +48,7 @@ import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
+import * as InstalledBrowsers from "../../shell/InstalledBrowsers.ts";
 import * as RemoteFolder from "../../shell/RemoteFolder.ts";
 import { findVsCodeTheme } from "../../shell/VsCodeTheme.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
@@ -615,6 +618,20 @@ export const openRemoteFolder = DesktopIpc.makeIpcMethod({
   payload: DesktopRemoteFolderInputSchema,
   result: DesktopRemoteFolderResultSchema,
   handler: RemoteFolder.openRemoteFolder,
+});
+
+export const listInstalledBrowsers = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.LIST_INSTALLED_BROWSERS_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Array(DesktopInstalledBrowserSchema),
+  handler: () => InstalledBrowsers.listInstalledBrowsers,
+});
+
+export const openInInstalledBrowser = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_IN_INSTALLED_BROWSER_CHANNEL,
+  payload: DesktopOpenInBrowserInputSchema,
+  result: Schema.Boolean,
+  handler: InstalledBrowsers.openInInstalledBrowser,
 });
 
 export const readVsCodeTheme = DesktopIpc.makeIpcMethod({

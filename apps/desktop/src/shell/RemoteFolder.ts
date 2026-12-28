@@ -84,7 +84,7 @@ export const SshPortCheck = Context.Reference<
     ),
 });
 
-const readOutput = Effect.fn("RemoteFolder.readOutput")(
+export const readOutput = Effect.fn("RemoteFolder.readOutput")(
   function* (command: string, args: ReadonlyArray<string>, env: NodeJS.ProcessEnv) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const handle = yield* spawner.spawn(
@@ -112,8 +112,9 @@ type FileManager =
   | { readonly state: Exclude<DesktopRemoteFileManager, "ready"> };
 
 // The environment as the user's own programs expect it, not as the AppImage or Electron's Node do.
-const launchEnvironment = Effect.map(HostProcess.Environment, (environment) => {
-  const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = environment;
+export const launchEnvironment = Effect.map(HostProcess.Environment, (environment) => {
+  // Chromium browsers take their own identity from the desktop entry Electron names here.
+  const { ELECTRON_RUN_AS_NODE: _runAsNode, CHROME_DESKTOP: _ownEntry, ...env } = environment;
   return stripAppImageRuntimeEnv(env);
 });
 
@@ -220,7 +221,7 @@ const readSshPlace = Effect.fn("RemoteFolder.readSshPlace")(function* (
   };
 });
 
-const launch = Effect.fn("RemoteFolder.launch")(
+export const launch = Effect.fn("RemoteFolder.launch")(
   function* (command: string, args: ReadonlyArray<string>, waits: boolean) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const handle = yield* spawner.spawn(
