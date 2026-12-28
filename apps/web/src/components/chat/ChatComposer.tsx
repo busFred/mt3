@@ -5959,6 +5959,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const optionNoteTools: OptionNoteTools = {
     contextRecords: composerContextRecords,
     contextActions: composerContextActions,
+    isAnswer: questionAttachmentTarget !== null,
     richTextEnabled: settings.composerRichTextEnabled,
     listAssist: settings.composerListAssist,
     onPaste: onNotePasteStable,

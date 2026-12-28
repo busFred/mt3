@@ -300,6 +300,8 @@ export interface ComposerPromptEditorProps {
         unnamed: ReadonlySet<string>,
       ) => ReadonlyMap<string, string>)
     | undefined;
+  /** Files pasted with their labels leave with an undo or discard, not with their labels. */
+  movesPastedFiles?: boolean | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   disabled: boolean;
   workspaceUnavailable?: boolean;
@@ -1725,6 +1727,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    movesPastedFiles: props.movesPastedFiles,
     listAssist,
     hasSuggestions: suggestionListId !== undefined,
     isSuggesting: activeSuggestionId !== undefined,
@@ -1895,6 +1898,13 @@ function ComposerPromptEditorTiptapInner(
 
   const capturedPastes = useRef(new WeakMap<ClipboardEvent, PastedComposerClipboard>());
 
+  const importPasted = (paste: PastedComposerClipboard) =>
+    importPastedComposerText(
+      paste,
+      readCallbacks().importContextFragment,
+      readCallbacks().movesPastedFiles,
+    );
+
   /** `newLineAt` inserts on a fresh line created at that block boundary, in the same undo step. */
   const insertClipboardText = (
     view: EditorView,
@@ -1904,7 +1914,7 @@ function ComposerPromptEditorTiptapInner(
     const { text: pastedText } = paste;
     if (!pastedText) {
       if (!paste.context?.records.length) return false;
-      const { pictureIds } = importPastedComposerText(paste, readCallbacks().importContextFragment);
+      const { pictureIds } = importPasted(paste);
       view.dispatch(moveDraftPictures(view.state.tr, { pictureIds, joins: true }));
       return true;
     }
@@ -1938,7 +1948,7 @@ function ComposerPromptEditorTiptapInner(
       );
       return true;
     }
-    const imported = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    const imported = importPasted(paste);
     let { text } = imported;
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>

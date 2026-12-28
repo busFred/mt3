@@ -338,6 +338,7 @@ describe("the large window and notes", () => {
   };
   const onToggle = vi.fn();
   const noteTools: OptionNoteTools = {
+    isAnswer: true,
     contextRecords: new Map(),
     contextActions: {
       environmentId: null,

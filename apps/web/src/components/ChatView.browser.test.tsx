@@ -3448,15 +3448,33 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   using _uploads = acceptAttachmentUploads();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const box = page.getByTestId("composer-editor");
+  const pdf = (name: string) => new File([name], name, { type: "application/pdf" });
+  await userEvent.click(box);
+  dropFiles(box.element(), [pdf("copied.pdf")]);
+  await expect.element(box).toHaveTextContent("copied.pdf");
+  const copied = new DataTransfer();
+  await vi.waitFor(async () => {
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+    box
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("copy", { clipboardData: copied, bubbles: true, cancelable: true }),
+      );
+    expect(copied.getData("text/html")).toContain("data-t3-context-fragment");
+  });
+  await act(async () =>
+    useComposerDraftStore
+      .getState()
+      .clearComposerContent(scopeThreadRef(ENVIRONMENT_ID, thread.id)),
+  );
   askQuestion(thread, "Color");
   await expect.element(page.getByText("Color?")).toBeVisible();
-  const box = page.getByTestId("composer-editor");
   const comment = page.getByRole("textbox", { name: "Comment on selected text" });
   const files = () =>
     Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
       .filter(([key]) => key.includes("Color"))
       .flatMap(([, draft]) => draft.files.map(({ name }) => name));
-  const pdf = (name: string) => new File([name], name, { type: "application/pdf" });
   const openComment = async () => {
     await userEvent.click(page.getByRole("button", { name: /citation comment|to citation/ }));
     await expect.element(comment).toHaveFocus();
@@ -3480,6 +3498,20 @@ it("a file dropped into the comment on a quote in an answer comes and goes with 
   await userEvent.keyboard("As in ");
   dropFiles(comment.element(), [pdf("with.pdf")]);
   await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "with.pdf"]));
+  await discard();
+  expect(files()).toEqual(["before.pdf"]);
+
+  await openComment();
+  comment
+    .element()
+    .dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
+    );
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "copied.pdf"]));
+  await undo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
+  await redo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "copied.pdf"]));
   await discard();
   expect(files()).toEqual(["before.pdf"]);
 

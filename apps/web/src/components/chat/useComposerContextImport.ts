@@ -299,13 +299,16 @@ export function useComposerContextImport(input: {
     const serialized = stagedImage ? await serializeComposerImages([stagedImage], []) : [];
     if (stagedImage && !ownsAttachment()) return;
     // The deletion or undo that took it can be reversed, so it waits there.
-    if (stagedImage && retainedPictures.takenPictures.has(contextId)) {
-      retainedPictures.takenPictures.set(contextId, {
-        image: stagedImage,
-      });
+    const metadata = { name: record.name, mimeType: file.type, sizeBytes: file.size };
+    if (retainedPictures.takenPictures.has(contextId)) {
+      retainedPictures.takenPictures.set(
+        contextId,
+        stagedImage
+          ? { image: stagedImage }
+          : { file: { type: "file", id: localId, ...metadata, file } },
+      );
       return;
     }
-    const metadata = { name: record.name, mimeType: file.type, sizeBytes: file.size };
     const allowDuplicates =
       getComposerDraft(composerDraftTarget)?.previewAnnotations.some(
         (annotation) => annotation.id === localId,

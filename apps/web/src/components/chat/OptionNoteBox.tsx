@@ -44,6 +44,8 @@ export interface OptionNoteTools extends Pick<
 > {
   readonly mentions: NoteMentionTools;
   readonly contextActions: ComposerContextActions;
+  /** The message box holds an answer, whose files need no label. */
+  readonly isAnswer: boolean;
   readonly onPaste: (
     ...paste: [...Parameters<ComposerPromptEditorProps["onPaste"]>, ComposerPromptEditorHandle]
   ) => void;
