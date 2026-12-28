@@ -127,6 +127,15 @@ Web and desktop render LaTeX by default in agent replies and Markdown previews. 
 - Currency like `$5 and $10` stays plain text; use `\$` to escape other literal dollar signs.
 - Copying a formula or exporting a table preserves the raw TeX. Right-click a formula to enlarge it, or to copy its LaTeX (with or without the `$` signs) or MathML. The composer and sent prompts do not typeset math.
 
+## Pseudocode
+
+T3 Code can draw LaTeX algorithms as a paper prints them: a title between rules, numbered lines and bold keywords. It is off by default. Turn it on in **Settings → Look → Chat → Pseudocode**, for web and desktop.
+
+- Works in messages, question cards and the preview of Markdown files, for fenced `pseudocode` and `algorithm` blocks and for `\begin{algorithm}` … `\end{algorithm}` without a fence. The commands of the LaTeX packages `algorithmic`, `algpseudocode` and `algorithm2e` all work.
+- While it is on, agents are told that they can write pseudocode. A session that is running may learn it only when its agent starts again.
+- The code button in the block's corner shows the LaTeX. Copying always gives the LaTeX.
+- The font is LaTeX's own, Latin Modern. Pick another font or a size in **Settings → Look → Text → Pseudocode**.
+
 ## Motion
 
 Sidebars, the right panel, and the terminal drawer open immediately by default. Choose **Fast** or **Normal** in **Settings → Look → Theme → Panel animations** to enable transitions, unless OS reduced motion is enabled.
