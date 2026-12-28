@@ -87,7 +87,7 @@ import {
   formatComposerContextReference,
   threadContextRecord,
   toKindScopedComposerContextId,
-  collectComposerContextReferences,
+  collectNamedContextReferences,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -439,6 +439,7 @@ import { useComposerPictureNumbers } from "./useComposerPictureNumbers";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { isSideChatShortcutTarget } from "./useChatShortcuts";
+import type { NoteMentionTools } from "./useNoteMentions";
 import { useComposerContextImport } from "./useComposerContextImport";
 import {
   type LocalFilePathFallbackEntry,
@@ -1715,11 +1716,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ...standaloneComposerImages,
     ...preparingComposerImages,
   ]);
-  const mentionablePictures = (): MentionablePicture[] => {
-    if (composerTriggerKind !== "path" || isLiteralPendingAnswer) return [];
-    const text = activePendingProgress ? activePendingProgress.customAnswer : prompt;
+  const mentionablePictures = (text: string): MentionablePicture[] => {
     const labels = new Map(
-      collectComposerContextReferences(text).map(({ contextId, label }) => [contextId, label]),
+      [prompt, text]
+        .flatMap(collectNamedContextReferences)
+        .map(({ contextId, label }) => [contextId, label]),
     );
     const pictures = [
       ...(activeEditingQueuedAttachments ?? []).flatMap(({ attachment, url, contextIds }) =>
@@ -1746,14 +1747,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
   const linkedEnvironments = useLinkedEnvironments(environmentId);
-  const {
-    items: composerMenuItems,
-    settledTrigger: settledComposerTrigger,
-    isLoading: isComposerMenuLoading,
-    emptyState: composerMenuEmptyState,
-    mentionFilterRow,
-  } = useComposerMenuItems({
-    composerTrigger,
+  const mentionSearch: NoteMentionTools["search"] = {
     environmentId,
     linkedEnvironments,
     gitCwd,
@@ -1770,18 +1764,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     compactSlashCommandAvailable,
     slashCommandAtPromptStart,
     selectedProvider,
-    selectedProviderSkills:
-      composerTrigger &&
-      (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":"
-        ? selectedProviderSkills.filter(providerSkillHasFile)
-        : selectedProviderSkills,
+    selectedProviderSkills,
     selectedProviderSlashCommands,
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     workspaceSkillsScanning,
     questionAttachmentTarget,
     answersQuestion: activePendingProgress !== null,
-    pictures: mentionablePictures(),
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+  };
+  const {
+    items: composerMenuItems,
+    settledTrigger: settledComposerTrigger,
+    isLoading: isComposerMenuLoading,
+    emptyState: composerMenuEmptyState,
+    mentionFilterRow,
+  } = useComposerMenuItems({
+    ...mentionSearch,
+    composerTrigger,
+    selectedProviderSkills:
+      composerTrigger &&
+      (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":"
+        ? selectedProviderSkills.filter(providerSkillHasFile)
+        : selectedProviderSkills,
+    pictures:
+      composerTriggerKind !== "path" || isLiteralPendingAnswer
+        ? []
+        : mentionablePictures(activePendingProgress?.customAnswer ?? prompt),
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- search results from the server decide whether text typed past a space is still a name
@@ -1901,17 +1909,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const addComposerFilesToDraft = (
     files: ComposerFileAttachment[],
-    options?: { readonly allowDuplicates?: boolean; readonly addition?: AttachmentAddition },
+    options?: {
+      readonly allowDuplicates?: boolean;
+      readonly addition?: AttachmentAddition;
+      readonly appendReference?: boolean;
+    },
   ) =>
     addComposerDraftFiles(attachmentDraftTarget, files, {
       ...options,
-      appendReference: questionAttachmentTarget === null,
+      appendReference: questionAttachmentTarget === null && options?.appendReference !== false,
     });
 
   const optionNotes = activePendingProgress?.activeDraft?.optionNotes ?? NO_OPTION_NOTES;
   const contextIdsInNotes = Object.values(optionNotes).flatMap(({ text }) =>
     collectInlineContextIds(text),
   );
+  /** What an open comment on a quote names, which the text gets when it is saved. */
+  const readCommentContextIds = () =>
+    (noteTarget?.ownBar && noteTarget.editorRef.current?.readSnapshot().contextIds) || [];
   /** As they are now: a picture that was just put in a note is not drawn yet. */
   const readOptionNotes = () => {
     const question = activePendingProgress?.activeQuestion;
@@ -2140,6 +2155,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerImages,
     pendingThreadImportsRef,
     addComposerFilesToDraft,
+    readCommentContextIds,
     removedQueuedAttachments: activeRemovedEditingQueuedAttachments,
     onRestoreQueuedAttachment: onRestoreEditingQueuedAttachment,
     retainedPictures: retainedContextPayloads,
@@ -2494,6 +2510,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           namedContextIds: new Set([
             ...(isLiteralPendingAnswer ? [] : collectInlineContextIds(promptRef.current)),
             ...contextIdsInNotes,
+            ...readCommentContextIds(),
           ]),
           arriving: retainedContextPayloads.arrivingPictures,
         })
@@ -2559,7 +2576,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
       if (!textChanged || isLiteralPendingAnswer) return;
       const changes = reconcileAttachmentContextReferences({
-        referencedContextIds: new Set([...contextIds, ...contextIdsInNotes]),
+        referencedContextIds: new Set([
+          ...contextIds,
+          ...contextIdsInNotes,
+          ...readCommentContextIds(),
+        ]),
         files: composerFiles,
         keepsUnnamedFiles: true,
         change,
@@ -2585,6 +2606,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setComposerCursor(nextCursor);
     updateTrigger();
+    keepNamedContext([...contextIds, ...readCommentContextIds()], change);
+  };
+  /** What the message carries follows what its text names. */
+  const keepNamedContext = (contextIds: ReadonlyArray<string>, change?: ComposerTextChange) => {
     if (contextIds.length === 0 && composerContextRecords.size === 0) return;
     const referenced = new Set(contextIds);
     const retained = retainedContextPayloads;
@@ -4352,9 +4377,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const insertComposerTextStable = useStableCallback(insertComposerText);
 
   const retirePictures = (replaced: ReadonlyArray<string>) => {
-    const inNotes = new Set(
-      Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
-    );
+    const inNotes = new Set<string>([
+      ...Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
+      ...readCommentContextIds(),
+    ]);
     const { images, queuedIds } = retireReplacedPictures({
       replaced: replaced.filter((contextId) => !inNotes.has(contextId)),
       prompt: promptRef.current,
@@ -4416,7 +4442,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const nameImageInText = (reference: ComposerContextReference) => {
     if (speechInput.freezesEditor) return;
-    const named = collectComposerContextReferences(promptRef.current).find(
+    const named = collectNamedContextReferences(promptRef.current).find(
       ({ contextId }) => contextId === reference.contextId,
     );
     const editor = noteTarget?.editorRef.current ?? composerEditorRef.current;
@@ -4430,7 +4456,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const citeHeldImage = (image: ComposerImageAttachment) => {
     const reference = imageContextReference(image, pictureNumbers.get(image.id));
-    const isNamed = collectComposerContextReferences(promptRef.current).some(
+    const isNamed = collectNamedContextReferences(promptRef.current).some(
       ({ contextId }) => contextId === reference.contextId,
     );
     nameImageInText(reference);
@@ -5144,9 +5170,42 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event.stopPropagation();
     },
   );
-  const addPictureToNoteStable = useStableCallback(
-    (...[file, note]: Parameters<OptionNoteTools["addPicture"]>) =>
-      void addComposerAttachments([file], { note }),
+  const addFilesToNoteStable = useStableCallback(
+    (...[files, note]: Parameters<OptionNoteTools["addFiles"]>) =>
+      void addComposerAttachments(files, { note }),
+  );
+  const nameNewPicturesStable = useStableCallback(
+    (...[files, insert]: Parameters<OptionNoteTools["nameNewPictures"]>) =>
+      void addComposerAttachments(files, {
+        skipImageInlineChip: true,
+        describe: false,
+        onPicturesPlaced: (pictures) =>
+          insert(
+            pictures.map(({ id, name, number, isNew }) => ({
+              contextId: toKindScopedComposerContextId("image", id),
+              words: standaloneComposerImages.some(({ source }) => source?.kind === "snap-shot")
+                ? `"${name}"`
+                : `picture ${isNew ? number : (pictureNumbers.get(id) ?? number)}`,
+              isNew,
+            })),
+          ),
+      }),
+  );
+  const onDiscardNoteStable = useStableCallback(
+    (...[text, pictureIds]: Parameters<OptionNoteTools["onDiscard"]>) => {
+      onMovePicturesStable({ pictureIds, joins: false }, text);
+      if (!questionAttachmentTarget) keepNamedContext(collectInlineContextIds(promptRef.current));
+    },
+  );
+  const addNoteRecordStable = useStableCallback(
+    (record: Parameters<NoteMentionTools["addRecord"]>[0]) =>
+      record.kind === "thread"
+        ? addComposerDraftThreadContexts(attachmentDraftTarget, [record], {
+            appendReference: false,
+          })
+        : addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+            appendReference: false,
+          }),
   );
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
@@ -5853,7 +5912,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     richTextEnabled: settings.composerRichTextEnabled,
     listAssist: settings.composerListAssist,
     onPaste: onNotePasteStable,
-    addPicture: addPictureToNoteStable,
+    addFiles: addFilesToNoteStable,
+    buildContextClipboardFragment: buildContextClipboardFragmentStable,
+    importContextFragment: importContextFragmentStable,
+    mentions: {
+      search: mentionSearch,
+      readPictures: mentionablePictures,
+      addRecord: addNoteRecordStable,
+      resolvedTheme,
+    },
+    nameNewPictures: nameNewPicturesStable,
+    onDiscard: onDiscardNoteStable,
     onTextChange: onNoteTextChangeStable,
     onMovePictures: onMovePicturesStable,
     onFocus: setNoteTarget,
@@ -5869,6 +5938,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onAddSecret: canStorePastedSecrets ? addSecretFromMenu : undefined,
         }
       : null;
+  const barNote = noteTarget?.ownBar ? null : noteTarget;
   const showFormatBar = showsComposerFormatBar && !isComposerCollapsedMobile;
   const composerAttachButton =
     composerAttachActions && !showFormatBar ? (
@@ -6030,8 +6100,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
           {showFormatBar ? (
             <ComposerFormatBar
-              editor={isLiteralPendingAnswer ? null : (noteTarget?.editor ?? formattedEditor)}
-              editorRef={noteTarget?.editorRef ?? composerEditorRef}
+              editor={isLiteralPendingAnswer ? null : (barNote?.editor ?? formattedEditor)}
+              editorRef={barNote?.editorRef ?? composerEditorRef}
               attach={composerAttachActions}
               disabled={composerEditorDisabled || isLiteralPendingAnswer}
               answer={answerSwitch}
@@ -6135,103 +6205,105 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 />
               ) : null}
               <ComposerContextActionsContext value={composerContextActions}>
-                <ComposerPromptEditor
-                  draftKey={composerDraftTargetKey}
-                  answeringQuestion={activePendingProgress !== null}
-                  // Switching threads lands focus here, so the label names the thread.
-                  ariaLabel={
-                    activeThread
-                      ? gt`Message ${{ title: activeThread.title }}`
-                      : gt({ context: "noun, label of the message input" })`Message`
-                  }
-                  suggestionListId={composerSuggestionListId}
-                  activeSuggestionId={
-                    composerSuggestionListVisible && activeComposerMenuItem
-                      ? composerSuggestionOptionId(
-                          composerSuggestionListId,
-                          activeComposerMenuItem.id,
-                        )
-                      : undefined
-                  }
-                  editorRef={composerEditorRef}
-                  richTextEnabled={settings.composerRichTextEnabled}
-                  listAssist={settings.composerListAssist}
-                  onEditor={setFormattedEditor}
-                  literalText={isLiteralPendingAnswer}
-                  isPathQueryActive={isPathQueryActiveStable}
-                  value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
-                  cursor={composerCursor}
-                  contextRecords={composerContextRecords}
-                  buildContextClipboardFragment={buildContextClipboardFragmentStable}
-                  importContextFragment={importContextFragmentStable}
-                  skills={selectedProviderSkills}
-                  className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
-                  onChange={onPromptChangeStable}
-                  readUnnamedPictures={readUnnamedPicturesStable}
-                  onMovePictures={onMovePicturesStable}
-                  onCommandKeyDown={onComposerCommandKeyStable}
-                  onPageScrollKeyDown={onPageScrollKeyDown}
-                  onPageScrollKeyUp={onPageScrollKeyUp}
-                  onPageScrollRelease={onPageScrollRelease}
-                  onCitationSubmitAndSend={submitCitationAndSendStable}
-                  onCitationDraftSave={saveCitationDraftToPromptStable}
-                  citationVoiceDraft={citationVoiceDraft}
-                  onPaste={onComposerPasteStable}
-                  placeholder={
-                    isComposerApprovalState
-                      ? activePendingApproval?.supportsFeedback
-                        ? gt`Send feedback to decline this request`
-                        : gt`Send a message to decline and redirect the agent`
-                      : activePendingProgress
-                        ? isChoiceOnlyPendingQuestion
-                          ? activePendingProgress.selectedOptionValues.length > 0
-                            ? activePendingProgress.isLastQuestion
-                              ? gt`Press Submit to send your answer`
-                              : gt`Press Next to go to the next question`
-                            : gt`Choose an option above; this question takes no words`
-                          : activePendingProgress.activeQuestion?.options.length === 0
-                            ? gt`Type your answer`
-                            : gt`Comment on the whole question`
-                        : projectSelectionRequired
-                          ? gt`Choose a project above to start a thread`
-                          : showProviderUnavailable
-                            ? gt`Enable a provider in Settings to send a message`
-                            : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
-                  }
-                  placeholderSuffix={
-                    offeredPromptSuggestion !== null ? (
-                      // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={gt`Use suggested prompt`}
-                        className="pointer-events-auto relative ms-2 -top-px inline-flex cursor-pointer rounded pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
-                        onPointerDown={(event) => event.preventDefault()}
-                        onClick={() => {
-                          const accepted = promptSuggestionToAccept(
-                            offeredPromptSuggestion,
-                            promptRef.current,
-                          );
-                          if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
-                        }}
-                      >
-                        <span className="pointer-coarse:hidden">
-                          <Kbd dir="ltr" variant="outline">
-                            ⇥ Tab
-                          </Kbd>
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground pointer-coarse:inline-flex"
+                <OptionNoteToolsContext value={optionNoteTools}>
+                  <ComposerPromptEditor
+                    draftKey={composerDraftTargetKey}
+                    answeringQuestion={activePendingProgress !== null}
+                    // Switching threads lands focus here, so the label names the thread.
+                    ariaLabel={
+                      activeThread
+                        ? gt`Message ${{ title: activeThread.title }}`
+                        : gt({ context: "noun, label of the message input" })`Message`
+                    }
+                    suggestionListId={composerSuggestionListId}
+                    activeSuggestionId={
+                      composerSuggestionListVisible && activeComposerMenuItem
+                        ? composerSuggestionOptionId(
+                            composerSuggestionListId,
+                            activeComposerMenuItem.id,
+                          )
+                        : undefined
+                    }
+                    editorRef={composerEditorRef}
+                    richTextEnabled={settings.composerRichTextEnabled}
+                    listAssist={settings.composerListAssist}
+                    onEditor={setFormattedEditor}
+                    literalText={isLiteralPendingAnswer}
+                    isPathQueryActive={isPathQueryActiveStable}
+                    value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
+                    cursor={composerCursor}
+                    contextRecords={composerContextRecords}
+                    buildContextClipboardFragment={buildContextClipboardFragmentStable}
+                    importContextFragment={importContextFragmentStable}
+                    skills={selectedProviderSkills}
+                    className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
+                    onChange={onPromptChangeStable}
+                    readUnnamedPictures={readUnnamedPicturesStable}
+                    onMovePictures={onMovePicturesStable}
+                    onCommandKeyDown={onComposerCommandKeyStable}
+                    onPageScrollKeyDown={onPageScrollKeyDown}
+                    onPageScrollKeyUp={onPageScrollKeyUp}
+                    onPageScrollRelease={onPageScrollRelease}
+                    onCitationSubmitAndSend={submitCitationAndSendStable}
+                    onCitationDraftSave={saveCitationDraftToPromptStable}
+                    citationVoiceDraft={citationVoiceDraft}
+                    onPaste={onComposerPasteStable}
+                    placeholder={
+                      isComposerApprovalState
+                        ? activePendingApproval?.supportsFeedback
+                          ? gt`Send feedback to decline this request`
+                          : gt`Send a message to decline and redirect the agent`
+                        : activePendingProgress
+                          ? isChoiceOnlyPendingQuestion
+                            ? activePendingProgress.selectedOptionValues.length > 0
+                              ? activePendingProgress.isLastQuestion
+                                ? gt`Press Submit to send your answer`
+                                : gt`Press Next to go to the next question`
+                              : gt`Choose an option above; this question takes no words`
+                            : activePendingProgress.activeQuestion?.options.length === 0
+                              ? gt`Type your answer`
+                              : gt`Comment on the whole question`
+                          : projectSelectionRequired
+                            ? gt`Choose a project above to start a thread`
+                            : showProviderUnavailable
+                              ? gt`Enable a provider in Settings to send a message`
+                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                    }
+                    placeholderSuffix={
+                      offeredPromptSuggestion !== null ? (
+                        // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-label={gt`Use suggested prompt`}
+                          className="pointer-events-auto relative ms-2 -top-px inline-flex cursor-pointer rounded pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
+                          onPointerDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            const accepted = promptSuggestionToAccept(
+                              offeredPromptSuggestion,
+                              promptRef.current,
+                            );
+                            if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
+                          }}
                         >
-                          <ArrowRightIcon className="size-3.5" />
-                        </span>
-                      </button>
-                    ) : undefined
-                  }
-                  disabled={composerEditorDisabled}
-                  workspaceUnavailable={isChoiceOnlyPendingQuestion}
-                />
+                          <span className="pointer-coarse:hidden">
+                            <Kbd dir="ltr" variant="outline">
+                              ⇥ Tab
+                            </Kbd>
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground pointer-coarse:inline-flex"
+                          >
+                            <ArrowRightIcon className="size-3.5" />
+                          </span>
+                        </button>
+                      ) : undefined
+                    }
+                    disabled={composerEditorDisabled}
+                    workspaceUnavailable={isChoiceOnlyPendingQuestion}
+                  />
+                </OptionNoteToolsContext>
               </ComposerContextActionsContext>
               {showMobilePendingAnswerActions ? (
                 <div

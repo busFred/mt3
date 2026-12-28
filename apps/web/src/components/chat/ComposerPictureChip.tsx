@@ -1,7 +1,6 @@
 import { T, useGT } from "gt-react";
 import { type ComponentProps, use, useId, useRef, useState } from "react";
 
-import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { ComposerContextActionsContext } from "../composerContextActions";
@@ -11,14 +10,16 @@ import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Textarea } from "../ui/textarea";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
+import { OptionNoteToolsContext } from "./OptionNoteBox";
+import { PictureWordsField } from "./PictureWordsField";
 import { picturesToDescribeAtom } from "./picturesToDescribe";
 
 export interface ComposerLabelEdits {
   readonly editable: () => boolean;
-  readonly rename: (label: string) => void;
+  /** `newPictures` joined the message with these words, so they leave with their undo. */
+  readonly rename: (label: string, newPictures: ReadonlyArray<string>) => void;
   /** Words not saved yet, which the label takes if the text leaves before they are. */
   readonly typing: (words: string | null) => void;
   /** Marks the label, so that a new picture takes its place. */
@@ -68,10 +69,20 @@ export function ComposerPictureChip({
   const chipRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const tools = use(OptionNoteToolsContext);
+  const newPicturesRef = useRef<ReadonlyArray<string>>([]);
+  const takeNewPictures = () => {
+    const taken = newPicturesRef.current;
+    newPicturesRef.current = [];
+    return taken;
+  };
 
   const rename = () => {
     const next = words.trim();
-    if (next && next !== label) edits?.rename(next);
+    const newPictures = takeNewPictures();
+    if ((next && next !== label) || newPictures.length > 0) {
+      edits?.rename(next || label, newPictures);
+    }
   };
   const save = () => {
     rename();
@@ -113,6 +124,9 @@ export function ComposerPictureChip({
               return;
             }
             if (!next && reason !== "escape-key") rename();
+            const dropped = next ? [] : takeNewPictures();
+            if (dropped.length > 0)
+              tools?.onMovePictures({ pictureIds: dropped, joins: false }, "");
             setOpen(next, reason === "escape-key");
           }}
         >
@@ -169,26 +183,18 @@ export function ComposerPictureChip({
                   <Label htmlFor={inputId}>
                     <T>Description</T>
                   </Label>
-                  <Textarea
+                  <PictureWordsField
                     id={inputId}
-                    ref={inputRef}
-                    size="sm"
-                    rows={2}
-                    style={{ resize: "vertical" }}
-                    value={words}
-                    maxLength={PICTURE_WORDS_MAX_CHARS}
-                    onChange={(event) => {
-                      setWords(event.currentTarget.value);
-                      edits.typing(event.currentTarget.value);
+                    inputRef={inputRef}
+                    words={words}
+                    onChange={(next) => {
+                      setWords(next);
+                      edits.typing(next);
                     }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape" || event.nativeEvent.isComposing) return;
-                      // The message box around it would take the key as its own.
-                      event.stopPropagation();
-                      if (event.key !== "Enter") return;
-                      event.preventDefault();
-                      save();
+                    onNewPictures={(contextIds) => {
+                      newPicturesRef.current = [...newPicturesRef.current, ...contextIds];
                     }}
+                    onSave={save}
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

@@ -168,7 +168,7 @@ function isOwnFocusTarget(list: HTMLElement, listId: string, node: EventTarget |
 
 export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   listId: string;
-  composerFormRef: RefObject<HTMLFormElement | null>;
+  composerFormRef: RefObject<HTMLElement | null>;
   items: ComposerCommandItem[];
   resolvedTheme: "light" | "dark";
   isLoading: boolean;
@@ -181,6 +181,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   mentionFilter: MentionFilterRowModel | null;
   onMentionQuery: (query: string) => void;
   onRefocus: () => void;
+  /** Stands by itself instead of growing out of the message box. */
+  detached?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -289,6 +291,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     >
       <ComposerBanner.Surface
         ref={listRef}
+        detached={props.detached ?? false}
         className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4"
         data-composer-command-drawer="true"
         onScrollCapture={(event) => {

@@ -32,7 +32,7 @@ import {
 } from "../../composerDraftStore";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  collectComposerContextReferences,
+  collectNamedContextReferences,
   machineFileCopyIds,
 } from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -365,10 +365,7 @@ export async function restoreMessageToDraft(input: {
     });
     // The sent text names attachments by their old chip ids; point those chips at the copies.
     const sentLabels = new Map(
-      collectComposerContextReferences(message.text).map(({ contextId, label }) => [
-        contextId,
-        label,
-      ]),
+      collectNamedContextReferences(message.text).map(({ contextId, label }) => [contextId, label]),
     );
     const attachmentChips = new Map([
       ...annotationChips,

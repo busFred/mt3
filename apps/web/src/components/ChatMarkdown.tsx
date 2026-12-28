@@ -1447,6 +1447,24 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
+const ChatMarkdownOptionsContext = React.createContext<MarkdownParseOptions | null>(null);
+
+/** The comment stands in blocks below its quote, and those cannot nest in a paragraph. */
+function holdsCitationComment(node: HastElement): boolean {
+  return node.children.some(
+    (child) =>
+      child.type === "element" &&
+      (child.tagName === "a"
+        ? CITATION_WITH_COMMENT.test(String(child.properties.href ?? ""))
+        : holdsCitationComment(child)),
+  );
+}
+const CITATION_WITH_COMMENT = /^t3-citation:.*&comment=./;
+
+function CitationComment({ text }: { text: string }) {
+  const markdown = use(ChatMarkdownOptionsContext);
+  return markdown ? <MarkdownSource text={text} offset={0} markdown={markdown} cache /> : text;
+}
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -1537,12 +1555,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     return <div {...props}>{children}</div>;
   },
-  p: function MarkdownParagraph({ node: _node, children, ...props }) {
+  p: function MarkdownParagraph({ node, children, ...props }) {
     const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
-    return (
-      <p {...props}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
-      </p>
+    const content = renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId);
+    return node && holdsCitationComment(node) ? (
+      <div {...props} data-markdown-paragraph="">
+        {content}
+      </div>
+    ) : (
+      <p {...props}>{content}</p>
     );
   },
   blockquote: function MarkdownBlockquote({ node: _node, children, ...props }) {
@@ -1677,7 +1698,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const endsBlock = () => after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
       return (
-        <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
+        <AssistantCitationEmbed
+          citation={citation}
+          comment={citation.comment ? <CitationComment text={citation.comment} /> : null}
+          leading={leadsBlock()}
+          trailing={endsBlock()}
+        />
       );
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
@@ -2541,6 +2567,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           );
         }
         case "p":
+          return hastTextHasChip(node, skills) || holdsCitationComment(node);
         case "li":
           return hastTextHasChip(node, skills);
         default:
@@ -2746,7 +2773,9 @@ function ChatMarkdown({
       onDoubleClick={selectInlineCode}
       onContextMenu={openEquationMenu}
     >
-      <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
+      <ChatMarkdownRendererContext value={componentState}>
+        <ChatMarkdownOptionsContext value={markdown}>{sources}</ChatMarkdownOptionsContext>
+      </ChatMarkdownRendererContext>
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
       ) : null}

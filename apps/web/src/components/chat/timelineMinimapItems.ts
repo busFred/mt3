@@ -239,7 +239,11 @@ function userMessagePreview(text: string) {
     hidden.set(String.fromCharCode(code), literal.replace(/\s+/g, " ").trim());
     return String.fromCharCode(code++);
   };
-  let markdown = replaceComposerContextReferences(text, (reference) => hide(reference.label));
+  let markdown = replaceComposerContextReferences(
+    text,
+    (reference) => hide(reference.label),
+    false,
+  );
   for (const { source } of collectAssistantCitations(markdown))
     markdown = markdown.replace(source, () => hide(assistantCitationsToPlainText(source)));
   const preview = markdownMinimapPreview(markdown, { escapeHtml: true, singleTilde: false });

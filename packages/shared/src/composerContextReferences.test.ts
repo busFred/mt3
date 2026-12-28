@@ -2,7 +2,7 @@ import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchem
 import { ComposerContextId, type ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import { describe, expect, it } from "vite-plus/test";
 
-import { serializeAssistantCitation } from "./assistantCitations.ts";
+import { assistantCitationsToPlainText, serializeAssistantCitation } from "./assistantCitations.ts";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
@@ -19,6 +19,7 @@ import {
   threadLinkContextReferences,
   toComposerContextId,
 } from "./composerContextReferences.ts";
+import { searchableMessageSegments } from "./threadFindText.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
 
@@ -238,6 +239,43 @@ describe("provider projection", () => {
     });
     expect(captured).toContain(citation);
     expect(captured).not.toContain("assistant_citations");
+  });
+
+  it("counts a picture in a citation's comment as one of the message", () => {
+    const picture = (id: string): ComposerContextRecord => ({
+      version: 1,
+      kind: "image",
+      contextId: ctx(`image_${id}`),
+      label: `${id}.png`,
+      attachmentId: `file-${id}`,
+      name: `${id}.png`,
+      mimeType: "image/png",
+      sizeBytes: 1,
+    });
+    const citation = serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("env"),
+      threadId: ThreadId.make("thread"),
+      messageId: MessageId.make("message"),
+      text: "The menu",
+      comment: "Not **like** ![the old menu](t3-context://v1/image/image_b)",
+      start: 0,
+      end: 8,
+      prefix: "",
+      suffix: "",
+    });
+    const text = `See ${citation} but ![new](t3-context://v1/image/image_a)`;
+    const projected = projectComposerContextForProvider({
+      text,
+      records: [picture("a"), picture("b")],
+    });
+    expect(projected).toContain('"comment": "Not **like** [Image: the old menu; ref=image_b]"');
+    expect(projected).toContain('id="image_b">\npicture: 1\nname: b.png');
+    expect(projected).toContain('id="image_a">\npicture: 2\nname: a.png');
+    expect(assistantCitationsToPlainText(text)).toContain("Not like the old menu");
+    expect(
+      searchableMessageSegments({ role: "user", text: citation, streaming: false })?.join("|"),
+    ).toMatch(/Not like ?$/);
   });
 
   it("escapes envelope markup in reference labels", () => {

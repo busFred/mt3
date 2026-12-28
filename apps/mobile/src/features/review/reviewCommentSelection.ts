@@ -329,8 +329,10 @@ export function parseReviewInlineComments(
 ): ReadonlyArray<ReviewInlineComment> {
   const comments: ReviewInlineComment[] = [];
   // Mask chip delimiters: labels containing </review_comment> would otherwise truncate the block.
-  const masked = replaceComposerContextReferences(value, (reference) =>
-    " ".repeat(reference.source.length),
+  const masked = replaceComposerContextReferences(
+    value,
+    (reference) => " ".repeat(reference.source.length),
+    false,
   );
   for (const block of parseReviewCommentBlocks(value, masked, resolve)) {
     comments.push(block.comment);
@@ -403,8 +405,10 @@ export function parseReviewCommentMessageSegments(
 ): ReadonlyArray<ReviewCommentMessageSegment> {
   const segments: ReviewCommentMessageSegment[] = [];
   let cursor = 0;
-  const masked = replaceComposerContextReferences(value, (reference) =>
-    " ".repeat(reference.source.length),
+  const masked = replaceComposerContextReferences(
+    value,
+    (reference) => " ".repeat(reference.source.length),
+    false,
   );
   for (const block of parseReviewCommentBlocks(value, masked, resolve)) {
     const beforeText = value.slice(cursor, block.start);

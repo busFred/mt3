@@ -41,6 +41,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -3312,6 +3313,75 @@ it("a new picture is described while it is prepared, and nothing typed gets lost
   await userEvent.keyboard("ond{Enter}");
   await expect.element(box).toHaveFocus();
   await vi.waitFor(() => expect(labels()).toEqual(["the first", "the second"]));
+});
+
+const quoteOf = (threadRef: ScopedThreadRef, comment = "") =>
+  serializeAssistantCitation({
+    version: 1,
+    ...threadRef,
+    messageId: MessageId.make("source"),
+    text: "The menu",
+    ...(comment && { comment }),
+    start: 0,
+    end: 8,
+    prefix: "",
+    suffix: "",
+  });
+
+it("a picture pasted into the comment on a quote comes and goes with it, and is sent", async () => {
+  const thread = threadWithHistory("quoted-picture", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Answer 0 for quoted-picture.")).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const draft = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  const pictures = () => draft()?.images.map(({ name }) => name) ?? [];
+  await act(async () =>
+    useComposerDraftStore.getState().setPrompt(threadRef, `See ${quoteOf(threadRef)} `),
+  );
+  const edit = page.getByRole("button", { name: /comment/i }).first();
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+
+  await userEvent.click(edit);
+  await expect.element(comment).toHaveFocus();
+  await userEvent.keyboard("Not like ");
+  await pastePicture(comment.element(), "one.png", 4);
+  await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
+  await userEvent.keyboard("{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+  const named = quoteOf(
+    threadRef,
+    `Not like ![one.png](t3-context://v1/image/image_${draft()!.images[0]!.id})`,
+  );
+  await vi.waitFor(() => expect(draft()?.prompt).toBe(`See ${named} `));
+  await undo();
+  await vi.waitFor(() => expect(pictures()).toEqual([]));
+  await redo();
+  await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
+
+  await userEvent.click(edit);
+  await expect.element(comment).toHaveFocus();
+  await pastePicture(comment.element(), "two.png", 5);
+  await vi.waitFor(() => expect(pictures()).toEqual(["one.png", "two.png"]));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(page.getByRole("button", { name: "Discard" }));
+  await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
+
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        text: `See ${named}`,
+        attachments: [expect.objectContaining({ name: "one.png" })],
+        context: expect.objectContaining({
+          records: [expect.objectContaining({ kind: "image", name: "one.png" })],
+        }),
+      }),
+    ),
+  );
 });
 
 it("a draft that could not be saved leaves the message box as it was", async () => {

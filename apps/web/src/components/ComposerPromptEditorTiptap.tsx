@@ -173,6 +173,7 @@ import { FileTagChipContent } from "./chat/FileTagChip";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import type { AssistantCitationSpeechTarget } from "./chat/AssistantCitationCommentEditor";
+import { CitationCommentField } from "./chat/CitationCommentField";
 import { HiddenThreadContext } from "./chat/backgroundThread";
 import {
   restoreComposerDraftEditorState,
@@ -718,7 +719,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     return typeof pos === "number" ? pos : null;
   };
 
-  const onSaveComment = (comment: string): boolean => {
+  const onSaveComment = (comment: string, pictureIds: ReadonlyArray<string>): boolean => {
     if (!editor.isEditable) return false;
     const pos = nodePos();
     if (pos === null) return false;
@@ -733,7 +734,8 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       citation: next,
       source: serializeAssistantCitation(next),
     });
-    editor.view.dispatch(tr);
+    // Undo takes the pictures that came with the comment away with it.
+    editor.view.dispatch(moveDraftPictures(tr, { pictureIds, joins: true }));
     return true;
   };
 
@@ -802,6 +804,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       <AssistantCitationChip
         citation={citation}
         commentEditor={{
+          Field: CitationCommentField,
           open: commentTarget !== null,
           sourceAnchor: commentTarget?.sourceAnchor,
           speechTarget,
@@ -816,8 +819,8 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
           ...(removeOnCancel ? { onCancel: onRemove } : {}),
           onSave: onSaveComment,
           onDraftChange: (comment) => commentContext.onDraftChange(citeKey, comment),
-          onSaveAndSend: (comment) => {
-            if (!onSaveComment(comment)) return false;
+          onSaveAndSend: (comment, newPictures) => {
+            if (!onSaveComment(comment, newPictures)) return false;
             sentRef.current = commentContext.onSubmitAndSend();
             return true;
           },
@@ -876,7 +879,16 @@ function ComposerContextReferenceNodeView({
   const attrs = node.attrs as ComposerContextReference;
   const edits: ComposerLabelEdits = {
     editable: () => editor.isEditable,
-    rename: (words) => updateAttributes(labelledContextReference(attrs, words)),
+    rename: (words, newPictures) => {
+      const next = labelledContextReference(attrs, words);
+      const pos = getPos();
+      if (newPictures.length === 0 || pos === undefined) {
+        updateAttributes(next);
+        return;
+      }
+      const tr = editor.state.tr.setNodeMarkup(pos, undefined, next, node.marks);
+      editor.view.dispatch(moveDraftPictures(tr, { pictureIds: newPictures, joins: true }));
+    },
     typing: (words) => {
       if (words === null) typedPictureWords.delete(editor);
       else typedPictureWords.set(editor, { getPos, words });
@@ -2329,7 +2341,7 @@ function ComposerPromptEditorTiptapInner(
   );
 
   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
-    if (isInPictureWindow(event.target)) return;
+    if (isInOwnWindow(event)) return;
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,
@@ -2914,9 +2926,9 @@ function ComposerPromptEditorTiptapInner(
     [editor, focusAt, isKnownModel, literalText, readSnapshot, skillLabelFor],
   );
 
-  const handleCopyCut = (event: React.ClipboardEvent, cut: boolean) => {
+  const handleCopyCut = (event: React.ClipboardEvent<HTMLElement>, cut: boolean) => {
     const build = buildContextClipboardFragment;
-    if (!editor || (cut && !editor.isEditable) || isInPictureWindow(event.target)) return;
+    if (!editor || (cut && !editor.isEditable) || isInOwnWindow(event)) return;
     const clipboardData = event.clipboardData;
     const { from, to } = editor.state.selection;
     if (from === to) return;
@@ -2973,7 +2985,7 @@ function ComposerPromptEditorTiptapInner(
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
             {editor && richText ? <ComposerLinks editor={editor} /> : null}
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
+            {isEmpty && (contextRecords.size === 0 || !draftKey) && placeholder ? (
               <div
                 dir="auto"
                 className={cn(
@@ -2992,9 +3004,9 @@ function ComposerPromptEditorTiptapInner(
   );
 }
 
-/** React hands events of a label's window to the text the label is in. */
-const isInPictureWindow = (target: EventTarget) =>
-  isElementOfAnyWindow(target) && target.closest("[data-picture-label]") !== null;
+/** React hands events of a chip's window, such as a picture's or a quote's, to the text around it. */
+const isInOwnWindow = ({ target, currentTarget }: React.SyntheticEvent<HTMLElement>) =>
+  isElementOfAnyWindow(target) && !currentTarget.contains(target);
 
 /** Split newlines into paragraphs; trailing hard breaks render no visible line. */
 function insertMarkdownParagraphs(

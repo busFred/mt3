@@ -28,10 +28,11 @@ export function useComposerPictureNumbers(
     const prompt = store.getComposerDraft(target)?.prompt ?? "";
     const named = images
       .flatMap(({ id, contextIds }) =>
-        (contextIds ?? [toKindScopedComposerContextId("image", id)]).map((contextId) => ({
-          id,
-          at: prompt.indexOf(formatComposerContextHref("image", contextId)),
-        })),
+        (contextIds ?? [toKindScopedComposerContextId("image", id)]).flatMap((contextId) => {
+          const href = formatComposerContextHref("image", contextId);
+          // In the comment of a citation it stands encoded.
+          return [href, encodeURIComponent(href)].map((name) => ({ id, at: prompt.indexOf(name) }));
+        }),
       )
       .filter(({ at }) => at >= 0)
       .toSorted((left, right) => left.at - right.at);

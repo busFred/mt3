@@ -43,6 +43,7 @@ import {
 } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 
+import { collectInlineContextIds } from "./inlineContextReferences.ts";
 import { splitPromptIntoComposerSegments } from "./mentions.ts";
 import { contentColumn, indentWidth, nextOrderedMarkerText } from "./listContinuation.ts";
 import {
@@ -1963,7 +1964,8 @@ function serializeDoc(doc: ProseMirrorNode): RichDocMap {
     value: acc.value,
     runs: acc.runs,
     docLength: acc.flat,
-    contextIds: Array.from(new Set(contextReferences.map((reference) => reference.contextId))),
+    // Also those in the comments of citations, which the editor holds as part of the citation.
+    contextIds: collectInlineContextIds(acc.value),
     contextReferences,
   };
 }

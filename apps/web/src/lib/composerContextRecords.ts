@@ -32,7 +32,7 @@ import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLega
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
-  collectComposerContextReferences,
+  collectNamedContextReferences,
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -716,7 +716,7 @@ export function selectedMessageContextFragment(input: {
   readonly messageId: MessageId;
 }): string | null {
   const selectedIds = new Set(
-    collectComposerContextReferences(input.markdown).map((occurrence) => occurrence.contextId),
+    collectNamedContextReferences(input.markdown).map((occurrence) => occurrence.contextId),
   );
   const retainedIds = new Set(selectedIds);
   for (const record of input.records) {

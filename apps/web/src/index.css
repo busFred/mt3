@@ -2360,6 +2360,7 @@ code {
 }
 
 .chat-markdown p,
+.chat-markdown :where([data-markdown-paragraph]),
 .chat-markdown ul,
 .chat-markdown ol,
 .chat-markdown blockquote,
