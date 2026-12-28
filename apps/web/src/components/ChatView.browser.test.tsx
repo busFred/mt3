@@ -42,7 +42,10 @@ import {
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  PICTURE_WORDS_MAX_CHARS,
+} from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -3591,6 +3594,32 @@ it("a file and a picture dropped together into the comment on a quote both stay 
       )}`,
     ),
   );
+});
+
+it("what is put into a nearly full description never cuts the words behind it", async () => {
+  const thread = threadWithHistory("full-description", 1);
+  using _environment = installFakeEnvironment([thread]);
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const box = page.getByTestId("composer-editor");
+  await userEvent.click(box);
+  await userEvent.keyboard("see ");
+  await pastePicture(box.element(), "one.png", 4);
+  await userEvent.click(box.getByRole("button", { name: /^Image attachment/ }));
+  const words = page.getByRole("dialog").getByRole("textbox", { name: "Description" });
+  await expect.element(words).toHaveFocus();
+  const written = `start ${"w".repeat(PICTURE_WORDS_MAX_CHARS - 6 - 6 - 4)} end`;
+  await userEvent.fill(words, written);
+  const field = words.element() as HTMLTextAreaElement;
+  field.setSelectionRange(6, 6);
+  await userEvent.keyboard("@1");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => field.value).toBe(`start pictur${written.slice(6)}`);
+
+  await userEvent.fill(words, written);
+  field.setSelectionRange(0, 0);
+  await pastePicture(field, "two.png", 5);
+  await expect.poll(() => field.value).toBe(`pictur${written}`);
 });
 
 it("the keys of a table stay in it, and Ctrl+Enter in a label sends the message", async () => {

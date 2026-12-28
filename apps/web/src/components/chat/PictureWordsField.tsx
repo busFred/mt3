@@ -2,7 +2,7 @@ import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferenc
 import { type ClipboardEvent, type KeyboardEvent, type RefObject, use } from "react";
 
 import { Textarea } from "../ui/textarea";
-import { WordsCount } from "./LabelWords";
+import { WordsCount, wordsThatFit } from "./LabelWords";
 import { type OptionNoteTools, OptionNoteToolsContext } from "./OptionNoteBox";
 import { type NoteMentions, useNoteMentions } from "./useNoteMentions";
 
@@ -38,7 +38,7 @@ function FieldWithMentions({
 }: PictureWordsFieldProps & { tools: OptionNoteTools }) {
   const { inputRef, words, onChange, onNewPictures } = props;
   const set = (next: string, cursor: number) => {
-    onChange(next.slice(0, PICTURE_WORDS_MAX_CHARS));
+    onChange(next);
     inputRef.current?.ownerDocument.defaultView?.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(cursor, cursor);
@@ -47,7 +47,7 @@ function FieldWithMentions({
   const mentions = useNoteMentions({
     tools: tools.mentions,
     text: words,
-    inWords: true,
+    wordsLimit: PICTURE_WORDS_MAX_CHARS,
     anchorRef: inputRef,
     apply: set,
     focus: () => inputRef.current?.focus(),
@@ -58,16 +58,19 @@ function FieldWithMentions({
     event.preventDefault();
     const { value, selectionStart, selectionEnd } = event.currentTarget;
     tools.nameNewPictures(pictures, (named) => {
-      const before = value.slice(0, selectionStart).replace(/(\S)$/u, "$1 ");
-      const inserted = `${before}${named.map((picture) => picture.words).join(", ")}`;
+      const before = value.slice(0, selectionStart);
+      const behind = value.slice(selectionEnd);
+      const names = named.map((picture) => picture.words).join(", ");
+      const added = wordsThatFit(
+        `${/\S$/u.test(before) ? " " : ""}${names}${/^[\p{L}\p{N}]/u.test(behind) ? " " : ""}`,
+        before.length + behind.length,
+        PICTURE_WORDS_MAX_CHARS,
+      );
       onNewPictures(
         named.flatMap(({ contextId, isNew }) => (isNew ? [contextId] : [])),
         tools.onMovePictures,
       );
-      set(
-        `${inserted}${value.slice(selectionEnd).replace(/^(?=[\p{L}\p{N}])/u, " ")}`,
-        inserted.length,
-      );
+      set(`${before}${added}${behind}`, before.length + added.trimEnd().length);
     });
   };
   return <Field {...props} mentions={mentions} onPaste={onPaste} />;

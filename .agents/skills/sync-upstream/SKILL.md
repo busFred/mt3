@@ -912,11 +912,12 @@ and leave with a discarded comment, also the files of an answer to a question, w
 remembers it. The comment stays inside the quote's link with no new field, so everything that asks what a text
 names must use `collectNamedContextReferences`, and what shows or searches a comment never shows link syntax.
 A picture's description has the `@` list and takes pasted pictures too, but only as words such as
-`picture 3`: a label is one line of plain text, also on the phones, so it has no tool row. Expect passing
+`picture 3`: a label is one line of plain text, also on the phones, so it has no tool row. Near its limit
+(`wordsThatFit`) only what is put in gets shorter, never the words that stood there. Expect passing
 tests and three files:
 
 ```bash
-vp test run apps/web/src/components/ChatView.browser.test.tsx -t "into the comment on a quote"
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "into the comment on a quote|nearly full description"
 vp test run packages/shared/src/composerContextReferences.test.ts apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx
 git grep -lF 'useNoteMentions({' -- apps/web/src/components/chat ':!*OptionNoteBox*'
 ```
