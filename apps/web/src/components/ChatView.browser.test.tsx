@@ -3456,7 +3456,7 @@ async function answerWithQuote(thread: ReturnType<typeof runningThread>) {
   const comment = page.getByRole("textbox", { name: "Comment on selected text" });
   const files = () =>
     Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
-      .filter(([key]) => key.includes("Color"))
+      .filter(([key]) => key.includes("Color") && key.includes(thread.id))
       .flatMap(([, draft]) => draft.files.map(({ name }) => name));
   const openComment = async () => {
     await userEvent.click(page.getByRole("button", { name: /citation comment|to citation/ }));
