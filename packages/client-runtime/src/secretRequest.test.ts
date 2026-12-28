@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   detectPastedSecret,
   detectPastedSecrets,
+  holdsKey,
   pastedSecretsInEdit,
   secretForUrl,
   secretForUrlOrSaved,
@@ -276,6 +277,19 @@ describe("detectPastedSecret", () => {
       ],
       text: `# config\r\n${publicLine}\r\nPORT=3000`,
     });
+  });
+
+  it("finds a key anywhere in what a message holds", () => {
+    const keys = [`ghp_${base62(36)}`, aiza, `sk-or-v1-${hex(64)}`, `sk-ant-api03-${base62(93)}AA`];
+    for (const key of keys) {
+      const escaped = key.replaceAll("_", "\\_");
+      for (const text of [`Use ${key}.`, `${key}.txt`, `+${key}`, `"${key}"`, `\`${escaped}\``]) {
+        expect(holdsKey({ files: [{ name: text }] }), text).toBe(true);
+      }
+      expect(holdsKey(`[quote](t3:?text=%22${key}%22+here)`)).toBe(true);
+      expect(holdsKey(key.slice(0, -1)), "a part of a key").toBe(false);
+    }
+    expect(holdsKey(["risk-or-v1", null, 3, "100% sure", "%E0%A4%A"])).toBe(false);
   });
 
   it("leaves a NAME=value line alone when a build tool publishes that name", () => {

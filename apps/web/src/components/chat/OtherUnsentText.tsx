@@ -95,9 +95,18 @@ export function OtherUnsentText(props: {
             </SharedTooltipTrigger>
             <SharedTooltipTrigger
               render={<span className="flex shrink-0" />}
-              label={gt`Your other computers then show the text of this box`}
+              label={
+                content === null
+                  ? gt`The other text is not here yet`
+                  : gt`Your other computers then show the text of this box`
+              }
             >
-              <Button size="xs" variant="ghost-muted" disabled={isBusy} onClick={props.onKeepMine}>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                disabled={isBusy || content === null}
+                onClick={props.onKeepMine}
+              >
                 <T>Keep mine</T>
               </Button>
             </SharedTooltipTrigger>

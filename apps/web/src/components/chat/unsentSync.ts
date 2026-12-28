@@ -1,9 +1,8 @@
-import { detectPastedSecrets } from "@t3tools/client-runtime/secret-request";
+import { holdsKey } from "@t3tools/client-runtime/secret-request";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUnsent, SessionUnsentOpenResult } from "@t3tools/contracts/sessionDrafts";
-import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 
 import {
   type ComposerFileAttachment,
@@ -74,27 +73,6 @@ const untilSent = (target: ScopedThreadRef) =>
     });
   });
 
-/** A key anywhere in a text: escaped by the editor, in quotes, in an address. */
-function namesKey(text: string) {
-  const plain = text.replace(/\\([_*~=-])/g, "$1");
-  return [
-    plain,
-    plain.replace(/[\s"'`(),;<>]+/g, "\n"),
-    plain.replace(/[\s"'`(),;<>[\]{}|&?=/:#@]+/g, "\n"),
-  ].some((variant) => detectPastedSecrets(variant) !== null);
-}
-
-/** Text leaves on its own here, so a key in any part of it keeps all of it here. */
-function holdsKey(content: unknown): boolean {
-  if (typeof content === "string") {
-    return (
-      namesKey(content) ||
-      collectAssistantCitations(content).some(({ citation }) => holdsKey(citation))
-    );
-  }
-  return typeof content === "object" && content !== null && Object.values(content).some(holdsKey);
-}
-
 /** The box as a message for the server, or null while it holds something that must not leave. */
 async function boxContent(
   target: UnsentBox,
@@ -105,7 +83,9 @@ async function boxContent(
   const { environmentId, draftTarget } = target;
   const files = filesOf(box);
   const withoutFiles = buildMessageContext({ ...box, attachments: [] });
-  if (holdsKey([box.prompt, box.replyTo, withoutFiles, files.map(({ name }) => name)])) return null;
+  const named = files.map(({ name, source }) => [name, source]);
+  // Text leaves on its own here, so a key in any part of it keeps all of it here.
+  if (holdsKey([box.prompt, withoutFiles, named])) return null;
   const attachments = await Promise.all(
     files.map(async (image): Promise<ChatAttachment> => {
       const { type, name, mimeType, sizeBytes, source } = image;
@@ -202,7 +182,9 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   /** The other text that was found to differ from the one here. */
   let offered: { readonly revision: number; readonly content: OtherUnsent["content"] } | null =
     null;
+  /** Of the other text that the person could read. */
   let shownRevision = 0;
+  let missedOtherTabs = false;
 
   let retries = 0;
 
@@ -210,7 +192,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   const offerOther = () => {
     if (!remote) return;
     const content = offered?.revision === remote.revision ? offered.content : null;
-    shownRevision = remote.revision;
+    if (content) shownRevision = remote.revision;
     host.onOffer({ since: remote.updatedAt, content });
   };
   const setSynced = (synced: SyncedUnsent) =>
@@ -331,6 +313,10 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       missedKeys.add(key);
       return true;
     }
+    if (missedOtherTabs && !isStopped) {
+      followOtherTabs();
+      if (missedOtherTabs) return true;
+    }
     const step = nextStep();
     if (isStopped && step !== "save") {
       void shownSyncs.get(key)?.();
@@ -393,6 +379,11 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
 
   if (!loadedKeys.has(key)) loadedKeys.set(key, boxKey());
   const followOtherTabs = () => {
+    missedOtherTabs = host.hasUnsavedWords();
+    if (missedOtherTabs) {
+      saveLater();
+      return;
+    }
     const isUntouched = (box: ComposerThreadDraftState | null) =>
       ["", (box?.synced ?? NOTHING_SYNCED).content, loadedKeys.get(key)].includes(unsentKey(box));
     if (!loadSavedComposerDraft(draftTarget, isUntouched)) return;

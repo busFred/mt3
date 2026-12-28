@@ -94,7 +94,11 @@ function makeSession() {
         text,
         diff,
       }),
-    addPicture: (attachmentId: string, content: string) => {
+    addPicture: (
+      attachmentId: string,
+      content: string,
+      source?: ComposerImageAttachment["source"],
+    ) => {
       const file = new File([content], "shot.png", { type: "image/png" });
       const image = {
         type: "image" as const,
@@ -104,6 +108,7 @@ function makeSession() {
         sizeBytes: file.size,
         previewUrl: "",
         file,
+        ...(source && { source }),
       };
       store().addImages(draftTarget, [image]);
       adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId });
@@ -322,14 +327,24 @@ it("never saves a text that names a key", async () => {
   shown.stop();
 });
 
-it.each(["the comment", "the lines", "a quote", "an address"])(
+it.each(["the comment", "the lines", "a quote", "an address", "a sentence", "a screenshot"])(
   "keeps a text on this computer that has a key in %s",
   async (place) => {
     const key = `ghp_9${"aBCd5".repeat(7)}`;
     const session = makeSession();
     const shown = session.show();
     if (place === "the comment") session.addComment(`Remove\n${key}`, "");
-    if (place === "the lines") session.addComment("Remove this", `+one\n+TOKEN="${key}"`);
+    if (place === "the lines") session.addComment("Remove this", `+one\n+${key}`);
+    if (place === "a sentence") session.type(`It is ${key}.`);
+    if (place === "a screenshot") {
+      session.addPicture("upload-1", "first", {
+        kind: "snap-shot",
+        capturedAt: updatedAt,
+        appName: "Editor",
+        windowTitle: "Notes",
+        accessibleText: `Token: ${key}`,
+      });
+    }
     if (place === "an address") session.type(`See https://example.com/?token=${key}&page=2`);
     if (place === "a quote") {
       session.type(
@@ -385,6 +400,15 @@ it("shows a newer text before the one here replaces it", async () => {
     since: updatedAt,
     content: { text: "Theirs, longer", files: [] },
   });
+  session.state.isUnfinished = true;
+  session.write("Theirs, not read yet");
+  await later();
+  expect(shown.onOffer).toHaveBeenLastCalledWith({ since: updatedAt, content: null });
+  void shown.keepMine();
+  session.state.isUnfinished = false;
+  await later();
+  await shown.sync();
+  expect(session.state.text).toBe("Theirs, not read yet");
   void shown.keepMine();
   await later();
   expect(session.state.text).toBe("Mine");
