@@ -3,6 +3,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { render, type Screen } from "../../../../test/render";
+import {
+  captureAssistantTextSelection,
+  resolveAssistantCitationRange,
+} from "../../../lib/assistantTextSelection";
 import { readAloudController } from "../../../speech/readAloud";
 import { hoverReadAloudWord, readAloudHighlightRoot } from "../../../speech/readAloudHighlight";
 import ChatMarkdown from "../../ChatMarkdown";
@@ -33,7 +37,7 @@ It **now notices the interruption immediately**, asks \`resumeFrom()\` for every
 
 function answer(text: string, props: Partial<Parameters<typeof ChatMarkdown>[0]> = {}) {
   return (
-    <div style={{ width: 380 }}>
+    <div style={{ width: 380 }} data-assistant-citation-source>
       <ChatMarkdown cwd="/tmp/project" text={text} justified {...props} />
     </div>
   );
@@ -70,7 +74,7 @@ function lineEnds(block: HTMLElement): string[] {
   );
 }
 
-it("copies, finds and reads the same as plain text", async () => {
+it("copies, quotes and finds the same as plain text", async () => {
   await using plain = await render(answer(ANSWER, { justified: false }));
   expect(readDivideWord()).toBeNull();
   await using screen = await render(answer(ANSWER));
@@ -86,7 +90,8 @@ it("copies, finds and reads the same as plain text", async () => {
   const selection = getSelection()!;
   const copied = (root: HTMLElement, from: number, to: number) => {
     selection.setBaseAndExtent(...textPoint(root, from), ...textPoint(root, to));
-    return { payload: copiedPayload(), text: selection.toString() };
+    const quote = captureAssistantTextSelection(document.body, selection)?.selector;
+    return { payload: copiedPayload(), text: selection.toString(), quote };
   };
   const copiedPayload = () => {
     const { html, ...rest } = chatMarkdownClipboardPayload(selection)!;
@@ -96,7 +101,13 @@ it("copies, finds and reads the same as plain text", async () => {
   for (let from = 3; from < length - 60; from += 97) {
     for (const size of [9, 55, 400]) {
       const to = Math.min(length, from + size);
-      expect(copied(after, from, to)).toEqual(copied(before, from, to));
+      const expected = copied(before, from, to);
+      expect(copied(after, from, to)).toEqual(expected);
+      if (!expected.quote) continue;
+      const found = [before, after].map((root) =>
+        String(resolveAssistantCitationRange(root, expected.quote!)),
+      );
+      expect(found[1]).toBe(found[0]);
     }
   }
   selection.selectAllChildren(before);
