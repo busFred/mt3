@@ -167,6 +167,23 @@ it("keeps shown lines and a selection in them while text arrives", async () => {
   expect(getSelection()!.toString()).toBe(selected);
 });
 
+it("keeps a selection while the width changes and is fitted again", async () => {
+  await using screen = await render(answer(WORDS));
+  await waitUntilFitted(screen);
+  getSelection()!.setBaseAndExtent(
+    ...textPoint(rootOf(screen), 20),
+    ...textPoint(rootOf(screen), 90),
+  );
+  const selected = getSelection()!.toString();
+  const ends = lineEnds(justified(screen)[0]!);
+  rootOf(screen).parentElement!.style.width = "320px";
+  await vi.waitFor(() => expect(justified(screen)).toHaveLength(0));
+  expect(getSelection()!.toString()).toBe(selected);
+  await waitUntilFitted(screen);
+  expect(lineEnds(justified(screen)[0]!)).not.toEqual(ends);
+  expect(getSelection()!.toString()).toBe(selected);
+});
+
 it("lets React change links and code inside a fitted paragraph", async () => {
   const text = (label: string, code: string) =>
     `The change is described in considerable detail in [${label}](https://example.com/notes) and in \`${code}\`, which takes the last acknowledged number and returns **the missing events** or a complete snapshot.`;

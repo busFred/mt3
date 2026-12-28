@@ -7,6 +7,6 @@ declare module "hyphen/hyphen.js" {
 }
 
 declare module "hyphen/patterns/en-us.js" {
-  const patterns: unknown;
+  const patterns: readonly [levels: unknown, tree: unknown, exceptions?: object];
   export default patterns;
 }
