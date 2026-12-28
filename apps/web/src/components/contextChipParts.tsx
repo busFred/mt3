@@ -165,6 +165,19 @@ function AttachmentReferenceLabel(props: {
   );
 }
 
+export function useImageChipLabel({
+  name,
+  size,
+  suffix,
+  number,
+}: Pick<ComponentProps<typeof ImageChipButton>, "name" | "size" | "suffix" | "number">) {
+  const gt = useGT();
+  const label = suffix
+    ? gt`Image attachment, ${{ name }}, ${{ size }}, ${{ status: suffix }}`
+    : gt`Image attachment, ${{ name }}, ${{ size }}`;
+  return number === undefined ? label : gt`Picture ${{ number }}. ${{ label }}`;
+}
+
 export function ImageChipButton({
   name,
   size,
@@ -172,6 +185,7 @@ export function ImageChipButton({
   number,
   inFull,
   disabled,
+  trailing,
   ...props
 }: Omit<ComponentProps<typeof ContextChip>, "kind" | "render"> & {
   name: string;
@@ -182,12 +196,11 @@ export function ImageChipButton({
   inFull?: boolean | undefined;
   suffix?: string | null | undefined;
   disabled?: boolean | undefined;
+  /** Stands at the end of the label. */
+  trailing?: ReactNode;
 }) {
-  const gt = useGT();
   const inEditorLayout = useLayoutMode() === "vscode";
-  const label = suffix
-    ? gt`Image attachment, ${{ name }}, ${{ size }}, ${{ status: suffix }}`
-    : gt`Image attachment, ${{ name }}, ${{ size }}`;
+  const label = useImageChipLabel({ name, size, suffix, number });
   const reference = <AttachmentReferenceLabel name={name} suffix={suffix} inFull={inFull} />;
   const button = <button type="button" disabled={disabled} />;
   if (number !== undefined || inEditorLayout)
@@ -202,16 +215,18 @@ export function ImageChipButton({
             button
           )
         }
-        aria-label={number === undefined ? label : gt`Picture ${{ number }}. ${{ label }}`}
+        aria-label={label}
         {...props}
       >
         {reference}
+        {trailing}
       </PictureLabel>
     );
   return (
     <ContextChip render={button} aria-label={label} {...props}>
       <ImageIcon />
       {reference}
+      {trailing}
     </ContextChip>
   );
 }

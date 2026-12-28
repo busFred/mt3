@@ -49,6 +49,7 @@ import {
 import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
 import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import {
+  assistantCitationCommentText,
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
@@ -152,6 +153,7 @@ import {
   pasteTableCells,
   selectBelowTable,
   serializeTableCells,
+  tableCellAt,
 } from "@t3tools/client-runtime/composer-editor/tables";
 import {
   COMPOSER_UNDO_GROUP_DELAY,
@@ -161,6 +163,7 @@ import {
   groupUndoByChangeKind,
   markAsClipboardEdit,
   markAsCompositionReplace,
+  markChangeKind,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import {
   collectInlineContextIds,
@@ -169,6 +172,7 @@ import {
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { sanitizeInlineContextLabel } from "@t3tools/shared/composerContextReferences";
 import type { ComposerLabelEdits } from "./chat/ComposerPictureChip";
+import { focusLabelWords, isInLabelWords, type LabelWordsEdits } from "./chat/LabelWords";
 import { isPictureName } from "~/lib/composerContextRecords";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
@@ -418,6 +422,77 @@ function resolveAssistantCitationOccurrence(
     run,
     target.node.attrs.citation as AssistantCitation,
   );
+}
+
+/** Edits the words of a chip where they stand. `withWords` gives its attributes with other words. */
+function labelWordsEdits(
+  editor: TiptapEditor,
+  getPos: () => number | undefined,
+  withWords: (attrs: ProseMirrorNode["attrs"], words: string) => ProseMirrorNode["attrs"],
+): LabelWordsEdits {
+  const chipHere = () => {
+    const pos = getPos();
+    const node = pos === undefined ? null : editor.state.doc.nodeAt(pos);
+    return pos !== undefined && node?.type.name.startsWith("composer-") ? { pos, node } : null;
+  };
+  const putCaret = (pos: number) => {
+    editor.view.focus();
+    const { tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos)));
+    revealCaretOnceDrawn(editor);
+  };
+  const leave: LabelWordsEdits["leave"] = (to, skipsSpace) => {
+    const chip = chipHere();
+    if (!chip) editor.view.focus();
+    else if (to === "before") putCaret(chip.pos);
+    else if (skipsSpace) putCaret(caretBehindChip(editor.state.doc, chip.pos));
+    else putCaret(chip.pos + chip.node.nodeSize);
+  };
+  return {
+    editable: () => editor.isEditable,
+    write: (words, isPaste) => {
+      const chip = chipHere();
+      if (!chip) return;
+      const attrs = withWords(chip.node.attrs, words);
+      if (attrs.source === chip.node.attrs.source) return;
+      const tr = editor.state.tr.setNodeMarkup(chip.pos, undefined, attrs, chip.node.marks);
+      editor.view.dispatch(
+        isPaste ? markAsClipboardEdit(tr, "paste") : markChangeKind(tr, "label"),
+      );
+    },
+    step: (direction) => {
+      const before = chipHere()?.node.attrs.source;
+      const isDone = direction === "undo" ? editor.commands.undo() : editor.commands.redo();
+      const after = chipHere()?.node.attrs.source;
+      if (isDone && (after === undefined || after === before)) editor.view.focus();
+    },
+    enter: () => {
+      const chip = chipHere();
+      if (!chip) return;
+      const { tr } = editor.state;
+      const behind = TextSelection.create(tr.doc, chip.pos + chip.node.nodeSize);
+      if (!tr.selection.eq(behind)) editor.view.dispatch(tr.setSelection(behind));
+    },
+    leave,
+    leaveToLine: (x, y, otherwise) => {
+      const chip = chipHere();
+      const { top, bottom } = editor.view.dom.getBoundingClientRect();
+      const at = y > top && y < bottom ? editor.view.posAtCoords({ left: x, top: y }) : null;
+      const isInChip = chip && at && at.pos >= chip.pos && at.pos <= chip.pos + chip.node.nodeSize;
+      if (at && !isInChip) putCaret(at.pos);
+      else leave(otherwise);
+    },
+    pass: (event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        leave("behind");
+        editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event));
+        return true;
+      }
+      if (event.key !== "Tab" || !tableCellAt(editor.state.selection.$from)) return false;
+      editor.view.focus();
+      return handleTableKey(editor, event);
+    },
+  };
 }
 
 const RichComposerSkillsContext = createContext<ReadonlyArray<ServerProviderSkill>>([]);
@@ -682,6 +757,26 @@ const ComposerCitationExtension = Node.create({
   },
 });
 
+/** What a comment says without its marks, or null for a line of plain text. */
+function formattedCommentWords(comment: string): string | null {
+  const words = assistantCitationCommentText(comment);
+  const blocks: JSONContent[] = buildTiptapContent(words, () => null);
+  const [line] = blocks;
+  if (
+    words === comment &&
+    blocks.length === 1 &&
+    line?.type === "paragraph" &&
+    (line.content ?? []).every(
+      ({ type, marks }) => (type === "text" || type === "composer-mention") && !marks?.length,
+    )
+  ) {
+    return null;
+  }
+  const wordsOf = ({ type, text, attrs, content = [] }: JSONContent): string =>
+    text ?? attrs?.source ?? content.map(wordsOf).join(type === "paragraph" ? "" : " ");
+  return blocks.map(wordsOf).join(" ").replace(/\s+/g, " ").trim();
+}
+
 function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
   const commentContext = use(ComposerCitationCommentContext);
   const citation = node.attrs.citation as AssistantCitation;
@@ -814,6 +909,13 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     >
       <AssistantCitationChip
         citation={citation}
+        commentWords={{
+          formatted: citation.comment ? formattedCommentWords(citation.comment) : null,
+          edits: labelWordsEdits(editor, getPos, (attrs, words) => {
+            const next = withAssistantCitationComment(attrs.citation as AssistantCitation, words);
+            return { ...attrs, citation: next, source: serializeAssistantCitation(next) };
+          }),
+        }}
         commentEditor={{
           Field: CitationCommentField,
           open: commentTarget !== null,
@@ -900,6 +1002,12 @@ function ComposerContextReferenceNodeView({
   const attrs = node.attrs as ComposerContextReference;
   const edits: ComposerLabelEdits = {
     editable: () => editor.isEditable,
+    inPlace: labelWordsEdits(editor, getPos, (current, words) => {
+      const reference = current as ComposerContextReference;
+      const record = records.get(reference.contextId);
+      const name = record?.kind === "image" ? record.record.name : "";
+      return labelledContextReference(reference, words.trim() ? words : name);
+    }),
     rename: (words, newPictures) => {
       const next = labelledContextReference(attrs, words);
       const pos = getPos();
@@ -2143,6 +2251,10 @@ function ComposerPromptEditorTiptapInner(
             if (horizontal && adjacent?.type.name.startsWith("composer-")) {
               event.preventDefault();
               event.stopPropagation();
+              const chipPos = direction === -1 ? $from.pos - adjacent.nodeSize : $from.pos;
+              if (focusLabelWords(view.nodeDOM(chipPos), direction === -1 ? "end" : "start")) {
+                return true;
+              }
               view.dispatch(
                 view.state.tr
                   .setSelection(
@@ -2432,6 +2544,8 @@ function ComposerPromptEditorTiptapInner(
 
   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
     if (isInOwnWindow(event)) return;
+    // The words of a label take text; a picture alone goes to the message.
+    if (isInLabelWords(event.target) && event.clipboardData.getData("text/plain")) return;
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,
@@ -3034,6 +3148,7 @@ function ComposerPromptEditorTiptapInner(
   const handleCopyCut = (event: React.ClipboardEvent<HTMLElement>, cut: boolean) => {
     const build = buildContextClipboardFragment;
     if (!editor || (cut && !editor.isEditable) || isInOwnWindow(event)) return;
+    if (isInLabelWords(event.target)) return;
     const clipboardData = event.clipboardData;
     const { from, to } = editor.state.selection;
     if (from === to) return;

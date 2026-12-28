@@ -816,12 +816,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --picture-surface: color-mix(in oklab, var(--primary) 8%, white);
   --picture-field: color-mix(in oklab, var(--primary) 20%, white);
   --picture-edge: color-mix(in oklab, var(--primary) 50%, white);
+  --picture-quote: color-mix(in oklab, black 62%, white);
 
   @variant dark {
     --picture-ink: color-mix(in oklab, var(--primary) 25%, white);
     --picture-surface: color-mix(in oklab, var(--primary) 25%, black);
     --picture-field: color-mix(in oklab, var(--primary) 45%, black);
     --picture-edge: color-mix(in oklab, var(--primary) 80%, white);
+    --picture-quote: color-mix(in oklab, white 72%, black);
   }
 }
 
@@ -883,6 +885,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
     [data-composer-chip-selected] > & {
       background: color-mix(in srgb, Highlight 30%, var(--picture-surface));
+    }
+  }
+}
+
+[data-label-pencil] {
+  flex-shrink: 0;
+  align-self: center;
+  width: 1em;
+  height: 1em;
+  margin-inline-start: 0.25em;
+  vertical-align: -0.125em;
+
+  /* Its place is kept, so that no word moves when the pointer comes. */
+  @media (hover: hover) {
+    [data-runs-on]:not(:hover, :focus-within)
+      &:not([data-label-pencil="always"], [data-popup-open], [aria-expanded="true"]) {
+      opacity: 0;
     }
   }
 }

@@ -1,5 +1,8 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import {
+  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
+  type AssistantCitation,
+} from "@t3tools/contracts/assistantCitations";
 import type { ResponseContextRecord } from "@t3tools/contracts/composerContext";
 import {
   assistantCitationLabel,
@@ -7,7 +10,7 @@ import {
 } from "@t3tools/shared/assistantCitations";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { PencilIcon, QuoteIcon } from "lucide-react";
+import { PencilIcon } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -28,8 +31,9 @@ import {
 } from "../../lib/assistantCitationNavigation";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "~/lib/utils";
-import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
+import { ContextChip, ContextChipAction } from "../ContextChip";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useCitationCommentSize } from "./citationCommentSize";
 import {
   AssistantCitationCommentEditor,
@@ -42,6 +46,7 @@ import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCom
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { ComposerSurface } from "./ComposerSurface";
+import { LabelWords, type LabelWordsEdits, NO_BREAK, WordsCount } from "./LabelWords";
 import { textDirection } from "~/textDirection";
 
 function useCitationSourceLinkProps(citation: AssistantCitation) {
@@ -91,6 +96,19 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
 }
 
 const flat = (text: string) => text.replace(/\s+/g, " ");
+
+const QUOTED_WORDS_SHOWN = 40;
+
+function shortQuote(text: string): string {
+  const characters = Array.from(flat(text).trim());
+  if (characters.length <= QUOTED_WORDS_SHOWN) return characters.join("");
+  return `${characters
+    .slice(0, QUOTED_WORDS_SHOWN)
+    .join("")
+    .replace(/\s+\S*$/, "")}…`;
+}
+
+const commentAsStored = (comment: string) => comment.trim();
 
 export const citationCardClassName =
   "block min-w-0 rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm text-muted-foreground! no-underline! wrap-break-word hover:bg-black/14 focus-visible:outline-2 focus-visible:outline-ring dark:bg-black/35 dark:hover:bg-black/50";
@@ -235,9 +253,15 @@ export function ResponseReplyCard({
 /** The citation chip in the composer, with its comment editor. */
 export function AssistantCitationChip({
   citation,
+  commentWords,
   commentEditor,
 }: {
   citation: AssistantCitation;
+  commentWords?: {
+    readonly edits: LabelWordsEdits;
+    /** The words of a comment with formatting or pictures, which only its window can change. */
+    readonly formatted: string | null;
+  };
   commentEditor?: {
     Field: ComponentType<CitationCommentFieldProps>;
     open: boolean;
@@ -339,7 +363,10 @@ export function AssistantCitationChip({
           getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
         }
       : undefined;
-  const label = assistantCitationLabel(citation);
+  const [editing, setEditing] = useState(false);
+  const comment = citation.comment ?? "";
+  const openComment = () => commentEditor?.onOpenChange(true);
+  const quoted = shortQuote(citation.text);
   const composerSourceLink = (
     <Link
       {...sourceLinkProps}
@@ -349,148 +376,187 @@ export function AssistantCitationChip({
           commentEditor.onOpenChange(true);
         } else sourceLinkProps.onClick(event);
       }}
-      className="inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm"
-      aria-label={gt`View cited text: ${{ label }}`}
+      className="text-xs text-(--picture-quote) no-underline hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current"
+      dir={textDirection(quoted)}
+      aria-label={gt`View cited text: ${{ label: quoted }}`}
     >
-      <QuoteIcon aria-hidden="true" />
-      <ContextChipLabel className="max-w-[16em]" dir={textDirection(label)}>
-        {label}
-      </ContextChipLabel>
+      {`“${quoted}”`}
     </Link>
   );
   return (
     <ContextChip
       kind="citation"
       contentEditable={false}
+      className="picture-tint picture-label"
+      data-runs-on=""
       data-assistant-citation-chip="true"
       data-markdown-copy={serializeAssistantCitation(citation)}
+      onDoubleClick={openComment}
     >
-      {composerSourceLink}
-      {commentEditor ? (
-        <Popover
-          open={commentEditor.open && !voiceSetupOpen}
-          onOpenChange={(open, eventDetails) => {
-            if (!open && !settleDraftOnClose(eventDetails.reason)) {
-              eventDetails.cancel();
-              return;
-            }
-            commentEditor.onOpenChange(open);
-          }}
-        >
-          <PopoverTrigger
-            aria-label={citation.comment ? gt`Edit citation comment` : gt`Add comment to citation`}
-            data-citation-comment-trigger="true"
-            render={<ContextChipAction />}
+      <span className="picture-label-name">
+        <SharedTooltipTrigger
+          render={composerSourceLink}
+          label={flat(citation.text)}
+          disabled={commentOpen}
+        />
+        {commentWords && (editing || (comment && commentWords.formatted === null)) ? (
+          <>
+            {" "}
+            <LabelWords
+              words={comment}
+              asStored={commentAsStored}
+              maxLength={ASSISTANT_CITATION_MAX_COMMENT_LENGTH}
+              label={gt`Comment on the quote`}
+              edits={commentWords.edits}
+              onEditing={setEditing}
+            />
+            {editing ? (
+              <WordsCount
+                length={comment.length}
+                max={ASSISTANT_CITATION_MAX_COMMENT_LENGTH}
+                className="ms-1"
+              />
+            ) : null}
+          </>
+        ) : comment ? (
+          <span className="ms-[0.33em]" dir={textDirection(comment)} onClick={openComment}>
+            {commentWords?.formatted ?? flat(comment)}
+          </span>
+        ) : null}
+        {NO_BREAK}
+        {commentEditor ? (
+          <Popover
+            open={commentEditor.open && !voiceSetupOpen}
+            onOpenChange={(open, eventDetails) => {
+              if (!open && !settleDraftOnClose(eventDetails.reason)) {
+                eventDetails.cancel();
+                return;
+              }
+              commentEditor.onOpenChange(open);
+            }}
           >
-            <PencilIcon aria-hidden="true" />
-          </PopoverTrigger>
-          {commentEditor.open ? (
-            <PopoverPopup
-              // The editor stays mounted while its voice setup dialog replaces the popover.
-              keepMounted
-              {...composerFloatingLayerProps}
-              side={
-                pinnedAt || (activeSourceAnchor && !activeSourceAnchor.clickedAt) ? "bottom" : "top"
+            <PopoverTrigger
+              aria-label={
+                citation.comment ? gt`Edit citation comment` : gt`Add comment to citation`
               }
-              align={pinnedAt ? "start" : "end"}
-              alignOffset={
-                activeSourceAnchor?.clickedAt && !pinnedAt
-                  ? () => -(saveOffset(commentPopupRef.current)?.x ?? 0)
-                  : undefined
-              }
-              sideOffset={
-                pinnedAt
-                  ? 0
-                  : activeSourceAnchor?.clickedAt
-                    ? ({ side, positioner }) => {
-                        const offset = saveOffset(commentPopupRef.current);
-                        if (!offset || side !== "top") return 4;
-                        // If the popup would shift sideways, keep the entire row clear of the pointer.
-                        const right = resolveCommentAnchorRect(activeSourceAnchor).right + offset.x;
-                        return right > view.innerWidth - 8 || right - positioner.width < 8
-                          ? 4
-                          : -offset.y;
+              data-citation-comment-trigger="true"
+              data-label-pencil={comment ? "" : "always"}
+              render={<ContextChipAction />}
+            >
+              <PencilIcon aria-hidden="true" />
+            </PopoverTrigger>
+            {commentEditor.open ? (
+              <PopoverPopup
+                // The editor stays mounted while its voice setup dialog replaces the popover.
+                keepMounted
+                {...composerFloatingLayerProps}
+                side={
+                  pinnedAt || (activeSourceAnchor && !activeSourceAnchor.clickedAt)
+                    ? "bottom"
+                    : "top"
+                }
+                align={pinnedAt ? "start" : "end"}
+                alignOffset={
+                  activeSourceAnchor?.clickedAt && !pinnedAt
+                    ? () => -(saveOffset(commentPopupRef.current)?.x ?? 0)
+                    : undefined
+                }
+                sideOffset={
+                  pinnedAt
+                    ? 0
+                    : activeSourceAnchor?.clickedAt
+                      ? ({ side, positioner }) => {
+                          const offset = saveOffset(commentPopupRef.current);
+                          if (!offset || side !== "top") return 4;
+                          // If the popup would shift sideways, keep the entire row clear of the pointer.
+                          const right =
+                            resolveCommentAnchorRect(activeSourceAnchor).right + offset.x;
+                          return right > view.innerWidth - 8 || right - positioner.width < 8
+                            ? 4
+                            : -offset.y;
+                        }
+                      : undefined
+                }
+                anchor={popupAnchor}
+                initialFocus={() => {
+                  commentFieldRef.current?.focusAtEnd();
+                  return false;
+                }}
+                finalFocus={
+                  commentEditor.onRestoreFocus
+                    ? () => {
+                        const { activeElement, body } = view.document;
+                        if (
+                          activeElement === body ||
+                          (activeElement !== null &&
+                            commentPopupRef.current?.contains(activeElement))
+                        ) {
+                          commentEditor.onRestoreFocus?.();
+                        }
+                        return false;
                       }
                     : undefined
-              }
-              anchor={popupAnchor}
-              initialFocus={() => {
-                commentFieldRef.current?.focusAtEnd();
-                return false;
-              }}
-              finalFocus={
-                commentEditor.onRestoreFocus
-                  ? () => {
-                      const { activeElement, body } = view.document;
-                      if (
-                        activeElement === body ||
-                        (activeElement !== null && commentPopupRef.current?.contains(activeElement))
-                      ) {
-                        commentEditor.onRestoreFocus?.();
-                      }
-                      return false;
-                    }
-                  : undefined
-              }
-              ref={commentPopupRef}
-              className="w-110 max-w-[calc(100vw-2rem)]"
-              style={commentSize.style}
-              aria-label={gt`Edit citation comment`}
-              padding="none"
-              variant="bare"
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              <ComposerSurface.Shell className="max-w-none">
-                <ComposerSurface.Host className="px-3 py-2 font-(family-name:--font-composer,var(--font-sans)) text-foreground">
-                  <AssistantCitationCommentEditor
-                    key={serializeAssistantCitation(citation)}
-                    citation={citation}
-                    Field={commentEditor.Field}
-                    fieldRef={commentFieldRef}
-                    onResizeStart={(event, text) => {
-                      const popup = commentPopupRef.current;
-                      if (!popup) return;
-                      const { x, y } = popup.getBoundingClientRect();
-                      setPinnedAt((pinned) => pinned ?? new DOMRect(x, y));
-                      commentSize.drag(event, popup, text);
-                    }}
-                    onResizeReset={commentSize.reset}
-                    editorRef={editorRef}
-                    speechTarget={commentEditor.speechTarget}
-                    onVoiceSetupOpenChange={setVoiceSetupOpen}
-                    onDraftChange={(comment) => {
-                      draftCommentRef.current = comment;
-                      commentEditor.onDraftChange?.(comment);
-                    }}
-                    onSubmit={(comment) => {
-                      if (!commentEditor.onSave(comment, newPictures())) return false;
-                      commentEditor.onOpenChange(false);
-                      return true;
-                    }}
-                    {...(commentEditor.onSaveAndSend
-                      ? {
-                          onSubmitAndSend: (comment: string) => {
-                            if (!commentEditor.onSaveAndSend?.(comment, newPictures()))
-                              return false;
-                            commentEditor.onOpenChange(false);
-                            return true;
-                          },
-                        }
-                      : {})}
-                    onCancel={() => {
-                      if (commentEditor.onCancel) {
-                        commentEditor.onCancel();
-                      } else {
+                }
+                ref={commentPopupRef}
+                className="w-110 max-w-[calc(100vw-2rem)]"
+                style={commentSize.style}
+                aria-label={gt`Edit citation comment`}
+                padding="none"
+                variant="bare"
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <ComposerSurface.Shell className="max-w-none">
+                  <ComposerSurface.Host className="px-3 py-2 font-(family-name:--font-composer,var(--font-sans)) text-foreground">
+                    <AssistantCitationCommentEditor
+                      key={serializeAssistantCitation(citation)}
+                      citation={citation}
+                      Field={commentEditor.Field}
+                      fieldRef={commentFieldRef}
+                      onResizeStart={(event, text) => {
+                        const popup = commentPopupRef.current;
+                        if (!popup) return;
+                        const { x, y } = popup.getBoundingClientRect();
+                        setPinnedAt((pinned) => pinned ?? new DOMRect(x, y));
+                        commentSize.drag(event, popup, text);
+                      }}
+                      onResizeReset={commentSize.reset}
+                      editorRef={editorRef}
+                      speechTarget={commentEditor.speechTarget}
+                      onVoiceSetupOpenChange={setVoiceSetupOpen}
+                      onDraftChange={(comment) => {
+                        draftCommentRef.current = comment;
+                        commentEditor.onDraftChange?.(comment);
+                      }}
+                      onSubmit={(comment) => {
+                        if (!commentEditor.onSave(comment, newPictures())) return false;
                         commentEditor.onOpenChange(false);
-                      }
-                    }}
-                  />
-                </ComposerSurface.Host>
-              </ComposerSurface.Shell>
-            </PopoverPopup>
-          ) : null}
-        </Popover>
-      ) : null}
+                        return true;
+                      }}
+                      {...(commentEditor.onSaveAndSend
+                        ? {
+                            onSubmitAndSend: (comment: string) => {
+                              if (!commentEditor.onSaveAndSend?.(comment, newPictures()))
+                                return false;
+                              commentEditor.onOpenChange(false);
+                              return true;
+                            },
+                          }
+                        : {})}
+                      onCancel={() => {
+                        if (commentEditor.onCancel) {
+                          commentEditor.onCancel();
+                        } else {
+                          commentEditor.onOpenChange(false);
+                        }
+                      }}
+                    />
+                  </ComposerSurface.Host>
+                </ComposerSurface.Shell>
+              </PopoverPopup>
+            ) : null}
+          </Popover>
+        ) : null}
+      </span>
     </ContextChip>
   );
 }
