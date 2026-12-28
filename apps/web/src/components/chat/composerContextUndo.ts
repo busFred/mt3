@@ -68,6 +68,7 @@ interface SwappedPicture {
 /** Null while the picture is still on its way, or was gone already. */
 export type TakenPicture =
   | { readonly image: DraftPicture }
+  | { readonly file: ComposerFileAttachment }
   | { readonly queued: ChatAttachment }
   | null;
 
@@ -279,10 +280,11 @@ export function unnamedPictureIds(input: {
   ];
 }
 
-/** What the draft loses or gets back when pictures leave or join it with a change of their own. */
+/** What the draft loses or gets back when attachments leave or join it with a change of their own. */
 export function movePictures(input: {
   move: DraftPictureMove;
   imagesIn: (target: ComposerThreadTarget) => ReadonlyArray<DraftPicture>;
+  filesIn: (target: ComposerThreadTarget) => ReadonlyArray<ComposerFileAttachment>;
   queued: ReadonlyArray<QueuedAttachmentContextBinding>;
   removedQueued: ReadonlyArray<QueuedAttachmentContextBinding>;
   taken: RetainedAttachmentContextPayloads["takenPictures"];
@@ -292,12 +294,16 @@ export function movePictures(input: {
 }): {
   imagesToRemove: Array<{ id: string; target: ComposerThreadTarget }>;
   imagesToRestore: Array<{ image: DraftPicture; target: ComposerThreadTarget }>;
+  filesToRemove: Array<{ id: string; target: ComposerThreadTarget }>;
+  filesToRestore: Array<{ file: ComposerFileAttachment; target: ComposerThreadTarget }>;
   queuedIdsToRemove: string[];
   queuedToRestore: ChatAttachment[];
 } {
-  const { move, imagesIn, queued, removedQueued, taken, homes } = input;
+  const { move, imagesIn, filesIn, queued, removedQueued, taken, homes } = input;
   const imagesToRemove: ReturnType<typeof movePictures>["imagesToRemove"] = [];
   const imagesToRestore: ReturnType<typeof movePictures>["imagesToRestore"] = [];
+  const filesToRemove: ReturnType<typeof movePictures>["filesToRemove"] = [];
+  const filesToRestore: ReturnType<typeof movePictures>["filesToRestore"] = [];
   const queuedIdsToRemove: string[] = [];
   const queuedToRestore: ChatAttachment[] = [];
   const isPicture = (id: string) => (entry: QueuedAttachmentContextBinding) =>
@@ -305,8 +311,10 @@ export function movePictures(input: {
   for (const id of move.pictureIds) {
     const pictureIn = (target: ComposerThreadTarget) =>
       imagesIn(target).find((entry) => imageContextReference(entry).contextId === id);
-    // The pictures of an answer can move to the message when its question ends.
-    const moved = !move.joins && pictureIn(input.target) !== undefined;
+    const fileIn = (target: ComposerThreadTarget) =>
+      filesIn(target).find((entry) => fileContextReference(entry).contextId === id);
+    // The attachments of an answer can move to the message when its question ends.
+    const moved = !move.joins && (pictureIn(input.target) ?? fileIn(input.target)) !== undefined;
     const home = (moved ? undefined : homes.get(id)) ?? input.target;
     homes.set(id, home);
     if (move.joins) {
@@ -314,16 +322,27 @@ export function movePictures(input: {
       taken.delete(id);
       if (picture && "image" in picture)
         imagesToRestore.push({ image: picture.image, target: home });
+      else if (picture && "file" in picture)
+        filesToRestore.push({ file: picture.file, target: home });
       else if (picture && removedQueued.some(isPicture(id))) queuedToRestore.push(picture.queued);
       continue;
     }
     const image = pictureIn(home);
+    const file = fileIn(home);
     const attachment = queued.find(isPicture(id))?.attachment;
     if (image) imagesToRemove.push({ id: image.id, target: home });
+    else if (file) filesToRemove.push({ id: file.id, target: home });
     else if (attachment) queuedIdsToRemove.push(attachment.id);
-    taken.set(id, image ? { image } : attachment ? { queued: attachment } : null);
+    taken.set(id, image ? { image } : file ? { file } : attachment ? { queued: attachment } : null);
   }
-  return { imagesToRemove, imagesToRestore, queuedIdsToRemove, queuedToRestore };
+  return {
+    imagesToRemove,
+    imagesToRestore,
+    filesToRemove,
+    filesToRestore,
+    queuedIdsToRemove,
+    queuedToRestore,
+  };
 }
 
 /** Which pictures leave the draft with their label, noted so that undo can swap them back. */

@@ -109,7 +109,7 @@ function Field({
   const targetRef = useRef<OptionNoteTarget | null>(null);
   const focusWhenReadyRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  /** Pictures that joined the message while this was open. */
+  /** Pictures that joined the message while this was open, and the files of an answer. */
   const newPicturesRef = useRef(new Set<string>());
 
   const focusAtEnd = (current: Editor) => {
@@ -143,6 +143,7 @@ function Field({
       content.set(next, selection.end);
     },
     newPictures: () => [...newPicturesRef.current],
+    hasNewFiles: () => [...newPicturesRef.current].some((id) => id.startsWith("file_")),
     discard: () => tools?.onDiscard(text, [...newPicturesRef.current]),
   }));
 

@@ -3391,6 +3391,103 @@ it("a picture pasted into the comment on a quote comes and goes with it, and is 
   );
 });
 
+function dropFiles(target: Element, files: ReadonlyArray<File>) {
+  const dataTransfer = new DataTransfer();
+  for (const file of files) dataTransfer.items.add(file);
+  target.dispatchEvent(
+    new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true, composed: true }),
+  );
+}
+
+it("a file dropped into the comment on a quote in an answer comes and goes with it", async () => {
+  const history = threadWithHistory("quoted-file", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [run] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  askQuestion(thread, "Color");
+  await expect.element(page.getByText("Color?")).toBeVisible();
+  const box = page.getByTestId("composer-editor");
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  const files = () =>
+    Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
+      .filter(([key]) => key.includes("Color"))
+      .flatMap(([, draft]) => draft.files.map(({ name }) => name));
+  const pdf = (name: string) => new File([name], name, { type: "application/pdf" });
+  const openComment = async () => {
+    await userEvent.click(page.getByRole("button", { name: /citation comment|to citation/ }));
+    await expect.element(comment).toHaveFocus();
+  };
+  const discard = async () => {
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await expect.element(comment).not.toBeInTheDocument();
+  };
+
+  await userEvent.click(box);
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", quoteOf(scopeThreadRef(ENVIRONMENT_ID, thread.id)));
+  box
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  dropFiles(box.element(), [pdf("before.pdf")]);
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
+
+  await openComment();
+  await userEvent.keyboard("As in ");
+  dropFiles(comment.element(), [pdf("with.pdf")]);
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "with.pdf"]));
+  await discard();
+  expect(files()).toEqual(["before.pdf"]);
+
+  await openComment();
+  dropFiles(comment.element(), [pdf("alone.pdf")]);
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "alone.pdf"]));
+  await undo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
+  await redo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "alone.pdf"]));
+  await discard();
+  expect(files()).toEqual(["before.pdf"]);
+
+  await undo();
+  await expect.element(page.getByRole("button", { name: /to citation/ })).not.toBeInTheDocument();
+  await redo();
+  await openComment();
+  expect(files()).toEqual(["before.pdf"]);
+  await userEvent.keyboard("See the file");
+  dropFiles(comment.element(), [pdf("saved.pdf")]);
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf"]));
+  await userEvent.keyboard("{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+  await undo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf"]));
+  await redo();
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf"]));
+
+  await openComment();
+  dropFiles(comment.element(), [pdf("kept.pdf")]);
+  await vi.waitFor(() => expect(files()).toEqual(["before.pdf", "saved.pdf", "kept.pdf"]));
+  await userEvent.click(box);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        attachmentsByQuestionId: {
+          "0": [
+            expect.objectContaining({ name: "before.pdf" }),
+            expect.objectContaining({ name: "saved.pdf" }),
+            expect.objectContaining({ name: "kept.pdf" }),
+          ],
+        },
+      }),
+    ),
+  );
+});
+
 it("the keys of a table stay in it, and Ctrl+Enter in a label sends the message", async () => {
   const thread = threadWithHistory("table-keys", 1);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });

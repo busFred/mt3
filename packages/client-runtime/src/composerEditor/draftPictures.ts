@@ -35,6 +35,7 @@ class DraftPicturesStep extends Step {
 }
 
 export interface DraftPictureMove {
+  /** Context ids. In an answer also those of files, which its text does not name. */
   readonly pictureIds: ReadonlyArray<string>;
   readonly joins: boolean;
 }

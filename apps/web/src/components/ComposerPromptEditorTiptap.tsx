@@ -3002,7 +3002,8 @@ function ComposerPromptEditorTiptapInner(
       },
       notePictures: (pictureIds, withNextText) => {
         if (withNextText) nextTextPicturesRef.current = pictureIds;
-        else editor?.view.dispatch(moveDraftPictures(editor.state.tr, { pictureIds, joins: true }));
+        else if (editor && !editor.isDestroyed)
+          editor.view.dispatch(moveDraftPictures(editor.state.tr, { pictureIds, joins: true }));
       },
       removeLabels: (contextIds, pictureId) => {
         if (!editor) return false;
