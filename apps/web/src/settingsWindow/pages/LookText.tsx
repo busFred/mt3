@@ -13,6 +13,7 @@ import {
   FilesFontRow,
   InterfaceFontRow,
   PromptFontRow,
+  PseudocodeFontRow,
   TerminalFontRow,
 } from "~/components/settings/TypographySettings";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -32,6 +33,7 @@ const FONT_ROWS = [
   "code-font",
   "files-font",
   "terminal-font",
+  "pseudocode-font",
 ];
 
 export default function LookText() {
@@ -69,6 +71,7 @@ export default function LookText() {
           ) : (
             <CodeFontRow />
           )}
+          <PseudocodeFontRow />
         </PanelRows>
       </Section>
       <Section id="text-display">

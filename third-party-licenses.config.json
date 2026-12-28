@@ -31,6 +31,17 @@
       "version": "1.01"
     },
     {
+      "bundles": ["assets", "desktop", "web"],
+      "license": "LPPL-1.3c",
+      "name": "Latin Modern",
+      "noticeFiles": [
+        "apps/web/src/fonts/latin-modern/LICENSE",
+        "apps/web/src/fonts/latin-modern/LPPL-1.3c.txt"
+      ],
+      "sourceUrl": "https://ctan.org/pkg/lm",
+      "version": "2.004"
+    },
+    {
       "bundles": ["desktop", "web"],
       "license": "MIT",
       "name": "Ionic keyboard assist",

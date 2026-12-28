@@ -467,6 +467,14 @@ files, one with the message list:
 git grep -lE '"([^"]* )?chat-text[ "]|`chat-text' -- apps/web/src/components
 ```
 
+**LaTeX algorithms are drawn as pseudocode** when `pseudocodeEnabled` is on, which is off until the owner
+says otherwise, in Latin Modern unless a font is picked. Agents are told only while it is on: off, their
+instructions stay as they are to the byte. Expect passing tests:
+
+```bash
+vp test run apps/web/src/markdown/pseudocode.test.ts apps/web/src/markdown/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
+```
+
 **Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside
 an edge that resized the window. Since Electron 42 that edge lies outside the page. Expect no line:
 

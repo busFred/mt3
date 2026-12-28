@@ -197,6 +197,7 @@ export const ROW_BINDINGS: Readonly<Partial<Record<SettingId, RowBinding>>> = {
     ),
   },
   "terminal-font": { setting: "client.fontFamilyTerminal", kind: FONT },
+  "pseudocode-font": { setting: "client.fontFamilyPseudocode", kind: FONT },
   "chat-columns": {
     setting: [COLUMNS, COLUMNS_FIT],
     part: {

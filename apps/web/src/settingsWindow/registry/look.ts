@@ -121,6 +121,13 @@ export const LOOK_GROUP = {
               differs: "computer",
               indent: true,
             },
+            {
+              id: "pseudocode-font",
+              name: msg("Pseudocode"),
+              help: msg("LaTeX algorithms, when Pseudocode is on under Chat."),
+              differs: "computer",
+              keywords: [msg("latin modern latex algorithm font size")],
+            },
           ],
         },
         {
@@ -281,6 +288,15 @@ export const LOOK_GROUP = {
               name: msg("Show math"),
               help: msg("Displays formulas instead of their source text."),
               differs: "computer",
+            },
+            {
+              id: "pseudocode",
+              name: msg("Pseudocode"),
+              help: msg(
+                "Displays LaTeX algorithms as in a paper, and tells agents they can use them.",
+              ),
+              differs: "machine",
+              keywords: [msg("latex algorithm algorithm2e algorithmic algpseudocode")],
             },
           ],
         },

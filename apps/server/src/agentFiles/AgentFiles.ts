@@ -772,7 +772,8 @@ const make = Effect.gen(function* () {
   const addedInstructions: AgentFiles["Service"]["addedInstructions"] = Effect.fn(
     "AgentFiles.addedInstructions",
   )(function* ({ driver }) {
-    const contents = yield* buildAddedInstructions(driver, (yield* settings).agentFeedback.mode);
+    const { agentFeedback, pseudocodeEnabled } = yield* settings;
+    const contents = yield* buildAddedInstructions(driver, agentFeedback.mode, pseudocodeEnabled);
     return contents === undefined
       ? yield* fail("not_found", "T3 Code shows no added instructions for this agent.")
       : { contents: contents.trim() };

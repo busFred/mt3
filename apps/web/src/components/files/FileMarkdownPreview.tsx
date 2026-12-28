@@ -1,4 +1,4 @@
-import { use, useState } from "react";
+import { use, useState, type CSSProperties } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -37,19 +37,24 @@ export function FileMarkdownPreview(props: {
   if (tree !== next && JSON.stringify(tree) !== JSON.stringify(next)) setTree(next);
 
   return (
-    <ChatMarkdown
-      text={piece.source}
-      tree={tree}
-      cwd={props.cwd}
-      imageBaseDir={fileMarkdownBaseDir(props.cwd, props.relativePath)}
-      threadRef={props.threadRef}
-      workspaceMutationId={props.workspaceMutationId}
-      className="mx-auto max-w-4xl px-6"
-      onTaskListChange={
-        onTaskListChange &&
-        (({ markerOffset, checked }) =>
-          onTaskListChange({ markerOffset: piece.start + markerOffset, checked }))
-      }
-    />
+    <div
+      className="contents"
+      style={{ "--algorithms-before": piece.algorithmsBefore } as CSSProperties}
+    >
+      <ChatMarkdown
+        text={piece.source}
+        tree={tree}
+        cwd={props.cwd}
+        imageBaseDir={fileMarkdownBaseDir(props.cwd, props.relativePath)}
+        threadRef={props.threadRef}
+        workspaceMutationId={props.workspaceMutationId}
+        className="mx-auto max-w-4xl px-6"
+        onTaskListChange={
+          onTaskListChange &&
+          (({ markerOffset, checked }) =>
+            onTaskListChange({ markerOffset: piece.start + markerOffset, checked }))
+        }
+      />
+    </div>
   );
 }

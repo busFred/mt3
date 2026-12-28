@@ -145,6 +145,7 @@ export function MarkdownCodeBlock({
   viewToggle,
   canWrap = true,
   diagram = false,
+  title,
   children,
 }: {
   code: string;
@@ -156,6 +157,7 @@ export function MarkdownCodeBlock({
   viewToggle?: ReactNode;
   canWrap?: boolean;
   diagram?: boolean;
+  title?: ReactNode;
   children: ReactNode;
 }) {
   const gt = useGT();
@@ -232,6 +234,7 @@ export function MarkdownCodeBlock({
       fenceTitle={fenceTitle}
       theme={theme}
       wrapped={canWrap && wrapped}
+      title={title}
       headerProps={{
         ...THREAD_FIND_IGNORE_PROPS,
         className: canWrap

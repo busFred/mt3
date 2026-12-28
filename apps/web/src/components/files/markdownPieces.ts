@@ -10,6 +10,7 @@ import {
 import { transformMarkdownUrls } from "~/components/chat/markdownRenderer";
 import { markdownUrlTransform } from "~/components/chat/markdownUrlTransform";
 import { hastSize } from "~/markdown/htmlBlocks";
+import { algorithmStarts, fenceLatexAlgorithms } from "~/markdown/latexAlgorithms";
 import { wordsBlocks } from "~/markdown/wordsHast";
 
 // About one screen of rendered Markdown.
@@ -36,6 +37,8 @@ export interface MarkdownPiece {
   readonly findTree: Root;
   /** Every id in `tree`, in order, as they are before `renderedMarkdownFragmentId`. */
   readonly ids: readonly string[];
+  /** How many algorithms the file has before this piece, for their numbers. */
+  readonly algorithmsBefore: number;
   /** The text of a block that is too large to render, to show in its place. */
   readonly plainText: string | undefined;
 }
@@ -160,15 +163,18 @@ class LazyPiece implements MarkdownPiece {
   #findTree: Root | undefined;
   readonly #read: (mathSearch: boolean) => Content;
   readonly #headingIds: () => readonly string[] | null;
+  readonly #algorithmsBefore: (start: number) => number;
   readonly #size: number;
   constructor(
     size: number,
     read: (mathSearch: boolean) => Content,
     headingIds: () => readonly string[] | null,
+    algorithmsBefore: (start: number) => number,
   ) {
     this.#size = size;
     this.#read = read;
     this.#headingIds = headingIds;
+    this.#algorithmsBefore = algorithmsBefore;
   }
   get #built() {
     return (this.#content ??= this.#read(false));
@@ -185,6 +191,9 @@ class LazyPiece implements MarkdownPiece {
   get findTree() {
     return (this.#findTree ??= this.#read(true).tree);
   }
+  get algorithmsBefore() {
+    return this.#algorithmsBefore(this.start);
+  }
   get ids() {
     return this.#headingIds() ?? treeIds(this.tree);
   }
@@ -199,8 +208,19 @@ class LazyPiece implements MarkdownPiece {
  * A Markdown file in pieces of about one screen, for a virtualized list. The file is parsed once
  * and cut between blocks, so references, footnotes and heading ids work across pieces.
  */
-export function markdownPieces(markdown: string, math: boolean): readonly MarkdownPiece[] {
-  const text = maskMarkdownFrontmatter(markdown);
+export function markdownPieces(
+  markdown: string,
+  math: boolean,
+  pseudocode = false,
+): readonly MarkdownPiece[] {
+  const unfenced = maskMarkdownFrontmatter(markdown);
+  const text = pseudocode ? fenceLatexAlgorithms(unfenced) : unfenced;
+  let starts: ReadonlyArray<number> | undefined;
+  const algorithmsBefore = (start: number) => {
+    if (!pseudocode) return 0;
+    starts ??= algorithmStarts(text);
+    return starts.filter((algorithm) => algorithm < start).length;
+  };
   const { blocks, hast, headingIds } = wordsBlocks(text, math);
   const read = (first: number, last: number, mathSearch: boolean) => {
     const tree = hast(first, last, mathSearch);
@@ -220,6 +240,7 @@ export function markdownPieces(markdown: string, math: boolean): readonly Markdo
           size,
           () => content,
           () => null,
+          algorithmsBefore,
         );
       });
     }
@@ -230,6 +251,7 @@ export function markdownPieces(markdown: string, math: boolean): readonly Markdo
         size,
         (mathSearch) => toContent(read(first, last, mathSearch), text),
         () => headingIds(first, last),
+        algorithmsBefore,
       ),
     ];
   });

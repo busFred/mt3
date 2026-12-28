@@ -160,6 +160,7 @@ const browserTestProject = {
       "entities",
       "dompurify",
       "jszip",
+      "katex",
       "pdfjs-dist",
       "sql.js",
       "tiff",

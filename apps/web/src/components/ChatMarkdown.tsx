@@ -142,7 +142,10 @@ import { useDiffThemeName } from "../lib/diffRendering";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
-import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
+import {
+  chatMarkdownClipboardPayload,
+  serializeCodeBlockToMarkdown,
+} from "@t3tools/shared/markdownClipboard";
 import {
   isLocalEditorFileHref,
   normalizeMarkdownLinkHrefKey,
@@ -228,6 +231,7 @@ import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPre
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
 import { MarkdownFindContext } from "./chat/markdownFindContext";
 import { createMarkdownRenderer, type MarkdownParseOptions } from "./chat/markdownRenderer";
+import { fenceLatexAlgorithms, pseudocodeSource } from "../markdown/latexAlgorithms";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import {
   type MarkdownIslandOptions,
@@ -242,6 +246,8 @@ import {
   type MarkdownStreamBlocks,
 } from "@t3tools/shared/markdownStreamBlocks";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
+import { MarkdownPseudocodeCodeBlock } from "./chat/MarkdownPseudocodeCodeBlock";
+import { usePseudocodeEnabled } from "./chat/pseudocodeEnabled";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
 import {
@@ -1024,6 +1030,7 @@ function useChatMarkdownState(
   // Subscribe so hydrated settings apply before the anchor synchronously decides whether to intercept _blank.
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
   const mathEnabled = useClientSettings((settings) => settings.mathRenderingEnabled);
+  const pseudocodeEnabled = usePseudocodeEnabled(environmentId);
   // Keyed by the file links found, not the text, so streamed text that adds none keeps the
   // renderer context, and every block reading it, unchanged.
   // A template literal marks the key as a string, so the compiler memoizes the maps on its value.
@@ -1404,6 +1411,7 @@ function useChatMarkdownState(
     inlineCodeFileLinkMetaByText,
     inline,
     mathEnabled,
+    pseudocodeEnabled,
     isStreaming,
     previewMarkdownFences,
     linkTargetPreference,
@@ -2288,8 +2296,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
       diffThemeName,
       expandMedia,
       isStreaming,
+      mathEnabled,
       onRunShellCommand,
       previewMarkdownFences,
+      pseudocodeEnabled,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
@@ -2299,6 +2309,31 @@ const CHAT_MARKDOWN_COMPONENTS = {
 
     const language = extractFenceLanguage(codeBlock.className);
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node, text));
+    const isOpen = isStreaming && !isClosedCodeFence(node, text, codeBlock.code);
+    const pseudocode = pseudocodeEnabled
+      ? pseudocodeSource({
+          language,
+          code: codeBlock.code,
+          text,
+          start: node?.position?.start.offset,
+          isClosed: !isOpen,
+        })
+      : null;
+    if (pseudocode !== null) {
+      const { latex, isFenced } = pseudocode;
+      return (
+        <MarkdownPseudocodeCodeBlock
+          code={latex}
+          copyMarkdown={isFenced ? serializeCodeBlockToMarkdown(latex, language) : latex}
+          language={isFenced ? language : "latex"}
+          fenceTitle={isFenced ? fenceTitle : null}
+          theme={resolvedTheme}
+          codeTheme={diffThemeName}
+          math={mathEnabled}
+          isStreaming={isOpen}
+        />
+      );
+    }
     const highlightedCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}
@@ -2646,7 +2681,7 @@ function getFinishedMarkdownElements(
 }
 
 function ChatMarkdown({
-  text,
+  text: sourceText,
   tree,
   className,
   inline = false,
@@ -2658,6 +2693,11 @@ function ChatMarkdown({
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
+  const fencesAlgorithms = usePseudocodeEnabled(
+    props.threadRef?.environmentId ?? props.environmentId ?? null,
+  );
+  const text =
+    fencesAlgorithms && !inline ? fenceLatexAlgorithms(sourceText, isStreaming) : sourceText;
   // Merging the blocks at completion would clear the reader's selection and reset code wrapping.
   const [streamedId, setStreamedId] = useState(isStreaming ? streamingId : undefined);
   const keepBlocks = isStreaming || (streamingId !== undefined && streamedId === streamingId);
