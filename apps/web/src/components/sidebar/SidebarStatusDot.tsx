@@ -123,7 +123,8 @@ export function SidebarDottedIcon(props: {
   return (
     <span
       className={cn(
-        "relative inline-flex size-4 shrink-0 items-center justify-center",
+        // Isolated, or the dot of a tab that scrolls below another one shows through it.
+        "relative isolate inline-flex size-4 shrink-0 items-center justify-center",
         props.className,
       )}
     >
