@@ -1473,7 +1473,7 @@ function UserTimelineRow({
         {floatActions ? (
           <div
             className={cn(
-              "absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(20cqw-0.5rem)] -translate-y-1/2 @min-[37rem]:flex",
+              "absolute end-full bottom-0 me-2 hidden w-max max-w-[calc(20cqw-0.5rem)] @min-[37rem]:flex",
               ACTIONS_CLASS_NAME,
             )}
           >
