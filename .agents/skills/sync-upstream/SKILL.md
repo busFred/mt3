@@ -1172,7 +1172,7 @@ vp test run apps/web/src/components/chat/canvasStore.test.ts
 
 **A short chat shows only the columns it fills** (`chatColumnsFill`, on). One column
 alone is as wide as a chat with one; from two on they have the width of all, so nothing wraps anew as a column
-joins. A column goes only when 15 % of the ones before it
+joins. A column joins once a quarter of it would be filled, and goes only when 15 % of the ones before it
 would stay empty. The height of the message box does not count: typing must not move the chat. Expect passing
 tests in the file above.
 

@@ -243,11 +243,13 @@ it("shows the columns a short chat fills, from two on as wide as with all of the
 it("adds a column once the content is higher than the ones before it, and is slow to take it away", () => {
   const filled = (content: number, shown: number | null = null) =>
     filledChatColumns(content, 1000, shown);
-  expect([0, 860, 861, 1860, 1861].map((content) => filled(content))).toEqual([1, 1, 2, 2, 3]);
+  expect([0, 861, 1110, 1111, 2110, 2111].map((content) => filled(content))).toEqual([
+    1, 1, 1, 2, 2, 3,
+  ]);
   // A line more or less does not move the chat to and fro.
   expect(filled(850, 2)).toBe(2);
   expect(filled(700, 2)).toBe(1);
-  expect(filled(9000, 1)).toBe(10);
+  expect(filled(9200, 1)).toBe(10);
   // A chat that is not laid out yet keeps what it had.
   expect(filledChatColumns(5000, 0, 2)).toBe(2);
 });

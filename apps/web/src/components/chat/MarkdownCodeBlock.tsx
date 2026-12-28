@@ -258,7 +258,8 @@ export function MarkdownCodeBlock({
       headerProps={{
         ...THREAD_FIND_IGNORE_PROPS,
         className: canWrap
-          ? "sticky top-0 z-10 bg-code in-[.messages-timeline-scroll.topbar-scroll-fade]:top-(--workspace-titlebar-scroll-fade-height)"
+          ? // In columns the list stands elsewhere than its scroll area, which a sticky head goes by.
+            "sticky top-0 z-10 bg-code in-data-chat-columns:static in-[.messages-timeline-scroll.topbar-scroll-fade]:top-(--workspace-titlebar-scroll-fade-height)"
           : undefined,
       }}
       actions={
