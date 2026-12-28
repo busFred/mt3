@@ -89,7 +89,7 @@ function composerImageSignature(
 const composerImageFingerprints = new WeakMap<File, string>();
 let unreadComposerImageCount = 0;
 
-function composerImageFingerprint(file: File): string {
+export function composerImageFingerprint(file: File): string {
   let fingerprint = composerImageFingerprints.get(file);
   if (fingerprint === undefined) {
     fingerprint = `unread:${unreadComposerImageCount++}`;

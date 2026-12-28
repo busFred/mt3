@@ -23,6 +23,7 @@ describe("nextUnsentStep", () => {
     expect(step("mine", remote(4))).toBe("take");
     expect(step("", remote(4))).toBe("take");
     expect(step("mine", remote(4, true))).toBe("empty");
+    expect(step("", remote(4, true), { revision: 0, content: "" })).toBe("none");
   });
 
   it("saves only what changed here, and leaves its own saves alone", () => {
@@ -31,5 +32,8 @@ describe("nextUnsentStep", () => {
     expect(step("changed here", remote(3))).toBe("save");
     expect(step("", remote(3))).toBe("save");
     expect(step("changed here", remote(4, false, "desktop"))).toBe("save");
+    // An undo brought the box back to before its last save.
+    expect(step("mine", remote(4, true, "desktop"))).toBe("save");
+    expect(step("", remote(4, true, "desktop"))).toBe("none");
   });
 });

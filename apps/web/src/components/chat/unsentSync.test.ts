@@ -1,24 +1,19 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { SessionUnsent } from "@t3tools/contracts/sessionDrafts";
-import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import {
   type ComposerImageAttachment,
   composerTargetKey,
+  partializeComposerDraftStoreState,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { adoptAttachmentUpload } from "../../lib/attachmentUploadQueue";
+import { readComposerImageBytes } from "./composerAttachmentFiles";
 import { startUnsentSync, type UnsentServer } from "./unsentSync";
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
-const STORAGE_KEY = "t3code:unsent-synced:v1";
-const Stored = Schema.Record(
-  Schema.String,
-  Schema.Struct({ revision: Schema.Number, content: Schema.String }),
-);
 let count = 0;
 
 /** A session's server, and a message box of this app on it. */
@@ -81,7 +76,8 @@ function makeSession() {
     key: composerTargetKey(draftTarget),
     box: () => store().getComposerDraft(draftTarget)?.prompt ?? "",
     type: (text: string) => store().setPrompt(draftTarget, text),
-    send: () => store().clearComposerContent(draftTarget),
+    send: (options?: { readonly keepSavedUntil: Promise<unknown> }) =>
+      store().clearComposerContent(draftTarget, options),
     addPicture: (attachmentId: string, content: string) => {
       const file = new File([content], "shot.png", { type: "image/png" });
       const image = {
@@ -97,8 +93,9 @@ function makeSession() {
       adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId });
       return image;
     },
-    editPicture: (image: ComposerImageAttachment, attachmentId: string, content: string) => {
+    editPicture: async (image: ComposerImageAttachment, attachmentId: string, content: string) => {
       const file = new File([content], "shot.png", { type: "image/png" });
+      await readComposerImageBytes(file);
       store().replaceImageFile(draftTarget, image.id, file);
       adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId });
     },
@@ -144,22 +141,20 @@ it("saves a pause in typing and follows another computer", async () => {
   shown.stop();
 });
 
-it("does not save the box of an older browser tab over newer text", async () => {
+it("does not write the box of an older browser tab over newer text", async () => {
   const session = makeSession();
-  session.write("Typed in the newer tab");
-  session.type("An older text");
-  writeLocalStorageValue(
-    STORAGE_KEY,
-    () => ({ [session.key]: { revision: 1, content: "what the newer tab holds" } }),
-    {},
-    Stored,
-  );
-  const { onOffer, stop } = session.show();
+  // Both tabs opened with this text, and only the other one had the session on screen since.
+  session.type("Half a sentence");
+  const shown = session.show();
   await later();
-  expect(session.state.text).toBe("Typed in the newer tab");
-  expect(session.box()).toBe("An older text");
-  expect(onOffer).toHaveBeenLastCalledWith(updatedAt);
-  stop();
+  shown.stop();
+  session.write("A whole sentence");
+  session.write("");
+  const again = session.show();
+  await later();
+  expect(session.box()).toBe("");
+  expect(session.state.unsent).toMatchObject({ revision: 3, isEmpty: true });
+  again.stop();
 });
 
 it("leaves nothing on the server of a message sent during its first save", async () => {
@@ -174,25 +169,59 @@ it("leaves nothing on the server of a message sent during its first save", async
   expect(session.state.unsent).toMatchObject({ revision: 2, isEmpty: true });
 });
 
-it("does not bring back a sent message when the app closed before the server heard of it", async () => {
+it("does not bring back a text that was deleted without the server", async () => {
   const session = makeSession();
   const before = session.show();
   session.type("A message");
   await later();
-  session.state.isRefusing = true;
-  session.send();
-  await later();
   before.stop();
-  await later();
-  session.state.isRefusing = false;
-  const stored = readLocalStorageValue(STORAGE_KEY, {}, Stored);
-  vi.resetModules();
-  const storage = await import("../../hooks/useLocalStorage");
-  storage.writeLocalStorageValue(STORAGE_KEY, () => stored, {}, Stored);
-  const restarted = await import("./unsentSync");
-  const shown = session.show(restarted.startUnsentSync);
+  session.send();
+  const reloaded = partializeComposerDraftStoreState(useComposerDraftStore.getState());
+  expect(reloaded.draftsByThreadKey[session.key]?.synced).toMatchObject({ revision: 1 });
+  const after = session.show();
   await later();
   expect(session.box()).toBe("");
+  expect(session.state.unsent).toMatchObject({ revision: 2, isEmpty: true });
+  expect(useComposerDraftStore.getState().draftsByThreadKey[session.key]).toBeUndefined();
+  after.stop();
+});
+
+it("deletes on the server what was deleted while its save was on its way", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("Typed");
+  await later();
+  session.type("Typed on");
+  session.state.beforeAnswer = () => {
+    session.send();
+    shown.stop();
+    session.state.isRefusing = true;
+  };
+  await later();
+  session.state.isRefusing = false;
+  const again = session.show();
+  await later();
+  expect(session.box()).toBe("");
+  expect(session.state.unsent?.isEmpty).toBe(true);
+  again.stop();
+});
+
+it("keeps a failed message for its box, and empties the server only after the send", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("A message");
+  await later();
+  let fail = () => {};
+  const sending = new Promise<void>((resolve) => (fail = resolve));
+  session.send({ keepSavedUntil: sending });
+  await later();
+  expect(session.state.text).toBe("A message");
+  fail();
+  session.type("A message");
+  await later();
+  expect(session.state.unsent).toMatchObject({ revision: 1 });
+  session.send();
+  await later();
   expect(session.state.unsent).toMatchObject({ revision: 2, isEmpty: true });
   shown.stop();
 });
@@ -205,7 +234,7 @@ it("sends an edited picture, and an unchanged one only once", async () => {
   session.type("Look");
   await later();
   expect(session.state.savedFiles).toEqual(["upload-1"]);
-  session.editPicture(picture, "upload-2", "other");
+  await session.editPicture(picture, "upload-2", "other");
   await later();
   expect(session.state.savedFiles).toEqual(["upload-2"]);
   shown.stop();

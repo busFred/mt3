@@ -439,6 +439,15 @@ const PersistedTerminalContextDraft = Schema.Struct({
 });
 type PersistedTerminalContextDraft = typeof PersistedTerminalContextDraft.Type;
 
+/** What a box last had in common with the session's server. */
+const SyncedUnsent = Schema.Struct({
+  revision: Schema.Number,
+  /** `unsentKey` of the box at that revision. */
+  content: Schema.String,
+});
+export type SyncedUnsent = typeof SyncedUnsent.Type;
+const isSyncedUnsent = Schema.is(SyncedUnsent);
+
 const PersistedComposerThreadDraftState = Schema.Struct({
   prompt: Schema.String,
   attachments: Schema.Array(PersistedComposerImageAttachment),
@@ -454,6 +463,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   modelSelectionExplicit: Schema.optionalKey(Schema.Boolean),
   runtimeMode: Schema.optionalKey(RuntimeMode),
   interactionMode: Schema.optionalKey(ProviderInteractionMode),
+  synced: Schema.optionalKey(SyncedUnsent),
 });
 type PersistedComposerThreadDraftState = typeof PersistedComposerThreadDraftState.Type;
 
@@ -597,6 +607,11 @@ export interface ComposerThreadDraftState {
   modelSelectionExplicit?: boolean;
   runtimeMode: RuntimeMode | null;
   interactionMode: ProviderInteractionMode | null;
+  /**
+   * Saved with the box, so that both always tell the same story. An emptied box keeps it until the
+   * server knows, or the text would come back from there.
+   */
+  synced?: SyncedUnsent;
 }
 
 export function composerDraftHasNonPromptContent(
@@ -884,6 +899,7 @@ interface ComposerDraftStoreState {
   ) => void;
   removePreviewAnnotation: (threadRef: ComposerThreadTarget, annotationId: string) => void;
   setReplyTo: (threadRef: ComposerThreadTarget, response: ResponseContextRecord | null) => void;
+  setSyncedUnsent: (threadRef: ComposerThreadTarget, synced: SyncedUnsent) => void;
   addReviewComment: (
     threadRef: ComposerThreadTarget,
     comment: ReviewCommentContext,
@@ -1101,9 +1117,15 @@ function composerDraftContent({
   modelSelectionExplicit: _modelSelectionExplicit,
   runtimeMode: _runtimeMode,
   interactionMode: _interactionMode,
+  synced: _synced,
   ...content
 }: ComposerThreadDraftState) {
   return content;
+}
+
+/** Once its box is emptied on the server too, a message still being sent is all this app's own. */
+function withoutSynced({ synced: _synced, ...draft }: ComposerThreadDraftState) {
+  return draft;
 }
 
 export function composerFileDedupKey(
@@ -1204,7 +1226,8 @@ function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
     Object.keys(draft.modelSelectionByProvider).length === 0 &&
     draft.activeProvider === null &&
     draft.runtimeMode === null &&
-    draft.interactionMode === null
+    draft.interactionMode === null &&
+    !draft.synced?.content
   );
 }
 
@@ -2393,6 +2416,7 @@ function normalizePersistedDraftsByThreadId(
     const runtimeMode = isRuntimeMode(draftCandidate.runtimeMode)
       ? draftCandidate.runtimeMode
       : null;
+    const synced = isSyncedUnsent(draftCandidate.synced) ? draftCandidate.synced : null;
     const interactionMode =
       draftCandidate.interactionMode === "plan" || draftCandidate.interactionMode === "default"
         ? draftCandidate.interactionMode
@@ -2488,7 +2512,8 @@ function normalizePersistedDraftsByThreadId(
       replyTo === null &&
       !hasModelData &&
       !runtimeMode &&
-      !interactionMode
+      !interactionMode &&
+      !synced?.content
     ) {
       continue;
     }
@@ -2523,6 +2548,7 @@ function normalizePersistedDraftsByThreadId(
         : {}),
       ...(runtimeMode ? { runtimeMode } : {}),
       ...(interactionMode ? { interactionMode } : {}),
+      ...(synced ? { synced } : {}),
     };
   }
 
@@ -2621,7 +2647,7 @@ export function partializeComposerDraftStoreState(
     // A reload before the upload finishes would otherwise lose the message the server never got.
     const draft =
       sending && !composerDraftHasUserContent(live)
-        ? { ...(live ?? sending), ...composerDraftContent(sending) }
+        ? { ...(live ?? withoutSynced(sending)), ...composerDraftContent(sending) }
         : live;
     if (!draft) continue;
     if (state.draftThreadsByThreadKey[threadKey] !== undefined && !keptSessionKeys.has(threadKey)) {
@@ -2660,7 +2686,8 @@ export function partializeComposerDraftStoreState(
       draft.replyTo === null &&
       !hasModelData &&
       draft.runtimeMode === null &&
-      draft.interactionMode === null
+      draft.interactionMode === null &&
+      !draft.synced?.content
     ) {
       continue;
     }
@@ -2730,6 +2757,7 @@ export function partializeComposerDraftStoreState(
         : {}),
       ...(draft.runtimeMode ? { runtimeMode: draft.runtimeMode } : {}),
       ...(draft.interactionMode ? { interactionMode: draft.interactionMode } : {}),
+      ...(draft.synced ? { synced: draft.synced } : {}),
     };
     persistedDraftsByThreadKey[threadKey] = persistedDraft;
   }
@@ -3034,6 +3062,7 @@ function toHydratedThreadDraft(
     ...(persistedDraft.modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
     runtimeMode: persistedDraft.runtimeMode ?? null,
     interactionMode: persistedDraft.interactionMode ?? null,
+    ...(persistedDraft.synced ? { synced: persistedDraft.synced } : {}),
   };
 }
 
@@ -4483,6 +4512,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               annotations.map(previewAnnotationContextReference),
             );
             const nextDraft = { ...existing, prompt, previewAnnotations: [...annotations] };
+            const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
+            if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
+            else nextDraftsByThreadKey[threadKey] = nextDraft;
+            return { draftsByThreadKey: nextDraftsByThreadKey };
+          });
+        },
+        setSyncedUnsent: (threadRef, synced) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          if (threadKey.length === 0) return;
+          set((state) => {
+            const base = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
+            const nextDraft = { ...base, synced };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
             else nextDraftsByThreadKey[threadKey] = nextDraft;

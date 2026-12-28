@@ -5,14 +5,9 @@ import * as Hex from "effect/encoding/Hex";
 import {
   composerDraftHasUserContent,
   type ComposerThreadDraftState,
+  type SyncedUnsent,
 } from "../../composerDraftStore";
-
-/** What this app last had in common with the session's server. */
-export interface SyncedUnsent {
-  readonly revision: number;
-  /** `unsentKey` of the box at that revision. Empty also when the box dropped its text since. */
-  readonly content: string;
-}
+import { composerImageFingerprint } from "./composerAttachmentFiles";
 
 export const NOTHING_SYNCED: SyncedUnsent = { revision: 0, content: "" };
 
@@ -25,7 +20,8 @@ export function unsentKey(box: ComposerThreadDraftState | null): string {
   ];
   const content = [
     box.prompt.trim(),
-    box.images.map(file),
+    // An edited picture keeps its id.
+    box.images.map((image) => [...file(image), composerImageFingerprint(image.file)]),
     box.files.map(file),
     [...box.terminalContexts, ...box.previewAnnotations, ...box.reviewComments].map(({ id }) => id),
     [...box.threadContexts, ...box.environmentContexts].map(({ contextId }) => contextId),
@@ -49,12 +45,15 @@ export function nextUnsentStep(input: {
 }): UnsentStep {
   const { synced, box, remote } = input;
   const isUnchangedHere = box === synced.content;
-  if (remote && remote.revision > synced.revision && remote.writer !== input.writer) {
-    if (remote.isEmpty) return isUnchangedHere && box !== "" ? "empty" : "adopt";
+  if (remote && remote.revision > synced.revision) {
+    // Nobody wrote since this app did, so the box counts, also after an undo or a lost answer.
+    if (remote.writer === input.writer) return remote.isEmpty && box === "" ? "none" : "save";
+    if (remote.isEmpty) {
+      if (box === "") return isUnchangedHere ? "none" : "adopt";
+      return isUnchangedHere ? "empty" : "adopt";
+    }
+    // An emptied box follows too: what is newer than the emptied text was typed after it.
     return box === "" || isUnchangedHere ? "take" : "offer";
   }
-  // The box dropped this very text, and the app closed before the server heard of it.
-  const isDroppedHere =
-    remote?.revision === synced.revision && !remote.isEmpty && synced.content === "";
-  return isUnchangedHere && !isDroppedHere ? "none" : "save";
+  return isUnchangedHere ? "none" : "save";
 }

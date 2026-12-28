@@ -3,17 +3,16 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUnsent, SessionUnsentOpenResult } from "@t3tools/contracts/sessionDrafts";
-import * as Schema from "effect/Schema";
 
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   composerTargetKey,
-  composerDraftHasUserContent,
   type ComposerThreadDraftState,
+  resolveComposerDraftKey,
+  type SyncedUnsent,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import {
   adoptAttachmentUpload,
   getUploadedAttachments,
@@ -25,18 +24,12 @@ import { buildMessageContext } from "../../lib/composerContextRecords";
 import { randomUUID } from "../../lib/utils";
 import { boundAttachmentIds } from "../ChatView.logic";
 import { prepareTurnAttachments, type restoreMessageToDraft } from "./chatViewSend";
-import { nextUnsentStep, NOTHING_SYNCED, type SyncedUnsent, unsentKey } from "./unsentText.logic";
+import { nextUnsentStep, NOTHING_SYNCED, unsentKey } from "./unsentText.logic";
 import { withReplyReference } from "./useComposerSend";
 
 const SAVE_AFTER_MS = 1_000;
 const RETRY_AFTER_MS = 30_000;
 const MAX_RETRIES = 5;
-const STORAGE_KEY = "t3code:unsent-synced:v1";
-const StoredSynced = Schema.Record(
-  Schema.String,
-  Schema.Struct({ revision: Schema.Number, content: Schema.String }),
-);
-const NONE: typeof StoredSynced.Type = {};
 const WRITER = randomUUID();
 
 type BoxFile = ComposerImageAttachment | ComposerFileAttachment;
@@ -52,65 +45,30 @@ const readBox = ({ draftTarget }: UnsentBox) =>
 const filesOf = (box: ComposerThreadDraftState | null): BoxFile[] =>
   box ? [...box.images, ...box.files] : [];
 
-/** Per session, by this open app. */
-const syncedByKey = new Map<string, SyncedUnsent>();
-/** Sessions whose box dropped the text the server still has. */
-const droppedKeys = new Set<string>();
-/** Notes at once that a text was sent or deleted, so it does not come back after a restart. */
-function noteDropped(key: string) {
-  const synced = syncedByKey.get(key);
-  if (!synced || synced.content === "" || droppedKeys.has(key)) return;
-  droppedKeys.add(key);
-  const dropped = { revision: synced.revision, content: "" };
-  writeLocalStorageValue(
-    STORAGE_KEY,
-    (stored) => ({ ...stored, [key]: dropped }),
-    NONE,
-    StoredSynced,
-  );
-}
-/**
- * Another browser tab writes the same storage for a box of its own. So a stored entry counts only
- * while it names what this box holds, or a text that was dropped; otherwise this box knows of
- * nothing on the server.
- */
-function syncedOf(key: string, box: string): SyncedUnsent {
-  let synced = syncedByKey.get(key);
-  if (!synced) {
-    const stored = readLocalStorageValue(STORAGE_KEY, NONE, StoredSynced)[key];
-    synced = stored && [box, ""].includes(stored.content) ? stored : NOTHING_SYNCED;
-    syncedByKey.set(key, synced);
-  }
-  return synced;
-}
-function setSynced(key: string, synced: SyncedUnsent) {
-  syncedByKey.set(key, synced);
-  droppedKeys.delete(key);
-  writeLocalStorageValue(
-    STORAGE_KEY,
-    ({ [key]: _, ...others }) => (synced.content === "" ? others : { ...others, [key]: synced }),
-    NONE,
-    StoredSynced,
-  );
-}
-
 /** The server's names for the files it keeps, so that neither side sends them again. */
 const storedIds = new WeakMap<File, ChatAttachmentId>();
 const storedIdOf = ({ file }: BoxFile) => file && storedIds.get(file);
-/** An edited picture keeps its id in the box but is another file, so both are noted. */
-const storedBoxIds = new Set<string>();
-function noteStored({ id, file }: BoxFile, storedId: ChatAttachmentId) {
-  if (!file) return;
-  storedIds.set(file, storedId);
-  storedBoxIds.add(id);
-}
-
 /** Sessions whose save or fetch is on its way. */
 const busyKeys = new Set<string>();
 /** Of those, the ones that changed meanwhile. */
 const missedKeys = new Set<string>();
 /** Of each shown session. Work that outlives its own sync goes on with the shown one. */
-const syncLater = new Map<string, (delay?: number) => void>();
+const shownSyncs = new Map<string, () => Promise<unknown>>();
+
+function isSending(target: ScopedThreadRef) {
+  const state = useComposerDraftStore.getState();
+  return state.sendingDraftsByThreadKey[resolveComposerDraftKey(state, target) ?? ""] !== undefined;
+}
+
+/** A box emptied by a send is empty for good only once the server has the message. */
+const untilSent = (target: ScopedThreadRef) =>
+  new Promise<void>((resolve) => {
+    const stop = useComposerDraftStore.subscribe(() => {
+      if (isSending(target)) return;
+      stop();
+      resolve();
+    });
+  });
 
 /** Text leaves on its own here, so a key anywhere in it stays, also one the editor escaped. */
 function namesKey(prompt: string) {
@@ -162,7 +120,6 @@ async function boxContent(
 function releaseFiles(files: ReadonlyArray<BoxFile>) {
   releaseDraftAttachments(files);
   for (const file of files) {
-    storedBoxIds.delete(file.id);
     if (file.type === "image" && file.previewUrl.startsWith("blob:")) {
       URL.revokeObjectURL(file.previewUrl);
     }
@@ -217,11 +174,19 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   let retries = 0;
 
   const boxKey = () => unsentKey(readBox(target));
+  const setSynced = (synced: SyncedUnsent) =>
+    useComposerDraftStore.getState().setSyncedUnsent(draftTarget, synced);
 
   /** False when it is worth another try. */
   const save = async () => {
+    if (isSending(draftTarget)) {
+      await untilSent(draftTarget);
+      // A failed message is back in the box by now, or the person typed on.
+      missedKeys.add(key);
+      return true;
+    }
     const box = readBox(target);
-    const synced = syncedOf(key, unsentKey(box));
+    const synced = box?.synced ?? NOTHING_SYNCED;
     if (host.isUnfinished()) return false;
     const content = await boxContent(target, box, checksUploads).catch(() => null);
     if (content === null) return false;
@@ -233,15 +198,15 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       checksUploads = false;
       filesOf(box).forEach((file, index) => {
         const stored = content.attachments[index];
-        if (stored) noteStored(file, stored.id);
+        if (stored && file.file) storedIds.set(file.file, stored.id);
       });
-      setSynced(key, { revision: saved.revision, content: unsentKey(box) });
+      setSynced({ revision: saved.revision, content: unsentKey(box) });
       return true;
     }
     checksUploads = content.attachments.length > 0;
     // A server that lost its records, or got them back from an older copy, starts over.
     if (saved === "changed" && (remote?.revision ?? 0) < revision) {
-      setSynced(key, NOTHING_SYNCED);
+      setSynced(NOTHING_SYNCED);
     }
     return false;
   };
@@ -269,7 +234,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       !buildMessageContext({ ...before, attachments: [] }) &&
       text.trim() === before.prompt.trim()
     ) {
-      setSynced(key, { revision: unsent.revision, content: unsentKey(before) });
+      setSynced({ revision: unsent.revision, content: unsentKey(before) });
       return true;
     }
     if (nextStep() !== "take") {
@@ -297,26 +262,18 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       const image = restored.files.get(attachment.id);
       if (!image) return release([attachment]);
       adoptAttachmentUpload({ environmentId, image, draftTarget, attachmentId: attachment.id });
-      if (names[index]) noteStored(image, names[index]);
+      if (names[index] && image.file) storedIds.set(image.file, names[index]);
     });
-    setSynced(key, { revision: unsent.revision, content: boxKey() });
+    setSynced({ revision: unsent.revision, content: boxKey() });
     host.onBoxReplaced();
     return true;
   };
 
   const nextStep = () => {
     if (remote === undefined) return "none";
-    const box = boxKey();
-    const synced = syncedOf(key, box);
-    const isEdited = filesOf(readBox(target)).some(
-      (file) => storedBoxIds.has(file.id) && !storedIdOf(file),
-    );
-    const step = nextUnsentStep({
-      synced,
-      box: isEdited ? `${box} edited` : box,
-      remote,
-      writer: WRITER,
-    });
+    const box = readBox(target);
+    const synced = box?.synced ?? NOTHING_SYNCED;
+    const step = nextUnsentStep({ synced, box: unsentKey(box), remote, writer: WRITER });
     // A key that is not stored yet is the person's own, though the text does not name it.
     return step === "take" && host.isUnfinished() ? "offer" : step;
   };
@@ -329,7 +286,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     }
     const step = nextStep();
     if (isStopped && step !== "save") {
-      syncLater.get(key)?.();
+      void shownSyncs.get(key)?.();
       return true;
     }
     if (step !== "offer") host.onOffer(null);
@@ -348,7 +305,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
         host.onBoxReplaced();
       }
       if (step === "empty" || step === "adopt") {
-        setSynced(key, { revision: remote.revision, content: "" });
+        setSynced({ revision: remote.revision, content: "" });
         if (step === "adopt") saveLater();
         return true;
       }
@@ -361,9 +318,9 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     } finally {
       busyKeys.delete(key);
       // The box may have changed, or the session been left, while this was on its way.
-      const shown = syncLater.get(key);
-      if (missedKeys.delete(key)) (shown ?? saveLater)();
-      else if (isStopped) shown?.();
+      const shown = shownSyncs.get(key);
+      if (missedKeys.delete(key)) void (shown ?? sync)();
+      else if (isStopped) void shown?.();
       else if (!isDone && step !== "offer" && timer === undefined && retries < MAX_RETRIES) {
         retries += 1;
         saveLater(RETRY_AFTER_MS);
@@ -386,10 +343,9 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     if (box === lastBox) return;
     lastBox = box;
     retries = 0;
-    if (!box || !composerDraftHasUserContent(box)) noteDropped(key);
     saveLater();
   });
-  syncLater.set(key, saveLater);
+  shownSyncs.set(key, sync);
   const stopLive = server.subscribe((unsent) => {
     remote = unsent;
     // The answer to an own save comes while the person types on; only a pause saves again.
@@ -405,7 +361,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
     sync,
     /** The next save replaces the other computer's text. */
     keepMine: () => {
-      setSynced(key, { revision: remote?.revision ?? 0, content: "" });
+      setSynced({ revision: remote?.revision ?? 0, content: "" });
       return sync();
     },
     stop: () => {
@@ -414,7 +370,7 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       stopLive();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onHide);
-      if (syncLater.get(key) === saveLater) syncLater.delete(key);
+      if (shownSyncs.get(key) === sync) shownSyncs.delete(key);
       if (busyKeys.has(key) || nextStep() === "save") void sync();
     },
   };
