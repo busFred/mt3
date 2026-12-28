@@ -177,6 +177,19 @@ vp run check packages/shared/src/everywhereSettingLists.ts
 vp test run packages/shared/src/everywhereSettings.test.ts apps/web/src/settingsWindow/everywhere/appCopy.test.ts apps/server/src/keybindings.test.ts
 ```
 
+**A value that differs between machines is set in one table** (`ValueTable.tsx`), never machine by machine and
+never with a "Same" to choose: a row per machine and a last one for new machines, a column per value, a round
+choice in each cell, in the look of the update window's table (`machine-table.ts`). "All" is a small plain button on
+the line of the value, not a link and not below it. A number, text or model is edited in the head of its column, for
+all its machines. Giving new machines another value changes no machine there is. Projects are rows below, with "Like
+its machine". Closed, the row says what holds, such as "13 on 6 machines, 15 on 3". Expect no line from the first
+command, and passing tests:
+
+```bash
+git grep -nE '`Same`|differentForText|DifferenceControl' -- apps/web/src/settingsWindow
+vp test run apps/web/src/settingsWindow/everywhere/scopes.test.ts
+```
+
 **Settling pauses repeating checks:** settling a thread (by a person, an agent or a merged or closed pull
 request) or archiving it holds back the interval and fixed-time tasks that wake it, and reopening it
 lets exactly those go on. The inactivity rule and a quiet run settle without pausing. Upstream lets

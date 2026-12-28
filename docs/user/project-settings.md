@@ -4,7 +4,13 @@ On web and desktop, Settings open in a window of their own, or in a browser tab 
 
 ## Scope and inheritance
 
-- **Different for some** (web/desktop): Choose **⋯** beside a setting and pick another value for a project or a machine. The line under the setting says where it differs. Settings of the app itself, such as the theme, can differ per computer. A setting without **⋯** cannot differ. **⋯** also takes a changed setting **Back to T3 Code's default**.
+- **Different for some** (web/desktop): Choose **⋯** beside a setting. It opens a table with a row for each machine and a column for each value; pick one value per row. The line under the setting says what holds, such as "13 on 6 machines, 15 on 3". A setting without **⋯** cannot differ.
+  - **All** beside a value gives it to every machine, and to machines you add later. Projects with a value of their own keep it.
+  - **New machines** is the value a machine gets when you add it.
+  - Change a number, text or model at the top of its column to change it for every row of that column. **+ Value** adds a column; one that no machine uses is gone when you close the table.
+  - Projects are below the machines. **Like its machine** takes a project's own value away.
+  - A gray machine is not connected or has an older T3 Code. Rest the mouse on its name to see when it takes its value.
+  - **Back to T3 Code's default** gives every machine the original value.
 - **What a project or machine has of its own**: Open it in **Settings → Projects and Git → Projects** or **Settings → Machines → My machines**. **Different from everywhere** lists its values, and **Same as everywhere** takes one back.
 - **Mobile**: Use the header filter to choose which environment(s) and project you are editing.
 - **Inheritance order**: `Project override` → `Environment setting` → `t3.json` in the repo → `Built-in default`. Leave a setting on **Inherit** to defer to the next tier.
