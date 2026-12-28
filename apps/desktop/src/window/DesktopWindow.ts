@@ -44,6 +44,7 @@ import {
   WINDOW_FULLSCREEN_STATE_CHANNEL,
   WINDOW_HIDDEN_STATE_CHANNEL,
   THREAD_POPOUT_BOUNDS_CHANNEL,
+  THREAD_POPOUT_CLOSING_CHANNEL,
 } from "../ipc/channels.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
@@ -237,6 +238,8 @@ export class DesktopWindow extends Context.Service<
       putOn: (window: Electron.BrowserWindow) => void,
     ) => Effect.Effect<void>;
     readonly revealThreadPopout: (name: string) => Effect.Effect<void>;
+    /** While held, closing the pop-out only tells its page. Letting go closes it. */
+    readonly holdThreadPopout: (name: string, held: boolean) => Effect.Effect<void>;
     /** The open thread pop-out window that was admitted under `name`. */
     readonly threadPopout: (name: string) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     /** Opens the settings window at a place in it, or brings it forward. */
@@ -774,6 +777,8 @@ export const make = Effect.gen(function* () {
   // process and state. One IPC call from the app's top frame buys one window with that name.
   const allowedThreadPopouts = new Map<string, ThreadPopoutBounds | undefined>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
+  /** Pop-outs that ask before they close. One whose page did not hear of it closes the next time. */
+  const heldThreadPopouts = new Map<string, "held" | "told">();
   const threadPopoutPictures = new Map<string, (window: Electron.BrowserWindow) => void>();
   const putOnPicture = (name: string, popout: Electron.BrowserWindow) => {
     try {
@@ -1396,7 +1401,15 @@ export const make = Effect.gen(function* () {
           void runPromise(electronShell.openExternal(url));
         }
       });
+      popout.on("close", (event) => {
+        if (heldThreadPopouts.get(frameName) !== "held" || window.isDestroyed()) return;
+        if (sessionEnding || runSync(Ref.get(desktopState.quitting))) return;
+        event.preventDefault();
+        heldThreadPopouts.set(frameName, "told");
+        window.webContents.send(THREAD_POPOUT_CLOSING_CHANNEL, frameName);
+      });
       popout.once("closed", () => {
+        heldThreadPopouts.delete(frameName);
         threadPopouts.delete(frameName);
         threadPopoutPictures.delete(frameName);
         if (threadPopouts.size === 0 && !window.isDestroyed()) {
@@ -2190,6 +2203,18 @@ export const make = Effect.gen(function* () {
     revealThreadPopout: Effect.fn("desktop.window.revealThreadPopout")(function* (name) {
       const popout = threadPopouts.get(name);
       if (popout && !popout.isDestroyed()) yield* electronWindow.reveal(popout);
+    }),
+    holdThreadPopout: Effect.fn("desktop.window.holdThreadPopout")(function* (name, held) {
+      yield* Effect.sync(() => {
+        const popout = threadPopouts.get(name);
+        if (popout === undefined || popout.isDestroyed()) return;
+        if (held) {
+          heldThreadPopouts.set(name, "held");
+          return;
+        }
+        heldThreadPopouts.delete(name);
+        popout.close();
+      });
     }),
     threadPopout: Effect.fn("desktop.window.threadPopout")(function* (name) {
       const popout = yield* Effect.sync(() => threadPopouts.get(name));

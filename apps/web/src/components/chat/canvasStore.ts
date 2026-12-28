@@ -110,6 +110,7 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.columns?.request.lineWidth === b.columns?.request.lineWidth &&
   a.columns?.request.minLineWidth === b.columns?.request.minLineWidth &&
   a.columns?.request.whenNarrow === b.columns?.request.whenNarrow &&
+  a.columns?.request.filled === b.columns?.request.filled &&
   sameEdges(a.findBar, b.findBar);
 
 /**
@@ -289,11 +290,13 @@ function resolveCanvasColumns(
     resolveChatColumns({ ...input, available, presetWidth: maxChatWidth });
   const available = resolveLayout(canvasWidth).chat.width;
   const roomiest = resolve(available);
-  const layout = resolveLayout(spanWidth(roomiest.count, roomiest.width));
+  const span = spanWidth(roomiest.count, roomiest.width);
+  const layout = resolveLayout(span);
   // A floating preview can take part of the lane once the chat no longer fills it.
-  const columns = layout.chat.width < available ? resolve(layout.chat.width) : roomiest;
+  const columns = layout.chat.width < span ? resolve(layout.chat.width) : roomiest;
   const shown = { ...columns, maxCount: roomiest.maxCount, maxChars: roomiest.maxChars, request };
-  if (columns.count === 1 && request.lineWidth === null) return { columns: shown, layout: null };
+  if (columns.fullCount === 1 && request.lineWidth === null)
+    return { columns: shown, layout: null };
   const { width } = columns;
   const left =
     layout.chat.left +
@@ -312,7 +315,7 @@ function resolveCanvasColumns(
         insetEnd: Math.max(0, canvasWidth - padding - left - width),
       },
       // A wider preview would run into the column beside it.
-      htmlPreview: columns.count === 1 ? layout.htmlPreview : { left, width },
+      htmlPreview: columns.fullCount === 1 ? layout.htmlPreview : { left, width },
     },
   };
 }

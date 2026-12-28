@@ -121,7 +121,7 @@ import {
 } from "../appearanceFonts";
 import { isPressMove } from "~/lib/pressPointer";
 import { useVscodeLayout } from "../vscodeLayout";
-import { useComposerHeight } from "./chat/ComposerResizeHandle";
+import { setComposerHeight } from "./chat/composerHeightStore";
 import { isMachineTerminals } from "../machineTerminals";
 
 const MIN_DRAWER_HEIGHT = 180;
@@ -1837,7 +1837,6 @@ export default function ThreadTerminalDrawer({
     /** The message boxes above give way, from the heights they have as the drag starts. */
     barDrag: ReturnType<VscodeLayout["startBarDrag"]>;
   } | null>(null);
-  const [, setComposerHeight] = useComposerHeight();
 
   const normalizedTerminalIds = (() => {
     const normalizedIds: string[] = [];
@@ -2100,8 +2099,8 @@ export default function ThreadTerminalDrawer({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     resizeState.drawer?.style.removeProperty(DRAG_HEIGHT_PROPERTY);
-    const leftToComposer = resizeState.barDrag?.boxHeight() ?? null;
-    if (leftToComposer !== null) setComposerHeight(leftToComposer);
+    for (const { boxKey, height } of resizeState.barDrag?.boxHeights() ?? [])
+      setComposerHeight(boxKey, height);
     // A drag that ends where it started keeps the stored preference, which may
     // be taller than the capped height the drag started from.
     if (

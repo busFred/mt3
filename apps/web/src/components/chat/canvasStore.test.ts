@@ -7,7 +7,7 @@ import {
   resolveChatCanvasModel,
   type ChatCanvasMeasurements,
 } from "./canvasStore";
-import { resolveChatColumns } from "./chatColumns";
+import { filledChatColumns, resolveChatColumns } from "./chatColumns";
 
 const threadRef = {
   environmentId: EnvironmentId.make("environment-1"),
@@ -189,7 +189,7 @@ it("drops a chat column rather than draw lines shorter than the fewest character
     lineWidth = 80,
     whenNarrow: ChatColumnsWhenNarrow = "fewer",
   ) => {
-    const request = { columns: 3, fit: false, lineWidth, minLineWidth, whenNarrow };
+    const request = { columns: 3, fit: false, lineWidth, minLineWidth, whenNarrow, filled: null };
     const { count, chars } = resolveChatColumns({
       request,
       available,
@@ -214,4 +214,40 @@ it("drops a chat column rather than draw lines shorter than the fewest character
   const kept = (available: number) => columns(available, 70, 80, "keep")[0];
   expect([888, 887, 584, 583].map(kept)).toEqual([3, 2, 2, 1]);
   expect([583, 584, 887, 888].map(kept)).toEqual([1, 2, 2, 3]);
+});
+
+it("shows the columns a short chat fills, from two on as wide as with all of them", () => {
+  const columns = (filled: number | null, available = 1300) => {
+    const { count, fullCount, chars } = resolveChatColumns({
+      request: {
+        columns: 3,
+        fit: false,
+        lineWidth: 80,
+        minLineWidth: 50,
+        whenNarrow: "keep",
+        filled,
+      },
+      available,
+      charWidth: 7,
+      presetWidth: 736,
+    });
+    return [count, fullCount, chars];
+  };
+  expect(columns(null)).toEqual([3, 3, 55]);
+  expect(columns(2)).toEqual([2, 3, 55]);
+  expect(columns(1)).toEqual([1, 3, 80]);
+  expect(columns(1, 1728)).toEqual([1, 3, 80]);
+  expect(columns(4)).toEqual([3, 3, 55]);
+});
+
+it("adds a column once the content is higher than the ones before it, and is slow to take it away", () => {
+  const filled = (content: number, shown: number | null = null) =>
+    filledChatColumns(content, 1000, shown);
+  expect([0, 860, 861, 1860, 1861].map((content) => filled(content))).toEqual([1, 1, 2, 2, 3]);
+  // A line more or less does not move the chat to and fro.
+  expect(filled(850, 2)).toBe(2);
+  expect(filled(700, 2)).toBe(1);
+  expect(filled(9000, 1)).toBe(10);
+  // A chat that is not laid out yet keeps what it had.
+  expect(filledChatColumns(5000, 0, 2)).toBe(2);
 });

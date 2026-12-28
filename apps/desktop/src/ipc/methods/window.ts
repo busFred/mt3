@@ -20,6 +20,8 @@ import {
   type DesktopEnvironmentBootstrap,
   type PickedThemeFile,
   ThreadPopoutBounds,
+  ThreadPopoutCloseAnswer,
+  ThreadPopoutCloseQuestion,
   WorkspaceTaskbarMark,
 } from "@t3tools/contracts/ipc";
 import { DatabaseMigrationProgress } from "@t3tools/contracts/server";
@@ -708,6 +710,54 @@ export const allowThreadPopout = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.allowThreadPopout")(function* ({ name, bounds }) {
     yield* (yield* DesktopWindow.DesktopWindow).allowThreadPopout(name, bounds);
+  }),
+});
+
+export const holdThreadPopout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.HOLD_THREAD_POPOUT_CHANNEL,
+  payload: Schema.Struct({ name: Schema.String, held: Schema.Boolean }),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.holdThreadPopout")(function* ({ name, held }) {
+    yield* (yield* DesktopWindow.DesktopWindow).holdThreadPopout(name, held);
+  }),
+});
+
+export const askThreadPopoutClose = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.ASK_THREAD_POPOUT_CLOSE_CHANNEL,
+  payload: ThreadPopoutCloseQuestion,
+  result: ThreadPopoutCloseAnswer,
+  handler: Effect.fn("desktop.ipc.window.askThreadPopoutClose")(function* ({
+    name,
+    tabs,
+    ofWorkspace,
+  }) {
+    const popout = yield* (yield* DesktopWindow.DesktopWindow).threadPopout(name);
+    const choices = ["close", "return", "cancel"] as const;
+    const { response, checkboxChecked } =
+      yield* (yield* ElectronDialog.ElectronDialog).showMessageBox(
+        {
+          type: "question",
+          title: m(msg("Close this window")),
+          message:
+            tabs === 1
+              ? m(msg("What should happen to the tab in this window?"))
+              : m(msg`What should happen to the ${{ tabs }} tabs in this window?`),
+          buttons: [
+            tabs === 1 ? m(msg("Close it")) : m(msg("Close them")),
+            ofWorkspace
+              ? m(msg("Move to the workspace's window"))
+              : m(msg("Move to the main window")),
+            m(msg("Cancel")),
+          ],
+          defaultId: 0,
+          cancelId: 2,
+          checkboxLabel: m(msg("Don't ask again")),
+          checkboxChecked: false,
+        },
+        Option.getOrUndefined(popout),
+      );
+    const choice = choices[response] ?? "cancel";
+    return { choice, remember: checkboxChecked && choice !== "cancel" };
   }),
 });
 

@@ -59,6 +59,14 @@ export const KEYBOARD_GROUP = {
               only: "desktop",
             },
             {
+              id: "pulled-out-window-close",
+              name: msg("Closing a window you pulled out"),
+              help: msg("What becomes of the tabs in it."),
+              differs: "computer",
+              only: "desktop",
+              keywords: [msg("Don't ask again"), msg("Tabs")],
+            },
+            {
               id: "tray-icon-mark",
               name: msg("Tray icon while sessions wait"),
               help: msg("Yellow while one asks you something, green when they have only finished."),

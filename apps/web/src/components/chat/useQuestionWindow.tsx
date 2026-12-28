@@ -5,6 +5,7 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useViewportSize } from "~/hooks/useViewportSize";
 import { cn } from "~/lib/utils";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
+import { answerBoxStyle } from "./ComposerResizeHandle";
 import {
   type BoxHandle,
   dragBox,
@@ -136,6 +137,9 @@ export function useQuestionWindow() {
 
   return {
     sideBySide,
+    /** Keeps the answer box low enough for the answers above it. */
+    answerBoxStyle: (hasContext: boolean) =>
+      answerBoxStyle(box.height, !hasContext || sideBySide ? 1 : (share ?? 0.6)),
     popupStyle,
     answersStyle,
     topRowProps: isSheet

@@ -225,9 +225,16 @@ export const LOOK_GROUP = {
               differs: "computer",
             },
             {
+              id: "chat-columns-fill",
+              name: msg("Fewer columns while a chat is short"),
+              help: msg("A column is added each time the text fills the ones before it."),
+              differs: "computer",
+              indent: true,
+            },
+            {
               id: "chat-width",
               name: msg("Line width"),
-              help: msg("Empty uses the standard width."),
+              help: msg("Empty the field to go back to the standard width."),
               differs: "computer",
             },
             {

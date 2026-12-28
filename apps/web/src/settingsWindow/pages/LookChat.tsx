@@ -1,5 +1,9 @@
 import { MAX_CHAT_LINE_WIDTH, MIN_CHAT_LINE_WIDTH } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
+import { useState } from "react";
+
+import { clampLineWidth, LINE_WIDTH_SAMPLE } from "~/components/chat/chatColumns";
+import { observeResize } from "~/lib/observeResize";
 
 import { useUpdateScopedSettings } from "~/components/settings/useScopedSettings";
 
@@ -16,6 +20,7 @@ export default function LookChat() {
     <Page id="look-chat">
       <Section id="chat-columns-section">
         <ColumnsRow />
+        <SwitchRow id="chat-columns-fill" setting="chatColumnsFill" />
         <LineWidthRow />
         <ColumnsWhenNarrowRow />
         <ShortestLineRow />
@@ -107,18 +112,38 @@ function ColumnsRow() {
 function LineWidthRow() {
   const gt = useGT();
   const { value, set } = useSettingValue("chatLineWidth");
+  const [standard, setStandard] = useState<number | null>(null);
+  const measureStandard = (line: HTMLElement | null) => {
+    const lane = line?.parentElement;
+    if (!line || !lane) return;
+    return observeResize([line, lane], () => {
+      const letter = line.getBoundingClientRect().width / LINE_WIDTH_SAMPLE.length;
+      if (letter > 0) setStandard(clampLineWidth(lane.getBoundingClientRect().width / letter));
+    });
+  };
   return (
     <Row
       id="chat-width"
       control={
-        <NumberControl
-          value={value}
-          min={MIN_CHAT_LINE_WIDTH}
-          max={MAX_CHAT_LINE_WIDTH}
-          unit={gt`characters`}
-          onCommit={set}
-          onClear={() => set(null)}
-        />
+        <>
+          <span
+            aria-hidden
+            className="pointer-events-none invisible fixed start-0 top-0 h-0 w-(--chat-content-max-width) overflow-hidden"
+          >
+            <span ref={measureStandard} className="chat-text inline-block whitespace-pre text-sm">
+              {LINE_WIDTH_SAMPLE}
+            </span>
+          </span>
+          <NumberControl
+            {...(standard === null ? {} : { placeholder: String(standard) })}
+            value={value}
+            min={MIN_CHAT_LINE_WIDTH}
+            max={MAX_CHAT_LINE_WIDTH}
+            unit={value === null ? gt`characters, the standard` : gt`characters`}
+            onCommit={set}
+            onClear={() => set(null)}
+          />
+        </>
       }
     />
   );

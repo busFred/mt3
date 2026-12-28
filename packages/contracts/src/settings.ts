@@ -470,6 +470,9 @@ export const ChatColumnsWhenNarrow = Schema.Literals(["keep", "one", "fewer"]);
 export type ChatColumnsWhenNarrow = typeof ChatColumnsWhenNarrow.Type;
 
 /** What the columns button in a chat changes unless the user switches it there. */
+export const PulledOutWindowClose = Schema.Literals(["ask", "close", "return"]);
+export type PulledOutWindowClose = typeof PulledOutWindowClose.Type;
+
 export const ChatColumnsButtonScope = Schema.Literals(["tab", "every"]);
 export type ChatColumnsButtonScope = typeof ChatColumnsButtonScope.Type;
 
@@ -613,6 +616,8 @@ export const ClientSettingsFields = Schema.Struct({
   chatColumns: ChatColumns.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
   /** Ignores chatColumns and shows as many columns as the pane fits. */
   chatColumnsFit: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Shows fewer columns while the chat is too short for all of them. */
+  chatColumnsFill: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Null follows chatWidth. */
   chatLineWidth: Schema.NullOr(ChatLineWidth).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -692,6 +697,10 @@ export const ClientSettingsFields = Schema.Struct({
   ),
   keepRunningInTray: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** The user's own Settle or Snooze also closes the session's tab. */
+  /** What becomes of the tabs of a window that was pulled out of another one. */
+  pulledOutWindowClose: PulledOutWindowClose.pipe(
+    Schema.withDecodingDefault(Effect.succeed("ask" as const)),
+  ),
   closeTabOnSettle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   closeTabOnSnooze: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),

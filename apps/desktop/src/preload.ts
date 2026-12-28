@@ -218,6 +218,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SAVE_WORK_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SAVE_WORK_CHANNEL, handler);
   },
+  holdThreadPopout: (name, held) =>
+    ipcRenderer.invoke(IpcChannels.HOLD_THREAD_POPOUT_CHANNEL, { name, held }),
+  askThreadPopoutClose: (question) =>
+    ipcRenderer.invoke(IpcChannels.ASK_THREAD_POPOUT_CLOSE_CHANNEL, question),
+  onThreadPopoutClosing: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, name: string) => listener(name);
+    ipcRenderer.on(IpcChannels.THREAD_POPOUT_CLOSING_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.THREAD_POPOUT_CLOSING_CHANNEL, wrappedListener);
+    };
+  },
   onThreadPopoutBounds: (listener) => {
     const wrappedListener = (
       _event: Electron.IpcRendererEvent,

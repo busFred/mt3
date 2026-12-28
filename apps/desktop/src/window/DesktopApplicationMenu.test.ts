@@ -128,6 +128,7 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     confirmSettingsClose: Effect.succeed(true),
     setThreadPopoutPicture: () => Effect.void,
     revealThreadPopout: () => Effect.void,
+    holdThreadPopout: () => Effect.void,
     threadPopout: () => Effect.succeedNone,
     setDrawsTextMenu: () => Effect.void,
     chooseFromTextMenu: () => Effect.void,

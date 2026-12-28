@@ -4,6 +4,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   chatPaneGridSize,
+  closeWindowTabs,
   closeWorkspace,
   ownerChatKeys,
   paneTabThreadRef,
@@ -23,6 +24,7 @@ import {
 } from "./chatPaneLayout.logic";
 import { updatePaneLayouts, useChatPaneStore } from "./chatPaneStore";
 import { toastManager } from "./components/ui/toast";
+import { getClientSettings, updateClientSettings } from "./hooks/useSettings";
 import {
   closePanePopouts,
   closePopout,
@@ -97,6 +99,35 @@ function markWindow(name: string, workspaceId: string | undefined) {
     .catch(() => undefined);
 }
 
+const askedWindows = new Set<number>();
+
+/** Does what the user wants with the tabs of a window they close, or asks them first. */
+async function mayPulledOutWindowClose(id: number, name: string, isLeaving: () => boolean) {
+  if (isLeaving() || !isInStore(id)) return true;
+  if (askedWindows.has(id)) return false;
+  const entry = useChatPaneStore.getState().windows.find((candidate) => candidate.id === id);
+  const tabs = chatPanes(entry?.layout.root ?? null).flatMap((pane) => pane.tabs).length;
+  let choice = getClientSettings().pulledOutWindowClose;
+  if (tabs === 0) return true;
+  askedWindows.add(id);
+  try {
+    if (choice === "ask") {
+      const answer = await window.desktopBridge
+        ?.askThreadPopoutClose?.({ name, tabs, ofWorkspace: entry?.workspaceId !== undefined })
+        .catch(() => null);
+      if (!answer) return true;
+      if (answer.choice === "cancel") return false;
+      choice = answer.choice;
+      if (answer.remember) void updateClientSettings({ pulledOutWindowClose: choice });
+    }
+    if (choice === "return") return true;
+    await closeWindowTabs(id);
+    return !isInStore(id);
+  } finally {
+    askedWindows.delete(id);
+  }
+}
+
 /** Keeps the native windows in step with the store until it is stopped, which closes them. */
 export function startPaneWindows(
   View: PoppedOutPanes["View"],
@@ -128,6 +159,7 @@ export function startPaneWindows(
         View,
         holdsChat: holdsChat(id),
         isHome,
+        ...(isHome ? {} : { onClosing: (name) => mayPulledOutWindowClose(id, name, isLeaving) }),
         onClosed: () => {
           if (!isLeaving()) returnWindowTabs(id);
         },

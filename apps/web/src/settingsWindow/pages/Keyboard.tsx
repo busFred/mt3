@@ -95,6 +95,17 @@ export default function Keyboard() {
         {window.desktopBridge?.setCloseWindowBehavior ? (
           <EverywhereRow id="close-window-behavior" />
         ) : null}
+        {window.desktopBridge?.askThreadPopoutClose ? (
+          <SelectRow
+            id="pulled-out-window-close"
+            setting="pulledOutWindowClose"
+            options={[
+              { value: "ask", label: gt`Ask` },
+              { value: "close", label: gt`Close its tabs` },
+              { value: "return", label: gt`Move its tabs back` },
+            ]}
+          />
+        ) : null}
         {window.desktopBridge?.supportsTray ? (
           <SelectRow
             id="tray-icon-mark"

@@ -37,6 +37,8 @@ export interface PoppedOutPanes {
   readonly holdsChat: (threadRef: ScopedThreadRef, shown?: boolean) => boolean;
   /** A workspace's own window. Its chats are at home there, not moved out of another window. */
   readonly isHome: boolean;
+  /** Whether the window may go now that the user closes it. Without this it always may. */
+  readonly onClosing?: (name: string) => Promise<boolean>;
   /** Hears the native window close, however that came about. */
   readonly onClosed: () => void;
 }
@@ -472,6 +474,25 @@ export function openPanePopout(
   );
 }
 
+let hearsClosing = false;
+
+/** The desktop app then leaves the window open and tells this page, which lets go of it or not. */
+function holdPopout(name: string) {
+  const bridge = window.desktopBridge;
+  if (!bridge?.holdThreadPopout || !bridge.onThreadPopoutClosing) return;
+  void bridge.holdThreadPopout(name, true);
+  if (hearsClosing) return;
+  hearsClosing = true;
+  bridge.onThreadPopoutClosing(async (closing) => {
+    const popout = useThreadPopoutStore.getState().popouts.find((entry) => entry.name === closing);
+    if (popout?.panes?.onClosing) {
+      await bridge.holdThreadPopout?.(closing, true);
+      if (!(await popout.panes.onClosing(closing))) return;
+    }
+    await bridge.holdThreadPopout?.(closing, false);
+  });
+}
+
 async function openPopout(
   key: string,
   load: () => Promise<{
@@ -546,6 +567,7 @@ async function openPopout(
       closing?.panes?.onClosed();
     });
     watchMainWindowFocus();
+    if (popout.panes?.onClosing) holdPopout(name);
     trackWindowUse(child, () => (current() ? key : undefined));
     addAppWindow(child);
     useThreadPopoutStore.setState((state) => ({ popouts: [...state.popouts, popout] }));

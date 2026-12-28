@@ -1,8 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { useStore } from "zustand";
 import { ChatCanvasContext, ChatCanvasTimelineContext } from "./ChatCanvasContext";
-import { CHAT_COLUMN_GAP } from "./chatColumns";
-import { useChatColumnsRequest } from "./chatColumnsStore";
+import { CHAT_COLUMN_GAP, filledChatColumns, LINE_WIDTH_SAMPLE } from "./chatColumns";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import {
+  readFilledChatColumns,
+  setFilledChatColumns,
+  useChatColumnsRequest,
+} from "./chatColumnsStore";
 import type { ChatCanvasPreview } from "./chatCanvasLayout";
 import {
   resolveCardLaneAnchor,
@@ -18,8 +23,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 // Ordinary prose: a line's length in characters depends on the letters in it, not on "0".
 /** Below this a chat group takes smaller gutters, down to the 360px a group can be. */
 const NARROW_CHAT_WIDTH = 480;
-const LINE_WIDTH_SAMPLE =
-  "The side panel and the chat tabs share one shortcut. The app checks where your focus is, then decides which one to close.";
 
 function panelWidthTransitions(element: HTMLElement) {
   const panels = element
@@ -99,6 +102,7 @@ export function ChatCanvas({
     lineWidth,
     minLineWidth,
     whenNarrow,
+    filled,
   } = useChatColumnsRequest(chatKey);
   const [timelineElement, registerTimeline] = useState<HTMLElement | null>(null);
   const measurements = useStore(store, (state) => selectCanvasMeasurements(state, rightPanelOpen));
@@ -187,6 +191,7 @@ export function ChatCanvas({
                 lineWidth,
                 minLineWidth,
                 whenNarrow,
+                filled,
               },
               charWidth: lineWidthProbe.getBoundingClientRect().width / LINE_WIDTH_SAMPLE.length,
             },
@@ -233,6 +238,7 @@ export function ChatCanvas({
     lineWidth,
     minLineWidth,
     whenNarrow,
+    filled,
   ]);
   const detailsCardInlineOpen = useRightPanelStore((state) =>
     threadRef === null
@@ -264,7 +270,13 @@ export function ChatCanvas({
   // A floating preview over the lower half of the chat covers the timeline's last rows.
   const previewEndInset =
     !frame || frame.y + frame.height / 2 < height / 2 ? null : Math.ceil(height - frame.y);
+  const reportContent = useStableCallback((content: number, columnHeight: number) => {
+    const count = filledChatColumns(content, columnHeight, readFilledChatColumns(chatKey));
+    if (count !== null) setFilledChatColumns(chatKey, count);
+  });
   const timelineContext = {
+    splits: (model.columns?.fullCount ?? 1) > 1,
+    reportContent,
     previewEndInset,
     registerTimeline,
     leadingColumns: (model.columns?.count ?? 1) - 1,

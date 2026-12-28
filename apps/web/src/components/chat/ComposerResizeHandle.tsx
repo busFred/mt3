@@ -1,23 +1,33 @@
-import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useRef, type CSSProperties, type RefObject } from "react";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { isPressMove } from "~/lib/pressPointer";
 import { cardSlack } from "./cardRoom";
 
 const HEIGHT = "--composer-height";
-const Height = Schema.NullOr(Schema.Number);
+/** The highest answer box, on its place in the large view of a question. */
+const MOST = "--answer-most";
+/** On the page of a new chat, what the box moves up so that its upper edge follows the drag. */
+const LIFT = "--composer-lift";
+const OVERLAY = "[data-chat-composer-overlay]";
 const LEAST_HEIGHT = 54;
 const SURFACE = "[data-chat-composer-main-surface]";
 const STEP = 24;
 
-const css = (height: number) => `min(${height}px, 60dvh)`;
-
-/** The height the user gave the message box; null grows with the text. */
-export const useComposerHeight = () => useLocalStorage("t3code:composer-height:v1", null, Height);
+const css = (height: number) => `min(${height}px, 60dvh, var(${MOST}, 100dvh))`;
 
 export const composerHeightStyle = (height: number | null): CSSProperties | undefined =>
   height === null ? undefined : ({ [HEIGHT]: css(height) } as CSSProperties);
+
+const lift = (height: number) => `calc(max(${LEAST_HEIGHT}px, ${css(height)}) - ${LEAST_HEIGHT}px)`;
+
+export const composerLiftStyle = (height: number | null): CSSProperties | undefined =>
+  height === null ? undefined : ({ [LIFT]: lift(height) } as CSSProperties);
+
+/** What the answers, the row above them and the tools around the box need in a window this high. */
+export const answerBoxStyle = (windowHeight: number, share: number): CSSProperties =>
+  ({
+    [MOST]: `${Math.max(LEAST_HEIGHT, Math.floor((windowHeight - 44) * share) - 304)}px`,
+  }) as CSSProperties;
 
 /** The message box can take what the chat and a question card above it have left, never the terminal's room. */
 const clampComposerHeight = (
@@ -32,16 +42,27 @@ const clampComposerHeight = (
     ),
   );
 
+function chatRoom(surface: HTMLElement) {
+  const canvas = surface.closest("[data-chat-canvas]")?.clientHeight;
+  const overlay = surface.closest(OVERLAY);
+  if (canvas === undefined || !overlay) return 0;
+  // On the page of a new chat the overlay is as high as the chat.
+  const title = overlay.querySelector("[data-draft-hero-title]");
+  const taken = title ? surface.closest("[data-chat-composer-stack]") : overlay;
+  return (
+    canvas -
+    (taken?.getBoundingClientRect().height ?? canvas) -
+    (title?.getBoundingClientRect().height ?? 0) +
+    cardSlack(overlay)
+  );
+}
+
 function measure(surface: HTMLElement) {
   const editor = surface.querySelector(".composer-tiptap")?.getBoundingClientRect().height ?? 0;
-  const canvas = surface.closest("[data-chat-canvas]")?.clientHeight;
-  const overlay = surface.closest("[data-chat-composer-overlay]");
+  const most = Number.parseFloat(getComputedStyle(surface).getPropertyValue(MOST));
   return {
     editor,
-    free:
-      canvas === undefined || !overlay
-        ? 0
-        : canvas - overlay.getBoundingClientRect().height + cardSlack(overlay),
+    free: Number.isNaN(most) ? chatRoom(surface) : most - editor,
     window: surface.ownerDocument.defaultView?.innerHeight ?? 0,
   };
 }
@@ -68,6 +89,7 @@ export function composerRoom(column: HTMLElement | null) {
       : surface.style.setProperty(HEIGHT, css(height));
   let height: number | null = null;
   return {
+    boxKey: surface.dataset.composerBox ?? "",
     most: Math.max(0, from - oneLine(editor)),
     /** Makes the box this much lower than it was at first. */
     give: (room: number) => {
@@ -134,13 +156,19 @@ export function ComposerResizeHandle({
           current.from.editor + current.startY - event.clientY,
           current.from,
         );
-        surfaceRef.current?.style.setProperty(HEIGHT, css(current.height));
+        const surface = surfaceRef.current;
+        surface?.style.setProperty(HEIGHT, css(current.height));
+        const page = surface?.closest<HTMLElement>(OVERLAY);
+        if (page?.querySelector("[data-draft-hero-title]"))
+          page.style.setProperty(LIFT, lift(current.height));
       }}
       onPointerUp={finish}
       onPointerCancel={finish}
       onLostPointerCapture={finish}
       onDoubleClick={() => {
-        surfaceRef.current?.style.removeProperty(HEIGHT);
+        const surface = surfaceRef.current;
+        surface?.style.removeProperty(HEIGHT);
+        surface?.closest<HTMLElement>(OVERLAY)?.style.removeProperty(LIFT);
         onHeight(null);
       }}
       onKeyDown={(event) => {

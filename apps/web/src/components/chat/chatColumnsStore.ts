@@ -33,6 +33,17 @@ function saveChoices(choices: Readonly<Record<string, ChatColumnsChoice>>) {
   writeLocalStorageValue(STORAGE_KEY, choices, {}, SavedChoices);
 }
 
+/** How many columns each chat's content fills, for as long as the app runs. */
+const useFilledColumnsStore = create<Readonly<Record<string, number>>>(() => ({}));
+
+export const readFilledChatColumns = (chatKey: string) =>
+  useFilledColumnsStore.getState()[chatKey] ?? null;
+
+export function setFilledChatColumns(chatKey: string, count: number) {
+  if (readFilledChatColumns(chatKey) !== count)
+    useFilledColumnsStore.setState({ [chatKey]: count });
+}
+
 /** What the chat asks for: its own columns, else the settings. */
 export function useChatColumnsRequest(chatKey: string): ChatColumnsRequest {
   const own = useChatColumnsStore((state) => state.choices[chatKey]);
@@ -41,7 +52,10 @@ export function useChatColumnsRequest(chatKey: string): ChatColumnsRequest {
   const lineWidth = useClientSettings((settings) => settings.chatLineWidth);
   const minLineWidth = useClientSettings((settings) => settings.chatMinLineWidth);
   const whenNarrow = useClientSettings((settings) => settings.chatColumnsWhenNarrow);
-  return { ...(own ?? { columns, fit, lineWidth }), minLineWidth, whenNarrow };
+  const fill = useClientSettings((settings) => settings.chatColumnsFill);
+  const filledNow = useFilledColumnsStore((state) => state[chatKey] ?? null);
+  const filled = fill ? filledNow : null;
+  return { ...(own ?? { columns, fit, lineWidth }), minLineWidth, whenNarrow, filled };
 }
 
 export const useHasOwnChatColumns = (chatKey: string) =>

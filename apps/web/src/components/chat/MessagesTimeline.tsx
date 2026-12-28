@@ -77,7 +77,8 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { MAX_CHAT_COLUMNS, type TimestampFormat } from "@t3tools/contracts/settings";
+import { estimateRowHeight } from "./timelineColumnLayout";
 import { useAtomValue } from "@effect/atom-react";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { readAloudController } from "../../speech/readAloud";
@@ -549,11 +550,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const canvas = use(ChatCanvasTimelineContext);
   const previewEndInset = canvas?.previewEndInset;
   const leadingColumns = canvas?.leadingColumns ?? 0;
+  const splits = canvas?.splits ?? false;
   const [sharedRowState, setSharedRowState] = useState<ReturnType<
     typeof createTimelineRowStateStore
   > | null>(null);
-  if (leadingColumns > 0 !== (sharedRowState !== null)) {
-    setSharedRowState(leadingColumns > 0 ? createTimelineRowStateStore() : null);
+  if (splits !== (sharedRowState !== null)) {
+    setSharedRowState(splits ? createTimelineRowStateStore() : null);
   }
   const contentInsetEndAdjustment =
     previewEndInset == null ? composerInsetEnd : Math.max(composerInsetEnd, previewEndInset);
@@ -1497,6 +1499,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
       flushSync(() => void list.scrollToEnd({ animated: false }));
     });
   });
+  const reportContent = useStableCallback(() => {
+    if (!canvas?.splits) return;
+    if (empty) {
+      if (!syncing) canvas.reportContent(0, 1);
+      return;
+    }
+    const list = listRef.current;
+    const columnHeight: number = list?.getScrollableNode()?.clientHeight ?? 0;
+    if (!list || columnHeight === 0 || rows.length === 0) return;
+    const state = list.getState();
+    if (state.data !== rows) return;
+    const most = columnHeight * MAX_CHAT_COLUMNS;
+    let content = historyControls?.hasMoreHistory ? most : headerSizeRef.current;
+    for (let index = rows.length - 1; index >= 0 && content < most; index -= 1)
+      content += state.sizeAtIndex(index) ?? estimateRowHeight(rows[index]!, canvas.columnWidth);
+    canvas.reportContent(content, columnHeight);
+  });
   const pinEndOnViewportResize = useStableCallback(
     (event: { nativeEvent: { layout: { width: number; height: number } } }) => {
       const { width, height } = event.nativeEvent.layout;
@@ -1505,8 +1524,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
       if (previous === null || (previous.width === width && previous.height === height)) return;
       markLayoutResized();
       pinEndOnResize(previous.height);
+      reportContent();
     },
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the heights of the list's rows, so a chat that opens has its columns before paint
+  useLayoutEffect(() => {
+    reportContent();
+  });
   const columnsEndHeight = useSyncExternalStore(timelineColumns.subscribe, () =>
     timelineColumns.endHeight(listIdentityKey),
   );
@@ -1574,8 +1598,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       .filter(isVisiblePendingApproval)
       .map((approval) => [approval.requestId, approval]),
   );
-  const movingPlaces =
-    leadingColumns > 0 ? { controller: timelineColumns, movables: timelineMovables } : null;
+  const movingPlaces = splits ? { controller: timelineColumns, movables: timelineMovables } : null;
   const [openQuestionCard, setOpenQuestionCard] = useState<QuestionCardTarget | null>(null);
   useImperativeHandle(turnNavigationRef, () => ({
     step: (direction) => minimapRef.current?.step(direction) ?? false,
@@ -1793,6 +1816,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       contentSizeFrame = requestAnimationFrame(() => {
         contentSizeFrame = null;
         handleContentSizeChanged(laidOutData);
+        reportContent();
       });
     };
     const stopListeningToContentSize = list
@@ -2118,7 +2142,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                     renderRow={renderLeadingRow}
                   />
                 ) : null}
-                {leadingColumns > 0 ? (
+                {splits ? (
                   <TimelineRowCtx value={sharedState}>
                     <TimelineMovableRows
                       movables={timelineMovables}

@@ -33,6 +33,10 @@ export const useChatCanvas = () => useContext(ChatCanvasContext);
 export const ChatCanvasTimelineContext = createContext<{
   previewEndInset: number | null;
   registerTimeline: (element: HTMLElement | null) => void;
+  /** The chat splits into columns, now or once it is long enough. */
+  splits: boolean;
+  /** Tells how high the chat's content and a column are, for how many columns it fills. */
+  reportContent: (content: number, columnHeight: number) => void;
   /** Columns before the one the timeline's list sits in. */
   leadingColumns: number;
   columnWidth: number;

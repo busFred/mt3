@@ -53,7 +53,8 @@ export function ChatColumnsControl() {
   const [pickedScope, setPickedScope] = useState<ChatColumnsButtonScope | null>(null);
   const menuProps = useComposerMenuProps();
   if (!columns || chatKey === "") return null;
-  const { count, maxCount, chars, maxChars, request } = columns;
+  // What a short chat does not fill yet still counts as chosen.
+  const { fullCount: count, count: shown, maxCount, chars, maxChars, request } = columns;
   // A pane with room for one narrow column, such as a phone's, leaves nothing to choose.
   if (maxCount === 1 && maxChars <= MIN_CHAT_LINE_WIDTH && !(request.columns > 1)) return null;
 
@@ -169,6 +170,11 @@ export function ChatColumnsControl() {
                 <PlusIcon />
               </StepButton>
             </div>
+            {shown < count ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {gt`This chat is still short: ${{ shown }} of ${{ count }} for now.`}
+              </p>
+            ) : null}
             {missing ? (
               <p role="status" className="text-xs text-muted-foreground">
                 {gt`Too narrow for ${{ count: request.columns }} columns.`}

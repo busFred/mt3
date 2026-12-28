@@ -273,11 +273,15 @@ import { ReadAloudBar } from "./ReadAloudBar";
 import type { Editor } from "@tiptap/core";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
 import { PLAIN_SEND_CLASS, usePlainMessageActions } from "./plainMessageActions";
+import { ComposerResizeHandle, composerHeightStyle } from "./ComposerResizeHandle";
 import {
-  ComposerResizeHandle,
-  composerHeightStyle,
+  composerBoxKey,
+  QUESTION_WINDOW_BOX,
+  setComposerHeight,
   useComposerHeight,
-} from "./ComposerResizeHandle";
+} from "./composerHeightStore";
+import { useFoldedCardRoom } from "./cardRoom";
+import { useChatCanvas } from "./ChatCanvasContext";
 import { ComposerFormatBar, useShowsComposerFormatBar } from "./ComposerFormatBar";
 import {
   type OptionNoteTarget,
@@ -1605,8 +1609,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   /** Where the large view of a question shows the message box, which is then its answer box. */
   const [answerSlot, setAnswerSlot] = useState<HTMLElement | null>(null);
-  const [composerHeight, setComposerHeight] = useComposerHeight();
-  const chosenHeight = answerSlot === null ? composerHeight : null;
+  const chatKey = useChatCanvas()?.chatKey ?? "";
+  const boxKey =
+    answerSlot === null
+      ? composerBoxKey(chatKey, incomingActiveUserInput !== null)
+      : QUESTION_WINDOW_BOX;
+  const chosenHeight = useComposerHeight(boxKey);
   const isInComposer = (node: EventTarget | null) =>
     node instanceof Node &&
     (composerFormRef.current?.contains(node) === true ||
@@ -4070,6 +4078,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     panelAnimationsActive,
     panelAnimationDurationMs,
   );
+  const questionIsFolded = pendingUserInputs.length === 0 && incomingPendingUserInputs.length > 0;
+  useFoldedCardRoom(composerMainSurfaceRef, questionIsFolded && answerSlot === null);
   const restingHiddenBlockCount = showInlineRestingControls
     ? restingControlsHiddenBlockCount
     : composerControlsCollapsed
@@ -5997,13 +6007,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         className={composerMainSurfaceClassName(composerProviderState.composerFrameClassName)}
         ref={composerMainSurfaceRef}
         style={composerHeightStyle(chosenHeight)}
+        data-composer-box={boxKey}
         data-inline-resting-controls="true"
       >
-        {isComposerCollapsedMobile || answerSlot !== null ? null : (
+        {isComposerCollapsedMobile ? null : (
           <ComposerResizeHandle
             surfaceRef={composerMainSurfaceRef}
             height={chosenHeight}
-            onHeight={setComposerHeight}
+            onHeight={(height) => setComposerHeight(boxKey, height)}
           />
         )}
         <div

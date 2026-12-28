@@ -3092,6 +3092,8 @@ it("keeps a page whole in one column and running, wherever the seam between two 
         value={{
           previewEndInset: null,
           registerTimeline: () => {},
+          splits: true,
+          reportContent: () => {},
           leadingColumns: 1,
           columnWidth: 396,
           columnStride: 420,
@@ -3383,6 +3385,8 @@ it.for(["another session", "work that folds away"])(
           value={{
             previewEndInset: null,
             registerTimeline: () => {},
+            splits: true,
+            reportContent: () => {},
             leadingColumns: 1,
             columnWidth: 396,
             columnStride: 420,

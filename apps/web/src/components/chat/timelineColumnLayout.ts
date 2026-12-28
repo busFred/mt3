@@ -1,3 +1,5 @@
+import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+
 /**
  * Where each column starts and ends. The thread is one strip; positions on it count from where the
  * list's viewport would start by its scroll position alone, downward. The last column is the list's.
@@ -265,4 +267,17 @@ export function layOutColumns(
     layout = layOutFrom(origin);
   }
   return { ...layout, missing: origin };
+}
+
+const TEXT_LINE_PX = 24;
+const LETTER_PX = 7.5;
+
+/** Good enough to tell a short chat from a long one before its rows are measured. */
+export function estimateRowHeight(row: MessagesTimelineRow, columnWidth: number) {
+  if (row.kind !== "message") return TEXT_LINE_PX * 1.5;
+  const letters = Math.max(20, columnWidth / LETTER_PX);
+  const lines = row.message.text
+    .split("\n")
+    .reduce((sum, line) => sum + Math.ceil(Math.max(1, line.length) / letters), 0);
+  return (lines + 2) * TEXT_LINE_PX;
 }

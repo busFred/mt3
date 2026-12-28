@@ -1420,6 +1420,16 @@ export async function closeChatPane(anyRouter: AnyRouter, { id }: ChatPane) {
   for (const tab of tools) toolTabClosers.get(chatTabKey(tab))?.closeConfirmed();
 }
 
+/** Closes every group of a window, and with the last one the window. Stops at a tab the user keeps. */
+export async function closeWindowTabs(windowId: number) {
+  if (!mainRouter) return;
+  for (const pane of chatPanes(currentChatPaneLayout(windowId).root)) {
+    await closeChatPane(mainRouter, pane);
+    const left = chatPanes(currentChatPaneLayout(windowId).root).find(({ id }) => id === pane.id);
+    if (left && left.tabs.length > 0) return;
+  }
+}
+
 /** Closes the chat of a thread that is gone in one window, and its tools. False without a tab there. */
 export function closeMissingChatTab(
   router: AnyRouter,

@@ -116,11 +116,12 @@ export function startBarDrag(drawer: HTMLElement | null) {
       const heights = heightsAt(space - height);
       for (const [paneId, { least, box }] of boxes) box?.give(least - (heights.get(paneId) ?? 0));
     },
-    /** The height the boxes end with, which chats share; null when they have their first one again. */
-    boxHeight: () => {
-      const heights = [...boxes.values()].flatMap(({ box }) => box?.height() ?? []);
-      return heights.length === 0 ? null : Math.min(...heights);
-    },
+    /** The boxes that end with another height than they had at first. */
+    boxHeights: () =>
+      [...boxes.values()].flatMap(({ box }) => {
+        const height = box?.height() ?? null;
+        return box === null || height === null ? [] : [{ boxKey: box.boxKey, height }];
+      }),
   };
 }
 

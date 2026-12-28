@@ -60,7 +60,7 @@ export default function PseudocodeBlock({
   if (typeof result === "string") {
     return (
       <>
-        <div className="px-3 pt-1 text-xs text-destructive">
+        <div className="pt-1 text-xs text-destructive">
           <T>
             Unable to draw this algorithm: <Var>{result}</Var>
           </T>
@@ -74,7 +74,7 @@ export default function PseudocodeBlock({
   return (
     <FormulasContext value={formulas}>
       <div
-        className="overflow-x-auto px-3 pt-1 pb-3 leading-normal text-(--code-foreground)"
+        className="overflow-x-auto py-1 leading-normal"
         data-thread-find-ignore
         data-markdown-pseudocode=""
         data-markdown-copy={copyMarkdown}

@@ -19,10 +19,15 @@ export interface ChatColumnsRequest {
    */
   readonly minLineWidth: number;
   readonly whenNarrow: ChatColumnsWhenNarrow;
+  /** How many columns the chat's content fills; null shows all of them however short it is. */
+  readonly filled: number | null;
 }
 
 export interface ChatColumns {
+  /** The columns it shows. */
   readonly count: number;
+  /** The columns it shows once its content fills them. */
+  readonly fullCount: number;
   /** Columns the pane fits at the shortest lines allowed. */
   readonly maxCount: number;
   /** Characters per line. */
@@ -39,7 +44,11 @@ const columnWidth = (chars: number, charWidth: number) => Math.ceil(chars * char
 export const spanWidth = (count: number, width: number) =>
   count * width + (count - 1) * CHAT_COLUMN_GAP;
 
-const clampLineWidth = (chars: number) =>
+/** A line of the chat, to measure how wide its letters are. */
+export const LINE_WIDTH_SAMPLE =
+  "The side panel and the chat tabs share one shortcut. The app checks where your focus is, then decides which one to close.";
+
+export const clampLineWidth = (chars: number) =>
   Math.max(
     MIN_CHAT_LINE_WIDTH,
     Math.min(MAX_CHAT_LINE_WIDTH, Math.round(chars / CHAT_LINE_WIDTH_STEP) * CHAT_LINE_WIDTH_STEP),
@@ -92,14 +101,40 @@ export function resolveChatColumns({
   // One column on a chat width preset keeps the preset's own width.
   if (count === 1 && request.lineWidth === null) {
     const width = Math.min(presetWidth, available);
-    return { count, maxCount, maxChars, width, chars: Math.round(width / charWidth) };
+    return {
+      count,
+      fullCount: count,
+      maxCount,
+      maxChars,
+      width,
+      chars: Math.round(width / charWidth),
+    };
   }
-  const chars = Math.min(lineWidth, widestLine(count));
+  const shown = Math.min(count, Math.max(1, request.filled ?? count));
+  // From two on they are as wide as all of them will be, so a column that joins wraps nothing anew.
+  const chars = Math.min(lineWidth, widestLine(shown === 1 ? 1 : count));
   return {
-    count,
+    count: shown,
+    fullCount: count,
     maxCount,
     maxChars,
     chars,
     width: Math.min(columnWidth(chars, charWidth), available),
   };
+}
+
+/** What a message box and its margins cover of the last column, whatever is in it now. */
+const COVERED_PX = 140;
+/** A column goes only once its content would leave this share of the ones before it empty. */
+const EMPTY_SHARE = 0.15;
+
+/** The columns that content of this height fills, or `shown` while it is close to that. */
+export function filledChatColumns(content: number, columnHeight: number, shown: number | null) {
+  if (columnHeight <= 0) return shown;
+  const room = (count: number) => Math.max(1, count * columnHeight - COVERED_PX);
+  let count = 1;
+  while (count < MAX_CHAT_COLUMNS && content > room(count)) count += 1;
+  return shown !== null && count < shown && content > room(shown - 1) * (1 - EMPTY_SHARE)
+    ? shown
+    : count;
 }

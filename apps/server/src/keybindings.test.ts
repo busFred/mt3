@@ -477,6 +477,31 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     );
   });
 
+  it.effect.each([
+    { saved: [], without: ["mod+shift+n"], local: ["mod+alt+n"] },
+    // A command the user gave a key of their own stays as it is.
+    {
+      saved: [{ key: "f7", command: "chat.newLocal" as const }],
+      without: ["mod+shift+n"],
+      local: ["f7", "mod+shift+n"],
+    },
+  ])("gives Ctrl+Shift+N in saved shortcuts to a session without a project", (example) =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        ...example.saved,
+        { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
+        { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
+      ]);
+      yield* (yield* Keybindings.Keybindings).syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      const keysOf = (command: string) =>
+        persisted.filter((rule) => rule.command === command).map(({ key }) => key);
+      assert.deepEqual(keysOf("chat.newWithoutProject"), example.without);
+      assert.deepEqual(keysOf("chat.newLocal"), example.local);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("appends additional custom keybindings for the same command", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

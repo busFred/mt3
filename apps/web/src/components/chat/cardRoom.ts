@@ -40,3 +40,26 @@ export function useCardRoom(cardRef: RefObject<HTMLElement | null>, shown: boole
     return observeResize([canvas, overlay], measure);
   }, [cardRef, shown]);
 }
+
+/** While a question waits folded, a long message grows into the room that its card left. */
+export function useFoldedCardRoom(surfaceRef: RefObject<HTMLElement | null>, folded: boolean) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the chat and the composer around the text before paint
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    const editor = surface?.querySelector(".composer-tiptap");
+    const canvas = surface?.closest("[data-chat-canvas]");
+    const overlay = surface?.closest("[data-chat-composer-overlay]");
+    if (!folded || !surface || !editor || !canvas || !overlay) return;
+    const measure = () => {
+      const others = overlay.getBoundingClientRect().height - editor.getBoundingClientRect().height;
+      const room = Math.max(LEAST_ROOM, Math.floor(canvas.clientHeight - others) - LEAST_ROOM);
+      surface.style.setProperty("--composer-most", `min(${room}px, 60dvh)`);
+    };
+    measure();
+    const stop = observeResize([canvas, overlay], measure);
+    return () => {
+      stop();
+      surface.style.removeProperty("--composer-most");
+    };
+  }, [surfaceRef, folded]);
+}

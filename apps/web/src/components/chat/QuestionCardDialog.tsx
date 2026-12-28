@@ -294,6 +294,7 @@ export function QuestionCardDialog({
               <div
                 ref={onAnswerSlot}
                 data-slot="composer-answer-slot"
+                style={frame.answerBoxStyle(showsContext)}
                 className={cn(
                   composerColorsClassName,
                   "@container/composer-surface shrink-0 border-t border-border p-3 *:rounded-2xl *:border *:border-(--chat-composer-contrast-outline) *:bg-(--chat-composer-glass-surface)",

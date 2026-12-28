@@ -145,6 +145,7 @@ export function MarkdownCodeBlock({
   viewToggle,
   canWrap = true,
   diagram = false,
+  bare = false,
   title,
   children,
 }: {
@@ -157,6 +158,8 @@ export function MarkdownCodeBlock({
   viewToggle?: ReactNode;
   canWrap?: boolean;
   diagram?: boolean;
+  /** Drawn as a part of the message, without a box. Its buttons show while the mouse is on it. */
+  bare?: boolean;
   title?: ReactNode;
   children: ReactNode;
 }) {
@@ -224,6 +227,23 @@ export function MarkdownCodeBlock({
           {copyButton}
         </div>
         {children}
+      </div>
+    );
+  }
+
+  if (bare) {
+    return (
+      <div className="group/bare-block relative my-[0.65rem]" data-language={language}>
+        {children}
+        <div
+          {...THREAD_FIND_IGNORE_PROPS}
+          role="toolbar"
+          aria-label={gt`Code block actions`}
+          className="absolute end-0 top-0.5 flex items-center gap-0.5 bg-background opacity-0 select-none group-hover/bare-block:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
+        >
+          {viewToggle}
+          {copyButton}
+        </div>
       </div>
     );
   }

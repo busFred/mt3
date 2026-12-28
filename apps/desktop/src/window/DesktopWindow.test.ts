@@ -30,6 +30,7 @@ import {
   SNAP_SHOT_EVENT_CHANNEL,
   TEXT_MENU_CHANNEL,
   THREAD_POPOUT_BOUNDS_CHANNEL,
+  THREAD_POPOUT_CLOSING_CHANNEL,
 } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
@@ -1276,6 +1277,44 @@ describe("DesktopWindow", () => {
         ]);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect(
+    "asks the page before a held pop-out closes, and lets it go when the page is silent",
+    () =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const popout = makeFakeBrowserWindow();
+        const name = "t3-thread-popout:1";
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        });
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fakeWindow.webContentsListeners.get("did-create-window")?.(popout.window, {
+            frameName: name,
+            options: {},
+          });
+          const userCloses = () => {
+            const event = { preventDefault: vi.fn() };
+            popout.windowListeners.get("close")?.(event);
+            return event.preventDefault.mock.calls.length > 0;
+          };
+          assert.isFalse(userCloses());
+          yield* desktopWindow.holdThreadPopout(name, true);
+          assert.isTrue(userCloses());
+          assert.deepEqual(fakeWindow.send.mock.lastCall, [THREAD_POPOUT_CLOSING_CHANNEL, name]);
+          // The page has not answered, so it may be frozen.
+          assert.isFalse(userCloses());
+          yield* desktopWindow.holdThreadPopout(name, true);
+          assert.isTrue(userCloses());
+          yield* desktopWindow.holdThreadPopout(name, false);
+          assert.isFalse(userCloses());
+        }).pipe(Effect.provide(layer));
+      }),
   );
 
   it.effect("conceals pop-out windows with the main window during hold-to-quit", () =>

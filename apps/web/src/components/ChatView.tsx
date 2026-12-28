@@ -429,6 +429,8 @@ import {
   type ComposerPromptHistory,
 } from "./chat/composerPromptHistory";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { composerLiftStyle } from "./chat/ComposerResizeHandle";
+import { useComposerHeight } from "./chat/composerHeightStore";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import { pendingDraftWork } from "./chat/pendingDraftWork";
 import {
@@ -696,6 +698,8 @@ export default function ChatView(props: ChatViewProps) {
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
   const routeThreadKey = scopedThreadKey(routeThreadRef);
+  const chatKey = workspaceId === null ? routeThreadKey : `${workspaceId} ${routeThreadKey}`;
+  const composerHeight = useComposerHeight(chatKey);
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed route thread key to a ref that async handlers check before applying results
   useLayoutEffect(() => {
@@ -4560,7 +4564,7 @@ export default function ChatView(props: ChatViewProps) {
               enabled: threadFindEnabled,
             }}
             store={chatCanvasStore}
-            chatKey={workspaceId === null ? routeThreadKey : `${workspaceId} ${routeThreadKey}`}
+            chatKey={chatKey}
             rightPanelOpen={rightPanelOpen}
             threadRef={detailsCardThread}
             preview={canvasPreview}
@@ -4758,10 +4762,11 @@ export default function ChatView(props: ChatViewProps) {
               }}
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
+              style={isDraftHeroState ? composerLiftStyle(composerHeight) : undefined}
               className={cn(
                 TIMELINE_SELECTION_DRAG_LOCK_CLASS,
                 isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex flex-col [container:draft-hero/size] before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@container_draft-hero_(max-height:31rem)]:before:basis-[max(0px,calc(100%-12rem))]"
+                  ? "pointer-events-none absolute inset-0 z-20 flex flex-col [container:draft-hero/size] before:basis-[max(0px,calc(50%-5rem-var(--composer-lift,0px)))] *:shrink-0 [@container_draft-hero_(max-height:31rem)]:before:basis-[max(0px,calc(100%-12rem))]"
                   : cn(
                       "pointer-events-none absolute inset-x-0 bottom-0 z-20",
                       vscodeLayout
@@ -4782,6 +4787,7 @@ export default function ChatView(props: ChatViewProps) {
                     // A split can leave no room above the message box, where this would cover the header.
                     <div className="absolute inset-x-0 bottom-full [@container_draft-hero_(max-height:21rem)]:hidden">
                       <div
+                        data-draft-hero-title=""
                         // The dictation level pill floats in the same spot, so the headline steps up for it.
                         className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0 group-has-data-[chat-composer-dictation-pill]/composer-stack:pb-14"
                         style={

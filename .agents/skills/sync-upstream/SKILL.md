@@ -469,7 +469,8 @@ git grep -lE '"([^"]* )?chat-text[ "]|`chat-text' -- apps/web/src/components
 
 **LaTeX algorithms are drawn as pseudocode** when `pseudocodeEnabled` is on, which is off until the owner
 says otherwise, in Latin Modern unless a font is picked. Agents are told only while it is on: off, their
-instructions stay as they are to the byte. Expect passing tests:
+instructions stay as they are to the byte. An algorithm stands on the message's own background, never in the
+gray box of code (`bare`). Expect passing tests:
 
 ```bash
 vp test run packages/shared/src/pseudocode.test.ts packages/shared/src/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
@@ -1126,6 +1127,37 @@ Expect `"keep"` and `"tab"` as the defaults, and passing tests:
 ```bash
 grep -A2 -E 'chatColumns(WhenNarrow|ButtonScope): ' packages/contracts/src/settings.ts
 vp test run apps/web/src/components/chat/canvasStore.test.ts
+```
+
+**A short chat shows only the columns it fills** (`chatColumnsFill`, on). One column
+alone is as wide as a chat with one; from two on they have the width of all, so nothing wraps anew as a column
+joins. A column goes only when 15 % of the ones before it
+would stay empty. The height of the message box does not count: typing must not move the chat. Expect passing
+tests in the file above.
+
+**The height of a message box belongs to its tab,** also when the terminals below take from it. An open
+question has a height of its own there, and the question window one for every question. On the page of a new
+chat the upper edge follows the drag. While a question is folded, a long message grows into its room:
+
+```bash
+grep -n 'composerBoxKey(chatKey' apps/web/src/components/chat/ChatComposer.tsx
+grep -n 'useFoldedCardRoom(' apps/web/src/components/chat/ChatComposer.tsx
+grep -n 'composer-lift' apps/web/src/components/ChatView.tsx
+```
+
+**Ctrl+Shift+N starts a session without a project,** on this computer. Ctrl+N starts one in a project, and
+Ctrl+Alt+N one in the current project. Upstream has the last two keys the other way round. Expect passing tests:
+
+```bash
+vp test run apps/server/src/keybindings.test.ts -t 'Ctrl[+]Shift[+]N'
+```
+
+**Closing a window that was pulled out asks what becomes of its tabs:** close them, or move them back to the
+window they belong to (`pulledOutWindowClose`), in a dialog of the system with "Don't ask again". A workspace's
+own window keeps its tabs and never asks. Quitting never asks. Expect a passing test:
+
+```bash
+vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'held pop-out'
 ```
 
 **Text for the agent never stands in the chat:** no `[T3 Code: …]` header, task or item id where a person

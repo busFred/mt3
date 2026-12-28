@@ -79,6 +79,8 @@ import {
   flushLocalStorage,
   revealWindow,
   allowThreadPopout,
+  askThreadPopoutClose,
+  holdThreadPopout,
   revealThreadPopout,
   setThreadPopoutWorkspace,
   openSettingsWindow,
@@ -230,6 +232,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(flushLocalStorage);
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(allowThreadPopout);
+  yield* ipc.handle(askThreadPopoutClose);
+  yield* ipc.handle(holdThreadPopout);
   yield* ipc.handle(setThreadPopoutWorkspace);
   yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(openSettingsWindow);

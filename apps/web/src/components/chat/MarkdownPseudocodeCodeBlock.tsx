@@ -66,8 +66,7 @@ export function MarkdownPseudocodeCodeBlock({
         fenceTitle={fenceTitle}
         theme={theme}
         isStreaming={isStreaming}
-        canWrap={!isDrawn}
-        title={isDrawn ? <span>{fenceTitle}</span> : undefined}
+        bare={isDrawn}
         viewToggle={
           canDraw ? (
             <SharedTooltipTrigger
