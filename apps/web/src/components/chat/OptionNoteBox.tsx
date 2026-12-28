@@ -4,6 +4,7 @@ import type { ComposerHistoryStep } from "@t3tools/client-runtime/composer-edito
 import { useGT } from "gt-react";
 import { createContext, type RefObject, use, useRef, useState } from "react";
 
+import { collapseExpandedComposerCursor } from "../../composer-logic";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   ComposerContextActionsContext,
@@ -15,23 +16,43 @@ import {
   type ComposerPromptEditorProps,
 } from "../ComposerPromptEditorTiptap";
 import { TextareaFrame } from "../ui/textarea";
+import { type NoteMentionTools, useNoteMentions } from "./useNoteMentions";
 
 /** A note whose text the row of buttons, the clip and a drop act on. */
 export interface OptionNoteTarget {
   readonly editor: Editor;
   readonly editorRef: RefObject<ComposerPromptEditorHandle | null>;
+  /** A comment on a quote has its own row of buttons, and stands in no draft until it is saved. */
+  readonly ownBar?: boolean;
+}
+
+export interface NewPictureInWords {
+  readonly contextId: string;
+  readonly words: string;
+  /** False for a picture that the message already had. */
+  readonly isNew: boolean;
 }
 
 /** What the message box lends a note, whose pictures belong to the answer. */
 export interface OptionNoteTools extends Pick<
   ComposerPromptEditorProps,
-  "contextRecords" | "richTextEnabled" | "listAssist"
+  | "contextRecords"
+  | "richTextEnabled"
+  | "listAssist"
+  | "buildContextClipboardFragment"
+  | "importContextFragment"
 > {
+  readonly mentions: NoteMentionTools;
   readonly contextActions: ComposerContextActions;
   readonly onPaste: (
     ...paste: [...Parameters<ComposerPromptEditorProps["onPaste"]>, ComposerPromptEditorHandle]
   ) => void;
-  readonly addPicture: (file: File, note: ComposerPromptEditorHandle) => void;
+  readonly addFiles: (files: File[], note: ComposerPromptEditorHandle) => void;
+  /** Adds pictures without a label. `insert` gets the words that name them, before this returns. */
+  readonly nameNewPictures: (
+    files: File[],
+    insert: (named: ReadonlyArray<NewPictureInWords>) => void,
+  ) => void;
   /** The pictures of the text `before` go and come back with their labels. */
   readonly onTextChange: (
     before: string,
@@ -40,6 +61,8 @@ export interface OptionNoteTools extends Pick<
     history: ComposerHistoryStep | undefined,
   ) => void;
   readonly onMovePictures: (move: DraftPictureMove, note: string) => void;
+  /** The text is thrown away, and what joined the message with it. */
+  readonly onDiscard: (text: string, newPictureIds: ReadonlyArray<string>) => void;
   readonly onFocus: (note: OptionNoteTarget) => void;
   readonly onClose: (note: OptionNoteTarget) => void;
 }
@@ -50,15 +73,12 @@ export const isOptionNote = (target: EventTarget | null) =>
   target instanceof Element && target.closest("[data-option-note]") !== null;
 
 /** The user's words and pictures on one option. Empty again and left, it is gone. */
-export function OptionNoteBox({
-  option,
-  text,
-  focus,
-  disabled,
-  onChange,
-  onLeave,
-  onDone,
-}: {
+export function OptionNoteBox(props: OptionNoteBoxProps) {
+  const tools = use(OptionNoteToolsContext);
+  return tools ? <OptionNote {...props} tools={tools} /> : null;
+}
+
+interface OptionNoteBoxProps {
   option: string;
   text: string;
   focus: boolean;
@@ -66,33 +86,59 @@ export function OptionNoteBox({
   onChange: (text: string) => void;
   onLeave: () => void;
   onDone: () => void;
-}) {
+}
+
+function OptionNote({
+  option,
+  text,
+  focus,
+  disabled,
+  onChange,
+  onLeave,
+  onDone,
+  tools,
+}: OptionNoteBoxProps & { tools: OptionNoteTools }) {
   const gt = useGT();
-  const tools = use(OptionNoteToolsContext);
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const noteRef = useRef<OptionNoteTarget | null>(null);
   const [cursor, setCursor] = useState(text.length);
   const onEditor = useStableCallback((editor: Editor | null) => {
-    if (noteRef.current) tools?.onClose(noteRef.current);
+    if (noteRef.current) tools.onClose(noteRef.current);
     noteRef.current = editor && { editor, editorRef };
     if (editor && focus) editorRef.current?.focusAtEnd();
   });
   const onPaste = useStableCallback(
     (...[event, readClipboard]: Parameters<ComposerPromptEditorProps["onPaste"]>) => {
-      if (editorRef.current) tools?.onPaste(event, readClipboard, editorRef.current);
+      if (editorRef.current) tools.onPaste(event, readClipboard, editorRef.current);
     },
   );
+  const mentions = useNoteMentions({
+    tools: tools.mentions,
+    text,
+    anchorRef: frameRef,
+    apply: (next, expandedCursor) => {
+      const nextCursor = collapseExpandedComposerCursor(next, expandedCursor);
+      setCursor(nextCursor);
+      onChange(next);
+      frameRef.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
+        editorRef.current?.focusAt(nextCursor),
+      );
+    },
+    focus: () => editorRef.current?.focus(),
+  });
   const onKey = useStableCallback((key: string, event: KeyboardEvent, isListItem = false) => {
     if (event.isComposing) return false;
+    if (mentions.onKey(key, event)) return true;
     const isDone = key === "Enter" && !event.shiftKey && !isListItem;
     if (!isDone && (key !== "Escape" || text !== "")) return false;
     onLeave();
     onDone();
     return true;
   });
-  if (tools === null) return null;
   return (
     <TextareaFrame
+      ref={frameRef}
       data-option-note=""
       className="mb-1.5 ms-9 w-[calc(100%---spacing(9))] sm:ms-8 sm:w-[calc(100%---spacing(8))]"
       onFocus={() => {
@@ -109,7 +155,7 @@ export function OptionNoteBox({
         value={{
           ...tools.contextActions,
           replacePicture: (file) => {
-            if (editorRef.current) tools.addPicture(file, editorRef.current);
+            if (editorRef.current) tools.addFiles([file], editorRef.current);
           },
         }}
       >
@@ -123,13 +169,16 @@ export function OptionNoteBox({
           listAssist={tools.listAssist ?? true}
           onEditor={onEditor}
           contextRecords={tools.contextRecords}
+          {...mentions.listProps}
+          isPathQueryActive={() => mentions.isOpen}
           skills={[]}
           disabled={disabled}
           placeholder=""
           containerClassName="w-full px-2.5 py-1"
           className="max-h-64 min-h-0"
-          onChange={(next, nextCursor, _expanded, _mention, contextIds, textChanged, history) => {
+          onChange={(next, nextCursor, expanded, inToken, contextIds, textChanged, history) => {
             setCursor(nextCursor);
+            mentions.follow(next, expanded, textChanged, inToken);
             if (!textChanged) return;
             onChange(next);
             tools.onTextChange(text, next, contextIds, history);
@@ -139,6 +188,7 @@ export function OptionNoteBox({
           onCommandKeyDown={onKey}
           onPaste={onPaste}
         />
+        {mentions.menu}
       </ComposerContextActionsContext>
     </TextareaFrame>
   );

@@ -14,7 +14,7 @@ import {
   type ComposerContextReference,
   stripInlineContextReferences,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { collectNamedContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -126,7 +126,11 @@ export function useComposerAttachmentIntake(input: {
   /** Added ids get inline chips; committed ids also count files that replaced reattach markers. */
   readonly addComposerFilesToDraft: (
     files: ComposerFileAttachment[],
-    options?: { readonly allowDuplicates?: boolean; readonly addition?: AttachmentAddition },
+    options?: {
+      readonly allowDuplicates?: boolean;
+      readonly addition?: AttachmentAddition;
+      readonly appendReference?: boolean;
+    },
   ) => {
     readonly addedIds: ReadonlyArray<string>;
     readonly committedIds: ReadonlyArray<string>;
@@ -337,6 +341,10 @@ export function useComposerAttachmentIntake(input: {
       readonly replacedId?: string;
       /** Another text of the same answer, which gets the labels of the pictures. */
       readonly note?: ComposerPromptEditorHandle | undefined;
+      /** Called at once with the pictures, and the held ones instead of those that came again. */
+      readonly onPicturesPlaced?: (
+        pictures: ReadonlyArray<{ id: string; name: string; number: number; isNew: boolean }>,
+      ) => void;
       /** Opened by a caller whose own preparation (a recording, a file read) came first. */
       readonly addition?: AttachmentAddition;
     },
@@ -513,7 +521,10 @@ export function useComposerAttachmentIntake(input: {
       selection: { start: number; end: number } | undefined,
       addOptions?: { readonly allowDuplicates?: boolean; readonly addition?: AttachmentAddition },
     ) => {
-      const { addedIds, committedIds } = addComposerFilesToDraft(files, addOptions);
+      const { addedIds, committedIds } = addComposerFilesToDraft(files, {
+        ...addOptions,
+        ...(options?.note ? { appendReference: false } : {}),
+      });
       const storedIds = new Set(addedIds);
       const storedFiles = files.filter((file) => storedIds.has(file.id));
       stagedCount += committedIds.length;
@@ -522,7 +533,7 @@ export function useComposerAttachmentIntake(input: {
           insertAttachmentReferences(
             storedFiles.map(fileContextReference),
             selection,
-            undefined,
+            options?.note?.captureAttachmentInsertion(),
             options?.focus,
           ) || insertedAny;
       }
@@ -665,6 +676,24 @@ export function useComposerAttachmentIntake(input: {
         addition,
       };
     });
+    if (options?.onPicturesPlaced) {
+      const held = [
+        ...composerImagesRef.current,
+        ...getPreparingComposerImages(attachmentTargetKey).filter(({ hidden }) => !hidden),
+        ...preparingImages.filter(({ hidden }) => !hidden),
+      ];
+      options.onPicturesPlaced(
+        preparingImages.flatMap((image) => {
+          const key = composerImageSourceKey(image.file);
+          const index = held.findIndex((candidate) =>
+            image.hidden ? composerImageSourceKey(candidate.file) === key : candidate === image,
+          );
+          const { id, name } = held[index] ?? image;
+          const number = existingImageCount + index + 1;
+          return index < 0 ? [] : [{ id, name, number, isNew: id === image.id }];
+        }),
+      );
+    }
     addPreparingComposerImages(attachmentTargetKey, preparingImages);
     if (questionAttachmentTarget)
       changeQuestionAttachmentPreparation(questionAttachmentTarget, acceptedImages.length);
@@ -691,7 +720,7 @@ export function useComposerAttachmentIntake(input: {
       if (!describe) return;
       // Words marked before the picture came are its description already.
       const labels = new Map<string, string>(
-        collectComposerContextReferences(promptRef.current).map((named) => [
+        collectNamedContextReferences(promptRef.current).map((named) => [
           named.contextId,
           named.label,
         ]),

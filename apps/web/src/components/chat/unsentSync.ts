@@ -70,10 +70,12 @@ const untilSent = (target: ScopedThreadRef) =>
     });
   });
 
-/** Text leaves on its own here, so a key anywhere in it stays, also one the editor escaped. */
+/** Text leaves on its own here, so a key anywhere in it stays: escaped by the editor or in quotes. */
 function namesKey(prompt: string) {
   const plain = prompt.replace(/\\([_*~=-])/g, "$1");
-  return [plain, plain.replace(/\s+/g, "\n")].some((text) => detectPastedSecrets(text) !== null);
+  return [plain, plain.replace(/[\s"'`(),;<>]+/g, "\n")].some(
+    (text) => detectPastedSecrets(text) !== null,
+  );
 }
 
 /** The box as a message for the server, or null while it holds something that must not leave. */
@@ -349,8 +351,8 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
   const stopLive = server.subscribe((unsent) => {
     remote = unsent;
     // The answer to an own save comes while the person types on; only a pause saves again.
-    if (nextStep() === "save") saveLater();
-    else void sync();
+    if (nextStep() !== "save") void sync();
+    else if (timer === undefined) saveLater();
   });
   const onHide = () => {
     if (document.visibilityState === "hidden") void sync();

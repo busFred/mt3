@@ -29,7 +29,7 @@ import {
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { collectNamedContextReferences } from "@t3tools/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
 import type {
@@ -460,7 +460,7 @@ function withContextSources(
   if (item.type !== "user_message" || (!item.context && item.attachments.length === 0)) return item;
 
   const referenced = new Set(
-    collectComposerContextReferences(item.text)
+    collectNamedContextReferences(item.text)
       .filter((ref) => ref.kind === "response" || ref.kind === "thread")
       .map((ref) => `${ref.kind}:${ref.contextId}`),
   );

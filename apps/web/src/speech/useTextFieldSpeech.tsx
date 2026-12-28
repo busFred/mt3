@@ -17,6 +17,13 @@ import {
   type VoiceInputPersistentDraft,
 } from "./useEnvironmentSpeechInput";
 
+/** A text field that is no textarea. */
+export interface DictatedField {
+  readonly read: () => { text: string; selection: { start: number; end: number } };
+  /** Sets the text, marks the range in it and gives it the keyboard. */
+  readonly write: (text: string, selection: { start: number; end: number }) => void;
+}
+
 /** Binds dictation to a plain textarea draft; the shortcut targets it only while it has focus. */
 export function useTextFieldSpeech(input: {
   readonly environmentId: EnvironmentId;
@@ -25,7 +32,12 @@ export function useTextFieldSpeech(input: {
   readonly label?: string | null | undefined;
   readonly persistentDraft?: VoiceInputPersistentDraft | undefined;
   readonly text: string;
-  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readonly textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  readonly field?: {
+    readonly ref: RefObject<DictatedField | null>;
+    /** Holds the keyboard while the field does. */
+    readonly areaRef: RefObject<HTMLElement | null>;
+  };
   readonly onTextChange: (text: string) => void;
   readonly disabled?: boolean | undefined;
 }) {
@@ -45,7 +57,9 @@ export function useTextFieldSpeech(input: {
     offerSetup: false,
     readsActivity: false,
     readDraft: () => {
-      const field = latest.current.textareaRef.current;
+      const other = latest.current.field?.ref.current;
+      if (other) return other.read();
+      const field = latest.current.textareaRef?.current;
       const cursor = field?.selectionStart ?? latest.current.text.length;
       return {
         text: field?.value ?? latest.current.text,
@@ -53,11 +67,16 @@ export function useTextFieldSpeech(input: {
       };
     },
     commitDraft: (text, selection) => {
-      const spokenInto = latest.current.textareaRef.current;
+      const other = latest.current.field?.ref.current;
+      if (other) {
+        other.write(text, selection);
+        return;
+      }
+      const spokenInto = latest.current.textareaRef?.current;
       if (spokenInto) noteTypedText(spokenInto, spokenInto.value);
       latest.current.onTextChange(text);
       window.requestAnimationFrame(() => {
-        const field = latest.current.textareaRef.current;
+        const field = latest.current.textareaRef?.current;
         if (!field || !field.isConnected) return;
         field.focus({ preventScroll: true });
         field.setSelectionRange(selection.start, selection.end);
@@ -70,7 +89,9 @@ export function useTextFieldSpeech(input: {
     disabled: input.disabled ?? false,
     terminalOpen: false,
     modelPickerOpen: false,
-    targetRef: input.textareaRef,
+    ...((input.field ?? input.textareaRef) && {
+      targetRef: input.field?.areaRef ?? input.textareaRef,
+    }),
   });
   return { ...speech, ownerKey: input.ownerKey, shortcutLabel };
 }

@@ -127,6 +127,7 @@ export function useComposerContextImport(input: {
   ) => {
     readonly committedIds: ReadonlyArray<string>;
   };
+  readonly readCommentContextIds: () => ReadonlyArray<string>;
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
   readonly retainedPictures: Pick<
@@ -149,6 +150,7 @@ export function useComposerContextImport(input: {
     composerImages,
     pendingThreadImportsRef,
     addComposerFilesToDraft,
+    readCommentContextIds,
     removedQueuedAttachments,
     onRestoreQueuedAttachment,
     retainedPictures,
@@ -280,7 +282,10 @@ export function useComposerContextImport(input: {
       if (unnamed || retainedPictures.takenPictures.has(contextId)) return true;
       // An annotation can own a screenshot without a separate image chip.
       const draft = getComposerDraft(composerDraftTarget);
-      const references = new Set(collectInlineContextIds(draft?.prompt ?? ""));
+      const references = new Set<string>([
+        ...collectInlineContextIds(draft?.prompt ?? ""),
+        ...readCommentContextIds(),
+      ]);
       return (
         references.has(contextId) ||
         (record.kind === "image" &&

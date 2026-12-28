@@ -7,7 +7,7 @@ import {
   decodeComposerContextClipboardHtml,
 } from "@t3tools/shared/composerContextClipboard";
 import {
-  collectComposerContextReferences,
+  collectNamedContextReferences,
   formatComposerContextReference,
   replaceComposerContextReferences,
   threadLinkContextReferences,
@@ -46,7 +46,7 @@ export function readPastedComposerClipboard(
     (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
   if (source === null) return { text, context: null, hasCopiedContext: false };
   const pastedIds = new Set<string>(
-    collectComposerContextReferences(threads.text).map((occurrence) => occurrence.contextId),
+    collectNamedContextReferences(threads.text).map((occurrence) => occurrence.contextId),
   );
   // Pictures that the copied text did not name came along because all of it was copied.
   const unnamed = new Set<string>(
@@ -114,7 +114,7 @@ export function importPastedComposerText(
     fragment && fragment.records.length > 0 ? importContextFragment?.(fragment, unnamed) : null;
   const pasted = new Set<string>([
     ...unnamed,
-    ...collectComposerContextReferences(pastedText).map(({ contextId }) => contextId),
+    ...collectNamedContextReferences(pastedText).map(({ contextId }) => contextId),
   ]);
   const pictureIds = (fragment?.records ?? []).flatMap(({ kind, contextId }) => {
     const id = kind === "image" && pasted.has(contextId) ? rewrittenIds?.get(contextId) : undefined;

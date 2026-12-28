@@ -9,6 +9,8 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ComponentType,
+  type PointerEvent,
   type Ref,
   type RefObject,
 } from "react";
@@ -17,12 +19,13 @@ import { flushSync } from "react-dom";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { isMacPlatform } from "~/lib/utils";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import {
+  type DictatedField,
   TextFieldDictationCover,
   TextFieldSpeechControls,
   useTextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
-import { textDirection } from "~/textDirection";
 
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { Button } from "../ui/button";
@@ -32,6 +35,7 @@ import { ComposerDictationLevel } from "./ComposerSpeechButton";
 
 /** Lets the popover settle the editor's draft when the popover itself is dismissed. */
 export type AssistantCitationCommentEditorHandle = {
+  newPictures: () => ReadonlyArray<string>;
   /** False when nothing is being dictated; otherwise `settle` gets the comment once it is transcribed. */
   finish: (settle: (comment: string) => void) => boolean;
   /** Cancels any active dictation when the popover itself is dismissed via Escape. */
@@ -39,6 +43,33 @@ export type AssistantCitationCommentEditorHandle = {
   /** True when the comment has unsaved changes, after asking whether to discard them. */
   confirmDiscard: () => boolean;
 };
+
+export interface CitationCommentFieldHandle extends DictatedField {
+  readonly focus: () => void;
+  readonly focusAtEnd: () => void;
+  /** Pictures that joined the message with this comment. */
+  readonly newPictures: () => ReadonlyArray<string>;
+  /** The comment is not kept, so what joined the message with it leaves. */
+  readonly discard: () => void;
+}
+
+/** The field comes from the message box, so that a chat without one does not load an editor. */
+export interface CitationCommentFieldProps {
+  readonly ref: Ref<CitationCommentFieldHandle>;
+  readonly text: string;
+  readonly onChange: (text: string) => void;
+  readonly label: string;
+  readonly description: string;
+  readonly placeholder: string;
+  readonly isTooLong: boolean;
+  readonly disabled: boolean;
+  /** Keys that the text itself has no use for. */
+  readonly onKey: (key: string, event: KeyboardEvent, isListItem: boolean) => boolean;
+  readonly onFocus: () => void;
+  readonly onEdit: () => void;
+  readonly onResizeStart: (event: PointerEvent<HTMLElement>, text: HTMLElement) => void;
+  readonly onResizeReset: () => void;
+}
 
 export type AssistantCitationSpeechTarget = {
   readonly ownerKey: string;
@@ -48,7 +79,10 @@ export type AssistantCitationSpeechTarget = {
 
 export function AssistantCitationCommentEditor({
   citation,
-  inputRef,
+  Field,
+  fieldRef,
+  onResizeStart,
+  onResizeReset,
   speechTarget,
   onSubmit,
   onSubmitAndSend,
@@ -58,7 +92,10 @@ export function AssistantCitationCommentEditor({
   editorRef,
 }: {
   citation: AssistantCitation;
-  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  Field: ComponentType<CitationCommentFieldProps>;
+  fieldRef: RefObject<CitationCommentFieldHandle | null>;
+  onResizeStart: CitationCommentFieldProps["onResizeStart"];
+  onResizeReset: () => void;
   speechTarget?: AssistantCitationSpeechTarget | undefined;
   onSubmit: (comment: string) => boolean;
   onSubmitAndSend?: (comment: string) => boolean;
@@ -72,8 +109,7 @@ export function AssistantCitationCommentEditor({
   const [comment, setComment] = useState(citation.comment ?? "");
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
-  const localInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const textareaRef = inputRef ?? localInputRef;
+  const areaRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mount state so a queued dictation callback does not dispatch into an editor that already closed during a thread switch
   useEffect(() => {
@@ -103,7 +139,7 @@ export function AssistantCitationCommentEditor({
     label: speechTarget?.label,
     persistentDraft: speechTarget?.persistentDraft,
     text: comment,
-    textareaRef,
+    field: { ref: fieldRef, areaRef },
     onTextChange: updateComment,
   });
   const setupOpen = speech.setup.open;
@@ -120,17 +156,19 @@ export function AssistantCitationCommentEditor({
   };
   const discard = () => {
     speech.cancel();
+    fieldRef.current?.discard();
     onCancel();
   };
   const cancel = () => {
     if (!confirmDiscard()) discard();
   };
-  // The textarea keeps its caret and selection while blurred, so focusing it resumes exactly there.
+  // The field keeps its caret and selection while blurred, so focusing it resumes exactly there.
   const keepEditing = () => {
     flushSync(() => setConfirmingDiscard(false));
-    textareaRef.current?.focus();
+    fieldRef.current?.focus();
   };
   useImperativeHandle(editorRef, () => ({
+    newPictures: () => fieldRef.current?.newPictures() ?? [],
     finish: (settle) => {
       if (!speech.blocksSubmission || speech.preparing) return false;
       speech.submitAfterDictation((text) => {
@@ -163,9 +201,14 @@ export function AssistantCitationCommentEditor({
 
   return (
     <div
+      ref={areaRef}
       data-citation-comment-editor="true"
       onKeyDown={(event) => {
+        // The window of a picture in the comment has its own keys.
+        if (!isElementOfAnyWindow(event.target) || !event.currentTarget.contains(event.target))
+          return;
         event.stopPropagation();
+        if (event.defaultPrevented) return;
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") {
           event.preventDefault();
@@ -176,42 +219,34 @@ export function AssistantCitationCommentEditor({
       }}
     >
       <TextFieldDictationCover speech={speech} inset="flush">
-        <textarea
-          ref={textareaRef}
-          readOnly={speech.freezesEditor}
-          aria-label={gt`Comment on selected text`}
-          aria-description={gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`}
-          aria-invalid={commentTooLong || undefined}
-          placeholder={gt`Add an optional comment...`}
-          rows={2}
-          dir={textDirection(comment)}
-          className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-(length:--font-size-prompt,var(--text-sm)) outline-none placeholder:text-muted-foreground max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)"
-          value={comment}
+        <Field
+          ref={fieldRef}
+          text={comment}
+          onChange={updateComment}
+          disabled={speech.freezesEditor}
+          label={gt`Comment on selected text`}
+          description={gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`}
+          isTooLong={commentTooLong}
+          placeholder={speech.state.phase === "idle" ? gt`Add an optional comment...` : ""}
           // Only user input ends the question; dictation focuses the field programmatically when it lands.
-          onChange={(event) => {
-            setConfirmingDiscard(false);
-            updateComment(event.currentTarget.value);
+          // The focus moves before its button is gone, or the popup would take it.
+          onEdit={() => {
+            if (confirmingDiscard) keepEditing();
           }}
-          onPointerDown={() => flushSync(() => setConfirmingDiscard(false))}
           // Late dictation refocuses the field; keep the question in control so Enter cannot save it.
           onFocus={() => {
             if (confirmingDiscard) keepEditingRef.current?.focus();
           }}
-          onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.altKey &&
-              !event.nativeEvent.isComposing &&
-              event.keyCode !== 229
-            ) {
-              event.preventDefault();
-              if (event.metaKey || event.ctrlKey) {
-                submitAndSend();
-              } else {
-                submit();
-              }
-            }
+          onResizeStart={onResizeStart}
+          onResizeReset={onResizeReset}
+          onKey={(key, event, isListItem) => {
+            const sends = event.metaKey || event.ctrlKey;
+            if (key !== "Enter" || event.shiftKey || event.altKey || event.isComposing)
+              return false;
+            if (event.keyCode === 229 || (isListItem && !sends)) return false;
+            if (sends) submitAndSend();
+            else submit();
+            return true;
           }}
         />
       </TextFieldDictationCover>

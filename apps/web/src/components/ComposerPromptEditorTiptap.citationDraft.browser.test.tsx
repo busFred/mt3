@@ -183,10 +183,10 @@ it("keeps the citation comment open and draft intact when undoing past the comme
     .toHaveAttribute("data-prompt", expectedCitedPrompt);
 
   await userEvent.keyboard("ab");
-  await expect.element(comment).toHaveValue("ab");
+  await expect.poll(() => comment.element().textContent).toBe("ab");
 
   await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
-  await expect.element(comment).toHaveValue("");
+  await expect.poll(() => comment.element().textContent).toBe("");
   await expect.element(comment).toHaveFocus();
 
   // Undoing past the comment field's own history must not undo the unfocused composer.
@@ -200,5 +200,5 @@ it("keeps the citation comment open and draft intact when undoing past the comme
 
   // Redo in the comment field still restores the undone comment text.
   await userEvent.keyboard("{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}");
-  await expect.element(comment).toHaveValue("ab");
+  await expect.poll(() => comment.element().textContent).toBe("ab");
 });

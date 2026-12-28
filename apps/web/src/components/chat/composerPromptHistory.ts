@@ -6,9 +6,11 @@ import {
   ThreadContextRecord,
   type OrchestrationMessageContext,
 } from "@t3tools/contracts/composerContext";
+import { mapAssistantCitationComments } from "@t3tools/shared/assistantCitations";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
+  collectNamedContextReferences,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import {
@@ -161,16 +163,22 @@ export function recallableComposerPrompt(
   /** The text was never sent, so all of it is the user's own. */
   isUnsent = false,
 ): string {
-  let prompt = isUnsent ? messageText : withoutSentContext(messageText);
-
   // Chips without a record the draft can hold would render as unavailable.
-  for (const reference of collectComposerContextReferences(prompt).toReversed()) {
-    if (keptContextIds.has(reference.contextId)) continue;
-    let { start, end } = reference;
-    if (prompt[end] === " ") end += 1;
-    else if (prompt[start - 1] === " ") start -= 1;
-    prompt = prompt.slice(0, start) + prompt.slice(end);
-  }
+  const withKeptChips = (text: string) => {
+    let kept = text;
+    for (const reference of collectComposerContextReferences(kept).toReversed()) {
+      if (keptContextIds.has(reference.contextId)) continue;
+      let { start, end } = reference;
+      if (kept[end] === " ") end += 1;
+      else if (kept[start - 1] === " ") start -= 1;
+      kept = kept.slice(0, start) + kept.slice(end);
+    }
+    return kept;
+  };
+  const prompt = mapAssistantCitationComments(
+    withKeptChips(isUnsent ? messageText : withoutSentContext(messageText)),
+    withKeptChips,
+  );
 
   if (isUnsent) return prompt;
   const trimmed = trimMessageText(prompt);
@@ -217,7 +225,7 @@ export function recallComposerMessage(
   );
   // A record whose chip is gone from the text would put the chip back when written to the draft.
   const referenced = new Set<string>(
-    collectComposerContextReferences(prompt).map((reference) => reference.contextId),
+    collectNamedContextReferences(prompt).map((reference) => reference.contextId),
   );
   return {
     prompt,

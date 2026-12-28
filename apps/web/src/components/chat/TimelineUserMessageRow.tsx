@@ -21,7 +21,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import {
   replaceComposerContextReferences,
-  collectComposerContextReferences,
+  collectNamedContextReferences,
   formatComposerContextReference,
   machineFileCopyIds,
 } from "@t3tools/shared/composerContextReferences";
@@ -769,7 +769,7 @@ function UserTimelineRow({
     annotationScreenshotIds.has(image.id);
   const { carried } = row.message;
   const revertTurnCount = row.revertTurnCount;
-  const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
+  const attachmentReferences = collectNamedContextReferences(resolvedContext.text).flatMap(
     (occurrence) => {
       const record = asKnownContextRecord(resolvedContext.recordsById.get(occurrence.contextId));
       return record?.kind === "file" || record?.kind === "image"
