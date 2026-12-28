@@ -1,3 +1,4 @@
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -27,6 +28,12 @@ export interface LabelWordsEdits {
 
 /** Keeps the pencil of a label on the line of its last word. */
 export const NO_BREAK = "\u2060";
+
+/** As much of `added` as fits beside the `kept` length. The words that stand there are never cut. */
+export function wordsThatFit(added: string, kept: number, max: number): string {
+  const room = Math.max(0, max - kept);
+  return added.slice(0, splitsSurrogatePair(added, room) ? room - 1 : room);
+}
 
 const ONE_LINE = /\s*[\r\n]+\s*/g;
 
@@ -154,8 +161,8 @@ export function LabelWords({
     const caret = readCaret(field);
     if (!caret || !edits.editable()) return;
     const shown = field.textContent;
-    const room = maxLength - (shown.length - (caret.end - caret.start));
-    const added = text.replace(ONE_LINE, " ").slice(0, Math.max(0, room));
+    const kept = shown.length - (caret.end - caret.start);
+    const added = wordsThatFit(text.replace(ONE_LINE, " "), kept, maxLength);
     field.textContent = shown.slice(0, caret.start) + added + shown.slice(caret.end);
     placeCaret(field, caret.start + added.length);
     edits.write(field.textContent, isPaste);

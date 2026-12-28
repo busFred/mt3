@@ -36,6 +36,7 @@ import {
 } from "./ComposerCommandMenu";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
+import { wordsThatFit } from "./LabelWords";
 import { type MentionablePicture, useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 
@@ -115,15 +116,15 @@ function mentionOf(
 export function useNoteMentions({
   tools,
   text,
-  inWords = false,
+  wordsLimit,
   anchorRef,
   apply,
   focus,
 }: {
   tools: NoteMentionTools;
   text: string;
-  /** The text is plain: a mention becomes words and carries no address. */
-  inWords?: boolean;
+  /** The text is plain and this long at most: a mention becomes words and carries no address. */
+  wordsLimit?: number;
   anchorRef: RefObject<HTMLElement | null>;
   /** Sets the text and puts the caret in it. */
   apply: (text: string, cursor: number) => void;
@@ -161,7 +162,10 @@ export function useNoteMentions({
 
   const insert = (at: ComposerTrigger, replacement: string) => {
     const end = extendReplacementRangeForTrailingSpace(text, at.rangeEnd, replacement);
-    const next = replaceTextRange(text, at.rangeStart, end, replacement);
+    const kept = text.length - (end - at.rangeStart);
+    const added =
+      wordsLimit === undefined ? replacement : wordsThatFit(replacement, kept, wordsLimit);
+    const next = replaceTextRange(text, at.rangeStart, end, added);
     apply(next.text, next.cursor);
     state.setTrigger(detectComposerTrigger(next.text, next.cursor));
     setHighlighted({ id: null, key: null });
@@ -190,7 +194,8 @@ export function useNoteMentions({
     if (!mention) return;
     // An answer to an agent's question carries no machines.
     const asWords =
-      inWords || (item.type === "path" && item.onMachine && tools.search.answersQuestion);
+      wordsLimit !== undefined ||
+      (item.type === "path" && item.onMachine && tools.search.answersQuestion);
     if (mention.record && !asWords) tools.addRecord(mention.record);
     insert(trigger, `${asWords ? mention.words : mention.chip} `);
   });

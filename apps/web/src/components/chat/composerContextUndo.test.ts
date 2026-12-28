@@ -165,6 +165,7 @@ describe("reconcileAttachmentContextReferences", () => {
         target,
         move: { pictureIds, joins },
         imagesIn: (draft) => (draft === answer ? images : []),
+        filesIn: () => [],
         homes,
         queued: [],
         removedQueued: [],

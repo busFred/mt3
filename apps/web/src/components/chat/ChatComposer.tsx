@@ -2505,19 +2505,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ReturnType<typeof reconcileAttachmentContextReferences>,
     "filesToRemove" | "filesToRestore"
   >) => {
-    for (const fileId of filesToRemove) {
-      const files = getComposerDraft(attachmentDraftTarget)?.files ?? [];
-      const behind = files.slice(files.findIndex(({ id }) => id === fileId) + 1);
-      retainedContextPayloads.attachmentsBehind.set(fileId, new Set(behind.map(({ id }) => id)));
-      removeComposerDraftFile(attachmentDraftTarget, fileId);
-    }
-    for (const file of filesToRestore) {
-      addComposerDraftFiles(attachmentDraftTarget, [file], {
-        allowDuplicates: true,
-        addition: placeBefore(file.id),
-      });
-    }
+    for (const fileId of filesToRemove) takeFile(attachmentDraftTarget, fileId);
+    for (const file of filesToRestore) returnFile(attachmentDraftTarget, file);
   };
+  const takeFile = (target: ComposerThreadTarget, fileId: string) => {
+    const files = getComposerDraft(target)?.files ?? [];
+    const behind = files.slice(files.findIndex(({ id }) => id === fileId) + 1);
+    retainedContextPayloads.attachmentsBehind.set(fileId, new Set(behind.map(({ id }) => id)));
+    removeComposerDraftFile(target, fileId);
+  };
+  const returnFile = (target: ComposerThreadTarget, file: ComposerFileAttachment) =>
+    addComposerDraftFiles(target, [file], {
+      allowDuplicates: true,
+      addition: placeBefore(file.id),
+    });
   const readUnnamedPicturesStable = useStableCallback(() =>
     cutTakes.unnamed
       ? unnamedPictureIds({
@@ -2543,6 +2544,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? move
         : { ...move, pictureIds: move.pictureIds.filter((id) => !others.includes(id)) },
       imagesIn: picturesIn,
+      filesIn: (target) => getComposerDraft(target)?.files ?? [],
       queued: queuedAttachmentBindings,
       removedQueued: activeRemovedEditingQueuedAttachments ?? [],
       taken: retainedContextPayloads.takenPictures,
@@ -2551,6 +2553,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     for (const { id, target } of changes.imagesToRemove) takePicture(target, id);
     for (const { image, target } of changes.imagesToRestore) returnPicture(target, image);
+    for (const { id, target } of changes.filesToRemove) takeFile(target, id);
+    for (const { file, target } of changes.filesToRestore) returnFile(target, file);
     for (const id of changes.queuedIdsToRemove) onRemoveEditingQueuedAttachment(id);
     for (const attachment of changes.queuedToRestore)
       onRestoreEditingQueuedAttachment?.(attachment);

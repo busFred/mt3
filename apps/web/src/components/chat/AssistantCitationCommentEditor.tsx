@@ -49,6 +49,8 @@ export interface CitationCommentFieldHandle extends DictatedField {
   readonly focusAtEnd: () => void;
   /** Pictures that joined the message with this comment. */
   readonly newPictures: () => ReadonlyArray<string>;
+  /** Files that joined an answer with this comment, whose text does not name them. */
+  readonly hasNewFiles: () => boolean;
   /** The comment is not kept, so what joined the message with it leaves. */
   readonly discard: () => void;
 }
@@ -149,7 +151,11 @@ export function AssistantCitationCommentEditor({
     return () => onVoiceSetupOpenChange?.(false);
   }, [onVoiceSetupOpenChange, setupOpen]);
   const confirmDiscard = () => {
-    if (!assistantCitationCommentChanged(comment, citation.comment)) return false;
+    if (
+      !assistantCitationCommentChanged(comment, citation.comment) &&
+      !fieldRef.current?.hasNewFiles()
+    )
+      return false;
     flushSync(() => setConfirmingDiscard(true));
     keepEditingRef.current?.focus();
     return true;

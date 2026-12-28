@@ -896,11 +896,11 @@ git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 (`removeLabels`), so undo brings back both and redo takes both. A new picture's label stands at once and
 its description window opens before the picture is ready; what is typed there is never lost, whatever
 happens to the picture. A picture can be named again from the `@` list, where the message's pictures come
-first, and from the right-click menu of its tile, which has no entry to remove it. Expect passing tests and
-three lines:
+first, and from the right-click menu of its tile, which has no entry to remove it. "Replace picture…" there
+swaps every label of it in one undo step, also in the comments on quotes. Expect passing tests and three lines:
 
 ```bash
-vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pictures removed with the x|described while it is prepared"
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pictures removed with the x|described while it is prepared|Replace picture reaches"
 grep -n 'removeLabels(contextIds, pictureId)' apps/web/src/components/chat/ChatComposer.tsx
 grep -n 'matchPictures(pictures, pathTriggerQuery)' apps/web/src/components/chat/useComposerMenuItems.ts
 grep -n 'Name it here in the text' apps/web/src/components/chat/pictureMenu.ts
@@ -908,15 +908,16 @@ grep -n 'Name it here in the text' apps/web/src/components/chat/pictureMenu.ts
 
 **The comment on a quote is a small message box** (`CitationCommentField`): the tool row on top of it, the `@`
 list, and pasted pictures and files, which belong to the message, count in its numbers, come and go with undo
-and leave with a discarded comment. Its corner changes the size, never beyond the window, and each computer
+and leave with a discarded comment, also the files of an answer to a question, which no words name. Its corner changes the size, never beyond the window, and each computer
 remembers it. The comment stays inside the quote's link with no new field, so everything that asks what a text
 names must use `collectNamedContextReferences`, and what shows or searches a comment never shows link syntax.
 A picture's description has the `@` list and takes pasted pictures too, but only as words such as
-`picture 3`: a label is one line of plain text, also on the phones, so it has no tool row. Expect passing
+`picture 3`: a label is one line of plain text, also on the phones, so it has no tool row. Near its limit
+(`wordsThatFit`) only what is put in gets shorter, never the words that stood there. Expect passing
 tests and three files:
 
 ```bash
-vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pasted into the comment on a quote"
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "into the comment on a quote|nearly full description"
 vp test run packages/shared/src/composerContextReferences.test.ts apps/web/src/components/chat/AssistantCitationChip.browser.test.tsx
 git grep -lF 'useNoteMentions({' -- apps/web/src/components/chat ':!*OptionNoteBox*'
 ```

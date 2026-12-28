@@ -528,10 +528,17 @@ export function useComposerAttachmentIntake(input: {
       const storedIds = new Set(addedIds);
       const storedFiles = files.filter((file) => storedIds.has(file.id));
       stagedCount += committedIds.length;
-      if (storedFiles.length > 0) {
+      const references = storedFiles.map(fileContextReference);
+      if (questionAttachmentTarget && options?.note) {
+        // No words of an answer name its files, so only the note's history ties them to it.
+        options.note.notePictures(
+          references.map(({ contextId }) => contextId),
+          false,
+        );
+      } else if (references.length > 0) {
         insertedAny =
           insertAttachmentReferences(
-            storedFiles.map(fileContextReference),
+            references,
             selection,
             options?.note?.captureAttachmentInsertion(),
             options?.focus,
@@ -737,8 +744,9 @@ export function useComposerAttachmentIntake(input: {
     };
     // Capture before awaiting WSL path conversion so a failed conversion keeps the paste-time range,
     // and drop it if a fallback insert mutates promptRef before the editor flushes.
+    // Neither happens to a note: it keeps its own place.
     let pendingInsertion =
-      imageAttachmentsGetChips && !insertedAny
+      imageAttachmentsGetChips && (options?.note || !insertedAny)
         ? (options?.note ?? composerEditorRef.current)?.captureAttachmentInsertion(
             options?.replacedId,
           )
@@ -757,7 +765,7 @@ export function useComposerAttachmentIntake(input: {
       pendingInsertion = undefined;
     }
     await keepDistinctFiles(applyLocalPathFallbacks());
-    if (insertedAny) {
+    if (insertedAny && !options?.note) {
       pendingInsertion?.dispose();
       pendingInsertion = undefined;
     }
