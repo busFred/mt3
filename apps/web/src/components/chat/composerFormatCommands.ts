@@ -1,5 +1,6 @@
 import type { CommandProps, Editor, JSONContent } from "@tiptap/core";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
+import { markListsRebuilt } from "@t3tools/client-runtime/composer-editor/list-numbers";
 import { collapseShownMarkdownSource } from "@t3tools/client-runtime/composer-editor/markdown-source";
 import {
   flatToMarkdown,
@@ -102,7 +103,7 @@ export function applyComposerFormat(
   for (let index = before; index < next.childCount - after; index += 1) {
     blocks.push(next.child(index));
   }
-  tr.replaceWith(from, to, blocks);
+  markListsRebuilt(tr).replaceWith(from, to, blocks);
   const written = serializeEditorDoc(tr.doc);
   const place = (offset: number) =>
     flatToPm(

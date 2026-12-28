@@ -1,8 +1,26 @@
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { getMessages } from "gt-react";
 
 import { showContextMenuFallback } from "./contextMenuFallback";
 import { getClientSettings, subscribeClientSettings } from "./hooks/useSettings";
 import { useThreadPopoutStore } from "./threadPopoutStore";
+
+interface TextMenuRows {
+  readonly items: readonly ContextMenuItem[];
+  readonly onPick: (id: string) => void;
+}
+
+let draws = false;
+let added: (TextMenuRows & { readonly at: number }) | null = null;
+
+/**
+ * Adds rows under the menu that a right-click on text is about to open. False where the app does not
+ * draw that menu, so the caller has to open one of its own.
+ */
+export function addToTextMenu(rows: TextMenuRows): boolean {
+  if (draws) added = { ...rows, at: performance.now() };
+  return draws;
+}
 
 /**
  * Draws the desktop app's own menu of text fields, links and pictures in the VS Code-like layout, so
@@ -17,18 +35,22 @@ export function startTextMenu(): void {
     const popout = useThreadPopoutStore
       .getState()
       .popouts.find(({ name }) => name === threadPopoutName);
+    const own = added && performance.now() - added.at < 1_000 ? added : null;
+    added = null;
     if (threadPopoutName !== null && !popout) return;
     const itemId = await showContextMenuFallback(
-      items,
+      own
+        ? [...items, ...own.items.map((item, index) => ({ ...item, separatorBefore: index === 0 }))]
+        : items,
       position,
       source,
       m,
       undefined,
       popout?.window ?? window,
     );
-    if (itemId !== null) await bridge.chooseFromTextMenu?.({ menuId, itemId });
+    if (own?.items.some(({ id }) => id === itemId)) own.onPick(itemId!);
+    else if (itemId !== null) await bridge.chooseFromTextMenu?.({ menuId, itemId });
   });
-  let draws = false;
   const tell = () => {
     const next = getClientSettings().layoutMode === "vscode";
     if (next === draws) return;

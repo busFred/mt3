@@ -109,6 +109,7 @@ import {
   ComposerTaskListExtension,
   flatToMarkdown,
   flatToPm,
+  joinCompatibleLists,
   markdownToFlat,
   pmToFlat,
   renumberFollowingItems,
@@ -140,6 +141,10 @@ import {
 } from "@t3tools/client-runtime/composer-editor/draft-pictures";
 import { ComposerLinkExtension } from "@t3tools/client-runtime/composer-editor/links";
 import {
+  ComposerListNumbersExtension,
+  hasNewListNumbers,
+} from "@t3tools/client-runtime/composer-editor/list-numbers";
+import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
   type ComposerHistoryStep,
@@ -167,6 +172,7 @@ import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
 import { inlineMarkdownLinks } from "@t3tools/shared/inlineLinks";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { ComposerLinks } from "./chat/ComposerLinks";
+import { ListNumberWindow, useListNumberMenu } from "./chat/ComposerListNumbers";
 import { WorkspaceEntryTooltip } from "./chat/WorkspaceEntryIcon";
 import { SavedSecretChip } from "./chat/SavedSecretChip";
 import { FileTagChipContent } from "./chat/FileTagChip";
@@ -766,13 +772,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       if (sent) editor.view.focus();
       return;
     }
-    // Cite ends the text with a space after the chip; typing before it glues the words to the citation.
-    // Mid-text, skipping the space would glue them to the next word instead.
-    const end = pos + current.nodeSize;
-    const { doc } = editor.state;
-    const trailingSpace =
-      doc.textBetween(end, end + 1) === " " && doc.resolve(end).end() === end + 1;
-    const caret = trailingSpace ? end + 1 : end;
+    const caret = caretBehindChip(editor.state.doc, pos);
     // The send's controlled rewrite may still be pending; emitting this caret move would restore the old prompt.
     editor.chain().setMeta(SILENT_SELECTION_META, sent).focus(caret).run();
   };
@@ -829,6 +829,16 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       />
     </NodeViewWrapper>
   );
+}
+
+/**
+ * A new chip at the end of a line has a space after it; typing before that glues the words to the
+ * chip. Mid-text, skipping the space would glue them to the next word instead.
+ */
+function caretBehindChip(doc: ProseMirrorNode, pos: number): number {
+  const end = pos + doc.nodeAt(pos)!.nodeSize;
+  const isLastSpace = doc.resolve(end).end() === end + 1 && doc.textBetween(end, end + 1) === " ";
+  return isLastSpace ? end + 1 : end;
 }
 
 const ComposerContextReferenceExtension = Node.create({
@@ -921,6 +931,15 @@ function ComposerContextReferenceNodeView({
       retirePicture?.(attrs.contextId);
     },
     focusText: () => editor.view.focus(),
+    focusBehind: () => {
+      const pos = getPos();
+      editor.view.focus();
+      if (pos === undefined) return;
+      const { tr } = editor.state;
+      tr.setSelection(TextSelection.create(tr.doc, caretBehindChip(tr.doc, pos)));
+      editor.view.dispatch(tr);
+      revealCaretOnceDrawn(editor);
+    },
   };
   return (
     <NodeViewWrapper
@@ -972,7 +991,14 @@ function listMarkerInputRule(find: RegExp, listType: "bulletList" | "orderedList
           listType === "orderedList" ? { start: Number.parseInt(marker, 10) || 1 } : {},
         )
         .updateAttributes("listItem", { marker, space });
-      (carried ? command.insertContent(carried) : command).run();
+      (carried ? command.insertContent(carried) : command)
+        .command(({ tr }) => {
+          const list = tr.selection.$from.before(1);
+          joinCompatibleLists(tr, list + tr.doc.nodeAt(list)!.nodeSize);
+          joinCompatibleLists(tr, list);
+          return true;
+        })
+        .run();
       return undefined;
     },
   });
@@ -1370,6 +1396,8 @@ const ComposerUndoGroupingExtension = Extension.create<
       });
     }
     next(transaction);
+    // The new numbers are an undo step of their own, which the next change must not join.
+    if (hasNewListNumbers(this.editor.state)) this.storage.previous = "other";
   },
 });
 
@@ -1480,6 +1508,7 @@ function createComposerExtensions(richText: boolean) {
                   },
                 }),
           ),
+          ComposerListNumbersExtension,
           ComposerTaskListExtension,
           ComposerTaskItemExtension.extend({
             addInputRules() {
@@ -2842,10 +2871,22 @@ function ComposerPromptEditorTiptapInner(
         readSnapshot();
         return selectionRangeRef.current;
       },
-      captureAttachmentInsertion: (replacedId) =>
-        editor
-          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current, replacedId)
-          : undefined,
+      captureAttachmentInsertion: (replacedId) => {
+        if (!editor) return undefined;
+        const insertion = captureComposerAttachmentInsertion(
+          editor,
+          () => appliedDraftKeyRef.current,
+          replacedId,
+        );
+        return {
+          ...insertion,
+          insert: (...added) => {
+            const inserted = insertion.insert(...added);
+            if (inserted) revealCaretOnceDrawn(editor);
+            return inserted;
+          },
+        };
+      },
       format: (format) => {
         if (!editor) return;
         applyComposerFormat(editor, format, (markdown) =>
@@ -2935,6 +2976,8 @@ function ComposerPromptEditorTiptapInner(
     [editor, focusAt, isKnownModel, literalText, readSnapshot, skillLabelFor],
   );
 
+  const listNumbers = useListNumberMenu();
+
   const handleCopyCut = (event: React.ClipboardEvent<HTMLElement>, cut: boolean) => {
     const build = buildContextClipboardFragment;
     if (!editor || (cut && !editor.isEditable) || isInOwnWindow(event)) return;
@@ -2977,6 +3020,10 @@ function ComposerPromptEditorTiptapInner(
             <EditorContent
               editor={editor}
               className="col-start-1 row-start-1"
+              onContextMenu={(event) => {
+                if (editor && richText && !isInOwnWindow(event))
+                  listNumbers.openMenu(editor, event);
+              }}
               onKeyDown={(event) => {
                 if (
                   event.key === "Control" ||
@@ -2994,6 +3041,7 @@ function ComposerPromptEditorTiptapInner(
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
             {editor && richText ? <ComposerLinks editor={editor} /> : null}
+            {editor ? <ListNumberWindow editor={editor} place={listNumbers} /> : null}
             {isEmpty && (contextRecords.size === 0 || !draftKey) && placeholder ? (
               <div
                 dir="auto"
@@ -3125,6 +3173,13 @@ function revealCaretInEditor(editor: TiptapEditor): void {
   const top = box.top + parseFloat(style.paddingTop);
   if (caret.bottom > bottom) scroller.scrollTop += caret.bottom - bottom;
   else if (caret.top < top) scroller.scrollTop -= top - caret.top;
+}
+
+/** A chip gets its size with React's next commit. */
+function revealCaretOnceDrawn(editor: TiptapEditor): void {
+  editor.view.dom.ownerDocument.defaultView?.requestAnimationFrame(() => {
+    if (!editor.isDestroyed) revealCaretInEditor(editor);
+  });
 }
 
 function isTextNode(node: ChildNode | null): node is Text {

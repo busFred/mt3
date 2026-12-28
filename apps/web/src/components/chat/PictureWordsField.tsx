@@ -1,6 +1,7 @@
 import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
 import { type ClipboardEvent, type KeyboardEvent, type RefObject, use } from "react";
 
+import { cn } from "../../lib/utils";
 import { Textarea } from "../ui/textarea";
 import { type OptionNoteTools, OptionNoteToolsContext } from "./OptionNoteBox";
 import { type NoteMentions, useNoteMentions } from "./useNoteMentions";
@@ -11,7 +12,10 @@ interface PictureWordsFieldProps {
   words: string;
   onChange: (words: string) => void;
   /** Pasted here, so they belong to the message and the words only name them. */
-  onNewPictures: (contextIds: ReadonlyArray<string>) => void;
+  onNewPictures: (
+    contextIds: ReadonlyArray<string>,
+    movePictures: OptionNoteTools["onMovePictures"],
+  ) => void;
   onSave: () => void;
 }
 
@@ -34,8 +38,7 @@ function FieldWithMentions({
 }: PictureWordsFieldProps & { tools: OptionNoteTools }) {
   const { inputRef, words, onChange, onNewPictures } = props;
   const set = (next: string, cursor: number) => {
-    if (next.length > PICTURE_WORDS_MAX_CHARS) return;
-    onChange(next);
+    onChange(next.slice(0, PICTURE_WORDS_MAX_CHARS));
     inputRef.current?.ownerDocument.defaultView?.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(cursor, cursor);
@@ -57,7 +60,10 @@ function FieldWithMentions({
     tools.nameNewPictures(pictures, (named) => {
       const before = value.slice(0, selectionStart).replace(/(\S)$/u, "$1 ");
       const inserted = `${before}${named.map((picture) => picture.words).join(", ")}`;
-      onNewPictures(named.flatMap(({ contextId, isNew }) => (isNew ? [contextId] : [])));
+      onNewPictures(
+        named.flatMap(({ contextId, isNew }) => (isNew ? [contextId] : [])),
+        tools.onMovePictures,
+      );
       set(
         `${inserted}${value.slice(selectionEnd).replace(/^(?=[\p{L}\p{N}])/u, " ")}`,
         inserted.length,
@@ -116,6 +122,20 @@ function Field({
         onKeyDown={onKeyDown}
         {...(onPaste && { onPaste })}
       />
+      {words.length >= PICTURE_WORDS_MAX_CHARS * 0.8 ? (
+        <span
+          className={cn(
+            "self-end text-xs tabular-nums",
+            words.length >= PICTURE_WORDS_MAX_CHARS
+              ? "text-destructive-foreground"
+              : words.length >= PICTURE_WORDS_MAX_CHARS * 0.9
+                ? "text-warning-foreground"
+                : "text-muted-foreground",
+          )}
+        >
+          {words.length.toLocaleString("en-US")} / {PICTURE_WORDS_MAX_CHARS.toLocaleString("en-US")}
+        </span>
+      ) : null}
       {mentions?.menu}
     </>
   );

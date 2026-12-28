@@ -1469,12 +1469,45 @@ tests:
 vp test run apps/web/src/components/chat/composerFormatFit.test.ts apps/web/src/components/chat/composerBlockFormat.test.ts apps/web/src/components/chat/ComposerFormatBar.browser.test.tsx
 ```
 
+**Numbered lists number themselves, in an undo step of their own:** taking an item out, or its number off, closes
+the gap, a list that lost its first item starts where it did, and one undo gives only the old numbers back. A
+number someone typed stays. A right-click on a list offers **Continue the list above**, **Start again at 1**
+and **Start at another number…**, under the desktop app's own rows for text; in a browser only on the number, so
+the browser keeps its menu for words. Lists in the message box have no margins: a gap is only where a line was
+left empty, and the blank line Markdown needs after a list is written but not shown. Expect passing tests and
+no line:
+
+```bash
+vp test run apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx -t "renumbers a list|joins a typed item"
+grep -nE '^\.composer-tiptap (ul|ol),$' apps/web/src/index.css
+```
+
+**The small pictures above the text stand in the order of their numbers,** the ones the text does not name last,
+also those of a queued message being edited. They fill their rows and scroll inside two and a half
+(`ComposerThumbnailRows`). A code block in the message box has the chat's button for line wrap, for that block
+only and not remembered. Expect two uses and one line:
+
+```bash
+grep -n '<ComposerThumbnailRows>' apps/web/src/components/chat/ChatComposer.tsx
+grep -n 'Disable line wrap' apps/web/src/components/chat/ComposerCodeBlockNodeView.tsx
+```
+
+**A key press never draws the whole message box anew.** The React Compiler skips a component in which a function
+reads one declared after it, and then every label and small picture is drawn on each key. Expect a passing test:
+
+```bash
+vp test run apps/web/src/reactCompilerCoverage.test.ts
+```
+
 **A picture keeps the words it was put on:** marked words become the label of a pasted, dropped or
 attached picture (of the first, when there are several), before and after sending. Its click opens a small
 window with the picture, Description, Replace picture…, Remove and Save, without explaining text. A
 picture put over a marked label takes over the words, and one undo brings the old picture back. The words
-may be 500 characters long, wrap in a field that grows and can be dragged larger, and stand in full in the
-message box and the sent message; only a long file name is cut. Opening the picture large, or a click
+may be 4,000 characters long (`PICTURE_WORDS_MAX_CHARS`, also in the pattern that reads a label), with a count
+below the field from 80 percent on; a longer paste keeps what fits. They wrap in a field that grows and can
+be dragged larger, and stand in full in the message box and the sent message; only a long file name is cut.
+Apps from before read 512 characters and take a longer label for ordinary text. After Save or Enter the caret
+stands behind the label, in sight. Opening the picture large, or a click
 elsewhere, never loses what was typed; Escape leaves the old words. A file
 name that is only an id reads "Picture 1". The agent reads the words and the picture's number, and gets the
 pictures in that order. In the answer to a question too, where the agent reads the words and which attached

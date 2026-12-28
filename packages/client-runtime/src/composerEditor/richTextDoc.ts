@@ -806,7 +806,7 @@ function paragraphText(node: ProseMirrorNode): string {
 }
 
 /** Rebuilding from Markdown merges adjacent lists of one type whose markers share a delimiter. */
-function joinCompatibleLists(tr: Transaction, pos: number): void {
+export function joinCompatibleLists(tr: Transaction, pos: number): void {
   const $pos = tr.doc.resolve(pos);
   const before = $pos.nodeBefore;
   const after = $pos.nodeAfter;
@@ -1518,7 +1518,11 @@ function appendInlineRuns(
   }
 }
 
-const LIST_NODE_NAMES = new Set(["taskList", "bulletList", "orderedList"]);
+export const LIST_NODE_NAMES: ReadonlySet<string> = new Set([
+  "taskList",
+  "bulletList",
+  "orderedList",
+]);
 const LIST_ITEM_NODE_NAMES = new Set(["taskItem", "listItem"]);
 
 // Tiptap leaves indent and marker attributes unchanged when moving items; rebuilding would undo the move.
@@ -1568,18 +1572,24 @@ export function renumberFollowingItems(
   list.forEach((child, _, childIndex) => {
     if (childIndex > index) {
       previous = nextOrderedMarkerText(previous);
-      if (child.attrs.marker !== previous) {
-        const attrs = { ...child.attrs, marker: previous };
-        tr.setNodeMarkup(pos, undefined, attrs);
-        const shift =
-          itemContentColumn(child.type.name, attrs) -
-          itemContentColumn(child.type.name, child.attrs);
-        // A narrower marker leaves them in place: they still nest, and moving left can un-nest them.
-        if (shift > 0) shiftNestedItems(tr, child, pos, itemIndent(child.attrs), shift);
-      }
+      if (child.attrs.marker !== previous) setItemMarker(tr, pos, child, previous);
     }
     pos += child.nodeSize;
   });
+}
+
+export function setItemMarker(
+  tr: Transaction,
+  pos: number,
+  item: ProseMirrorNode,
+  marker: string,
+): void {
+  const attrs = { ...item.attrs, marker };
+  tr.setNodeMarkup(pos, undefined, attrs);
+  const shift =
+    itemContentColumn(item.type.name, attrs) - itemContentColumn(item.type.name, item.attrs);
+  // A narrower marker leaves them in place: they still nest, and moving left can un-nest them.
+  if (shift > 0) shiftNestedItems(tr, item, pos, itemIndent(item.attrs), shift);
 }
 
 function itemIndent(attrs: ProseMirrorNode["attrs"]): string {

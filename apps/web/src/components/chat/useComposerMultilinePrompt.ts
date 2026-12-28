@@ -4,6 +4,8 @@ import { observeResize } from "../../lib/observeResize";
 function measureComposerMultilinePrompt(body: HTMLElement): boolean | null {
   const editor = body.querySelector<HTMLElement>('[data-testid="composer-editor"]');
   if (!editor || editor.clientWidth === 0) return null;
+  // Measuring every line of a long text takes milliseconds on each key press.
+  if (editor.childElementCount > 1) return true;
 
   const bodyStyle = getComputedStyle(body);
   const expandedWidth =

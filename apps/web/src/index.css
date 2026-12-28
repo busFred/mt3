@@ -2374,9 +2374,7 @@ code {
 .chat-markdown ol,
 .chat-markdown blockquote,
 .chat-markdown pre,
-.chat-markdown .chat-markdown-table-container,
-.composer-tiptap ul,
-.composer-tiptap ol {
+.chat-markdown .chat-markdown-table-container {
   margin: 0.65rem 0;
 }
 

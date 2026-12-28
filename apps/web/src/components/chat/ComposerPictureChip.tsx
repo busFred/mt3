@@ -12,7 +12,7 @@ import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
-import { OptionNoteToolsContext } from "./OptionNoteBox";
+import type { OptionNoteTools } from "./OptionNoteBox";
 import { PictureWordsField } from "./PictureWordsField";
 import { picturesToDescribeAtom } from "./picturesToDescribe";
 
@@ -26,6 +26,8 @@ export interface ComposerLabelEdits {
   readonly select: () => void;
   readonly remove: () => void;
   readonly focusText: () => void;
+  /** Puts the caret behind the label and scrolls to it. */
+  readonly focusBehind: () => void;
 }
 
 /** The label of a picture in the message box. It opens a small window for its words and picture. */
@@ -69,8 +71,9 @@ export function ComposerPictureChip({
   const chipRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const tools = use(OptionNoteToolsContext);
   const newPicturesRef = useRef<ReadonlyArray<string>>([]);
+  // From the open window: reading the tools here would draw every label anew on each key press.
+  const movePicturesRef = useRef<OptionNoteTools["onMovePictures"]>(null);
   const takeNewPictures = () => {
     const taken = newPicturesRef.current;
     newPicturesRef.current = [];
@@ -84,7 +87,9 @@ export function ComposerPictureChip({
       edits?.rename(next || label, newPictures);
     }
   };
+  const savedRef = useRef(false);
   const save = () => {
+    savedRef.current = true;
     rename();
     setOpen(false);
   };
@@ -126,7 +131,7 @@ export function ComposerPictureChip({
             if (!next && reason !== "escape-key") rename();
             const dropped = next ? [] : takeNewPictures();
             if (dropped.length > 0)
-              tools?.onMovePictures({ pictureIds: dropped, joins: false }, "");
+              movePicturesRef.current?.({ pictureIds: dropped, joins: false }, "");
             setOpen(next, reason === "escape-key");
           }}
         >
@@ -146,7 +151,9 @@ export function ComposerPictureChip({
               return input;
             }}
             finalFocus={() => {
-              if (!hidden) edits.focusText();
+              const saved = savedRef.current;
+              savedRef.current = false;
+              if (!hidden) (saved ? edits.focusBehind : edits.focusText)();
               return false;
             }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -191,7 +198,8 @@ export function ComposerPictureChip({
                       setWords(next);
                       edits.typing(next);
                     }}
-                    onNewPictures={(contextIds) => {
+                    onNewPictures={(contextIds, movePictures) => {
+                      movePicturesRef.current = movePictures;
                       newPicturesRef.current = [...newPicturesRef.current, ...contextIds];
                     }}
                     onSave={save}
@@ -252,7 +260,8 @@ export function ComposerPictureChip({
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
                 if (!file) return;
-                save();
+                rename();
+                setOpen(false);
                 edits.select();
                 replacePicture?.(file);
               }}
