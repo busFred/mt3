@@ -297,7 +297,6 @@ export function useComposerContextImport(input: {
     if (stagedImage && retainedPictures.takenPictures.has(contextId)) {
       retainedPictures.takenPictures.set(contextId, {
         image: stagedImage,
-        target: attachmentDraftTarget,
       });
       return;
     }

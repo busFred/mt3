@@ -2334,13 +2334,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onMovePicturesStable = useStableCallback((move: DraftPictureMove) => {
     const changes = movePictures({
       move,
-      images: composerImages,
+      imagesIn: (target) => getComposerDraft(target)?.images ?? [],
       queued: queuedAttachmentBindings,
       removedQueued: activeRemovedEditingQueuedAttachments ?? [],
       taken: retainedContextPayloads.takenPictures,
+      homes: retainedContextPayloads.pictureHomes,
       target: attachmentDraftTarget,
     });
-    swapPictures({ imagesToRemove: changes.imagesToRemove, imagesToRestore: [] });
+    for (const { id, target } of changes.imagesToRemove) removeComposerDraftImage(target, id);
     for (const { image, target } of changes.imagesToRestore) {
       const shown = image.previewUrl
         ? cloneComposerImageForRetry(image)
@@ -4165,16 +4166,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
 
-  const retirePictures = (
-    replaced: ReadonlyArray<string>,
-    added: ReadonlyArray<ComposerContextReference>,
-  ) => {
+  const retirePictures = (replaced: ReadonlyArray<string>) => {
     const inNotes = new Set(
       Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
     );
     const { images, queuedIds } = retireReplacedPictures({
       replaced: replaced.filter((contextId) => !inNotes.has(contextId)),
-      added,
       prompt: promptRef.current,
       images: composerImagesRef.current,
       queued: activeEditingQueuedAttachments ?? [],
@@ -4200,7 +4197,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (isLiteralPendingAnswer || references.some(({ kind }) => kind !== "image")) return false;
       if (attachmentTargetKeyRef.current !== attachmentTargetKey) return false;
       if (!pendingInsertion?.insert(references, arrive)) return false;
-      retirePictures(pendingInsertion.replacedPictures(), references);
+      retirePictures(pendingInsertion.replacedPictures());
       return true;
     }
     return insertAttachmentReferencesForDraft({
@@ -4209,7 +4206,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       references,
       insertReferences: () => {
         if (pendingInsertion?.insert(references, arrive)) {
-          retirePictures(pendingInsertion.replacedPictures(), references);
+          retirePictures(pendingInsertion.replacedPictures());
           return true;
         }
         composerEditorRef.current?.notePictures(newPictureIds, true);
@@ -4443,9 +4440,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
-  const retirePictureStable = useStableCallback((contextId: string) =>
-    retirePictures([contextId], []),
-  );
+  const retirePictureStable = useStableCallback((contextId: string) => retirePictures([contextId]));
   const replacePictureStable = useStableCallback(
     (file: File) => void addComposerAttachments([file], { describe: false }),
   );

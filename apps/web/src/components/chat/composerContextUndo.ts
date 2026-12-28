@@ -42,18 +42,26 @@ export interface RetainedAttachmentContextPayloads {
   files: Map<string, ComposerFileAttachment>;
   previewAnnotations: Map<string, RetainedPreviewAnnotation>;
   /** Pictures that took the place of another, and those they replaced. Undo swaps them back. */
-  swappedImages: Map<string, ComposerImageAttachment | null>;
+  swappedImages: Map<string, SwappedPicture>;
   /** Queued images brought back because their chip reappeared. */
-  restoredQueuedImageIds: Set<string>;
+  restoredQueuedImageIds: Map<string, ComposerHistoryStep>;
   /** Pictures that left with a deletion or undo of their own, by context id. */
   takenPictures: Map<string, TakenPicture>;
+  /** The draft or answer a picture left or joined. Answers share one undo history. */
+  pictureHomes: Map<string, ComposerThreadTarget>;
   /** Pasted pictures without a label that are still on their way, by context id. */
   arrivingPictures: Set<string>;
 }
 
+/** A picture that left with its label, and the way through the history that takes it again. */
+interface SwappedPicture {
+  readonly image: ComposerImageAttachment;
+  readonly leavesWith: ComposerHistoryStep;
+}
+
 /** Null while the picture is still on its way, or was gone already. */
 export type TakenPicture =
-  | { readonly image: ComposerImageAttachment; readonly target: ComposerThreadTarget }
+  | { readonly image: ComposerImageAttachment }
   | { readonly queued: ChatAttachment }
   | null;
 
@@ -82,8 +90,9 @@ function createRetainedContextPayloads(): RetainedContextPayloads {
     files: new Map(),
     previewAnnotations: new Map(),
     swappedImages: new Map(),
-    restoredQueuedImageIds: new Set(),
+    restoredQueuedImageIds: new Map(),
     takenPictures: new Map(),
+    pictureHomes: new Map(),
     arrivingPictures: new Set(),
   };
 }
@@ -147,20 +156,26 @@ export function reconcileAttachmentContextReferences(input: {
       (contextId) => !input.referencedContextIds.has(contextId),
     ),
   );
+  // What an undo brings back leaves again with the redo, and what an edit or a redo brings back
+  // with the undo. The other way only takes the label.
+  const leavesWith = change?.history === "undo" ? "redo" : "undo";
   const losesPicture = (contextId: string) =>
     change?.named === true && !fromHistory && lostNames.has(contextId);
   const liveImages = new Map(
     input.images.map((image) => [imageContextReference(image).contextId, image]),
   );
   const imagesToRemove = [...liveImages].flatMap(([contextId, image]) => {
-    if (!losesPicture(contextId) && !(fromHistory && swappedImages.has(contextId))) return [];
+    const swapped = fromHistory && swappedImages.get(contextId)?.leavesWith === change.history;
+    if (!losesPicture(contextId) && !swapped) return [];
     if (input.referencedContextIds.has(contextId)) return [];
-    swappedImages.set(contextId, image);
+    swappedImages.set(contextId, { image, leavesWith: change?.history ?? "redo" });
     return [image.id];
   });
   const imagesToRestore = [...input.referencedContextIds].flatMap((contextId) => {
-    const image = liveImages.has(contextId) ? null : swappedImages.get(contextId);
-    return image ? [image] : [];
+    const swapped = liveImages.has(contextId) ? undefined : swappedImages.get(contextId);
+    if (!swapped) return [];
+    swappedImages.set(contextId, { ...swapped, leavesWith });
+    return [swapped.image];
   });
   const liveFileContextIds = new Set<string>(
     input.files.map((file) => fileContextReference(file).contextId),
@@ -185,15 +200,13 @@ export function reconcileAttachmentContextReferences(input: {
   const queuedAttachmentIdsToRemove = (input.queuedAttachments ?? []).flatMap((entry) => {
     if (entry.contextIds.length === 0 || isReferenced(entry)) return [];
     if (isQueuedFileAttachment(entry.attachment)) return [entry.attachment.id];
-    // Undo or redo takes away a chip whose return had brought the image back.
-    const wasRestored = restoredImageIds.delete(entry.attachment.id);
-    return (wasRestored && fromHistory) || entry.contextIds.some(losesPicture)
-      ? [entry.attachment.id]
-      : [];
+    const swapped = fromHistory && restoredImageIds.get(entry.attachment.id) === change.history;
+    return swapped || entry.contextIds.some(losesPicture) ? [entry.attachment.id] : [];
   });
   const queuedAttachmentsToRestore = (input.removedQueuedAttachments ?? []).flatMap((entry) => {
     if (!isReferenced(entry)) return [];
-    if (isQueuedImageAttachment(entry.attachment)) restoredImageIds.add(entry.attachment.id);
+    if (isQueuedImageAttachment(entry.attachment))
+      restoredImageIds.set(entry.attachment.id, leavesWith);
     return [entry.attachment];
   });
 
@@ -256,38 +269,46 @@ export function unnamedPictureIds(input: {
 /** What the draft loses or gets back when pictures leave or join it with a change of their own. */
 export function movePictures(input: {
   move: DraftPictureMove;
-  images: ReadonlyArray<ComposerImageAttachment>;
+  imagesIn: (target: ComposerThreadTarget) => ReadonlyArray<ComposerImageAttachment>;
   queued: ReadonlyArray<QueuedAttachmentContextBinding>;
   removedQueued: ReadonlyArray<QueuedAttachmentContextBinding>;
   taken: RetainedAttachmentContextPayloads["takenPictures"];
-  /** The draft or answer that holds the images. Answers share one undo history. */
+  homes: RetainedAttachmentContextPayloads["pictureHomes"];
+  /** The draft or answer that is shown. */
   target: ComposerThreadTarget;
 }): {
-  imagesToRemove: string[];
+  imagesToRemove: Array<{ id: string; target: ComposerThreadTarget }>;
   imagesToRestore: Array<{ image: ComposerImageAttachment; target: ComposerThreadTarget }>;
   queuedIdsToRemove: string[];
   queuedToRestore: ChatAttachment[];
 } {
-  const { move, images, queued, removedQueued, taken, target } = input;
-  const imagesToRemove: string[] = [];
+  const { move, imagesIn, queued, removedQueued, taken, homes } = input;
+  const imagesToRemove: ReturnType<typeof movePictures>["imagesToRemove"] = [];
   const imagesToRestore: ReturnType<typeof movePictures>["imagesToRestore"] = [];
   const queuedIdsToRemove: string[] = [];
   const queuedToRestore: ChatAttachment[] = [];
   const isPicture = (id: string) => (entry: QueuedAttachmentContextBinding) =>
     entry.attachment.id === id || entry.contextIds.some((contextId) => contextId === id);
   for (const id of move.pictureIds) {
+    const pictureIn = (target: ComposerThreadTarget) =>
+      imagesIn(target).find((entry) => imageContextReference(entry).contextId === id);
+    // The pictures of an answer can move to the message when its question ends.
+    const moved = !move.joins && pictureIn(input.target) !== undefined;
+    const home = (moved ? undefined : homes.get(id)) ?? input.target;
+    homes.set(id, home);
     if (move.joins) {
       const picture = taken.get(id);
       taken.delete(id);
-      if (picture && "image" in picture) imagesToRestore.push(picture);
+      if (picture && "image" in picture)
+        imagesToRestore.push({ image: picture.image, target: home });
       else if (picture && removedQueued.some(isPicture(id))) queuedToRestore.push(picture.queued);
       continue;
     }
-    const image = images.find((entry) => imageContextReference(entry).contextId === id);
+    const image = pictureIn(home);
     const attachment = queued.find(isPicture(id))?.attachment;
-    if (image) imagesToRemove.push(image.id);
+    if (image) imagesToRemove.push({ id: image.id, target: home });
     else if (attachment) queuedIdsToRemove.push(attachment.id);
-    taken.set(id, image ? { image, target } : attachment ? { queued: attachment } : null);
+    taken.set(id, image ? { image } : attachment ? { queued: attachment } : null);
   }
   return { imagesToRemove, imagesToRestore, queuedIdsToRemove, queuedToRestore };
 }
@@ -295,7 +316,6 @@ export function movePictures(input: {
 /** Which pictures leave the draft with their label, noted so that undo can swap them back. */
 export function retireReplacedPictures(input: {
   replaced: ReadonlyArray<string>;
-  added: ReadonlyArray<{ readonly contextId: string }>;
   prompt: string;
   images: ReadonlyArray<ComposerImageAttachment>;
   queued: ReadonlyArray<{
@@ -308,8 +328,9 @@ export function retireReplacedPictures(input: {
   const named = new Set(collectInlineContextIds(input.prompt));
   const gone = new Set(input.replaced.filter((contextId) => !named.has(contextId)));
   const images = input.images.filter((image) => gone.has(imageContextReference(image).contextId));
-  for (const image of images) input.swapped.set(imageContextReference(image).contextId, image);
-  for (const { contextId } of input.added) input.swapped.set(contextId, null);
+  for (const image of images) {
+    input.swapped.set(imageContextReference(image).contextId, { image, leavesWith: "redo" });
+  }
   const queuedIds = input.queued.flatMap(({ attachment, contextIds }) =>
     attachment.type === "image" &&
     contextIds?.length &&
