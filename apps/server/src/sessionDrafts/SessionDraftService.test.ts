@@ -382,3 +382,64 @@ it.effect("keeps a refused draft without its time, and can send it later", () =>
     );
   }).pipe(Effect.provide(makeLayer())),
 );
+
+it.effect("keeps unsent text for the other computers and refuses a box that is behind", () =>
+  Effect.gen(function* () {
+    const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const threadId = yield* createThread("unsent");
+    const [first, second] = [yield* upload("one.txt"), yield* upload("two.txt")];
+    const keptFiles = Effect.gen(function* () {
+      const folder = path.join(stateDir, "drafts");
+      const [kept] = yield* fileSystem.readDirectory(folder);
+      return kept === undefined ? [] : yield* fileSystem.readDirectory(path.join(folder, kept));
+    });
+    const save = { threadId, writer: "laptop", attachments: [] };
+
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        assert.isUndefined(
+          Option.getOrThrow(yield* drafts.subscribe(threadId).pipe(Stream.runHead)).unsent,
+        );
+        const files = { ...save, attachments: [first, second] };
+        yield* drafts.saveUnsent({ ...files, revision: 0, text: "Half a" });
+        // The box keeps its uploads, and the next pause sends only the text.
+        assert.isTrue(yield* fileSystem.exists(path.join(attachmentsDir, `${first.id}.txt`)));
+        yield* fileSystem.remove(path.join(attachmentsDir, `${second.id}.txt`));
+        yield* drafts.saveUnsent({ ...files, revision: 1, text: "Half a sentence" });
+        const behind = yield* drafts
+          .saveUnsent({ ...save, writer: "desktop", revision: 1, text: "Other" })
+          .pipe(Effect.flip);
+        assert.strictEqual(behind.reason, "changed");
+      }),
+    );
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const { unsent, text, attachments } = yield* drafts.openUnsent({ threadId });
+        assert.deepInclude(unsent, { revision: 2, writer: "laptop", isEmpty: false });
+        assert.strictEqual(text, "Half a sentence");
+        assert.deepStrictEqual(
+          attachments.map(({ name }) => name),
+          ["one.txt", "two.txt"],
+        );
+        assert.notInclude(
+          attachments.map(({ id }) => id),
+          first.id,
+        );
+        yield* drafts.saveUnsent({ ...save, revision: 2, text: "One", attachments: [first] });
+        assert.deepStrictEqual(yield* keptFiles, [`${first.id}.txt`]);
+        const emptied = yield* drafts.saveUnsent({ ...save, revision: 3, text: "" });
+        assert.deepInclude(emptied, { revision: 4, isEmpty: true });
+        assert.deepStrictEqual(yield* keptFiles, []);
+        yield* drafts.saveUnsent({ ...save, revision: 4, text: "Again" });
+        yield* drafts.deleteForThread(threadId);
+        assert.isUndefined(
+          Option.getOrThrow(yield* drafts.subscribe(threadId).pipe(Stream.runHead)).unsent,
+        );
+      }),
+    );
+  }).pipe(Effect.provide(makeLayer())),
+);

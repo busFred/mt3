@@ -11,6 +11,10 @@ import type {
   SessionDraftSendNowInput,
   SessionDraftSendNowResult,
   SessionDraftSetTimeInput,
+  SessionUnsent,
+  SessionUnsentOpenInput,
+  SessionUnsentOpenResult,
+  SessionUnsentSaveInput,
 } from "@t3tools/contracts/sessionDrafts";
 import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -93,6 +97,13 @@ export class SessionDraftService extends Context.Service<
     readonly remove: (
       input: SessionDraftRemoveInput,
     ) => Effect.Effect<SessionDraftRemoveResult, SessionDraftError>;
+    /** Replaces what the box held. A box based on an older revision is refused as `changed`. */
+    readonly saveUnsent: (
+      input: SessionUnsentSaveInput,
+    ) => Effect.Effect<SessionUnsent, SessionDraftError>;
+    readonly openUnsent: (
+      input: SessionUnsentOpenInput,
+    ) => Effect.Effect<SessionUnsentOpenResult, SessionDraftError>;
     readonly deleteForThread: (threadId: ThreadId) => Effect.Effect<void, SessionDraftError>;
   }
 >()("t3/sessionDrafts/SessionDraftService") {}
@@ -108,10 +119,20 @@ interface ListRow {
   readonly createdAt: string;
 }
 
-interface DraftRow extends ListRow {
+interface StoredContent {
   readonly text: string;
   readonly contextJson: string | null;
   readonly attachmentsJson: string;
+}
+
+interface UnsentRow extends StoredContent {
+  readonly folder: string;
+  readonly writer: string;
+  readonly revision: number;
+  readonly updatedAt: string;
+}
+
+interface DraftRow extends ListRow, StoredContent {
   readonly attempt: number;
 }
 
@@ -131,6 +152,13 @@ const toDraft = ({ sendingAt, ...row }: ListRow): SessionDraft => ({
   error: row.error,
   revision: row.revision,
   createdAt: row.createdAt,
+});
+
+const toUnsent = (row: UnsentRow): SessionUnsent => ({
+  revision: row.revision,
+  writer: row.writer,
+  isEmpty: row.text === "" && row.attachmentsJson === "[]" && row.contextJson === null,
+  updatedAt: row.updatedAt,
 });
 
 const previewOf = (text: string) =>
@@ -204,6 +232,18 @@ const make = Effect.gen(function* () {
           Effect.logWarning("Could not remove a draft's files.", { draftId: id, cause }),
         ),
       );
+  const removeUnusedFiles = Effect.fnUntraced(
+    function* (folder: string, used: ReadonlyArray<ChatAttachment>) {
+      const ids = new Set<string>(used.map(({ id }) => id));
+      const names = yield* fileSystem.readDirectory(folderOf(folder));
+      yield* Effect.forEach(
+        names.filter((name) => !ids.has(path.parse(name).name)),
+        (name) => fileSystem.remove(path.join(folderOf(folder), name), { force: true }),
+        { discard: true },
+      );
+    },
+    Effect.catch((cause) => Effect.logWarning("Could not remove unused files.", { cause })),
+  );
   const removeUploads = (attachments: ReadonlyArray<ChatAttachment>) =>
     Effect.forEach(
       attachments,
@@ -222,6 +262,16 @@ const make = Effect.gen(function* () {
   const draftColumns = sql`${listColumns}, text, context_json AS "contextJson",
     attachments_json AS "attachmentsJson", attempt`;
 
+  const readUnsent = (threadId: ThreadId) =>
+    sql<UnsentRow>`
+      SELECT folder, text, context_json AS "contextJson", attachments_json AS "attachmentsJson",
+        writer, revision, updated_at AS "updatedAt"
+      FROM session_unsent WHERE thread_id = ${threadId}
+    `.pipe(
+      Effect.map((rows) => rows[0]),
+      Effect.mapError((cause) => failed("Could not read the unsent text.", cause)),
+    );
+
   const list = Effect.fn("SessionDraftService.list")(function* (threadId: ThreadId) {
     const rows = yield* sql<ListRow>`
       SELECT ${listColumns} FROM session_drafts
@@ -230,7 +280,8 @@ const make = Effect.gen(function* () {
       NodeSqliteClient.readOnly,
       Effect.mapError((cause) => failed("Could not read this session's drafts.", cause)),
     );
-    return { drafts: rows.map(toDraft) };
+    const unsent = yield* readUnsent(threadId);
+    return { drafts: rows.map(toDraft), ...(unsent && { unsent: toUnsent(unsent) }) };
   });
 
   const read = (threadId: ThreadId, id: SessionDraftId) =>
@@ -264,7 +315,7 @@ const make = Effect.gen(function* () {
     );
 
   const copyUploadsToFolder = Effect.fn("SessionDraftService.copyUploadsToFolder")(function* (
-    id: SessionDraftId,
+    id: string,
     attachments: ReadonlyArray<ChatAttachment>,
   ) {
     if (attachments.length === 0) return;
@@ -281,7 +332,8 @@ const make = Effect.gen(function* () {
 
   /** The draft's content with fresh uploads in the attachments folder, as the box has them. */
   const withFreshUploads = Effect.fn("SessionDraftService.withFreshUploads")(function* (
-    row: DraftRow,
+    row: StoredContent,
+    folder: string,
   ) {
     // A decoding error would quote the draft, so it goes no further.
     const { attachments, context } = yield* decodeContent({
@@ -298,7 +350,7 @@ const make = Effect.gen(function* () {
       attachments,
       Effect.fnUntraced(function* (attachment, index) {
         const stored = resolveAttachmentPathById({
-          attachmentsDir: folderOf(row.id),
+          attachmentsDir: folderOf(folder),
           attachmentId: attachment.id,
         });
         if (stored === null) return yield* missingFile();
@@ -369,7 +421,7 @@ const make = Effect.gen(function* () {
     function* ({ threadId, id }) {
       const row = yield* read(threadId, id);
       if (row === undefined || row.sendingAt !== null) return yield* changedElsewhere();
-      return { draft: toDraft(row), ...(yield* withFreshUploads(row)) };
+      return { draft: toDraft(row), ...(yield* withFreshUploads(row, row.id)) };
     },
     (effect, input) => locks.withLock(input.threadId, effect),
   );
@@ -388,6 +440,73 @@ const make = Effect.gen(function* () {
       return { id };
     },
     (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
+  );
+
+  const saveUnsent: SessionDraftService["Service"]["saveUnsent"] = Effect.fn(
+    "SessionDraftService.saveUnsent",
+  )(
+    function* (input) {
+      const { threadId, attachments } = input;
+      const before = yield* readUnsent(threadId);
+      if (input.revision !== (before?.revision ?? 0)) return yield* changedElsewhere();
+      const limit = getProviderAttachmentLimitError(attachments);
+      if (limit) return yield* failed(limit);
+      const shell = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError((cause) => failed("Could not read the session.", cause)));
+      if (shell === null || shell.deletedAt != null) {
+        return yield* failed("This session no longer exists.");
+      }
+      const content = yield* encodeContent({ context: input.context ?? null, attachments }).pipe(
+        Effect.mapError(() => failed("This text cannot be stored.")),
+      );
+      const folder = before?.folder ?? `unsent-${createPendingAttachmentId()}`;
+      const stored = (id: string) =>
+        resolveAttachmentPathById({ attachmentsDir: folderOf(folder), attachmentId: id });
+      // The box saves after each pause in typing; its files are copied only the first time.
+      yield* copyUploadsToFolder(
+        folder,
+        attachments.filter(({ id }) => stored(id) === null),
+      ).pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "SessionDraftError" ? cause : failed("Could not copy the files.", cause),
+        ),
+      );
+      const row: UnsentRow = {
+        folder,
+        text: input.text,
+        contextJson: content.context,
+        attachmentsJson: content.attachments,
+        writer: input.writer,
+        revision: input.revision + 1,
+        updatedAt: DateTime.formatIso(yield* DateTime.now),
+      };
+      yield* sql`
+        INSERT INTO session_unsent
+          (thread_id, folder, text, context_json, attachments_json, writer, revision, updated_at)
+        VALUES (${threadId}, ${folder}, ${row.text}, ${row.contextJson}, ${row.attachmentsJson},
+          ${row.writer}, ${row.revision}, ${row.updatedAt})
+        ON CONFLICT (thread_id) DO UPDATE SET text = excluded.text,
+          context_json = excluded.context_json, attachments_json = excluded.attachments_json,
+          writer = excluded.writer, revision = excluded.revision, updated_at = excluded.updated_at
+      `.pipe(Effect.mapError((cause) => failed("Could not store the unsent text.", cause)));
+      if (attachments.length === 0) yield* removeFolder(folder);
+      else yield* removeUnusedFiles(folder, attachments);
+      yield* PubSub.publish(changes, undefined);
+      return toUnsent(row);
+    },
+    (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
+  );
+
+  const openUnsent: SessionDraftService["Service"]["openUnsent"] = Effect.fn(
+    "SessionDraftService.openUnsent",
+  )(
+    function* ({ threadId }) {
+      const row = yield* readUnsent(threadId);
+      if (row === undefined) return yield* changedElsewhere();
+      return { unsent: toUnsent(row), ...(yield* withFreshUploads(row, row.folder)) };
+    },
+    (effect, input) => locks.withLock(input.threadId, effect),
   );
 
   const refuseSignOut = (row: DraftRow, sender: DraftSender) =>
@@ -432,7 +551,7 @@ const make = Effect.gen(function* () {
   ) {
     const shell = yield* threads.getThreadShell(threadId);
     if (shell?.archivedAt != null) return yield* failed("The session is archived.");
-    const { text, ...content } = yield* withFreshUploads(row);
+    const { text, ...content } = yield* withFreshUploads(row, row.id);
     yield* ThreadMessageIntake.dispatchCommand(
       {
         type: "message.dispatch",
@@ -580,8 +699,13 @@ const make = Effect.gen(function* () {
       const removed = yield* sql<{ readonly id: string }>`
         DELETE FROM session_drafts WHERE thread_id = ${threadId} RETURNING draft_id AS "id"
       `.pipe(Effect.mapError((cause) => failed("Could not delete the session's drafts.", cause)));
-      if (removed.length === 0) return;
-      yield* Effect.forEach(removed, ({ id }) => removeFolder(id), { discard: true });
+      const unsent = yield* sql<{ readonly id: string }>`
+        DELETE FROM session_unsent WHERE thread_id = ${threadId} RETURNING folder AS "id"
+      `.pipe(Effect.mapError((cause) => failed("Could not delete the unsent text.", cause)));
+      if (removed.length + unsent.length === 0) return;
+      yield* Effect.forEach([...removed, ...unsent], ({ id }) => removeFolder(id), {
+        discard: true,
+      });
       yield* notifyChanged;
     },
     (effect, threadId) => locks.withLock(threadId, effect.pipe(Effect.uninterruptible)),
@@ -590,7 +714,9 @@ const make = Effect.gen(function* () {
   // Before anyone can save, so no folder belongs to a save in progress.
   yield* Effect.gen(function* () {
     if (!(yield* fileSystem.exists(draftsDir))) return;
-    const rows = yield* sql<{ readonly id: string }>`SELECT draft_id AS "id" FROM session_drafts`;
+    const rows = yield* sql<{ readonly id: string }>`
+      SELECT draft_id AS "id" FROM session_drafts UNION ALL SELECT folder FROM session_unsent
+    `;
     const kept = new Set(rows.map((row) => row.id));
     const folders = yield* fileSystem.readDirectory(draftsDir);
     yield* Effect.forEach(
@@ -607,7 +733,10 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const rows = yield* sql<{
         readonly threadId: ThreadId;
-      }>`SELECT DISTINCT thread_id AS "threadId" FROM session_drafts`;
+      }>`
+        SELECT thread_id AS "threadId" FROM session_drafts
+        UNION SELECT thread_id FROM session_unsent
+      `;
       for (const { threadId } of rows) {
         const shell = yield* threads.getThreadShell(threadId);
         if (shell === null || shell.deletedAt != null) yield* deleteForThread(threadId);
@@ -628,6 +757,8 @@ const make = Effect.gen(function* () {
     setTime,
     sendNow,
     remove,
+    saveUnsent,
+    openUnsent,
     deleteForThread,
   });
 });

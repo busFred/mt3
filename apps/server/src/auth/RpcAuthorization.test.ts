@@ -1283,6 +1283,8 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       WS_METHODS.sessionDraftsSetTime,
       WS_METHODS.sessionDraftsSendNow,
       WS_METHODS.sessionDraftsRemove,
+      WS_METHODS.sessionDraftsSaveUnsent,
+      WS_METHODS.sessionDraftsOpenUnsent,
     ] as const;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
@@ -1308,6 +1310,7 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       revision: 1,
       createdAt: "2026-01-01T00:00:00.000Z",
     };
+    const unsent = { revision: 1, writer: "app", isEmpty: true, updatedAt: draft.createdAt };
     const handlers = group.toLayer({
       [WS_METHODS.sessionDraftsSubscribe]: () =>
         Stream.fromEffect(handle("subscribe", { drafts: [] })),
@@ -1317,6 +1320,9 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       [WS_METHODS.sessionDraftsSendNow]: () =>
         handle("sendNow", { messageId: MessageId.make("message-1") }),
       [WS_METHODS.sessionDraftsRemove]: () => handle("remove", { id }),
+      [WS_METHODS.sessionDraftsSaveUnsent]: () => handle("saveUnsent", unsent),
+      [WS_METHODS.sessionDraftsOpenUnsent]: () =>
+        handle("openUnsent", { unsent, text: "", attachments: [] }),
     });
     const callAll = Effect.fn(function* (
       scopes: ReadonlyArray<AuthEnvironmentScope>,
@@ -1343,10 +1349,27 @@ it.effect("keeps session drafts to a person's app, and a sign-out draft to who m
       yield* client[WS_METHODS.sessionDraftsSetTime]({ ...seen, sendAt: null }).pipe(Effect.ignore);
       yield* client[WS_METHODS.sessionDraftsSendNow](seen).pipe(Effect.ignore);
       yield* client[WS_METHODS.sessionDraftsRemove](seen).pipe(Effect.ignore);
+      yield* client[WS_METHODS.sessionDraftsSaveUnsent]({
+        threadId,
+        writer: "app",
+        revision: 0,
+        text,
+        attachments: [],
+      }).pipe(Effect.ignore);
+      yield* client[WS_METHODS.sessionDraftsOpenUnsent]({ threadId }).pipe(Effect.ignore);
       return [...handled];
     });
 
-    const all = ["subscribe", "save", "open", "setTime", "sendNow", "remove"];
+    const all = [
+      "subscribe",
+      "save",
+      "open",
+      "setTime",
+      "sendNow",
+      "remove",
+      "saveUnsent",
+      "openUnsent",
+    ];
     expect(yield* callAll([AuthOrchestrationOperateScope], "one-time-token")).toEqual(all);
     expect(yield* callAll([AuthOrchestrationReadScope], "one-time-token")).toEqual([]);
     for (const subject of [MCP_CLIENT_SESSION_SUBJECT, "cli", "cli-issued-session", undefined]) {

@@ -17,6 +17,7 @@ const missingParts = Effect.gen(function* () {
     readonly gatePlaces: number;
     readonly lastThreads: number;
     readonly sessionDrafts: number;
+    readonly sessionUnsent: number;
   }>`
     SELECT
       (SELECT COUNT(*) FROM pragma_table_info('auth_pairing_links')
@@ -34,7 +35,9 @@ const missingParts = Effect.gen(function* () {
       (SELECT COUNT(*) FROM pragma_table_info('scheduled_tasks')
         WHERE name = 'last_thread_id') AS "lastThreads",
       (SELECT COUNT(*) FROM sqlite_master
-        WHERE type = 'table' AND name = 'session_drafts') AS "sessionDrafts"
+        WHERE type = 'table' AND name = 'session_drafts') AS "sessionDrafts",
+      (SELECT COUNT(*) FROM sqlite_master
+        WHERE type = 'table' AND name = 'session_unsent') AS "sessionUnsent"
   `;
   return {
     pairingLifetime: row?.pairingLifetime === 0,
@@ -45,6 +48,7 @@ const missingParts = Effect.gen(function* () {
     gatePlaces: row?.gatePlaces === 0,
     lastThreads: row?.lastThreads === 0,
     sessionDrafts: row?.sessionDrafts === 0,
+    sessionUnsent: row?.sessionUnsent === 0,
   };
 });
 
@@ -58,7 +62,8 @@ export const forkSchemaPending = missingParts.pipe(
       missing.keptOnTasks ||
       missing.gatePlaces ||
       missing.lastThreads ||
-      missing.sessionDrafts,
+      missing.sessionDrafts ||
+      missing.sessionUnsent,
   ),
 );
 
@@ -106,6 +111,20 @@ export const applyForkSchema = Effect.gen(function* () {
         revision INTEGER NOT NULL DEFAULT 1,
         error TEXT,
         created_at TEXT NOT NULL
+      )
+    `;
+  }
+  if (missing.sessionUnsent) {
+    yield* sql`
+      CREATE TABLE session_unsent (
+        thread_id TEXT PRIMARY KEY,
+        folder TEXT NOT NULL,
+        text TEXT NOT NULL,
+        context_json TEXT,
+        attachments_json TEXT NOT NULL,
+        writer TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        updated_at TEXT NOT NULL
       )
     `;
   }

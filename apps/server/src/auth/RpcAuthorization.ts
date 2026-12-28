@@ -425,6 +425,8 @@ const PERSON_ONLY_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.sessionDraftsSetTime,
   WS_METHODS.sessionDraftsSendNow,
   WS_METHODS.sessionDraftsRemove,
+  WS_METHODS.sessionDraftsSaveUnsent,
+  WS_METHODS.sessionDraftsOpenUnsent,
 ]);
 
 const isPersonOnlyRefused = (method: string, subject: string | undefined) =>
