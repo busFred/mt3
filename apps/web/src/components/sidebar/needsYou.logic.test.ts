@@ -64,7 +64,7 @@ it("marks the tab of each open chat that asks, and of the session whose section 
   const settled = thread("settled", { hasPendingUserInput: true, settledOverride: "settled" });
   const beside = asking("beside", 2, false);
   const marks = (threads: readonly EnvironmentThreadShell[]) =>
-    [...chatsNeedingYou(threads, now)]
+    [...chatsNeedingYou(threads, now, () => [])]
       .map(([key, { kind }]) => [key, kind] as const)
       .toSorted(([a], [b]) => a.localeCompare(b));
   expect(marks([owner, member, settled, beside, thread("calm")])).toEqual([
@@ -73,4 +73,11 @@ it("marks the tab of each open chat that asks, and of the session whose section 
     [keyOf(owner), "input"],
   ]);
   expect(marks([owner, thread("member")])).toEqual([]);
+  const parent = thread("parent", { pendingSubagentRequest: "user_input" });
+  const helper = asking("helper", 3);
+  const childrenOf = (key: string) => (key === keyOf(parent) ? [helper] : []);
+  expect(chatsNeedingYou([parent], now, childrenOf).get(keyOf(parent))).toEqual({
+    kind: "input",
+    since: "2026-12-24T12:03:00.000Z",
+  });
 });

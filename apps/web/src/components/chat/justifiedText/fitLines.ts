@@ -137,6 +137,18 @@ function lineCost(fit: Fit, isLast: boolean, boxCount: number, isFirst: boolean,
   return (1 + 100 * strain ** 3) ** 2;
 }
 
+/** Whether a word is too long for any line, so that no way of breaking the text can work. */
+function hasTooLongWord(sums: Sums, column: number) {
+  const { boxes, width } = sums;
+  let start = 0;
+  for (let end = 1; end <= boxes.length; end++) {
+    if (end < boxes.length && boxes[end - 1]!.breakAfter === "none") continue;
+    if ((width[end]! - width[start]!) * (1 - LETTER_CHANGE) > column + 1) return true;
+    start = end;
+  }
+  return false;
+}
+
 /** The ends of the lines that together look best, from `from` on; null when nothing fits. */
 function bestEnds(sums: Sums, column: number, from: number, dividedBefore: number) {
   const { boxes } = sums;
@@ -219,6 +231,7 @@ export function planLines(
 ): LinePlan | null {
   if (boxes.length === 0) return null;
   const sums = sumBoxes(boxes);
+  if (hasTooLongWord(sums, column)) return null;
   let kept: number[] = [];
   if (shown) {
     let common = 0;

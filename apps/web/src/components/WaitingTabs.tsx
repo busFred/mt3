@@ -10,6 +10,7 @@ import { environmentThreadShells } from "../state/threads";
 import { chatsNeedingYou } from "./sidebar/needsYou.logic";
 import type { NeedsYouKind } from "./sidebar/needsYouKind";
 import type { LongWait } from "./sidebar/needsYouSurface";
+import { sessionChildrenAtom } from "./sidebar/SidebarSessionChildren";
 import { useLongWait } from "./sidebar/useLongWait";
 import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { useThreadShell } from "../state/entities";
@@ -26,7 +27,11 @@ const chatsNeedingYouAtom = Atom.make((get) => {
     if (wake > now && (nextWake === null || wake < nextWake)) nextWake = wake;
   }
   get.addFinalizer(deadlineStore(nextWake).subscribe(() => get.refreshSelf()));
-  return chatsNeedingYou(threads, new Date(now).toISOString());
+  return chatsNeedingYou(
+    threads,
+    new Date(now).toISOString(),
+    (key) => get(sessionChildrenAtom).childrenBySession.get(key) ?? [],
+  );
 }).pipe(Atom.withLabel("web-chats-needing-you"));
 
 /** The keys of the tabs that wait for the user, one a line, in the order of the session list. */

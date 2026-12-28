@@ -10,6 +10,7 @@ import {
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { joinedPath } from "@t3tools/shared/path";
 import { type ReactNode, type RefObject, useId, useLayoutEffect, useState } from "react";
 
 import {
@@ -72,7 +73,7 @@ function mentionOf(
       });
       return {
         chip: formatInlineContextReference(environmentContextReference(record)),
-        words: `@${item.path} on ${machine}`,
+        words: `${joinedPath(cwd, item.path)} (${machine})`,
         record,
       };
     }

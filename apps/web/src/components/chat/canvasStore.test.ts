@@ -240,6 +240,23 @@ it("shows the columns a short chat fills, from two on as wide as with all of the
   expect(columns(4)).toEqual([3, 3, 55]);
 });
 
+it("gives the one column of a short chat the width of the chat width setting", () => {
+  const { count, fullCount, width } = resolveChatColumns({
+    request: {
+      columns: 3,
+      fit: false,
+      lineWidth: null,
+      minLineWidth: 50,
+      whenNarrow: "keep",
+      filled: 1,
+    },
+    available: 1800,
+    charWidth: 7,
+    presetWidth: 1152,
+  });
+  expect([count, fullCount, width]).toEqual([1, 3, 1152]);
+});
+
 it("adds a column once the content is higher than the ones before it, and is slow to take it away", () => {
   const filled = (content: number, shown: number | null = null) =>
     filledChatColumns(content, 1000, shown);

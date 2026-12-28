@@ -78,6 +78,7 @@ const NOBODY_WAITS: ReadonlyMap<string, ChatWait> = new Map();
 export function chatsNeedingYou(
   threads: readonly EnvironmentThreadShell[],
   now: string,
+  childrenOf: (key: string) => readonly EnvironmentThreadShell[],
 ): ReadonlyMap<string, ChatWait> {
   const asking = threads.filter(
     (thread) =>
@@ -104,7 +105,7 @@ export function chatsNeedingYou(
     listNeedsYou({
       threads: [...new Set([...asking, ...owners])],
       sectionThreadsOf,
-      childrenOf: () => [],
+      childrenOf,
     }).map(({ key, kind, since }) => [key, { kind, since }]),
   );
 }

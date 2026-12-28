@@ -98,11 +98,12 @@ export function resolveChatColumns({
     return chars;
   };
   const maxChars = widestLine(request.fit ? 1 : count);
+  const shown = Math.min(count, Math.max(1, request.filled ?? count));
   // One column on a chat width preset keeps the preset's own width.
-  if (count === 1 && request.lineWidth === null) {
+  if (shown === 1 && request.lineWidth === null) {
     const width = Math.min(presetWidth, available);
     return {
-      count,
+      count: shown,
       fullCount: count,
       maxCount,
       maxChars,
@@ -110,7 +111,6 @@ export function resolveChatColumns({
       chars: Math.round(width / charWidth),
     };
   }
-  const shown = Math.min(count, Math.max(1, request.filled ?? count));
   // From two on they are as wide as all of them will be, so a column that joins wraps nothing anew.
   const chars = Math.min(lineWidth, widestLine(shown === 1 ? 1 : count));
   return {

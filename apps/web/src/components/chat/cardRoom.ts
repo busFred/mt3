@@ -41,6 +41,9 @@ export function useCardRoom(cardRef: RefObject<HTMLElement | null>, shown: boole
   }, [cardRef, shown]);
 }
 
+/** Zero once the person has set a height themselves while the box was growing. */
+export const COMPOSER_GROW = "--composer-grow";
+
 /** While a question waits folded, a long message grows into the room that its card left. */
 export function useFoldedCardRoom(surfaceRef: RefObject<HTMLElement | null>, folded: boolean) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the chat and the composer around the text before paint
@@ -60,6 +63,7 @@ export function useFoldedCardRoom(surfaceRef: RefObject<HTMLElement | null>, fol
     return () => {
       stop();
       surface.style.removeProperty("--composer-most");
+      surface.style.removeProperty(COMPOSER_GROW);
     };
   }, [surfaceRef, folded]);
 }

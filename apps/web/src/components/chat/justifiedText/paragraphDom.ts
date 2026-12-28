@@ -415,6 +415,7 @@ export function writeLines(paragraph: Paragraph, plan: LinePlan): FittedParagrap
   for (const [original, list] of steps) {
     const { data } = original;
     const parts: ChildNode[] = [];
+    const lastText = list.findLastIndex((step) => "end" in step);
     let at = 0;
     for (let index = 0; index < list.length; index++) {
       const step = list[index]!;
@@ -428,7 +429,7 @@ export function writeLines(paragraph: Paragraph, plan: LinePlan): FittedParagrap
         end = next.end;
         index++;
       }
-      if (!list.slice(index + 1).some((next) => "end" in next)) end = data.length;
+      if (index >= lastText) end = data.length;
       const text = data.slice(at, end);
       at = end;
       const { letterSpacing, wordSpacing } = step.line;

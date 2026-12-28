@@ -1,7 +1,7 @@
 import { useGT } from "gt-react";
 import { useRef, type CSSProperties, type RefObject } from "react";
 import { isPressMove } from "~/lib/pressPointer";
-import { cardSlack } from "./cardRoom";
+import { cardSlack, COMPOSER_GROW } from "./cardRoom";
 
 const HEIGHT = "--composer-height";
 /** The highest answer box, on its place in the large view of a question. */
@@ -157,6 +157,7 @@ export function ComposerResizeHandle({
           current.from,
         );
         const surface = surfaceRef.current;
+        surface?.style.setProperty(COMPOSER_GROW, "0px");
         surface?.style.setProperty(HEIGHT, css(current.height));
         const page = surface?.closest<HTMLElement>(OVERLAY);
         if (page?.querySelector("[data-draft-hero-title]"))
@@ -167,6 +168,7 @@ export function ComposerResizeHandle({
       onLostPointerCapture={finish}
       onDoubleClick={() => {
         const surface = surfaceRef.current;
+        surface?.style.removeProperty(COMPOSER_GROW);
         surface?.style.removeProperty(HEIGHT);
         surface?.closest<HTMLElement>(OVERLAY)?.style.removeProperty(LIFT);
         onHeight(null);
@@ -176,6 +178,7 @@ export function ComposerResizeHandle({
         if (!surface || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
         event.preventDefault();
         const now = measure(surface);
+        surface.style.setProperty(COMPOSER_GROW, "0px");
         onHeight(clampComposerHeight(now.editor + (event.key === "ArrowUp" ? STEP : -STEP), now));
       }}
     />
