@@ -222,6 +222,7 @@ import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useSessionDrafts } from "./chat/useSessionDrafts";
+import { useUnsentText } from "./chat/useUnsentText";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
@@ -535,6 +536,7 @@ import { ThreadDetailsContext } from "./chat/ThreadDetailsUsage";
 import { ChatHeaderActions } from "./chat/ChatHeaderActions";
 import { OpenInPicker } from "./chat/OpenInPicker";
 import { DraftsControl } from "./chat/DraftsControl";
+import { OtherUnsentText } from "./chat/OtherUnsentText";
 import { HeldResultsControl } from "./chat/HeldResultsControl";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
@@ -3883,7 +3885,7 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread &&
     canOperateThread &&
     serverConfig?.environment.capabilities.sessionDrafts === true;
-  const { composerDrafts, editDraft, editBlockedReason } = useSessionDrafts({
+  const { composerDrafts, editDraft, editBlockedReason, saveDraft } = useSessionDrafts({
     available: keepsDrafts,
     environmentId,
     threadId,
@@ -3899,6 +3901,19 @@ export default function ChatView(props: ChatViewProps) {
     clearsSession: freshSessionCommandAvailable,
     timestampFormat,
     createAssetUrl: createAttachmentAssetUrl,
+  });
+  const unsentText = useUnsentText({
+    isOn:
+      keepsDrafts &&
+      !activeEnvironmentUnavailable &&
+      serverConfig?.environment.capabilities.unsentText === true,
+    environmentId,
+    threadId,
+    composerRef,
+    promptRef,
+    isBoxTaken: isRevertingCheckpoint || queuedRunEdit.isEditing || activePendingUserInput !== null,
+    createAssetUrl: createAttachmentAssetUrl,
+    saveDraft,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4904,6 +4919,15 @@ export default function ChatView(props: ChatViewProps) {
                                       <BackgroundWorkBar key={routeThreadKey} item={workBar} />
                                     ) : null}
                                     {queuedRunsControl}
+                                    {unsentText.otherSince !== null ? (
+                                      <OtherUnsentText
+                                        since={unsentText.otherSince}
+                                        timestampFormat={timestampFormat}
+                                        blockedReason={editBlockedReason}
+                                        onUse={unsentText.useOther}
+                                        onKeepMine={unsentText.keepMine}
+                                      />
+                                    ) : null}
                                     {keepsDrafts ? (
                                       <DraftsControl
                                         key={`drafts:${routeThreadKey}`}

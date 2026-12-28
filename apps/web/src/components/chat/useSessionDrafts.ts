@@ -530,6 +530,7 @@ export function useSessionDrafts(input: {
 
   return {
     composerDrafts,
+    saveDraft: saveStable,
     editDraft,
     editBlockedReason: input.hasOpenQuestion
       ? m(msg("Answer the question to edit a draft"))

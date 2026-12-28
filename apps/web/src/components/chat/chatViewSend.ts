@@ -253,6 +253,8 @@ export async function restoreMessageToDraft(input: {
     typeof prepareRevertedMessageAttachments
   >[0]["createAssetUrl"];
   readonly beforeWrite?: () => Promise<ReadonlyArray<string>>;
+  /** The message takes the place of what the draft holds, unless this says no once the files are here. */
+  readonly canReplace?: () => boolean;
   /** The message was saved before it was sent, so its text comes back unchanged. */
   readonly isUnsent?: boolean;
 }): Promise<RestoredMessage> {
@@ -281,7 +283,7 @@ export async function restoreMessageToDraft(input: {
       createAssetUrl: input.createAssetUrl,
     });
     const store = useComposerDraftStore.getState();
-    const draft = store.getComposerDraft(draftTarget);
+    const draft = input.canReplace ? null : store.getComposerDraft(draftTarget);
     if (
       (draft?.images.length ?? 0) + (draft?.files.length ?? 0) + files.length >
       PROVIDER_SEND_TURN_MAX_ATTACHMENTS
@@ -305,6 +307,10 @@ export async function restoreMessageToDraft(input: {
           )}`,
         ),
       });
+    }
+    if (input.canReplace) {
+      if (!input.canReplace()) throw new Error("The draft was changed meanwhile.");
+      store.clearComposerContent(draftTarget);
     }
     const records = message.context?.records ?? [];
     // Page annotations go back as drafts; the store replaces by id, so a held id gets a fresh one.
