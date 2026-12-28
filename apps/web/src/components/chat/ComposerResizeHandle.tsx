@@ -134,7 +134,7 @@ export function ComposerResizeHandle({
       aria-label={gt`Resize the message box`}
       aria-orientation="horizontal"
       {...(height === null ? {} : { "aria-valuenow": height })}
-      className="absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize touch-none select-none outline-none before:absolute before:inset-x-0 before:top-1 before:h-0.5 hover:before:bg-primary focus-visible:before:bg-primary active:before:bg-primary pointer-coarse:hidden"
+      className="absolute inset-x-0 -top-1 z-30 h-2 cursor-row-resize touch-none select-none outline-none before:absolute before:inset-x-0 before:top-1 before:h-0.5 hover:before:bg-primary focus-visible:before:bg-primary active:before:bg-primary pointer-coarse:hidden"
       onPointerDown={(event) => {
         const surface = surfaceRef.current;
         if (event.button !== 0 || !surface) return;
