@@ -3381,7 +3381,7 @@ it("a picture pasted into the comment on a quote comes and goes with it, and is 
   await userEvent.click(page.getByRole("button", { name: "Discard" }));
   await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
 
-  await userEvent.click(page.getByTestId("composer-editor"));
+  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
