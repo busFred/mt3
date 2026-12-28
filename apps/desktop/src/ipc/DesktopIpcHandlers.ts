@@ -70,6 +70,8 @@ import {
   chooseFromTextMenu,
   setDrawsTextMenu,
   pasteAsText,
+  listInstalledBrowsers,
+  openInInstalledBrowser,
   openRemoteFolder,
   readVsCodeTheme,
   probeRemoteEditors,
@@ -247,6 +249,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(probeRemoteFileManager);
   yield* ipc.handle(openRemoteFolder);
+  yield* ipc.handle(listInstalledBrowsers);
+  yield* ipc.handle(openInInstalledBrowser);
   yield* ipc.handle(readVsCodeTheme);
   yield* ipc.handle(getComputerSetup);
   yield* ipc.handle(changeComputerSetupMethod);

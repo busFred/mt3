@@ -15,6 +15,12 @@ import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } fr
 import { useGT, useMessages } from "gt-react";
 import { FolderIcon } from "lucide-react";
 
+import {
+  browserIdOf,
+  browserMenuItems,
+  isBrowserMenuAction,
+  readInstalledBrowsers,
+} from "../../browser/browserMenu";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -57,7 +63,10 @@ interface MarkdownFileLinkProps {
   resolveDragPath: () => Promise<string>;
   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
   openInEditorMenuLabel: string;
+  /** Opens the file in the integrated browser. */
   onOpenInBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  /** Opens the file in a browser of this computer, null for the default one. */
+  onOpenInOwnBrowser?: ((browserId: string | null) => void) | undefined;
   onOpenMedia?: (() => void) | undefined;
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
@@ -87,6 +96,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   resolveOpenInDiff,
   openInEditorMenuLabel,
   onOpenInBrowser,
+  onOpenInOwnBrowser,
   onOpenMedia,
   onReveal,
   revealLabel,
@@ -269,14 +279,18 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     try {
       const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath }, m);
       const openInDiff = resolveOpenInDiff?.() ?? null;
+      const browserItems =
+        onOpenInOwnBrowser && !isDirectory
+          ? browserMenuItems(m, onOpenInBrowser !== undefined, await readInstalledBrowsers())
+          : onOpenInBrowser
+            ? ([{ id: "open-in:integrated", label: gt`Open in integrated browser` }] as const)
+            : [];
       const clicked = await api.contextMenu.show(
         [
           ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
           ...(openInDiff ? ([{ id: "open-in-diff", label: gt`Open diff` }] as const) : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
-          ...(onOpenInBrowser
-            ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
-            : []),
+          ...browserItems,
           ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
           ...(onDownload && !isDirectory
             ? ([
@@ -304,8 +318,12 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         handleOpenInEditor();
         return;
       }
-      if (clicked === "open-in-browser") {
+      if (clicked === "open-in:integrated") {
         handleOpenInBrowser();
+        return;
+      }
+      if (clicked !== null && isBrowserMenuAction(clicked)) {
+        onOpenInOwnBrowser?.(browserIdOf(clicked));
         return;
       }
       if (clicked === "reveal") {
@@ -493,6 +511,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
     previous.onOpenInBrowser === next.onOpenInBrowser &&
+    previous.onOpenInOwnBrowser === next.onOpenInOwnBrowser &&
     previous.onOpenMedia === next.onOpenMedia &&
     previous.onReveal === next.onReveal &&
     previous.resolveCopyPaths === next.resolveCopyPaths &&

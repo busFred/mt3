@@ -11,6 +11,17 @@ T3 Code includes a built-in preview browser beside your conversation so you and 
 - **Default browser (macOS)**: You can set the desktop app as your [default web browser](./default-browser.md).
 - **From the terminal**: On Linux hosts, pages that commands in a thread's terminal open, like sign-in links, can open as tabs here. On the desktop app this follows **Open links in** ([details](./terminal.md#links-that-open-a-browser)).
 
+## Open in another browser
+
+Right-click a web link, or an HTML, PDF, picture or video file, to open it in a browser. Files have this in the chat, the file list, the Diff pane and on their tab.
+
+- **Desktop**: **Open in browser** lists the built-in browser, your default browser, and every browser installed on the computer you sit at. With only one browser installed, or on macOS, the menu has just **Open in integrated browser** and **Open in default browser**. A browser you install while T3 Code runs appears after you restart it.
+- **Web**: **Open in default browser** opens a new tab.
+- **Files on another machine** open the same way. The machine must be connected.
+- **The address of a file** works for one hour, for anyone who has it and can reach that machine. It stays in the browser's history. For an HTML page in the project it also opens the pictures, styles, scripts and similar files in the page's folder and the folders below it, but no hidden files. For any other file it opens only that file.
+
+Agents cannot open these browsers.
+
 ## Profiles, viewports, and settings
 
 Configure defaults in **Settings → Agents / Providers → Browser**:

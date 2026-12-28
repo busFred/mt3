@@ -1,8 +1,11 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { buildRemoteOpenUrl, EDITORS, type EditorId } from "@t3tools/contracts/editor";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 
+import { isBrowserMenuAction } from "./browser/browserMenu";
+import { useFileBrowserMenu } from "./browser/useFileBrowserMenu";
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { joinDiffFilePath, resolveDiffPathForWorkspace } from "./diffFileActions";
 import {
@@ -221,6 +224,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     target: FileContextMenuTarget,
     position?: { x: number; y: number },
     source?: ContextMenuSource,
+    browserMenu?: ReturnType<typeof useFileBrowserMenu>,
   ): Promise<void> => {
     const api = readLocalApi();
     const items = buildFileContextMenuItems({
@@ -231,7 +235,11 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     });
     const absolutePath = resolveFileContextMenuAbsolutePath(target);
     const canCopy = copyFile !== null && absolutePath !== null && target.isDirectory !== true;
+    const root = target.workspaceRoot ?? absolutePath;
     const menu = [
+      ...(browserMenu && absolutePath !== null && target.isDirectory !== true
+        ? await browserMenu.readItems(absolutePath)
+        : []),
       ...items,
       ...(canCopy ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")) }] : []),
     ];
@@ -240,6 +248,11 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     if (clicked === null) return;
     if (clicked === "copy-file") {
       if (canCopy) copyFile(target.workspaceRoot ?? absolutePath, absolutePath);
+      return;
+    }
+    if (isBrowserMenuAction(clicked)) {
+      if (root !== null && absolutePath !== null)
+        await browserMenu?.run(clicked, root, absolutePath);
       return;
     }
     await activate(clicked, target);
@@ -259,8 +272,12 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   };
 }
 
-export function useFileContextMenuHandler(environmentId: EnvironmentId | null) {
+export function useFileContextMenuHandler(
+  environmentId: EnvironmentId | null,
+  threadRef: ScopedThreadRef | null,
+) {
   const contextMenu = useFileContextMenu(environmentId);
+  const browserMenu = useFileBrowserMenu(environmentId, threadRef);
   return (
     target: FileContextMenuTarget,
     event?: Pick<MouseEvent, "type" | "button" | "detail" | "clientX" | "clientY">,
@@ -269,6 +286,7 @@ export function useFileContextMenuHandler(environmentId: EnvironmentId | null) {
       target,
       event ? { x: event.clientX, y: event.clientY } : undefined,
       event ? contextMenuSourceOf(event) : undefined,
+      browserMenu,
     );
   };
 }

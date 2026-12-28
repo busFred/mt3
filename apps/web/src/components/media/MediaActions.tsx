@@ -23,6 +23,15 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
 import { createContext, use, useRef, useState, type ReactElement } from "react";
 
+import {
+  browserIdOf,
+  type BrowserMenuAction,
+  browserMenuItems,
+  isBrowserMenuAction,
+  isOwnBrowserFile,
+  openInOwnBrowser,
+  readInstalledBrowsers,
+} from "../../browser/browserMenu";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -138,8 +147,12 @@ export function useMediaActions(source: MediaActionSource) {
     return new File([blob], mediaFileName(source), { type });
   };
   // The desktop process fetches the file, so bytes held only by this page (blob:, data:) cannot copy.
-  const canCopyFile =
-    canCopyFiles() && (source.asset !== undefined || /^https?:/i.test(source.src ?? ""));
+  const hasAddress = source.asset !== undefined || /^https?:/i.test(source.src ?? "");
+  const canCopyFile = canCopyFiles() && hasAddress;
+  const canOpenInBrowser =
+    hasAddress && (isOwnBrowserFile(mediaFileName(source)) || !mediaFileName(source).includes("."));
+  const openInBrowser = async (browserId: string | null) =>
+    openInOwnBrowser(m, await actionUrl(), browserId);
   const copyFile = () =>
     copyFileToClipboard(m, source.asset?.environmentId ?? null, async () => ({
       path: source.reference?.kind === "file" ? source.reference.path : null,
@@ -151,6 +164,8 @@ export function useMediaActions(source: MediaActionSource) {
     copyImage,
     canCopyFile,
     copyFile,
+    canOpenInBrowser,
+    openInBrowser,
     readAttachmentFile,
     canReadMedia,
     assertCanReadMedia,
@@ -172,6 +187,8 @@ export function MediaActions({
     copyImage,
     canCopyFile,
     copyFile,
+    canOpenInBrowser,
+    openInBrowser,
     readAttachmentFile,
     canReadMedia,
     assertCanReadMedia,
@@ -196,7 +213,7 @@ export function MediaActions({
         typeof navigator !== "undefined" &&
         Boolean(focusedClipboard()?.write) &&
         typeof ClipboardItem !== "undefined";
-      const items: ContextMenuItem<MediaActionId>[] = [];
+      const items: ContextMenuItem<MediaActionId | BrowserMenuAction>[] = [];
       if (addToChat) {
         items.push({
           id: "add-to-chat",
@@ -217,6 +234,8 @@ export function MediaActions({
           label: m(msg("Open in file viewer")),
           disabled: !canReadMedia,
         });
+      if (canOpenInBrowser && !unavailable)
+        items.push(...browserMenuItems(m, false, await readInstalledBrowsers()));
       items.push({
         id: "save",
         label: isImage ? m(msg("Save image")) : m(msg("Save video")),
@@ -235,6 +254,11 @@ export function MediaActions({
 
       const action = await api.contextMenu.show(items, position, menuSource);
       if (!action) return;
+      if (isBrowserMenuAction(action)) {
+        failureTitle = m(msg("Unable to open in browser"));
+        await openInBrowser(browserIdOf(action));
+        return;
+      }
       failureTitle =
         action === "copy-full-path"
           ? m(msg("Could not copy full path"))

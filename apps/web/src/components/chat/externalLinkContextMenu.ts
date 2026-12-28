@@ -1,9 +1,16 @@
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { type M, getMessages, msg } from "gt-react";
 
+import {
+  browserIdOf,
+  type BrowserMenuAction,
+  browserMenuItems,
+  isBrowserMenuAction,
+  readInstalledBrowsers,
+} from "../../browser/browserMenu";
+
 type ExternalLinkContextMenuAction =
-  | "open-in-preview"
-  | "open-external"
+  | BrowserMenuAction
   | "copy-link"
   | "link-to-thread"
   | "unlink-from-thread";
@@ -16,32 +23,34 @@ type ExternalLinkContextMenuFailureOperation =
   | "link-pull-request-to-thread"
   | "unlink-pull-request-from-thread";
 
-const FAILURE_OPERATION_BY_ACTION = {
-  "open-in-preview": "open-link-in-preview",
-  "open-external": "open-link-external",
-  "copy-link": "copy-link",
-  "link-to-thread": "link-pull-request-to-thread",
-  "unlink-from-thread": "unlink-pull-request-from-thread",
-} as const satisfies Record<ExternalLinkContextMenuAction, ExternalLinkContextMenuFailureOperation>;
+const failureOperationOf = (
+  action: ExternalLinkContextMenuAction,
+): ExternalLinkContextMenuFailureOperation => {
+  switch (action) {
+    case "copy-link":
+      return "copy-link";
+    case "link-to-thread":
+      return "link-pull-request-to-thread";
+    case "unlink-from-thread":
+      return "unlink-pull-request-from-thread";
+    case "open-in:integrated":
+      return "open-link-in-preview";
+    default:
+      return "open-link-external";
+  }
+};
 
-const EXTERNAL_LINK_CONTEXT_MENU_ITEMS = [
-  { id: "open-in-preview", label: msg("Open in integrated browser") },
-  { id: "open-external", label: msg("Open in system browser") },
-  { id: "copy-link", label: msg("Copy Link") },
-] as const satisfies readonly ContextMenuItem<ExternalLinkContextMenuAction>[];
-
-function externalLinkContextMenuItems(
+async function externalLinkContextMenuItems(
   options: {
     readonly canOpenInPreview: boolean;
     readonly threadLinkAction?: "link-to-thread" | "unlink-from-thread" | undefined;
   },
   m: M,
-): readonly ContextMenuItem<ExternalLinkContextMenuAction>[] {
-  const items = (
-    options.canOpenInPreview
-      ? EXTERNAL_LINK_CONTEXT_MENU_ITEMS
-      : EXTERNAL_LINK_CONTEXT_MENU_ITEMS.filter((item) => item.id !== "open-in-preview")
-  ).map((item) => ({ id: item.id, label: m(item.label) }));
+): Promise<readonly ContextMenuItem<ExternalLinkContextMenuAction>[]> {
+  const items = [
+    ...browserMenuItems(m, options.canOpenInPreview, await readInstalledBrowsers()),
+    { id: "copy-link", label: m(msg("Copy Link")) } as const,
+  ];
   if (options.threadLinkAction === undefined) return items;
   return [
     {
@@ -65,7 +74,7 @@ interface ShowExternalLinkContextMenuOptions {
     position: { readonly x: number; readonly y: number },
   ) => Promise<ExternalLinkContextMenuAction | null>;
   readonly openInPreview: (href: string) => Promise<void>;
-  readonly openExternal: (href: string) => Promise<void>;
+  readonly openExternal: (href: string, browserId: string | null) => Promise<void>;
   readonly copyLink: (href: string) => Promise<unknown>;
   readonly updateThreadLink?: (href: string, linked: boolean) => Promise<void>;
   readonly reportFailure: (
@@ -109,7 +118,7 @@ export async function showExternalLinkContextMenu({
   let action: ExternalLinkContextMenuAction | null;
   try {
     action = await showContextMenu(
-      externalLinkContextMenuItems({ canOpenInPreview, threadLinkAction }, m),
+      await externalLinkContextMenuItems({ canOpenInPreview, threadLinkAction }, m),
       position,
     );
   } catch (cause) {
@@ -118,16 +127,17 @@ export async function showExternalLinkContextMenu({
   }
 
   try {
-    if (action === "open-in-preview") {
+    if (action === null) return;
+    if (action === "open-in:integrated") {
       await openInPreview(href);
-    } else if (action === "open-external") {
-      await openExternal(href);
+    } else if (isBrowserMenuAction(action)) {
+      await openExternal(href, browserIdOf(action));
     } else if (action === "copy-link") {
       await copyLink(href);
     } else if (action === "link-to-thread" || action === "unlink-from-thread") {
       await updateThreadLink?.(href, action === "link-to-thread");
     }
   } catch (cause) {
-    if (action) reportFailure(FAILURE_OPERATION_BY_ACTION[action], cause);
+    if (action) reportFailure(failureOperationOf(action), cause);
   }
 }
