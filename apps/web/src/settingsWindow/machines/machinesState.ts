@@ -10,6 +10,7 @@ import {
   CLOUD_CONNECT_SESSION_SUBJECT,
 } from "@t3tools/contracts/auth";
 import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { parseMachineEntryKey } from "@t3tools/contracts/everywhereSettings";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import {
@@ -57,6 +58,7 @@ import {
   buildMachineList,
   type ComputerRow,
   type MachineClient,
+  type LinkSignIn,
   type MachineSource,
   type SignInToKeep,
 } from "./machineList";
@@ -136,6 +138,7 @@ export const machineSourcesAtom = Atom.make((get): ReadonlyArray<MachineSource> 
     return {
       environmentId,
       label: machine.entry.target.label,
+      hostname: machine.serverConfig?.hostname,
       kind: resolveEnvironmentMachineKind(machine.serverConfig),
       online,
       thisComputer: environmentId === local,
@@ -378,6 +381,7 @@ export function dropRemovedMachines(): void {
   if (without !== waiting) {
     ownListChangesStore.update((changes) => withoutMachines(changes, isGone));
   }
+  void forgetRemovedMachines();
 }
 
 /** Connected machines on T3 Connect where any device of that account gets in unasked. */
@@ -505,6 +509,8 @@ export interface RemovalChoice {
   readonly clients: ReadonlyArray<MachineClient>;
   /** Link sign-ins the user ticked by the name they carry. */
   readonly linkNames: ReadonlyArray<string>;
+  /** Only these link sign-ins and nothing by name; null for a computer or a client. */
+  readonly onlyLinks: ReadonlyArray<LinkSignIn> | null;
   readonly askConnect: boolean;
 }
 
@@ -526,7 +532,12 @@ export function startRemoval(choice: RemovalChoice): boolean {
     askConnect: choice.askConnect,
     startedAt: new Date().toISOString(),
     machines: sources
-      .filter((source) => source.environmentId !== computer)
+      .filter(
+        (source) =>
+          source.environmentId !== computer &&
+          (choice.onlyLinks === null ||
+            choice.onlyLinks.some((link) => link.environmentId === source.environmentId)),
+      )
       .map(({ environmentId, label }) => ({
         environmentId,
         label,
@@ -536,6 +547,9 @@ export function startRemoval(choice: RemovalChoice): boolean {
             link.environmentId === environmentId && link.peerSessionId !== undefined
               ? [link.peerSessionId]
               : [],
+          ),
+          ...(choice.onlyLinks ?? []).flatMap((link) =>
+            link.environmentId === environmentId ? [link.session.sessionId] : [],
           ),
           ...choice.clients.flatMap((client) =>
             client.key !== null
@@ -579,17 +593,37 @@ function runRemoval(removal: MachineRemoval): boolean {
       ),
     );
     dropRemovedMachines();
-    void forgetRemovedMachines();
   }
   void finishRemovals();
   return isMarked;
 }
 
-/** Drops removed computers from this window's own connections. */
+/**
+ * Every machine known as removed, saved here or not: it changes when a device says so, and not when
+ * a removed one is being added again, which is saved a moment before it counts as back.
+ */
+export const removedKeyAtom = Atom.make((get) =>
+  [
+    ...new Set([
+      ...get(removingAtom),
+      ...Object.keys(get(machineMarksAtom)).flatMap((key) => {
+        const machineId = parseMachineEntryKey(key)?.machineId as EnvironmentId | undefined;
+        return machineId !== undefined && isRemoved(machineId, get) ? [machineId] : [];
+      }),
+    ]),
+  ]
+    .toSorted()
+    .join("\n"),
+).pipe(Atom.withLabel("machines:removed-key"));
+
+/**
+ * Drops removed computers from this window's own connections, whichever device removed them. Not
+ * run when one is added: until its code went through, it still counts as removed.
+ */
 export async function forgetRemovedMachines(): Promise<void> {
   const saved = appAtomRegistry.get(environmentPresentations.presentationsAtom);
-  for (const { environmentId } of removalStore.read()) {
-    if (environmentId === null || !saved.has(environmentId)) continue;
+  for (const [environmentId, { entry }] of saved) {
+    if (entry.target._tag === "PrimaryConnectionTarget" || !isRemoved(environmentId)) continue;
     rememberRemovedEnvironment(environmentId);
     await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId, QUIET);
   }

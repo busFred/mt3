@@ -122,7 +122,7 @@ function useLocationChoice(files: AgentSkillFiles) {
   const row = (
     <Row
       name={<T>For</T>}
-      help={location === undefined ? <T>No agent here reads skills.</T> : location.location}
+      status={location === undefined ? <T>No agent here reads skills.</T> : location.location}
       control={
         <SelectControl
           value={location?.path ?? null}
@@ -195,7 +195,7 @@ function CreateScreen({
         <Section title="">
           <Row
             name={<T>Name</T>}
-            help={<T>Lowercase, with dashes. For example: release-notes</T>}
+            help={gt`Lowercase, with dashes. For example: release-notes`}
             control={
               <TextControl
                 value={name}
@@ -207,7 +207,7 @@ function CreateScreen({
           />
           <Row
             name={<T>When to use it</T>}
-            help={<T>Agents read this to decide. You can change it later.</T>}
+            help={gt`Agents read this to decide. You can change it later.`}
             control={<TextControl value={description} onCommit={setDescription} />}
           />
           {row}
@@ -255,7 +255,7 @@ function ImportScreen({
   return (
     <SubScreen
       title={<T>Import a folder</T>}
-      help={<T>Copies a folder with a SKILL.md into your own skills.</T>}
+      help={gt`Copies a folder with a SKILL.md into your own skills.`}
       footer={
         <Footer busy={busy} onSubmit={onSubmit}>
           <T context="verb, import the folder">Import</T>

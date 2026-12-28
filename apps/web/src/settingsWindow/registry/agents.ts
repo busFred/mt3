@@ -4,7 +4,7 @@ import type { SettingsGroupDefinition } from "./types";
 
 export const AGENTS_GROUP = {
   id: "agents",
-  name: msg("Agents"),
+  name: msg("Agents / Providers"),
   pages: [
     {
       id: "agents-accounts",

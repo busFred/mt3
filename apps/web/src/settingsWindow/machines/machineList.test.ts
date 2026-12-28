@@ -4,12 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { at, env, link, linkSession, session, source } from "./fixtures.testkit";
 import {
   buildMachineList,
+  isLooseLink,
   type ClientRow,
   type ComputerRow,
-  isStrayLink,
   type MachineList,
   signInsToKeep,
   suggestComputer,
+  unknownLinkNames,
 } from "./machineList";
 
 const clients = (list: MachineList) =>
@@ -122,31 +123,48 @@ describe("buildMachineList", () => {
       ],
     });
     expect(
-      list.links.map((link) => [link.session.sessionId, link.claimedBy?.label, isStrayLink(link)]),
+      list.links.map((link) => [link.session.sessionId, link.claimedBy?.label, link.under]),
     ).toEqual([
-      ["claimed", "pgx", false],
-      ["lost", undefined, true],
+      ["claimed", "pgx", env("pgx")],
+      ["lost", undefined, null],
     ]);
+    expect(unknownLinkNames(list.links)).toEqual(["quill"]);
     expect(list.outsideAgents.map(({ name }) => name)).toEqual(["ChatGPT"]);
     expect(clients(list).map(({ limited }) => limited)).toEqual([true]);
     expect(computer(list, "t480sw")?.saved).toBe(false);
   });
 });
 
-it("lists a link sign-in another machine claims, with who says so", () => {
+it("lists a renamed machine's links under it, but not a claim on another machine's name", () => {
+  const claims = (id: string) => ({
+    links: [link("tower", { peerSessionId: AuthSessionId.make(id) })],
+  });
   const { links } = buildMachineList({
     said: {},
     appKey: "me",
     sources: [
-      source("tower", [linkSession("lost", "quill")]),
-      source("hostile", [], {
-        links: [link("tower", { peerSessionId: AuthSessionId.make("lost") })],
-      }),
+      source("tower", [
+        linkSession("host", "box-pgx"),
+        linkSession("older", "quill"),
+        linkSession("left", "box-pgx"),
+        linkSession("taken", "slate"),
+      ]),
+      source("pgx", [], { hostname: "box-pgx", ...claims("host") }),
+      source("renamed", [], claims("older")),
+      source("hostile", [], claims("taken")),
+      source("slate", []),
     ],
   });
-  expect(links.map((entry) => [entry.claimedBy?.label, isStrayLink(entry)])).toEqual([
-    ["hostile", true],
+  expect(links.map((entry) => [entry.session.sessionId, entry.under, entry.nameFits])).toEqual([
+    ["host", env("pgx"), true],
+    ["older", env("renamed"), false],
+    ["left", env("pgx"), false],
+    ["taken", null, false],
   ]);
+  // Ending a left-over sign-in leaves the working one of the same name alone.
+  expect(
+    links.filter((entry) => isLooseLink(entry, "box-pgx")).map(({ session }) => session.sessionId),
+  ).toEqual(["left"]);
 });
 
 it("keeps only proven apps and ticked phones signed in, and only on confirmed machines", () => {

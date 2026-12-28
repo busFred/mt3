@@ -31,7 +31,9 @@ export function CodeCard({
     return (
       <Row
         name={<T>No address</T>}
-        help={<T>Other devices can't reach this machine yet. Turn on Your network or Tailscale.</T>}
+        status={
+          <T>Other devices can't reach this machine yet. Turn on Your network or Tailscale.</T>
+        }
       />
     );
   }
@@ -41,7 +43,7 @@ export function CodeCard({
     return (
       <Row
         name={<T>Scan this code</T>}
-        help={
+        status={
           state.status === "loading"
             ? gt`Making a code…`
             : state.status === "failed"
@@ -68,7 +70,7 @@ export function CodeCard({
     <>
       <Row
         name={<T>Scan this code</T>}
-        help={gt`Works once, for ${{ time: `${minutes}:${seconds}` }}.`}
+        status={gt`Works once, for ${{ time: `${minutes}:${seconds}` }}.`}
         control={
           <div data-broadcast-private className="rounded-md bg-white p-1.5">
             <QRCodeSvg value={link} size={148} level="M" marginSize={1} title={gt`Sign-in code`} />
@@ -77,7 +79,7 @@ export function CodeCard({
       />
       <Row
         name={<T>Or type this</T>}
-        help={<T>The address, then the code.</T>}
+        help={gt`The address, then the code.`}
         control={
           <ValueText>
             <span data-broadcast-private className="block select-text">

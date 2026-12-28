@@ -41,10 +41,11 @@ import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
 import { type LinkPairOutcome, linkPairKey, planLinks } from "./machineLinks";
 import type { ComputerRow } from "./machineList";
-import { nameList } from "./MachineListSection";
+import { MachineItems } from "./MachineItems";
+import { nameList } from "./machineNames";
 import { removalWaitsFor } from "./machineRemoval";
 import { confirmMine, linkMachinesAtom, machineListAtom, runLinks } from "./machinesState";
-import { mineStore, openLinksStore, removalStore, sayComputer } from "./machinesStore";
+import { mineStore, openLinksStore, removalStore } from "./machinesStore";
 import { blockText } from "./linkTexts";
 import { removingAtom } from "./removing";
 
@@ -59,7 +60,7 @@ export function MachineScreen({ environmentId }: { readonly environmentId: Envir
   );
   const environment = environments.find((candidate) => candidate.environmentId === environmentId);
   if (row === undefined) {
-    return <SubScreen title={gt`Machine`} help={<T>This machine is no longer in the list.</T>} />;
+    return <SubScreen title={gt`Machine`} help={gt`This machine is no longer in the list.`} />;
   }
   return (
     <SubScreen
@@ -73,7 +74,9 @@ export function MachineScreen({ environmentId }: { readonly environmentId: Envir
       }
     >
       {environment === undefined ? null : <MachineBasics environment={environment} />}
-      <SignedInFrom row={row} />
+      <Section title={<T>Signed in from it</T>}>
+        <MachineItems row={row} />
+      </Section>
       {environment === undefined ? null : <MachineConnection environment={environment} row={row} />}
       <RemoveRow row={row} environment={environment} />
     </SubScreen>
@@ -95,7 +98,7 @@ function MachineBasics({ environment }: { readonly environment: EnvironmentPrese
     <Section id="machine-details" ofOneMachine>
       <Row
         id="connections-environment"
-        help={hostname === undefined ? undefined : gt`Computer name: ${{ name: hostname }}`}
+        status={hostname === undefined ? undefined : gt`Computer name: ${{ name: hostname }}`}
         control={
           <TextControl
             value={environment.label}
@@ -121,13 +124,8 @@ function MachineBasics({ environment }: { readonly environment: EnvironmentPrese
       />
       <Row
         name={<T>Agents on other machines can work here</T>}
-        help={
-          online && !canSwitch ? (
-            <T>Update T3 Code there to change this.</T>
-          ) : (
-            <T>Off turns their agents away. Your machines can still sign in here.</T>
-          )
-        }
+        help={gt`Off turns their agents away. Your machines can still sign in here.`}
+        status={online && !canSwitch ? <T>Update T3 Code there to change this.</T> : undefined}
         control={
           <SwitchControl
             checked={serverConfig?.settings.allowLinkedAgents !== false}
@@ -136,43 +134,6 @@ function MachineBasics({ environment }: { readonly environment: EnvironmentPrese
           />
         }
       />
-    </Section>
-  );
-}
-
-/** What counts as this computer, and why. Nothing with access is hidden without a word. */
-function SignedInFrom({ row }: { readonly row: ComputerRow }) {
-  const { openScreen } = useSettingsWindowLocation();
-  if (row.clients.length === 0) return null;
-  return (
-    <Section title={<T>Signed in from it</T>}>
-      {row.clients.map(({ device, by }) => (
-        <Row
-          key={device.id}
-          name={device.name}
-          help={
-            by === "said" ? (
-              <T>You said it is on this computer.</T>
-            ) : device.thisClient ? (
-              <T>This app.</T>
-            ) : (
-              <T>Its own app.</T>
-            )
-          }
-          control={
-            by === "said" ? (
-              <>
-                <ButtonControl onClick={() => sayComputer(device.id, null)}>
-                  <T>Not from here</T>
-                </ButtonControl>
-                <ButtonControl onClick={() => openScreen("client", device.id)}>
-                  <T>Open</T>
-                </ButtonControl>
-              </>
-            ) : undefined
-          }
-        />
-      ))}
     </Section>
   );
 }
@@ -227,7 +188,7 @@ function MachineConnection({
       {online || !environment.entry.enabled ? null : (
         <Row
           name={<T>Status</T>}
-          help={diagnosis?.headline ?? connectionStatusText(environment.connection, m)}
+          status={diagnosis?.headline ?? connectionStatusText(environment.connection, m)}
           control={
             <>
               {diagnosis === null ? null : (
@@ -253,7 +214,7 @@ function MachineConnection({
       {mine === null || machines.length < 2 ? null : (
         <Row
           name={<T>Your other machines</T>}
-          help={
+          status={
             !isMine
               ? stillLinked
                 ? gt`Not on your list, so it gets none of your settings. Its links with your machines stay, and give access, until you remove it.`
@@ -307,7 +268,7 @@ function MachineConnection({
       )}
       <Row
         name={<T>Addresses</T>}
-        help={<T>The first one that works is used.</T>}
+        help={gt`The first one that works is used.`}
         control={
           <ButtonControl onClick={() => openScreen("addresses", row.environmentId)}>
             <T>Edit</T>
@@ -365,7 +326,7 @@ function UseHere({ environment }: { readonly environment: EnvironmentPresentatio
   return (
     <Row
       name={<T>Use it in this app</T>}
-      help={<T>Off, it stays in your list and keeps its access.</T>}
+      help={gt`Off, it stays in your list and keeps its access.`}
       control={<SwitchControl checked={entry.enabled} onChange={(on) => void setEnabled(on)} />}
     />
   );
@@ -411,12 +372,11 @@ function ForgetHere({ environment }: { readonly environment: EnvironmentPresenta
   return (
     <Row
       name={<T>Forget it on this device only</T>}
-      help={
-        waiting === undefined ? (
-          <T>It keeps its access to your other machines. To end that, remove it.</T>
-        ) : (
-          gt`Removing ${{ name: waiting.name }} still waits for this machine. Finish or stop that first.`
-        )
+      help={gt`It keeps its access to your other machines. To end that, remove it.`}
+      status={
+        waiting === undefined
+          ? undefined
+          : gt`Removing ${{ name: waiting.name }} still waits for this machine. Finish or stop that first.`
       }
       control={
         <ButtonControl disabled={waiting !== undefined} onClick={() => void forget()}>
@@ -441,11 +401,8 @@ function RemoveRow({
     <Section title={<T>Remove</T>}>
       <Row
         name={gt`Remove ${{ machine: row.name }}`}
-        help={
-          reason ?? (
-            <T>Signs out its app, browsers and VS Code everywhere. Its sessions stay on it.</T>
-          )
-        }
+        help={gt`Signs out its app, browsers and VS Code everywhere. Its sessions stay on it.`}
+        status={reason}
         control={
           <ButtonControl
             variant="destructive-outline"

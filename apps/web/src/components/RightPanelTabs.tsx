@@ -34,6 +34,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
+  CalendarClockIcon,
   CircleDotIcon,
   Smartphone,
   ChevronDown,
@@ -697,6 +698,8 @@ export function surfaceTitle(
       return resolve(msg("Pull requests"));
     case "issue-list":
       return resolve(msg({ context: "page title, list of issues" })`Issues`);
+    case "scheduled-task-list":
+      return resolve(msg("Scheduled tasks"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -803,6 +806,8 @@ export function SurfaceIcon({
       return <PullRequestGlyph.pullRequest className="size-3 shrink-0" />;
     case "issue-list":
       return <IssueGlyph.issue className="size-3 shrink-0" />;
+    case "scheduled-task-list":
+      return <CalendarClockIcon className="size-3 shrink-0" />;
     case "subagents":
       return (
         <>

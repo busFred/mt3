@@ -5,6 +5,7 @@ import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -16,6 +17,7 @@ import { toastManager } from "../ui/toast";
 import { act, render } from "../../../test/render";
 import {
   queuedRunEditDraftId,
+  flushComposerDrafts,
   useComposerDraftStore,
   useComposerThreadDraft,
   type ComposerThreadTarget,
@@ -25,6 +27,7 @@ import { threadContextReference } from "../../lib/composerContextRecords";
 import { deriveComposerSendState } from "../ChatView.logic";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { readOpenedAt, rememberOpenedAt } from "./openedQueuedMessage";
 import { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
@@ -268,6 +271,7 @@ const savedContent = (prompt: string) => ({
   previewAnnotations: [],
   threadContexts: [],
   environmentContexts: [],
+  machineFileCopies: [],
 });
 
 const promptOf = (ref: ComposerThreadTarget) =>
@@ -625,6 +629,51 @@ describe("useQueuedRunEdit", () => {
       expect(promptOf(thread)).toBe(expected.threadPrompt);
     },
   );
+
+  it("saves an edit reopened after a reload as of the text it began from", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Failure" });
+    const thread = { environmentId: ENV, threadId: ThreadId.make("thread-e") };
+    setRuns(thread, "queued");
+    const editTarget = queuedRunEditDraftId(thread, RUN);
+    const began = DateTime.makeUnsafe("2026-01-01T10:00:00Z");
+    const message = { id: MessageId.make("message-1"), text: "original", attachments: [] };
+    {
+      await using _before = await render(
+        view(thread, "queued", hook, [{ ...message, updatedAt: began }]),
+      );
+      await beginChangedEdit(hook);
+    }
+    rememberOpenedAt("another-edit", DateTime.makeUnsafe(0));
+    expect(readOpenedAt(editTarget)).toEqual(began);
+
+    // Another browser tab has only its own drafts in memory.
+    flushComposerDrafts();
+    const { draftsByThreadKey } = useComposerDraftStore.getState();
+    useComposerDraftStore.setState({ draftsByThreadKey: {} });
+    rememberOpenedAt("another-edit", DateTime.makeUnsafe(1));
+    expect(readOpenedAt(editTarget)).toEqual(began);
+    useComposerDraftStore.setState({ draftsByThreadKey });
+
+    // Only the saved draft and what is kept beside it outlive a reload.
+    const other = { ...thread, threadId: ThreadId.make("thread-f") };
+    setRuns(other, "queued");
+    const reopened = queuedRunEditDraftId(other, RUN);
+    useComposerDraftStore.getState().setPrompt(reopened, "changed");
+    rememberOpenedAt(reopened, began);
+    const written = DateTime.makeUnsafe("2026-01-01T11:00:00Z");
+    await using _screen = await render(
+      view(other, "queued", hook, [{ ...message, text: "newer", updatedAt: written }]),
+    );
+    await act(() => requireHook(hook).saveEdit(savedContent("changed"), () => {}));
+    expect(mocks.editQueuedRun).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          edit: expect.objectContaining({ openedMessageUpdatedAt: began }),
+        }),
+      }),
+    );
+  });
 
   const RUN_2 = RunId.make("run-2");
   type MidSave = {

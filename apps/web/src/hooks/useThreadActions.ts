@@ -30,6 +30,7 @@ import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { closeDoneSessionTab, closesSessionTab } from "../doneSessionTab";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
@@ -530,9 +531,11 @@ export function useThreadActions() {
     }
 
     const currentRouteThreadRef = getCurrentRouteThreadRef();
-    const shouldNavigateToDraft =
+    const inFront =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
+    // Closing its tab shows the next one; there is no need for a new session.
+    const shouldNavigateToDraft = inFront && !closesSessionTab("archive");
     let navigatedDuringArchive = false;
     // The missing-thread redirect can replace this entry before the reply arrives; any other
     // history action while the archive is pending is the user's own choice, which must win.
@@ -555,10 +558,18 @@ export function useThreadActions() {
     }
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     opts.onArchived?.();
+    const reopenTab = await closeDoneSessionTab(router, threadRef, "archive");
     showThreadUndoNotice({
       action: "Archived",
       claim: action,
-      undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
+      undo: async () => {
+        const result = await unarchiveThread(threadRef, { navigate: shouldNavigateToDraft });
+        if (result._tag === "Success" && !shouldNavigateToDraft) {
+          await waitForThreadShell(threadRef);
+          reopenTab();
+        }
+        return result;
+      },
       failureTitle: msg("Failed to undo archive"),
     });
 
@@ -1140,10 +1151,14 @@ export function useThreadActions() {
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(target), wokeAt);
     }
+    const reopenTab = await closeDoneSessionTab(router, target, "settle");
     showThreadUndoNotice({
       action: "Settled",
       claim: action,
-      undo: () => runUndoPlan(target, undoPlan),
+      undo: () => {
+        reopenTab();
+        return runUndoPlan(target, undoPlan);
+      },
       failureTitle: msg("Failed to undo settle"),
     });
     showPausedChecksHint(target, (tasks) => {
@@ -1308,10 +1323,14 @@ export function useThreadActions() {
       action.finish();
       return result;
     }
+    const reopenTab = await closeDoneSessionTab(router, target, "snooze");
     showThreadUndoNotice({
       action: "Snoozed",
       claim: action,
-      undo: () => runUndoPlan(target, undoPlan),
+      undo: () => {
+        reopenTab();
+        return runUndoPlan(target, undoPlan);
+      },
       failureTitle:
         undoPlan[0].action === "snooze"
           ? msg("Failed to undo snooze")

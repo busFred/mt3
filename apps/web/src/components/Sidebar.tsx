@@ -83,7 +83,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
-  useId,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useStore } from "zustand";
@@ -153,6 +152,7 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
+import { closesSessionTab } from "../doneSessionTab";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
@@ -352,13 +352,7 @@ import {
 import { WorkspaceDialog } from "../workspaces/WorkspaceDialog";
 import { HiddenShelf, UnreachableProjects } from "../workspaces/WorkspaceListParts";
 import { hidePinnedRowDrag, PINNED_ROW_COPY, showPinnedRowDrag } from "./sidebar/pinnedRowDrag";
-import {
-  SidebarProjectsHeading,
-  sidebarListTabId,
-  type SidebarListTab,
-  sidebarListPanelId,
-} from "./sidebar/SidebarProjectsHeading";
-import { SidebarTaskList, type OpenTaskEditor, SidebarTaskEditor } from "./sidebar/SidebarTaskList";
+import { SidebarProjectsHeading } from "./sidebar/SidebarProjectsHeading";
 import { SidebarProjectLine, sidebarRowLineClassName } from "./sidebar/SidebarSectionLine";
 import { WorkspaceHeading, WorkspaceSection } from "../workspaces/WorkspaceList";
 
@@ -467,8 +461,6 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
-const LIST_TAB_KEY = "t3code:sidebar:list-tab";
-const ListTab = Schema.Literals(["projects", "tasks"]);
 const WORKSPACES_EXPANDED_KEY = "t3code:sidebar:workspaces-expanded";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
@@ -581,6 +573,7 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
 }
 
 const NO_SESSION_DATA = Atom.make(null);
+const subscribeNothing = () => () => {};
 const NO_SORTABLE_ITEMS: readonly SidebarListItem[] = [];
 const NO_DRAGGED_ORDER: readonly string[] = [];
 const NO_NEEDS_YOU: readonly NeedsYouEntry[] = [];
@@ -1320,7 +1313,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
   const acknowledgeWoke = useMarkThreadVisited();
   // A Settings or Usage modal keeps the thread behind it current.
-  const routeTarget = useShownThreadRouteTarget().shownTarget;
+  const { shownTarget } = useShownThreadRouteTarget();
+  const routeChatAside = useSyncExternalStore(
+    layout?.subscribeChatPanes ?? subscribeNothing,
+    () =>
+      view === window && shownTarget !== null && (layout?.isRouteChatAside(shownTarget) ?? false),
+  );
+  const routeTarget = routeChatAside ? null : shownTarget;
   // Read matches, not location, so this agrees with the params routeTarget reads.
   const routeUtilityPathname = useMatches({
     select: (matches) =>
@@ -2302,7 +2301,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const threadKey = scopedThreadKey(threadRef);
       if (settlingThreadKeysRef.current.has(threadKey)) return;
       settlingThreadKeysRef.current.add(threadKey);
-      const navigateAfterSettle = planForwardNavigation(threadKey, opts.coSettlingKeys);
+      const navigateAfterSettle = closesSessionTab("settle")
+        ? null
+        : planForwardNavigation(threadKey, opts.coSettlingKeys);
       if (navigateAfterSettle) departRouteThread(threadKey);
       const result = await settleThread(threadRef);
       settlingThreadKeysRef.current.delete(threadKey);
@@ -2917,52 +2918,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     () => (vscodeLayout ? onCollapseSessionListRequested(collapseSessionList) : undefined),
     [collapseSessionList, vscodeLayout],
   );
-  const listId = useId();
   const listsWorkspaces = vscodeLayout && workspaceId === null && workspacesOffered && !isMobile;
   const [workspacesExpanded, setWorkspacesExpanded] = useLocalStorage(
     WORKSPACES_EXPANDED_KEY,
     true,
     Schema.Boolean,
   );
-  const listTabs: ReadonlyArray<SidebarListTab> =
-    !vscodeLayout || isMobile ? ["projects"] : ["projects", "tasks"];
-  const [mainListTab, setMainListTab] = useLocalStorage(LIST_TAB_KEY, "projects", ListTab);
-  // A workspace's window has its own open tab.
-  const [windowListTab, setWindowListTab] = useState<SidebarListTab>("projects");
-  const [taskEditor, setTaskEditor] = useState<OpenTaskEditor | null>(null);
-  const chosenListTab = workspaceId === null ? mainListTab : windowListTab;
-  const setListTab = workspaceId === null ? setMainListTab : setWindowListTab;
-  const listTab = listTabs.includes(chosenListTab) ? chosenListTab : "projects";
-  // Both tabs scroll in one place, so each keeps its own position.
-  const tabScrollRef = useRef(new Map<SidebarListTab, number>());
-  const openListTab = (tab: SidebarListTab) => {
-    tabScrollRef.current.set(listTab, sidebarViewport(sidebarContentRef.current)?.scrollTop ?? 0);
-    setListTab(tab);
-  };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scroll position of the opened tab back before paint
-  useLayoutEffect(() => {
-    sidebarViewport(sidebarContentRef.current)?.scrollTo({
-      top: tabScrollRef.current.get(listTab) ?? 0,
-    });
-  }, [listTab, tabScrollRef]);
-  // A session opened from elsewhere shows its row. The one the app starts with leaves the tab alone.
-  const routeRowInProjects =
-    routeListedThreadKey !== null &&
-    [...(projectFolders?.flatMap((folder) => folder.threads) ?? []), ...workingThreads].some(
-      (thread) => threadShellKey(thread) === routeListedThreadKey,
-    );
-  const tabRevealRef = useRef<{ key: string | null; owed: boolean }>({ key: null, owed: false });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the saved tab that lists a newly opened session
-  useEffect(() => {
-    const reveal = tabRevealRef.current;
-    if (routeRevealKey !== null && routeRevealKey !== reveal.key) {
-      reveal.owed = reveal.key !== null && !routeKeyInPlace;
-      reveal.key = routeRevealKey;
-    }
-    if (!reveal.owed || !routeRowInProjects) return;
-    reveal.owed = false;
-    setListTab("projects");
-  }, [routeKeyInPlace, routeRevealKey, routeRowInProjects, setListTab]);
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
@@ -3053,11 +3014,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeRows = folderRows?.flat() ?? rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
+    if (vscodeLayout) return items;
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
-    if (vscodeLayout) return items;
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
@@ -3096,7 +3057,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const draggingShelfRow =
     vscodeLayout &&
     dragState !== null &&
-    (dragState.activeSection === "snoozed" || dragState.activeSection === "settled") &&
+    (dragState.activeSection === "working" ||
+      dragState.activeSection === "snoozed" ||
+      dragState.activeSection === "settled") &&
     (threadByKey.has(dragState.activeKey) || groupOutlines.has(dragState.activeKey));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
@@ -3130,7 +3093,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
-    listTab,
     workspacesExpanded,
     topSlot !== null,
   ].join(":");
@@ -3369,7 +3331,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       switch (plan.kind) {
         case "settle": {
           settlingThreadKeysRef.current.add(activeKey);
-          const navigateAfterSettle = planForwardNavigation(activeKey);
+          const navigateAfterSettle = closesSessionTab("settle")
+            ? null
+            : planForwardNavigation(activeKey);
           if (navigateAfterSettle) departRouteThread(activeKey);
           const settled = await run(settleThread(threadRef), gt`Failed to settle thread`).finally(
             () => settlingThreadKeysRef.current.delete(activeKey),
@@ -3490,7 +3454,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return { status: "skipped" } as const;
     }
     snoozingThreadKeysRef.current.add(threadKey);
-    const navigateAfterSnooze = planForwardNavigation(threadKey, opts.coSnoozingKeys);
+    const navigateAfterSnooze = closesSessionTab("snooze")
+      ? null
+      : planForwardNavigation(threadKey, opts.coSnoozingKeys);
     if (navigateAfterSnooze) departRouteThread(threadKey);
     const result = await snoozeThread(threadRef, preset.snoozedUntil);
     snoozingThreadKeysRef.current.delete(threadKey);
@@ -4515,6 +4481,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   topRef={attachTopRef}
                   tabsRef={attachTabsRef}
                   inert={actionSweep !== null}
+                  onEmptyClick={clearSelection}
                 >
                   {parts}
                 </SidebarListParts>
@@ -4540,9 +4507,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             {editingWorkspace && workspace !== null ? (
               <WorkspaceDialog workspace={workspace} onClose={() => setEditingWorkspace(false)} />
             ) : null}
-            {taskEditor === null ? null : (
-              <SidebarTaskEditor open={taskEditor} onClose={() => setTaskEditor(null)} />
-            )}
             {vscodeLayout ? null : (
               <SidebarThreadHeader
                 hasProjects={projects.length > 0 || excludedIds.length > 0}
@@ -4699,7 +4663,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 snoozedThreadCount={snoozedThreads.length}
               >
                 <ul
-                  id={listId}
                   ref={vscodeLayout ? attachPartRef : attachTreeRef}
                   // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
                   // controls.
@@ -4947,33 +4910,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           collapseSessionList();
                         }}
-                        listId={listId}
-                        tabs={
-                          listTabs.length > 1
-                            ? { offered: listTabs, open: listTab, onOpen: openListTab }
-                            : null
-                        }
-                        workspace={workspace}
-                        onOpenTaskEditor={setTaskEditor}
                       />
                     );
-                    const belowHeading =
-                      listTab === "tasks" ? (
-                        <li key="tasks" className="list-none">
-                          <SidebarTaskList
-                            id={sidebarListPanelId(listId, "tasks")}
-                            labelledBy={sidebarListTabId(listId, "tasks")}
-                            workspace={workspace}
-                            excludedEnvironmentIds={excludedEnvironmentIds}
-                            onOpenEditor={setTaskEditor}
-                          />
-                        </li>
-                      ) : emptyState ? (
-                        <li key="empty-state" className="list-none">
-                          {emptyState}
-                        </li>
-                      ) : null;
-                    /** What the list has so far stays above the tabs, and the rest scrolls below them. */
+                    const belowHeading = emptyState ? (
+                      <li key="empty-state" className="list-none">
+                        {emptyState}
+                      </li>
+                    ) : null;
+                    /** What the list has so far stays above the Projects heading, and the rest scrolls below it. */
                     const endTopPart = () => {
                       const top = items.splice(0);
                       items.push(
@@ -5089,17 +5033,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         />
                       );
                     };
-                    // The project folders and what follows them stand behind the first tab.
-                    const shownItems =
-                      listTab !== "projects"
-                        ? sidebarListItems.slice(
-                            0,
-                            sidebarListItems.findIndex(
-                              (item) => item.kind === "marker" && item.marker === "pinned-divider",
-                            ) + 1,
-                          )
-                        : sidebarListItems;
-                    for (const item of shownItems) {
+                    for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         if (projectFolders === null || item.section !== "active") {
                           items.push(renderGroupRow(item.key));
@@ -5408,6 +5342,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <layout.SidebarSessionShelves
                           slot={shelfSlot}
                           preferences={shelfPreferences}
+                          working={
+                            workingShelfEnabled
+                              ? {
+                                  count: workingThreads.length,
+                                  expanded: workingShelfExpanded,
+                                  onToggle: toggleWorkingShelf,
+                                  rows: visibleWorkingThreads.map((thread) =>
+                                    renderThreadRow(thread, "working"),
+                                  ),
+                                }
+                              : null
+                          }
                           snoozed={{
                             folders: snoozedFolders,
                             expanded: snoozedShelfExpanded,

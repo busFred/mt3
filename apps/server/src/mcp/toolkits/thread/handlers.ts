@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2Command,
   isListedThreadLineage,
+  isRunBeingEdited,
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
@@ -17,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
+import { runsHeldByEdit } from "@t3tools/shared/queuedRunEditHold";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { sectionTagChanges } from "@t3tools/contracts/threadTags";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -65,8 +67,14 @@ export function queueEntry(
           },
         }),
     ...cutQueuedText(message.text, limit),
+    ...(isRunBeingEdited(run)
+      ? { heldBy: "being_edited" as const }
+      : runsHeldByEdit(projection).has(run.id)
+        ? { heldBy: "edit_before_it" as const }
+        : {}),
   };
 }
+
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
   command: (common: { commandId: CommandId; threadId: ThreadId }) => OrchestrationV2Command,
@@ -510,6 +518,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               threadId: projection.thread.id,
               runId,
               text,
+              unlessEdited: true,
             }).pipe(
               Effect.mapError((error) =>
                 error._tag === "EnvironmentAuthorizationError"
@@ -539,6 +548,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               type: "queued-message.promote-to-steer",
               queuedRunId: runId,
               targetRunId,
+              unlessEdited: true,
             }));
           }
           default:
@@ -546,6 +556,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               ...common,
               type: "queued-run.cancel",
               runId,
+              unlessEdited: true,
             }));
         }
       }),

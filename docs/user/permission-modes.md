@@ -1,6 +1,6 @@
 # Permission modes
 
-Permission modes control when an agent must ask for your approval before running commands or editing files. Set the mode per thread from the composer (`mod+shift+a` or the model picker's **Permissions** menu).
+Permission modes control when an agent must ask for your approval before running commands or editing files. Set the mode per thread from the composer (`mod+shift+a` or the model picker's **Permissions** menu). In the VS Code-like layout the mode always stands in the message box, beside the model.
 
 Configure the default for new threads in **Settings → Sessions → New sessions → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
 
@@ -17,7 +17,7 @@ Permission modes never stop an agent from asking clarifying questions. Subagent 
 
 When Codex asks to run a built-in T3 Code tool, such as starting a delegate, choose **Always allow in this project** to remember your approval for that tool and Codex instance. New threads in the same project use the saved approval.
 
-Open **Settings → Agents → Tools → T3 Code tools** to revoke an approval. On mobile, open **Settings → Threads → T3 Code tools**. **Reset all** clears the approvals shown by your current filters.
+Open **Settings → Agents / Providers → Tools → T3 Code tools** to revoke an approval. On mobile, open **Settings → Threads → T3 Code tools**. **Reset all** clears the approvals shown by your current filters.
 
 ## Git push hooks below Full access
 

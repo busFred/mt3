@@ -146,6 +146,34 @@ export const SESSIONS_GROUP = {
               differs: "computer",
             },
             {
+              id: "composer-describe-pictures",
+              name: msg("Describe new pictures"),
+              help: msg("Adding a picture opens the box for its description."),
+              differs: "computer",
+            },
+            {
+              id: "composer-cut-takes-pictures",
+              name: msg("Cut and delete take pictures along"),
+              help: msg(
+                "Undo brings them back, and a cut picture comes along when you paste. Files, videos and links always go with the text.",
+              ),
+              differs: "computer",
+            },
+            {
+              id: "composer-cut-takes-named-pictures",
+              name: msg("Pictures named in the text"),
+              help: msg("A picture goes when its label is cut or deleted."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-unnamed-pictures",
+              name: msg("Pictures without a label"),
+              help: msg("They go when you select everything first, as with Ctrl+A."),
+              differs: "computer",
+              indent: true,
+            },
+            {
               id: "skills-in-slash-menu",
               name: msg("Skills in the / menu"),
               help: msg("They always show when you type $."),
@@ -176,6 +204,14 @@ export const SESSIONS_GROUP = {
               name: msg("Show answers"),
               help: msg("Bit by bit, or all at once."),
               differs: "project",
+            },
+            {
+              id: "question-opens-as",
+              name: msg("A new question opens as"),
+              help: msg(
+                "As one line it leaves the message box to your message; click the line to answer. A question never opens by itself while you write.",
+              ),
+              differs: "computer",
             },
             {
               id: "remind-unasked-questions",
@@ -237,6 +273,26 @@ export const SESSIONS_GROUP = {
               name: msg("Snooze choices"),
               help: msg("The times offered in every snooze menu."),
               differs: "machine",
+            },
+          ],
+        },
+        {
+          id: "settle-close-tab",
+          name: msg("Close the tab after"),
+          settings: [
+            {
+              id: "close-tab-on-settle",
+              name: msg("Settling"),
+              help: msg(
+                "Only when you settle it yourself. Undo brings the tab back. Archiving always closes the tab.",
+              ),
+              differs: "computer",
+            },
+            {
+              id: "close-tab-on-snooze",
+              name: msg("Snoozing"),
+              help: msg("Only when you snooze it yourself. Undo brings the tab back."),
+              differs: "computer",
             },
           ],
         },

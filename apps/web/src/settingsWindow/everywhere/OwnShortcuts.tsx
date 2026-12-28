@@ -64,7 +64,7 @@ export function OwnShortcuts() {
         <Row
           key={shortcut.setting}
           name={shortcut.name}
-          help={gt`Everywhere: ${{ keys: shortcut.shared }}`}
+          status={gt`Everywhere: ${{ keys: shortcut.shared }}`}
           control={<ValueText>{shortcut.own}</ValueText>}
           note={
             <InlineButton

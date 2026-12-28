@@ -18,6 +18,7 @@ import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { MAIN_PANE_WINDOW } from "~/chatPaneLayout.logic";
 import { getRouter } from "~/router";
+import { useThreadSelectionStore } from "~/threadSelectionStore";
 
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -135,4 +136,50 @@ it("jumps in open tab order and closes only the selected chat in the VS Code lay
   press("w");
   await vi.waitFor(() => expect(tabs()).toHaveLength(1));
   expect(router.history.location.pathname).toBe(path(first.id));
+});
+
+it("marks no row once every tab is closed, and a click beside the rows drops a selection", async () => {
+  const { loadVscodeLayout } = await import("~/vscodeLayout");
+  await loadVscodeLayout();
+  const first = threadWithHistory("closed-a", 1);
+  const second = threadWithHistory("closed-b", 1);
+  using _environment = installFakeEnvironment([first, second]);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const open = () => document.querySelectorAll('[data-sidebar-row][aria-current="page"]');
+  const row = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-sidebar-row="${ENVIRONMENT_ID}:${id}"]`)!;
+  await vi.waitFor(() => expect(open()).toHaveLength(1));
+  const tabs = () => document.querySelectorAll('[data-chat-pane-tabs] [role="tab"]').length;
+  await vi.waitFor(() => expect(tabs()).toBeGreaterThan(0));
+  // The test before this one leaves its tab open.
+  for (let left = tabs(); left > 0; left -= 1) {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "w", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await vi.waitFor(() => expect(tabs()).toBe(left - 1));
+  }
+  await vi.waitFor(() => expect(open()).toHaveLength(0));
+
+  const selected = () => useThreadSelectionStore.getState().selectedThreadKeys.size;
+  for (const { id } of [first, second])
+    row(id).dispatchEvent(new MouseEvent("click", { shiftKey: true, bubbles: true }));
+  expect(selected()).toBe(2);
+  const list = page.getByRole("region", { name: "Sessions" });
+  const { width, height } = list.element().getBoundingClientRect();
+  await userEvent.click(list, { position: { x: width / 2, y: height - 10 } });
+  expect(selected()).toBe(0);
+
+  await userEvent.click(row(second.id));
+  await vi.waitFor(() => expect(open()[0]).toBe(row(second.id)));
 });

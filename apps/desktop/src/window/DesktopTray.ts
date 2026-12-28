@@ -221,10 +221,20 @@ export const make = Effect.gen(function* () {
     }
   };
 
+  const refreshHint = () => {
+    const waiting = mark?.waiting ?? 0;
+    tray?.setToolTip(
+      waiting === 0
+        ? environment.displayName
+        : m(msg`${{ appName: environment.displayName }}: ${{ count: waiting }} waiting for you`),
+    );
+  };
+
   const setMark = Effect.fn("desktop.tray.setMark")(function* (next: TrayMark | null) {
     const before = mark;
     mark = next;
     refreshIcon();
+    if (before?.waiting !== next?.waiting) refreshHint();
     // Linux closes an open menu that is set anew.
     if (
       before === null ||
@@ -312,7 +322,7 @@ export const make = Effect.gen(function* () {
       return;
     }
     tray = created;
-    tray.setToolTip(environment.displayName);
+    refreshHint();
     applyContextMenu(tray);
     tray.on("click", (_event, bounds) => {
       if (hasWindow()) void runPromise(trayWindow.toggle(bounds));

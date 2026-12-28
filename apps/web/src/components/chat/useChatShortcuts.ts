@@ -52,6 +52,7 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "thread.toggleRead",
   "thread.steerQueuedMessage",
   "thread.editQueuedMessage",
+  "thread.sendQueuedMessages",
   "thread.previousTurn",
   "thread.nextTurn",
 ]);

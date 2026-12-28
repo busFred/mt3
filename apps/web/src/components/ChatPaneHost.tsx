@@ -1,7 +1,6 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
@@ -62,7 +61,6 @@ import {
   readToolSurface,
   registerToolTabCloser,
   requestPaneFocus,
-  setThreadDrawerOpen,
   showPaneTab,
   showTabInOtherWindow,
   showThreadChat,
@@ -116,8 +114,7 @@ import { useResizeDrag } from "../hooks/useResizeDrag";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
-import { isListTabs, listLinkOf } from "../listTabs";
-import { hasNoThread } from "../machineTerminals";
+import { hasNoThread, isListTabs, listLinkOf } from "../listTabs";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
@@ -134,6 +131,8 @@ import { shortcutLabelForCommand } from "../keybindings";
 import { isTerminalCloseConfirmPending } from "../lib/terminalCloseConfirm";
 import { getTerminalFocusOwner, preserveFocusOnPanePointer } from "../lib/terminalFocus";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { TerminalBarColumn } from "./terminal/WindowTerminalBar";
+import { useThreadGone } from "./useThreadGone";
 import { readThreadPreviewState, useThreadPreviewState } from "../previewStateStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { useShownTabs } from "../tabFront";
@@ -150,17 +149,10 @@ import { useUiStateStore } from "../uiStateStore";
 import { previewEnvironment } from "../state/preview";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
-import { useEnvironmentShellStatus } from "../state/shell";
-import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
+import { environmentThreadShells } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { revealPaneWindow } from "../threadPopoutStore";
-import {
-  isThreadRouteSnapshotAuthoritative,
-  resolveThreadRouteRenderState,
-  resolveThreadRouteTarget,
-  setRouterThread,
-  type ThreadRouteTarget,
-} from "../threadRoutes";
+import { resolveThreadRouteTarget, setRouterThread, type ThreadRouteTarget } from "../threadRoutes";
 import { ensurePierreIconSprite } from "../pierre-icons";
 import { startPaneWindows } from "../paneWindows";
 import type { AppRouter } from "../router";
@@ -756,28 +748,8 @@ function TabOwnerWatch({
   readonly windowId: number;
 }) {
   const router = useRouter();
-  const shell = useQuietThreadShell(threadRef);
-  const status = useEnvironmentShellStatus(threadRef.environmentId);
-  const hasDraft = useComposerDraftStore((store) => store.getDraftSessionByRef(threadRef) !== null);
-  // An older settled chat was never listed. Its detail loads when its tab shows, not before.
-  const [listed, setListed] = useState(shell !== null);
-  if (shell !== null && !listed) setListed(true);
-  const unlisted = shell === null && !hasDraft && (hasTools || listed);
-  const detail = useEnvironmentThread(
-    unlisted ? threadRef.environmentId : null,
-    unlisted ? threadRef.threadId : null,
-  );
-  const hidden = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom).has(
-    threadKey(threadRef),
-  );
-  const missing =
-    resolveThreadRouteRenderState({
-      bootstrapComplete: isThreadRouteSnapshotAuthoritative(status),
-      serverThreadExists: shell !== null,
-      serverThreadDeleted: shell?.deletedAt != null,
-      unlistedThreadDetail: detail,
-      draftThreadExists: hasDraft,
-    }) === "missing";
+  // Its detail loads when its tab shows, not before.
+  const { missing, hidden } = useThreadGone(threadRef, hasTools);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the tabs of a thread the server no longer has
   useEffect(() => {
     if (missing) closeMissingChatTab(router, { kind: "server", threadRef }, true, windowId);
@@ -1312,28 +1284,6 @@ function PaneGroup({
   );
 }
 
-/** Runs the drawer's shortcut while no chat that owns a drawer is on screen. */
-function HiddenChatDrawerKey({ owner, windowId }: { owner: ScopedThreadRef; windowId: number }) {
-  const router = useRouter();
-  const view = useOwnerWindow();
-  const openDrawer = useStableCallback(() => setThreadDrawerOpen(router, owner, windowId, true));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the drawer shortcut while no mounted chat does
-  useEffect(
-    () =>
-      registerCommands(
-        {
-          "terminal.toggle": (event) => {
-            event.preventDefault();
-            if (!event.repeat) openDrawer();
-          },
-        },
-        { view },
-      ),
-    [openDrawer, view],
-  );
-  return null;
-}
-
 type PaneDivider = ReturnType<typeof chatPaneGeometry>["dividers"][number];
 
 function paneRectStyle({ x, y, width, height }: PaneDivider["rect"]): CSSProperties {
@@ -1601,6 +1551,28 @@ export function ChatPaneHost({
   );
 }
 
+/** The main window's groups while its URL names no chat, as with every tab closed. */
+export function UnroutedChatPaneHost() {
+  const stored = useChatPaneStore((state) => state.layout);
+  const resolvePromotion = promotionIn(
+    useComposerDraftStore((state) => state.promotedDraftRedirects),
+  );
+  const layout = keepLastChatPane(reconcilePromotedChatPanes(stored, resolvePromotion));
+  return (
+    <SidebarInset className="min-h-0 overflow-hidden overscroll-y-none">
+      <PaneGrid
+        windowId={MAIN_PANE_WINDOW}
+        stored={stored}
+        reconciled={layout}
+        layout={layout}
+        background={false}
+        route={null}
+        ownerTab={null}
+      />
+    </SidebarInset>
+  );
+}
+
 /** What a window beside the main one shows: a title bar over its own groups. */
 export function PaneWindow({
   windowId,
@@ -1698,7 +1670,9 @@ export function PaneWindow({
           <div className="sr-only">{announcement}</div>
           <ChatPaneTitleBar tabsRef={setTabsSlot} hasSidebar={false} />
           <ChatPaneTabsSlot value={tabsSlot}>
-            <ComposerHandleContext value={composerRef}>{grid}</ComposerHandleContext>
+            <TerminalBarColumn windowId={windowId}>
+              <ComposerHandleContext value={composerRef}>{grid}</ComposerHandleContext>
+            </TerminalBarColumn>
           </ChatPaneTabsSlot>
         </div>
       </WorkspaceWindowContext>
@@ -1758,7 +1732,7 @@ function PaneGrid({
   /** What shows, which has a group also when the saved layout has none. */
   layout: ChatPaneLayout;
   background: boolean;
-  /** What the URL names. Null in another window than the main one. */
+  /** What the URL names. Null in another window than the main one, and while it names no chat. */
   route: { readonly target: ThreadRouteTarget; readonly routeTarget: ThreadRouteTarget } | null;
   /** The tab whose thread empty groups work for while the window has no chat. */
   ownerTab: PaneTab | null;
@@ -1879,7 +1853,7 @@ function PaneGrid({
       registerCommands(
         {
           "rightPanel.close": handle("closeTab"),
-          // The drawer is no tab: its own terminal closes, not the chat above it.
+          // The terminal bar is no tab: its own terminal closes, not the chat above it.
           "terminal.close": (event) =>
             getTerminalFocusOwner(view.document) === "drawer" ? false : handle("closeTab")(event),
           "rightPanel.new": handle("newTab"),
@@ -2018,9 +1992,6 @@ function PaneGrid({
       {[...tabOwners].map(([key, { threadRef, hasTools }]) => (
         <TabOwnerWatch key={key} threadRef={threadRef} hasTools={hasTools} windowId={windowId} />
       ))}
-      {!background && owner && !panes.some(isLive) ? (
-        <HiddenChatDrawerKey owner={owner} windowId={windowId} />
-      ) : null}
       <div ref={commandRef} hidden />
     </>
   );

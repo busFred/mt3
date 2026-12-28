@@ -1,43 +1,51 @@
+import { cn } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
-import { BellIcon, ChartNoAxesColumnIcon, SettingsIcon, SquareTerminalIcon } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
-
-import { setThreadDrawerOpen } from "../../chatPaneActions";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
 import {
-  chatPanes,
-  chatTabKey,
-  MAIN_PANE_WINDOW,
-  windowPaneLayout,
-} from "../../chatPaneLayout.logic";
-import { useChatPaneStore } from "../../chatPaneStore";
+  BellIcon,
+  CalendarClockIcon,
+  ChartNoAxesColumnIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  SettingsIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
+import {
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+import {
+  isListInFront,
+  openListTab,
+  paneIdInUse,
+  setTerminalBarOpen,
+  subscribeChatPanes,
+} from "../../chatPaneActions";
+import { MAIN_PANE_WINDOW } from "../../chatPaneLayout.logic";
 import { openCommandPalette } from "../../commandPaletteBus";
-import { useComposerDraftStore } from "../../composerDraftStore";
 import { isElectron } from "../../env";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { settingsShortcutLabel, shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
-import {
-  isDrawerTerminalShown,
-  selectThreadTerminalUiState,
-  useTerminalUiStateStore,
-} from "../../terminalUiStateStore";
+import { isDrawerTerminalShown } from "../../terminalUiStateStore";
+import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { isSidebarUtilityPage } from "../sidebar/mainAppLocation";
-import { useToolThread } from "../toolTab/ToolTabView";
+import { TerminalButtonMenu } from "../terminal/TerminalMachineMenu";
+import { useTerminalBar } from "../terminal/useTerminalBar";
+import { InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 import { UsageLimitsHover } from "../usage/UsageLimitsHover";
 import { useFrameBar } from "./frameBarContext";
-
-const NO_THREAD = scopeThreadRef(EnvironmentId.make("none"), ThreadId.make("none"));
+import { NOTICE_ICONS } from "./NoticeRow";
 
 /** Where the buttons stand, which decides where their menus open. */
 type Along = "row" | "column";
@@ -54,11 +62,26 @@ function useCloseMobileSidebar() {
   };
 }
 
-function CountMark({ count }: { readonly count: number }) {
+/** Whether a page such as Settings stands over the groups of the main window. */
+const useIsCovered = (windowId: number) =>
+  useLocation({
+    select: ({ pathname }) => windowId === MAIN_PANE_WINDOW && isSidebarUtilityPage(pathname),
+  });
+
+function CountMark({
+  count,
+  className = "absolute end-0 top-0",
+}: {
+  readonly count: number;
+  readonly className?: string;
+}) {
   return count === 0 ? null : (
     <span
       aria-hidden
-      className="absolute end-0 top-0 grid h-3.5 min-w-3.5 place-items-center bg-notice px-0.5 text-3xs leading-none font-semibold text-white forced-color-adjust-none"
+      className={cn(
+        "grid h-3.5 min-w-3.5 place-items-center bg-notice px-0.5 text-3xs leading-none font-semibold text-white forced-color-adjust-none",
+        className,
+      )}
     >
       {count}
     </span>
@@ -80,6 +103,7 @@ function BarButton({
   readonly isActive?: boolean;
   readonly children: ReactNode;
   readonly onClick?: () => void;
+  readonly onContextMenu?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
   readonly disabled?: boolean;
   readonly "aria-pressed"?: boolean;
 }) {
@@ -157,13 +181,16 @@ function GearMenu({ along }: { readonly along: Along }) {
             else update.chooseUpdates();
           }}
         >
-          {runs
-            ? gt`Show the running update`
-            : !isReady
-              ? gt`Check for updates…`
-              : version === null
-                ? gt`Install updates…`
-                : gt`Update to ${{ version }}…`}
+          <span className={isReady ? "font-semibold" : undefined}>
+            {runs
+              ? gt`Show the running update`
+              : !isReady
+                ? gt`Check for updates…`
+                : version === null
+                  ? gt`Install updates…`
+                  : gt`Update to ${{ version }}…`}
+          </span>
+          <CountMark count={isReady ? 1 : 0} className="ms-auto" />
         </MenuItem>
       </MenuPopup>
     </Menu>
@@ -200,9 +227,93 @@ function UsageButton({ along }: { readonly along: Along }) {
   );
 }
 
+function TasksButton({ along }: { readonly along: Along }) {
+  const gt = useGT();
+  const { windowId } = useFrameBar();
+  const closeMobileSidebar = useCloseMobileSidebar();
+  const isInFront = useSyncExternalStore(subscribeChatPanes, () =>
+    isListInFront(windowId, "scheduled-task-list"),
+  );
+  const isCovered = useIsCovered(windowId);
+  const isPressed = isInFront && !isCovered;
+  return (
+    <BarButton
+      along={along}
+      label={gt`Scheduled tasks`}
+      isActive={isPressed}
+      aria-pressed={isPressed}
+      onClick={() => {
+        closeMobileSidebar();
+        void openListTab({ kind: "scheduled-task-list" }, paneIdInUse(windowId));
+      }}
+    >
+      <CalendarClockIcon />
+    </BarButton>
+  );
+}
+
+function DismissedNotices() {
+  const gt = useGT();
+  const m = useMessages();
+  const { dismissed } = useFrameBar();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const [isOpen, setOpen] = useState(false);
+  const Chevron = isOpen ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        data-dismissed-fold=""
+        className="flex w-full cursor-pointer items-center gap-2 border-t border-border px-3 py-2 text-start text-sm outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+        onClick={() => setOpen(!isOpen)}
+      >
+        <Chevron aria-hidden className="size-4 shrink-0 rtl:-scale-x-100" />
+        <T>Dismissed</T>
+        <span className="text-muted-foreground tabular-nums">{dismissed.length}</span>
+      </button>
+      {isOpen ? (
+        <ul className="max-h-72 overflow-y-auto border-t border-border">
+          {dismissed.map(({ notice: { kind, title, at }, restore }) => {
+            const Icon = NOTICE_ICONS[kind];
+            const time = formatDayAwareTimestamp(
+              new Date(at).toISOString(),
+              timestampFormat,
+              undefined,
+              undefined,
+              m,
+            );
+            return (
+              <li
+                key={`${at}:${kind}:${title}`}
+                className="flex items-start gap-2.5 border-t border-border px-3 py-2.5 text-muted-foreground first:border-t-0"
+              >
+                <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium wrap-anywhere">
+                    {kind === "back" ? gt`${{ machine: title }} is back` : title}
+                  </p>
+                  <p className="mt-0.5 text-xs">{gt`Dismissed ${{ time }}`}</p>
+                </div>
+                {restore === null ? null : (
+                  <span className="text-xs">
+                    <InlineButton onClick={restore}>
+                      <T>Show again</T>
+                    </InlineButton>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
 function NoticeBell({ along }: { readonly along: Along }) {
   const gt = useGT();
-  const { notices, fresh, popup, setPopup } = useFrameBar();
+  const { notices, dismissed, dismissAll, fresh, popup, setPopup } = useFrameBar();
   return (
     <Popover open={popup === "bell"} onOpenChange={(open) => setPopup("bell", open)}>
       <BarButton
@@ -214,63 +325,50 @@ function NoticeBell({ along }: { readonly along: Along }) {
         <CountMark count={fresh} />
       </BarButton>
       <PopoverPopup {...popupPlace(along)} padding="none" width="md" aria-label={gt`Notices`}>
-        <p className="border-b border-border px-3 py-2 text-sm font-semibold">
-          <T>Notices</T>
-        </p>
-        {notices.length === 0 ? (
-          <p className="px-3 py-2.5 text-sm text-muted-foreground">
-            <T>Nothing new.</T>
-          </p>
-        ) : (
-          <ul>{notices.map(({ row }) => row)}</ul>
-        )}
+        <div data-notices="">
+          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+            <h2 className="min-w-0 flex-1 text-sm font-semibold">
+              <T>Notices</T>
+            </h2>
+            {notices.length === 0 ? null : (
+              <span className="text-xs">
+                <InlineButton onClick={dismissAll}>
+                  <T>Dismiss all</T>
+                </InlineButton>
+              </span>
+            )}
+          </div>
+          {notices.length === 0 ? (
+            <p className="px-3 py-2.5 text-sm text-muted-foreground">
+              <T>Nothing new.</T>
+            </p>
+          ) : (
+            <ul>{notices.map(({ row }) => row)}</ul>
+          )}
+          {dismissed.length === 0 ? null : <DismissedNotices />}
+        </div>
       </PopoverPopup>
     </Popover>
   );
 }
 
-/** Shows the terminals below the chat the window is on, or hides them; they run on either way. */
+/** Shows the terminals at the bottom of the window, or hides them; they run on either way. */
 export function TerminalButton({ along }: { readonly along: Along }) {
   const gt = useGT();
-  const router = useRouter();
   const { windowId } = useFrameBar();
   const closeMobileSidebar = useCloseMobileSidebar();
-  const target = useThreadRouteTarget();
-  const draft = useComposerDraftStore((state) =>
-    target?.kind === "draft" ? state.getDraftSession(target.draftId) : null,
-  );
-  const threadRef =
-    target?.kind === "server"
-      ? target.threadRef
-      : draft && (draft.promotedTo ?? scopeThreadRef(draft.environmentId, draft.threadId));
-  const { project } = useToolThread(threadRef ?? NO_THREAD);
-  const canOperate = useEnvironmentScope(
-    (threadRef ?? NO_THREAD).environmentId,
-    AuthTerminalOperateScope,
-  );
-  const isOpen = useTerminalUiStateStore((state) =>
-    isDrawerTerminalShown(selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef)),
-  );
-  const isChatInFront = useChatPaneStore(
-    (state) =>
-      target !== null &&
-      chatPanes(windowPaneLayout(state, windowId).root).some(
-        ({ activeTabKey }) => activeTabKey === chatTabKey(target),
-      ),
-  );
-  const isCovered = useLocation({
-    select: ({ pathname }) => windowId === MAIN_PANE_WINDOW && isSidebarUtilityPage(pathname),
-  });
-  const isShown = isOpen && isChatInFront && !isCovered;
+  const { barRef, chatRef, state, canStart } = useTerminalBar(windowId);
+  const isShown = isDrawerTerminalShown(state);
   const shortcut = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
     "terminal.toggle",
   );
   const name = isShown ? gt`Hide the terminal` : gt`Show the terminal`;
-  const isUsable = threadRef !== null && project !== null && canOperate;
-  return (
+  const isUsable = canStart || state.terminalIds.length > 0;
+  const button = (openMenu?: (event: MouseEvent<HTMLElement>) => void) => (
     <BarButton
       along={along}
+      onContextMenu={openMenu}
       label={
         !isUsable
           ? gt`Terminal: open a chat of a project first`
@@ -282,13 +380,24 @@ export function TerminalButton({ along }: { readonly along: Along }) {
       aria-pressed={isShown}
       disabled={!isUsable}
       onClick={() => {
-        if (threadRef === null) return;
         closeMobileSidebar();
-        setThreadDrawerOpen(router, threadRef, windowId, !isShown);
+        setTerminalBarOpen(windowId, !isShown);
       }}
     >
       <SquareTerminalIcon />
     </BarButton>
+  );
+  return canStart ? (
+    <TerminalButtonMenu
+      drawerRef={barRef}
+      chatRef={chatRef}
+      {...popupPlace(along)}
+      onOpened={closeMobileSidebar}
+    >
+      {button}
+    </TerminalButtonMenu>
+  ) : (
+    button()
   );
 }
 
@@ -298,6 +407,7 @@ export function FrameBarButtons({ along }: { readonly along: Along }) {
     <>
       <GearMenu along={along} />
       <UsageButton along={along} />
+      <TasksButton along={along} />
       <NoticeBell along={along} />
     </>
   );

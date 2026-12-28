@@ -114,11 +114,27 @@ Upstream brings these back. After the rebase, run each check from the repo root,
 and paste the output into the report. A renamed file or test means finding the new name and
 updating the check here, not skipping it.
 
+**Settings rows are one line:** name, control, and what the setting does in a hint that opens where
+the mouse comes to rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a
+touch screen shows one (`InfoTip`). Only what is true right now, such as a problem or an address, stays visible
+(`Row` has `status` for that and `help` for the rest). Rows stand at the left in a column of 35 rem, so a
+wide window does not pull a name and its control apart; only the pages in `FILL_PAGES` use the width.
+Rows are indented a little under their heading.
+Lists with ticks have the tick at the left and Select all beside the heading. Hint boxes with more than one
+thing to say are bullet points with tight lines. Expect the files:
+
+```bash
+ls apps/web/src/components/HintRow.tsx apps/web/src/components/ui/info-tip.tsx apps/web/src/settingsWindow/ui/TickRow.tsx
+```
+
 **One machine list, driven by the owner's app:** no server decides who belongs to "My machines",
 and only the client that started a removal finishes it by itself. A machine is the owner's only
 once they confirmed it, never because it gives the app every right. Once on one device is enough: the
 desktop app on another computer follows the list its own computer holds, and a browser never does.
-Computers are always listed; phones and other sign-ins are folded away. Expect both
+One computer is one row: its app and its links to other machines are folded under it, also when a link
+still carries an older name of it. A link sign-in that fits no computer has a row of its own ("Unknown
+sign-in"); phones and other sign-ins are folded away. A removed computer leaves the list and the saved
+connections of every device (`forgetRemovedMachines`), never only the device that removed it. Expect both
 files, the rule, and no route or RPC in the server that names a machine list. While other machines are
 known and no list is confirmed, every settings page says that nothing is shared (`MineNotice`), also
 after "Not now", and ⋯ stays beside each setting. Expect a passing test:
@@ -328,6 +344,14 @@ git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- ap
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```
 
+**Settling a session closes its tab** (`closeTabOnSettle`, on), snoozing keeps it (`closeTabOnSnooze`, off), and
+archiving always closes it, without opening a new session. Only the user's own action does this, never an automatic
+one or an agent's. Undo brings the tab back. Expect three lines:
+
+```bash
+git grep -n 'closeDoneSessionTab(router' -- apps/web/src/hooks/useThreadActions.ts
+```
+
 **Pull requests and issues are tabs of the "+" menu in the VS Code-like layout,** R and I there, and never
 pages over the window. The palette, a link and their addresses open the same tab in the window that asked;
 a window has one of each, and a second opening only shows it, with its filters as they are. The other
@@ -339,22 +363,50 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests 
 
 **A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
 chat: the chat's machine first, then the others with the folder each starts in, those not connected listed
-but off, and last the drawer. A click on Terminal, or T, still opens one in the chat's folder. The tab names
-the machine. No thread is made for it, on any server. Expect passing tests:
+but off, and last the terminal bar. A click on Terminal, or T, still opens one in the chat's folder. The tab names
+the machine. No thread is made for it, on any server. Such a terminal can also stand in the terminal bar: from
+the arrow beside "+" there, a right-click on the terminal button, or dropped on it. With one machine connected
+there is no arrow. Expect passing tests:
 
 ```bash
 vp test run apps/web/src/components/terminal/terminalMachines.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
 ```
 
-**The terminals below a chat have a title row in the VS Code-like layout**: the fold arrow at the left, a tab per
-terminal, "+", and at the right the two splits and hiding. The arrow or pulling the top edge down folds the drawer
-to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
-back by dragging or "Move below the chat". No bin button stands there: a tab's own X ends its terminal, after
-asking. The other layouts keep upstream's drawer. Expect a passing test:
+**Each window has one terminal bar in the VS Code-like layout**, below all its groups and beside the session list:
+the main window, each workspace, each window a tab was dragged into. It stays whatever tab is in front, also with
+Settings or no tab, and a tab change never redraws a terminal. Its terminals can be of several chats and machines,
+told apart by owner and id, as two chats both have a `term-1`. "+" starts in the folder of the chat in front, and
+selected text goes to that chat's message box. What a chat opens by itself lands in the bar of the window that
+shows the chat. Settling or deleting a chat touches only its own terminals. One terminal is in one bar only;
+another window with its chat offers "Show here". The old drawers of chats move over when their chat is open, and
+wait below it until then. The other layouts keep upstream's drawer per chat. Expect passing tests:
 
 ```bash
-vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal below the chat'
+vp test run apps/web/src/terminalBar.test.ts
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'terminals in its own bar'
+```
+
+**The terminal bar has a title row**: the fold arrow at the left, a tab per
+terminal, "+", and at the right the two splits; the terminal button hides it. The arrow or pulling the top edge down folds the bar
+to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
+back by dragging or "Move to the terminal bar". Only while a terminal is dragged, one "Terminal bar" area marks the
+bar over its full width, or a strip at the bottom edge while it is hidden; every window's bar takes it. "New window"
+stands in the middle of the window while any tab is dragged. No bin button
+stands there: a tab's own X ends its terminal, after asking. Expect a passing test and one line each:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal bar'
+grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhost.tsx
+grep -n 'top-1/2 left-1/2' apps/web/src/components/chat/ThreadContextDragGhost.tsx
+```
+
+**Pulling the terminals up shortens the message boxes** of all chats above them, down to one line of text and its
+rows, in the VS Code-like layout, and never pushes a group below its least height. It comes back while they are pulled down in the same drag, and keeps the size it has at the
+end; a double-click on its edge resets it. Expect one line:
+
+```bash
+grep -n 'box: composerRoom(chat)' apps/web/src/components/terminal/barRoom.ts
 ```
 
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
@@ -448,14 +500,12 @@ git grep -nE 'rounded(-[a-z]+)?-\[[0-9.]+(rem|px|%)\]' -- 'apps/web/src/**/*.tsx
 ```
 
 **One list, in this order, without the headings "Needs you", "Pinned" and "Sessions":** sessions that
-wait for the owner, unsent drafts, pinned sessions, the section **Workspaces**, then one row with the
-tabs **Projects** and **Tasks** and, beside them, the buttons of the open tab. Workspaces open and close
+wait for the owner, unsent drafts, pinned sessions, the section **Workspaces**, then the
+heading **Projects** with its buttons, a band like the one of Workspaces. Workspaces open and close
 like a project, remembered per device; closed, the dot of the most urgent one stands beside the word. The
-section is not there where there are no workspaces to offer (a workspace's own window, a browser). The
-tab is remembered per device; opening a session from elsewhere goes back to Projects. The least width of
-the list shows both tabs and both buttons whole. Each waiting session is moved to the top, also a pinned
-one or one in a closed project: in yellow, no state word, one flash
-when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
+section is not there where there are no workspaces to offer (a workspace's own window, a browser). Each
+waiting session is moved to the top, also a pinned one or one in a closed project: in yellow, no state
+word, one flash when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
 and the flash, the section and the heading, the dot, and nothing from the last line:
 
 ```bash
@@ -466,9 +516,9 @@ grep -n '<WorkspacesDot />' apps/web/src/workspaces/WorkspaceList.tsx
 grep -nE 'needs-you-header|"pinned-group"' apps/web/src/components/Sidebar.tsx
 ```
 
-**Only projects or tasks scroll.** Waiting sessions, drafts, pins, Workspaces and the row of tabs stay, in
+**Only projects scroll.** Waiting sessions, drafts, pins, Workspaces and the Projects heading stay, in
 workspace windows too. They take at most half of the list; if there are more, they scroll on their own, with
-the Workspaces heading and the tabs always in sight, and three rows below stay visible in a low window. Arrow
+the headings Workspaces and Projects always in sight, and three rows below stay visible in a low window. Arrow
 keys, Home and End go through both parts. Expect the limit and a passing test:
 
 ```bash
@@ -507,10 +557,9 @@ grep -n 'window.setIcon(picture)' apps/desktop/src/window/workspaceTaskbar.ts
 grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
 ```
 
-**Projects and Tasks are tabs like the chat tabs,** with the same theme colors and a 2 px line on the open
-one, flush with the left edge. The rest of their row, the Workspaces band and a workspace's name are one
-darker gray made from the list's color (`sidebar-divider-ground`); the lighter band is for projects and
-groups alone. In a narrow list the room beside the words goes, not the words. Expect four lines:
+**The headings Projects and Workspaces and a workspace's name are one darker gray** made from the list's
+color (`sidebar-divider-ground`); the lighter band is for projects and groups alone. Projects has no tabs
+beside it. Expect four lines:
 
 ```bash
 grep -rn 'sidebar-divider-ground' apps/web/src/index.css apps/web/src/components/sidebar/SidebarProjectsHeading.tsx apps/web/src/workspaces/WorkspaceList.tsx
@@ -556,12 +605,12 @@ grep -n 'storedTabIndex(pane.tabs' apps/web/src/chatPaneActions.ts
 grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 ```
 
-**"Collapse all"** stands left of the filter in the row Projects | Tasks: it closes all listed projects and
+**"Collapse all"** stands left of the filter in the Projects heading: it closes all listed projects and
 every session's items, waiting and pinned ones too, in one write (`closeAll`). Workspaces and the shelves
 below stay. A project's band has the same button left of **＋** only while one of its sessions is open and
 the pointer or the keyboard is on it, for touch only in its menu as "Collapse sessions". What is closed is
 closed as by hand, with the groups inside kept, and the clicked button stays under the mouse. The command
-palette has it without a shortcut. The Tasks tab has no groups, so no button. Expect a passing test and
+palette has it without a shortcut. Expect a passing test and
 two lines each:
 
 ```bash
@@ -592,18 +641,31 @@ grep -n 'Alt+ArrowUp Alt+ArrowDown' apps/web/src/components/sidebar/SidebarThrea
 grep -nE '"pin-(up|down)" as const' apps/web/src/components/threadActionMenu.logic.ts
 ```
 
-**Scheduled tasks are a tab beside Projects,** in the VS Code-like layout and in workspace windows, which
-list only their own projects' tasks. All connected machines, next run first, paused last; the machine's
-name only with several. A click opens the form of the settings page, never a second one, and that page
-stays. Filter and Add project show only on Projects. The open form outlives a lost connection
-and a changed tab, and saving it takes back nothing another device changed meanwhile. Nothing polls. "Open last session" needs the fork's
-own column `last_thread_id`. Expect passing tests, one line for the form and four for the column:
+**A session lists its own scheduled tasks** under "Scheduled tasks", and the agent's own checklist under
+"To-do", so nobody mixes them up. A task belongs to the session it sends into, or else to the one whose
+agent made it, never to two; a session it once started does not count. A click opens the form of the
+settings page, a right-click has Run now, Pause, Edit…, Open last session and, apart from them, Delete….
+The open form outlives a lost connection and a closed tab, and saving it takes back nothing another device
+changed meanwhile. Nothing polls. "Open last session" needs the fork's own column `last_thread_id`. Expect
+passing tests, one line for each name, one for the form and four for the column:
 
 ```bash
-vp test run apps/web/src/components/sidebar/scheduledTasks.logic.test.ts
+vp test run apps/web/src/components/scheduledTasks/scheduledTasks.logic.test.ts
 vp test run apps/server/src/scheduledTasks/ScheduledTaskService.test.ts -t 'fresh-session task launches'
-grep -n 'module.ScheduledTaskEditorDialog' apps/web/src/components/sidebar/SidebarTaskList.tsx
+grep -nE 'label=\{gt`(To-do|Scheduled tasks)`\}' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
+grep -n 'module.ScheduledTaskEditorDialog' apps/web/src/components/scheduledTasks/TaskEditorHost.tsx
 grep -n 'last_thread_id = COALESCE\|AS last_thread_id\|last_thread_id TEXT' apps/server/src/scheduledTasks/ScheduledTaskService.ts apps/server/src/persistence/Migrations/ForkAuthLifetimes.ts
+```
+
+**All scheduled tasks are one tab** of the VS Code-like layout, opened like Pull requests and Issues; the
+main window and each workspace have one. It lists the tasks of all connected machines by project, in the
+order of the session list, "No project" last, each project's next run first and paused ones last. The
+machine's name stands at a row only where its project is on several; a line names each machine that is not
+connected. A workspace's window lists its own projects' tasks until "All projects" is pressed. The settings
+page stays. A narrow tab drops the column Session, then When. Expect eight files:
+
+```bash
+git grep -l '"scheduled-task-list"' -- apps/web/src/rightPanelStore.ts apps/web/src/listTabs.ts apps/web/src/closedViewStore.ts apps/web/src/components/ReopenClosedViewShortcut.tsx apps/web/src/components/RightPanelTabs.tsx apps/web/src/components/toolTab
 ```
 
 **Titles get the room in the session list:** no agent icon in any row (hover card and screen readers
@@ -629,8 +691,9 @@ vp test run apps/desktop/src/window/DesktopTray.test.ts apps/desktop/src/backend
 squares (asking ones first, then those with finished sessions, the pinned ones, and the ones used
 last), the sessions that wait for the user or finished unseen, "Open", Settings and usage limits. A
 number is yellow while a session asks something, green when all have only finished. It only opens things, nothing is answered
-there, and nothing in it moves while it is open. Its page connects to no server. The icon has the number
-of waiting sessions and is gray without a connection; the menu can do everything too, and Quit is only
+there, and nothing in it moves while it is open. Its page connects to no server. The icon turns
+yellow or green as a whole, or gets a dot (`trayIconMark`), but no number, which would cover the T3; it
+is gray without a connection; the menu can do everything too, and Quit is only
 there. On Wayland there is only the menu. Expect passing tests, one line, and none:
 
 ```bash
@@ -645,7 +708,7 @@ thread. Expect `!== false` in the first line and two lines from the second:
 
 ```bash
 grep -n 'isQuitting: ' apps/desktop/src/preload.ts
-grep -n 'resumeSavedTab' apps/web/src/routes/_chat.index.tsx
+grep -n 'resumeShownTab' apps/web/src/routes/_chat.index.tsx
 ```
 
 **Side chats** (settle, turn into a session), **sections by label, question cards that don't block,
@@ -829,8 +892,8 @@ the message box (half the window), and lists inside a page or a form. Expect no 
 git grep -nE '(ComboboxList|AutocompleteList|CommandList|MenuPopup|SelectContent)[^>]*max-h-[0-9]|23rem|max-h-105' -- apps/web/src/components apps/web/src/workspaces ':!*ComposerCommandMenu.tsx'
 ```
 
-**Dragging a tab, or a session from the list,** shows a "New window" spot at the bottom center, also in
-a maximized window. It wins over splitting the group below. Both can go to any window. Expect five
+**Dragging a tab, or a session from the list,** shows a "New window" spot in the center, also in a
+maximized window. It wins over the group below it, which still takes the tab around it. Both can go to any window. Expect five
 lines or more, then two uses of the shared `tabDrag` for sessions:
 
 ```bash
@@ -838,14 +901,35 @@ grep -n 'isOverNewWindowSpot\|newWindowSpot' apps/web/src/components/chat/thread
 grep -c 'tabDrag(view' apps/web/src/components/chat/threadContextDrag.ts
 ```
 
+**Only the top row of a window moves it** in the VS Code-like layout. The strip with the gear at the lower left
+is no drag region, or the desktop's own window menu opens there; a right-click on it opens the menu of the rows
+above. Expect one line:
+
+```bash
+grep -n 'isElectron && !layout && "drag-region"' apps/web/src/components/sidebar/SidebarChrome.tsx
+```
+
+**A hint never covers what it explains.** In the VS Code-like layout every hint in the session list, its bottom
+strip too, opens beside the list at the height of its row, at the other side when there is no room. A hint
+that only repeats text shown in full is not opened. Expect three lines:
+
+```bash
+grep -n 'BESIDE_LIST' apps/web/src/components/ui/shared-tooltip.tsx
+```
+
 **A right-click opens a menu only where there is something for it.** In the app's own windows: a text
 field (spelling, Cut, Copy, Paste, Select All), selected text (Copy), a link, an e-mail address or a
 picture. Pages in the built-in browser keep the full menu. Ctrl/Cmd+A outside a field, terminal or file
-never selects the text of the whole window. Expect passing tests and one line:
+never selects the text of the whole window.
+**In the VS Code-like layout the app draws every one of these menus itself** on Windows and Linux, in the look of
+its other menus: `menu-styles.ts` is the one place for both. The desktop app sends its menu for text, links and
+pictures to the page (`textMenu.ts`) and runs what was chosen there. The system's menu stays on macOS, in the
+native layout and for pages in the built-in browser. Expect passing tests, one line and one line:
 
 ```bash
 vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'only where there is something for it'
 grep -n 'keepSelectAllInFields();' apps/web/src/appInit.tsx
+grep -n 'startTextMenu();' apps/web/src/appInit.tsx
 ```
 
 **No tab disappears:** when a split half has no room, its tabs stay in the strip of the shown half.
@@ -873,6 +957,43 @@ appears or moves on hover, and shortcuts are only in the hints. Expect `0`:
 
 ```bash
 grep -cE 'group-hover/queued|<Kbd' apps/web/src/components/chat/QueuedRunsControl.tsx
+```
+
+**A queue row starts with its grip**, then the number, a person or a robot for who wrote it, and the text. Only the
+six dots drag, by mouse and touch, and the arrow keys on them move the row by one. There are no arrow buttons.
+A message that cannot move has no grip. Expect a passing test, then `0` and `2`:
+
+```bash
+vp test run apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx -t 'on its grip'
+grep -cE 'ChevronUpIcon|queuedRunMoves' apps/web/src/components/chat/QueuedRunsControl.tsx
+grep -c 'QueuedAuthorIcon' apps/web/src/components/chat/QueuedRunsControl.tsx
+```
+
+**A queued message that is being edited is not sent** ("mine wait, agents' go on"): the person's own messages
+after it wait too, agents' go on, bundled as always. The hold is on the server and has no timer. It ends with
+save, cancel, Send now or remove, by whoever does it, and an idle session goes on at once. Saving and letting
+go are one write, so the old text never goes out. A row edited elsewhere says so and has **Stop editing**. An
+agent sees the state in `t3_queue` and cannot change a message that is being edited. A server without
+`queuedRunEditHold` sends it as before. Expect passing tests, then `5` and `2`:
+
+```bash
+vp test run packages/shared/src/queuedRunEditHold.test.ts
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'message being edited'
+grep -n 'runsHeldByEdit(' apps/server/src/orchestration-v2/Orchestrator.ts packages/client-runtime/src/state/threadWorkflows.ts | grep -c .
+grep -rn 'queuedRunEditHold: true\|\.queuedRunEditHold === true' apps/server/src apps/web/src | grep -c .
+```
+
+**One button sends the queue**: "Send all" at the top right of the queue, with an arrow for "Send mine" and
+"Send agents'" only when both kinds wait. The menu has these three plain lines and nothing else, no item
+deletes anything, nothing is called "clear", and the button does not stand above the first row's ✕. The chosen
+messages go out as one, in one server write. Each part says who wrote it, for the agent and in the chat. What is
+being edited stays. Expect passing tests, then `3` and `0`:
+
+```bash
+vp test run packages/shared/src/queuedSendTogether.test.ts
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'waiting messages as one|too long to go out'
+grep -cE '(all|mine|agents): gt`Send ' apps/web/src/components/chat/SendQueueTogether.tsx
+grep -ciE 'clear|remove|MenuItemDetail' apps/web/src/components/chat/SendQueueTogether.tsx
 ```
 
 **Drafts and timed messages belong to a session** and stand in a bar above the message box, below the
@@ -1012,22 +1133,51 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
-**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a bell and, at its
-right end, the terminal. Search, pull requests, issues, Wrapped and the update button are not there. The gear
-opens a menu like VS Code's, whose last line checks for updates or opens the update window. The bell lists
-what else stood there as a pill or a button: a ready, running or failed update, agent updates, host trouble,
-a broken tool server, Wrapped. New things upstream puts in the footer go into the bell, never into the row. A
-running or failed update also shows in words in the row, without opening anything. The terminal button shows
-and hides the drawer of the chat the window is on; its shells run on. Expect passing tests and one line each:
+**Terminals start with GNOME Terminal's dark look and the Tango colors, whatever the theme is.**
+The owner changes them in Settings → Look → Terminal. Expect a match in both:
+
+```bash
+git grep -n 'foreground: "#d0cfcc", background: "#171421"' -- packages/contracts/src/settings.ts
+git grep -n 'look-terminal' -- apps/web/src/settingsWindow/pages/index.ts
+```
+
+**"Working" is a fixed row above Snoozed in the VS Code-like layout,** never a heading inside the projects,
+where it scrolled away. It stays with a count of 0, and closed it still lists the open session. The rows'
+right-click menu turns it off through its setting, which puts its sessions back into their projects.
+Expect one line:
+
+```bash
+grep -n 'shelf="working"' apps/web/src/components/sidebar/SidebarSessionShelves.tsx
+```
+
+**The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a clock, a bell
+and, at its right end, the terminal. The clock opens the tab with all scheduled tasks and is pressed while
+that tab is in front; then no session is marked as open in the list. Search, pull requests, issues, Wrapped
+and the update button are not there. The gear opens a menu like VS Code's, whose last line checks for
+updates or opens the update window. The bell lists what else stood there as a pill or a button: a ready,
+running or failed update, agent updates, host trouble, a broken tool server, Wrapped; and a machine that
+was connected and is offline for two minutes, or all of them at once in one notice. Each has a Dismiss at
+its right, apart from its other button, and "Dismiss all" is at the top. Dismissed ones stay under
+"Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
+puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
+box can be closed in this layout. A running or failed update also shows in words in
+the row, without opening anything. The terminal button shows and hides the window's terminal
+bar; its shells run on. Expect passing tests and one line each:
 
 ```bash
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'
 grep -n '<layout.FrameBarRow />' apps/web/src/components/sidebar/SidebarChrome.tsx
 grep -n '<StatusText />' apps/web/src/components/frameBar/FrameBarRow.tsx
+grep -n '<TasksButton along' apps/web/src/components/frameBar/FrameBarButtons.tsx
+grep -n 'isListInFront(MAIN_PANE_WINDOW' apps/web/src/chatPaneActions.ts
+vp test run apps/web/src/components/frameBar/offlineMachines.logic.test.ts
+grep -n 'data-dismiss-notice=""' apps/web/src/components/frameBar/NoticeRow.tsx
+grep -n 'quietBanner(' apps/web/src/components/chat/useSystemComposerBanners.tsx
 ```
 
-**With the session list hidden, a handle at the left edge of the window has those buttons.** It stands in a
-narrow strip of its own, so it covers no text. It unfolds when pointed at, focused or clicked, and its menus
+**With the session list hidden, a handle at the left edge of the window has those buttons.** It floats, so the
+tabs and the terminal's row keep the full width; it never covers that row, and the user drags it up and down
+along the edge (`data-frame-bar-track` in `index.css`). It unfolds when pointed at, focused or clicked, and its menus
 keep it open. A mark on it says that the bell or the gear has something, in red after a failed update. Main
 window and workspaces have one each. Expect these two files:
 
@@ -1164,13 +1314,24 @@ git grep -nE 'closedWorkspaces|workspaceWindow' -- packages/contracts/src packag
 git grep -lE 'orkspaceEntry|@t3tools/shared/workspaces' -- apps/server/src
 ```
 
-**`@` in a workspace offers to add a project that is only on another machine:** it never copies a file
-at sending or lets an agent read the other machine, and the main window's `@` menu has no such rows.
+**`@` in a workspace offers to add a project that is only on another machine:** adding it copies no file and
+lets no agent read the other machine, and the main window's `@` menu has no such rows.
 The path goes only where the `@` text still stands, never into another draft, and no chat opens.
 Expect passing tests:
 
 ```bash
 vp test run apps/web/src/workspaces/mentionPlace.test.ts apps/web/src/workspaces/projectsElsewhere.logic.test.ts
+```
+
+**The `@` menu has a row on top: All, Files, Sessions, Projects, Models, and at the right the machine** whose
+files it searches, those not connected in gray. Clicking there and typing `@:file{machine}` are one thing. A file of
+another machine is a chip with the machine's name. The agent gets a copy made when the message is sent, or only
+the path of a folder or a file that is too large, which the chip says before. If that machine is off, the message
+is not sent and stays. Expect passing tests and one line:
+
+```bash
+vp test run packages/shared/src/composerTrigger.test.ts -t 'parseMentionFilter'
+grep -n 'readMachineFileCopies({' apps/web/src/components/chat/useComposerSend.ts
 ```
 
 **The message box has the theme's input color** in the VS Code-like layout: `input.background`, else VS
@@ -1244,6 +1405,15 @@ and eleven files besides `SecondClick.tsx`:
 ```bash
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx apps/web/src/components/chat/SecondClick.browser.test.tsx -t 'click'
 grep -rlE 'useSecondClick\(|<Harm(InlineButton|Button|MenuItem)' apps/web/src/components
+```
+
+**The phone shows what a question card is about:** upstream's phone apps know no card `context`, so the
+server puts it above the question for them alone (`questionContextText.ts`, called in `ws.ts` for the
+"mobile" surface and in `http.ts` by user agent). If upstream's apps learn to show a context, remove it.
+Expect a passing test:
+
+```bash
+vp test run apps/server/src/orchestration-v2/questionContextText.test.ts
 ```
 
 **An answer that can wait goes the way messages go:** with "queue" set, an answer to a card the agent

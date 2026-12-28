@@ -226,9 +226,11 @@ export function SidebarUpdateCapsule({
 export function UpdateRunDetails({
   view,
   onRestart,
+  canDismiss = true,
 }: {
   readonly view: UpdateRunView;
   readonly onRestart: (() => Promise<void>) | undefined;
+  readonly canDismiss?: boolean;
 }) {
   const m = useMessages();
   const { run, local, machines, now, failed, settled, actionLabel, runAction } = view;
@@ -289,12 +291,12 @@ export function UpdateRunDetails({
           ) : null}
         </div>
       ))}
-      {view.action !== null ? (
+      {view.action !== null && (canDismiss || view.action !== "dismiss") ? (
         <div className="mt-1 flex justify-end gap-1">
           <Button size="xs" variant="outline" onClick={runAction}>
             {actionLabel}
           </Button>
-          {settled && failed && view.action !== "dismiss" ? (
+          {canDismiss && settled && failed && view.action !== "dismiss" ? (
             <Button size="xs" variant="ghost" onClick={dismissSettledUpdateRunMachines}>
               <T>Dismiss</T>
             </Button>

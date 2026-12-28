@@ -71,6 +71,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "subagents":
     case "pull-request-list":
     case "issue-list":
+    case "scheduled-task-list":
       return surface.id === surface.kind;
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";

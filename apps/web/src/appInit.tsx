@@ -22,6 +22,7 @@ import {
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
+import { startNoticeWatch } from "./components/frameBar/noticeWatch";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
@@ -38,6 +39,7 @@ import {
 import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
+import { startInstalledVsCodeThemes } from "./installedVsCodeTheme";
 import { startThemeBackground } from "./themeBackground";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
@@ -90,6 +92,7 @@ import { isLimitsWindowPath } from "./limitsWindow/openLimits";
 import { isOwnWindowPage } from "./ownWindowPage";
 import { loadVscodeLayout } from "./vscodeLayout";
 import { keepSelectAllInFields } from "./lib/selectAll";
+import { startTextMenu } from "./textMenu";
 
 function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
   const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
@@ -255,6 +258,7 @@ export function startAppServices(): AppRouter {
   installDesktopPasteAsText(window.desktopBridge, window);
   guardDomAgainstPageTranslation();
   keepSelectAllInFields();
+  startTextMenu();
   installSettingsNavigation(router);
 
   startClientAppearance(() => {
@@ -303,6 +307,7 @@ function startMainWindowServices(router: AppRouter): void {
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
   startDefaultThemeAdoption();
+  startInstalledVsCodeThemes();
   startModelPreferencesMigration();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
@@ -334,6 +339,7 @@ function startMainWindowServices(router: AppRouter): void {
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startWorkspacePinCopy();
+  startNoticeWatch();
   registerMenuAction("update.install", () => void installDownloadedUpdate());
   if (window.desktopBridge?.setTrayMark)
     void import("./trayWindow/startTrayData").then(({ startTrayData }) => startTrayData());

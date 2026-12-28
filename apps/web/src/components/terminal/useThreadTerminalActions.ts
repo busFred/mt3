@@ -1,20 +1,16 @@
-import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@t3tools/contracts/auth";
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
-import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { randomUUID } from "~/lib/utils";
-import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { useProject, useThreadWorkspace } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
-import { useKnownTerminalSessions } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
-import { closingTerminalIds, holdTerminalIdWhileClosing } from "./closingTerminals";
+import { holdTerminalIdWhileClosing } from "./closingTerminals";
+import { newTerminalId } from "./openTerminals";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminalInputWriter";
 
 /** Where a new terminal starts. Omitted fields fall back to the thread's project and worktree. */
@@ -40,36 +36,8 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         : null;
   const project = useProject(projectRef);
   const threadWorktreePath = serverWorkspace?.worktreePath ?? draftThread?.worktreePath ?? null;
-  const knownSessions = useKnownTerminalSessions({
-    environmentId: threadRef?.environmentId ?? null,
-    threadId: threadRef?.threadId ?? null,
-  });
-  const drawerTerminalIds = useTerminalUiStateStore(
-    (state) => selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef).terminalIds,
-  );
-  const panelSurfaces = useRightPanelStore(
-    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
-  );
-
   const canWrite = () =>
     threadRef !== null && readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
-
-  // Server lists lag and colliding ids share a PTY; without read access, suffix ids to avoid unseen sessions.
-  const allocateTerminalId = () => {
-    const ids = new Set([
-      ...(knownSessions ?? []).map((session) => session.target.terminalId),
-      ...drawerTerminalIds,
-      ...panelSurfaces.flatMap((surface) =>
-        surface.kind === "terminal" ? surface.terminalIds : [],
-      ),
-      ...(threadRef ? closingTerminalIds(threadRef) : []),
-    ]);
-    const canReuse =
-      knownSessions !== null &&
-      threadRef !== null &&
-      readEnvironmentScope(threadRef.environmentId, AuthTerminalReadScope);
-    return nextTerminalId([...ids], canReuse ? undefined : randomUUID());
-  };
 
   const defaultLaunchLocation = (): TerminalLaunchLocation | null =>
     project
@@ -94,7 +62,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     if (!threadRef || !canWrite()) return null;
     const location = input.location ?? defaultLaunchLocation();
     if (!location) return null;
-    const terminalId = input.terminalId ?? allocateTerminalId();
+    const terminalId = input.terminalId ?? newTerminalId(threadRef);
     input.place(terminalId);
     const result = openTerminalCommand({
       environmentId: threadRef.environmentId,
@@ -168,7 +136,6 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
 
   return {
     canWrite: useStableCallback(canWrite),
-    allocateTerminalId: useStableCallback(allocateTerminalId),
     launchTerminal: useStableCallback(launchTerminal),
     closeTerminalSession: useStableCallback(closeTerminalSession),
     writeToTerminal: useStableCallback(writeToTerminal),

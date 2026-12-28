@@ -17,7 +17,7 @@ import { openLimitsWindow } from "../limitsWindow/openLimits";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { readPagePanelRef } from "../state/pagePanel";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { isTerminalOpen } from "../lib/terminalDrawer";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 
 function consume(event: KeyboardEvent): void {
@@ -157,12 +157,7 @@ export function installCommandPaletteCommands(
         const target = readRouteTarget();
         const threadRef = target?.kind === "server" ? target.threadRef : null;
         return {
-          terminalOpen: threadRef
-            ? selectThreadTerminalUiState(
-                useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
-                threadRef,
-              ).terminalOpen
-            : false,
+          terminalOpen: isTerminalOpen(threadRef),
           rightPanelOpen: isRightPanelOpen(
             threadRef ?? readPagePanelRef(router.state.location.pathname),
           ),

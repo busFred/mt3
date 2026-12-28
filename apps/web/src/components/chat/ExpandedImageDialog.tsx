@@ -7,6 +7,7 @@ import {
   ImageIcon,
   MessageSquarePlusIcon,
   PencilIcon,
+  QuoteIcon,
   TextIcon,
   XIcon,
 } from "lucide-react";
@@ -58,12 +59,14 @@ function AttachPreviewFileButton(props: {
   readonly source: MediaActionSource;
   readonly disabled: boolean;
   readonly onAttach: AttachPreviewFile;
+  readonly onClose: () => void;
 }) {
   const gt = useGT();
   const { readAttachmentFile, canReadMedia } = useMediaActions(props.source);
   const [attaching, setAttaching] = useState(false);
   const disabled = props.disabled || !canReadMedia || attaching;
-  const label = gt`Add to chat`;
+  const isImage = props.source.kind === "image";
+  const label = isImage ? gt`Cite` : gt`Add to chat`;
   return (
     <SharedTooltipTrigger
       render={
@@ -74,7 +77,17 @@ function AttachPreviewFileButton(props: {
           onClick={() => {
             if (disabled) return;
             setAttaching(true);
-            void props.onAttach(readAttachmentFile).finally(() => setAttaching(false));
+            if (!isImage) {
+              void props.onAttach(readAttachmentFile).finally(() => setAttaching(false));
+              return;
+            }
+            const file = readAttachmentFile();
+            // Out of the way first: closing gives the focus back, and the description needs it.
+            const cite = () => {
+              props.onClose();
+              void props.onAttach(() => file, { cite: true });
+            };
+            void file.then(cite, cite);
           }}
           size="icon"
           variant="media-action"
@@ -82,7 +95,7 @@ function AttachPreviewFileButton(props: {
       }
       label={label}
     >
-      <MessageSquarePlusIcon aria-hidden="true" />
+      {isImage ? <QuoteIcon aria-hidden="true" /> : <MessageSquarePlusIcon aria-hidden="true" />}
     </SharedTooltipTrigger>
   );
 }
@@ -387,6 +400,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     (!isVideo && failedImageSrc === item.src)
                   }
                   onAttach={onAttachFile}
+                  onClose={close}
                 />
               ) : null}
               {item.edit && !isVideo ? (

@@ -5,12 +5,14 @@ import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
   buildProjectActionItems,
+  buildRootGroups,
   buildThreadActionItems,
   filterCommandPaletteGroups,
   reduceCommandPaletteUiState,
   resolveAddProjectEntry,
   createCommandPaletteSearchState,
   reduceCommandPaletteSearchState,
+  type CommandPaletteActionItem,
   type CommandPaletteUiState,
 } from "./CommandPalette.logic";
 
@@ -96,7 +98,11 @@ describe("buildThreadActionItems", () => {
     const labels = (query: string) =>
       filterCommandPaletteGroups({
         activeGroups: [
-          { value: "actions", label: "Actions", items: [action("action:upload", "Upload file")] },
+          {
+            value: "actions:go-to",
+            label: "Actions",
+            items: [action("action:upload", "Upload file")],
+          },
         ],
         query,
         isInSubmenu: false,
@@ -110,7 +116,7 @@ describe("buildThreadActionItems", () => {
     const prGroups = filterCommandPaletteGroups({
       activeGroups: [
         {
-          value: "actions",
+          value: "actions:go-to",
           label: "Actions",
           items: [
             {
@@ -413,5 +419,35 @@ describe("command palette search return", () => {
     state = reduceCommandPaletteSearchState(state, { type: "back" });
     expect(state.query).toBe(">new thread");
     expect(state.views).toHaveLength(0);
+  });
+
+  it("groups the root commands by kind, recent threads after the first group", () => {
+    const item = (value: string): CommandPaletteActionItem => ({
+      kind: "action",
+      value,
+      searchTerms: [],
+      title: value,
+      icon: null,
+      run: async () => undefined,
+    });
+    const groups = buildRootGroups({
+      actionItems: [
+        "action:settings",
+        "thread-action:delete",
+        "thread-action:pin",
+        "find-current-thread",
+        "action:something-new",
+        "action:new-thread-in",
+        "action:new-thread",
+      ].map(item),
+      recentThreadItems: [item("thread:a")],
+    });
+    expect(groups.map((group) => [group.label, group.items.map(({ value }) => value)])).toEqual([
+      ["New", ["action:new-thread", "action:new-thread-in"]],
+      ["Recent Threads", ["thread:a"]],
+      ["This thread", ["find-current-thread", "thread-action:pin", "thread-action:delete"]],
+      ["Go to", ["action:settings"]],
+      ["T3 Code", ["action:something-new"]],
+    ]);
   });
 });

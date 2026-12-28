@@ -1236,7 +1236,7 @@ function ScheduledTaskDestinationSummary({
 const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.title.trim();
 
-function ScheduledTaskThreadLink({
+export function ScheduledTaskThreadLink({
   environmentId,
   reference,
 }: {

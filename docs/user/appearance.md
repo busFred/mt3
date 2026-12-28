@@ -22,11 +22,9 @@ On web and desktop, choose **Settings → Advanced → Experiments → Layout �
 
 The chat header shows changes, linked pull requests and issues, and machine load. The machine, folder, and branch are below the composer. In a started thread, click the folder to [move the thread](./thread-sidebar.md#move-a-thread-between-the-project-folder-and-a-worktree) or copy the path. Double-click the title to rename the thread. The **⋯** button opens the project in an editor or file manager (**Open with**, your preferred one first), finds text in the thread, and has every action of the thread. Whatever does not fit in a narrow header moves into the same menu. Check context use in the composer or hover over **Usage** in the sidebar to see subscription limits.
 
-In the sessions list the dot before the time of a row, and on project icons and chat tabs the dot on the icon, shows a chat's status: blue is working, yellow needs something from you, also when it goes on meanwhile, green is a new answer, red failed, and an empty ring waits for something else. Hover over the row to read the status, the agent and the machine. A project's dot shows its most urgent chat. Click the strip with the arrow at the left of a session to open its side chats, subagents and other items. Settled side chats and finished subagents fold into a **Settled** line under their session.
+In the sessions list the dot before the time of a row, and on project icons and chat tabs the dot on the icon, shows a chat's status: blue is working, yellow needs something from you, also when it goes on meanwhile, green is a new answer, red failed, and an empty ring waits for something else. Hover over the row to read the status, the agent and the machine. A project's dot shows its most urgent chat. Click the strip with the arrow at the left of a session to open its side chats, subagents and other items. Settled side chats and finished subagents fold into a **Settled** line under their session. **To-do** is the agent's own checklist. **Scheduled tasks** are the [tasks](./project-settings.md#scheduled-tasks-and-webhooks) that send into this session or that its agent made; click one to edit it, right-click it for **Run now**, **Pause**, **Open last session** and **Delete…**.
 
-The list starts with the sessions that wait for you, then your unsent drafts and your pinned sessions. In the desktop app **Workspaces** come next; select the heading to close or open them. While they are closed, a dot beside the heading shows the most urgent one. The projects follow. Everything above them stays in place while you scroll the projects or tasks; it takes at most half of the list and scrolls on its own if it is higher. The filter button filters the whole list.
-
-The **Tasks** tab shows the [scheduled tasks](./project-settings.md#scheduled-tasks-and-webhooks) of all connected machines, next run first and paused ones last. A red dot marks a task whose last run failed; point at it to see why. Click a task to edit it, right-click it for **Run now**, **Pause**, **Open last session** and **Delete…**, and add one with **＋**. A workspace's window lists the tasks of its own projects.
+The list starts with the sessions that wait for you, then your unsent drafts and your pinned sessions. In the desktop app **Workspaces** come next; select the heading to close or open them. While they are closed, a dot beside the heading shows the most urgent one. The projects follow. Everything above them stays in place while you scroll the projects; it takes at most half of the list and scrolls on its own if it is higher. The filter button filters the whole list.
 
 **Collapse all**, the button left of the filter, closes all projects and the items of every session. Point at a project to get the same button for only its sessions, or right-click it and choose **Collapse sessions** (hold it on a touch screen). The open chat stays open, and a session you open again shows the same groups as before.
 
@@ -42,9 +40,15 @@ Click a chat to preview it. The next preview replaces the italic tab. Double-cli
 
 The tabs are in the title bar, over the session list too. Groups side by side each have theirs over themselves, and a group below another one keeps its own row. Drag the window by the free room beside the tabs; a double-click there maximizes it. The arrow at the right end of a group's tabs lists all of them, with the choices to split, maximize, or close the group. Click **×**, middle-click, or press `Delete` to close a tab in that list. Search (the command palette) is the button after it, at the right of the title bar; **Settings → Keyboard** can hide it.
 
-The bar below the session list has a gear with a menu for the command palette, Settings, shortcuts, themes and updates; your usage limits; a bell for what is new, such as a ready update or a machine in trouble; and, at its right end, a button that shows and hides the terminal below the chat. While the session list is hidden, a small handle at the left edge of the window unfolds the same buttons. A mark on the handle says that the gear or the bell has something, in red after a failed update.
+The bar below the session list has a gear with a menu for the command palette, Settings, shortcuts, themes and updates; your usage limits; a clock for the **Scheduled tasks** tab; a bell for what is new, such as a ready update or a machine in trouble; and, at its right end, a button that shows and hides the terminal bar. While the session list is hidden, a small handle at the left edge of the window unfolds the same buttons. Drag it up or down to put it elsewhere on that edge; a double-click on the grip below its buttons puts it back. A mark on the handle says that the gear or the bell has something, in red after a failed update.
 
-Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. **Pull requests** and **Issues** belong to no chat, and a window has one tab of each. An empty group lists the same choices. Closing a chat leaves its tools open.
+Close a notice under the bell with its **×**, or all of them with **Dismiss all**. They move to **Dismissed** at the bottom, which keeps the last 50, also over a restart. **Show again** brings back one that is still true. The number on the bell counts the notices you have not seen yet. A notice goes away by itself once its matter is over, and a dismissed one returns only when it happens again.
+
+When another machine loses its connection for more than 2 minutes, a notice says since when, and how many sessions were working there. Once it is back, that is under **Dismissed**. If all of your other machines are gone at once, one notice covers them. Machines that were not connected since the app started, and those you disconnected, are not reported. In a session of a machine that is offline, you can close the message above the message box too; it stays away until that machine was connected again.
+
+Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. **Pull requests**, **Issues** and **Scheduled tasks** belong to no chat, and a window has one tab of each. An empty group lists the same choices. Closing a chat leaves its tools open.
+
+The **Scheduled tasks** tab lists the [tasks](./project-settings.md#scheduled-tasks-and-webhooks) of all connected machines by project. A green dot says that the last run went well, a red one that it failed; point at the task to see why. Click a task to edit it, or its session to open that. Right-click it for **Run now**, **Pause**, **Open last session** and **Delete…**. **＋** beside a project adds a task there. A workspace's window lists the tasks of its own projects; **All projects** adds the others.
 
 A thread has the same menu wherever you right-click it: in the sessions list, on its tab, or on its header. To cite selected text or ask about it in a side chat, right-click the selection.
 
@@ -56,12 +60,12 @@ Drag a chat or tab into another group’s tab bar or center to open it there. Dr
 
 ### Use several windows
 
-In the desktop app, drag a tab onto **New window**, which shows at the bottom of the window while you drag, or out of the window. **Move to new window** in the tab's menu does the same. A session dragged from the list opens where you drop it: among a group's tabs, at an edge to split the group, or in a new window. The new window has its own groups, tabs, and splits, and everything works there as it does in the main window.
+In the desktop app, drag a tab onto **New window**, which shows in the center of the window while you drag, or out of the window. **Move to new window** in the tab's menu does the same. A session dragged from the list opens where you drop it: among a group's tabs, at an edge to split the group, or in a new window. The new window has its own groups, tabs, and splits, and everything works there as it does in the main window.
 
 - Drag tabs between windows, onto a tab bar or the edge of a group. **Move to main window** in the tab's menu brings one back.
 - A chat or tool is open in one place. Opening it again brings its window forward. Tools you open from a chat go to that chat's window.
 - Closing a window returns its tabs to the main window. Chats and terminals keep running, and unsaved edits are kept. A window also closes with its last tab.
-- Windows come back when you restart the app, with their tabs, size, and position. The tab you used last is in front. On Linux with Wayland, the system decides the position.
+- Windows come back when you restart the app, with their tabs, size, and position. The tab you used last is in front. With no tab open, the app starts empty instead of with a new thread. On Linux with Wayland, the system decides the position.
 - Browser tabs stay in the main window. Settings open in a window of their own. The command palette opens in the window you use, and its actions apply to that window's chat.
 
 ### Workspace windows
@@ -82,7 +86,7 @@ A workspace has a window of its own with a session list. Its name stands above t
 
 ### The tray icon
 
-On Windows and Linux T3 Code has a tray icon while **Closing the main window** is set to **Ask** or **Keep running**. The number on it is how many sessions ask a question, need your approval, or have finished and you have not looked. It is yellow while one of them asks you something, and green when all have finished. The icon is gray while no machine is connected.
+On Windows and Linux T3 Code has a tray icon while **Closing the main window** is set to **Ask** or **Keep running**. It turns yellow while a session asks you a question or needs your approval, and green when sessions have only finished and you have not looked. Point at it to see how many. If you prefer a small dot at its corner, choose it under **Settings → Keyboard → Closing → Tray icon while sessions wait**. The icon is gray while no machine is connected.
 
 Click it for a small window; click it again, click elsewhere or press `Esc` to close it.
 
@@ -121,7 +125,7 @@ Web and desktop render LaTeX by default in agent replies and Markdown previews. 
 
 - Supports `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, and fenced `math` blocks outside of code.
 - Currency like `$5 and $10` stays plain text; use `\$` to escape other literal dollar signs.
-- Copying a formula or exporting a table preserves the raw TeX. The composer and sent prompts do not typeset math.
+- Copying a formula or exporting a table preserves the raw TeX. Right-click a formula to enlarge it, or to copy its LaTeX (with or without the `$` signs) or MathML. The composer and sent prompts do not typeset math.
 
 ## Motion
 

@@ -42,7 +42,10 @@ export function Section({
       ) : (
         <SectionHeading action={action}>{heading}</SectionHeading>
       )}
-      <div data-slot="section-rows">
+      <div
+        data-slot="section-rows"
+        className={heading === "" ? undefined : "ps-3 **:data-[slot=section-heading]:-ms-3"}
+      >
         <SectionOfOneMachine value={ofOneMachine}>{children}</SectionOfOneMachine>
       </div>
     </section>
@@ -57,7 +60,7 @@ export function SectionHeading({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="mt-5 mb-0.5 flex flex-wrap items-center gap-2">
+    <div data-slot="section-heading" className="mt-5 mb-0.5 flex flex-wrap items-center gap-2">
       <h2 className="text-sm font-semibold text-muted-foreground">{children}</h2>
       {action}
     </div>

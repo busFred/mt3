@@ -207,7 +207,7 @@ T3 Code restarts. Sessions that are working are interrupted.`,
       {files === "none" ? null : (
         <Row
           id="setup-open-folders"
-          help={
+          status={
             files === "needs-winscp" ? (
               gt`Needs the free program WinSCP. Not installed yet.`
             ) : files === "needs-gvfs" ? (
@@ -243,7 +243,7 @@ T3 Code restarts. Sessions that are working are interrupted.`,
       {setup.signIn === null ? null : (
         <Row
           id="setup-sign-in"
-          help={
+          status={
             setup.signIn === "unknown"
               ? unknown
               : setup.hasTray
@@ -269,7 +269,7 @@ T3 Code restarts. Sessions that are working are interrupted.`,
         <Row
           id="setup-background"
           name={isLinux ? gt`Keep T3 Code running after you sign out` : undefined}
-          help={
+          status={
             setup.background === "unknown"
               ? unknown
               : isUnused
@@ -304,7 +304,7 @@ T3 Code restarts. Sessions that are working are interrupted.`,
       {hasFirewall ? (
         <Row
           id="setup-firewall"
-          help={
+          status={
             setup.firewall === "unknown" ? (
               unknown
             ) : setup.firewall === "before" ? (
@@ -333,7 +333,7 @@ T3 Code restarts. Sessions that are working are interrupted.`,
       {setup.agentBrowser === null ? null : (
         <Row
           id="setup-agent-browser"
-          help={
+          status={
             setup.agentBrowser === "unknown" ? (
               unknown
             ) : setup.agentBrowser === "not-yet" ? (
@@ -367,7 +367,7 @@ T3 Code restarts. Sessions that are working are interrupted.`,
       {setup.sandbox === null ? null : (
         <Row
           id="setup-sandbox"
-          help={
+          status={
             setup.sandbox === "unknown" ? (
               unknown
             ) : hadSandbox ? (

@@ -1109,22 +1109,10 @@ export function ThreadHeaderChanges({
   const label = baseRef ? gt`Changes vs ${{ ref: baseRef }}` : gt`Changes`;
   const counts = (
     <>
-      <span
-        aria-hidden
-        className={cn(
-          "font-mono tabular-nums",
-          insertions ? "text-diff-addition-foreground" : "text-muted-foreground",
-        )}
-      >
+      <span aria-hidden className="font-mono tabular-nums text-diff-addition-foreground">
         +{formatDiffCount(insertions)}
       </span>
-      <span
-        aria-hidden
-        className={cn(
-          "font-mono tabular-nums",
-          deletions ? "text-diff-deletion-foreground" : "text-muted-foreground",
-        )}
-      >
+      <span aria-hidden className="font-mono tabular-nums text-diff-deletion-foreground">
         −{formatDiffCount(deletions)}
       </span>
     </>

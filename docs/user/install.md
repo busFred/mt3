@@ -4,7 +4,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 ## Requirements
 
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Agents → Accounts and models**.
+You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Agents / Providers → Accounts and models**.
 
 ## Command line
 
@@ -82,7 +82,7 @@ Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude
 
 ## Providers
 
-Open **Settings → Agents → Accounts and models** (web or desktop), select the machine, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**.
+Open **Settings → Agents / Providers → Accounts and models** (web or desktop), select the machine, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**.
 
 | Provider           | Install and authenticate                                                                                                                | Guide                                     |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -96,7 +96,7 @@ Open **Settings → Agents → Accounts and models** (web or desktop), select th
 | **Muse Code**      | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                                           | [Muse Code](./providers-muse.md)          |
 | **fx**             | Install [fx](https://fx.sh) and run `fx login`.                                                                                         | [fx](./providers-fx.md)                   |
 | **GitHub Copilot** | Install the [Copilot CLI](./providers-copilot.md) (`npm install -g @github/copilot`), then sign in from the Welcome page or Settings.   | [GitHub Copilot](./providers-copilot.md)  |
-| **ACP Registry**   | Add other agents in **Settings → Agents → Accounts and models**: **Add**, then **From the public agent list**.                          | [ACP](./providers-acp.md)                 |
+| **ACP Registry**   | Add other agents in **Settings → Agents / Providers → Accounts and models**: **Add**, then **From the public agent list**.              | [ACP](./providers-acp.md)                 |
 
 - **Program file**: If a CLI isn't on the server's `PATH` (common with version managers), set **Program file** in the agent's settings.
 - **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).

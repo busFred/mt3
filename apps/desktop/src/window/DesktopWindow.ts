@@ -11,7 +11,12 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
-import type { DesktopSnapShotEvent, ThreadPopoutBounds } from "@t3tools/contracts/ipc";
+import type {
+  DesktopSnapShotEvent,
+  DesktopTextMenu,
+  DesktopTextMenuChoice,
+  ThreadPopoutBounds,
+} from "@t3tools/contracts/ipc";
 import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -33,6 +38,7 @@ import {
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
   SYSTEM_RESUME_CHANNEL,
+  TEXT_MENU_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
@@ -87,6 +93,20 @@ const PREPARE_AFTER_START_MS = 20_000;
 const PREPARE_AFTER_CLOSE_MS = 250;
 
 type EditMenuEntry = "cut" | "copy" | "paste" | "selectAll";
+
+interface TextMenuEntry {
+  readonly label: string;
+  readonly enabled?: boolean;
+  readonly role?: EditMenuEntry;
+  readonly run?: () => void;
+}
+
+const EDIT_SHORTCUTS = {
+  cut: "Ctrl+X",
+  copy: "Ctrl+C",
+  paste: "Ctrl+V",
+  selectAll: "Ctrl+A",
+} as const satisfies Record<EditMenuEntry, string>;
 
 /**
  * A page in the built-in browser keeps the whole menu. The app's own windows offer only what fits
@@ -227,6 +247,11 @@ export class DesktopWindow extends Context.Service<
     readonly fitLimits: (pageHeight: number) => Effect.Effect<void>;
     /** The settings or limits page with this id shows the place it was asked for. */
     readonly ownPageReady: (webContentsId: number) => Effect.Effect<void>;
+    readonly setDrawsTextMenu: (webContentsId: number, draws: boolean) => Effect.Effect<void>;
+    readonly chooseFromTextMenu: (
+      webContentsId: number,
+      choice: DesktopTextMenuChoice,
+    ) => Effect.Effect<void>;
     readonly setSettingsUnsaved: (unsaved: boolean) => Effect.Effect<void>;
     readonly answerSettingsClose: (proceed: boolean) => Effect.Effect<void>;
     /** False when the user keeps the settings window, and so the app, open for unsaved edits. */
@@ -769,6 +794,9 @@ export const make = Effect.gen(function* () {
     }),
   );
   const pageWebContentsIds = new Set<number>();
+  /** The pages that draw the menu of their text fields, links and pictures themselves. */
+  const textMenuPages = new Set<number>();
+  let openTextMenu = { id: 0, pageId: -1, choose: (_index: number): void => {} };
   // Links, context menu and quit shortcut of another window with the app's page, as the main
   // window has them.
   let dressAppWindow = (_window: Electron.BrowserWindow): void => {};
@@ -1011,6 +1039,11 @@ export const make = Effect.gen(function* () {
       ownerWindow: Electron.BrowserWindow,
       contents: Electron.WebContents,
       isBrowserContents = false,
+      /** The app's page that draws the menu when it can; null for pages of the built-in browser. */
+      drawnBy: {
+        readonly contents: Electron.WebContents;
+        readonly threadPopoutName: string | null;
+      } | null = isBrowserContents ? null : { contents, threadPopoutName: null },
     ): void => {
       if (contextMenuContents.has(contents)) return;
       contextMenuContents.add(contents);
@@ -1020,80 +1053,76 @@ export const make = Effect.gen(function* () {
         // Right-clicking a guest may leave native editing roles targeting the host renderer.
         contents.focus();
 
-        const entries = editMenuEntries(params, isBrowserContents);
-        const menuTemplate: Electron.MenuItemConstructorOptions[] = [];
-
+        const groups: Array<ReadonlyArray<TextMenuEntry>> = [];
         if (isBrowserContents) {
-          menuTemplate.push(
+          groups.push([
             {
               label: m(msg("Reload")),
-              click: () => {
+              run: () => {
                 if (!contents.isDestroyed()) contents.reload();
               },
             },
-            { type: "separator" },
-          );
+          ]);
         }
 
         if (params.misspelledWord) {
-          for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
-            menuTemplate.push({
-              label: suggestion,
-              click: () => {
-                if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion);
-              },
-            });
-          }
-          if (params.dictionarySuggestions.length === 0) {
-            menuTemplate.push({ label: m(msg("No suggestions")), enabled: false });
-          }
-          menuTemplate.push({ type: "separator" });
+          groups.push(
+            params.dictionarySuggestions.length === 0
+              ? [{ label: m(msg("No suggestions")), enabled: false }]
+              : params.dictionarySuggestions.slice(0, 5).map((suggestion) => ({
+                  label: suggestion,
+                  run: () => {
+                    if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion);
+                  },
+                })),
+          );
         }
 
         if (Option.isSome(ElectronShell.parseSafeExternalUrl(params.linkURL))) {
-          menuTemplate.push(
+          groups.push([
             {
               label: m(msg("Copy Link")),
-              click: () => {
+              run: () => {
                 void runPromise(electronShell.copyText(params.linkURL));
               },
             },
-            { type: "separator" },
-          );
+          ]);
         }
 
         const mailtoAddress = parseMailtoAddress(params.linkURL);
         if (Option.isSome(mailtoAddress)) {
-          menuTemplate.push(
+          groups.push([
             {
               label: m(msg("Copy Email Address")),
-              click: () => {
+              run: () => {
                 void runPromise(electronShell.copyText(mailtoAddress.value));
               },
             },
-            { type: "separator" },
-          );
+          ]);
         }
 
         if (params.mediaType === "image") {
-          menuTemplate.push({
-            label: m(msg("Copy Image")),
-            click: () => {
-              void runPromise(
-                Effect.tryPromise({
-                  try: () =>
-                    copyContextMenuImage(contents, params, (png) =>
-                      runPromise(writeClipboardPng(png)),
-                    ),
-                  catch: (cause) => new ContextMenuImageCopyError({ cause }),
-                }).pipe(Effect.catch(() => logWindowWarning("failed to copy context-menu image"))),
-              );
+          groups.push([
+            {
+              label: m(msg("Copy Image")),
+              run: () => {
+                void runPromise(
+                  Effect.tryPromise({
+                    try: () =>
+                      copyContextMenuImage(contents, params, (png) =>
+                        runPromise(writeClipboardPng(png)),
+                      ),
+                    catch: (cause) => new ContextMenuImageCopyError({ cause }),
+                  }).pipe(
+                    Effect.catch(() => logWindowWarning("failed to copy context-menu image")),
+                  ),
+                );
+              },
             },
-          });
-          menuTemplate.push({ type: "separator" });
+          ]);
         }
 
-        const editItems: Record<EditMenuEntry, Electron.MenuItemConstructorOptions> = {
+        const editItems: Record<EditMenuEntry, TextMenuEntry> = {
           cut: {
             role: "cut",
             label: m(msg({ context: "Edit menu item" })`Cut`),
@@ -1115,22 +1144,64 @@ export const make = Effect.gen(function* () {
             enabled: params.editFlags.canSelectAll,
           },
         };
-        menuTemplate.push(...entries.map((entry) => editItems[entry]));
-        if (menuTemplate.at(-1)?.type === "separator") menuTemplate.pop();
-        if (menuTemplate.length === 0) return;
+        groups.push(editMenuEntries(params, isBrowserContents).map((entry) => editItems[entry]));
+        const shown = groups.filter((group) => group.length > 0);
+        if (shown.length === 0) return;
+
+        if (drawnBy && !drawnBy.contents.isDestroyed() && textMenuPages.has(drawnBy.contents.id)) {
+          const entries = shown.flat();
+          const starts = new Set(shown.map(([first]) => first));
+          const zoom = contents.getZoomFactor();
+          openTextMenu = {
+            id: openTextMenu.id + 1,
+            pageId: drawnBy.contents.id,
+            choose: (index) => {
+              const entry = entries[index];
+              if (!entry || entry.enabled === false || contents.isDestroyed()) return;
+              if (entry.role) contents[entry.role]();
+              else entry.run?.();
+            },
+          };
+          drawnBy.contents.send(TEXT_MENU_CHANNEL, {
+            menuId: openTextMenu.id,
+            items: entries.map((entry, index) => ({
+              id: String(index),
+              label: entry.label,
+              disabled: entry.enabled === false,
+              separatorBefore: starts.has(entry),
+              ...(entry.role ? { shortcut: EDIT_SHORTCUTS[entry.role] } : {}),
+            })),
+            position: { x: params.x / zoom, y: params.y / zoom },
+            source: params.menuSourceType === "keyboard" ? "keyboard" : "mouse",
+            threadPopoutName: drawnBy.threadPopoutName,
+          } satisfies DesktopTextMenu);
+          return;
+        }
 
         void runPromise(
           electronMenu.popupTemplate({
             window: ownerWindow,
-            template: menuTemplate,
+            template: shown.flatMap((group, index) => [
+              ...(index === 0 ? [] : [{ type: "separator" as const }]),
+              ...group.map(({ run, ...entry }) => ({ ...entry, ...(run ? { click: run } : {}) })),
+            ]),
             ...(params.frame ? { frame: params.frame } : {}),
             source: Option.some(params.menuSourceType),
           }),
         );
       });
-      contents.on("did-create-window", (popup) => {
-        installContextMenu(popup, popup.webContents, isBrowserContents);
+      contents.on("did-create-window", (popup, { frameName }) => {
+        installContextMenu(
+          popup,
+          popup.webContents,
+          isBrowserContents,
+          // This page draws its pop-outs, and their menus too.
+          drawnBy && { contents, threadPopoutName: frameName },
+        );
       });
+      // The next page says again whether it draws the menu.
+      contents.on("did-navigate", () => textMenuPages.delete(contents.id));
+      contents.once("destroyed", () => textMenuPages.delete(contents.id));
     };
     installContextMenu(window, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
@@ -2141,6 +2212,21 @@ export const make = Effect.gen(function* () {
         limitsWindow.place(fittedLimitsBounds(bounds, height, screen));
       });
     }),
+    setDrawsTextMenu: Effect.fn("desktop.window.setDrawsTextMenu")((webContentsId, draws) =>
+      Effect.sync(() => {
+        if (draws && environment.platform !== "darwin") textMenuPages.add(webContentsId);
+        else textMenuPages.delete(webContentsId);
+      }),
+    ),
+    chooseFromTextMenu: Effect.fn("desktop.window.chooseFromTextMenu")(
+      (webContentsId, { menuId, itemId }) =>
+        Effect.sync(() => {
+          const { id, pageId, choose } = openTextMenu;
+          if (id !== menuId || pageId !== webContentsId) return;
+          openTextMenu = { ...openTextMenu, choose: () => {} };
+          choose(Number(itemId));
+        }),
+    ),
     ownPageReady: Effect.fn("desktop.window.ownPageReady")(function* (webContentsId) {
       yield* settingsWindow.pageReady(webContentsId);
       yield* limitsWindow.pageReady(webContentsId);

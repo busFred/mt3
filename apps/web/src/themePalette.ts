@@ -857,7 +857,7 @@ export function applyThemeColorPreview(
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
   applyContextChipVariables(root, colors);
-  applyWorkbenchColors(root, withComposerThemeColors(workbench?.[appearance], colors, appearance));
+  applyWorkbenchColors(root, withComposerThemeColors(workbench?.[appearance], colors));
   applyThemeCss(css);
   // A draft has no published wallpaper, so the stored theme's must not show under it.
   applyThemeBackground(undefined);
@@ -885,7 +885,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
     applyContextChipVariables(root, colors);
-    applyWorkbenchColors(root, withComposerThemeColors(palette.workbench?.[mode], colors, mode));
+    applyWorkbenchColors(root, withComposerThemeColors(palette.workbench?.[mode], colors));
     return;
   }
 

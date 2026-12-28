@@ -7,6 +7,7 @@ import type {
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
+  DesktopTextMenu,
   ThreadPopoutBounds,
   TrayMark,
   TrayOpenTarget,
@@ -364,6 +365,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ...(position === undefined ? {} : { position }),
       ...(source === undefined ? {} : { source }),
     }),
+  setDrawsTextMenu: (draws) => ipcRenderer.invoke(IpcChannels.SET_DRAWS_TEXT_MENU_CHANNEL, draws),
+  onTextMenu: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, menu: DesktopTextMenu) =>
+      listener(menu);
+    ipcRenderer.on(IpcChannels.TEXT_MENU_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.TEXT_MENU_CHANNEL, wrappedListener);
+    };
+  },
+  chooseFromTextMenu: (choice) =>
+    ipcRenderer.invoke(IpcChannels.CHOOSE_FROM_TEXT_MENU_CHANNEL, choice),
   receiveProviderAuthCallback: (url: string) =>
     ipcRenderer.invoke(IpcChannels.RECEIVE_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
   cancelProviderAuthCallback: (url: string) =>
@@ -392,6 +404,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   probeRemoteEditors: () => ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL, undefined),
   probeRemoteFileManager: () =>
     ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_FILE_MANAGER_CHANNEL, undefined),
+  readVsCodeTheme: (name) => ipcRenderer.invoke(IpcChannels.READ_VS_CODE_THEME_CHANNEL, name),
   openRemoteFolder: (input) => ipcRenderer.invoke(IpcChannels.OPEN_REMOTE_FOLDER_CHANNEL, input),
   getComputerSetup: () => ipcRenderer.invoke(IpcChannels.GET_COMPUTER_SETUP_CHANNEL),
   changeComputerSetup: (change) =>

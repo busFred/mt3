@@ -73,6 +73,7 @@ it("defaults to the tightest provider, shows its segments, and reopens on the ch
 
   await hover.getByRole("button", { name: "Codex · 3 accounts" }).click();
   await page.getByRole("menuitemradio", { name: /Claude.*1 account/ }).click();
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
   await expect.element(hover.getByText("Week · 60% left")).toBeVisible();
   expect(segments.elements()).toHaveLength(1);
 

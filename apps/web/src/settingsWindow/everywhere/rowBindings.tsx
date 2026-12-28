@@ -1,5 +1,10 @@
 import { PREVIEW_ZOOM_LEVELS } from "@t3tools/contracts/preview";
-import type { WorktreeCleanup, WorktreeCleanupRules } from "@t3tools/contracts/settings";
+import type {
+  TerminalPalette,
+  TerminalTextColors,
+  WorktreeCleanup,
+  WorktreeCleanupRules,
+} from "@t3tools/contracts/settings";
 import {
   MAX_APPEARANCE_CONTRAST,
   MAX_CHAT_LINE_WIDTH,
@@ -18,6 +23,13 @@ import { msg, part, plural } from "gt-react";
 
 import { compareLanguageLabels } from "~/components/settings/SpeechLanguageSelect";
 import { runtimeModeConfig, runtimeModeOptions } from "~/components/chat/runtimeModeConfig";
+
+import {
+  TERMINAL_PALETTE_SCHEMES,
+  TERMINAL_TEXT_SCHEMES,
+  terminalPaletteSchemeOf,
+  terminalTextSchemeOf,
+} from "~/terminalColors";
 
 import type { SettingId } from "../registry";
 import { modelKind } from "./modelKind";
@@ -156,6 +168,34 @@ export const ROW_BINDINGS: Readonly<Partial<Record<SettingId, RowBinding>>> = {
   "files-font": { setting: "client.fontFamilyFiles", kind: FONT },
   "prompt-font": { setting: "client.fontFamilyComposer", kind: FONT },
   "code-font": { setting: "client.fontFamilyCode", kind: FONT },
+  "terminal-text-colors": {
+    setting: "client.terminalTextColors",
+    part: {
+      read: (whole) => terminalTextSchemeOf(whole as TerminalTextColors | null),
+      write: (whole, id) =>
+        id === "own"
+          ? whole
+          : (TERMINAL_TEXT_SCHEMES.find((scheme) => scheme.id === id)?.colors ?? null),
+    },
+    kind: choice(
+      [null, msg("From the theme")],
+      ...TERMINAL_TEXT_SCHEMES.map(({ id, label }) => [id, label] as const),
+    ),
+  },
+  "terminal-palette": {
+    setting: "client.terminalPalette",
+    part: {
+      read: (whole) => terminalPaletteSchemeOf(whole as TerminalPalette | null),
+      write: (whole, id) =>
+        id === "own"
+          ? whole
+          : (TERMINAL_PALETTE_SCHEMES.find((scheme) => scheme.id === id)?.colors ?? null),
+    },
+    kind: choice(
+      [null, msg("T3 Code")],
+      ...TERMINAL_PALETTE_SCHEMES.map(({ id, label }) => [id, label] as const),
+    ),
+  },
   "terminal-font": { setting: "client.fontFamilyTerminal", kind: FONT },
   "chat-columns": {
     setting: [COLUMNS, COLUMNS_FIT],

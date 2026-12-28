@@ -51,7 +51,8 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentShell } from "../state/shell";
 import { threadFamilies } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { isTerminalOpen } from "../lib/terminalDrawer";
+import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
   buildDraftThreadRouteParams,
   buildThreadRouteParams,
@@ -135,10 +136,7 @@ export function ReopenClosedViewShortcut() {
       : draft
         ? (draft.promotedTo ?? scopeThreadRef(draft.environmentId, draft.threadId))
         : null;
-  const terminalOpen = useTerminalUiStateStore(
-    (state) =>
-      selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef).terminalOpen,
-  );
+  const terminalOpen = useTerminalUiStateStore(() => isTerminalOpen(threadRef));
   const previewOpen = useRightPanelStore(
     (state) => selectActiveRightPanel(state.byThreadKey, threadRef) === "preview",
   );
@@ -268,7 +266,7 @@ export function ReopenClosedViewShortcut() {
     const ref = restore.threadRef;
     if (restore.kind === "panel-tab" && isListTabs(ref)) {
       const { kind } = restore.surface;
-      if (kind === "pull-request-list" || kind === "issue-list") {
+      if (kind === "pull-request-list" || kind === "issue-list" || kind === "scheduled-task-list") {
         await loadedVscodeLayout()?.openListTab({ kind });
       }
       useClosedViewStore.getState().remove(restore.id);

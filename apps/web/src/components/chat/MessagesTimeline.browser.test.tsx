@@ -3360,3 +3360,67 @@ it("fills a secret request field that holds only whitespace from a composer past
   expect(filled).toBe(true);
   expect(input.value).toBe("sk-test-dummy-value");
 });
+
+it.for(["another session", "work that folds away"])(
+  "shows rows in the columns after %s replaces a long thread that ends beside a page",
+  async (change) => {
+    pageUrls.set("end.html", `data:text/html,${encodeURIComponent("<p>page</p>")}`);
+    using _pages = { [Symbol.dispose]: () => pageUrls.clear() };
+    const lines = (count: number) =>
+      Array.from({ length: count }, (_, line) => `Line ${line}`).join("\n\n");
+    const page: Entry = {
+      id: "end.html",
+      kind: "html-render",
+      createdAt: CREATED_AT,
+      runId: null,
+      htmlRender: { attachmentId: "end.html", title: "end.html", height: 400 },
+    };
+    const reply = (id: string, count: number) => message(lines(count), { role: "assistant" }, id);
+    const props = baseProps();
+    const view = (threadKey: string, entries: ReadonlyArray<Entry>) => (
+      <div className="flex h-[700px] w-[860px] flex-col ps-105">
+        <ChatCanvasTimelineContext
+          value={{
+            previewEndInset: null,
+            registerTimeline: () => {},
+            leadingColumns: 1,
+            columnWidth: 396,
+            columnStride: 420,
+          }}
+        >
+          <MessagesTimeline {...props} routeThreadKey={threadKey} timelineEntries={[...entries]} />
+        </ChatCanvasTimelineContext>
+      </div>
+    );
+    const long = [
+      ...Array.from({ length: 30 }, (_, index) => reply(`long-${index}`, 12)),
+      page,
+      reply("long-last", 14),
+    ];
+    await using screen = await renderElement(view(props.routeThreadKey, long));
+    const scroller = props.listRef.current!.getScrollableNode() as HTMLElement;
+    await vi.waitFor(() => {
+      const content = scroller.firstElementChild as HTMLElement;
+      expect(Number.parseFloat(content.style.minHeight)).toBeGreaterThan(5000);
+    });
+
+    const short = Array.from({ length: 8 }, (_, index) => reply(`short-${index}`, 12));
+    await screen.rerender(
+      change === "another session"
+        ? view(`${props.routeThreadKey}-other`, short)
+        : view(props.routeThreadKey, long.slice(-6)),
+    );
+    const shown = (rows: Iterable<Element>) => {
+      const { top, bottom } = scroller.getBoundingClientRect();
+      return [...rows].filter((row) => {
+        const box = row.getBoundingClientRect();
+        return box.bottom > top + 1 && box.top < bottom - 1;
+      });
+    };
+    const ROWS = "[data-timeline-row-id]";
+    await vi.waitFor(() => {
+      expect(shown(scroller.firstElementChild!.querySelectorAll(ROWS))).not.toEqual([]);
+      expect(shown(scroller.querySelectorAll(`[data-timeline-column] ${ROWS}`))).not.toEqual([]);
+    });
+  },
+);

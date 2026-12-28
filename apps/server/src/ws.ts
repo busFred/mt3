@@ -271,6 +271,7 @@ import {
   projectThreadProjectionForWire,
   threadStreamEventItem,
 } from "./orchestration-v2/WireProjection.ts";
+import { streamItemWithContextInQuestions } from "./orchestration-v2/questionContextText.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
@@ -3141,6 +3142,11 @@ export const layerAuthAccessWsRpc = (currentSessionId: AuthSessionId) =>
     }),
   );
 
+/** Whether the connection is one of upstream's phone apps. */
+const PhoneAppConnection = Context.Reference<boolean>("t3/ws/PhoneAppConnection", {
+  defaultValue: () => false,
+});
+
 export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -3149,6 +3155,7 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const commandOutputHub = yield* CommandOutputHub.CommandOutputHub;
+    const phoneApp = yield* PhoneAppConnection;
     // Rows the shell can omit, read with the same snapshot sequence the shell uses.
     const readOmittableShellRows = Effect.fn("ws.orchestrationV2.readOmittableShellRows")(
       function* (
@@ -3295,6 +3302,9 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(threadViewers.view(input.threadId)),
             Effect.andThen(subscribeOrchestrationV2Thread(input, providers.preloadAdapter)),
+            Effect.map((items) =>
+              phoneApp ? Stream.map(items, streamItemWithContextInQuestions) : items,
+            ),
           ),
         ),
       [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
@@ -3504,7 +3514,9 @@ const layerWsRpc = (
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
-    layerOrchestrationReadWsRpc,
+    layerOrchestrationReadWsRpc.pipe(
+      Layer.provide(Layer.succeed(PhoneAppConnection, clientAnalyticsProps.surface === "mobile")),
+    ),
     layerOrchestrationDispatchWsRpc({
       currentSession,
       clientAnalyticsProps,

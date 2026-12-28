@@ -4,6 +4,7 @@ import { CircleHelpIcon } from "lucide-react";
 import { use, useState } from "react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Button } from "../ui/button";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { typedAnswerText } from "../../pendingUserInput";
 import { useLayoutMode } from "../../hooks/useSettings";
@@ -51,7 +52,13 @@ export function ClosedQuestionRow({
         }
         label={
           // The editor-like layout has one line for the question, and no room for this in it.
-          vscodeLayout && keepsReply ? `${hint} ${gt`Your unsent reply is kept with it.`}` : hint
+          <InfoText
+            info={
+              vscodeLayout && keepsReply
+                ? `${hint} ${gt`Your unsent reply is kept with it.`}`
+                : hint
+            }
+          />
         }
       >
         <T>Answer after all</T>

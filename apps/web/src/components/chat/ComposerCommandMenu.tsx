@@ -9,9 +9,12 @@ import type { PullRequestContextMetadata } from "@t3tools/contracts/composerCont
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProjectEntry } from "@t3tools/contracts/project";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { MentionKind } from "@t3tools/shared/composerTrigger";
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import {
   BlocksIcon,
+  CpuIcon,
+  FileIcon,
   FolderIcon,
   MessagesSquareIcon,
   PackageIcon,
@@ -42,6 +45,8 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
+import { isInsideComposerFloatingLayer } from "./composerEventScope";
+import { MentionFilterRow, type MentionFilterRowModel } from "./MentionFilterRow";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
@@ -59,6 +64,20 @@ export type ComposerCommandItem =
         label: string;
         add: (mention: DraftMention) => void;
       };
+      /** A file of the same project on another machine, `path` below its folder there. */
+      onMachine?: { environmentId: EnvironmentId; cwd: string; label: string };
+    }
+  | {
+      id: string;
+      /** Picking it goes on in the menu with this `@` query. */
+      type: "filter";
+      query: string;
+      mentionKind: MentionKind | null;
+      machine: EnvironmentMachineKind;
+      isOffline?: boolean;
+      label: string;
+      description: string;
+      hint: string;
     }
   | {
       id: string;
@@ -147,6 +166,9 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   onHighlightedItemChange: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
   onDismiss: () => void;
+  mentionFilter: MentionFilterRowModel | null;
+  onMentionQuery: (query: string) => void;
+  onRefocus: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -202,6 +224,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     const list = listRef.current;
     const composerForm = props.composerFormRef.current;
     if ((list && path.includes(list)) || (composerForm && path.includes(composerForm))) return;
+    if (isInsideComposerFloatingLayer(event.target)) return;
     props.onDismiss();
   });
 
@@ -267,6 +290,13 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
           setDescriptionDismissed(true);
         }}
       >
+        {props.mentionFilter ? (
+          <MentionFilterRow
+            {...props.mentionFilter}
+            onQuery={props.onMentionQuery}
+            onRefocus={props.onRefocus}
+          />
+        ) : null}
         {props.items.length > 0 ? (
           <CommandList
             id={props.listId}
@@ -388,6 +418,17 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       {props.item.type === "search-all" ? (
         <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
+      {props.item.type === "filter" ? (
+        props.item.mentionKind === null ? (
+          <EnvironmentMachineIcon
+            kind={props.item.machine}
+            aria-hidden="true"
+            className="size-4 shrink-0 text-secondary-label"
+          />
+        ) : (
+          <MentionKindIcon kind={props.item.mentionKind} />
+        )
+      ) : null}
       {props.item.type === "environment" ? (
         <EnvironmentMachineIcon
           kind={props.item.machine}
@@ -413,7 +454,12 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         />
       ) : null}
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
+        <span
+          className={cn(
+            "min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium",
+            props.item.type === "filter" && props.item.isOffline && "text-secondary-label",
+          )}
+        >
           {isSlashSkill ? (
             <>
               <span className="text-secondary-label">/skill:</span>
@@ -446,6 +492,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             showSkillSuffix={props.triggerKind === "skill"}
           />
         ) : null}
+        {props.item.type === "filter" ? (
+          <span className="shrink-0 text-secondary-label text-xs">{props.item.hint}</span>
+        ) : null}
         {props.item.type === "path" && props.item.elsewhere ? (
           <span className="flex max-w-[40%] shrink-0 items-center gap-1.5 text-secondary-label text-xs">
             <EnvironmentMachineIcon
@@ -460,6 +509,18 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
     </CommandItem>
   );
 });
+
+const MENTION_KIND_ICONS: Record<MentionKind, LucideIcon> = {
+  file: FileIcon,
+  session: MessagesSquareIcon,
+  project: FolderIcon,
+  model: CpuIcon,
+};
+
+function MentionKindIcon({ kind }: { kind: MentionKind }) {
+  const Icon = MENTION_KIND_ICONS[kind];
+  return <Icon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />;
+}
 
 export function composerSuggestionOptionId(listId: string, itemId: string): string {
   // JSON escapes lone UTF-16 surrogates before URI encoding without losing identity.

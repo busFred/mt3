@@ -9,13 +9,13 @@ Use the composer to send prompts, attach files, reference threads or pull reques
 
 ## Formatting
 
-The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed.
+The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed. A link shows as its words: click it to open the page or file, or `Ctrl`+click (macOS: `Cmd`+click) to edit it.
 
 - In the [VS Code-like layout](./appearance.md#layout), a row of buttons on top of the message box does the same, and holds the attach button. What does not fit is in **…**. **List assist**, the lines with an arrow beside the lists, decides whether a new line in a list starts the next item. Hide the row in **Settings → Sessions → Sending messages → Formatting buttons**.
 - Disable live styling, list continuation and nesting, and wrapping of selected text in **Settings → Sessions → Sending messages → Format as you type**.
 - Standard Markdown triggers (`- `, `1. `, `- [ ] `, `> `, `# `, `---`, and ` ``` ` + Enter) create lists, quotes, headings, rules, and code blocks.
 - In lists/quotes, `Shift+Enter` continues (or exits on an empty line), and `Tab` / `Shift+Tab` indents or outdents.
-- On web and desktop, drag the top edge of the message box to make it taller. It keeps that height; double-click the edge to fit it to the text again.
+- On web and desktop, drag the top edge of the message box to make it taller. It keeps that height; double-click the edge to fit it to the text again. In the VS Code-like layout, pulling the terminal up makes a tall message box lower, down to one line.
 - In code blocks, `Enter` keeps indentation, `Tab` / `Shift+Tab` indents selected lines, and closing ` ``` ` + Enter (or two blank lines) exits the block.
 
 ## Attach files
@@ -28,7 +28,7 @@ Attach up to **100 files** per message:
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
-- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Click the label to change the words, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one.
+- **Describe an image**: On web and desktop, mark words in your message, then paste, drop, or attach an image. The words become its label, and the agent reads them. Turn on **Settings → Sessions → Sending messages → Describe new pictures** to be asked for the words each time you add one. Click the label to change the words, replace the image, or remove it; words you wrote stay in the text. To replace an image, you can also mark its label and paste another one. To speak of the same image again later in the message, click the number on its small picture in the VS Code-like layout: its label goes in where the cursor is, or takes the words you marked.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
 
 In the desktop app, when the thread's environment runs on this computer, drag a
@@ -61,7 +61,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 ## Custom models and defaults
 
 - **Remembered defaults**: T3 Code remembers your last provider, model, and options for new threads. A project's configured model overrides this. Leaving reasoning level or service tier unset uses the provider's default.
-- **Custom models**: Open the agent in **Settings → Agents → Accounts and models** and choose **Add a model by name** (web and desktop; not supported for Antigravity, which uses its account catalog).
+- **Custom models**: Open the agent in **Settings → Agents / Providers → Accounts and models** and choose **Add a model by name** (web and desktop; not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
 
 ```json
@@ -77,7 +77,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Quote a message
 
-- **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
+- **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. Click the pencil on the chip, or `Ctrl`+click (macOS: `Cmd`+click) the chip, to add or edit a comment; click the chip to jump back to the source.
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. In an HTML preview in the chat, select text and tap the **Cite** button that appears. Tap a quote chip to edit its comment, remove it, or jump to the source.
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
@@ -92,7 +92,7 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
-- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update it in **Settings → Agents → Accounts and models**).
+- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update it in **Settings → Agents / Providers → Accounts and models**).
 
 ## Edit an earlier prompt
 
@@ -179,6 +179,13 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
+- **Move**: On web and desktop, drag the six dots at the start of the row, or focus them and press the up or down arrow key. A message that is being edited has no dots and stays where it is.
+
+On web and desktop, a small picture after the number shows who wrote the message: a person, or a robot for agents, automations and T3 Code.
+
+With two or more messages waiting, **Send all** at the top of the queue sends them together as one message, in the order of the queue: into the running turn, or as a new turn when the agent is idle. When both you and agents have messages there, the arrow beside it also offers **Send mine** and **Send agents'**. The agent and the chat show who wrote which part. A message you are editing stays in the queue, and so do commands and skills, messages sent for later, guests' messages, answers to questions, and messages that start a fresh session or ask for a result. The command palette has the same choices, and you can give `thread.sendQueuedMessages` a shortcut in **Settings → Keyboard → All shortcuts**. If the messages are too long or have too many files for one message, nothing is sent.
+
+While you edit a queued message it is not sent, even when the agent finishes, and your own messages after it wait too, so their order holds. Agents' messages go on. The queue continues when you save, cancel, send or remove the message, also from another window or device. If a window was closed in the middle of an edit, open the session there again to finish it, or choose **Stop editing** on the message to let it go out as it was. This needs a server of the same version; with an older one, a message can still go out while you edit it.
 
 In the VS Code-like layout, **Stop**, the **×** of a queued message and other buttons that stop, remove, delete or clear at once (a draft, a stashed prompt, a goal, a pasted key, pending review comments, devices, powering off an open device, a failed clone, browser cookies) need a second click within four seconds; the first one only asks. To act with one click, turn off **Settings → Sessions → Sending messages → Stop and remove need a second click**.
 
@@ -219,7 +226,18 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 - **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server (or on a linked machine when Linked environments is enabled). You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand. Dropping a thread from an unlinked environment attaches a snapshot transcript file instead.
 - **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the thread's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the thread's workspace; the agent's file access permissions still apply.
 - **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model.
+- **Narrow the `@` list**: The row on top of the list shows only **Files**, **Sessions**, **Projects** or **Models**. Typing does the same: `@:file`, `@:session`, `@:project` or `@:model`, a space, then what you look for. `@:` lists the filters.
+- **Files of another machine (`@`)**: On web and desktop, choose the machine at the right end of that row, or type `@:file{` and pick it. The list then searches the folder of the same project on that machine. See [below](#files-of-another-machine).
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
+- **Cut and delete**: On web and desktop, an image goes when you cut or delete its chip. Images without a chip go when you select everything first, such as with `Ctrl+A`. Undo brings them back, and pasting a cut draft elsewhere brings its images and files along. To keep the images in the draft instead, change **Settings → Sessions → Sending messages → Cut and delete take pictures along**.
+
+### Files of another machine
+
+The chip names the file and its machine. When you send the message, T3 Code copies the file as it is then, and tells the agent the machine and the full path. The copy is an attachment, so changing it does not change the original.
+
+- A folder, or a file over the attachment limit (50 MB, or less if this chat's server allows less), is not copied. The chip says **path only**, and the agent gets only the machine and the path.
+- The machine must be connected when you send. Otherwise T3 Code says so and the message stays in the box. A message [saved as a draft](#drafts-and-sending-at-a-time) takes its copy when you save it.
+- Your connection to that machine must be allowed to read its files, as for opening them in the file list.
 
 ## Attached files
 
@@ -233,7 +251,7 @@ Select an image or video attachment or link to preview it.
 
 In the VS Code-like layout, several images in a sent message stand in one numbered row, and each image's name in the text has the same number. Scroll the row with a trackpad, with `Shift` and the mouse wheel, or by its scrollbar; the arrow keys move from one image to the next.
 
-- **Web and desktop**: Right-click media to save it or copy its path/URL. In a conversation, choose **Add to chat** to put it into your next message.
+- **Web and desktop**: Right-click media to save it or copy its path/URL. In a conversation, choose **Cite** on an image to put it into your next message and describe it, or **Add to chat** on a video.
 - **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to T3 Code if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 

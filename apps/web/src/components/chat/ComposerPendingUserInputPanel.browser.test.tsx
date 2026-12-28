@@ -11,6 +11,9 @@ import type { PendingUserInput } from "../../session-logic";
 import { cardSlack } from "./cardRoom";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { useQuestionWindows } from "~/questionAttachments";
 import { type OptionNoteTools, OptionNoteToolsContext } from "./OptionNoteBox";
 import { useChatShortcuts } from "./useChatShortcuts";
 
@@ -333,6 +336,7 @@ describe("the large window and notes", () => {
       },
     ],
   };
+  const onToggle = vi.fn();
   const noteTools: OptionNoteTools = {
     contextRecords: new Map(),
     contextActions: {
@@ -345,7 +349,7 @@ describe("the large window and notes", () => {
     },
     onPaste: () => {},
     addPicture: () => {},
-    onHistory: () => {},
+    onTextChange: () => {},
     onFocus: () => {},
     onClose: () => {},
   };
@@ -364,7 +368,7 @@ describe("the large window and notes", () => {
         <ComposerPendingUserInputPanel
           pendingUserInputs={[asked]}
           activeRequestId={asked.requestId}
-          onToggle={() => {}}
+          onToggle={onToggle}
           cwd={undefined}
           threadRef={threadRef}
           respondingRequestIds={[]}
@@ -403,6 +407,48 @@ describe("the large window and notes", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(note).not.toBeInTheDocument();
     await sent().toBe("");
+  });
+
+  it("opens in its window when set to, but not under someone who types elsewhere", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, questionOpensAs: "window" });
+    using _reset = {
+      [Symbol.dispose]: () => {
+        __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+        useQuestionWindows.setState({}, true);
+      },
+    };
+    const back = page.getByRole("button", { name: "Back to the card" });
+    const large = page.getByRole("button", { name: "Open the question large" });
+    {
+      await using _view = await render(<Card />);
+      await expect.element(back).toBeInTheDocument();
+      await page.getByRole("button", { name: "Fold to one line" }).click();
+      expect(onToggle).toHaveBeenCalledWith(asked.requestId);
+      await back.click();
+      await expect.element(back).not.toBeInTheDocument();
+    }
+    {
+      await using _again = await render(<Card />);
+      await expect.element(large).toBeInTheDocument();
+      expect(back.query()).toBeNull();
+    }
+    {
+      // The same question, open in another app window.
+      const [key] = Object.keys(useQuestionWindows.getState());
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      useQuestionWindows.setState({ [key!]: frame.contentWindow });
+      await using _elsewhere = await render(<Card />);
+      await expect.element(large).toBeInTheDocument();
+      expect(back.query()).toBeNull();
+      frame.remove();
+    }
+    useQuestionWindows.setState({}, true);
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    await using _typing = await render(<Card />);
+    await expect.element(large).toBeInTheDocument();
+    expect(back.query()).toBeNull();
+    field.remove();
   });
 
   it("is resized by its edges, corner and middle line, and remembers it", async () => {

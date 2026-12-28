@@ -133,8 +133,16 @@ import {
   selectionInOneCodeBlock,
 } from "@t3tools/client-runtime/composer-editor/code-block";
 import {
+  draftPictureMoves,
+  type DraftPictureMove,
+  moveDraftPictures,
+} from "@t3tools/client-runtime/composer-editor/draft-pictures";
+import { ComposerLinkExtension } from "@t3tools/client-runtime/composer-editor/links";
+import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
+  type ComposerHistoryStep,
+  composerHistoryStep,
   groupUndoByChangeKind,
   markAsClipboardEdit,
   markAsCompositionReplace,
@@ -155,7 +163,9 @@ import { isThreadNavigationShortcut } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
+import { inlineMarkdownLinks } from "@t3tools/shared/inlineLinks";
 import { fileDisplayName } from "@t3tools/shared/path";
+import { ComposerLinks } from "./chat/ComposerLinks";
 import { WorkspaceEntryTooltip } from "./chat/WorkspaceEntryIcon";
 import { SavedSecretChip } from "./chat/SavedSecretChip";
 import { FileTagChipContent } from "./chat/FileTagChip";
@@ -214,6 +224,11 @@ export interface ComposerPromptEditorHandle {
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
+  /**
+   * Lets undo take pictures away again that joined the draft from outside the box, together with
+   * the text that is about to be set.
+   */
+  notePictures: (pictureIds: ReadonlyArray<string>, withNextText: boolean) => void;
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   format: (format: ComposerFormat) => void;
@@ -245,10 +260,13 @@ export interface ComposerPromptEditorProps {
   literalText?: boolean;
   contextRecords: ComposerDraftContextRecords;
   buildContextClipboardFragment?:
-    | ((contextIds: ReadonlyArray<string>) => string | null)
+    | ((contextIds: ReadonlyArray<string>, everything: boolean) => string | null)
     | undefined;
   importContextFragment?:
-    | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
+    | ((
+        fragment: ComposerContextClipboardFragment,
+        unnamed: ReadonlySet<string>,
+      ) => ReadonlyMap<string, string>)
     | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   disabled: boolean;
@@ -271,9 +289,13 @@ export interface ComposerPromptEditorProps {
     contextIds: string[],
     /** False when only the caret or selection moved. */
     textChanged: boolean,
-    /** True when the change came from undo or redo. */
-    fromHistory?: boolean,
+    /** Set when the change came from undo or redo. */
+    history?: ComposerHistoryStep,
   ) => void;
+  /** The pictures without a place in the text that leave when all of it is cut or deleted. */
+  readUnnamedPictures?: (() => ReadonlyArray<string>) | undefined;
+  /** Those pictures left or came back, also through undo and redo. */
+  onMovePictures?: ((move: DraftPictureMove) => void) | undefined;
   onVisibleSelectionChange?: () => void;
   onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
   onPageScrollKeyDown?: (key: TimelineScrollKey, repeat: boolean) => boolean;
@@ -393,7 +415,7 @@ function resolvedThemeFromDocument(): "light" | "dark" {
 }
 
 const CHIP_NODE_SELECTION_CLASS_NAME =
-  "relative inline-flex min-w-0 max-w-full select-none items-baseline data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-sm data-[composer-chip-selected]:after:bg-[Highlight] data-[composer-chip-selected]:after:opacity-30 data-[composer-chip-selected]:after:content-['']";
+  "relative inline-flex min-w-0 max-w-full select-none items-baseline data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-sm data-[composer-chip-selected]:after:bg-[Highlight] data-[composer-chip-selected]:after:opacity-30 data-[composer-chip-selected]:after:content-[''] has-[>[data-runs-on]]:inline has-[>[data-runs-on]]:after:hidden";
 
 const ComposerSecretExtension = Node.create({
   name: "composer-secret",
@@ -1287,6 +1309,10 @@ export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
   );
 }
 
+/** Marks a deletion in an empty box, which changes no text but can take pictures. */
+const DELETES_ALL_META = "composerDeletesAll";
+const unnamedPictureReaders = new WeakMap<TiptapEditor, () => ReadonlyArray<string>>();
+
 /** Decide grouping in dispatch middleware before the history plugin applies the transaction. */
 const ComposerUndoGroupingExtension = Extension.create<
   Record<string, never>,
@@ -1298,6 +1324,18 @@ const ComposerUndoGroupingExtension = Extension.create<
   },
   dispatchTransaction({ transaction, next }) {
     this.storage.previous = groupUndoByChangeKind(transaction, this.storage.previous);
+    if (
+      (transaction.docChanged || transaction.getMeta(DELETES_ALL_META)) &&
+      this.editor.state.selection instanceof AllSelection &&
+      !isHistoryTransaction(transaction) &&
+      draftPictureMoves(transaction).length === 0 &&
+      serializeEditorDoc(transaction.doc).value === ""
+    ) {
+      moveDraftPictures(transaction, {
+        pictureIds: unnamedPictureReaders.get(this.editor)?.() ?? [],
+        joins: false,
+      });
+    }
     next(transaction);
   },
 });
@@ -1341,6 +1379,7 @@ function createComposerExtensions(richText: boolean) {
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
+          ComposerLinkExtension,
           ComposerItalicExtension,
           ComposerBoldExtension,
           ComposerStrikeExtension,
@@ -1452,6 +1491,8 @@ function ComposerPromptEditorTiptapInner(
     placeholderClassName,
     placeholderSuffix,
     onChange,
+    readUnnamedPictures,
+    onMovePictures,
     onVisibleSelectionChange,
     onCommandKeyDown,
     onPageScrollKeyDown,
@@ -1473,6 +1514,8 @@ function ComposerPromptEditorTiptapInner(
   // The editor config is built once, so its handlers reach the current callbacks through here.
   const lastKeydownRef = useRef({ code: "", shiftKey: false });
   const readCallbacks = useStableCallback(() => ({
+    readUnnamedPictures,
+    onMovePictures,
     onChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
@@ -1500,8 +1543,10 @@ function ComposerPromptEditorTiptapInner(
     expandedCursor: initialExpandedCursor,
     contextIds: initialContextIds,
   });
+  const editorStateRef = useRef<EditorState | null>(null);
   const selectionRangeRef = useRef({ start: initialExpandedCursor, end: initialExpandedCursor });
   const isApplyingControlledUpdateRef = useRef(false);
+  const nextTextPicturesRef = useRef<ReadonlyArray<string>>([]);
   const hasAppliedControlledSelectionRef = useRef(false);
   const requestedRangeRef = useRef<{ value: string; start: number; end: number } | null>(null);
   const finishCompositionWait = useRef<(() => void) | null>(null);
@@ -1547,6 +1592,8 @@ function ComposerPromptEditorTiptapInner(
   };
 
   const handleEditorChange = (updated: TiptapEditor, transaction: Transaction) => {
+    const stateBefore = editorStateRef.current ?? updated.state;
+    editorStateRef.current = updated.state;
     const map = serializeEditorDoc(updated.state.doc);
     const contextIds = literalText ? [] : [...map.contextIds];
     const { from, to } = updated.state.selection;
@@ -1609,7 +1656,7 @@ function ComposerPromptEditorTiptapInner(
       suppressTrigger,
       contextIds,
       previousSnapshot.value !== nextValue,
-      isHistoryTransaction(transaction),
+      composerHistoryStep(transaction, stateBefore, updated.state),
     );
   };
 
@@ -1617,7 +1664,7 @@ function ComposerPromptEditorTiptapInner(
     // Two relaxed lines are a fractional height; rounded up so the composer, and the banners
     // stacked above it, sit on whole pixels where icons and text render crisp and aligned.
     class: cn(
-      "composer-tiptap -m-1 block max-h-[var(--composer-height,13rem)] min-h-[max(round(up,calc(2lh+--spacing(2)),1px),var(--composer-height,0px))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none data-idle-caret:[caret-animation:manual]",
+      "composer-tiptap -m-1 block max-h-[var(--composer-height,13rem)] min-h-[var(--composer-height,round(up,calc(2lh+--spacing(2)),1px))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none data-idle-caret:[caret-animation:manual]",
       className,
     ),
     "data-testid": testId,
@@ -1651,7 +1698,12 @@ function ComposerPromptEditorTiptapInner(
     newLineAt?: number,
   ): boolean => {
     const { text: pastedText } = paste;
-    if (!pastedText) return false;
+    if (!pastedText) {
+      if (!paste.context?.records.length) return false;
+      const { pictureIds } = importPastedComposerText(paste, readCallbacks().importContextFragment);
+      view.dispatch(moveDraftPictures(view.state.tr, { pictureIds, joins: true }));
+      return true;
+    }
     const onNewLine = newLineAt !== undefined;
     // Paste verbatim inside fences; markdown parsing would split blocks and create unsupported chips.
     if (!onNewLine && isInCodeBlock(view)) {
@@ -1682,7 +1734,8 @@ function ComposerPromptEditorTiptapInner(
       );
       return true;
     }
-    let text = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    const imported = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    let { text } = imported;
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>
       token?.type === "secret" ||
@@ -1690,7 +1743,10 @@ function ComposerPromptEditorTiptapInner(
       (token?.type === "skill" && skillLabelFor(token.value) !== null) ||
       (token?.type === "model" && isKnownModel(token.instanceId, token.model));
     const lastToken = tokens.at(-1);
-    if (isChip(lastToken) && lastToken?.end === text.length) {
+    if (
+      (isChip(lastToken) && lastToken?.end === text.length) ||
+      (richText && text.endsWith(")") && inlineMarkdownLinks(text).at(-1)?.end === text.length)
+    ) {
       text += " ";
     }
     if (!onNewLine && isChip(tokens[0]) && tokens[0]?.start === 0) {
@@ -1732,6 +1788,7 @@ function ComposerPromptEditorTiptapInner(
             .chain()
             .command(({ tr }) => {
               markAsClipboardEdit(tr, "paste");
+              moveDraftPictures(tr, { pictureIds: imported.pictureIds, joins: true });
               if (onNewLine) {
                 tr.insert(newLineAt, tr.doc.type.schema.nodes.paragraph!.create());
                 tr.setSelection(TextSelection.create(tr.doc, newLineAt + 1));
@@ -1838,6 +1895,15 @@ function ComposerPromptEditorTiptapInner(
           },
         },
         handleKeyDown: (view, event) => {
+          if (
+            (event.key === "Backspace" || event.key === "Delete") &&
+            view.editable &&
+            snapshotRef.current.value === "" &&
+            view.state.selection instanceof AllSelection
+          ) {
+            view.dispatch(view.state.tr.setMeta(DELETES_ALL_META, true));
+            return true;
+          }
           if (isTimelineScrollKey(event.key)) {
             const { onPageScrollKeyDown, onPageScrollRelease } = readCallbacks();
             const key = getTimelinePageScrollKey({
@@ -2165,7 +2231,7 @@ function ComposerPromptEditorTiptapInner(
           const captured = capturedPastes.current.get(event);
           capturedPastes.current.delete(event);
           const paste =
-            captured ?? readPastedComposerClipboard(clipboardData, literalText || isInCode(view));
+            captured ?? readPastedComposerClipboard(clipboardData, isInCode(view), literalText);
           if (!captured && clipboardData.files.length > 0 && !paste.context?.records.length)
             return false;
           if (!insertClipboardText(view, paste)) return false;
@@ -2193,7 +2259,11 @@ function ComposerPromptEditorTiptapInner(
               // Between list items a paragraph does not fit; ProseMirror's drop adds an item there.
               if (!$target.parent.canReplaceWith(index, index, paragraph)) return false;
               view.focus();
-              return insertClipboardText(view, readPastedComposerClipboard(data, literalText), pos);
+              return insertClipboardText(
+                view,
+                readPastedComposerClipboard(data, false, literalText),
+                pos,
+              );
             }
           }
           view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
@@ -2201,9 +2271,19 @@ function ComposerPromptEditorTiptapInner(
           view.focus();
           return insertClipboardText(
             view,
-            readPastedComposerClipboard(data, literalText || isInCode(view)),
+            readPastedComposerClipboard(data, isInCode(view), literalText),
           );
         },
+      },
+      onCreate: ({ editor: created }) => {
+        unnamedPictureReaders.set(created, () =>
+          isApplyingControlledUpdateRef.current
+            ? []
+            : (readCallbacks().readUnnamedPictures?.() ?? []),
+        );
+      },
+      onTransaction: ({ transaction }) => {
+        for (const move of draftPictureMoves(transaction)) readCallbacks().onMovePictures?.(move);
       },
       onUpdate: ({ editor: updated, transaction }) => {
         // Undo can restore a chip for a skill or model the environment no longer offers.
@@ -2232,7 +2312,8 @@ function ComposerPromptEditorTiptapInner(
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,
-        plainTextOnly || literalText || (editor !== null && isInCode(editor.view)),
+        plainTextOnly || (editor !== null && isInCode(editor.view)),
+        literalText,
       );
       capturedPastes.current.set(event.nativeEvent, paste);
       return paste;
@@ -2483,13 +2564,19 @@ function ComposerPromptEditorTiptapInner(
       }
     } else if (previousSnapshot.value !== value) {
       saveCitationDraft(editor, previousSnapshot.value, draftKey);
-      editor.commands.setContent(
-        buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
-        {
-          emitUpdate: false,
-        },
-      );
+      editor
+        .chain()
+        .command(({ tr }) => {
+          moveDraftPictures(tr, { pictureIds: nextTextPicturesRef.current, joins: true });
+          return true;
+        })
+        .setContent(
+          buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
+          { emitUpdate: false },
+        )
+        .run();
     }
+    nextTextPicturesRef.current = [];
     selectMarkdownOffset(editor, value, start, end);
     const map = serializeEditorDoc(editor.state.doc);
     if (isFocused) scrollTiptapCaretIntoView(editor);
@@ -2663,6 +2750,10 @@ function ComposerPromptEditorTiptapInner(
               ),
         );
       },
+      notePictures: (pictureIds, withNextText) => {
+        if (withNextText) nextTextPicturesRef.current = pictureIds;
+        else editor?.view.dispatch(moveDraftPictures(editor.state.tr, { pictureIds, joins: true }));
+      },
       pasteAtCodeBlockEnd: (text) => {
         if (!editor?.isEditable) return false;
         const { view } = editor;
@@ -2783,7 +2874,8 @@ function ComposerPromptEditorTiptapInner(
     if (from === to) return;
     const text = serializeSelection(editor.state.doc, from, to);
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
-    const fragment = contextIds.length > 0 ? build?.(contextIds) : null;
+    const everything = editor.state.selection instanceof AllSelection;
+    const fragment = contextIds.length > 0 || everything ? build?.(contextIds, everything) : null;
     event.preventDefault();
     clipboardData.setData("text/plain", text);
     if (fragment) {
@@ -2795,7 +2887,7 @@ function ComposerPromptEditorTiptapInner(
         .chain()
         .focus()
         .command(({ tr }) => {
-          markAsClipboardEdit(tr, "cut");
+          markAsClipboardEdit(tr, "cut").setMeta(DELETES_ALL_META, true);
           return true;
         })
         .deleteSelection()
@@ -2832,6 +2924,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
+            {editor && richText ? <ComposerLinks editor={editor} /> : null}
             {isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 dir="auto"

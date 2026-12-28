@@ -43,6 +43,7 @@ import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { takeBack } from "~/settingsWindow/machines/machinesState";
 import { presentSavedCloudEnvironmentConnection } from "./cloudEnvironmentConnectionPresentation";
 
 const EMPTY_DISCOVERY_REFRESH_INTERVAL_MS = 5_000;
@@ -173,6 +174,8 @@ export function CloudEnvironmentConnectRows({
       return next;
     });
     if (result._tag === "Success") {
+      // Added by hand, so it counts as the user's again if they once removed it.
+      takeBack([environment.environmentId]);
       toastManager.add({
         type: "success",
         title: savedWithoutRelay.has(environment.environmentId)

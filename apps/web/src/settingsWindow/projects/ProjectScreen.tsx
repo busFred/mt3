@@ -284,7 +284,7 @@ function Folders({ group, canEdit, remove }: ProjectView) {
           <div key={copy.physicalProjectKey}>
             <Row
               name={copy.environmentLabel ?? gt`A machine`}
-              help={copy.workspaceRoot}
+              status={copy.workspaceRoot}
               control={
                 several ? (
                   <ButtonControl disabled={!canEdit} onClick={() => remove([copy])}>

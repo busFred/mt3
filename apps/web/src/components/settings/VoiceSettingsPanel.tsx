@@ -145,6 +145,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSettingsEditor } from "./SettingsEditorContext";
 import { SettingsPresenterContext } from "./settingsPresenter";
@@ -202,7 +203,10 @@ type ModelCardProps = {
 
 function ModelBadge(props: { icon: ReactNode; label: string; tooltip: string }) {
   return (
-    <SharedTooltipTrigger render={<Badge variant="outline" />} label={props.tooltip}>
+    <SharedTooltipTrigger
+      render={<Badge variant="outline" />}
+      label={<InfoText info={props.tooltip} />}
+    >
       {props.icon}
       {props.label}
     </SharedTooltipTrigger>

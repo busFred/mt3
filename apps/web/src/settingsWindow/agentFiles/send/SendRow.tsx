@@ -10,7 +10,7 @@ import { useEnvironmentQuery } from "~/state/query";
 
 import { everywhereMachinesAtom } from "../../everywhere/everywhereStore";
 import { useSettingsWindowLocation } from "../../location";
-import { nameList } from "../../machines/MachineListSection";
+import { nameList } from "../../machines/machineNames";
 import { findSend, isOpen, openSendsStore, type OpenSend, waitingMachines } from "./openSends";
 
 /** Its item is the repository's folder. */

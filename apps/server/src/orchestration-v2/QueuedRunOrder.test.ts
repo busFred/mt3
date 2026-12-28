@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   batchedAgentMessage,
   latestRun,
+  messageSentTogether,
   queuedAgentMessageBatch,
   queuedRunsInDeliveryOrder,
 } from "./QueuedRunOrder.ts";
@@ -323,6 +324,61 @@ describe("queued agent message batch", () => {
       '[T3 Code: files sent with this message, numbered as attached to this prompt: 1 "log.txt", 2 "a.png".]',
       '[T3 Code: files sent with this message, numbered as attached to this prompt: 3 "log.txt".]',
     ]);
+  });
+
+  it("sends a person's and an agent's messages as one with the pictures the agent counts", () => {
+    const file = (name: string, type = "image") => ({ type, id: name, name });
+    const record = (name: string) => ({
+      version: 1,
+      kind: "image",
+      contextId: `image_${name[0]}`,
+      label: name,
+      attachmentId: name,
+      name,
+      mimeType: "image/png",
+      sizeBytes: 1,
+    });
+    const own = { createdBy: "user", creationSource: "web", senderThreadId: undefined };
+    // The first message names its second picture first.
+    const text = "see ![b](t3-context://v1/image/image_b) and ![a](t3-context://v1/image/image_a)";
+    const messages = [
+      agent("one", {
+        ...own,
+        text,
+        attachments: [file("a.png"), file("b.png")],
+        context: { version: 1, records: [record("a.png"), record("b.png")] },
+      }),
+      agent("two", { attachments: [file("log.txt", "file"), file("c.png")] }),
+      agent("three", own),
+      agent("four"),
+    ];
+    const entries = messages.map((message, index) => ({
+      run: queued(String(index), index + 1),
+      message,
+    })) as never as Parameters<typeof messageSentTogether>[0];
+    const sent = messageSentTogether(entries, at("10:02:00"));
+    expect(sent.id).toBe("message:three");
+    expect(sent.createdBy).toBe("user");
+    expect(sent.attachments.map(({ name }) => name)).toEqual([
+      "b.png",
+      "a.png",
+      "log.txt",
+      "c.png",
+    ]);
+    expect(sent.text.split("\n").filter((line) => line.includes("files sent"))).toEqual([
+      '[T3 Code: files sent with this message, numbered as attached to this prompt: 2 "a.png", 1 "b.png".]',
+      '[T3 Code: files sent with this message, numbered as attached to this prompt: 3 "log.txt", 4 "c.png".]',
+    ]);
+    expect(carriedMessages(sent)?.map(({ sender, text }) => [sender.kind, text])).toEqual([
+      ["user", text],
+      ["agent", "two"],
+      ["user", "three"],
+      ["agent", "four"],
+    ]);
+
+    const mine = messageSentTogether([entries[0]!, entries[2]!], at("10:02:00"));
+    expect(mine.text).toBe(`${text}\n\nthree`);
+    expect(mine.batchedMessageCount).toBeUndefined();
   });
 
   it("keeps the run a batch's first notification reported on", () => {

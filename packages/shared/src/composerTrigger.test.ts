@@ -5,6 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   detectComposerTrigger,
+  formatMentionFilter,
+  parseMentionFilter,
   parseSideChatCommand,
   serializeComposerFileLink,
 } from "./composerTrigger.ts";
@@ -265,5 +267,49 @@ describe("parseSideChatCommand", () => {
     expect(parseSideChatCommand("/btw \n\n  retries: 3\n  timeout: 30")).toEqual({
       prompt: "  retries: 3\n  timeout: 30",
     });
+  });
+});
+
+describe("parseMentionFilter", () => {
+  const search = { stage: "search", kind: null, machine: null } as const;
+
+  it.each([
+    ["rep", { ...search, query: "rep" }],
+    [":", { ...search, stage: "filters", query: "" }],
+    [":se", { ...search, stage: "filters", query: "se" }],
+    [":file", { ...search, kind: "file", query: "" }],
+    [":files rep", { ...search, kind: "file", query: "rep" }],
+    [":session two words", { ...search, kind: "session", query: "two words" }],
+    [":filename", { ...search, query: ":filename" }],
+    [":session{x", { ...search, query: ":session{x" }],
+    [":file{", { ...search, stage: "machines", kind: "file", query: "" }],
+    [":file{Work se", { ...search, stage: "machines", kind: "file", query: "Work se" }],
+    [":file{Work server}", { ...search, kind: "file", machine: "Work server", query: "" }],
+    [":file{Work server} a b", { ...search, kind: "file", machine: "Work server", query: "a b" }],
+    [":file{Work server}rep", { ...search, kind: "file", machine: "Work server", query: "rep" }],
+  ])("reads %j", (query, expected) => {
+    const filter = parseMentionFilter(query);
+    expect(filter).toMatchObject(expected);
+    expect(filter.prefix + filter.query).toBe(query);
+  });
+
+  it("keeps a filter with spaces open as one mention, and prose closed", () => {
+    for (const mention of ["@:file rep", "@:file{Work ser", "@:file{Work server} rep"]) {
+      const text = `see ${mention}`;
+      expect(detectComposerTrigger(text, text.length)).toEqual({
+        kind: "path",
+        query: mention.slice(1),
+        rangeStart: 4,
+        rangeEnd: text.length,
+      });
+    }
+    for (const text of ["a@:file rep", "@:file rep and", "@:file{Work server} rep and"]) {
+      expect(detectComposerTrigger(text, text.length)).toBeNull();
+    }
+  });
+
+  it("writes what it reads", () => {
+    const filter = { kind: "file", machine: "Work server", query: "rep" } as const;
+    expect(parseMentionFilter(formatMentionFilter(filter))).toMatchObject(filter);
   });
 });

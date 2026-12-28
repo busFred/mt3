@@ -234,6 +234,25 @@ export const ThreadContextRecord = Schema.Struct({
 });
 export type ThreadContextRecord = typeof ThreadContextRecord.Type;
 
+/** A file or folder on a machine, below its project's folder `cwd` there. */
+const MachineFile = Schema.Struct({
+  cwd: ShortString,
+  path: ShortString,
+  kind: Schema.Literals(["file", "directory"]),
+  machine: ContextLabel,
+  /**
+   * The attachment that holds its bytes as they were when the message was sent, by its record and
+   * name. Missing for a folder or a file over the attachment limit, and while it is a draft.
+   */
+  copy: Schema.optional(
+    Schema.Struct({
+      contextId: ComposerContextId,
+      name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+    }),
+  ),
+});
+export type MachineFile = typeof MachineFile.Type;
+
 /**
  * One of the user's machines (a T3 Code environment), mentioned so the agent
  * links it or works there. Only identity travels: the agent links it by id,
@@ -243,11 +262,13 @@ export const EnvironmentContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("environment"),
   environmentId: EnvironmentId,
+  /** Set when the chip is a file of that machine, not the machine itself. */
+  file: Schema.optional(MachineFile),
 });
 export type EnvironmentContextRecord = typeof EnvironmentContextRecord.Type;
 
 /**
- * An earlier assistant response the user is replying to. Only its identity and opening travel:
+ * An earlier response, or a message of their own, the user is replying to. Only its identity and opening travel:
  * the agent rereads the rest by item id, so a reply costs the same however long the response is.
  */
 export const ResponseContextRecord = Schema.Struct({
@@ -256,6 +277,8 @@ export const ResponseContextRecord = Schema.Struct({
   /** Where the response is and how it starts, as the reader saw it. */
   citation: AssistantCitation,
   itemId: TurnItemId,
+  /** Set when it is the user's own message. */
+  from: Schema.optional(Schema.Literal("user")),
   /** The subagents whose results that response reported on. */
   subagents: Schema.optional(
     Schema.Array(

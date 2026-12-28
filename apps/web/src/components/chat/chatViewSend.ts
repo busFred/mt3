@@ -33,6 +33,7 @@ import {
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
+  machineFileCopyIds,
 } from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -62,6 +63,7 @@ import {
   terminalContextDraftFromRecord,
   terminalContextReference,
 } from "../../lib/composerContextRecords";
+import { machineFilesOutOfReach } from "../../lib/machineFileCopies";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import {
@@ -235,7 +237,7 @@ export async function rewindToMessage(input: {
 
 type RestoredMessage =
   | { readonly error: string; readonly prompt?: never }
-  | { readonly error: null; readonly prompt: string };
+  | { readonly error: null; readonly prompt: string; readonly promptBefore: string };
 
 /**
  * Puts a message's text, mentions and attachments in a composer draft, below what it holds.
@@ -251,9 +253,21 @@ export async function restoreMessageToDraft(input: {
     typeof prepareRevertedMessageAttachments
   >[0]["createAssetUrl"];
   readonly beforeWrite?: () => Promise<ReadonlyArray<string>>;
+  /** The message was saved before it was sent, so its text comes back unchanged. */
+  readonly isUnsent?: boolean;
 }): Promise<RestoredMessage> {
   const m = await getMessages();
-  const { message, environmentId, draftTarget } = input;
+  const { environmentId, draftTarget } = input;
+  const sentRecords = input.message.context?.records ?? [];
+  // Such a file goes back as the copy the message has: it could not be copied again.
+  const outOfReach = await machineFilesOutOfReach(sentRecords);
+  const copyIds = machineFileCopyIds(
+    sentRecords.filter(({ contextId }) => !outOfReach.has(contextId)),
+  );
+  const message = {
+    ...input.message,
+    attachments: input.message.attachments?.filter(({ id }) => !copyIds.has(id)),
+  };
   try {
     if (input.composerHasPendingAttachments) {
       throw new Error(m(msg("Wait for attachments to finish preparing, then try again.")));
@@ -361,6 +375,12 @@ export async function restoreMessageToDraft(input: {
         const label = sentLabels.get(record.contextId) ?? chip.label;
         return [[record.contextId, formatInlineContextReference({ ...chip, label })] as const];
       }),
+      ...[...outOfReach].flatMap(([contextId, copyContextId]) => {
+        const copy = records.find((record) => record.contextId === copyContextId);
+        const chip =
+          copy && "attachmentId" in copy ? chipsByAttachmentId.get(copy.attachmentId) : undefined;
+        return chip ? [[contextId, formatInlineContextReference(chip)] as const] : [];
+      }),
     ]);
     // Terminal excerpts go back as drafts; one the draft already holds keeps its chip.
     const heldTerminalContexts = store.getComposerDraft(draftTarget)?.terminalContexts ?? [];
@@ -403,7 +423,11 @@ export async function restoreMessageToDraft(input: {
       );
     }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
-    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, attachmentChips);
+    const { prompt: restoredPrompt, mentions } = recallComposerMessage(
+      message,
+      attachmentChips,
+      input.isUnsent,
+    );
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt
@@ -442,7 +466,7 @@ export async function restoreMessageToDraft(input: {
     }
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
-    return { error: null, prompt: nextPrompt };
+    return { error: null, prompt: nextPrompt, promptBefore: currentPrompt };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : m(msg("Failed to revert thread state.")),

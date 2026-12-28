@@ -9,7 +9,7 @@ import { useEffect } from "react";
 import { connectLinkedMachine } from "~/components/LinkedEnvironmentAutoAdd";
 import { environmentCatalog } from "~/connection/catalog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { lookedAroundAtom } from "~/state/ownMachines";
+import { knowsRemovalsAtom, lookedAroundAtom } from "~/state/ownMachines";
 import { environmentPresentations } from "~/state/presentation";
 import { environmentSession, sessionHasScope } from "~/state/session";
 
@@ -23,6 +23,7 @@ import {
   machineSourcesAtom,
   ownListsReadyAtom,
   dropRemovedMachines,
+  removedKeyAtom,
   retryOpenLinks,
   toDropAtom,
   writeOwnLists,
@@ -113,6 +114,8 @@ export function MachinesCoordinator() {
   const ownLists = useAtomValue(ownListsReadyAtom);
   const toDrop = useAtomValue(toDropAtom);
   const lookedAround = useAtomValue(lookedAroundAtom);
+  const knowsRemovals = useAtomValue(knowsRemovalsAtom);
+  const removed = useAtomValue(removedKeyAtom);
   const listToFollow = useAtomValue(listToFollowAtom);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the user confirms their machines on another device, and this one learns of it from its own computer
@@ -126,6 +129,11 @@ export function MachinesCoordinator() {
   useEffect(() => {
     if (toDrop !== "") dropRemovedMachines();
   }, [toDrop]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- another device removes a machine, also while this one is off, and it learns of it once the others answered
+  useEffect(() => {
+    if (knowsRemovals && removed !== "") void forgetRemovedMachines();
+  }, [knowsRemovals, removed]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- servers connect on their own, and the list may be confirmed in the settings window
   useEffect(() => {

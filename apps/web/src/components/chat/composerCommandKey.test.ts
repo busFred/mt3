@@ -36,6 +36,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     composerEditorRef: {
       current: {
         focus: vi.fn(),
+        notePictures: vi.fn(),
         format: vi.fn(),
         focusAt: vi.fn(),
         focusAtEnd: vi.fn(),

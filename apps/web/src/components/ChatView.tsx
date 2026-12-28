@@ -379,6 +379,7 @@ import {
   selectThreadTerminalUiState,
   useTerminalUiStateStore,
 } from "../terminalUiStateStore";
+import { TerminalBarContext } from "../terminalBar";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -443,6 +444,7 @@ import type {
   TimelineTurnNavigation,
 } from "./chat/MessagesTimeline";
 import { AddMediaToChatContext } from "./media/MediaActions";
+import type { AttachPreviewFile } from "./media/mediaContent";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
@@ -1069,8 +1071,9 @@ export default function ChatView(props: ChatViewProps) {
   const setMultipleModelSelectionsStable = useStableCallback(setMultipleModelSelections);
   const feedbackUploadsInFlightRef = useRef(new Set<string>());
 
+  const terminalBar = use(TerminalBarContext);
   const terminalUiState = useTerminalUiStateStore((state) =>
-    selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef),
+    selectThreadTerminalUiState(state.terminalUiStateByThreadKey, terminalBar ?? routeThreadRef),
   );
 
   const fallbackDraftProjectRef = draftThread
@@ -2397,6 +2400,7 @@ export default function ChatView(props: ChatViewProps) {
   } = useChatTerminalActions({
     environmentId,
     composerRef,
+    terminalBar,
     terminalUiState,
     activeThread,
     activeThreadId,
@@ -2695,7 +2699,7 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
-  const drawerTerminalShown = isDrawerTerminalShown(terminalUiState);
+  const drawerTerminalShown = terminalBar === null && isDrawerTerminalShown(terminalUiState);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
@@ -3551,16 +3555,10 @@ export default function ChatView(props: ChatViewProps) {
       focusComposerStable();
     },
     commands: {
-      ...terminalShortcuts,
+      // The window's terminal bar and each terminal tab have these keys themselves.
+      ...(terminalBar === null ? terminalShortcuts : {}),
       ...rightPanelShortcuts,
-      ...(paneSlots
-        ? {
-            ...PANE_HOST_SHORTCUTS,
-            "terminal.close": (context) =>
-              context.terminalFocusOwner === "drawer" &&
-              terminalShortcuts["terminal.close"](context),
-          }
-        : {}),
+      ...(paneSlots ? PANE_HOST_SHORTCUTS : {}),
       ...threadLifecycleShortcuts,
       "chatPane.newSideChat": ({ event }) => {
         if (!paneSlots || !sideChat.available || sideChatDisabledReason !== null) return false;
@@ -3618,6 +3616,8 @@ export default function ChatView(props: ChatViewProps) {
         routeKind !== "draft" &&
         composerRef.current?.isCaretAtStart() === true &&
         queuedRunsControlRef.current?.editLatest(event.repeat) === true,
+      "thread.sendQueuedMessages": ({ event }) =>
+        routeKind !== "draft" && queuedRunsControlRef.current?.sendAll(event.repeat) === true,
       "thread.stop": ({ event }) => {
         const escape = event.key === "Escape";
         if (!canInterruptRunningThread && !escape) return false;
@@ -3963,7 +3963,7 @@ export default function ChatView(props: ChatViewProps) {
     supportsAttachmentUploads &&
     !isProviderSubagent &&
     activeThreadRef !== null;
-  const onAttachPreviewFile = useStableCallback(async (readFile: () => Promise<File>) => {
+  const onAttachPreviewFile: AttachPreviewFile = useStableCallback(async (readFile, options) => {
     const composer = composerRef.current;
     if (!canAttachPreviewFile) return;
     if (!composer?.acceptsNewAttachments) {
@@ -3989,6 +3989,7 @@ export default function ChatView(props: ChatViewProps) {
       const staging = composerRef.current?.attachFilesToThread(routeThreadRef, [file], {
         focus: false,
         reservedDraftKey: draftKey,
+        describe: options?.cite === true,
       });
       if (staging) {
         staged = await staging;
@@ -4128,11 +4129,14 @@ export default function ChatView(props: ChatViewProps) {
             editShortcutLabel={shortcutLabelForCommand(keybindings, "thread.editQueuedMessage", {
               context: { composerFocus: true },
             })}
+            sendAllShortcutLabel={shortcutLabelForCommand(keybindings, "thread.sendQueuedMessages")}
             environmentId={activeThread.environmentId}
             threadId={activeThread.id}
             optimisticMessages={optimisticUserMessages}
             editingRunId={queuedRunEdit.editingRunId}
             isSavingEdit={queuedRunEdit.isSaving}
+            editHoldEnded={queuedRunEdit.editHoldEnded}
+            settlingHoldRunId={queuedRunEdit.settlingHoldRunId}
             workspaceMissing={missingWorkspace !== null}
             editBlockedReason={queuedRunEditBlockedReason(
               { openQuestionCount: activePendingUserInput === null ? 0 : 1 },
@@ -4330,6 +4334,7 @@ export default function ChatView(props: ChatViewProps) {
   ) : null;
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
+    terminalThreadRef: activeThreadRef,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
     threadPanelOpen,
@@ -4403,6 +4408,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-chat-reserved-height={composerReservedHeight}
         style={
           {
             "--chat-header-height": embedded
@@ -4432,6 +4438,7 @@ export default function ChatView(props: ChatViewProps) {
                     )
                   : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
               paneSlots === null && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              vscodeLayout && "border-b border-border",
             )}
           >
             {paneSlots === null && isElectron && rightPanelControlsAtRoot ? (
@@ -4706,7 +4713,7 @@ export default function ChatView(props: ChatViewProps) {
                     onFooterGrow={onTimelineFooterGrowStable}
                     hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
                     emptyPlaceholderInset={composerReservedHeight}
-                    topFadeEnabled={!hasTimelineTopBanner}
+                    topFadeEnabled={!hasTimelineTopBanner && !vscodeLayout}
                     {...(threadHistoryControls === undefined
                       ? {}
                       : { historyControls: threadHistoryControls })}
@@ -5084,7 +5091,7 @@ export default function ChatView(props: ChatViewProps) {
                                       : undefined
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
-                                  {...(isServerThread
+                                  {...(isServerThread || vscodeLayout
                                     ? {}
                                     : {
                                         trailing: (
@@ -5237,10 +5244,9 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded ? null : (
+        {embedded || terminalBar !== null ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
-            keepOtherThreadsMounted={paneSlots === null}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
             composerHeight={composerReservedHeight}
             launchContext={activeTerminalLaunchContext ?? null}

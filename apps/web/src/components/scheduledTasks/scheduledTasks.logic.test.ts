@@ -1,7 +1,8 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { describe, expect, it } from "vite-plus/test";
 
-import { compareTaskRows, taskRowState } from "./scheduledTasks.logic";
+import { compareTaskRows, taskRowState, taskSession } from "./scheduledTasks.logic";
 
 const NOW = new Date(2026, 10, 24, 12, 0);
 const at = (days: number, hours: number, minutes = 0) =>
@@ -21,6 +22,28 @@ const label = (fields: Partial<ScheduledTask>) =>
   taskRowState(task("one", fields), NOW.getTime(), "24-hour").label;
 
 describe("scheduled task rows", () => {
+  it("puts a task under one session: the one it sends into, or else the one that made it", () => {
+    const here = EnvironmentId.make("here");
+    const there = EnvironmentId.make("there");
+    const maker = { threadId: ThreadId.make("maker") };
+    const started = { threadId: null, lastThreadId: ThreadId.make("started") };
+    const session = (fields: Partial<ScheduledTask>) =>
+      taskSession({ environmentId: here, task: task("one", fields) });
+    expect(session({ threadId: ThreadId.make("target"), createdFrom: maker })).toEqual({
+      environmentId: here,
+      threadId: "target",
+    });
+    expect(session({ ...started, createdFrom: maker })).toEqual({
+      environmentId: here,
+      threadId: "maker",
+    });
+    expect(session({ ...started, createdFrom: { ...maker, environmentId: there } })).toEqual({
+      environmentId: there,
+      threadId: "maker",
+    });
+    expect(session(started)).toBe(null);
+  });
+
   it("puts the next run first, what has no time after it and what is held back last", () => {
     const rows = [
       task("paused", { enabled: false, nextRunAt: at(0, 12, 1) }),

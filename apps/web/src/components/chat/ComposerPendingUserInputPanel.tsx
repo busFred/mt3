@@ -1,3 +1,4 @@
+import { useClientSettings } from "~/hooks/useSettings";
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { OptionNote } from "@t3tools/shared/questionAnswers";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -22,7 +23,8 @@ import { CircleHelpIcon, Maximize2Icon } from "lucide-react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { PendingUserInput } from "../../session-logic";
 import { questionDraftKey } from "../../questionAnswers";
-import { useQuestionPlaces } from "../../questionAttachments";
+import { useQuestionPlaces, useQuestionWindows } from "../../questionAttachments";
+import { threadPopoutWindow } from "../../threadPopoutStore";
 import { derivePendingUserInputProgress, takesOptionNotes } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Button } from "../ui/button";
@@ -290,7 +292,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const cardRef = useRef<HTMLDivElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const questionTextId = useId();
-  const [large, setLarge] = useState(false);
+  const windowKey = questionDraftKey(threadRef.environmentId, threadRef.threadId, prompt.requestId);
+  // The panel's own window: a thread pop-out has its own keys and focus.
+  const ownerWindow = useOwnerWindow();
+  const ownerDocument = ownerWindow.document;
+  const large = useQuestionWindows((windows) => windows[windowKey]) === ownerWindow;
+  const setLarge = (next: boolean) =>
+    useQuestionWindows.setState({ [windowKey]: next ? ownerWindow : null });
   const [cardPlaces] = useState(() => new Map<string, number>());
   const [largePlaces] = useState(() => new Map<string, number>());
   // Keep question identity stable for its shortcut listener.
@@ -303,9 +311,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       progress.selectedOptionValues.includes(option.value ?? option.label),
     ) ?? [];
 
-  // The panel's own window: a thread pop-out has its own keys and focus.
-  const ownerDocument = useOwnerWindow().document;
-
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
     onToggleOption(questionId, optionValue);
@@ -313,6 +318,17 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
   const backgroundThread = use(BackgroundThreadContext);
+  const opensAsWindow = useClientSettings((settings) => settings.questionOpensAs) === "window";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- where the keyboard is when a question first shows is known only then; its window must not take it from a terminal or another field
+  useEffect(() => {
+    if (!opensAsWindow || backgroundThread) return;
+    if (useQuestionWindows.getState()[windowKey] !== undefined) return;
+    // The chat can be open in several windows; only the one in use opens it.
+    if ((threadPopoutWindow(threadRef) ?? window) !== ownerWindow) return;
+    const focused = ownerDocument.activeElement;
+    const typesElsewhere = isEditableFocused(focused) && !isComposerEditorElement(focused);
+    useQuestionWindows.setState({ [windowKey]: typesElsewhere ? null : ownerWindow });
+  }, [opensAsWindow, backgroundThread, windowKey, ownerWindow, ownerDocument, threadRef]);
   const shortcutOptionCount =
     activeQuestion && !responseDisabled && !backgroundThread
       ? Math.min(activeQuestion.options.length, 9)
@@ -398,6 +414,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       className="[--card-room:calc(100dvh-20.5rem)]"
       dir={promptDirection}
       data-question-card=""
+      data-question-large={large ? "" : undefined}
       data-pending-user-input-options={
         shortcutOptionCount > 0 && !boxHasText ? shortcutOptionCount : undefined
       }
@@ -437,16 +454,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               {questionIndex + 1}/{prompt.questions.length}
             </ComposerBanner.Count>
           ) : null}
-          {showsContext ? (
-            <ComposerBanner.Dismiss
-              type="button"
-              aria-label={gt`Open the question large`}
-              title={gt`Open the question large`}
-              onClick={() => setLarge(true)}
-            >
-              <Maximize2Icon className="size-3.5" />
-            </ComposerBanner.Dismiss>
-          ) : null}
+          <ComposerBanner.Dismiss
+            type="button"
+            aria-label={gt`Open the question large`}
+            title={gt`Open the question large`}
+            onClick={() => setLarge(true)}
+          >
+            <Maximize2Icon className="size-3.5" />
+          </ComposerBanner.Dismiss>
           {prompt.dismissible ? (
             <DismissQuestionButton
               disabled={disabled || isResponding}
@@ -535,6 +550,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           onAnswerSlot={onAnswerSlot}
           onDismiss={prompt.dismissible ? () => onDismiss(prompt.requestId) : undefined}
           onClose={() => setLarge(false)}
+          onFold={() => onToggle(prompt.requestId)}
+          showsContext={showsContext}
         />
       ) : null}
     </div>

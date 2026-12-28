@@ -1,3 +1,4 @@
+import { useClientSettings } from "~/hooks/useSettings";
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -377,12 +378,14 @@ export function usePendingThreadRequests(input: {
   const preparesImages = usePreparingComposerImages(composerDraftKey).length > 0;
   const typedJustNow = useRecentTyping((state) => state[composerDraftKey] === true);
   const isWriting = holdsDraft || preparesImages || typedJustNow;
+  const opensAsRow = useClientSettings((settings) => settings.questionOpensAs) === "row";
+  const staysClosed = isWriting || opensAsRow;
   // Only the user takes the box from an open question or gives it to a closed one. A question
   // without a place gets one once no other is open.
   const openIndex = places.indexOf("open");
   const newIndex = openIndex === -1 ? places.indexOf(undefined) : -1;
   const activePendingUserInput =
-    pendingUserInputs[openIndex] ?? (isWriting ? undefined : pendingUserInputs[newIndex]) ?? null;
+    pendingUserInputs[openIndex] ?? (staysClosed ? undefined : pendingUserInputs[newIndex]) ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the place a new question was first shown in, whatever is typed or sent later
   useLayoutEffect(() => {
     if (newIndex === -1) return;
@@ -390,8 +393,9 @@ export function usePendingThreadRequests(input: {
       const next = { ...state };
       for (const input of pendingUserInputs) {
         const { requestId } = input;
-        if (!isWriting && input === pendingUserInputs[newIndex]) next[placeKey(requestId)] = "open";
-        else if (isWriting) next[placeKey(requestId)] ??= "closed";
+        if (!staysClosed && input === pendingUserInputs[newIndex]) {
+          next[placeKey(requestId)] = "open";
+        } else if (staysClosed) next[placeKey(requestId)] ??= opensAsRow ? "folded" : "closed";
       }
       return next;
     });

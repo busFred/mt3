@@ -29,6 +29,9 @@ function Composer() {
           onHighlightedItemChange={() => {}}
           onSelect={() => {}}
           onDismiss={() => setOpen(false)}
+          mentionFilter={null}
+          onMentionQuery={() => {}}
+          onRefocus={() => {}}
         />
       )}
     </div>

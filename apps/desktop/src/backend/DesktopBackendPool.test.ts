@@ -246,6 +246,8 @@ function layerPool(
           setThreadPopoutPicture: () => Effect.void,
           revealThreadPopout: () => Effect.void,
           threadPopout: () => Effect.succeedNone,
+          setDrawsTextMenu: () => Effect.void,
+          chooseFromTextMenu: () => Effect.void,
           runMainContentsCommand:
             options.onMainContentsCommand ?? (() => Effect.die("unexpected main contents command")),
           syncAppearance: Effect.void,

@@ -29,15 +29,8 @@ const PRESENTER: SettingsPresenter = {
         <Row
           anchor={id}
           name={title}
-          help={
-            description || status ? (
-              <>
-                {description}
-                {description && status ? <br /> : null}
-                {status}
-              </>
-            ) : undefined
-          }
+          help={description}
+          status={status}
           badge={reset}
           control={control}
         >

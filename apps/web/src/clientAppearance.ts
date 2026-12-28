@@ -14,6 +14,7 @@ import {
   subscribeLocalStorageKey,
   writeLocalStorageValue,
 } from "./hooks/useLocalStorage";
+import { applyTerminalColors } from "./terminalColors";
 import {
   getClientSettings,
   isClientSettingsHydrated,
@@ -70,6 +71,12 @@ export function startClientAppearance(onVscodeLayout?: () => void): void {
     }
     if (previous?.appearanceContrast !== settings.appearanceContrast) {
       applyAppearanceContrast(root, settings.appearanceContrast);
+    }
+    if (
+      previous?.terminalTextColors !== settings.terminalTextColors ||
+      previous?.terminalPalette !== settings.terminalPalette
+    ) {
+      applyTerminalColors(root, settings.terminalTextColors, settings.terminalPalette);
     }
     if (previous?.glassOpacity !== settings.glassOpacity) {
       root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);

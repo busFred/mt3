@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { mSource, msg, part, plural, T, useGT, useMessages } from "gt-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
 
 import { useEnvironments } from "~/state/environments";
 import { resolveServerConfigVersionMismatch } from "~/versionSkew";
@@ -9,24 +9,15 @@ import { ButtonControl } from "../ui/controls";
 import { FoldedRows, ListRow } from "../ui/ListRow";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
-import { type ClientRow, isStrayLink } from "./machineList";
+import { type ClientRow, type ComputerRow, unknownLinkNames } from "./machineList";
+import { MachineItems } from "./MachineItems";
+import { nameList } from "./machineNames";
 import { type MachineRemoval, removalWaitsFor } from "./machineRemoval";
 import { machineListAtom } from "./machinesState";
 import { markAsked, mineStore, removalStore } from "./machinesStore";
 import { type NamedMachine, notAskedAtom, notMineAtom } from "./otherMachines";
 import { removedMachinesAtom, removingAtom, sharedRemovalsAtom, takenBackAtom } from "./removing";
 import type { SharedRemoval } from "./sharedRemovals";
-
-/** Names in a sentence, as many as fit a line. */
-export function nameList(names: ReadonlyArray<string>, resolve = mSource): string {
-  const [first, second, ...rest] = names;
-  if (first === undefined) return "";
-  if (second === undefined) return first;
-  if (rest.length === 0) return resolve(msg`${{ first }} and ${{ second }}`);
-  if (rest.length === 1)
-    return resolve(msg`${{ first }}, ${{ second }} and ${{ third: rest[0]! }}`);
-  return resolve(msg`${{ first }}, ${{ second }} and ${{ count: rest.length }} more`);
-}
 
 /** The one list: computers, phones, and every other sign-in, plus removals still open. */
 export function MachineListSection() {
@@ -42,26 +33,20 @@ export function MachineListSection() {
   const removed = useAtomValue(removedMachinesAtom);
   const takenBack = useAtomValue(takenBackAtom);
   // A link that names no computer of the list still gives access, so it gets a row.
-  const known = new Set(
-    [
-      ...rows.flatMap((row) => (row.type === "computer" ? [row.name] : [])),
-      ...removals,
-      ...shared,
-    ].map((entry) => (typeof entry === "string" ? entry : entry.name)),
-  );
-  const strays = [...new Set(links.filter(isStrayLink).map(({ saysFrom }) => saysFrom))].filter(
-    (name) => !known.has(name),
-  );
   const status = (online: boolean) => ({
     on: online,
     label: online ? gt`Online` : gt`Offline`,
   });
   const clients = rows.flatMap((row) => (row.type === "client" ? [row] : []));
   const isThisClient = (row: ClientRow) => row.device.thisClient;
+  const computers = rows.flatMap((row) =>
+    row.type === "computer" && !removing.has(row.environmentId) ? [row] : [],
+  );
   const otherClients = clients.filter((row) => !isThisClient(row));
   const clientRow = (row: ClientRow) => (
     <ListRow
       key={row.device.id}
+      besideArrows
       name={row.device.name}
       dot={status(row.online || row.device.thisClient)}
       detail={
@@ -78,42 +63,42 @@ export function MachineListSection() {
       onOpen={() => openScreen("client", row.device.id)}
     />
   );
+  const computerRow = (row: ComputerRow) => {
+    const config = presentationById.get(row.environmentId)?.serverConfig;
+    return (
+      <ListRow
+        key={row.environmentId}
+        name={row.name}
+        dot={status(row.online)}
+        detail={
+          row.thisComputer
+            ? gt`This machine`
+            : mine !== null && row.saved && !mine.includes(row.environmentId)
+              ? gt`Not marked as yours`
+              : !row.saved
+                ? gt`Not connected here`
+                : resolveServerConfigVersionMismatch(config, m) !== null
+                  ? gt`Update ready`
+                  : undefined
+        }
+        onOpen={() => openScreen("machine", row.environmentId)}
+      >
+        <MachineItems row={row} indent />
+      </ListRow>
+    );
+  };
   return (
     <>
       <div className="h-3" />
-      {rows.map((row) => {
-        if (row.type === "client") return null;
-        if (removing.has(row.environmentId)) return null;
-        const config = presentationById.get(row.environmentId)?.serverConfig;
-        return (
-          <ListRow
-            key={row.environmentId}
-            name={row.name}
-            dot={status(row.online)}
-            detail={
-              row.thisComputer
-                ? gt`This machine`
-                : removed.has(row.environmentId)
-                  ? gt`Removed`
-                  : mine !== null && row.saved && !mine.includes(row.environmentId)
-                    ? gt`Not marked as yours`
-                    : !row.saved
-                      ? gt`Not connected here`
-                      : resolveServerConfigVersionMismatch(config, m) !== null
-                        ? gt`Update ready`
-                        : undefined
-            }
-            onOpen={() => openScreen("machine", row.environmentId)}
-          />
-        );
-      })}
+      {computers.filter((row) => !removed.has(row.environmentId)).map(computerRow)}
       {clients.filter(isThisClient).map(clientRow)}
-      {strays.map((name) => (
+      {unknownLinkNames(links).map((name) => (
         <ListRow
           key={`link:${name}`}
+          besideArrows
           name={name}
           dot={{ on: false, label: gt`Not in your list` }}
-          detail={gt`A link from another machine`}
+          detail={gt`Unknown sign-in`}
           onOpen={() => openScreen("remove-link", name)}
         />
       ))}
@@ -159,6 +144,7 @@ function OpenRemovalRow({
     <ListRow
       name={name}
       dot={{ on: false, label: gt`Being removed` }}
+      besideArrows
       detail={
         isTakenBack
           ? gt`Added again on another device. Is that right?`
@@ -201,7 +187,7 @@ function ConfirmMineRow() {
             other: part`${{ count: others.length }} machines are not marked as yours`,
           },
         )}`}
-        help={<T>They get none of your settings. Tick the ones that are yours.</T>}
+        status={<T>They get none of your settings. Tick the ones that are yours.</T>}
         control={
           <ButtonControl onClick={() => openScreen("confirm")}>
             <T>Look through</T>
@@ -213,7 +199,7 @@ function ConfirmMineRow() {
   return (
     <Row
       name={mine === null ? gt`These are my machines` : isNew.title}
-      help={
+      status={
         mine === null
           ? gt`Links them with each other, both ways, with no end date. Until you say so, your settings are not shared with them.`
           : isNew.help
@@ -238,16 +224,22 @@ export function OpenRemovalScreenBody({
 }: {
   readonly removal: MachineRemoval | SharedRemoval;
 }) {
+  const gt = useGT();
   const waiting = "waiting" in removal ? removal.waiting : removalWaitsFor(removal);
   return (
     <Section title={<T>Still has access to</T>}>
       {waiting.map((machine) => (
-        <Row
+        <ListRow
           key={machine.environmentId}
           name={machine.label}
-          help={
+          detail={
+            "state" in machine && machine.state === "recheck"
+              ? gt`Signed out there, checked once more`
+              : gt`Signed out when it is reached`
+          }
+          info={
             "state" in machine && machine.state === "recheck" ? (
-              <T>Signed out there. It is checked once more, as it could have come back.</T>
+              <T>It could have come back, so it is checked once more.</T>
             ) : "waiting" in removal ? (
               <T>Signed out when the device that started this reaches it.</T>
             ) : (

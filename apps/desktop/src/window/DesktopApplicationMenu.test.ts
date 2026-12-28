@@ -129,6 +129,8 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     setThreadPopoutPicture: () => Effect.void,
     revealThreadPopout: () => Effect.void,
     threadPopout: () => Effect.succeedNone,
+    setDrawsTextMenu: () => Effect.void,
+    chooseFromTextMenu: () => Effect.void,
     zoomMain: (direction) =>
       Deferred.succeed(selectedAction, `zoom-${direction}`).pipe(Effect.asVoid),
     runMainContentsCommand: (command) =>

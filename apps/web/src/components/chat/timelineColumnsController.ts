@@ -258,6 +258,8 @@ function describeBlock(element: Element | undefined): Pick<MovedBlock, "kind" | 
 }
 
 interface TimelineColumnsLayout {
+  /** The list is one for every thread, and so is what follows it here. */
+  readonly threadKey: string;
   readonly rows: ReadonlyArray<MessagesTimelineRow>;
   readonly columnCount: number;
   readonly columnWidth: number;
@@ -271,6 +273,7 @@ export function createTimelineColumns(onScrollBack: () => void) {
   let scrollNode: HTMLElement | null = null;
   let root: HTMLElement | null = null;
   let layout: TimelineColumnsLayout = {
+    threadKey: "",
     rows: [],
     columnCount: 0,
     columnWidth: 0,
@@ -620,6 +623,30 @@ export function createTimelineColumns(onScrollBack: () => void) {
     for (const listener of listeners) listener();
   };
 
+  /** Drops what makes the list's content longer or draws it elsewhere. */
+  const releaseEnd = () => {
+    setLift(0);
+    setEndHeight(0);
+    endBlock = passedBlock = held = null;
+  };
+
+  /** Drops what was found on the thread shown before. */
+  const forgetThread = () => {
+    releaseEnd();
+    clearTimeout(sizeTimer);
+    heldFor = { ...heldFor, viewport: 0 };
+    startScroll = 0;
+    ranges = NO_RANGES;
+    pageColumns = new Map();
+    seamBlocks = [];
+    movedBlocks = [];
+    notedBlocks = "";
+    toOther = new Map();
+    hold = null;
+    clipSeamRow(null, 0);
+    for (const listener of listeners) listener();
+  };
+
   const sync = () => {
     if (!scrollNode || !root || layout.columnCount === 0 || layout.rows.length === 0) return;
     restoreInnerScrolls(scrollNode);
@@ -627,6 +654,14 @@ export function createTimelineColumns(onScrollBack: () => void) {
     root.style.setProperty("--timeline-column-height", `${viewportHeight}px`);
     limitBlocks(viewportHeight);
     const viewportTop = scrollNode.getBoundingClientRect().top;
+    const content = scrollNode.firstElementChild;
+    const foot = content?.querySelector("[data-timeline-foot]");
+    // Rows went away, as when a run's work folds up, and the list stands past all that is left.
+    if ((endHeight > 0 || lift > 0) && foot && foot.getBoundingClientRect().bottom <= viewportTop) {
+      releaseEnd();
+      schedule();
+      return;
+    }
     const seam = findSeam(viewportTop);
     // The list has not mounted the rows it scrolled to yet; its next layout calls back.
     if (!seam) {
@@ -638,7 +673,6 @@ export function createTimelineColumns(onScrollBack: () => void) {
     const columns = [...root.querySelectorAll<HTMLElement>("[data-timeline-column]")];
     const columnHeight = columns[0]?.clientHeight ?? viewportHeight;
     const step = Math.max(1, columnHeight - SEAM_OVERLAP_PX);
-    const content = scrollNode.firstElementChild;
     const { scrollTop } = scrollNode;
     // Where the row is by the scroll position alone.
     const rowTop = lift - seam.offset;
@@ -649,7 +683,6 @@ export function createTimelineColumns(onScrollBack: () => void) {
       anchor: { row: seam.row, top: rowTop },
     };
     let contentHeight = content instanceof HTMLElement ? content.offsetHeight : 0;
-    const foot = content?.querySelector("[data-timeline-foot]");
     if (content && foot) {
       const ownHeight =
         endHeight > 0
@@ -873,7 +906,8 @@ export function createTimelineColumns(onScrollBack: () => void) {
       onScrollBack();
       scrollNode.scrollTop += by;
     },
-    endHeight: () => endHeight,
+    /** None for a thread that was not laid out yet, which would open past its own end. */
+    endHeight: (threadKey: string) => (threadKey === layout.threadKey ? endHeight : 0),
     runsPage: (rowId: string, column: number) => (pageColumns.get(rowId) ?? LIST_COLUMN) === column,
     /** Called as the list mounts; the cleanup runs as it goes away. */
     attachList: (nextList: LegendListRef, node: HTMLElement) => {
@@ -919,9 +953,7 @@ export function createTimelineColumns(onScrollBack: () => void) {
       if (element) return;
       clipSeamRow(null, 0);
       watchWheel(false);
-      setLift(0);
-      setEndHeight(0);
-      endBlock = passedBlock = held = null;
+      releaseEnd();
       clearTimeout(sizeTimer);
       startScroll = 0;
       blockHeight = null;
@@ -942,6 +974,7 @@ export function createTimelineColumns(onScrollBack: () => void) {
     committed: (next: TimelineColumnsLayout) => {
       const previous = layout;
       layout = next;
+      if (next.threadKey !== previous.threadKey) forgetThread();
       seamRetries = 0;
       if (next.columnWidth !== previous.columnWidth) {
         heights.clear();

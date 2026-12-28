@@ -113,7 +113,7 @@ describe("collectComposerInlineTokens", () => {
     ]);
   });
 
-  it.each(["@expo/ui"])("keeps scoped package reference %s as plain text", (reference) => {
+  it.each(["@expo/ui", "@:file{Work"])("keeps %s as plain text", (reference) => {
     expect(collectComposerInlineTokens(`Install ${reference} next`)).toEqual([]);
   });
 

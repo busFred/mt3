@@ -2,18 +2,15 @@ import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
-import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
-import { useMessages, T, useGT } from "gt-react";
+import { useMessages } from "gt-react";
 import { memo, Suspense, useEffect } from "react";
 import { cn } from "~/lib/utils";
-import { useOwnerWindow } from "~/lib/ownerWindow";
-import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
-import { bringHere, usePlaceElsewhere } from "~/onePlace";
 import { useComposerDraftStore } from "../composerDraftStore";
-import { useLayoutMode } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { machineTerminalsRef } from "../machineTerminals";
 import { lazyPanel } from "../lib/lazyPanel";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import { focusActiveDrawerTerminal, focusTerminal } from "../lib/terminalFocus";
@@ -25,12 +22,16 @@ import {
 import { useProject, useThreadWorkspace } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import {
+  drawerTerminalOf,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "../terminalUiStateStore";
+import { splitDrawerTerminal, useDrawerTerminals } from "./terminal/drawerTerminals";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
-import { Button } from "./ui/button";
 
-const ThreadTerminalDrawer = lazyPanel(() => import("./ThreadTerminalDrawer"));
+export const ThreadTerminalDrawer = lazyPanel(() => import("./ThreadTerminalDrawer"));
 export const preloadThreadTerminalDrawer = ThreadTerminalDrawer.preload;
 
 /** Where a drawer or panel opens new terminals when a script run overrides the thread's own. */
@@ -77,7 +78,6 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   onAddTerminalContext,
 }: PersistentThreadTerminalDrawerProps) {
   const messages = useMessages();
-  const gt = useGT();
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const terminalActions = useThreadTerminalActions(threadRef);
   const serverWorkspace = useThreadWorkspace(threadRef);
@@ -91,13 +91,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   const terminalUiState = useTerminalUiStateStore((state) =>
     selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef),
   );
-  const open = active && terminalUiState.terminalOpen;
-  const threadKey = scopedThreadKey(threadRef);
-  const view = useOwnerWindow();
-  const elsewhere = usePlaceElsewhere(threadKey, open, { followsUse: true });
-  const visible = open && elsewhere === null;
-  const folded = useLayoutMode() === "vscode" && terminalUiState.terminalFolded === true;
-  const showsTerminal = visible && !folded;
+  const visible = active && terminalUiState.terminalOpen;
   const metadata = useTerminalDrawerSessions(threadRef.environmentId, threadId);
   const knownTerminalSessions = metadata?.sessions;
   const snapshotId = metadata?.snapshotId;
@@ -117,6 +111,10 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
     );
   }
+  const terminals = useDrawerTerminals(threadRef, terminalUiState);
+  terminals.forEach(({ label, notice }, terminalId) => {
+    terminalLabelsById.set(terminalId, notice === null ? label : `${label} · ${notice}`);
+  });
   const terminalLaunchLocationsById = new Map<string, TerminalLaunchLocationWithEnv>();
   for (const session of drawerTerminalSessions) {
     const summary = session.state.summary;
@@ -136,7 +134,6 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     (session) => session.target.terminalId,
   );
   const storeSetTerminalHeight = useTerminalUiStateStore((state) => state.setTerminalHeight);
-  const storeSetTerminalFolded = useTerminalUiStateStore((state) => state.setTerminalFolded);
   const storeSplitTerminal = useTerminalUiStateStore((state) => state.splitTerminal);
   const storeSplitTerminalVertical = useTerminalUiStateStore(
     (state) => state.splitTerminalVertical,
@@ -182,36 +179,35 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     if (visible) focusTerminal(threadRef, launched.terminalId);
     void launched.result;
   };
-  const setFolded = (next: boolean) => {
-    storeSetTerminalFolded(threadRef, next);
-    if (next) requestWorkspaceContentFocus(view.document);
-    else focusActiveDrawerTerminal(threadRef);
-  };
-  const splitTerminal = useStableCallback(() =>
-    launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId)),
-  );
-  const splitTerminalVertical = useStableCallback(() =>
-    launchDrawerTerminal((terminalId) => storeSplitTerminalVertical(threadRef, terminalId)),
-  );
+  const activeIsOwned = terminals.has(terminalUiState.activeTerminalId);
+  const splitTerminal = useStableCallback(() => {
+    if (activeIsOwned) splitDrawerTerminal(threadRef, "horizontal");
+    else launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId));
+  });
+  const splitTerminalVertical = useStableCallback(() => {
+    if (activeIsOwned) splitDrawerTerminal(threadRef, "vertical");
+    else launchDrawerTerminal((terminalId) => storeSplitTerminalVertical(threadRef, terminalId));
+  });
   const createNewTerminal = useStableCallback(() =>
     launchDrawerTerminal((terminalId) => storeNewTerminal(threadRef, terminalId)),
   );
 
   const activateTerminal = (terminalId: string) => {
     storeSetActiveTerminal(threadRef, terminalId);
-    storeSetTerminalFolded(threadRef, false);
     if (visible) focusTerminal(threadRef, terminalId);
   };
 
-  const closeTerminal = useStableCallback((terminalId: string) => {
-    if (!terminalActions.canWrite()) return;
-    terminalActions.closeTerminalSession(terminalId);
-    storeCloseTerminal(threadRef, terminalId);
+  const closeTerminal = useStableCallback((id: string) => {
+    const { threadRef: owner, terminalId } = drawerTerminalOf(terminalUiState, threadRef, id);
+    // The tab of a machine that is away closes too; its shell is then listed as still running.
+    if (owner === threadRef && !terminalActions.canWrite()) return;
+    terminalActions.closeTerminalSession(terminalId, owner);
+    storeCloseTerminal(threadRef, id);
     if (visible) focusActiveDrawerTerminal(threadRef);
   });
 
   const handleAddTerminalContext = (selection: TerminalContextSelection) => {
-    if (!showsTerminal) {
+    if (!visible) {
       return;
     }
     onAddTerminalContext(selection);
@@ -220,30 +216,13 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   if (!project || (!terminalUiState.terminalOpen && !active) || !cwd) {
     return null;
   }
-  if (open && elsewhere !== null) {
-    return (
-      <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-1.5 text-sm text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">
-          {elsewhere === window
-            ? gt`The terminal is in the main window.`
-            : gt`The terminal is in ${{ window: elsewhere.document.title }}.`}
-        </span>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => {
-            bringHere(threadKey, view);
-            focusActiveDrawerTerminal(threadRef);
-          }}
-        >
-          <T>Show here</T>
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <ThreadTerminalDrawer.Ready>
+      {[...new Set([...terminals.values()].map((entry) => entry.threadRef.environmentId))].map(
+        (environmentId) => (
+          <MachineTerminalReconciler key={environmentId} environmentId={environmentId} />
+        ),
+      )}
       <div
         inert={!visible}
         className={cn(
@@ -256,7 +235,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
           active && visible && "[[data-panel-animations=true]_&]:starting:grid-rows-[0fr]!",
         )}
       >
-        <div className={cn("min-h-0 overflow-clip", visible && "[overflow-clip-margin:8px]")}>
+        <div
+          className={cn("min-h-0 min-w-0 overflow-clip", visible && "[overflow-clip-margin:8px]")}
+        >
           <ThreadTerminalDrawer
             threadRef={threadRef}
             threadId={threadId}
@@ -264,16 +245,13 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             worktreePath={effectiveWorktreePath}
             runtimeEnv={runtimeEnv}
             visible={visible}
-            folded={folded}
-            onFoldedChange={setFolded}
-            isRunning={drawerTerminalSessions.some(
-              ({ state }) => state.summary?.hasRunningSubprocess === true,
-            )}
             height={terminalUiState.terminalHeight}
             composerHeight={composerHeight}
             // Known-session order is MRU and changes on focus; persisted store order keeps sidebar labels stable.
             terminalIds={
-              canOperateTerminal ? terminalUiState.terminalIds : serverOrderedTerminalIds
+              canOperateTerminal
+                ? terminalUiState.terminalIds
+                : [...serverOrderedTerminalIds, ...terminals.keys()]
             }
             activeTerminalId={terminalUiState.activeTerminalId}
             terminalGroups={terminalUiState.terminalGroups}
@@ -294,12 +272,32 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             onAddTerminalContext={handleAddTerminalContext}
             terminalLabelsById={terminalLabelsById}
             terminalLaunchLocationsById={terminalLaunchLocationsById}
+            terminals={terminals}
           />
         </div>
       </div>
     </ThreadTerminalDrawer.Ready>
   );
 });
+
+/** Drops the terminals of a machine's own that ended there while their viewport was hidden. */
+function MachineTerminalReconciler({ environmentId }: { environmentId: EnvironmentId }) {
+  const machineRef = machineTerminalsRef(environmentId);
+  const metadata = useTerminalDrawerSessions(environmentId, machineRef.threadId);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- feeds the machine's terminal list into the terminal UI store, which drops the ones it no longer lists
+  useEffect(() => {
+    if (!metadata) return;
+    useTerminalUiStateStore.getState().reconcileOwnedTerminals(
+      machineRef,
+      metadata.sessions.map((session) => session.target.terminalId),
+      metadata.snapshotId,
+      null,
+    );
+  }, [metadata, machineRef]);
+
+  return null;
+}
 
 export interface PersistentThreadTerminalPanelProps {
   visible: boolean;

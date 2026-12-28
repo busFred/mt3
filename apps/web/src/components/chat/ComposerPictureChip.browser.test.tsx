@@ -75,6 +75,7 @@ function setup(value: string) {
     const insertion = editorRef.current!.captureAttachmentInsertion()!;
     insertion.insert(
       PICTURES.filter(({ id }) => ids.includes(id)).map((image) => imageContextReference(image, 2)),
+      true,
     );
     return insertion.replacedPictures();
   };

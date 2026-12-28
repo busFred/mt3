@@ -16,6 +16,22 @@ export const projectKeyOf = (
   project: Pick<EnvironmentProject, "id" | "workspaceRoot" | "repositoryIdentity">,
 ) => everywhereProjectKey({ ...project, projectId: project.id });
 
+/** The copy of a project's repository on another machine. A project without one matches none. */
+export const projectCopyOn = (
+  projects: ReadonlyArray<EnvironmentProject>,
+  project: EnvironmentProject,
+  environmentId: EnvironmentProject["environmentId"],
+) =>
+  project.repositoryIdentity == null
+    ? undefined
+    : projects.find(
+        (candidate) =>
+          candidate.environmentId === environmentId &&
+          !candidate.archivedAt &&
+          candidate.repositoryIdentity != null &&
+          projectKeyOf(candidate) === projectKeyOf(project),
+      );
+
 export const foldName = (name: string) => name.trim().toLowerCase();
 
 export const listedId = (project: Pick<EnvironmentProject, "environmentId" | "id">) =>

@@ -364,8 +364,11 @@ it.effect("does not wait for good on a peer that never lists its tools", () =>
   }),
 );
 
-/** Answers each request in order with a status, or drops the connection for "drop". */
-const answering = (answers: ReadonlyArray<number | "drop">) => {
+/**
+ * Answers each request in order with a status or the probe's result, drops the connection for
+ * "drop", or could not check the token for "unchecked".
+ */
+const answering = (answers: ReadonlyArray<number | "drop" | "unchecked" | "result">) => {
   let requests = 0;
   return HttpClient.make((request) => {
     const answer = answers[requests++];
@@ -379,7 +382,15 @@ const answering = (answers: ReadonlyArray<number | "drop">) => {
       : Effect.succeed(
           HttpClientResponse.fromWeb(
             request,
-            new Response("", { status: answer, headers: { "mcp-session-id": "session" } }),
+            answer === "unchecked"
+              ? new Response("", {
+                  status: 503,
+                  headers: { [McpInvocationContext.CREDENTIAL_UNCHECKED_HEADER]: "1" },
+                })
+              : new Response(answer === "result" ? probeResult : "", {
+                  status: answer === "result" ? 200 : answer,
+                  headers: { "mcp-session-id": "session" },
+                }),
           ),
         );
   });
@@ -397,6 +408,11 @@ it.effect.each([
     says: [/answered HTTP 502 instead of T3 Code/, /The call did not run there/, /Retry once/],
   },
   {
+    name: "a link that could not be checked twice",
+    answers: ["unchecked", "unchecked"],
+    says: [/could not check this link/, /do not link it again/, /The call did not run there/],
+  },
+  {
     name: "a reply lost after the tool request left",
     answers: [200, 202, "drop"],
     says: [/dropped before its reply arrived/, /may still have run there/, /Retry a read once/],
@@ -412,11 +428,24 @@ it.effect.each([
     const probe = yield* probeThrough(answering(failure.answers), {
       recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome.error)),
     });
-    const failed = yield* Effect.flip(probe);
+    const probing = yield* Effect.forkChild(Effect.flip(probe));
+    yield* TestClock.adjust("1 second");
+    const failed = yield* Fiber.join(probing);
     // Still the code RemoteDelegation follows again, unlike a revoked or expired link.
     expect(failed.code).toBe("orchestration_error");
     for (const said of failure.says) expect(failed.message).toMatch(said);
     // A lost transport says nothing lasting about the link, so the listing stays clean.
     expect(outcomes).toEqual([]);
+  }),
+);
+
+it.effect("asks again by itself when the peer could not check the link", () =>
+  Effect.gen(function* () {
+    const probing = yield* Effect.forkChild(
+      yield* probeThrough(answering(["unchecked", 200, 202, "unchecked", "result"])),
+    );
+    yield* TestClock.adjust("1 second");
+    yield* TestClock.adjust("1 second");
+    expect(yield* Fiber.join(probing)).toEqual({ modes: "approval-required/plan" });
   }),
 );

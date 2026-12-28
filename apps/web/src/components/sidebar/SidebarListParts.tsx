@@ -2,10 +2,12 @@ import type { ReactNode, Ref } from "react";
 
 import { cn } from "~/lib/utils";
 
+const NOT_EMPTY = "[data-sidebar-row],button,a,input,textarea,[role=button],[role=tab]";
+
 /**
  * The list of the VS Code-like layout in two parts with one keyboard order: sessions and workspaces
- * stay, projects or tasks scroll. The upper part takes at most half the height and then scrolls on
- * its own. Its rows and the tab row are drawn from the list below through the slots.
+ * stay, projects scroll. The upper part takes at most half the height and then scrolls on
+ * its own. Its rows and the Projects heading are drawn from the list below through the slots.
  */
 export function SidebarListParts(props: {
   readonly label: string;
@@ -17,6 +19,7 @@ export function SidebarListParts(props: {
   readonly topRef: Ref<HTMLUListElement>;
   readonly tabsRef: Ref<HTMLUListElement>;
   readonly inert: boolean;
+  readonly onEmptyClick: () => void;
   readonly children: ReactNode;
 }) {
   return (
@@ -24,6 +27,12 @@ export function SidebarListParts(props: {
       ref={props.frameRef}
       role="region"
       aria-label={props.label}
+      onClick={(event) => {
+        // A menu or dialog a row opened sends its clicks here too.
+        const target = event.target as Element;
+        if (event.currentTarget.contains(target) && !target.closest(NOT_EMPTY))
+          props.onEmptyClick();
+      }}
       // The lower part keeps three rows, whatever the window's height.
       className="relative flex min-h-0 flex-1 flex-col overflow-clip [&>:last-child]:min-h-22.5"
     >

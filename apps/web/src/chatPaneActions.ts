@@ -3,7 +3,6 @@ import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/enviro
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { getMessages, msg } from "gt-react";
 import {
   activeChatTab,
@@ -19,6 +18,8 @@ import {
   closeWorkspaceWindows,
   dropPaneTab,
   findChatPane,
+  findBarWindow,
+  firstPaneId,
   findPaneTabWindow,
   focusChatPane,
   focusedChatPane,
@@ -32,6 +33,7 @@ import {
   openPaneWindow,
   openSideChatTab,
   openWorkspaceWindows,
+  paneWindowBar,
   paneWindowId,
   paneWindowIds,
   paneWindowOwnerTab,
@@ -59,7 +61,8 @@ import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "./cha
 import { type ClosedView, useClosedViewStore } from "./closedViewStore";
 import { openCommandPalette } from "./commandPaletteBus";
 import { agentControlledBrowserCloseConfirmation } from "./components/ChatView.logic";
-import { openTerminalIds, setDrawerOpen } from "./components/terminal/threadDrawer";
+import { placeInDrawer, startDefaultTerminal } from "./components/terminal/drawerTerminals";
+import { newTerminalId } from "./components/terminal/openTerminals";
 import { toastManager } from "./components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
@@ -68,9 +71,14 @@ import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
 import { focusActiveDrawerTerminal, focusTerminal } from "./lib/terminalFocus";
 import { requestWorkspaceFocus } from "./lib/workspaceFocus";
 import { readLocalApi } from "./localApi";
-import { followListLink, listTabsRef, type ListLink, type ListTabKind } from "./listTabs";
-import { hasNoThread, machineTerminalsRef } from "./machineTerminals";
-import { randomUUID } from "./lib/utils";
+import {
+  followListLink,
+  hasNoThread,
+  listTabsRef,
+  type ListLink,
+  type ListTabKind,
+} from "./listTabs";
+import { isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
 import { readThreadPreviewState } from "./previewStateStore";
 import {
   type RightPanelSurface,
@@ -78,15 +86,20 @@ import {
   useRightPanelStore,
 } from "./rightPanelStore";
 import { mSource as m } from "gt-react";
-import { bringHere } from "./onePlace";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readThreadShell } from "./state/entities";
 import { leaveTabFront, readShownTabs, readTabFront } from "./tabFront";
 import { storedTabIndex } from "./tabFront.logic";
-import { knownTerminalSessionsAtom } from "./state/terminalSessions";
 import { environmentThreadShells } from "./state/threads";
-import { useTerminalUiStateStore } from "./terminalUiStateStore";
+import { terminalBarRef } from "./terminalBar";
 import {
+  isDrawerTerminalShown,
+  placesOfOwner,
+  selectThreadTerminalUiState,
+  useTerminalUiStateStore,
+} from "./terminalUiStateStore";
+import {
+  paneWindowIdOf,
   paneWindowInUse,
   continueInPaneWindow,
   paneWindowView,
@@ -189,7 +202,7 @@ function routeTargetOf(router: AnyRouter) {
 
 // The layout saved by the last run shows as it was; later mounts follow the URL they come from.
 let restoresSavedLayout = true;
-let resumedSavedTab = false;
+let resumedTabKey: string | null = null;
 
 export function takesSavedLayout() {
   const takes = restoresSavedLayout;
@@ -198,15 +211,16 @@ export function takesSavedLayout() {
 }
 
 /**
- * Goes to the tab that was in front of the main window when the app was last closed. Only for the
- * first page of a run, and once: a tab whose chat is gone leads back to the page that asks.
+ * Goes to the tab in front of the main window, at the start the one of the last run. Not twice in a
+ * row to the same one: a tab whose chat cannot show leads back to the page that asks.
  */
-export function resumeSavedTab(router: AnyRouter): boolean {
+export function resumeShownTab(router: AnyRouter): boolean {
   const pane = focusedChatPane(currentChatPaneLayout());
   const tab = pane && activeChatTab(pane);
-  const location = tab && paneTabLocation(tab);
-  if (!restoresSavedLayout || resumedSavedTab || !location) return false;
-  resumedSavedTab = true;
+  if (!tab || (isChatTab(tab) && isChatGone(resolvedChatTarget(tab)))) return false;
+  const location = paneTabLocation(tab);
+  if (!location || resumedTabKey === chatTabKey(tab)) return false;
+  resumedTabKey = chatTabKey(tab);
   void router.navigate({ ...location, replace: true });
   return true;
 }
@@ -219,8 +233,13 @@ export function followPaneFocus(
   const router = mainRouter ?? anyRouter;
   const route = routeTargetOf(router);
   const pane = focusedChatPane(currentChatPaneLayout());
-  if (!route || !pane) return Promise.resolve();
+  if (!pane) return Promise.resolve();
   const tab = activeChatTab(pane);
+  if (!route) {
+    const location =
+      router.state.location.pathname === "/" && isChatTab(tab) ? paneTabLocation(tab) : null;
+    return location ? router.navigate(location) : Promise.resolve();
+  }
   const destination = (tab && paneTabLocation(tab)) ?? {
     ...chatPaneRoute(route),
     state: { chatPaneFocus: tab ? chatTabKey(tab) : `group:${pane.id}` },
@@ -391,14 +410,7 @@ export function openMachineTerminal(
 ) {
   if (paneId === null) return;
   const threadRef = machineTerminalsRef(environmentId);
-  // Several apps use one machine, so the number is only a name and the rest keeps shells apart.
-  const known = appAtomRegistry.get(knownTerminalSessionsAtom(environmentId, threadRef.threadId));
-  const terminalId =
-    running ??
-    nextTerminalId(
-      [...(known ?? []).map(({ target }) => target.terminalId), ...openTerminalIds(threadRef)],
-      randomUUID(),
-    );
+  const terminalId = running ?? newTerminalId(threadRef);
   openInPane(paneId, threadRef, () =>
     useRightPanelStore.getState().openTerminal(threadRef, terminalId, cwd),
   );
@@ -409,7 +421,7 @@ export function openMachineTerminal(
 }
 
 /**
- * Shows the tab with every pull request or issue, in `paneId` or else the group in use. The one tab
+ * Shows the tab with every pull request, issue or scheduled task, in `paneId` or else the group in use. The one tab
  * the main window or a workspace has is shown again, with the row a link names.
  */
 export function openListTab(
@@ -426,17 +438,130 @@ export function openListTab(
   return mainRouter ? showPaneTab(mainRouter, tab, { windowId }) : Promise.resolve();
 }
 
-/** Opens the drawer below a thread's chat and goes to that chat, or closes the drawer. */
-export function setThreadDrawerOpen(
-  router: AnyRouter,
-  threadRef: ScopedThreadRef,
-  windowId: number,
-  open: boolean,
-) {
-  setDrawerOpen(threadRef, open);
-  if (!open) return;
-  void showThreadChat(router, threadRef, windowId);
-  focusActiveDrawerTerminal(threadRef);
+/** Whether the group in use of a window shows this list. */
+export function isListInFront(windowId: number, kind: ListTabKind) {
+  const layouts = useChatPaneStore.getState();
+  const threadRef = listTabsRef(paneWindowSpace(layouts, windowId));
+  return (
+    focusedChatPane(windowPaneLayout(layouts, windowId))?.activeTabKey ===
+    chatTabKey({ kind: "tool", threadRef, surfaceId: kind })
+  );
+}
+
+/** Where the terminals at the bottom of a window are kept. */
+const windowTerminalBar = (windowId: number): ScopedThreadRef =>
+  terminalBarRef(paneWindowBar(useChatPaneStore.getState(), windowId));
+
+export const viewTerminalBar = (view: Window): ScopedThreadRef =>
+  windowTerminalBar(paneWindowIdOf(view));
+
+/** The chat in front of a window: its focused tab, or the chat a focused file or diff is of. */
+export function chatInFront(layouts: PaneLayouts, windowId: number): ScopedThreadRef | null {
+  const pane = focusedChatPane(windowPaneLayout(layouts, windowId));
+  const tab = pane && activeChatTab(pane);
+  return tab ? paneTabThreadRef(tab) : null;
+}
+
+const readDrawer = (drawerRef: ScopedThreadRef) =>
+  selectThreadTerminalUiState(
+    useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+    drawerRef,
+  );
+
+/** Moves a chat's terminals from the bars of other windows to this window's. False without any. */
+export function bringTerminalsHere(threadRef: ScopedThreadRef, windowId: number): boolean {
+  const barRef = windowTerminalBar(windowId);
+  const terminals = useTerminalUiStateStore.getState();
+  const others = placesOfOwner(terminals.terminalUiStateByThreadKey, threadRef).filter(
+    ({ drawerRef }) => scopedThreadKey(drawerRef) !== scopedThreadKey(barRef),
+  );
+  const first = others[0];
+  if (first === undefined) return false;
+  for (const { drawerRef } of others) terminals.moveTerminalsToBar(drawerRef, barRef, threadRef);
+  focusTerminal(barRef, placeInDrawer(barRef, { threadRef, terminalId: first.terminalId }));
+  return true;
+}
+
+/**
+ * Opens a window's terminal bar with the keyboard in it, or closes it. One without a terminal gets
+ * those the chat in front has in another window, else a new one.
+ */
+export function setTerminalBarOpen(windowId: number, open: boolean) {
+  const barRef = windowTerminalBar(windowId);
+  const isEmpty = readDrawer(barRef).terminalIds.length === 0;
+  if (open && isEmpty) {
+    const chatRef = chatInFront(currentPaneLayouts(), windowId);
+    if (chatRef === null || !bringTerminalsHere(chatRef, windowId))
+      startDefaultTerminal(barRef, chatRef);
+    return;
+  }
+  useTerminalUiStateStore.getState().setTerminalOpen(barRef, open);
+  focusActiveDrawerTerminal(barRef);
+  if (!open) focusShownTab(windowId);
+}
+
+/** Folded to its row, a bar opens again, as the row hides what the user asks for. */
+export const toggleTerminalBar = (windowId: number) =>
+  setTerminalBarOpen(windowId, !isDrawerTerminalShown(readDrawer(windowTerminalBar(windowId))));
+
+/** The window that shows a chat, or else one of its tools; `from` before others. */
+function chatWindow(threadRef: ScopedThreadRef, from: number): number | undefined {
+  const layouts = currentPaneLayouts();
+  const key = scopedThreadKey(threadRef);
+  return (
+    findPaneTabWindow(layouts, threadChatTarget(threadRef), from) ??
+    [from, ...paneWindowIds(layouts)].find((id) =>
+      chatPanes(windowPaneLayout(layouts, id).root).some((pane) =>
+        pane.tabs.some((tab) => tab.kind === "tool" && scopedThreadKey(tab.threadRef) === key),
+      ),
+    ) ??
+    // Open only in another workspace.
+    paneTabWindows(layouts, threadChatTarget(threadRef))[0]
+  );
+}
+
+/** The window whose bar a terminal goes to: the one that shows its chat, else `from`. */
+const terminalWindow = (threadRef: ScopedThreadRef, from: number) =>
+  (isMachineTerminals(threadRef) ? undefined : chatWindow(threadRef, from)) ?? from;
+
+/** The bar new terminals of a chat go to by themselves. Null while no window shows the chat. */
+export function chatTerminalBar(threadRef: ScopedThreadRef): ScopedThreadRef | null {
+  const windowId = chatWindow(threadRef, paneWindowInUse());
+  return windowId === undefined ? null : windowTerminalBar(windowId);
+}
+
+/** The chats that a window shows, each once. */
+export function openChats(layouts: PaneLayouts): ReadonlyArray<ScopedThreadRef> {
+  const refs = allPaneTabs(layouts).flatMap((tab) => paneTabThreadRef(tab) ?? []);
+  return [...new Map(refs.map((ref) => [scopedThreadKey(ref), ref])).values()];
+}
+
+/**
+ * Moves the terminals that older versions and the other layouts keep below a chat to the bar of
+ * the window that shows the chat. The others wait below theirs until it is opened. An empty bar
+ * looks as the first drawer does: one that was open, and before others the one of the chat in front.
+ */
+export function moveDrawersToBars() {
+  const layouts = currentPaneLayouts();
+  const fronts = new Set(
+    paneWindowIds(layouts).flatMap((id) => {
+      const front = chatInFront(layouts, id);
+      return front ? scopedThreadKey(front) : [];
+    }),
+  );
+  const rank = (threadRef: ScopedThreadRef) =>
+    (readDrawer(threadRef).terminalOpen ? 2 : 0) + (fronts.has(scopedThreadKey(threadRef)) ? 1 : 0);
+  for (const threadRef of openChats(layouts).toSorted((a, b) => rank(b) - rank(a))) {
+    if (readDrawer(threadRef).terminalIds.length === 0) continue;
+    const barRef = chatTerminalBar(threadRef);
+    if (barRef) useTerminalUiStateStore.getState().moveTerminalsToBar(threadRef, barRef);
+  }
+}
+
+/** Shows a terminal in the bar of the window that shows its chat, and where that is. */
+export function showInTerminalBar(threadRef: ScopedThreadRef, terminalId: string) {
+  const drawerRef = windowTerminalBar(terminalWindow(threadRef, paneWindowInUse()));
+  return { drawerRef, id: placeInDrawer(drawerRef, { threadRef, terminalId }) };
 }
 
 interface ToolTabCloser {
@@ -580,6 +705,21 @@ export function restoreClosedTab(
 export function isChatOpenInPanes(threadRef: ScopedThreadRef) {
   return findChatWindow(threadChatTarget(threadRef), paneWindowInUse()) !== undefined;
 }
+
+/**
+ * Whether the URL names a chat that is not the one in use: one that was closed, which stays there
+ * while the main window's group is empty, or one behind the tab with every scheduled task.
+ */
+export function isRouteChatAside(target: ThreadRouteTarget) {
+  if (isListInFront(MAIN_PANE_WINDOW, "scheduled-task-list")) return true;
+  const { layout } = useChatPaneStore.getState();
+  return (
+    focusedChatPane(layout)?.tabs.length === 0 &&
+    findChatPane(layout, resolvedChatTarget(target)) === undefined
+  );
+}
+
+export const subscribeChatPanes = (listener: () => void) => useChatPaneStore.subscribe(listener);
 
 function reconciled(layout: ChatPaneLayout) {
   return reconcilePromotedChatPanes(
@@ -924,74 +1064,117 @@ export function dropChatPaneTab(target: PaneTab, drop: ChatPaneDrop, dragged?: n
   void showPaneTab(mainRouter, resolved, { windowId, takeFocus: from !== windowId });
 }
 
-/**
- * Makes a terminal of the drawer a tab of `paneId`, where the same shell goes on. The tab is ready
- * to be moved from there to where the user wants it.
- */
-function takeTerminalFromDrawer(tab: ToolTab, paneId: number) {
-  const terminalId = drawerTerminalId(tab);
-  if (terminalId === null) return;
-  openInPane(paneId, tab.threadRef, () =>
-    useRightPanelStore.getState().openTerminal(tab.threadRef, terminalId),
-  );
-  useTerminalUiStateStore.getState().closeTerminal(tab.threadRef, terminalId);
-  focusTerminal(tab.threadRef, terminalId);
-}
-
 const drawerTerminalId = (tab: ToolTab) =>
   tab.surfaceId.startsWith("terminal:") ? tab.surfaceId.slice("terminal:".length) : null;
 
-/** Puts a terminal of the drawer where it was dropped, as a tab. */
+/**
+ * Makes a terminal of a bar a tab of `paneId`, where the same shell goes on. The tab is ready to
+ * be moved from there to where the user wants it.
+ */
+function takeTerminalFromBar({ threadRef, surfaceId }: ToolTab, paneId: number) {
+  const terminalId = drawerTerminalId({ kind: "tool", threadRef, surfaceId });
+  if (terminalId === null) return;
+  const { terminalUiStateByThreadKey, closeTerminal } = useTerminalUiStateStore.getState();
+  const places = placesOfOwner(terminalUiStateByThreadKey, threadRef).filter(
+    (place) => place.terminalId === terminalId,
+  );
+  const cwd = isMachineTerminals(threadRef)
+    ? places
+        .map(({ drawerRef, id }) => readDrawer(drawerRef).owners?.[id]?.cwd)
+        .find((folder) => folder !== undefined)
+    : undefined;
+  openInPane(paneId, threadRef, () =>
+    useRightPanelStore.getState().openTerminal(threadRef, terminalId, cwd),
+  );
+  for (const { drawerRef, id } of places) closeTerminal(drawerRef, id);
+  focusTerminal(threadRef, terminalId);
+}
+
+/** Puts a terminal of a bar where it was dropped, as a tab. */
 export function dropDrawerTerminal(tab: ToolTab, drop: ChatPaneDrop) {
   if (!hasRoomForDrop(tab, drop)) {
     reportSplitUnavailable();
     return;
   }
-  takeTerminalFromDrawer(tab, drop.paneId);
+  takeTerminalFromBar(tab, drop.paneId);
   dropChatPaneTab(tab, drop);
 }
 
-/** Gives a terminal of the drawer a window of its own. */
+/** Gives a terminal of a bar a window of its own. */
 export function moveDrawerTerminalToNewWindow(
   tab: ToolTab,
   at: { readonly x: number; readonly y: number } | null = null,
 ) {
   const paneId = paneIdInUse();
   if (paneId === null) return;
-  takeTerminalFromDrawer(tab, paneId);
+  takeTerminalFromBar(tab, paneId);
   moveTabToNewWindow(tab, at);
 }
 
-/** Whether a tab is a terminal that can go below its chat. One without a chat has no drawer. */
-export function canMoveToDrawer(tab: PaneTab): tab is ToolTab {
+/** Whether a tab is a terminal, which every window's bar takes. */
+export const canMoveToTerminalBar = (tab: PaneTab): tab is ToolTab =>
+  !isChatTab(tab) && readToolSurface(tab)?.kind === "terminal";
+
+const barPlacesOf = (tab: ToolTab) =>
+  placesOfOwner(
+    useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+    tab.threadRef,
+  ).filter(({ terminalId }) => terminalId === drawerTerminalId(tab));
+
+/** Whether a window's bar takes a dragged terminal: a tab, or one of another window's bar. */
+export function takesTerminal(windowId: number, tab: ToolTab): boolean {
+  if (canMoveToTerminalBar(tab)) return true;
+  const barKey = scopedThreadKey(windowTerminalBar(windowId));
+  const places = barPlacesOf(tab);
   return (
-    !isChatTab(tab) && readToolSurface(tab)?.kind === "terminal" && !hasNoThread(tab.threadRef)
+    places.length > 0 && places.every(({ drawerRef }) => scopedThreadKey(drawerRef) !== barKey)
   );
 }
 
-/** Puts a terminal tab, with what it is split into, in the drawer below its chat, `into` a window. */
-export function moveTerminalToDrawer(tab: PaneTab, into?: number) {
-  if (!mainRouter || !canMoveToDrawer(tab)) return;
-  const surface = readToolSurface(tab);
-  if (surface?.kind !== "terminal") return;
+/**
+ * Puts a terminal in the bar of a window: a tab with what it is split into, or one of another
+ * window's bar. Without a window named it is the one that shows the terminal's chat, else the one
+ * the tab is in.
+ */
+export function moveTerminalToBar(tab: ToolTab, into?: number) {
   const { threadRef } = tab;
+  const surface = readToolSurface(tab);
   const layouts = currentPaneLayouts();
   const from = findPaneTabWindow(layouts, tab, paneWindowInUse()) ?? paneWindowInUse();
-  const asked = into ?? (hasWindowToItself(tab) ? paneWindowHome(layouts, from) : from);
-  const windowId = findPaneTabWindow(layouts, threadChatTarget(threadRef), asked) ?? asked;
-  const drawer = useTerminalUiStateStore.getState();
-  const split =
-    surface.splitDirection === "vertical" ? drawer.splitTerminalVertical : drawer.splitTerminal;
-  surface.terminalIds.forEach((terminalId, index) =>
-    index === 0 ? drawer.newTerminal(threadRef, terminalId) : split(threadRef, terminalId),
-  );
-  drawer.setActiveTerminal(threadRef, surface.activeTerminalId);
+  const windowId =
+    into ??
+    terminalWindow(threadRef, hasWindowToItself(tab) ? paneWindowHome(layouts, from) : from);
+  const barRef = windowTerminalBar(windowId);
+  if (surface?.kind === "terminal") {
+    const split = surface.splitDirection === "vertical" ? "splitTerminalVertical" : "splitTerminal";
+    const folder =
+      isMachineTerminals(threadRef) && surface.cwd !== undefined ? { cwd: surface.cwd } : {};
+    const placed = surface.terminalIds.map((terminalId, index) =>
+      placeInDrawer(
+        barRef,
+        { threadRef, terminalId },
+        { how: index === 0 ? "newTerminal" : split, ...folder },
+      ),
+    );
+    const active = placed[surface.terminalIds.indexOf(surface.activeTerminalId)];
+    if (active !== undefined) useTerminalUiStateStore.getState().setActiveTerminal(barRef, active);
+  } else {
+    const [place] = barPlacesOf(tab);
+    if (place === undefined) return;
+    const { cwd, worktreePath } = readDrawer(place.drawerRef).owners?.[place.id] ?? {};
+    placeInDrawer(
+      barRef,
+      { threadRef, terminalId: place.terminalId },
+      {
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(worktreePath === undefined ? {} : { worktreePath }),
+      },
+    );
+  }
   // What opens next opens in the window in use, and one it was alone in closes behind it.
-  if (windowId !== from) continueInPaneWindow(windowId);
-  useRightPanelStore.getState().closeSurface(threadRef, surface.id);
-  setThreadDrawerOpen(mainRouter, threadRef, windowId, true);
-  // Another window can have the drawer open already.
-  bringHere(scopedThreadKey(threadRef), paneWindowView(windowId) ?? window);
+  if (windowId !== paneWindowInUse()) continueInPaneWindow(windowId);
+  if (surface) useRightPanelStore.getState().closeSurface(threadRef, surface.id);
+  focusActiveDrawerTerminal(barRef);
 }
 
 /** Whether a tab's menu offers a window. A page's does, to say why it has to stay. */
@@ -1310,6 +1493,65 @@ export async function closeChatTab(
   if (!byUser) return;
   if (isMain) await followPaneFocus(router, { replace: true });
   requestPaneFocus(windowId);
+}
+
+/**
+ * Closes a session's chat in every window, once the user is done with it. Returns what puts its tabs
+ * back, or null without a tab.
+ */
+export async function closeThreadChat(router: AnyRouter, threadRef: ScopedThreadRef) {
+  const target = threadChatTarget(threadRef);
+  const key = chatTabKey(target);
+  // A window's bar names it for good, while a later window can get the id of one that closed.
+  const places: { readonly bar: string; readonly place: ClosedPaneTab }[] = [];
+  for (const windowId of paneWindowIds(currentPaneLayouts())) {
+    const pane = findChatPane(currentChatPaneLayout(windowId), target);
+    if (!pane) continue;
+    const bar = paneWindowBar(currentPaneLayouts(), windowId);
+    if (pane.activeTabKey === key) await closeChatTab(router, pane, target);
+    else closeHiddenChats(pane.id, [target]);
+    const place = closedPlaces.get(key);
+    if (place?.paneId === pane.id) places.push({ bar, place });
+  }
+  return places.length === 0 ? null : () => reopenThreadChat(router, threadRef, places);
+}
+
+/** Puts a chat back in every place whose window is still open, and shows it in the one in use. */
+async function reopenThreadChat(
+  router: AnyRouter,
+  threadRef: ScopedThreadRef,
+  places: ReadonlyArray<{ readonly bar: string; readonly place: ClosedPaneTab }>,
+) {
+  const inUse = paneWindowInUse();
+  const open = places.flatMap(({ bar, place }) =>
+    findBarWindow(currentPaneLayouts(), bar) === paneWindowId(place.paneId) ? [place] : [],
+  );
+  const shown = open.find(({ paneId }) => paneWindowId(paneId) === inUse) ??
+    open.at(-1) ?? {
+      ...places.at(-1)!.place,
+      paneId: currentChatPaneLayout(inUse).focusedPaneId ?? firstPaneId(inUse),
+      beside: null,
+    };
+  for (const place of open) {
+    if (place === shown) continue;
+    const windowId = paneWindowId(place.paneId);
+    updatePaneLayouts((layouts) =>
+      findPaneTabWindow(layouts, place.tab, windowId) === undefined
+        ? setWindowPaneLayout(
+            layouts,
+            windowId,
+            reopenPaneTab(windowPaneLayout(layouts, windowId), place, chatPaneGridSize(windowId)),
+          )
+        : layouts,
+    );
+  }
+  const target = threadChatTarget(threadRef);
+  const windowId = paneWindowId(shown.paneId);
+  if (findPaneTabWindow(currentPaneLayouts(), target, windowId) !== undefined) return;
+  closedPlaces.set(chatTabKey(target), shown);
+  const state = restoreClosedTab(router, { kind: "chat", threadRef });
+  if (state === null) return;
+  await (mainRouter ?? router).navigate({ ...chatPaneRoute(target), state });
 }
 
 /** Closes any tab as the user does, from its button or the close shortcut. */

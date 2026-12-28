@@ -85,8 +85,8 @@ those inputs.
 
 In the VS Code-like layout the list is one for the keyboard and two for the wheel
 ([`SidebarListParts.tsx`](../../apps/web/src/components/sidebar/SidebarListParts.tsx)): sessions and
-workspaces stay, projects or tasks scroll. `Sidebar.tsx` draws both from one list and puts the upper part
-and the tabs in their place with portals, so drag, focus and contexts see one tree.
+workspaces stay, projects scroll. `Sidebar.tsx` draws both from one list and puts the upper part
+and the Projects heading in their place with portals, so drag, focus and contexts see one tree.
 
 - Each part has its own scroll area, list motion and guard against misplaced clicks. Code that needs "the
   list" uses `threadListRef`, the frame around both; code that scrolls asks the row for its scroll area.
@@ -124,6 +124,22 @@ everything, so a failure can leave a message in two places, never in none:
 - Ctrl+S has one owner, `useComposerStash`. It asks `saveOrShowDrafts` first and stashes on this computer
   only when that has nothing to do, so other layouts, new sessions and older servers keep the stash.
 - "Send at" reads its box with the snooze code, which knows the hour a clock change skips.
+
+## Files of other machines in a message
+
+The `@` menu's filter lives only in the text. The row on top rewrites `@:file{Work server} rep`, and
+[`parseMentionFilter`](../../packages/shared/src/composerTrigger.ts) reads it. Keep no second state for it.
+
+A file of another machine is an `environment` context record with a `file`, not a record kind of its own:
+apps that do not know the field still show the machine's chip. The traps:
+
+- The copy is made in the client while sending ([`machineFileCopies.ts`](../../apps/web/src/lib/machineFileCopies.ts)),
+  with the client's own access to that machine (`filesystem:read`). The chat's server never reaches the other one.
+- The copy is an ordinary attachment. `file.copy` names it, so the timeline hides its tile and an edit does
+  not bring it back as a second attachment. A draft's record never has `copy`: the next send reads the file anew.
+- A saved draft gets its copy when it is saved, because the server may send it while no client is there.
+- Agents cannot attach a file of another machine with a tool: not supported for any provider. An agent works on a
+  linked machine under that link's access; a copy made with the person's access would pass that by.
 
 ## Timeline columns
 
@@ -200,6 +216,23 @@ call is checked for `terminal:operate` on the machine it runs on. The traps:
 - Agents cannot open terminals, on any machine: not supported for any provider. They run commands in their
   own session, under its permission mode; a terminal on another machine would pass that by.
 
+## Terminal bars
+
+A window of the VS Code-like layout has one terminal bar below its groups. The other layouts keep a drawer per
+chat. Both are entries of [`terminalUiStateStore`](../../apps/web/src/terminalUiStateStore.ts): a drawer under
+its chat, a bar under a reserved ref with its window's name ([`terminalBar.ts`](../../apps/web/src/terminalBar.ts)).
+
+- Two chats both name their first terminal `term-1`. In a bar an entry's id is made of owner and id, and
+  `owners` says whose it is. Turn it into a session with `drawerTerminalOf`; never compare terminal ids alone.
+- Window ids change at each start, so a bar's name is `main`, `workspace:<id>`, or `window:<barId>` with the id
+  saved in the layout. A bar whose window is gone gives its terminals to the one `barAfter` names.
+- A drawer's terminals join a bar when their chat is open in a window (`moveDrawersToBars`). Until then they
+  stay under the chat, which is also how the state of older versions and of the other layouts moves over.
+- What opens a terminal for a chat asks `chatTerminalBar` or `placeInDrawer`, which take it out of the bar
+  that has it: two viewports of one shell would each size it and both answer it.
+- A viewport's key has its owner, id and folder. Anything else in it remounts the terminal on a tab change.
+- The bar owns the terminal shortcuts in its window. A chat there registers none.
+
 ## Corners
 
 Every box in the VS Code-like layout is a rectangle: `--roundness` in `index.css` is 0 there and 1
@@ -231,8 +264,8 @@ The layout has its own default font and sizes (`appearanceFonts.ts`, mirrored in
 
 A VS Code theme's tab, title bar and message box colors are in `workbench` of a theme, not in its color roles:
 an older version refuses a whole theme over one role it does not know. `index.css` uses them only
-under `[data-workbench-colors]`, so other themes keep their look. The tabs of the session list
-(`data-sidebar-list-tab`) use the same ones. A theme imported before the message
+under `[data-workbench-colors]`, so other themes keep their look. The tabs of the question box
+(`data-composer-answer-tab`) use the same ones. A theme imported before the message
 box had colors gets them when it is applied (`withComposerThemeColors`), so nobody imports again.
 
 ## Windows in the VS Code-like layout
@@ -247,9 +280,9 @@ below. The traps:
   several windows. A tool has one tab at all. "The window of this thread" therefore has no answer
   without asking from where: `findPaneTabWindow` takes the window that asks, and
   `threadPopoutWindow` prefers the window in use, then the main one.
-- What a chat owns once stays once. Its draft, sends and queue are shared by thread. The terminal
-  drawer and a tool's app run in one window (`onePlace.ts`), as two would answer the shell or call
-  the tool twice. What is typed in one window must not open menus in the other: check `workingWindow()`.
+- What a chat owns once stays once. Its draft, sends and queue are shared by thread. A terminal is in
+  one window's bar, as two would answer the shell, and a tool's app runs in one window
+  (`onePlace.ts`), as two would call the tool twice. What is typed in one window must not open menus in the other: check `workingWindow()`.
 - Every mounted chat of a thread runs its effects. One that writes to the server, speaks, opens
   something or shows a dialog must do so in one window: ask `isActingChat` (`threadToolHost.ts`).
 - A workspace's own window has a session list and stays without tabs. Closing it keeps its tabs in
@@ -290,6 +323,18 @@ below. The traps:
 - A drag's pointer events stay with the window it began in, so the target window comes from screen
   coordinates. Wayland does not give those. There a drop waits for the window the released pointer
   enters, and no window shows drop marks for a drag from another one.
+
+## Notices under the bell
+
+- Each window builds its notices from the state they are about, so one goes away with its cause. What is
+  stored (`noticeStore.ts`) are the user's answers: matters seen, and dismissed notices with the matters
+  they named. A notice names its matters in `FrameBarProvider`; it stays away while all of them are in
+  dismissed notices.
+- A matter whose name can come again (a machine, a check) must be ended with `endMatter` once it is over,
+  or its next notice never shows. [`noticeWatch.ts`](../../apps/web/src/components/frameBar/noticeWatch.ts)
+  does that, and watches for offline machines, once for the app and not per window.
+- A notice with a dismissal of its own (host trouble, a manual update) stores no matter, as two memories
+  of one answer would keep it away after its own has ended.
 
 ## Thread pop-out windows
 

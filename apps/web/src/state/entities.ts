@@ -247,6 +247,21 @@ export function useQuietThreadShellSelector<A>(
   );
 }
 
+const quietThreadShellsOf = Atom.family((key: string) => {
+  const atoms = key
+    .split("\n")
+    .filter(Boolean)
+    .map((entry) => environmentThreadShells.quietThreadShellAtom(parseThreadKey(entry)));
+  return Atom.make((get) => atoms.map((atom) => get(atom))).pipe(
+    Atom.withEquality<ReadonlyArray<EnvironmentThreadShell | null>>(arrayElementsEqual),
+    Atom.withLabel(`web-quiet-thread-shells-of:${key}`),
+  );
+});
+
+/** The shells of a few threads, in the order of the refs. */
+export const useQuietThreadShellsOf = (refs: ReadonlyArray<ScopedThreadRef>) =>
+  useAtomValue(quietThreadShellsOf(refs.map(threadKey).join("\n")));
+
 const selectShellModelInstanceId = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.modelSelection.instanceId;
 const selectShellModel = (shell: EnvironmentThreadShell | null) =>

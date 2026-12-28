@@ -56,7 +56,7 @@ it.each([{ name: "continued typing", selected: "", insertedBefore: "" }])(
       const insertion = captureComposerAttachmentInsertion(editor, () => "draft");
       if (insertedBefore) editor.view.dispatch(editor.state.tr.insertText(insertedBefore, 1));
       editor.view.dispatch(editor.state.tr.insertText("yaz"));
-      expect(insertion.insert([image])).toBe(true);
+      expect(insertion.insert([image], true)).toBe(true);
       expect(serializeEditorDoc(editor.state.doc).value).toContain(
         formatInlineContextReference(image),
       );
@@ -145,7 +145,9 @@ it.each<{
   try {
     using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
     select(editor);
-    expect(captureComposerAttachmentInsertion(editor, () => "draft").insert([image])).toBe(true);
+    expect(captureComposerAttachmentInsertion(editor, () => "draft").insert([image], true)).toBe(
+      true,
+    );
     let chips = 0;
     editor.state.doc.descendants((node) => {
       if (node.type.name === "composer-context-reference") chips++;
@@ -181,7 +183,9 @@ it("keeps bold text bold after pasting an image inside its shown Markdown source
     editor.commands.setTextSelection(4);
     // The caret shows `**bold**` as source; place it after the opening `**`.
     editor.commands.setTextSelection(6);
-    expect(captureComposerAttachmentInsertion(editor, () => "draft").insert([image])).toBe(true);
+    expect(captureComposerAttachmentInsertion(editor, () => "draft").insert([image], true)).toBe(
+      true,
+    );
     editor.view.dispatch(editor.state.tr.insertText("x"));
     editor.commands.setTextSelection(1);
     const ref = formatInlineContextReference(image);

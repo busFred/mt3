@@ -47,6 +47,8 @@ import { configuredHostedAppUrl } from "../../hostedPairing";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { Input } from "../ui/input";
 import { Checkbox } from "../ui/checkbox";
+import { InfoTip } from "../ui/info-tip";
+import { HintRow } from "../HintRow";
 import {
   Dialog,
   DialogFooter,
@@ -672,31 +674,32 @@ export const CreatePairingLink = memo(function CreatePairingLink({
               <div className="divide-y divide-border/60 rounded-lg border border-input bg-muted/25">
                 {PAIRING_SCOPE_OPTIONS.filter(({ scope }) => delegatableScopes.includes(scope)).map(
                   ({ scope, title, description }) => (
-                    <label
+                    <HintRow
                       key={scope}
-                      className="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-muted/40"
+                      info={m(description)}
+                      className="flex min-h-8.75 items-center px-3 transition-colors hover:bg-muted/40"
                     >
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={pairingScopes.includes(scope)}
-                        disabled={isCreatingPairingLink}
-                        onCheckedChange={(checked) => togglePairingScope(scope, checked === true)}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium text-foreground">
-                          {m(title)}
-                        </span>
-                        <span className="block text-xs leading-snug text-muted-foreground">
-                          {m(description)}
-                        </span>
-                        {/* Access management is warned about once, under the list. */}
-                        {scope !== AuthAccessWriteScope && selectedScopes.includes(scope) ? (
-                          <span className="block text-xs text-warning">
-                            {pairingScopeWarning(scope, m)}
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch py-1">
+                        <Checkbox
+                          checked={pairingScopes.includes(scope)}
+                          aria-description={m(description)}
+                          disabled={isCreatingPairingLink}
+                          onCheckedChange={(checked) => togglePairingScope(scope, checked === true)}
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-medium text-foreground">
+                            {m(title)}
                           </span>
-                        ) : null}
-                      </span>
-                    </label>
+                          {/* Access management is warned about once, under the list. */}
+                          {scope !== AuthAccessWriteScope && selectedScopes.includes(scope) ? (
+                            <span className="block text-xs text-warning">
+                              {pairingScopeWarning(scope, m)}
+                            </span>
+                          ) : null}
+                        </span>
+                      </label>
+                      <InfoTip label={gt`About ${{ name: m(title) }}`} info={m(description)} />
+                    </HintRow>
                   ),
                 )}
               </div>

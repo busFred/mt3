@@ -211,8 +211,16 @@ export function ResponseReplyCard({
     <ResponseCard
       citation={record.citation}
       copyMarkdown={copyMarkdown}
-      label={gt`Go to the response this replies to: ${{ label: record.label }}`}
-      title={record.subagents?.map((subagent) => subagent.title).join(", ")}
+      label={
+        record.from === "user"
+          ? gt`Go to your message: ${{ label: record.label }}`
+          : gt`Go to the response this replies to: ${{ label: record.label }}`
+      }
+      title={
+        record.from === "user"
+          ? gt({ context: "who wrote the quoted message" })`You`
+          : record.subagents?.map((subagent) => subagent.title).join(", ")
+      }
       preview={flat(record.citation.text)}
       leading={leading}
       trailing={trailing}
@@ -320,6 +328,12 @@ export function AssistantCitationChip({
   const composerSourceLink = (
     <Link
       {...sourceLinkProps}
+      onClick={(event) => {
+        if (commentEditor && event.button === 0 && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          commentEditor.onOpenChange(true);
+        } else sourceLinkProps.onClick(event);
+      }}
       className="inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm"
       aria-label={gt`View cited text: ${{ label }}`}
     >

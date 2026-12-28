@@ -113,6 +113,7 @@ import {
   type ExpandedImagePreview,
 } from "./chat/ExpandedImagePreview";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
+import { useEquationMenu } from "./chat/MarkdownEquationMenu";
 import { markdownImageGallery } from "./chat/markdownImageGallery";
 import { type MediaActionSource } from "./media/MediaActions";
 import { useFileCopy } from "./files/useFileCopy";
@@ -2667,6 +2668,7 @@ function ChatMarkdown({
       { text, tree, inline, ...props },
       canSplitStreamingBlocks ? streamingBlocks : undefined,
     );
+  const { openEquationMenu, equationDialog } = useEquationMenu();
   const searching = use(MarkdownFindContext);
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
@@ -2729,11 +2731,13 @@ function ChatMarkdown({
       }
       onCopy={handleCopy}
       onDoubleClick={selectInlineCode}
+      onContextMenu={openEquationMenu}
     >
       <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
       ) : null}
+      {equationDialog}
     </Root>
   );
 }

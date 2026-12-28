@@ -198,7 +198,11 @@ export function MediaActions({
         typeof ClipboardItem !== "undefined";
       const items: ContextMenuItem<MediaActionId>[] = [];
       if (addToChat) {
-        items.push({ id: "add-to-chat", label: m(msg("Add to chat")), disabled: unavailable });
+        items.push({
+          id: "add-to-chat",
+          label: isImage ? m(msg("Cite")) : m(msg("Add to chat")),
+          disabled: unavailable,
+        });
       }
       if (reference?.kind === "file") {
         items.push({ id: "copy-full-path", label: m(msg("Copy full path")) });
@@ -256,7 +260,7 @@ export function MediaActions({
               ? reference.url
               : undefined;
       if (action === "add-to-chat") {
-        await addToChat?.(readAttachmentFile);
+        await addToChat?.(readAttachmentFile, { cite: isImage });
       } else if (text !== undefined) {
         const clipboardText =
           reference?.kind === "file" ? formatFilePathForClipboard(text, reference.path) : text;

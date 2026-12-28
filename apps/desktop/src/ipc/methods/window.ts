@@ -8,6 +8,8 @@ import {
   DesktopRemoteFileManagerSchema,
   DesktopRemoteFolderInputSchema,
   DesktopRemoteFolderResultSchema,
+  DesktopVsCodeThemeSchema,
+  DesktopTextMenuChoice,
   DesktopThemeSchema,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
@@ -45,6 +47,7 @@ import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as RemoteFolder from "../../shell/RemoteFolder.ts";
+import { findVsCodeTheme } from "../../shell/VsCodeTheme.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
@@ -614,6 +617,16 @@ export const openRemoteFolder = DesktopIpc.makeIpcMethod({
   handler: RemoteFolder.openRemoteFolder,
 });
 
+export const readVsCodeTheme = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.READ_VS_CODE_THEME_CHANNEL,
+  payload: Schema.String,
+  result: Schema.NullOr(DesktopVsCodeThemeSchema),
+  handler: Effect.fn("desktop.ipc.window.readVsCodeTheme")(function* (name) {
+    const { homeDirectory } = yield* DesktopEnvironment.DesktopEnvironment;
+    return yield* findVsCodeTheme(homeDirectory, name);
+  }),
+});
+
 export const pasteAsText = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PASTE_AS_TEXT_CHANNEL,
   payload: Schema.UndefinedOr(Schema.String),
@@ -718,6 +731,26 @@ export const fitLimitsWindow = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.fitLimitsWindow")(function* (pageHeight) {
     yield* (yield* DesktopWindow.DesktopWindow).fitLimits(pageHeight);
+  }),
+});
+
+export const setDrawsTextMenu = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_DRAWS_TEXT_MENU_CHANNEL,
+  payload: Schema.Boolean,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setDrawsTextMenu")(function* (draws, event) {
+    if (event === undefined) return;
+    yield* (yield* DesktopWindow.DesktopWindow).setDrawsTextMenu(event.sender.id, draws);
+  }),
+});
+
+export const chooseFromTextMenu = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CHOOSE_FROM_TEXT_MENU_CHANNEL,
+  payload: DesktopTextMenuChoice,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.chooseFromTextMenu")(function* (choice, event) {
+    if (event === undefined) return;
+    yield* (yield* DesktopWindow.DesktopWindow).chooseFromTextMenu(event.sender.id, choice);
   }),
 });
 

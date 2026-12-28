@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DesktopSnapShotId } from "@t3tools/contracts/ipc";
+import { DesktopSnapShotId, type DesktopTextMenu } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -28,6 +28,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
+  TEXT_MENU_CHANNEL,
   THREAD_POPOUT_BOUNDS_CHANNEL,
 } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
@@ -115,6 +116,7 @@ function makeFakeBrowserWindow() {
     }),
     once: vi.fn<(eventName: string, listener: (...args: readonly unknown[]) => void) => void>(),
     openDevTools: vi.fn(),
+    paste: vi.fn(),
     reload: vi.fn(),
     reloadIgnoringCache: vi.fn(),
     replaceMisspelling: vi.fn(),
@@ -1399,6 +1401,7 @@ describe("DesktopWindow", () => {
         window: fakeWindow.window,
         createCount: yield* Ref.make(0),
         mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        platform: "linux",
         onPopupTemplate: ({ template }) =>
           Effect.sync(() => void popups.push(template.map(({ label, type }) => label ?? type))),
       });
@@ -1447,6 +1450,22 @@ describe("DesktopWindow", () => {
         assert.deepEqual(rightClick(fakeWindow, { linkURL: "https://example.com/" }), [
           ["Copy Link"],
         ]);
+        assert.deepEqual(rightClick(guest, {}), [["Reload", "separator", ...all]]);
+
+        const { id, paste } = fakeWindow.window.webContents;
+        yield* desktopWindow.setDrawsTextMenu(id, true);
+        assert.deepEqual(rightClick(fakeWindow, { isEditable: true }), []);
+        const [channel, menu] = fakeWindow.send.mock.lastCall as [string, DesktopTextMenu];
+        assert.equal(channel, TEXT_MENU_CHANNEL);
+        assert.deepEqual(
+          menu.items.map(({ label }) => label),
+          all,
+        );
+        const choice = { menuId: menu.menuId, itemId: menu.items[2]!.id };
+        yield* desktopWindow.chooseFromTextMenu(id, { ...choice, menuId: menu.menuId - 1 });
+        assert.lengthOf(vi.mocked(paste).mock.calls, 0);
+        yield* desktopWindow.chooseFromTextMenu(id, choice);
+        assert.lengthOf(vi.mocked(paste).mock.calls, 1);
         assert.deepEqual(rightClick(guest, {}), [["Reload", "separator", ...all]]);
       }).pipe(Effect.provide(layer));
     }),

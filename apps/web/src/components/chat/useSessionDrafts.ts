@@ -47,6 +47,7 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import { buildMessageContext } from "../../lib/composerContextRecords";
+import { readMachineFileCopies } from "../../lib/machineFileCopies";
 import { randomUUID } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useLinkedEnvironments } from "../../state/peerLinks";
@@ -80,8 +81,12 @@ export interface ComposerDrafts {
   readonly saveOrShow: () => boolean;
 }
 
-const KEPT_TIMES_STORAGE_KEY = "t3code:draft-kept-times:v1";
-const KeptTimes = Schema.Record(Schema.String, Schema.String);
+const KEPT_TIMES_STORAGE_KEY = "t3code:draft-kept-times:v2";
+/** The time of a draft that is in the box, and the text the box held before: undo leads back there. */
+const KeptTimes = Schema.Record(
+  Schema.String,
+  Schema.Struct({ sendAt: Schema.String, textBefore: Schema.NullOr(Schema.String) }),
+);
 const NO_KEPT_TIMES: typeof KeptTimes.Type = {};
 
 /** A save whose answer got lost may be on the list: the same text again keeps its id. */
@@ -128,7 +133,7 @@ export async function moveDraftToBox(input: {
   ) => Promise<AtomCommandResult<SessionDraft, unknown>>;
   readonly remove: (revision: number) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly createAssetUrl: Parameters<typeof restoreMessageToDraft>[0]["createAssetUrl"];
-  readonly onInBox: (prompt: string, sendAt: string | null) => void;
+  readonly onInBox: (prompt: string, kept: (typeof KeptTimes.Type)[string] | null) => void;
 }): Promise<void> {
   const m = await getMessages();
   const { environmentId, threadId, draftTarget } = input;
@@ -163,10 +168,20 @@ export async function moveDraftToBox(input: {
     draftTarget,
     composerHasPendingAttachments: false,
     createAssetUrl: input.createAssetUrl,
+    isUnsent: true,
   });
   releaseCopies();
   if (restored.error !== null) return giveUp(new Error(restored.error));
-  input.onInBox(restored.prompt, sendAt);
+  input.onInBox(
+    restored.prompt,
+    sendAt === null
+      ? null
+      : {
+          sendAt,
+          // A draft of pictures alone leaves the text as it was.
+          textBefore: restored.prompt === restored.promptBefore ? null : restored.promptBefore,
+        },
+  );
   const images = (box()?.images ?? []).filter(({ id }) => !heldIds.has(id));
   const files = [...images, ...(box()?.files ?? []).filter(({ id }) => !heldIds.has(id))];
   for (const image of files) startAttachmentUpload({ environmentId, image, draftTarget });
@@ -232,7 +247,11 @@ export function useSessionDrafts(input: {
   const boxIsEmpty = useComposerDraftStore(
     (store) => !composerDraftHasUserContent(store.getComposerDraft(draftTarget)),
   );
-  const keptSendAt = boxIsEmpty ? null : (keptTimes[routeThreadKey] ?? null);
+  const kept = keptTimes[routeThreadKey];
+  const isBackBeforeDraft = useComposerDraftStore(
+    (store) => store.getComposerDraft(draftTarget)?.prompt === kept?.textBefore,
+  );
+  const keptSendAt = boxIsEmpty || isBackBeforeDraft ? null : (kept?.sendAt ?? null);
   const forgetsKeptTime = boxIsEmpty && routeThreadKey in keptTimes;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops a time from browser storage once its text left the box by any way: sent, saved or deleted
   useEffect(() => {
@@ -307,13 +326,35 @@ export function useSessionDrafts(input: {
         ),
       );
     }
+    sendInFlightRef.current = true;
+    setSavingKey(routeThreadKey);
+    // The server may send a draft at its time without this app, so its files are copied now.
+    const machineFiles = await settlePromise(() =>
+      readMachineFileCopies({
+        environmentId,
+        prompt,
+        records: contents.environmentContexts,
+        attachmentCount: contents.images.length + contents.files.length,
+      }),
+    ).finally(() => {
+      sendInFlightRef.current = false;
+      setSavingKey(null);
+    });
+    if (machineFiles._tag === "Failure") {
+      return refuse(
+        m(msg("Draft not saved")),
+        draftErrorText(squashAtomCommandFailure(machineFiles), m),
+      );
+    }
     const snapshot = snapshotComposerSend({
       ...contents,
+      environmentContexts: machineFiles.value.records,
+      machineFileCopies: machineFiles.value.copies,
       prompt,
       sendableTerminalContexts,
       replyTo,
     });
-    const { fileBlockReason } = liveAttachmentCapabilities(environmentId, snapshot.files, m);
+    const { fileBlockReason } = liveAttachmentCapabilities(environmentId, snapshot.sentFiles, m);
     if (fileBlockReason !== null) return refuse(m(msg("Draft not saved")), fileBlockReason);
     if (!composer.validateProviderInput(snapshot.messageText)) return false;
 
@@ -374,6 +415,7 @@ export function useSessionDrafts(input: {
     }).finally(() => {
       sendInFlightRef.current = false;
       setSavingKey(null);
+      releaseDraftAttachments(machineFiles.value.copies);
     });
     if (saved._tag === "Failure") {
       if (isAtomCommandInterrupted(saved)) return false;
@@ -450,9 +492,9 @@ export function useSessionDrafts(input: {
           setTime({ environmentId, input: { threadId, id, revision, sendAt } }),
         remove: (revision) => remove({ environmentId, input: { threadId, id, revision } }),
         createAssetUrl: input.createAssetUrl,
-        onInBox: (prompt, sendAt) => {
-          if (sendAt !== null) {
-            setKeptTimes((times) => ({ ...times, [routeThreadKey]: sendAt }));
+        onInBox: (prompt, opened) => {
+          if (opened !== null) {
+            setKeptTimes((times) => ({ ...times, [routeThreadKey]: opened }));
           }
           if (input.currentRouteThreadKeyRef.current !== routeThreadKey || !showsBox()) return;
           promptRef.current = prompt;

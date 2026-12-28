@@ -5,20 +5,23 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 
 import type { IssuesSearch } from "./components/issue/IssuesPage";
+import type { ScheduledTasksSearch } from "./components/scheduledTasks/scheduledTasks.logic";
 import type { PullRequestsSearch } from "./components/pullRequest/usePullRequestListView";
 import { getClientSettings } from "./hooks/useSettings";
+import { isMachineTerminals } from "./machineTerminals";
 
 /** What each list shows: its filters, and the row whose details are open. */
 interface ListTabSearches {
   readonly "pull-request-list": PullRequestsSearch;
   readonly "issue-list": IssuesSearch;
+  readonly "scheduled-task-list": ScheduledTasksSearch;
 }
 export type ListTabKind = keyof ListTabSearches;
 
 const LIST_TABS = EnvironmentId.make("list-tabs");
 
 /**
- * Whose the tabs with every pull request and every issue are: no chat's, and no machine's. The main
+ * Whose the tabs with every pull request, every issue and every scheduled task are: no chat's, and no machine's. The main
  * window and each workspace have their own, so opening one never takes it from another window.
  */
 export const listTabsRef = (workspaceId: string | null): ScopedThreadRef =>
@@ -29,6 +32,10 @@ export const listTabsRef = (workspaceId: string | null): ScopedThreadRef =>
 
 export const isListTabs = (ref: ScopedThreadRef | null | undefined): boolean =>
   ref?.environmentId === LIST_TABS;
+
+/** Whether a tool with this ref belongs to no thread. */
+export const hasNoThread = (ref: ScopedThreadRef | null | undefined): boolean =>
+  isMachineTerminals(ref) || isListTabs(ref);
 
 const PATHS = {
   "/pull-requests": "pull-request-list",
@@ -52,6 +59,7 @@ const NO_ROW = {
     scope: undefined,
     key: undefined,
   },
+  "scheduled-task-list": {},
 } as const;
 
 type SearchesOfTabs = Partial<ListTabSearches>;

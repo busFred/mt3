@@ -1,8 +1,11 @@
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import { type M, mSource, msg } from "gt-react";
 
+import { menuClasses } from "./components/ui/menu-styles";
+import { POPUP_WINDOW_MARGIN } from "./components/ui/popup-margin";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
-import { focusedThreadPopout } from "./threadPopoutStore";
+import { cn } from "./lib/utils";
+import { workingWindow } from "./threadPopoutStore";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -225,15 +228,54 @@ function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSV
   return svg;
 }
 
+function createCheckMark() {
+  const mark = document.createElement("span");
+  mark.className = "col-start-1";
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [name, value] of Object.entries({
+    "aria-hidden": "true",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.75",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  }))
+    svg.setAttribute(name, value);
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", menuClasses.checkMark);
+  svg.append(path);
+  mark.append(svg);
+  return mark;
+}
+
+const isHarmful = (item: ContextMenuItem) =>
+  !item.children?.length && (item.destructive === true || item.id === "delete");
+
+/** Sets the first harmful action apart from the harmless ones above it, as the system's menu does. */
+function apartFromHarmful<T extends string>(entries: readonly ContextMenuItem<T>[]) {
+  const first = entries.findIndex(isHarmful);
+  return first < 1
+    ? entries
+    : entries.map((item, index) => (index === first ? { ...item, separatorBefore: true } : item));
+}
+
 function clampMenuPosition(
   menu: HTMLDivElement,
   preferredLeft: number,
   preferredTop: number,
   view: Window,
+  margin: number,
 ) {
   const rect = menu.getBoundingClientRect();
-  const left = Math.min(Math.max(4, preferredLeft), Math.max(4, view.innerWidth - rect.width - 4));
-  const top = Math.min(Math.max(4, preferredTop), Math.max(4, view.innerHeight - rect.height - 4));
+  const left = Math.min(
+    Math.max(margin, preferredLeft),
+    Math.max(margin, view.innerWidth - rect.width - margin),
+  );
+  const top = Math.min(
+    Math.max(margin, preferredTop),
+    Math.max(margin, view.innerHeight - rect.height - margin),
+  );
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }
@@ -271,6 +313,8 @@ interface SubmenuSafePolygon {
   stop: () => void;
 }
 
+const TYPE_AHEAD_MS = 750;
+
 let activeContextMenuDismiss: ((restoreFocus?: boolean) => void) | null = null;
 
 export function isContextMenuOpen(): boolean {
@@ -288,13 +332,18 @@ export function showContextMenuFallback<T extends string>(
   source?: ContextMenuSource,
   m: M = mSource,
   minWidth?: number,
+  // The app's popups are drawn from this page, so the globals name the main window. A window can
+  // take the focus only after the press that opened the menu.
+  view: Window = workingWindow(),
 ): Promise<T | null> {
   dismissContextMenu();
   return new Promise<T | null>((resolve) => {
-    // A thread pop-out's chat runs in this page, so the globals name the main window.
-    const popout = focusedThreadPopout();
-    const view = popout?.window ?? window;
-    const ownerDocument = popout?.window.document ?? document;
+    const ownerDocument = view.document;
+    // This layout draws every menu alike, so a right-click menu there is dressed as `ui/menu.tsx`.
+    const isMenuLook = ownerDocument.documentElement?.dataset.layoutMode === "vscode";
+    const margin = isMenuLook ? POPUP_WINDOW_MARGIN.left : 4;
+    let typed = "";
+    let typedAt = 0;
     let focusedElement = ownerDocument.activeElement;
     while (focusedElement?.shadowRoot?.activeElement) {
       focusedElement = focusedElement.shadowRoot.activeElement;
@@ -409,8 +458,19 @@ export function showContextMenuFallback<T extends string>(
           // Tab closes the menu and continues from the element that opened it.
           cleanup(null);
           return;
-        default:
-          return;
+        default: {
+          if (event.key.length !== 1) return;
+          // Letters jump to the row that starts with them, as in the system's menu.
+          const now = performance.now();
+          typed = (now - typedAt > TYPE_AHEAD_MS ? "" : typed) + event.key.toLowerCase();
+          typedAt = now;
+          const isRepeat = [...typed].every((letter) => letter === typed[0]);
+          const search = isRepeat ? typed[0]! : typed;
+          const from = isRepeat ? index + 1 : Math.max(0, index);
+          target = [...buttons.slice(from), ...buttons.slice(0, from)].find((button) =>
+            button.dataset.contextMenuLabel?.toLowerCase().startsWith(search),
+          );
+        }
       }
       stopSafePolygonFromLevel(0);
       event.preventDefault();
@@ -433,6 +493,7 @@ export function showContextMenuFallback<T extends string>(
     };
 
     const onContextMenu = (event: MouseEvent) => {
+      if (isMenuLook && isNodeWithinMenuStack(event.target, menuStack)) event.preventDefault();
       if (!canDismissFromPointer || isNodeWithinMenuStack(event.target, menuStack)) {
         return;
       }
@@ -450,7 +511,9 @@ export function showContextMenuFallback<T extends string>(
         menuStack[level - 1]?.focus({ preventScroll: true });
       }
       while (menuStack.length > level) {
-        submenuTriggerStack.pop()?.setAttribute("aria-expanded", "false");
+        const trigger = submenuTriggerStack.pop();
+        trigger?.setAttribute("aria-expanded", "false");
+        trigger?.removeAttribute("data-popup-open");
         menuStack.pop()?.remove();
       }
     };
@@ -472,6 +535,17 @@ export function showContextMenuFallback<T extends string>(
       if (level === 0 && minWidth !== undefined) {
         menu.style.minWidth = `min(${minWidth}px, calc(100vw - 0.5rem))`;
       }
+      if (isMenuLook) {
+        menu.dataset.slot = "menu-popup";
+        menu.className = cn(
+          menuClasses.popup,
+          menuClasses.popupWidth,
+          "fixed z-[10000] max-w-[min(24rem,calc(100vw-2rem))] text-popover-foreground",
+        );
+        menu.style.cssText = `--available-height:calc(100vh - ${2 * margin}px);`;
+        if (level === 0 && minWidth !== undefined)
+          menu.style.minWidth = `min(${minWidth}px, calc(100vw - 2rem))`;
+      }
       menu.style.left = `${preferredLeft}px`;
       menu.style.top = `${preferredTop}px`;
       menu.dataset.level = String(level);
@@ -490,13 +564,21 @@ export function showContextMenuFallback<T extends string>(
         "max-h-[calc(100vh-0.5rem)] min-w-0 max-w-sm overflow-y-auto overflow-x-hidden p-1";
       inner.style.cssText =
         "max-height:calc(100vh - 0.5rem);min-width:0;max-width:24rem;overflow-x:hidden;overflow-y:auto;padding:0.25rem;";
+      if (isMenuLook) {
+        inner.className = menuClasses.scroll;
+        inner.style.cssText = "";
+      }
 
-      for (const item of entries) {
+      for (const item of isMenuLook ? apartFromHarmful(entries) : entries) {
         if (item.separatorBefore === true && inner.children.length > 0) {
           const separator = document.createElement("div");
           separator.className = "mx-2 my-1 h-px bg-border";
           separator.style.cssText =
             "height:1px;margin:0.25rem 0.5rem;background:var(--contrast-border);";
+          if (isMenuLook) {
+            separator.className = menuClasses.separator;
+            separator.style.cssText = "";
+          }
           separator.dataset.contextMenuSeparator = "true";
           separator.setAttribute("role", "separator");
           inner.appendChild(separator);
@@ -511,8 +593,7 @@ export function showContextMenuFallback<T extends string>(
         }
 
         const hasChildren = Array.isArray(item.children) && item.children.length > 0;
-        const isLeafDestructive =
-          !hasChildren && (item.destructive === true || item.id === ("delete" as T));
+        const isLeafDestructive = isHarmful(item);
 
         const button = document.createElement("button");
         button.type = "button";
@@ -539,7 +620,27 @@ export function showContextMenuFallback<T extends string>(
           button.style.pointerEvents = "none";
         }
 
-        if (typeof item.checked === "boolean") {
+        button.dataset.contextMenuLabel = item.label;
+        if (isMenuLook) {
+          button.className = cn(
+            hasChildren
+              ? [menuClasses.subTrigger, menuClasses.forcedColorsOpenSubmenu]
+              : typeof item.checked === "boolean"
+                ? [menuClasses.checkItem, menuClasses.checkItemColumns]
+                : menuClasses.item,
+            menuClasses.forcedColorsHighlight,
+            "w-full text-start",
+          );
+          button.style.cssText = "";
+          button.toggleAttribute("data-disabled", isDisabled);
+          if (isLeafDestructive) button.dataset.variant = "destructive";
+        }
+
+        if (typeof item.checked === "boolean" && isMenuLook) {
+          button.setAttribute("role", "menuitemcheckbox");
+          button.setAttribute("aria-checked", String(item.checked));
+          if (item.checked) button.append(createCheckMark());
+        } else if (typeof item.checked === "boolean") {
           button.setAttribute("role", "menuitemradio");
           button.setAttribute("aria-checked", item.checked ? "true" : "false");
           const check = item.checked ? createIconElement("check", "neutral") : null;
@@ -567,6 +668,11 @@ export function showContextMenuFallback<T extends string>(
 
         const label = document.createElement("span");
         label.className = "min-w-0 flex-1 truncate";
+        if (isMenuLook)
+          label.className = cn(
+            menuClasses.itemMain,
+            typeof item.checked === "boolean" && "col-start-2",
+          );
         label.textContent = item.label;
         button.appendChild(label);
 
@@ -577,8 +683,21 @@ export function showContextMenuFallback<T extends string>(
           detail.className = "ms-auto shrink-0 ps-4 text-muted-foreground text-xs";
           detail.style.cssText =
             "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--contrast-muted-foreground);font-size:0.75rem;";
+          if (isMenuLook) {
+            detail.className = menuClasses.itemDetail;
+            detail.style.cssText = "";
+          }
           detail.textContent = item.detail;
           button.appendChild(detail);
+        }
+
+        if (item.shortcut) {
+          const shortcut = document.createElement("kbd");
+          shortcut.className = menuClasses.shortcut;
+          shortcut.setAttribute("aria-hidden", "true");
+          shortcut.textContent = item.shortcut;
+          button.setAttribute("aria-keyshortcuts", item.shortcut);
+          button.append(shortcut);
         }
 
         if (hasChildren) {
@@ -588,7 +707,9 @@ export function showContextMenuFallback<T extends string>(
           if (chevron) {
             chevron.setAttribute(
               "class",
-              "-me-0.5 ms-auto size-4.5 shrink-0 text-muted-foreground opacity-80 sm:size-4",
+              isMenuLook
+                ? menuClasses.subTriggerArrow
+                : "-me-0.5 ms-auto size-4.5 shrink-0 text-muted-foreground opacity-80 sm:size-4",
             );
             chevron.setAttribute("aria-hidden", "true");
             chevron.dataset.contextMenuChevron = "true";
@@ -600,6 +721,10 @@ export function showContextMenuFallback<T extends string>(
           let isHovered = false;
           let isFocused = false;
           const updateHighlight = () => {
+            if (isMenuLook) {
+              button.toggleAttribute("data-highlighted", isFocused);
+              return;
+            }
             const isHighlighted = isHovered || isFocused;
             button.style.background = isHighlighted
               ? isLeafDestructive
@@ -617,10 +742,12 @@ export function showContextMenuFallback<T extends string>(
           const openSubmenu = (focusFirstItem = false) => {
             if (submenuTriggerStack[level + 1] !== button || !menuStack[level + 1]) {
               const rect = button.getBoundingClientRect();
-              const nextLeft = rect.right + 4;
-              const nextTop = rect.top;
+              // In line with its first row, which stands 5 px below its edge.
+              const nextLeft = rect.right + (isMenuLook ? 0 : 4);
+              const nextTop = rect.top - (isMenuLook ? 5 : 0);
               openMenu(item.children!, nextLeft, nextTop, level + 1, button);
               button.setAttribute("aria-expanded", "true");
+              button.setAttribute("data-popup-open", "");
             }
 
             const childMenu = menuStack[level + 1];
@@ -772,16 +899,22 @@ export function showContextMenuFallback<T extends string>(
 
       requestAnimationFrame(() => {
         if (!parentTrigger) {
-          clampMenuPosition(menu, preferredLeft, preferredTop, view);
+          clampMenuPosition(menu, preferredLeft, preferredTop, view, margin);
           return;
         }
         // A fixed menu near the right edge shrinks to the space left; measure its real width.
         menu.style.width = "max-content";
         const { width } = menu.getBoundingClientRect();
-        const roomLeft = parentTrigger.getBoundingClientRect().left - 4;
+        const roomLeft = parentTrigger.getBoundingClientRect().left - (isMenuLook ? 0 : 4);
         const roomRight = view.innerWidth - preferredLeft;
         const flipLeft = width > roomRight && roomLeft > roomRight;
-        clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop, view);
+        clampMenuPosition(
+          menu,
+          flipLeft ? roomLeft - width : preferredLeft,
+          preferredTop,
+          view,
+          margin,
+        );
       });
     };
 

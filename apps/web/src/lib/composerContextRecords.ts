@@ -399,6 +399,9 @@ function responseContextLabel(text: string): string {
 /** One record per response, so replying to it again reuses the same reference. */
 export function responseContextRecord(
   input: Pick<ResponseContextRecord, "citation" | "itemId"> & {
+    readonly isOwn?: boolean;
+    /** For a message whose text shows chips, which a citation leaves out. */
+    readonly labelText?: string;
     readonly subagents: ReadonlyArray<{
       readonly threadId: ThreadId;
       readonly title: string;
@@ -410,9 +413,10 @@ export function responseContextRecord(
     version: 1,
     kind: "response",
     contextId: toKindScopedComposerContextId("response", input.citation.messageId),
-    label: responseContextLabel(input.citation.text),
+    label: responseContextLabel(input.labelText ?? input.citation.text),
     citation: input.citation,
     itemId: input.itemId,
+    ...(input.isOwn ? { from: "user" as const } : {}),
     ...(input.subagents.length > 0
       ? {
           subagents: input.subagents.slice(0, 20).map(({ title, ...subagent }) => ({
@@ -429,6 +433,15 @@ export function environmentContextReference(
   record: EnvironmentContextRecord,
 ): ComposerContextReference {
   return { kind: "environment", contextId: record.contextId, label: record.label };
+}
+
+/** A record as a draft holds it: a machine's file is copied anew for each message. */
+export function draftEnvironmentContextRecord(
+  record: EnvironmentContextRecord,
+): EnvironmentContextRecord {
+  if (!record.file?.copy) return { ...record };
+  const { copy: _copy, ...file } = record.file;
+  return { ...record, file };
 }
 
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {
@@ -540,7 +553,7 @@ export function previewAnnotationContextRecord(
 }
 
 export function imageContextReference(
-  image: ComposerImageAttachment,
+  image: Pick<ComposerImageAttachment, "id" | "name">,
   number = 1,
 ): ComposerContextReference {
   return {

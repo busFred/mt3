@@ -5,6 +5,7 @@ import { cn } from "~/lib/utils";
 import { buttonVariants } from "./button";
 import { renderClosingPositioner } from "./closing-positioner";
 import { Input, type InputProps } from "./input";
+import { menuClasses } from "./menu-styles";
 import { Spinner } from "./spinner";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
 import { usePortalContainer } from "./portal-container";
@@ -67,29 +68,19 @@ function MenuPopup({
       >
         <MenuPrimitive.Popup
           className={cn(
-            "dropdown-glass relative flex origin-(--transform-origin) rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] outline-none focus:outline-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
-            // Electron drag hit-testing ignores z-index; opt portaled menus out to keep overlapping rows
-            // hoverable.
-            "[-webkit-app-region:no-drag]",
-            "max-w-[calc(100vw-2rem)]",
-            width === "content" ? "w-max min-w-0" : "min-w-[min(10rem,calc(100vw-2rem))]",
+            menuClasses.popup,
+            width === "content" ? "w-max min-w-0" : menuClasses.popupWidth,
             className,
           )}
           data-slot="menu-popup"
           {...props}
         >
-          <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
+          <div className={menuClasses.scroll}>{children}</div>
         </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
   );
 }
-
-const forcedColorsHighlightClassName =
-  "forced-colors:data-highlighted:bg-[Highlight]! forced-colors:data-highlighted:text-[HighlightText]! forced-colors:data-highlighted:forced-color-adjust-none forced-colors:data-highlighted:[&_*]:text-[HighlightText]! forced-colors:data-highlighted:[&_[data-slot=kbd]]:bg-transparent!";
-
-const forcedColorsOpenSubmenuClassName =
-  "forced-colors:data-popup-open:bg-[Highlight]! forced-colors:data-popup-open:text-[HighlightText]! forced-colors:data-popup-open:forced-color-adjust-none forced-colors:data-popup-open:[&_*]:text-[HighlightText]! forced-colors:data-popup-open:[&_[data-slot=kbd]]:bg-transparent!";
 
 /** A menu's filter field, drawn like `ComboboxSearchInput` so every searchable popup matches. */
 function MenuSearchInput({
@@ -154,7 +145,7 @@ function MenuItem({
   return (
     <MenuPrimitive.Item
       className={cn(
-        "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-disabled:hover:bg-transparent data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4.5 sm:[&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0",
+        menuClasses.item,
         variant === "ghost" &&
           buttonVariants({
             variant: "ghost",
@@ -167,7 +158,7 @@ function MenuItem({
           "bg-harm text-white data-highlighted:bg-harm data-highlighted:text-white",
         density === "touch" && "min-h-10 sm:min-h-10",
         className,
-        forcedColorsHighlightClassName,
+        menuClasses.forcedColorsHighlight,
       )}
       data-density={density}
       data-inset={inset}
@@ -183,7 +174,8 @@ function MenuItemLabel({ className, ...props }: React.ComponentProps<"span">) {
     <span
       data-slot="menu-item-label"
       className={cn(
-        "min-w-0 truncate in-data-[density=touch]:[text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:in-data-[density=touch]:py-[0.5em]",
+        menuClasses.itemMain,
+        "in-data-[density=touch]:[text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:in-data-[density=touch]:py-[0.5em]",
         className,
       )}
       {...props}
@@ -207,15 +199,15 @@ function MenuCheckboxItem({
     <MenuPrimitive.CheckboxItem
       checked={checked}
       className={cn(
-        "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-sm py-1 ps-2 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        menuClasses.checkItem,
         variant === "switch"
           ? "grid-cols-[1fr_auto] gap-4 pe-1.5"
           : trailingIndicator
             ? "grid-cols-[minmax(0,1fr)_1rem] gap-3 pe-2"
-            : "grid-cols-[1rem_minmax(0,1fr)] pe-4",
+            : menuClasses.checkItemColumns,
         variant === "icon" && !trailingIndicator && "grid-cols-[0.625rem_minmax(0,1fr)]",
         className,
-        forcedColorsHighlightClassName,
+        menuClasses.forcedColorsHighlight,
       )}
       data-slot="menu-checkbox-item"
       {...props}
@@ -250,7 +242,7 @@ function MenuCheckboxItem({
               width="24"
               xmlns="http://www.w3.org/2000/svg"
             >
-              <path d="M5.252 12.7 10.2 18.63 18.748 5.37" />
+              <path d={menuClasses.checkMark} />
             </svg>
           </MenuPrimitive.CheckboxItemIndicator>
           <span className={trailingIndicator ? "col-start-1 row-start-1" : "col-start-2"}>
@@ -270,6 +262,7 @@ function MenuRadioItem({
   className,
   children,
   hideIndicator: _hideIndicator = false,
+  closeOnClick = true,
   ...props
 }: MenuPrimitive.RadioItem.Props & {
   hideIndicator?: boolean;
@@ -279,9 +272,10 @@ function MenuRadioItem({
       className={cn(
         "[&_svg]:-mx-0.5 flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center rounded-sm px-2 py-1 text-base text-foreground outline-none data-checked:bg-foreground/[0.08] data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
-        forcedColorsHighlightClassName,
+        menuClasses.forcedColorsHighlight,
       )}
       data-slot="menu-radio-item"
+      closeOnClick={closeOnClick}
       {...props}
     >
       <span className="min-w-0 flex-1">{children}</span>
@@ -315,10 +309,7 @@ function MenuGroupLabel({
 }) {
   return (
     <MenuPrimitive.GroupLabel
-      className={cn(
-        "px-2 py-1.5 font-medium text-muted-foreground text-xs data-inset:ps-9 sm:data-inset:ps-8",
-        className,
-      )}
+      className={cn(menuClasses.groupLabel, "data-inset:ps-9 sm:data-inset:ps-8", className)}
       data-inset={inset}
       data-slot="menu-label"
       {...props}
@@ -329,7 +320,7 @@ function MenuGroupLabel({
 function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
   return (
     <MenuPrimitive.Separator
-      className={cn("mx-2 my-1 h-px bg-border forced-colors:bg-[GrayText]", className)}
+      className={cn(menuClasses.separator, className)}
       data-slot="menu-separator"
       {...props}
     />
@@ -338,14 +329,7 @@ function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
 
 function MenuShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
-    <kbd
-      className={cn(
-        "ms-auto font-medium font-sans text-secondary-label text-xs tracking-widest",
-        className,
-      )}
-      data-slot="menu-shortcut"
-      {...props}
-    />
+    <kbd className={cn(menuClasses.shortcut, className)} data-slot="menu-shortcut" {...props} />
   );
 }
 
@@ -354,7 +338,7 @@ function MenuShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
 function MenuItemDetail({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
-      className={cn("ms-auto shrink-0 ps-4 text-secondary-label tabular-nums", className)}
+      className={cn(menuClasses.itemDetail, className)}
       data-slot="menu-item-detail"
       {...props}
     />
@@ -378,12 +362,11 @@ function MenuSubTrigger({
   return (
     <MenuPrimitive.SubmenuTrigger
       className={cn(
-        // Exclude the last SVG so leading-icon margin rules cannot remove the chevron's ms-auto alignment.
-        "[&>svg:not(:last-child)]:-mx-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-accent data-popup-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-popup-open:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0",
+        menuClasses.subTrigger,
         density === "touch" && "min-h-10 sm:min-h-10",
         className,
-        forcedColorsHighlightClassName,
-        forcedColorsOpenSubmenuClassName,
+        menuClasses.forcedColorsHighlight,
+        menuClasses.forcedColorsOpenSubmenu,
       )}
       data-density={density}
       data-inset={inset}
@@ -391,7 +374,7 @@ function MenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="-me-0.5 ms-auto opacity-80" />
+      <ChevronRightIcon className={menuClasses.subTriggerArrow} />
     </MenuPrimitive.SubmenuTrigger>
   );
 }

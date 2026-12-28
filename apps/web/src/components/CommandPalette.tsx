@@ -82,6 +82,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  SendHorizontalIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -89,6 +90,7 @@ import {
   ArchiveIcon,
   PlusIcon,
   BookmarkIcon,
+  CalendarClockIcon,
   Clock3Icon,
 } from "lucide-react";
 import {
@@ -283,6 +285,8 @@ import {
   remoteProjectSourceIcon,
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
+import type { QueuedSendChoice } from "@t3tools/contracts/orchestrationV2";
+import { queueSenderOf } from "./chat/queueSender";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import {
   CommandPaletteThreadQueryContext,
@@ -316,6 +320,7 @@ import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
+import { loadedVscodeLayout } from "../vscodeLayout";
 import { useThreadRouteTarget, WindowThreadContext } from "../hooks/useThreadRouteTarget";
 import { SharedTooltipTrigger, SharedTooltipProvider } from "./ui/shared-tooltip";
 import { openLimitsWindow } from "../limitsWindow/openLimits";
@@ -736,6 +741,11 @@ function OpenCommandPaletteDialog(props: {
     activeThread: activeThread ?? null,
     query: deferredQuery,
   });
+  const queuedSendTitles: Record<QueuedSendChoice, string> = {
+    all: gt`Send all queued messages`,
+    mine: gt`Send my queued messages`,
+    agents: gt`Send agents' queued messages`,
+  };
   const projectScriptItem = useCommandPaletteProjectScriptItem(activeThread ?? null);
   const terminalOwner = activeThread
     ? { threadId: activeThread.id, ...activeThread }
@@ -1916,6 +1926,18 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+  const queueSender = activeThreadKey === null ? undefined : queueSenderOf(activeThreadKey);
+  for (const choice of queueSender?.choices() ?? []) {
+    actionItems.push({
+      kind: "action",
+      value: `action:send-queued-${choice}`,
+      searchTerms: ["queue", "queued", "waiting", "messages", "send", "steer"],
+      title: queuedSendTitles[choice],
+      icon: <SendHorizontalIcon className={ITEM_ICON_CLASS} />,
+      ...(choice === "all" ? { shortcutCommand: "thread.sendQueuedMessages" as const } : {}),
+      run: async () => queueSender?.send(choice),
+    });
+  }
   if (projectScriptItem) actionItems.push(projectScriptItem);
   if (terminalItem) actionItems.push(terminalItem);
 
@@ -2228,6 +2250,16 @@ function OpenCommandPaletteDialog(props: {
       icon: <CopyMinusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         requestCollapseSessionList();
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:scheduled-tasks",
+      title: gt`Open scheduled tasks`,
+      searchTerms: ["scheduled tasks", "automations", "schedule", "timer", "cron", "webhook"],
+      icon: <CalendarClockIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await loadedVscodeLayout()?.openListTab({ kind: "scheduled-task-list" });
       },
     });
   }

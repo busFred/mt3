@@ -1,5 +1,6 @@
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -36,7 +37,7 @@ describe("importPastedComposerText", () => {
       [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment!)!,
     });
     expect(paste.hasCopiedContext).toBe(true);
-    const text = importPastedComposerText(paste, importAll(imported));
+    const { text } = importPastedComposerText(paste, importAll(imported));
     expect(text).toBe(`See ${chip("Fix the login flow")}`);
     expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment!.records]);
   });
@@ -55,7 +56,7 @@ describe("importPastedComposerText", () => {
   });
 
   it("makes a chip of a v2 link pasted without T3's clipboard format", () => {
-    const text = importPastedComposerText(
+    const { text } = importPastedComposerText(
       clipboard({ "text/plain": "[Login](t3-thread://v2/env-1/thread-1)" }),
       importAll([]),
     );
@@ -63,12 +64,41 @@ describe("importPastedComposerText", () => {
     const withBrackets = clipboard({
       "text/plain": String.raw`[Fix \[login\]](https://app.t3.codes/threads/env-1/thread-1)`,
     });
-    expect(importPastedComposerText(withBrackets, importAll([]))).toBe(chip("Fix login"));
+    expect(importPastedComposerText(withBrackets, importAll([])).text).toBe(chip("Fix login"));
+  });
+
+  it("brings the pictures of a fully copied draft along, also when it had no text", () => {
+    const picture = {
+      version: 1 as const,
+      kind: "image" as const,
+      contextId: ComposerContextId.make("image_a"),
+      label: "a.png",
+      attachmentId: "a",
+      name: "a.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+    };
+    const fragment = encodeComposerContextFragment({
+      version: 1,
+      source: { environmentId: thread.environmentId },
+      records: [picture],
+    })!;
+    for (const text of ["", "words"]) {
+      const data = { "text/plain": text, [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment };
+      const paste = clipboard(data);
+      const unnamed: Array<ReadonlySet<string>> = [];
+      expect(paste.hasCopiedContext).toBe(true);
+      importPastedComposerText(paste, (_, ids) => {
+        unnamed.push(ids);
+        return new Map();
+      });
+      expect(unnamed).toEqual([new Set(["image_a"])]);
+    }
   });
 
   it("imports CRLF and CR clipboard text with LF line breaks", () => {
     expect(
-      importPastedComposerText(clipboard({ "text/plain": "x\r\n\r\ny\rz" }), () => new Map()),
+      importPastedComposerText(clipboard({ "text/plain": "x\r\n\r\ny\rz" }), () => new Map()).text,
     ).toBe("x\n\ny\nz");
   });
 });

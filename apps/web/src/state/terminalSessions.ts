@@ -10,6 +10,7 @@ import {
 import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { TerminalAttachInput, type TerminalSummary } from "@t3tools/contracts/terminal";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -232,6 +233,30 @@ export function useKnownTerminalSessions(input: {
       : knownTerminalSessionsAtom(input.environmentId, input.threadId),
   );
 }
+
+const terminalSessionsOfFamily = Atom.family((key: string) => {
+  const owners = key.split("\n").flatMap((threadKey) => parseScopedThreadKey(threadKey) ?? []);
+  return Atom.make((get) =>
+    owners.flatMap(({ environmentId, threadId }) =>
+      sessionHasScope(
+        get(environmentSession.sessionStateAtom(environmentId)),
+        AuthTerminalReadScope,
+      )
+        ? (get(knownTerminalSessionsAtom(environmentId, threadId)) ?? [])
+        : [],
+    ),
+  ).pipe(
+    Atom.withEquality<ReadonlyArray<KnownTerminalSession>>(
+      (left, right) =>
+        left.length === right.length && left.every((session, index) => session === right[index]),
+    ),
+    Atom.withLabel(`web-terminal-sessions-of:${key}`),
+  );
+});
+
+/** The terminals of these threads and machines, by `scopedThreadKey`, where they may be read. */
+export const useTerminalSessionsOf = (ownerKeys: ReadonlyArray<string>) =>
+  useAtomValue(terminalSessionsOfFamily(ownerKeys.join("\n")));
 
 interface TerminalDrawerSessions {
   readonly sessions: ReadonlyArray<KnownTerminalSession>;

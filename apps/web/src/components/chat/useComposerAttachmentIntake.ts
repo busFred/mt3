@@ -13,6 +13,7 @@ import {
   type ComposerContextReference,
   stripInlineContextReferences,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -27,11 +28,14 @@ import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import type { PendingUserInputProgress } from "../../pendingUserInput";
 import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
 import { type PendingUserInput } from "../../session-logic";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { picturesToDescribeAtom } from "./picturesToDescribe";
 import { changeQuestionAttachmentPreparation } from "../../questionAttachments";
 import {
   classifyComposerAttachmentFile,
   composerFileAttachmentMimeType,
   composerFilesHaveSameBytes,
+  composerImageDedupKey,
   composerImageSourceKey,
   readComposerImageBytes,
   normalizeComposerImageFileMimeType,
@@ -98,6 +102,9 @@ export function useComposerAttachmentIntake(input: {
   readonly indirectUploadRoute: IndirectUploadRoute | null;
   /** Attachments the message keeps outside the draft, such as a queued message's while it is edited. */
   readonly existingAttachmentNames?: ReadonlyArray<string> | undefined;
+  readonly describesNewPictures?: boolean | undefined;
+  /** The pictures the message had before it was edited, which come first. */
+  readonly existingImageCount?: number | undefined;
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly composerImagesRef: ChatComposerProps["composerImagesRef"];
   readonly composerFilesRef: ChatComposerProps["composerFilesRef"];
@@ -161,6 +168,8 @@ export function useComposerAttachmentIntake(input: {
     fileStagingLimit,
     indirectUploadRoute,
     existingAttachmentNames,
+    describesNewPictures = false,
+    existingImageCount = 0,
     promptRef,
     composerImagesRef,
     composerFilesRef,
@@ -186,12 +195,19 @@ export function useComposerAttachmentIntake(input: {
       readonly selection?: { start: number; end: number };
       readonly skipImageInlineChip?: boolean;
       readonly focus?: boolean;
+      /** Opens the window for a picture's description. The setting decides when it is left out. */
+      readonly describe?: boolean;
       /** Another text of the same answer, which gets the labels of the pictures. */
       readonly note?: ComposerPromptEditorHandle | undefined;
       /** Opened by a caller whose own preparation (a recording, a file read) came first. */
       readonly addition?: AttachmentAddition;
     },
-  ): Promise<{ readonly inserted: boolean; readonly staged: number }> => {
+  ): Promise<{
+    readonly inserted: boolean;
+    readonly staged: number;
+    /** The picture the message already held when the same one came again. */
+    readonly repeated?: ComposerImageAttachment | undefined;
+  }> => {
     const notStaged = { inserted: false, staged: 0 };
     if (!activeThreadId || files.length === 0 || isRevertingCheckpointRef.current) return notStaged;
     if (
@@ -210,9 +226,11 @@ export function useComposerAttachmentIntake(input: {
     // large image is being compressed, and the attachments and errors belong
     // to the thread the paste happened in.
     const threadId = activeThreadId;
+    const describe = options?.describe ?? describesNewPictures;
     const imageAttachmentsGetChips =
       !options?.skipImageInlineChip &&
       (options?.note !== undefined ||
+        describe ||
         options?.selection !== undefined ||
         projectSelectionRequired ||
         stripInlineContextReferences(promptRef.current).trim().length > 0);
@@ -608,16 +626,38 @@ export function useComposerAttachmentIntake(input: {
       if (!storedImageIds.has(image.id)) URL.revokeObjectURL(image.previewUrl);
     }
     if (storedImages.length > 0 && imageAttachmentsGetChips && !movedThread) {
-      const earlier = composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
+      const earlier =
+        existingImageCount +
+        composerImagesRef.current.filter(({ id }) => !storedImageIds.has(id)).length;
+      const references = storedImages.map((image, index) =>
+        imageContextReference(image, earlier + index + 1),
+      );
       insertedAny =
         joinPreparedImagesToDraft(() =>
           insertAttachmentReferences(
-            storedImages.map((image, index) => imageContextReference(image, earlier + index + 1)),
+            references,
             undefined,
             pendingInsertion,
-            options?.focus,
+            describe ? false : options?.focus,
           ),
         ) || insertedAny;
+      if (describe) {
+        // Words marked before the picture came are its description already.
+        const labels = new Map<string, string>(
+          collectComposerContextReferences(promptRef.current).map((named) => [
+            named.contextId,
+            named.label,
+          ]),
+        );
+        appAtomRegistry.set(
+          picturesToDescribeAtom,
+          storedImages.flatMap(({ id }, index) => {
+            const reference = references[index];
+            const label = reference && labels.get(reference.contextId);
+            return label === undefined || label === reference?.label ? [id] : [];
+          }),
+        );
+      }
     }
     // Only failures are reported here. Success must not pass `null`: by
     // now other work (a failed send, an overlapping paste) may have set a
@@ -637,7 +677,16 @@ export function useComposerAttachmentIntake(input: {
       const serialized = await serializeComposerImages(storedImages, []);
       await draftStore.appendPersistedAttachments(movedThread, storedImages, serialized);
     }
-    return { inserted: insertedAny, staged: stagedCount };
+    const refusedKeys = new Set(
+      nextImages.filter(({ id }) => !storedImageIds.has(id)).map(composerImageDedupKey),
+    );
+    return {
+      inserted: insertedAny,
+      staged: stagedCount,
+      repeated: composerImagesRef.current.find((image) =>
+        refusedKeys.has(composerImageDedupKey(image)),
+      ),
+    };
   };
 
   /** Resolves with whether inline references were inserted and how many attachments the draft took. */

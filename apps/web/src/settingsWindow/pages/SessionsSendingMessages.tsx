@@ -3,7 +3,7 @@ import { useGT } from "gt-react";
 import { isMacPlatform } from "~/lib/utils";
 
 import { EverywhereRow } from "../everywhere/EverywhereRow";
-import { NumberRow, SelectRow, SwitchRow } from "../rows";
+import { NumberRow, SelectRow, SwitchRow, useSettingValue } from "../rows";
 import { Page } from "../ui/Page";
 import { Section } from "../ui/Section";
 
@@ -54,6 +54,8 @@ export default function SessionsSendingMessages() {
         <SwitchRow id="composer-rich-text" setting="composerRichTextEnabled" />
         <SwitchRow id="composer-formatting-buttons" setting="composerFormattingButtons" />
         <SwitchRow id="composer-list-assist" setting="composerListAssist" />
+        <SwitchRow id="composer-describe-pictures" setting="composerDescribePictures" />
+        <CutTakesPicturesRows />
         <SwitchRow id="skills-in-slash-menu" setting="showSkillsInSlashMenu" />
         <SwitchRow id="stop-second-click" setting="stopNeedsSecondClick" />
         <EverywhereRow id="resize-image-attachments" />
@@ -67,9 +69,39 @@ export default function SessionsSendingMessages() {
             { value: "turn", label: gt`Whole turn` },
           ]}
         />
+        <SelectRow
+          id="question-opens-as"
+          setting="questionOpensAs"
+          options={[
+            { value: "row", label: gt`One line` },
+            { value: "card", label: gt`Card` },
+            { value: "window", label: gt`Window` },
+          ]}
+        />
         <SwitchRow id="remind-unasked-questions" setting="remindUnaskedQuestions" />
         <SwitchRow id="prompt-suggestions" setting="promptSuggestionsEnabled" />
       </Section>
     </Page>
+  );
+}
+
+function CutTakesPicturesRows() {
+  const { value, mixed } = useSettingValue("composerCutTakesPictures");
+  return (
+    <>
+      <SwitchRow id="composer-cut-takes-pictures" setting="composerCutTakesPictures" />
+      {value || mixed ? (
+        <>
+          <SwitchRow
+            id="composer-cut-takes-named-pictures"
+            setting="composerCutTakesNamedPictures"
+          />
+          <SwitchRow
+            id="composer-cut-takes-unnamed-pictures"
+            setting="composerCutTakesUnnamedPictures"
+          />
+        </>
+      ) : null}
+    </>
   );
 }

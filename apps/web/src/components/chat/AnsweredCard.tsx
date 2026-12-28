@@ -504,8 +504,6 @@ export function FrozenQuestionCard(props: {
               </div>
             </div>
           ),
-        showsContext:
-          detail.isPending || Boolean(prompt.context?.length || question.context?.length),
         onGoToQuestion:
           target.answeredElsewhere && card !== null
             ? () => {
@@ -514,6 +512,7 @@ export function FrozenQuestionCard(props: {
               }
             : undefined,
       }}
+      showsContext={detail.isPending || Boolean(prompt.context?.length || question.context?.length)}
     />
   );
 }

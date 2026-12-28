@@ -132,6 +132,7 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
+  const editorLikeLayout = useLayoutMode() === "vscode";
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
     accessDisplay,
@@ -141,9 +142,11 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    // In the VS Code-like layout the mode always stands beside the model, the default one too; in a
+    // narrow box its icon stays and the model's name is cut.
+    matchesDefault: !editorLikeLayout && (accessMatchesDefault || props.permissionsShownInStrip),
     collapsed: composerControlsCollapsed,
-    measuredHiddenBlockCount,
+    measuredHiddenBlockCount: editorLikeLayout ? 0 : measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const gt = useGT();
@@ -183,7 +186,6 @@ export function ComposerControlsBar(props: {
         },
       ]
     : [];
-  const editorLikeLayout = useLayoutMode() === "vscode";
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker

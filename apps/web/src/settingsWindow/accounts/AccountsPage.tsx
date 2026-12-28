@@ -208,7 +208,7 @@ function OtherModels({
             key={id}
             indent
             name={<span dir="auto">{name}</span>}
-            help={name === source.url ? kind : `${kind} · ${source.url}`}
+            status={name === source.url ? kind : `${kind} · ${source.url}`}
             control={
               <ButtonControl
                 aria-label={gt`Remove ${{ name }}`}

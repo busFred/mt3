@@ -105,7 +105,8 @@ function TitleInstructionsScreen() {
       <Section>
         <Row
           name={gt`Instructions`}
-          help={lockedReason ?? gt`For example: at most 6 words, start with the area.`}
+          help={gt`For example: at most 6 words, start with the area.`}
+          status={lockedReason}
           wide
           control={
             <TextAreaControl

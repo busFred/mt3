@@ -602,6 +602,12 @@ export function showsSingleChatPane(layout: ChatPaneLayout, size: ChatPaneSize):
   return layout.maximized || size.width < minimum.width || size.height < minimum.height;
 }
 
+/** How low the groups can get without one that shows losing its least height. */
+export const leastChatPanesHeight = (layout: ChatPaneLayout, size: ChatPaneSize): number =>
+  layout.root === null || showsSingleChatPane(layout, size)
+    ? MIN_HEIGHT
+    : chatPaneMinimum(layout.root).height;
+
 export function chatPaneGeometry(root: ChatPaneNode, size: ChatPaneSize) {
   const groups: { pane: ChatPane; rect: Rect }[] = [];
   const dividers: {
@@ -880,7 +886,7 @@ export function toggleExpandedChatPane(
 export const MAIN_PANE_WINDOW = 0;
 const PANE_IDS_PER_WINDOW = 1000;
 
-const firstPaneId = (windowId: number) => windowId * PANE_IDS_PER_WINDOW + 1;
+export const firstPaneId = (windowId: number) => windowId * PANE_IDS_PER_WINDOW + 1;
 
 /** The window a group is in. Each window numbers its groups from its own range. */
 export const paneWindowId = (paneId: number) => Math.floor((paneId - 1) / PANE_IDS_PER_WINDOW);
@@ -905,6 +911,8 @@ export interface PaneWindow {
   readonly workspaceId?: string;
   /** The workspace's own window, which also stays without a tab, as the main one does. */
   readonly isHome?: boolean;
+  /** Names the terminal bar of a window that is no home, as window ids are given anew at each start. */
+  readonly barId?: string;
 }
 
 /** What a workspace's windows showed when they closed, its own window first. */
@@ -918,6 +926,53 @@ export interface PaneLayouts {
   readonly layout: ChatPaneLayout;
   readonly windows: ReadonlyArray<PaneWindow>;
   readonly closedWorkspaces?: Readonly<Record<string, ClosedWorkspaceWindows>>;
+}
+
+const MAIN_BAR = "main";
+const workspaceBar = (workspaceId: string) => `workspace:${workspaceId}`;
+const draggedOutBar = (name: string) => `window:${name}`;
+
+/** The name of a window's terminal bar, the same after a restart. */
+export function paneWindowBar(layouts: PaneLayouts, windowId: number): string {
+  const entry = layouts.windows.find(({ id }) => id === windowId);
+  if (entry === undefined) return MAIN_BAR;
+  return entry.isHome && entry.workspaceId !== undefined
+    ? workspaceBar(entry.workspaceId)
+    : draggedOutBar(entry.barId ?? String(windowId));
+}
+
+/** The window whose terminal bar has this name; undefined while it is closed. */
+export const findBarWindow = (layouts: PaneLayouts, bar: string): number | undefined =>
+  paneWindowIds(layouts).find((id) => paneWindowBar(layouts, id) === bar);
+
+/** The workspace a closed window's terminal bar comes back with; null for one that does not. */
+export const closedBarWorkspace = (layouts: PaneLayouts, bar: string): string | null =>
+  Object.entries(layouts.closedWorkspaces ?? {}).find(
+    ([workspaceId, windows]) =>
+      bar === workspaceBar(workspaceId) ||
+      windows.some(({ barId }) => barId !== undefined && bar === draggedOutBar(barId)),
+  )?.[0] ?? null;
+
+/** The bar that takes over the terminals of one whose window went, by what `before` had. */
+export function barAfter(layouts: PaneLayouts, before: PaneLayouts, bar: string): string {
+  const has = (name: string) =>
+    findBarWindow(layouts, name) !== undefined || closedBarWorkspace(layouts, name) !== null;
+  if (has(bar)) return bar;
+  const windowId = findBarWindow(before, bar);
+  const space =
+    windowId === undefined ? closedBarWorkspace(before, bar) : paneWindowSpace(before, windowId);
+  return space !== null && has(workspaceBar(space)) ? workspaceBar(space) : MAIN_BAR;
+}
+
+/** Names the terminal bars of the windows that have no name yet. */
+export function namePaneWindowBars(layouts: PaneLayouts, newName: () => string): PaneLayouts {
+  if (layouts.windows.every(({ isHome, barId }) => isHome || barId !== undefined)) return layouts;
+  return {
+    ...layouts,
+    windows: layouts.windows.map((entry) =>
+      entry.isHome || entry.barId !== undefined ? entry : { ...entry, barId: newName() },
+    ),
+  };
 }
 
 const paneTabs = (layout: ChatPaneLayout) => chatPanes(layout.root).flatMap((pane) => pane.tabs);
@@ -1236,6 +1291,7 @@ const decodeWindow = Schema.decodeUnknownOption(
     lastToolTabKey: Schema.optionalKey(Schema.Unknown),
     workspaceId: Schema.optionalKey(Schema.Unknown),
     isHome: Schema.optionalKey(Schema.Unknown),
+    barId: Schema.optionalKey(Schema.Unknown),
   }),
 );
 const decodeBounds = Schema.decodeUnknownOption(PersistedBounds);
@@ -1243,13 +1299,14 @@ const decodeBounds = Schema.decodeUnknownOption(PersistedBounds);
 function readSavedWindow(entry: unknown): Omit<PaneWindow, "id"> | null {
   const saved = Option.getOrNull(decodeWindow(entry));
   if (saved === null) return null;
-  const { lastToolTabKey, workspaceId, isHome } = saved;
+  const { lastToolTabKey, workspaceId, isHome, barId } = saved;
   return {
     layout: normalizeChatPaneLayout(saved.layout),
     bounds: Option.getOrNull(decodeBounds(saved.bounds)),
     ...(typeof lastToolTabKey === "string" ? { lastToolTabKey } : {}),
     ...(typeof workspaceId === "string" ? { workspaceId } : {}),
     ...(isHome === true ? { isHome } : {}),
+    ...(typeof barId === "string" ? { barId } : {}),
   };
 }
 

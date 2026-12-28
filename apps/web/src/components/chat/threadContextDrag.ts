@@ -1,4 +1,3 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -40,8 +39,6 @@ export function useThreadContextDrop(
 }
 
 const DROP_TARGET_ATTRIBUTE = "data-thread-context-drop";
-/** Holds the key of the thread whose terminals the drawer shows. */
-export const TERMINAL_DRAWER_ATTRIBUTE = "data-terminal-drawer-of";
 const DROP_OVER_ATTRIBUTE = "data-thread-context-over";
 export const NEW_WINDOW_SPOT_ATTRIBUTE = "data-new-window-spot";
 
@@ -54,7 +51,20 @@ export interface ThreadContextDragGhost {
   readonly view: Window;
   /** The spot that gives a dragged tab its own window; null when the tab cannot have one. */
   readonly newWindowSpot: "shown" | "over" | null;
+  /** The window's terminal bar, or where it will be, while it can take the dragged terminal. */
+  readonly terminalBar: TerminalBarSpot | null;
 }
+
+interface TerminalBarSpot {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly over: boolean;
+}
+
+/** As high as the title row of the terminals, which is all of a folded bar. */
+export const TERMINAL_BAR_HEIGHT = 35;
 
 let ghost: ThreadContextDragGhost | null = null;
 const listeners = new Set<() => void>();
@@ -83,10 +93,10 @@ type DropMarker = { element: HTMLElement; attribute: string; value: string };
 type DropTarget =
   | { marker: DropMarker; pane: ChatPaneDrop }
   | { marker: DropMarker; composer: HTMLElement }
-  /** The terminals below the chat the dragged one belongs to. */
-  | { marker: DropMarker; drawer: true };
+  /** The window's terminal bar, whose spot marks itself. */
+  | { marker: null; terminalBar: number };
 
-/** Where a drag starts: the tabs of a group, the session list, or the terminals below a chat. */
+/** Where a drag starts: the tabs of a group, the session list, or a window's terminal bar. */
 type DragOrigin = "tabs" | "list" | "drawer";
 
 let over: DropMarker | null = null;
@@ -193,28 +203,38 @@ function windowPointerLandsIn(source: Window): Promise<WindowPoint | null> {
   });
 }
 
+const isTerminalTab = (tab: PaneTab | null): tab is ToolTab =>
+  tab?.kind === "tool" && tab.surfaceId.startsWith("terminal:");
+
+/** One a window: over its bar while that shows, else at the edge where it opens. */
+function terminalBarFor(tab: PaneTab | null, point: WindowPoint): TerminalBarSpot | null {
+  const { view, x, y } = point;
+  if (!isTerminalTab(tab) || !loadedVscodeLayout()?.takesTerminal(paneWindowIdOf(view), tab))
+    return null;
+  const column = view.document.querySelector("[data-terminal-bar-column]");
+  if (!column) return null;
+  const { left, bottom, width } = column.getBoundingClientRect();
+  const bar = column.querySelector("[data-window-terminal-bar]:not([inert])");
+  const height = bar?.getBoundingClientRect().height ?? TERMINAL_BAR_HEIGHT;
+  const top = bottom - height;
+  const over = x >= left && x <= left + width && y >= top && y <= bottom;
+  return { left, top, width, height, over };
+}
+
 function findDropTarget(
   point: WindowPoint,
   /** What a group would open, when it takes the drag. */
   tab: PaneTab | null,
-  onComposer: boolean,
+  origin: DragOrigin,
+  terminalBar = terminalBarFor(tab, point),
 ): DropTarget | null {
+  if (terminalBar?.over) return { terminalBar: paneWindowIdOf(point.view), marker: null };
   // A live desktop page is drawn in its own layer over its group, so look under it.
   const element = point.view.document
     .elementsFromPoint(point.x, point.y)
     .find((entry) => entry.closest("[data-preview-viewport]") === null);
-  const drawer = element?.closest<HTMLElement>(`[${TERMINAL_DRAWER_ATTRIBUTE}]`);
-  if (
-    drawer &&
-    tab?.kind === "tool" &&
-    tab.surfaceId.startsWith("terminal:") &&
-    drawer.getAttribute(TERMINAL_DRAWER_ATTRIBUTE) === scopedThreadKey(tab.threadRef)
-  )
-    return {
-      drawer: true,
-      marker: { element: drawer, attribute: "data-terminal-drawer-over", value: "true" },
-    };
-  const composer = onComposer ? element?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) : null;
+  const composer =
+    origin === "list" ? element?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) : null;
   const composerDrop = composer
     ? { composer, marker: { element: composer, attribute: DROP_OVER_ATTRIBUTE, value: "true" } }
     : null;
@@ -278,15 +298,15 @@ function moveDrag(
   origin: DragOrigin,
   newWindowSpot: ThreadContextDragGhost["newWindowSpot"] = null,
 ) {
-  const target = newWindowSpot === "over" ? null : findDropTarget(point, tab, origin === "list");
+  const terminalBar = terminalBarFor(tab, point);
+  const target = newWindowSpot === "over" ? null : findDropTarget(point, tab, origin, terminalBar);
   const refused =
     tab !== null &&
     target !== null &&
     "pane" in target &&
     loadedVscodeLayout()?.hasRoomForDrop(tab, target.pane) === false;
-  const staysThere = origin === "drawer" && target !== null && "drawer" in target;
-  setDropMarker(refused || staysThere ? null : (target?.marker ?? null));
-  setGhost({ x: point.x, y: point.y, view: point.view, newWindowSpot, ...label });
+  setDropMarker(refused ? null : (target?.marker ?? null));
+  setGhost({ x: point.x, y: point.y, view: point.view, newWindowSpot, terminalBar, ...label });
 }
 
 export function moveThreadContextDrag(
@@ -326,7 +346,7 @@ function dropThreads(
 ): boolean {
   const threadRef = threads[0];
   if (!threadRef) return false;
-  const target = findDropTarget(point, onPane ? { kind: "server", threadRef } : null, true);
+  const target = findDropTarget(point, onPane ? { kind: "server", threadRef } : null, "list");
   if (!target) return false;
   if ("composer" in target) {
     target.composer.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: threads }));
@@ -336,14 +356,14 @@ function dropThreads(
   return true;
 }
 
-/** Drags a tab, a session of the list or a terminal of the drawer to any window or its own. */
+/** Drags a tab, a session of the list or a terminal of a bar to any window or its own. */
 function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
   const layout = loadedVscodeLayout();
   // Asked once per drag for a tab, as the main window cannot go away in the middle of it.
   const mainShown = source === window || window.desktopBridge?.isMainWindowShown?.() !== false;
   const from = paneWindowIdOf(source);
   const staysInMain = layout?.staysInMainWindow(target) === true;
-  // A terminal of the drawer is no tab yet, which the layout would ask for.
+  // A terminal of a bar is no tab yet, which the layout would ask for.
   const canHaveWindow =
     (origin === "drawer" ? threadPopoutsSupported : layout?.canMoveToNewWindow(target) === true) &&
     !staysInMain;
@@ -351,13 +371,13 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
   const dropIn = (point: WindowPoint) => {
     if (origin === "list" && target.kind === "server")
       return dropThreads(point, [target.threadRef], true);
-    const drop = findDropTarget(point, target, false);
+    const drop = findDropTarget(point, target, origin);
     if (drop && "pane" in drop) {
       if (origin === "drawer" && target.kind === "tool")
         layout?.dropDrawerTerminal(target, drop.pane);
       else layout?.dropChatPaneTab(target, drop.pane, from);
-    } else if (drop && "drawer" in drop && origin === "tabs")
-      layout?.moveTerminalToDrawer(target, paneWindowIdOf(point.view));
+    } else if (drop && "terminalBar" in drop && isTerminalTab(target))
+      layout?.moveTerminalToBar(target, drop.terminalBar);
     return true;
   };
   const moveToNewWindow = (at: Point) => {
@@ -378,7 +398,14 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
       if (at && (at.view === window || !staysInMain)) moveDrag(at, label, target, origin, spot);
       else {
         setDropMarker(null);
-        setGhost({ x: point.x, y: point.y, view: source, newWindowSpot: spot, ...label });
+        setGhost({
+          x: point.x,
+          y: point.y,
+          view: source,
+          newWindowSpot: spot,
+          terminalBar: null,
+          ...label,
+        });
       }
     },
     drop: (point: SensorPoint): boolean => {

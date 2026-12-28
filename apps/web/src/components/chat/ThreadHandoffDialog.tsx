@@ -64,6 +64,17 @@ function ThreadHandoffDialog({
   const options = targets.data?.options ?? [];
   const chosen = defaultHandoffTarget(options, picked);
   const needsProject = chosen?.projectSelectionRequired === true;
+  // What keeps the thread from every machine is said once, not at each row.
+  const sharedReason =
+    options.length > 1 &&
+    options.every(
+      (option) =>
+        option.reason !== null &&
+        option.reason === options[0]?.reason &&
+        !option.projectSelectionRequired,
+    )
+      ? (options[0]?.reason ?? null)
+      : null;
   const project = useHandoffProject(
     threadRef,
     chosen?.environmentId,
@@ -148,15 +159,14 @@ function ThreadHandoffDialog({
               {options.map((option) => (
                 <label
                   key={option.environmentId}
-                  className="flex items-start gap-2.5 text-sm has-data-disabled:text-muted-foreground"
+                  className="flex items-center gap-2.5 text-sm has-data-disabled:text-muted-foreground"
                 >
                   <Radio
-                    className="mt-0.5"
                     value={option.environmentId}
                     disabled={option.reason !== null && !option.projectSelectionRequired}
                   />
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="flex min-w-0 shrink-0 max-w-3/4 items-center gap-1.5 font-medium">
                       <EnvironmentMachineIcon
                         kind={machines.get(option.environmentId) ?? "server"}
                         className="size-3.5 shrink-0"
@@ -165,13 +175,25 @@ function ThreadHandoffDialog({
                         <Var>{option.label}</Var>
                       </span>
                     </span>
-                    {option.reason === null ? null : (
-                      <span className="text-muted-foreground text-xs">{option.reason}</span>
+                    {option.reason === null || sharedReason !== null ? null : (
+                      <span className="ms-auto min-w-0 truncate border border-border px-1.5 text-muted-foreground text-xs">
+                        {option.projectSelectionRequired
+                          ? project.canCloneTo(option.environmentId) &&
+                            option.projectChoices === undefined
+                            ? gt`Clone needed`
+                            : gt`Choose a project`
+                          : option.reason}
+                      </span>
                     )}
                   </span>
                 </label>
               ))}
             </RadioGroup>
+          )}
+          {sharedReason === null ? null : (
+            <p role="alert" className="text-sm">
+              {sharedReason}
+            </p>
           )}
           {project.picker}
         </DialogPanel>

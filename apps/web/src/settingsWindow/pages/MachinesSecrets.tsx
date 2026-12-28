@@ -110,7 +110,7 @@ Agent settings that read a secret from it lose that value.`,
         <Row
           id="secret-providers"
           name={<T>None yet</T>}
-          help={<T>Add 1Password to use saved secrets in agent settings.</T>}
+          status={<T>Add 1Password to use saved secrets in agent settings.</T>}
         />
       ) : null}
       {entries.map(([id, config]) => {
@@ -124,7 +124,7 @@ Agent settings that read a secret from it lose that value.`,
                 {config.label}
               </span>
             }
-            help={known ? "1Password" : gt`This version of T3 Code does not know this kind.`}
+            status={known ? "1Password" : gt`This version of T3 Code does not know this kind.`}
             control={
               canWrite ? (
                 <>

@@ -118,6 +118,7 @@ import {
   reviewCommentContextReference,
   terminalContextReference,
   threadContextReference,
+  draftEnvironmentContextRecord,
   environmentContextReference,
 } from "./lib/composerContextRecords";
 import { create } from "zustand";
@@ -196,6 +197,10 @@ function readStoredComposerDraftState(): PersistedComposerDraftStoreState | null
 export function readStoredComposerDrafts() {
   return Object.values(readStoredComposerDraftState()?.draftsByThreadKey ?? {});
 }
+
+/** The threads and edits whose drafts any tab saved. */
+export const readStoredComposerDraftKeys = () =>
+  Object.keys(readStoredComposerDraftState()?.draftsByThreadKey ?? {});
 
 /** Writes only what this tab changed since its last write over what other tabs saved since. */
 function mergeComposerDraftStates(
@@ -4711,7 +4716,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                           existing.prompt,
                           accepted.map(environmentContextReference),
                         ),
-                  environmentContexts: [...existing.environmentContexts, ...accepted],
+                  environmentContexts: [
+                    ...existing.environmentContexts,
+                    ...accepted.map(draftEnvironmentContextRecord),
+                  ],
                 },
               },
             };
@@ -4722,7 +4730,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           if (!threadKey) return;
           const environmentContexts = records
             .filter(isEnvironmentContextRecord)
-            .map((record) => ({ ...record }));
+            .map(draftEnvironmentContextRecord);
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const retainedIds = new Set(environmentContexts.map((record) => record.contextId));

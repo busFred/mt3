@@ -1,12 +1,14 @@
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ComposerImageAttachment } from "../../composerDraftStore";
+import { type ComposerImageAttachment, DraftId } from "../../composerDraftStore";
 import { buildMessageContext, previewAnnotationContextId } from "../../lib/composerContextRecords";
 import {
+  movePictures,
   reconcileAttachmentContextReferences,
   type RetainedAttachmentContextPayloads,
   retireReplacedPictures,
+  unnamedPictureIds,
 } from "./composerContextUndo";
 
 const binary = new File(["binary"], "context.png", { type: "image/png" });
@@ -42,7 +44,10 @@ function retention(): RetainedAttachmentContextPayloads {
     files: new Map(),
     previewAnnotations: new Map(),
     swappedImages: new Map(),
-    restoredQueuedImageIds: new Set(),
+    restoredQueuedImageIds: new Map(),
+    pictureHomes: new Map(),
+    takenPictures: new Map(),
+    arrivingPictures: new Set(),
   };
 }
 
@@ -55,7 +60,6 @@ describe("reconcileAttachmentContextReferences", () => {
     const retire = (prompt: string) =>
       retireReplacedPictures({
         replaced: [oldId],
-        added: [{ contextId: newId }],
         prompt,
         images: [older!],
         queued: [],
@@ -64,19 +68,114 @@ describe("reconcileAttachmentContextReferences", () => {
     expect(retire(`[words](t3-context://v1/image/${oldId})`).images).toEqual([]);
     expect(retire(`[words](t3-context://v1/image/${newId})`).images).toEqual(["older"]);
 
-    const change = (named: string, images: ComposerImageAttachment[]) =>
+    const change = (named: string, images: ComposerImageAttachment[], history: "undo" | "redo") =>
       reconcileAttachmentContextReferences({
         referencedContextIds: new Set([named]),
         files: [],
         images,
         previewAnnotations: [],
-        fromHistory: true,
+        change: { before: "", after: "", history, named: true },
         retained,
       });
-    const undone = change(oldId, [newer!]);
-    expect([undone.imagesToRemove, undone.imagesToRestore]).toEqual([["newer"], [older]]);
-    const redone = change(newId, [older!]);
-    expect([redone.imagesToRemove, redone.imagesToRestore]).toEqual([["older"], [newer]]);
+    // The newer one comes and goes with its own picture step.
+    const undone = change(oldId, [newer!], "undo");
+    expect([undone.imagesToRemove, undone.imagesToRestore]).toEqual([[], [older]]);
+    const redone = change(newId, [older!], "redo");
+    expect([redone.imagesToRemove, redone.imagesToRestore]).toEqual([["older"], []]);
+  });
+
+  it.each([
+    { named: true, gone: ["named"] },
+    { named: false, gone: [] },
+  ])("takes a picture along with its label when set to $named", ({ named, gone }) => {
+    const retained = retention();
+    const shown = { ...image, id: "named" };
+    const text = "see [Image #1](t3-context://v1/image/image_named)";
+    const change = (
+      before: string,
+      after: string,
+      images: ComposerImageAttachment[],
+      history?: "undo" | "redo",
+    ) =>
+      reconcileAttachmentContextReferences({
+        referencedContextIds: new Set(after === text ? ["image_named"] : []),
+        files: [],
+        images,
+        previewAnnotations: [],
+        change: { before, after, history, named },
+        retained,
+      });
+    expect(change(text, "see ", [shown]).imagesToRemove).toEqual(gone);
+    if (!named) return;
+    expect(change("see ", "see it", [{ ...shown, id: "other" }]).imagesToRemove).toEqual([]);
+    expect(change("see ", text, [], "undo").imagesToRestore).toEqual([shown]);
+    expect(change(text, "see ", [shown], "redo").imagesToRemove).toEqual(gone);
+  });
+
+  it("keeps a picture when undo takes away only the label it was given later", () => {
+    const retained = retention();
+    const shown = { ...image, id: "shown" };
+    const label = "[Image #1](t3-context://v1/image/image_shown)";
+    let held: ComposerImageAttachment[] = [shown];
+    const change = (
+      before: string,
+      after: string,
+      history?: "undo" | "redo",
+      images: ComposerImageAttachment[] = held,
+    ) => {
+      const { imagesToRemove, imagesToRestore } = reconcileAttachmentContextReferences({
+        referencedContextIds: new Set(after === label ? ["image_shown"] : []),
+        files: [],
+        images,
+        previewAnnotations: [],
+        change: { before, after, history, named: true },
+        retained,
+      });
+      held = [...images.filter(({ id }) => !imagesToRemove.includes(id)), ...imagesToRestore];
+      return held.length;
+    };
+    expect(change("", label)).toBe(1);
+    expect(change(label, "", "undo")).toBe(1);
+    expect(change("", label, "redo")).toBe(1);
+    expect(change(label, "")).toBe(0);
+    expect(change("", label, "undo")).toBe(1);
+    // A caret move that still sees the draft without the picture.
+    expect(change(label, label, undefined, [])).toBe(1);
+    expect(change(label, "", "undo")).toBe(1);
+    expect(change("", label, "redo")).toBe(1);
+    expect(change(label, "", "redo")).toBe(0);
+  });
+
+  it("moves pictures without a label out of their own answer and back, whichever is shown", () => {
+    const { takenPictures: taken, pictureHomes: homes } = retention();
+    const plain = { ...image, id: "plain" };
+    const named = { ...image, id: "named" };
+    const pictureIds = unnamedPictureIds({
+      images: [plain, named],
+      queued: [],
+      namedContextIds: new Set(["image_named"]),
+      arriving: new Set(["image_late"]),
+    });
+    expect(pictureIds).toEqual(["image_plain", "image_late"]);
+    const [answer, otherAnswer] = [DraftId.make("answer"), DraftId.make("other-answer")];
+    const move = (joins: boolean, images: ComposerImageAttachment[], target: DraftId) => {
+      const changes = movePictures({
+        target,
+        move: { pictureIds, joins },
+        imagesIn: (draft) => (draft === answer ? images : []),
+        homes,
+        queued: [],
+        removedQueued: [],
+        taken,
+      });
+      return [changes.imagesToRemove, changes.imagesToRestore];
+    };
+    expect(move(false, [plain, named], answer)).toEqual([[{ id: "plain", target: answer }], []]);
+    expect(taken.get("image_late")).toBeNull();
+    // Answers share one undo history: the picture goes back to the answer it left.
+    expect(move(true, [named], otherAnswer)).toEqual([[], [{ image: plain, target: answer }]]);
+    expect(taken.size).toBe(0);
+    expect(move(false, [plain], otherAnswer)).toEqual([[{ id: "plain", target: answer }], []]);
   });
 
   it("restores an annotation and its screenshot attachment after undo", () => {

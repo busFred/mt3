@@ -22,11 +22,13 @@ import {
   useEnvironmentDisconnectDelay,
   useEnvironmentStateHeldFor,
 } from "../../hooks/useEnvironmentDisconnectDelay";
+import { useClientSettings } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
 import { type EnvironmentPresentation } from "../../state/environments";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ENVIRONMENT_RECONNECT_WARNING_GRACE_MS } from "../ChatView.logic";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useQuietOfflineBanners } from "../frameBar/noticeStore";
 import { Button } from "../ui/button";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import {
@@ -82,6 +84,8 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const navigate = useNavigate();
   const router = useRouter();
   const onRoute = useOwnerWindow() === window;
+  const isVscodeLayout = useClientSettings((settings) => settings.layoutMode === "vscode");
+  const { isQuiet, quietBanner } = useQuietOfflineBanners();
   const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
@@ -207,10 +211,12 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       environmentReconnecting &&
       !awaitingApproval &&
       (updateRunning || !reconnectWarningGraceElapsed);
+    const canCloseUnavailableBanner = isVscodeLayout && !awaitingApproval && !signInMissing;
     const showUnavailableBanner =
       activeEnvironmentUnavailableState !== null &&
       unavailableConnection !== null &&
-      !suppressUnavailableBanner;
+      !suppressUnavailableBanner &&
+      !(canCloseUnavailableBanner && isQuiet(activeEnvironmentUnavailableState.environmentId));
     if (showUnavailableBanner) {
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
@@ -252,6 +258,10 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
             </Button>
           </>
         ),
+        ...(canCloseUnavailableBanner && {
+          dismissLabel: gt`Dismiss`,
+          onDismiss: () => quietBanner(activeEnvironmentUnavailableState.environmentId),
+        }),
       });
     }
     // An available update is offered by the sidebar's update pill; the composer only shows one

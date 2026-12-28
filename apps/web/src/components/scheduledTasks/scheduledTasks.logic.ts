@@ -1,4 +1,7 @@
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { reportedScheduledRunStatus, type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
@@ -6,7 +9,41 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatTimeOfDay, formatUpcomingTimestamp } from "../../timestampFormat";
 import { weekdayShortLabel } from "../settings/scheduledTasksSettings.logic";
-import type { SidebarStatusDot } from "./SidebarStatusDot";
+import type { SidebarStatusDot } from "../sidebar/SidebarStatusDot";
+
+/** A task as a list over several machines keeps it. */
+export interface MachineTask {
+  readonly environmentId: EnvironmentId;
+  readonly task: ScheduledTask;
+}
+
+/**
+ * The one session a task belongs to: the one it sends into, or else the one whose agent made it. A
+ * session it once started is only a result, so a task never stands under two sessions.
+ */
+export function taskSession({ environmentId, task }: MachineTask): ScopedThreadRef | null {
+  if (task.threadId !== null) return scopeThreadRef(environmentId, task.threadId);
+  const maker = task.createdFrom;
+  return maker === undefined
+    ? null
+    : scopeThreadRef(maker.environmentId ?? environmentId, maker.threadId);
+}
+
+/** What the tab with every task shows. */
+export interface ScheduledTasksSearch {
+  readonly q?: string | undefined;
+  readonly show?: TaskGroup | undefined;
+  /** In a workspace's window also the tasks of the projects it does not hold. */
+  readonly allProjects?: boolean | undefined;
+}
+
+export type TaskGroup = "active" | "failed" | "paused";
+
+/** Every task counts once. A paused one stays paused whatever its last run came to. */
+export function taskGroup(task: ScheduledTask): TaskGroup {
+  if (isPaused(task)) return "paused";
+  return reportedScheduledRunStatus(task) === "failed" ? "failed" : "active";
+}
 
 const isPaused = (task: ScheduledTask) => !task.enabled || task.blockedByPolicy !== undefined;
 

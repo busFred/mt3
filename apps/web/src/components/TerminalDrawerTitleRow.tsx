@@ -2,8 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
-  ChevronRightIcon,
-  PanelBottomCloseIcon,
+  ChevronUpIcon,
   PlusIcon,
   SquareSplitHorizontalIcon,
   SquareSplitVerticalIcon,
@@ -14,10 +13,14 @@ import type { ReactNode } from "react";
 
 import type { ToolTab } from "../chatPaneLayout.logic";
 import { openContextMenuFromKeyboard } from "../contextMenuSource";
+import { keepTabInView } from "../lib/keepTabInView";
 import { cn } from "../lib/utils";
 import type { ThreadTerminalGroup } from "../types";
 import { startDrawerTerminalDrag } from "./chat/threadContextDrag";
+import type { DrawerTerminalView } from "./terminal/drawerTerminals";
+import { DrawerMachinesPopup, useDrawerMachines } from "./terminal/TerminalMachineMenu";
 import { Button } from "./ui/button";
+import { Menu, MenuTrigger } from "./ui/menu";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useDrawerTerminalMenu } from "./usePaneTabMenu";
 
@@ -56,6 +59,8 @@ function RowButton({
 function TerminalTab({
   tab,
   title,
+  hint,
+  notice,
   selected,
   inSplit,
   canClose,
@@ -64,6 +69,9 @@ function TerminalTab({
 }: {
   readonly tab: ToolTab;
   readonly title: string;
+  /** Whose it is and where it runs. */
+  readonly hint: string;
+  readonly notice: string | null;
   readonly selected: boolean;
   /** Whether it shares the drawer with another terminal, beside or below it. */
   readonly inSplit: ThreadTerminalGroup["splitDirection"] | "horizontal" | null;
@@ -81,28 +89,35 @@ function TerminalTab({
         : SquareSplitHorizontalIcon;
   return (
     <div
+      ref={selected ? keepTabInView : undefined}
       data-terminal-drawer-tab=""
       onContextMenu={openMenu}
       className={cn(
-        "group/terminal-tab flex max-w-56 min-w-0 shrink-0 items-center border-e border-t-2 border-e-border pe-1",
+        "group/terminal-tab flex max-w-80 min-w-0 shrink-0 items-center border-e border-t-2 border-e-border pe-1",
         selected
           ? "border-t-primary bg-(--surface-raised) text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "border-t-transparent text-muted-foreground hover:bg-(--surface-raised) forced-colors:border-t-0",
       )}
     >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={selected}
-        tabIndex={selected ? 0 : -1}
-        onClick={onSelect}
-        onKeyDown={openContextMenuFromKeyboard}
-        onPointerDown={(event) => startDrawerTerminalDrag(event.nativeEvent, tab, title)}
-        className="flex h-full min-w-0 cursor-pointer select-none items-center gap-1.5 px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            onClick={onSelect}
+            onKeyDown={openContextMenuFromKeyboard}
+            onPointerDown={(event) => startDrawerTerminalDrag(event.nativeEvent, tab, title)}
+            className="flex h-full min-w-0 cursor-pointer select-none items-center gap-1.5 px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+        label={hint}
       >
         <Icon className="size-3.5 shrink-0" />
-        <span className="truncate">{title}</span>
-      </button>
+        <span className="max-w-44 truncate">{title}</span>
+        {notice === null ? null : <span className="shrink-0">· {notice}</span>}
+      </SharedTooltipTrigger>
       {canClose ? (
         <span
           className={cn(
@@ -127,47 +142,49 @@ function TerminalTab({
 
 /** The drawer's top row in the VS Code-like layout. Folded, the drawer is only this row. */
 export function TerminalDrawerTitleRow({
-  threadRef,
+  drawerRef,
+  chatRef,
   groups,
   activeTerminalId,
-  labels,
+  terminals,
   folded,
   isRunning,
-  canOperate,
+  canStart,
+  canClose,
   splitLabel,
   splitDownLabel,
   splitDisabled,
   newLabel,
-  hideLabel,
   onFoldedChange,
   onSelect,
   onClose,
   onSplit,
   onSplitDown,
   onNew,
-  onHide,
 }: {
-  readonly threadRef: ScopedThreadRef;
+  readonly drawerRef: ScopedThreadRef;
+  /** The chat in front of the window, whose machine a new terminal starts on. */
+  readonly chatRef: ScopedThreadRef | null;
   readonly groups: ReadonlyArray<ThreadTerminalGroup>;
   readonly activeTerminalId: string;
-  readonly labels: ReadonlyMap<string, string>;
+  readonly terminals: ReadonlyMap<string, DrawerTerminalView> | undefined;
   readonly folded: boolean;
   readonly isRunning: boolean;
-  readonly canOperate: boolean;
+  readonly canStart: boolean;
+  readonly canClose: (terminalId: string) => boolean;
   readonly splitLabel: string;
   readonly splitDownLabel: string;
   readonly splitDisabled: boolean;
   readonly newLabel: string;
-  readonly hideLabel: string;
   readonly onFoldedChange: (folded: boolean) => void;
   readonly onSelect: (terminalId: string) => void;
   readonly onClose: (terminalId: string) => void;
   readonly onSplit: () => void;
   readonly onSplitDown: () => void;
   readonly onNew: () => void;
-  readonly onHide: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const machines = useDrawerMachines(chatRef);
   return (
     <div
       data-terminal-title-row=""
@@ -182,7 +199,7 @@ export function TerminalDrawerTitleRow({
           expanded={!folded}
           onClick={() => onFoldedChange(!folded)}
         >
-          {folded ? <ChevronRightIcon className="rtl:-scale-x-100" /> : <ChevronDownIcon />}
+          {folded ? <ChevronUpIcon /> : <ChevronDownIcon />}
         </RowButton>
       </div>
       {groups.length === 0 ? null : (
@@ -202,26 +219,64 @@ export function TerminalDrawerTitleRow({
           }}
         >
           {groups.flatMap((group) =>
-            group.terminalIds.map((terminalId) => (
-              <TerminalTab
-                key={terminalId}
-                tab={{ kind: "tool", threadRef, surfaceId: `terminal:${terminalId}` }}
-                title={labels.get(terminalId) ?? gt`Terminal`}
-                selected={terminalId === activeTerminalId}
-                inSplit={
-                  group.terminalIds.length > 1 ? (group.splitDirection ?? "horizontal") : null
-                }
-                canClose={canOperate}
-                onSelect={() => onSelect(terminalId)}
-                onClose={() => onClose(terminalId)}
-              />
-            )),
+            group.terminalIds.flatMap((id) => {
+              const terminal = terminals?.get(id);
+              if (!terminal) return [];
+              return (
+                <TerminalTab
+                  key={id}
+                  tab={{
+                    kind: "tool",
+                    threadRef: terminal.threadRef,
+                    surfaceId: `terminal:${terminal.terminalId}`,
+                  }}
+                  title={terminal.label}
+                  hint={terminal.hint}
+                  notice={terminal.notice}
+                  selected={id === activeTerminalId}
+                  inSplit={
+                    group.terminalIds.length > 1 ? (group.splitDirection ?? "horizontal") : null
+                  }
+                  canClose={canClose(id)}
+                  onSelect={() => onSelect(id)}
+                  onClose={() => onClose(id)}
+                />
+              );
+            }),
           )}
         </div>
       )}
-      <RowButton label={newLabel} disabled={!canOperate} onClick={onNew}>
-        <PlusIcon />
-      </RowButton>
+      <div className="flex shrink-0 items-center">
+        <RowButton label={newLabel} disabled={!canStart} onClick={onNew}>
+          <PlusIcon />
+        </RowButton>
+        {machines.length === 0 ? null : (
+          <Menu>
+            <SharedTooltipTrigger
+              render={
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="icon-micro"
+                      variant="ghost"
+                      aria-label={gt`New terminal on another machine`}
+                    />
+                  }
+                />
+              }
+              label={gt`New terminal on another machine`}
+            >
+              <ChevronDownIcon />
+            </SharedTooltipTrigger>
+            <DrawerMachinesPopup
+              drawerRef={drawerRef}
+              chatRef={chatRef}
+              machines={machines}
+              align="start"
+            />
+          </Menu>
+        )}
+      </div>
       {folded && isRunning ? (
         <span className="min-w-0 truncate text-sm text-muted-foreground">
           <T>still running</T>
@@ -230,23 +285,14 @@ export function TerminalDrawerTitleRow({
       <div className="ms-auto flex shrink-0 items-center">
         {folded || groups.length === 0 ? null : (
           <>
-            <RowButton label={splitLabel} disabled={!canOperate || splitDisabled} onClick={onSplit}>
+            <RowButton label={splitLabel} disabled={splitDisabled} onClick={onSplit}>
               <SquareSplitHorizontalIcon />
             </RowButton>
-            <RowButton
-              label={splitDownLabel}
-              disabled={!canOperate || splitDisabled}
-              onClick={onSplitDown}
-            >
+            <RowButton label={splitDownLabel} disabled={splitDisabled} onClick={onSplitDown}>
               <SquareSplitVerticalIcon />
             </RowButton>
           </>
         )}
-        {onHide ? (
-          <RowButton label={hideLabel} onClick={onHide}>
-            <PanelBottomCloseIcon />
-          </RowButton>
-        ) : null}
       </div>
     </div>
   );

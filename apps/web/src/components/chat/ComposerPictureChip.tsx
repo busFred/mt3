@@ -2,13 +2,17 @@ import { T, useGT } from "gt-react";
 import { type ComponentProps, use, useId, useRef, useState } from "react";
 
 import { PICTURE_WORDS_MAX_CHARS } from "@t3tools/shared/composerContextReferences";
+import { useAtomValue } from "@effect/atom-react";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { ImageChipButton } from "../contextChipParts";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
+import { picturesToDescribeAtom } from "./picturesToDescribe";
 
 export interface ComposerLabelEdits {
   readonly editable: () => boolean;
@@ -40,7 +44,14 @@ export function ComposerPictureChip({
   const gt = useGT();
   const actions = use(ComposerContextActionsContext);
   const { replacePicture } = actions;
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const [described, ...others] = useAtomValue(picturesToDescribeAtom);
+  const isCited = described === imageId;
+  const open = opened || (isCited && edits !== undefined);
+  const setOpen = (next: boolean, skipOthers = false) => {
+    setOpened(next);
+    if (isCited) appAtomRegistry.set(picturesToDescribeAtom, skipOthers ? [] : others);
+  };
   // The large picture lies over this window, which stays as it is until that one closes.
   const [enlarged, setEnlarged] = useState(false);
   const [words, setWords] = useState(label);
@@ -93,7 +104,7 @@ export function ComposerPictureChip({
               return;
             }
             if (!next && reason !== "escape-key") rename();
-            setOpen(next);
+            setOpen(next, reason === "escape-key");
           }}
         >
           <PopoverPopup
@@ -173,7 +184,11 @@ export function ComposerPictureChip({
                         />
                       }
                       side="bottom"
-                      label={gt`You can also mark the label in the text and paste another picture over it. The words stay.`}
+                      label={
+                        <InfoText
+                          info={gt`You can also mark the label in the text and paste another picture over it. The words stay.`}
+                        />
+                      }
                     >
                       <T>Replace picture…</T>
                     </SharedTooltipTrigger>

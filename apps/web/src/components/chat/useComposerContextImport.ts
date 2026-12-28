@@ -83,7 +83,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { countPreparingComposerImages, invalidatePendingSubmit } from "./preparingComposerImages";
-import type { QueuedAttachmentContextBinding } from "./composerContextUndo";
+import type {
+  QueuedAttachmentContextBinding,
+  RetainedAttachmentContextPayloads,
+} from "./composerContextUndo";
 import { matchRestorableQueuedAttachment } from "./queuedMessageEdit";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
@@ -126,6 +129,10 @@ export function useComposerContextImport(input: {
   };
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
+  readonly retainedPictures: Pick<
+    RetainedAttachmentContextPayloads,
+    "takenPictures" | "arrivingPictures"
+  >;
 }) {
   const m = useStableCallback(useMessages());
   const {
@@ -144,6 +151,7 @@ export function useComposerContextImport(input: {
     addComposerFilesToDraft,
     removedQueuedAttachments,
     onRestoreQueuedAttachment,
+    retainedPictures,
   } = input;
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
   const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
@@ -217,6 +225,7 @@ export function useComposerContextImport(input: {
     questionPreparation: ReturnType<typeof holdQuestionAttachmentPreparation> | null,
     fail: (reason: string) => void,
     addition: AttachmentAddition,
+    unnamed: boolean,
   ) => {
     const copiedFile = copiedComposerAttachmentFile(sourceEnvironmentId, record.attachmentId);
     let file = copiedFile;
@@ -264,14 +273,16 @@ export function useComposerContextImport(input: {
             ...(record.source ? { source: record.source } : {}),
           }
         : null;
+    const contextId = toKindScopedComposerContextId(record.kind, localId);
     const ownsAttachment = () => {
       // Resolving the question or setting its attachments aside ends the slot this holds.
       if (questionPreparation) return questionPreparation.owns();
+      if (unnamed || retainedPictures.takenPictures.has(contextId)) return true;
       // An annotation can own a screenshot without a separate image chip.
       const draft = getComposerDraft(composerDraftTarget);
       const references = new Set(collectInlineContextIds(draft?.prompt ?? ""));
       return (
-        references.has(toKindScopedComposerContextId(record.kind, localId)) ||
+        references.has(contextId) ||
         (record.kind === "image" &&
           references.has(previewAnnotationContextId(localId)) &&
           draft?.previewAnnotations.some((annotation) => annotation.id === localId))
@@ -282,6 +293,13 @@ export function useComposerContextImport(input: {
     // Question cleanup can move an accepted image. Prepare its saved record before publishing it.
     const serialized = stagedImage ? await serializeComposerImages([stagedImage], []) : [];
     if (stagedImage && !ownsAttachment()) return;
+    // The deletion or undo that took it can be reversed, so it waits there.
+    if (stagedImage && retainedPictures.takenPictures.has(contextId)) {
+      retainedPictures.takenPictures.set(contextId, {
+        image: stagedImage,
+      });
+      return;
+    }
     const metadata = { name: record.name, mimeType: file.type, sizeBytes: file.size };
     const allowDuplicates =
       getComposerDraft(composerDraftTarget)?.previewAnnotations.some(
@@ -369,6 +387,7 @@ export function useComposerContextImport(input: {
     record: Extract<ComposerContextRecord, { kind: "image" | "file" }>,
     localId: string,
     sourceEnvironmentId: EnvironmentId,
+    unnamed: boolean,
   ) => {
     // The chip lands in the draft immediately while these bytes are still downloading. Count
     // the transfer against its own draft so a send cannot snapshot a message whose chip has no
@@ -379,6 +398,9 @@ export function useComposerContextImport(input: {
     const questionPreparation = questionAttachmentTarget
       ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
       : null;
+    const { arrivingPictures } = retainedPictures;
+    const contextId = toKindScopedComposerContextId(record.kind, localId);
+    if (unnamed) arrivingPictures.add(contextId);
     const fail = (reason: string) => {
       invalidatePendingSubmit(attachmentTargetKey);
       toastManager.add({
@@ -396,9 +418,11 @@ export function useComposerContextImport(input: {
       questionPreparation,
       fail,
       addition,
+      unnamed,
     )
       .catch(() => fail(m(msg("Downloading it from the source failed."))))
       .finally(() => {
+        arrivingPictures.delete(contextId);
         endAttachmentAddition(addition);
         questionPreparation?.release();
         releaseRequests?.();
@@ -409,6 +433,7 @@ export function useComposerContextImport(input: {
     records: ReadonlyArray<ComposerContextRecord>,
     sourceEnvironmentId: EnvironmentId | null,
     threadDraftTarget = attachmentDraftTarget,
+    unnamed: ReadonlySet<string> = new Set(),
   ): ReadonlyMap<string, string> => {
     const rewritten = new Map<string, string>();
     const dependentAttachmentLocalIds = new Map<string, string>();
@@ -589,7 +614,12 @@ export function useComposerContextImport(input: {
           }
           const localId = dependentAttachmentLocalIds.get(record.contextId) ?? randomUUID();
           rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, localId));
-          void importAttachmentRecord(record, localId, sourceEnvironmentId);
+          void importAttachmentRecord(
+            record,
+            localId,
+            sourceEnvironmentId,
+            unnamed.has(record.contextId),
+          );
           break;
         }
         default:
@@ -600,8 +630,9 @@ export function useComposerContextImport(input: {
   };
   const importContextFragment = (
     fragment: ComposerContextClipboardFragment,
+    unnamed?: ReadonlySet<string>,
   ): ReadonlyMap<string, string> =>
-    importContextRecords(fragment.records, fragment.source.environmentId);
+    importContextRecords(fragment.records, fragment.source.environmentId, undefined, unnamed);
   const importContextFragmentStable = useStableCallback(importContextFragment);
 
   return {

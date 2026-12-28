@@ -23,6 +23,7 @@ import {
   replaceComposerContextReferences,
   collectComposerContextReferences,
   formatComposerContextReference,
+  machineFileCopyIds,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { memo, use, useState, type ReactNode } from "react";
@@ -95,6 +96,7 @@ import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { AnsweredCardButton } from "./AnsweredCard";
 import { CarriedMessages } from "./CarriedMessages";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessageReplyButton } from "./MessageReplyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -119,6 +121,7 @@ import {
   resolvePreviewAnnotationImage,
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
+import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useTimelineRowState } from "./timelineRowState";
 import { hoverPreviewProps } from "../media/hoverPreview";
@@ -712,7 +715,10 @@ function UserTimelineRow({
     previewUrlsById.get(attachment.id),
   );
   const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
-  const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
+  const copyIds = machineFileCopyIds(row.message.context?.records);
+  const userFiles = (row.message.attachments ?? [])
+    .filter(isFileAttachment)
+    .filter(({ id }) => !copyIds.has(id));
   const userVideos = userFiles.filter(isVideoAttachment);
   const userAudio = userFiles.filter(
     (file) =>
@@ -1185,6 +1191,9 @@ function UserTimelineRow({
             variant="ghost"
           />
         )}
+        {row.projectedItem && !folded ? (
+          <MessageReplyButton message={row.message} itemId={row.projectedItem.sourceItemId} />
+        ) : null}
         {promptLink !== null && (
           <MessageCopyButton
             text={promptLink}
@@ -1424,9 +1433,10 @@ function UserTimelineRow({
                 <CarriedMessages
                   messages={carried}
                   renderText={(text) => (
-                    <div data-thread-find-text="true">
+                    <div data-thread-find-text="true" onCopyCapture={onBodyCopyCapture}>
                       <UserMessageBody
                         text={text}
+                        renderContextReference={renderContextReference}
                         skills={ctx.skills}
                         markdownCwd={ctx.markdownCwd}
                       />
@@ -1505,15 +1515,19 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
     <SharedTooltipTrigger
       render={<div className={className} data-user-message-intent={intent} />}
       label={
-        unread
-          ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
-          : cancelled
-            ? gt`Stopped before the agent confirmed reading this. It may not have been delivered.`
-            : failed
-              ? gt`Not sent`
-              : intent === "promoted_queued_to_steer"
-                ? gt`Originally queued, then promoted to steer the active turn`
-                : gt`Steered the active turn`
+        <InfoText
+          info={
+            unread
+              ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
+              : cancelled
+                ? gt`Stopped before the agent confirmed reading this. It may not have been delivered.`
+                : failed
+                  ? gt`Not sent`
+                  : intent === "promoted_queued_to_steer"
+                    ? gt`Originally queued, then promoted to steer the active turn`
+                    : gt`Steered the active turn`
+          }
+        />
       }
     >
       <Redo2Icon aria-hidden="true" className="size-3" />

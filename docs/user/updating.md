@@ -43,13 +43,13 @@ Each server checks npm/Homebrew/pnpm using its own local registry and proxy sett
 
 ## Update providers
 
-Open an agent in **Settings → Agents → Accounts and models** and click **Update**, or update several at once with **Settings → Updates → Choose what to update**. Running chats keep using their current CLI until they end. Only a Codex you installed yourself, for example with npm, waits: its update stops with a message while a Codex chat runs. New sessions and model catalogs refresh automatically. (**Look for agent updates** in **Settings → Updates** must be enabled to fetch model catalog updates.)
+Open an agent in **Settings → Agents / Providers → Accounts and models** and click **Update**, or update several at once with **Settings → Updates → Choose what to update**. Running chats keep using their current CLI until they end. Only a Codex you installed yourself, for example with npm, waits: its update stops with a message while a Codex chat runs. New sessions and model catalogs refresh automatically. (**Look for agent updates** in **Settings → Updates** must be enabled to fetch model catalog updates.)
 
 Turn on **Install them automatically** in **Settings → Updates** to install compatible updates when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires **Look for agent updates**).
 
 ## Mobile updates
 
-- Update connected environments and providers from **Settings → Environments** on mobile. An account's own page in **Settings → Agents → Accounts and models** can also install a recommended version and copy the update command, and **Update all** at the top of **Providers** updates every provider that is behind on the environments you have selected. It leaves out environments you can only view and installations T3 Code can't update itself, and it is hidden while a project is selected.
+- Update connected environments and providers from **Settings → Environments** on mobile. An account's own page in **Settings → Agents / Providers → Accounts and models** can also install a recommended version and copy the update command, and **Update all** at the top of **Providers** updates every provider that is behind on the environments you have selected. It leaves out environments you can only view and installations T3 Code can't update itself, and it is hidden while a project is selected.
 - Update the mobile app via the App Store or Google Play (background over-the-air updates apply on next app switch and preserve drafts/queued messages).
 - When a newer store release has been out for about half a day and your device has not installed it, the thread list shows **Update available**. Dismissing it hides that release; **Settings → About** keeps the link.
 

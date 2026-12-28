@@ -865,6 +865,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     min-width: 0;
     padding-inline: 0.35em;
   }
+
+  /* The user's own words are part of the sentence, so they break over lines as it does. */
+  &[data-runs-on] {
+    display: inline;
+    box-decoration-break: clone;
+    cursor: pointer;
+
+    & > .picture-number,
+    & > .picture-label-name,
+    & [data-slot="context-chip-label"] {
+      display: inline;
+    }
+
+    [data-composer-chip-selected] > & {
+      background: color-mix(in srgb, Highlight 30%, var(--picture-surface));
+    }
+  }
 }
 
 /* The border of the message box around a picture, which stands on the lightest surface. */
@@ -3060,6 +3077,12 @@ code {
   display: none;
 }
 
+/* The Markdown of a link drawn as its words. Without a box, Home could not reach a line that
+   starts with one. */
+.composer-link-source {
+  font-size: 0;
+}
+
 /* Chromium paints the caret before a wrapped chip on the chip's line. An empty
    inline box keeps it beside the preceding text. Selected chips need a single
    box for their outline or range highlight. */
@@ -3566,9 +3589,21 @@ code {
   --primary-foreground: var(--background);
 
   [data-slot="textarea-control"] {
-    background-color: var(--workbench-composer-background, var(--background));
     color: var(--workbench-composer-foreground, var(--contrast-foreground));
     box-shadow: none;
+  }
+}
+
+/* A box one writes in has the color of the page and of VS Code's editor, never a brighter one. */
+:root[data-layout-mode="vscode"] {
+  [data-slot="composer-shell"],
+  [data-slot="composer-answer-slot"] {
+    --chat-composer-glass-surface: var(--background);
+  }
+
+  [data-citation-comment-editor] textarea,
+  :is([data-question-options], [data-picture-label]) [data-slot="textarea-control"] {
+    background-color: var(--background);
   }
 }
 
@@ -3600,28 +3635,39 @@ code {
 }
 
 /*
- * While a question waits, one line goes round what the user is writing: the question, the Answer tab
- * and the box in yellow, or the My message tab and the box in the accent color. The tool row stays
- * outside, and the open tab has a bold upper edge and no line below it.
+ * While a question waits, a line goes round what the user is writing: the box and its open tab, like
+ * the character 凸, in yellow for the answer and in the accent color for the own message. The tool
+ * row and the other tab stay outside. The question is a box of its own, clearly apart, as two lines
+ * side by side look like a mistake.
  */
 :root[data-layout-mode="vscode"] [data-slot="composer-shell"] {
+  form > [data-slot="composer-banner-attachment"]:has([data-question-card]) {
+    --chat-composer-drawer-inset: 0px;
+
+    /* The stash button beside it stays on the box, so the row's own overlap stays. */
+    & [data-slot="composer-banner-attachment"]:has([data-question-card]) {
+      margin-bottom: calc(1rem + 1px + var(--spacing) * 3);
+    }
+  }
+
   [data-composer-banner-surface]:has([data-question-card]) {
     &::before {
       border: 2px solid var(--attention-edge) !important;
+      mask-image: none;
     }
 
     &::after {
-      box-sizing: border-box;
-      height: calc(
-        var(--chat-composer-attachment-overlap) - var(--composer-banner-padding-block) + 2px
-      );
-      margin-inline: calc(-1 * var(--spacing));
-      border-top: 2px solid var(--attention-edge);
+      display: none;
     }
 
     [data-question-title] {
       border-width: 2px 2px 1px;
     }
+  }
+
+  /* Its window is open: a yellow line that looks out from behind it belongs to nothing. */
+  [data-composer-banner-surface]:has([data-question-large]) {
+    --attention-edge: var(--contrast-border);
   }
 }
 
@@ -3649,9 +3695,9 @@ code {
       position: relative;
       z-index: 1;
       height: auto;
-      margin-bottom: -2px;
+      margin-block: -1px -2px;
       border: solid var(--box-line);
-      border-width: 6px 2px 0;
+      border-width: 2px 2px 0;
       background-color: var(--chat-composer-glass-surface);
       color: var(--contrast-foreground);
     }
@@ -3659,23 +3705,25 @@ code {
 
   [data-outlined="message"] {
     --box-line: var(--primary);
+
+    /* The open tab is the last one, so its line is the row's edge. */
+    [data-composer-format-bar] {
+      border-inline-end-width: 0;
+    }
   }
 }
 
-:root[data-layout-mode="vscode"]
-  [data-slot="composer-shell"]
-  [data-outlined="answer"]
-  [data-composer-answer-tab][aria-selected="true"] {
-  margin-top: -3px;
-  border-top-width: 9px;
-}
-
-[data-composer-format-bar] {
+:is([data-composer-format-bar], [data-mention-filter-row]) {
   border-color: var(--chat-composer-contrast-outline);
-  background-color: color-mix(in srgb, var(--foreground) 5%, transparent);
+  /* Solid, as the line round what one writes passes under it. */
+  background-color: color-mix(
+    in srgb,
+    var(--foreground) 5%,
+    var(--chat-composer-glass-surface, var(--background))
+  );
 }
 
-/* Under what divides the session list: the row of its tabs, Workspaces and a workspace's name. */
+/* Under what divides the session list: Projects, Workspaces and a workspace's name. */
 @utility sidebar-divider-ground {
   --divider-ink: color-mix(
     in oklab,
@@ -3715,11 +3763,13 @@ code {
   }
 }
 
-/* An imported VS Code theme colors the tabs, the bar over them and the message box itself. */
+/*
+ * An imported VS Code theme colors the tabs, the bar over them and the message box itself. A tab
+ * that is not open takes the color of its bar: the theme's own can stand out more than the open one.
+ */
 :root[data-layout-mode="vscode"][data-workbench-colors] {
   [data-slot="composer-shell"],
   [data-slot="composer-answer-slot"] {
-    --chat-composer-glass-surface: var(--workbench-composer-background);
     --chat-composer-outline: var(--workbench-composer-border, var(--app-theme-toolbar-border));
     --chat-composer-highlight: transparent;
   }
@@ -3752,7 +3802,7 @@ code {
     color: var(--contrast-foreground);
   }
 
-  [data-composer-format-bar] {
+  :is([data-composer-format-bar], [data-mention-filter-row]) {
     --contrast-foreground: color-mix(
       in oklab,
       color-mix(
@@ -3780,14 +3830,11 @@ code {
   }
 
   [data-terminal-drawer-tab] {
-    background-color: var(--workbench-tab-inactive-background);
-    color: var(--workbench-tab-inactive-foreground);
+    background-color: transparent;
+    color: var(--contrast-foreground);
 
     &:hover {
-      background-color: var(
-        --workbench-tab-hover-background,
-        var(--workbench-tab-inactive-background)
-      );
+      background-color: var(--workbench-tab-hover-background, transparent);
     }
 
     &:has([aria-selected="true"]) {
@@ -3811,35 +3858,32 @@ code {
 
   [data-chat-pane-tab]:not([data-needs-you]),
   [data-chat-pane-tabs] > [role="group"] > button:not([data-needs-you]) {
-    background-color: var(--workbench-tab-inactive-background);
+    background-color: transparent;
     color: var(--workbench-tab-inactive-foreground);
   }
 
   [data-chat-pane-tab]:not([data-needs-you]):hover,
   [data-chat-pane-tabs] > [role="group"] > button:not([data-needs-you]):hover {
-    background-color: var(
-      --workbench-tab-hover-background,
-      var(--workbench-tab-inactive-background)
-    );
+    background-color: var(--workbench-tab-hover-background, transparent);
   }
 
   [data-chat-pane-tab] button {
     color: inherit;
   }
 
-  :is([data-sidebar-list-tab], [data-composer-answer-tab]) {
-    background-color: var(--workbench-tab-inactive-background);
-    color: var(--workbench-tab-inactive-foreground);
+  :is([data-composer-answer-tab], [data-mention-filter-tab]) {
+    background-color: transparent;
+    color: var(--contrast-foreground);
   }
 
-  :is([data-sidebar-list-tab], [data-composer-answer-tab]):hover {
-    background-color: var(
-      --workbench-tab-hover-background,
-      var(--workbench-tab-inactive-background)
-    );
+  :is([data-composer-answer-tab], [data-mention-filter-tab]):hover {
+    background-color: var(--workbench-tab-hover-background, transparent);
   }
 
-  :is([data-sidebar-list-tab], [data-composer-answer-tab])[aria-selected="true"] {
+  :is([data-composer-answer-tab], [data-mention-filter-tab]):is(
+    [aria-selected="true"],
+    [aria-pressed="true"]
+  ) {
     border-top-color: var(--workbench-tab-active-border-top, var(--primary));
     background-color: var(--workbench-tab-active-background);
     color: var(--workbench-tab-active-foreground);
@@ -3852,6 +3896,17 @@ code {
       inset 0 1px var(--workbench-tab-active-border-top, transparent),
       inset 0 -1px var(--workbench-tab-active-border, transparent);
   }
+}
+
+/* The handle of a hidden session list floats, and never over the row of the window's terminals. */
+[data-window-terminal-bar]:not([inert], [data-terminals-elsewhere] + *) [data-terminal-title-row],
+[data-terminals-elsewhere] {
+  anchor-name: --terminal-row;
+}
+
+[data-frame-bar-track] {
+  bottom: 1.75rem;
+  bottom: calc(anchor(--terminal-row top, 1.5rem) + 0.25rem);
 }
 
 /* Some of the strip's ground, or the mark would touch the X of the tab it stands over. */

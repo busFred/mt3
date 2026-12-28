@@ -21,6 +21,8 @@ const VIA_SEPARATOR = " · via ";
 export interface MachineSource {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  /** What the computer calls itself, which its links went by before the user named it. */
+  readonly hostname: string | undefined;
   readonly kind: EnvironmentMachineKind | null;
   readonly online: boolean;
   /** The computer whose own desktop app this client is. */
@@ -63,7 +65,7 @@ export interface ComputerClient {
 
 /**
  * A link's sign-in on a machine. Any machine can say that one is its own, so that never hides a
- * sign-in: it is only said beside it.
+ * sign-in: it is listed under the machine that says so, or as one of an unknown machine.
  */
 export interface LinkSignIn {
   readonly environmentId: EnvironmentId;
@@ -72,12 +74,17 @@ export interface LinkSignIn {
   readonly saysFrom: string;
   /** The machine that says it is its own; null when none does. */
   readonly claimedBy: { readonly environmentId: EnvironmentId; readonly label: string } | null;
+  /** The computer it is listed under; null when it fits none. */
+  readonly under: EnvironmentId | null;
+  /** The computer that claims it goes by the name the link gave. */
+  readonly nameFits: boolean;
 }
 
 export interface ComputerRow {
   readonly type: "computer";
   readonly environmentId: EnvironmentId;
   readonly name: string;
+  readonly hostname: string | undefined;
   readonly kind: EnvironmentMachineKind | null;
   readonly online: boolean;
   readonly thisComputer: boolean;
@@ -266,6 +273,7 @@ export function buildMachineList(input: {
       type: "computer",
       environmentId: source.environmentId,
       name: source.label,
+      hostname: source.hostname,
       kind: source.kind,
       online: source.online,
       thisComputer: source.thisComputer,
@@ -278,6 +286,7 @@ export function buildMachineList(input: {
       type: "computer",
       environmentId: link.environmentId,
       name: link.label,
+      hostname: undefined,
       kind: null,
       online: link.status === "reachable",
       thisComputer: false,
@@ -352,6 +361,8 @@ export function buildMachineList(input: {
         : [],
     );
   });
+  const goesBy = (computer: Omit<ComputerRow, "clients">, name: string) =>
+    computer.name === name || computer.hostname === name;
   const links = sources.flatMap((source) => {
     const owners = linkSessionOwners(sources, source.environmentId);
     return (source.access?.clientSessions ?? []).flatMap((session): LinkSignIn[] => {
@@ -362,14 +373,40 @@ export function buildMachineList(input: {
         owners.has(session.sessionId) && claimer !== undefined
           ? { environmentId: claimer.environmentId, label: claimer.name }
           : null;
-      return [{ environmentId: source.environmentId, session, saysFrom, claimedBy }];
+      const nameFits = claimedBy !== null && claimer !== undefined && goesBy(claimer, saysFrom);
+      // One that goes by another computer's name is not taken on the claimer's word.
+      const named = nameFits
+        ? claimer
+        : [...computers.values()].find((computer) => goesBy(computer, saysFrom));
+      const under =
+        named === undefined
+          ? claimedBy
+          : claimedBy === null || claimedBy.environmentId === named.environmentId
+            ? named
+            : null;
+      return [
+        {
+          environmentId: source.environmentId,
+          session,
+          saysFrom,
+          claimedBy,
+          under: under?.environmentId ?? null,
+          nameFits,
+        },
+      ];
     });
   });
   return { rows: [...rows, ...clientRows], links, outsideAgents };
 }
 
-/** Whether a link sign-in needs a look: no machine says it is its own, or one by another name does. */
-export const isStrayLink = ({ saysFrom, claimedBy }: LinkSignIn) => claimedBy?.label !== saysFrom;
+/** Goes by `name`, and no computer it could be listed under says it is its own. */
+export const isLooseLink = (link: LinkSignIn, name: string) =>
+  link.saysFrom === name && (link.claimedBy === null || link.under === null);
+
+/** The names of link sign-ins that fit no computer in the list. */
+export const unknownLinkNames = (links: ReadonlyArray<LinkSignIn>) => [
+  ...new Set(links.filter(({ under }) => under === null).map(({ saysFrom }) => saysFrom)),
+];
 
 const words = (text: string) =>
   text

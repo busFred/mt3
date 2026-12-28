@@ -13,6 +13,7 @@ import type {
 import {
   type ChatAttachment as ContractChatAttachment,
   type ChatFileAttachment,
+  type ChatImageAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -82,10 +83,14 @@ import { createPortal, flushSync } from "react-dom";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import {
   environmentContextRecord,
+  machineFileContextRecord,
   formatComposerContextReference,
   threadContextRecord,
   toKindScopedComposerContextId,
+  collectComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useOpenLink } from "~/browser/useOpenLink";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
   collectInlineContextIds,
@@ -109,6 +114,7 @@ import {
   terminalContextRecord,
   threadContextReference,
   environmentContextReference,
+  imageContextReference,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { readThreadShell } from "~/state/entities";
@@ -177,6 +183,7 @@ import {
 } from "../../questionAttachments";
 import { questionDraftKey, usePendingUserInputAnswers } from "../../questionAnswers";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { picturesToDescribeAtom } from "./picturesToDescribe";
 import { projectEnvironment } from "../../state/projects";
 import {
   canFallbackLocalFileToPath,
@@ -240,11 +247,16 @@ import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
+import type { DraftPictureMove } from "@t3tools/client-runtime/composer-editor/draft-pictures";
+import type { ComposerHistoryStep } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
+  type ComposerTextChange,
+  movePictures,
   type QueuedAttachmentContextBinding,
   reconcileAttachmentContextReferences,
   retireReplacedPictures,
+  unnamedPictureIds,
   useRetainedContextPayloads,
 } from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
@@ -482,7 +494,12 @@ export interface ChatComposerHandle {
   attachFilesToThread: (
     threadRef: ScopedThreadRef,
     files: File[],
-    options?: { readonly focus?: boolean; readonly reservedDraftKey?: string },
+    options?: {
+      readonly focus?: boolean;
+      readonly reservedDraftKey?: string;
+      /** Opens the window for the description of the added picture. */
+      readonly describe?: boolean;
+    },
   ) => Promise<boolean> | null;
   getAttachmentTargetKey: () => string;
   /** The largest such file `threadRef`'s composer stages, or why it can't; null for another thread. */
@@ -1087,6 +1104,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const nonPersistedComposerImageIds = attachmentDraft.nonPersistedImageIds;
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
   const openPrLink = useOpenPrLink(routeThreadRef);
+  const openLink = useOpenLink(routeThreadRef);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
   const previewFile = composerFiles.find((file) => file.id === previewFileId);
   const expandComposerImage = (imageId: string) => {
@@ -1133,6 +1151,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           },
         }
       : {}),
+    openLink: (event: React.MouseEvent<HTMLElement>, url: string) => {
+      void openLink(url, { event }).catch((error: unknown) => {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not open the link`,
+          description: thrownErrorMessage(error, m) ?? gt`The request failed.`,
+        });
+      });
+    },
     openMention: (path: string) => useRightPanelStore.getState().openFile(routeThreadRef, path),
     expandVideo: (fileId: string) => {
       const file = composerFiles.find((candidate) => candidate.id === fileId);
@@ -1670,12 +1697,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     settledTrigger: settledComposerTrigger,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
+    mentionFilterRow,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
     linkedEnvironments,
     gitCwd,
     activeThreadId,
+    activeProjectId,
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
@@ -1885,8 +1914,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
-  const buildContextClipboardFragment = (contextIds: ReadonlyArray<string>): string | null => {
+  const cutTakes = {
+    named: settings.composerCutTakesPictures && settings.composerCutTakesNamedPictures,
+    unnamed: settings.composerCutTakesPictures && settings.composerCutTakesUnnamedPictures,
+  };
+  const queuedAttachmentBindings = (activeEditingQueuedAttachments ?? []).map(
+    ({ attachment, contextIds }) => ({ attachment, contextIds: contextIds ?? [] }),
+  );
+  const buildContextClipboardFragment = (
+    contextIds: ReadonlyArray<string>,
+    everything = false,
+  ): string | null => {
     const wanted = new Set(contextIds);
+    const addsUnnamed = everything && cutTakes.unnamed;
+    if (addsUnnamed) {
+      for (const image of standaloneComposerImages) {
+        const contextId = toKindScopedComposerContextId("image", image.id);
+        if (!contextIdsInNotes.includes(contextId)) wanted.add(contextId);
+      }
+    }
     const copiedFiles = new Map<string, File>();
     for (const annotation of composerPreviewAnnotations) {
       if (
@@ -1927,9 +1973,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           if (attachment.file) copiedFiles.set(record.attachmentId, attachment.file);
           return [record];
         }),
-      ...(activeEditingQueuedAttachments ?? []).flatMap(({ attachment, contextIds }) => {
+      ...queuedAttachmentBindings.flatMap(({ attachment, contextIds }) => {
         if (!isQueuedImageAttachment(attachment) && !isQueuedFileAttachment(attachment)) return [];
-        return (contextIds ?? [])
+        if (
+          addsUnnamed &&
+          isQueuedImageAttachment(attachment) &&
+          !contextIds.some((contextId) => wanted.has(contextId))
+        ) {
+          return [attachmentContextRecord({ attachment, attachmentId: attachment.id })];
+        }
+        return contextIds
           .filter((contextId) => wanted.has(contextId))
           .map((contextId) =>
             attachmentContextRecord({
@@ -1980,8 +2033,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const saveComposerImageEditStable = useStableCallback(saveComposerImageEdit);
   // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
   const expandImageStable = useStableCallback(expandComposerImage);
-  const pictureNumbers = useComposerPictureNumbers(attachmentDraftTarget, standaloneComposerImages);
+  const pictureNumbers = useComposerPictureNumbers(attachmentDraftTarget, [
+    ...(activeEditingQueuedAttachments ?? []).flatMap(({ attachment, contextIds }) =>
+      isQueuedImageAttachment(attachment)
+        ? [{ id: attachment.id, source: attachment.source, contextIds: contextIds ?? [] }]
+        : [],
+    ),
+    ...standaloneComposerImages,
+  ]);
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
+  const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
   const {
     loadThreadTranscript,
     countReservedAttachments,
@@ -2005,6 +2066,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     addComposerFilesToDraft,
     removedQueuedAttachments: activeRemovedEditingQueuedAttachments,
     onRestoreQueuedAttachment: onRestoreEditingQueuedAttachment,
+    retainedPictures: retainedContextPayloads,
   });
 
   const answeringPendingQuestion = activePendingProgress !== null;
@@ -2232,8 +2294,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     syncComposerDraftPersistedAttachments,
   ]);
 
-  const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
-
   const swapPictures = ({
     imagesToRemove,
     imagesToRestore,
@@ -2241,12 +2301,57 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ReturnType<typeof reconcileAttachmentContextReferences>,
     "imagesToRemove" | "imagesToRestore"
   >) => {
-    for (const imageId of imagesToRemove) removeComposerImageFromDraft(imageId);
+    // The server keeps the upload until it expires: a cut picture can be pasted in another window.
+    for (const imageId of imagesToRemove) removeComposerDraftImage(attachmentDraftTarget, imageId);
     if (imagesToRestore.length === 0) return;
     addComposerDraftImages(attachmentDraftTarget, imagesToRestore.map(cloneComposerImageForRetry), {
       allowDuplicates: true,
     });
   };
+  const swapFiles = ({
+    filesToRemove,
+    filesToRestore,
+  }: Pick<
+    ReturnType<typeof reconcileAttachmentContextReferences>,
+    "filesToRemove" | "filesToRestore"
+  >) => {
+    for (const fileId of filesToRemove) removeComposerDraftFile(attachmentDraftTarget, fileId);
+    if (filesToRestore.length > 0) addComposerDraftFiles(attachmentDraftTarget, filesToRestore);
+  };
+  const readUnnamedPicturesStable = useStableCallback(() =>
+    cutTakes.unnamed
+      ? unnamedPictureIds({
+          images: standaloneComposerImages,
+          queued: queuedAttachmentBindings,
+          namedContextIds: new Set([
+            ...(isLiteralPendingAnswer ? [] : collectInlineContextIds(promptRef.current)),
+            ...contextIdsInNotes,
+          ]),
+          arriving: retainedContextPayloads.arrivingPictures,
+        })
+      : [],
+  );
+  const onMovePicturesStable = useStableCallback((move: DraftPictureMove) => {
+    const changes = movePictures({
+      move,
+      imagesIn: (target) => getComposerDraft(target)?.images ?? [],
+      queued: queuedAttachmentBindings,
+      removedQueued: activeRemovedEditingQueuedAttachments ?? [],
+      taken: retainedContextPayloads.takenPictures,
+      homes: retainedContextPayloads.pictureHomes,
+      target: attachmentDraftTarget,
+    });
+    for (const { id, target } of changes.imagesToRemove) removeComposerDraftImage(target, id);
+    for (const { image, target } of changes.imagesToRestore) {
+      const shown = image.previewUrl
+        ? cloneComposerImageForRetry(image)
+        : { ...image, previewUrl: URL.createObjectURL(image.file) };
+      addComposerDraftImages(target, [shown], { allowDuplicates: true });
+    }
+    for (const id of changes.queuedIdsToRemove) onRemoveEditingQueuedAttachment(id);
+    for (const attachment of changes.queuedToRestore)
+      onRestoreEditingQueuedAttachment?.(attachment);
+  });
   const onPromptChange = (
     nextPrompt: string,
     nextCursor: number,
@@ -2254,8 +2359,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     cursorAdjacentToMention: boolean,
     contextIds: string[],
     textChanged: boolean,
-    fromHistory = false,
+    history?: ComposerHistoryStep,
   ) => {
+    const change: ComposerTextChange = {
+      before: promptRef.current,
+      after: nextPrompt,
+      history,
+      named: cutTakes.named,
+    };
     refreshWorkspaceSnapshotOnTyping();
     const updateTrigger = () => {
       if (textChanged) {
@@ -2276,20 +2387,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         expandedCursor,
         cursorAdjacentToMention,
       );
-      if (fromHistory) {
-        swapPictures(
-          reconcileAttachmentContextReferences({
-            referencedContextIds: new Set(contextIds),
-            files: [],
-            queuedAttachments: [],
-            removedQueuedAttachments: [],
-            fromHistory,
-            images: composerImages,
-            previewAnnotations: [],
-            retained: retainedContextPayloads,
-          }),
-        );
-      }
+      if (!textChanged || isLiteralPendingAnswer) return;
+      const changes = reconcileAttachmentContextReferences({
+        referencedContextIds: new Set([...contextIds, ...contextIdsInNotes]),
+        files: composerFiles,
+        keepsUnnamedFiles: true,
+        change,
+        images: composerImages,
+        previewAnnotations: [],
+        retained: retainedContextPayloads,
+      });
+      swapPictures(changes);
+      swapFiles(changes);
       return;
     }
     onTypingGuardDraftChange();
@@ -2392,14 +2501,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const attachmentChanges = reconcileAttachmentContextReferences({
       referencedContextIds: new Set([...referenced, ...contextIdsInNotes]),
       files: composerFiles,
-      queuedAttachments: (activeEditingQueuedAttachments ?? []).map(
-        ({ attachment, contextIds }) => ({
-          attachment,
-          contextIds: contextIds ?? [],
-        }),
-      ),
+      queuedAttachments: queuedAttachmentBindings,
       removedQueuedAttachments: activeRemovedEditingQueuedAttachments ?? [],
-      fromHistory,
+      change,
       images: composerImages,
       previewAnnotations: composerPreviewAnnotations,
       retained: retainedContextPayloads,
@@ -2414,12 +2518,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         appendReference: false,
       });
     }
-    for (const fileId of attachmentChanges.filesToRemove) {
-      removeComposerDraftFile(attachmentDraftTarget, fileId);
-    }
-    if (attachmentChanges.filesToRestore.length > 0) {
-      addComposerDraftFiles(attachmentDraftTarget, attachmentChanges.filesToRestore);
-    }
+    swapFiles(attachmentChanges);
     for (const attachmentId of attachmentChanges.queuedAttachmentIdsToRemove) {
       onRemoveEditingQueuedAttachment(attachmentId);
     }
@@ -2428,8 +2527,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const onPromptChangeStable = useStableCallback(onPromptChange);
-  const onNoteHistoryStable = useStableCallback(
-    (...[before, contextIds]: Parameters<OptionNoteTools["onHistory"]>) =>
+  const onNoteTextChangeStable = useStableCallback(
+    (...[before, after, contextIds, history]: Parameters<OptionNoteTools["onTextChange"]>) =>
       swapPictures(
         reconcileAttachmentContextReferences({
           referencedContextIds: new Set([
@@ -2440,9 +2539,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ),
           ]),
           files: [],
-          queuedAttachments: [],
-          removedQueuedAttachments: [],
-          fromHistory: true,
+          change: { before, after, history, named: cutTakes.named },
           images: composerImages,
           previewAnnotations: [],
           retained: retainedContextPayloads,
@@ -2896,6 +2993,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         setComposerHighlightedItemId(null);
     },
   );
+  const onMentionQueryStable = useStableCallback((query: string) => {
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    if (trigger?.kind !== "path") return;
+    const replacement = `@${query}`;
+    const rangeEnd = extendReplacementRangeForTrailingSpace(
+      snapshot.value,
+      trigger.rangeEnd,
+      replacement,
+    );
+    applyPromptReplacement(trigger.rangeStart, rangeEnd, replacement, {
+      expectedText: snapshot.value.slice(trigger.rangeStart, rangeEnd),
+    });
+    setComposerHighlightedItemId(null);
+  });
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (speechInput.freezesEditor || composerSelectLockRef.current) return;
     composerSelectLockRef.current = true;
@@ -2906,10 +3017,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       item.run();
       return;
     }
+    if (item.type === "filter") {
+      onMentionQueryStable(item.query);
+      return;
+    }
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
     if (item.type === "path") {
-      if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
+      const { environmentId: searchedId, cwd: searchedCwd } = item.onMachine ?? {
+        environmentId,
+        cwd: gitCwd,
+      };
+      if (!isPathSuggestionCurrent(item.searchTarget, trigger, searchedId, searchedCwd)) return;
       if (item.elsewhere) {
         item.elsewhere.add({
           target: composerDraftTarget,
@@ -2918,7 +3037,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
         return;
       }
-      const replacement = `${serializeComposerFileLink(item.path)} `;
+      const machineFile = item.onMachine
+        ? machineFileContextRecord(item.onMachine.environmentId, {
+            cwd: item.onMachine.cwd,
+            path: item.path,
+            kind: item.pathKind,
+            machine: item.onMachine.label,
+          })
+        : null;
+      const replacement = machineFile
+        ? `${formatInlineContextReference(environmentContextReference(machineFile))} `
+        : `${serializeComposerFileLink(item.path)} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,
@@ -2928,6 +3057,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
       });
       if (applied) {
+        if (machineFile) {
+          addComposerDraftEnvironmentContexts(composerDraftTarget, [machineFile], {
+            appendReference: false,
+          });
+        }
         setComposerHighlightedItemId(null);
       }
       return;
@@ -3166,6 +3300,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setComposerHighlightedSearchKey(composerMenuSearchKey);
   };
   const onComposerMenuItemHighlightedStable = useStableCallback(onComposerMenuItemHighlighted);
+  const onRefocusEditorStable = useStableCallback(() => composerEditorRef.current?.focus());
   const onDismissComposerMenuStable = useStableCallback(() => {
     dismissComposerTrigger(composerTrigger);
   });
@@ -3913,8 +4048,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const switchToOrFromAnswer = useStableCallback(() => {
     if (toggleableRequestId !== null) toggleQuestion(toggleableRequestId);
   });
+  // In the question's own window there is only the answer to write; folding it leads to the message.
   const answerSwitch =
-    toggleableRequestId !== null && (activePendingUserInput !== null || canOperateThread)
+    answerSlot === null &&
+    toggleableRequestId !== null &&
+    (activePendingUserInput !== null || canOperateThread)
       ? { isOpen: activePendingUserInput !== null, onSwitch: switchToOrFromAnswer }
       : null;
   const toggleQuestionByKey = useStableCallback((event: KeyboardEvent) => {
@@ -3995,7 +4133,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return false;
     }
     if (options?.clipboardPaste) {
-      text = importPastedComposerText(options.clipboardPaste, importContextFragment);
+      const imported = importPastedComposerText(options.clipboardPaste, importContextFragment);
+      text = imported.text;
+      composerEditorRef.current?.notePictures(imported.pictureIds, true);
     }
     const prompt = promptRef.current;
     const cursor =
@@ -4026,16 +4166,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
 
-  const retirePictures = (
-    replaced: ReadonlyArray<string>,
-    added: ReadonlyArray<ComposerContextReference>,
-  ) => {
+  const retirePictures = (replaced: ReadonlyArray<string>) => {
     const inNotes = new Set(
       Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
     );
     const { images, queuedIds } = retireReplacedPictures({
       replaced: replaced.filter((contextId) => !inNotes.has(contextId)),
-      added,
       prompt: promptRef.current,
       images: composerImagesRef.current,
       queued: activeEditingQueuedAttachments ?? [],
@@ -4049,15 +4185,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selection?: { start: number; end: number },
     pendingInsertion?: ComposerAttachmentInsertion,
     focus = true,
+    arrive = true,
   ): boolean => {
     if (references.length === 0) return false;
+    const newPictureIds = arrive
+      ? references.filter(({ kind }) => kind === "image").map(({ contextId }) => contextId)
+      : [];
     // A file stays beside an answer, and so does what ends up in another draft by now. Falling
     // back to the thread prompt would hide it behind a reference the question never shows.
     if (questionAttachmentTarget) {
       if (isLiteralPendingAnswer || references.some(({ kind }) => kind !== "image")) return false;
       if (attachmentTargetKeyRef.current !== attachmentTargetKey) return false;
-      if (!pendingInsertion?.insert(references)) return false;
-      retirePictures(pendingInsertion.replacedPictures(), references);
+      if (!pendingInsertion?.insert(references, arrive)) return false;
+      retirePictures(pendingInsertion.replacedPictures());
       return true;
     }
     return insertAttachmentReferencesForDraft({
@@ -4065,10 +4205,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       liveAttachmentTargetKey: attachmentTargetKeyRef.current,
       references,
       insertReferences: () => {
-        if (pendingInsertion?.insert(references)) {
-          retirePictures(pendingInsertion.replacedPictures(), references);
+        if (pendingInsertion?.insert(references, arrive)) {
+          retirePictures(pendingInsertion.replacedPictures());
           return true;
         }
+        composerEditorRef.current?.notePictures(newPictureIds, true);
         if (selection) {
           const edit = inlineContextReferenceReplacement(promptRef.current, selection, references);
           return applyPromptReplacementStable(edit.start, edit.end, edit.text, {
@@ -4087,6 +4228,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     });
   };
+
+  const nameImageInText = (reference: ComposerContextReference) => {
+    if (speechInput.freezesEditor) return;
+    const named = collectComposerContextReferences(promptRef.current).find(
+      ({ contextId }) => contextId === reference.contextId,
+    );
+    const editor = noteTarget?.editorRef.current ?? composerEditorRef.current;
+    insertAttachmentReferences(
+      [named ? { ...reference, label: named.label } : reference],
+      undefined,
+      editor?.captureAttachmentInsertion(),
+      true,
+      false,
+    );
+  };
+  const citeHeldImage = (image: ComposerImageAttachment) => {
+    const reference = imageContextReference(image, pictureNumbers.get(image.id));
+    const isNamed = collectComposerContextReferences(promptRef.current).some(
+      ({ contextId }) => contextId === reference.contextId,
+    );
+    nameImageInText(reference);
+    if (isNamed) (noteTarget?.editorRef.current ?? composerEditorRef.current)?.focus();
+    else appAtomRegistry.set(picturesToDescribeAtom, [image.id]);
+  };
+  const nameImageInTextStable = useStableCallback((image: ComposerImageAttachment) =>
+    nameImageInText(imageContextReference(image, pictureNumbers.get(image.id))),
+  );
+  const nameQueuedImageInText = (attachment: ChatImageAttachment, contextId: ComposerContextId) =>
+    nameImageInText({
+      ...imageContextReference(attachment, pictureNumbers.get(attachment.id)),
+      contextId,
+    });
 
   const resolveFolderTarget = (trustSavedLoopback = true) =>
     folderDropTarget({
@@ -4244,6 +4417,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       attachmentDraftTarget,
       fileStagingLimit,
       indirectUploadRoute,
+      describesNewPictures: settings.composerDescribePictures,
+      existingImageCount: activeEditingQueuedAttachments?.filter(({ attachment }) =>
+        isQueuedImageAttachment(attachment),
+      ).length,
       existingAttachmentNames: activeEditingQueuedAttachments?.map(
         ({ attachment }) => attachment.name,
       ),
@@ -4263,11 +4440,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
-  const retirePictureStable = useStableCallback((contextId: string) =>
-    retirePictures([contextId], []),
-  );
+  const retirePictureStable = useStableCallback((contextId: string) => retirePictures([contextId]));
   const replacePictureStable = useStableCallback(
-    (file: File) => void addComposerAttachments([file]),
+    (file: File) => void addComposerAttachments([file], { describe: false }),
   );
   const composerContextActions = {
     ...composerContextActionsBase,
@@ -4439,15 +4614,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (!canStorePastedSecrets) return false;
     setPendingKeys((current) => appendPendingKeys(current, paste.secrets), attachmentTargetKey);
-    const remaining = importPastedComposerText(
+    const { text: remaining, pictureIds } = importPastedComposerText(
       { ...clipboard, text: paste.text },
       importContextFragment,
     );
-    if (selection && (remaining || selection.start !== selection.end)) {
+    const replaces = selection && (remaining || selection.start !== selection.end);
+    const fillsCode =
+      !replaces && remaining && composerEditorRef.current?.pasteAtCodeBlockEnd(remaining);
+    composerEditorRef.current?.notePictures(
+      pictureIds,
+      Boolean(replaces || (remaining && !fillsCode)),
+    );
+    if (replaces) {
       applyPromptReplacement(selection.start, selection.end, remaining);
     } else if (remaining) {
-      if (!composerEditorRef.current?.pasteAtCodeBlockEnd(remaining))
-        insertComposerTextAtEnd(remaining);
+      if (!fillsCode) insertComposerTextAtEnd(remaining);
     } else {
       focusComposer();
     }
@@ -4673,7 +4854,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       if (imagesBesideText.length > 0) {
         if (appendAtEnd) composerEditorRef.current?.focusAtEnd();
-        void addComposerAttachments(imagesBesideText, { note });
+        void addComposerAttachments(imagesBesideText, { note, describe: false });
       }
     }
     return handledKeys ? { handled: true } : { handled: false, paste };
@@ -4984,11 +5165,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       clipboardData,
       bypassAutoAttachment,
       (plainTextOnly) =>
-        readPastedComposerClipboard(clipboardData, plainTextOnly || isLiteralPendingAnswer),
+        readPastedComposerClipboard(clipboardData, plainTextOnly, isLiteralPendingAnswer),
       { appendAtEnd: true, trusted: options.trusted },
     );
     if (routed.handled) return true;
     const paste = routed.paste;
+    if (paste.text === "" && paste.context?.records.length) {
+      const { pictureIds } = importPastedComposerText(paste, importContextFragment);
+      composerEditorRef.current?.notePictures(pictureIds, false);
+      focusComposer();
+      return true;
+    }
     if (composerEditorRef.current?.pasteAtCodeBlockEnd(readPastedPlainText(clipboardData)))
       return true;
     const promptLength = promptRef.current.length;
@@ -5034,12 +5221,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const draftKey = attachmentTargetKeyRef.current;
         // A preview read already claimed this draft before dictation locked new edits.
         if (speechInput.freezesEditor && options?.reservedDraftKey !== draftKey) return null;
-        return stageComposerAttachments(files, options).then(({ inserted, staged }) => {
+        return stageComposerAttachments(files, options).then(({ inserted, staged, repeated }) => {
           // Intake can finish after a switch to another chat; leave that chat's caret alone.
           const sameDraft =
             composerMountedRef.current && attachmentTargetKeyRef.current === draftKey;
           if (!inserted && sameDraft && options?.focus !== false) focusComposer();
-          return staged > 0;
+          if (!options?.describe || !sameDraft || staged > 0 || !repeated) return staged > 0;
+          citeHeldImage(repeated);
+          return true;
         });
       },
       getAttachmentTargetKey: () => attachmentTargetKeyRef.current,
@@ -5366,6 +5555,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ],
   );
 
+  const editorLikeLayout = useLayoutMode() === "vscode";
   // Built outside the form's JSX so typing, which rebuilds that JSX, leaves them cached.
   const composerAttachmentMediaRow =
     !isComposerCollapsedMobile &&
@@ -5392,6 +5582,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onCopySnapshot={copyComposerSnapshotStable}
         onSaveImageEdit={saveComposerImageEditStable}
         onExpandImage={onExpandImage}
+        onNameImage={editorLikeLayout ? nameImageInTextStable : undefined}
         onFileOpen={onFileOpen}
         onRemoveImage={removeComposerImage}
         onRemoveFile={removeComposerFileFromDraft}
@@ -5419,7 +5610,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     listAssist: settings.composerListAssist,
     onPaste: onNotePasteStable,
     addPicture: addPictureToNoteStable,
-    onHistory: onNoteHistoryStable,
+    onTextChange: onNoteTextChangeStable,
+    onMovePictures: onMovePicturesStable,
     onFocus: setNoteTarget,
     onClose: closeNoteTarget,
   };
@@ -5433,7 +5625,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onAddSecret: canStorePastedSecrets ? addSecretFromMenu : undefined,
         }
       : null;
-  const editorLikeLayout = useLayoutMode() === "vscode";
   const showFormatBar = showsComposerFormatBar && !isComposerCollapsedMobile;
   const composerAttachButton =
     composerAttachActions && !showFormatBar ? (
@@ -5655,19 +5846,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 onHighlightedItemChange={onComposerMenuItemHighlightedStable}
                 onSelect={onSelectComposerItemStable}
                 onDismiss={onDismissComposerMenuStable}
+                mentionFilter={mentionFilterRow}
+                onMentionQuery={onMentionQueryStable}
+                onRefocus={onRefocusEditorStable}
               />
             </DeferredComposerCommandMenuLayer>
 
             <div className="contents" inert={speechInput.freezesEditor || undefined}>
-              {!isComposerCollapsedMobile && queuedTiles && queuedTiles.length > 0 && (
-                <ComposerQueuedAttachmentRow
-                  attachments={queuedTiles}
-                  environmentId={environmentId}
-                  onOpen={onFileOpen}
-                  onRemove={onRemoveEditingQueuedAttachment}
-                />
+              {!isComposerCollapsedMobile && queuedTiles && queuedTiles.length > 0 ? (
+                <div className="flex flex-wrap gap-x-2">
+                  <ComposerQueuedAttachmentRow
+                    attachments={queuedTiles}
+                    pictureNumbers={pictureNumbers}
+                    environmentId={environmentId}
+                    onNameImage={editorLikeLayout ? nameQueuedImageInText : undefined}
+                    onOpen={onFileOpen}
+                    onRemove={onRemoveEditingQueuedAttachment}
+                  />
+                  {composerAttachmentMediaRow}
+                </div>
+              ) : (
+                composerAttachmentMediaRow
               )}
-              {composerAttachmentMediaRow}
               {composerAttachmentFileList}
             </div>
 
@@ -5717,6 +5917,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   skills={selectedProviderSkills}
                   className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                   onChange={onPromptChangeStable}
+                  readUnnamedPictures={readUnnamedPicturesStable}
+                  onMovePictures={onMovePicturesStable}
                   onCommandKeyDown={onComposerCommandKeyStable}
                   onPageScrollKeyDown={onPageScrollKeyDown}
                   onPageScrollKeyUp={onPageScrollKeyUp}

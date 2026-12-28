@@ -58,7 +58,7 @@ export default function MachinesNetwork() {
       {machine === undefined ? (
         <Row
           name={<T>No machine here</T>}
-          help={<T>This app runs no T3 Code server, so there is nothing to reach.</T>}
+          status={<T>This app runs no T3 Code server, so there is nothing to reach.</T>}
         />
       ) : (
         <NetworkOf
@@ -130,7 +130,7 @@ function LocalNetwork({ environment }: { readonly environment: EnvironmentPresen
     <>
       <Row
         id="network-access"
-        help={
+        status={
           error ??
           (open && state.endpointUrl
             ? gt`Reachable at ${{ url: state.endpointUrl }}`
@@ -148,7 +148,7 @@ function LocalNetwork({ environment }: { readonly environment: EnvironmentPresen
       />
       <Row
         id="tailscale-https"
-        help={
+        status={
           served && tailscale !== null
             ? tailscale.httpBaseUrl
             : tailscale === null && !served && state?.attachedToService !== true
@@ -224,7 +224,7 @@ function Connect({
     return (
       <Row
         id="t3-connect"
-        help={
+        status={
           operationError ??
           linkState.error ??
           (isSignedIn === false
@@ -266,7 +266,7 @@ function Connect({
     <>
       <Row
         id="publish-agent-activity"
-        help={denial}
+        status={denial}
         control={
           <SwitchControl
             checked={publish}
@@ -323,7 +323,7 @@ function LocalPages({ environment }: { readonly environment: EnvironmentPresenta
   return (
     <Row
       id="preview-tunnel"
-      help={denial}
+      status={denial}
       control={
         <SwitchControl
           checked={allowsPreviewTunnel(serverConfig)}
@@ -348,7 +348,7 @@ function McpAddress({
   return (
     <Row
       id="mcp-url"
-      help={url}
+      status={url}
       control={
         <ButtonControl onClick={() => copyToClipboard(url, { url })}>
           <T>Copy</T>

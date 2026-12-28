@@ -1,6 +1,6 @@
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   agentDelegateWorktrees,
@@ -9,9 +9,7 @@ import {
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { use, useState } from "react";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
-import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
-import { responseContextRecord } from "~/lib/composerContextRecords";
+import { GitForkIcon, LayoutGridIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { bringHere, usePlaceElsewhere } from "~/onePlace";
@@ -30,12 +28,12 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import {
-  readResponseSubagents,
   useAssistantMessageText,
   readEnvironmentThreadsWithFamily,
   readThreadTurnItems,
 } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessageReplyButton } from "./MessageReplyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
@@ -306,7 +304,7 @@ function AssistantMessageMeta({
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
       {!message.streaming && projectedItem ? (
-        <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+        <MessageReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
@@ -325,55 +323,6 @@ function AssistantMessageMeta({
         </SharedTooltipTrigger>
       )}
     </div>
-  );
-}
-
-function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemId: TurnItemId }) {
-  const ctx = use(TimelineRowCtx);
-  const gt = useGT();
-  const { threadRef, onReplyToResponse } = ctx;
-  if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
-
-  const reply = (ownerDocument: Document) => {
-    // The meta row can sit below trailing tool rows, so the message may be virtualized away.
-    const source = [
-      ...ownerDocument.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
-    ].find(
-      (element) =>
-        element.dataset.assistantCitationSource === message.id &&
-        element.dataset.assistantCitationThread === threadRef.threadId &&
-        element.dataset.assistantCitationEnvironment === threadRef.environmentId,
-    );
-    const opening = captureAssistantMessageOpening(source ?? null, message.text);
-    if (!opening) return;
-    onReplyToResponse(
-      responseContextRecord({
-        citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
-        itemId,
-        subagents: readResponseSubagents(threadRef, itemId),
-      }),
-    );
-  };
-
-  return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          onClick={(event) => reply(event.currentTarget.ownerDocument)}
-          aria-label={gt`Reply to this response`}
-        />
-      }
-      label={
-        <>
-          <T>Reply to this response</T>
-        </>
-      }
-    >
-      <ReplyIcon className="size-3" />
-    </SharedTooltipTrigger>
   );
 }
 
@@ -529,7 +478,7 @@ export function McpAppTimelineApp({ row }: { row: Extract<TimelineRow, { kind: "
   const { awaitingUser } = use(TimelineRowActivityCtx);
   const view = useOwnerWindow();
   const placeKey = `${ctx.activeThreadEnvironmentId}:app:${row.mcpApp.attachmentId}`;
-  const elsewhere = usePlaceElsewhere(placeKey, true, { followsUse: false });
+  const elsewhere = usePlaceElsewhere(placeKey);
 
   if (elsewhere !== null && elsewhere !== view) {
     return (

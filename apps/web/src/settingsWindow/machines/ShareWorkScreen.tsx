@@ -31,10 +31,7 @@ export function ShareWorkScreen() {
     { value: "0", label: gt`Only when I pick it` },
   ];
   return (
-    <SubScreen
-      title={gt`Share the work`}
-      help={<T>Sends new sessions to a machine that has room.</T>}
-    >
+    <SubScreen title={gt`Share the work`} help={gt`Sends new sessions to a machine that has room.`}>
       <Section>
         <Row
           name={<T>Do this automatically</T>}

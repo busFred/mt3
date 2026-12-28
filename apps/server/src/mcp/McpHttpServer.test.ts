@@ -1043,9 +1043,13 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
             authenticate: (request) =>
-              Effect.succeed(
-                request.headers.authorization === `Bearer ${clientToken}` ? clientScope : undefined,
-              ),
+              request.headers.authorization === "Bearer busy.token"
+                ? Effect.fail(new McpHttpServer.McpCredentialUncheckedError({ cause: "busy" }))
+                : Effect.succeed(
+                    request.headers.authorization === `Bearer ${clientToken}`
+                      ? clientScope
+                      : undefined,
+                  ),
           }),
         ),
         Layer.provide(ServerHttp.layerBrowserApiCors),
@@ -1119,6 +1123,11 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       const expiredClient = yield* call("stale-payload.stale-signature");
       expect(expiredClient.headers["www-authenticate"]).toContain("resource_metadata=");
       expect(expiredClient.headers["www-authenticate"]).toContain('error="invalid_token"');
+
+      // A check that could not finish must not read as a revoked credential.
+      const unchecked = yield* call("busy.token");
+      expect(unchecked.status).toBe(503);
+      expect(unchecked.headers[McpInvocationContext.CREDENTIAL_UNCHECKED_HEADER]).toBe("1");
 
       const spansBeforeRejection = traced.spans.length;
       const deadProvider = yield* call("deadProviderToken");

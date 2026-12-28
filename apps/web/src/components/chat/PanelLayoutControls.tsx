@@ -6,7 +6,8 @@ import {
   Minimize2Icon,
 } from "lucide-react";
 import { useGT } from "gt-react";
-import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { memo, type MouseEvent, type ReactNode, use, useLayoutEffect, useRef } from "react";
 
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -17,6 +18,8 @@ import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TerminalBarContext } from "../../terminalBar";
+import { TerminalButtonMenu } from "../terminal/TerminalMachineMenu";
 import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 
 /** Matches the right inset of `ThreadPanelHeaderControl`. */
@@ -27,6 +30,8 @@ export interface PanelLayoutControlsProps {
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
   terminalAvailable: boolean;
+  /** The chat its right-click menu opens a terminal for, on any machine. */
+  terminalThreadRef?: ScopedThreadRef | null;
   terminalOpen: boolean;
   terminalShortcutLabel: string | null;
   threadPanelOpen: boolean;
@@ -47,6 +52,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   showTerminalControl = true,
   showRightPanelControl = true,
   terminalAvailable,
+  terminalThreadRef,
   terminalOpen,
   terminalShortcutLabel,
   threadPanelOpen,
@@ -64,6 +70,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   const gt = useGT();
   const ownerDocument = useOwnerWindow().document;
   const closeFromPanelByPointer = useRef(false);
+  const terminalBar = use(TerminalBarContext);
+  const terminalName = terminalBar ? gt`Toggle terminal bar` : gt`Toggle terminal drawer`;
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
@@ -94,6 +102,23 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
     </SharedTooltipTrigger>
   );
 
+  const terminalToggle = (openMenu?: (event: MouseEvent<HTMLElement>) => void) => (
+    <Toggle
+      className="shrink-0 [-webkit-app-region:no-drag]"
+      pressed={terminalOpen}
+      onPointerEnter={terminalAvailable ? preloadThreadTerminalDrawer : undefined}
+      onFocus={terminalAvailable ? preloadThreadTerminalDrawer : undefined}
+      onPressedChange={onToggleTerminal}
+      onContextMenu={openMenu}
+      aria-label={terminalName}
+      variant="ghost"
+      size="sm"
+      disabled={!terminalAvailable}
+    >
+      <PanelBottomIcon className="size-4" />
+    </Toggle>
+  );
+
   return (
     <div
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
@@ -106,25 +131,25 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           label={
             terminalAvailable
               ? terminalShortcutLabel
-                ? gt`Toggle terminal drawer (${{ shortcut: terminalShortcutLabel }})`
-                : gt`Toggle terminal drawer`
-              : gt`Terminal drawer is unavailable`
+                ? `${terminalName} (${terminalShortcutLabel})`
+                : terminalName
+              : terminalBar
+                ? gt`Terminal bar is unavailable`
+                : gt`Terminal drawer is unavailable`
           }
           side="bottom"
         >
-          <Toggle
-            className="shrink-0 [-webkit-app-region:no-drag]"
-            pressed={terminalOpen}
-            onPointerEnter={terminalAvailable ? preloadThreadTerminalDrawer : undefined}
-            onFocus={terminalAvailable ? preloadThreadTerminalDrawer : undefined}
-            onPressedChange={onToggleTerminal}
-            aria-label={gt`Toggle terminal drawer`}
-            variant="ghost"
-            size="sm"
-            disabled={!terminalAvailable}
-          >
-            <PanelBottomIcon className="size-4" />
-          </Toggle>
+          {terminalAvailable && terminalThreadRef ? (
+            <TerminalButtonMenu
+              drawerRef={terminalBar ?? terminalThreadRef}
+              chatRef={terminalThreadRef}
+              align="end"
+            >
+              {terminalToggle}
+            </TerminalButtonMenu>
+          ) : (
+            terminalToggle()
+          )}
         </SharedTooltipTrigger>
       ) : null}
       {showRightPanelControl ? (

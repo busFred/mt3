@@ -45,6 +45,7 @@ import type { CommandPaletteLinkedThreads } from "../commandPaletteBus";
 import type { DraftId } from "../composerDraftStore";
 import type { ShortcutMatchContext } from "../keybindings";
 import type { MessageResolver } from "../i18n/messages";
+import { buildActionGroups, isActionGroup } from "./commandPaletteActionGroups";
 import type { Project, SidebarThreadSummary, Thread } from "../types";
 
 export const RECENT_THREAD_LIMIT = 12;
@@ -662,14 +663,14 @@ export function filterCommandPaletteGroups(
 
   if (normalizedQuery.length === 0) {
     if (isActionsFilter) {
-      return input.activeGroups.filter((group) => group.value === "actions");
+      return input.activeGroups.filter((group) => isActionGroup(group));
     }
     return [...input.activeGroups];
   }
 
   let baseGroups = [...input.activeGroups];
   if (isActionsFilter) {
-    baseGroups = baseGroups.filter((group) => group.value === "actions");
+    baseGroups = baseGroups.filter((group) => isActionGroup(group));
   } else if (!input.isInSubmenu) {
     baseGroups = baseGroups.filter((group) => group.value !== "recent-threads");
   }
@@ -908,18 +909,20 @@ export function buildRootGroups(
   },
   resolve: MessageResolver = mSource,
 ): CommandPaletteGroup[] {
-  const groups: CommandPaletteGroup[] = [];
-  if (input.actionItems.length > 0) {
-    groups.push({ value: "actions", label: resolve(msg("Actions")), items: input.actionItems });
-  }
-  if (input.recentThreadItems.length > 0) {
-    groups.push({
-      value: "recent-threads",
-      label: resolve(msg("Recent Threads")),
-      items: input.recentThreadItems,
-    });
-  }
-  return groups;
+  const [first, ...others] = buildActionGroups(input.actionItems, resolve);
+  return [
+    ...(first ? [first] : []),
+    ...(input.recentThreadItems.length > 0
+      ? [
+          {
+            value: "recent-threads",
+            label: resolve(msg("Recent Threads")),
+            items: input.recentThreadItems,
+          },
+        ]
+      : []),
+    ...others,
+  ];
 }
 
 export function getCommandPaletteInputPlaceholder(

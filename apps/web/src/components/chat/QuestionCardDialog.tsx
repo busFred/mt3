@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, Var } from "gt-react";
-import { ArrowUpIcon, CircleHelpIcon, Minimize2Icon } from "lucide-react";
+import { ArrowUpIcon, CircleHelpIcon, Minimize2Icon, MinusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "~/lib/utils";
 import type { PendingUserInput } from "~/session-logic";
@@ -28,8 +28,6 @@ export interface FrozenCard {
   readonly answered: ReactNode;
   /** The user's own words and files for the shown question. */
   readonly words: ReactNode;
-  /** Whether there is, or may still come, something to show beside this question. */
-  readonly showsContext: boolean;
   /** Set when the card was asked elsewhere in the chat. */
   readonly onGoToQuestion: (() => void) | undefined;
 }
@@ -53,6 +51,8 @@ export function QuestionCardDialog({
   onAnswerSlot,
   onDismiss,
   onClose,
+  onFold,
+  showsContext = true,
   frozen,
 }: {
   readonly prompt: PendingUserInput;
@@ -73,6 +73,10 @@ export function QuestionCardDialog({
   readonly onAnswerSlot: (slot: HTMLElement | null) => void;
   readonly onDismiss: (() => void) | undefined;
   readonly onClose: () => void;
+  /** Leaves the question as one row above the message. */
+  readonly onFold?: (() => void) | undefined;
+  /** Whether there is, or may still come, something to show beside this question. */
+  readonly showsContext?: boolean;
   /** An answered card, to read. The callbacks for an answer are not called then. */
   readonly frozen?: FrozenCard | undefined;
 }) {
@@ -209,14 +213,27 @@ export function QuestionCardDialog({
               >
                 <Minimize2Icon />
               </SharedTooltipTrigger>
-              {onDismiss === undefined ? null : (
-                <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
+              {onFold === undefined ? null : (
+                <SharedTooltipTrigger
+                  render={
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={gt`Fold to one line`}
+                      onClick={onFold}
+                    />
+                  }
+                  label={gt`Fold to one line`}
+                  side="bottom"
+                >
+                  <MinusIcon />
+                </SharedTooltipTrigger>
               )}
             </>
           )}
         </div>
         <div className={cn("flex min-h-0 flex-1", frame.sideBySide ? "flex-row" : "flex-col")}>
-          {frozen?.showsContext === false ? null : (
+          {showsContext ? (
             <QuestionContextScroll
               question={question}
               places={places}
@@ -235,18 +252,18 @@ export function QuestionCardDialog({
                 )}
               </div>
             </QuestionContextScroll>
-          )}
+          ) : null}
           {/* Its submit goes on to the composer's form, which this is a portal of. */}
           <form
-            style={frozen?.showsContext === false ? undefined : frame.answersStyle}
+            style={showsContext ? frame.answersStyle : undefined}
             className={cn(
               "relative flex min-h-0 flex-col border-border bg-muted/40",
-              frozen?.showsContext === false
-                ? "min-w-0 flex-1"
-                : ["shrink-0", frame.sideBySide ? "w-104 border-s" : "max-h-3/5 border-t"],
+              showsContext
+                ? ["shrink-0", frame.sideBySide ? "w-104 border-s" : "max-h-3/5 border-t"]
+                : "min-w-0 flex-1",
             )}
           >
-            {frozen?.showsContext === false ? null : frame.line}
+            {showsContext ? frame.line : null}
             <ScrollArea key={question.id} radius="none" className="min-h-0 flex-1" observeContent>
               <div className="chat-text flex flex-col gap-2 px-4 py-4">
                 <ChatMarkdown
@@ -267,6 +284,11 @@ export function QuestionCardDialog({
                 {frozen?.words}
               </div>
             </ScrollArea>
+            {frozen || onDismiss === undefined ? null : (
+              <div className="flex shrink-0 justify-end px-3 py-2">
+                <DismissQuestionButton disabled={disabled} onDismiss={onDismiss} />
+              </div>
+            )}
             {/* The message box itself, so an answer can hold whatever a message can. */}
             {frozen ? null : (
               <div

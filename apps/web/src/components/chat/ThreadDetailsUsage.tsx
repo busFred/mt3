@@ -439,7 +439,7 @@ export function ThreadDetailsContext({
         <TooltipTrigger
           render={<span role="img" tabIndex={0} />}
           className={cn(
-            "flex shrink-0 items-center gap-1 text-xs tabular-nums",
+            "flex shrink-0 items-center gap-1.5 text-base font-medium tabular-nums sm:text-sm",
             used >= 90
               ? "text-error-foreground"
               : used >= 80
