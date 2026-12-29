@@ -87,6 +87,7 @@
     "removeAgentCreditsOnMerge": { "value": false, "locked": true },
     "requireConnectDeviceApproval": { "value": true, "locked": true },
     "pseudocodeEnabled": { "value": false, "locked": true },
+    "figuresAndUpdatesEnabled": { "value": true, "locked": true },
     "responseStreamingMode": { "value": "paragraph", "locked": true },
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },

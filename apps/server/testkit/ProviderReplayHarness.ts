@@ -317,6 +317,7 @@ export function layerWithRegistry<Error>(
           // Replays were recorded without these, which ask the provider for more.
           promptSuggestionsEnabled: false,
           remindUnaskedQuestions: false,
+          figuresAndUpdatesEnabled: false,
           responseStreamingMode: options.responseStreamingMode ?? "turn",
           ...(options.continueThreadsAfterServerUpdate === undefined
             ? {}

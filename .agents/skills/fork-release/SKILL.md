@@ -32,6 +32,8 @@ and the newest `bd recall release-*` note first.
    `vp run --parallel --concurrency-limit 3 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/desktop' test`.
    Run the whole web suite too, in halves as the workflow does: in `apps/web`,
    `npx vp test run --shard 1/2` and `2/2`. `check:changed` misses some affected files.
+   When a setting was added or its default changed, also run `src/policy` and `replays` in
+   `apps/server`: both know every setting by name.
 3. Skip the full local server run (about an hour here) unless the owner asked for it: the release
    workflow runs the full suite and publishes nothing if a test fails.
 4. If the extension submodule moved, push its branch first so the gitlink resolves.
