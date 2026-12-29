@@ -36,7 +36,7 @@ const UpdateWriteTool = Tool.make("t3_update_write", {
       Schema.Array(Schema.Struct({ heading: Schema.String, text: Schema.String })),
     ).annotate({
       description:
-        "Markdown under a heading, figures as ```figure blocks. A new page: all of them, in order.",
+        "Markdown under a heading, figures as ```figure blocks. A new page: all of them, in order. The first says what this is about and how it stands, for a reader who remembers nothing; then headings that fit the topic, kept from then on; Needed from you when something waits for the user.",
     }),
     remove: Schema.optional(Schema.Array(Schema.String)).annotate({
       description: "Headings to take off the page.",

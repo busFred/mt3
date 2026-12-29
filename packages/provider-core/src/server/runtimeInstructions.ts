@@ -26,7 +26,7 @@ Axis: Time (seconds)
 Runs: 3
 After: reads only what is on screen
 \`\`\`
-Kind is lines, bars or work. Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. Write pages about one topic with \`t3_update_write\`.
+Kind is lines, bars or work. Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. Numbers go in a figure, not through \`html_preview\`. Write pages about one topic with \`t3_update_write\`.
 </figures>`;
 
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
