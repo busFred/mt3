@@ -2558,21 +2558,21 @@ code {
 
 /* Justified text: a line ends only at the marks that justifiedText/ puts in, and the browser fills
    it. The mark inside a word is drawn here, so that no search, copy or voice meets the hyphen. */
-.chat-markdown [data-justified] {
+[data-justified] {
   text-align: justify;
   white-space: nowrap;
   overflow-wrap: normal;
   word-break: normal;
 }
 
-.chat-markdown [data-justified] > :is(blockquote, div, dl, ol, p, section, table, ul) {
+[data-justified] > :is(blockquote, div, dl, ol, p, section, table, ul) {
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.chat-markdown [data-justify-part="hyphen"]::before {
+[data-justify-part="hyphen"]::before {
   content: "-\200B" / "";
   letter-spacing: 0;
   white-space: normal;
@@ -3678,7 +3678,7 @@ code {
   }
 
   [data-chat-pane-tab]:not([data-needs-you]):has([aria-selected="true"]) {
-    box-shadow: inset 0 1px var(--primary);
+    box-shadow: inset 0 2px var(--primary);
   }
 
   /* A bar, so it cannot be taken for the thin line between two columns of one chat. */
@@ -4098,7 +4098,7 @@ code {
     background: linear-gradient(var(--workbench-tab-active-background) 0 0) var(--tab-strip-ground);
     color: var(--workbench-tab-active-foreground);
     box-shadow:
-      inset 0 1px var(--workbench-tab-active-border-top, transparent),
+      inset 0 2px var(--workbench-tab-active-border-top, transparent),
       inset 0 -1px var(--workbench-tab-active-border, transparent);
   }
 }
