@@ -51,7 +51,13 @@ const sizeChanged = (height: number) => ({
 describe("HtmlRenderDocument", () => {
   it("offers the same selection toolbar for preview text as for replies", async () => {
     const html = injectHtmlRenderBootstrap(
-      '<!doctype html><html><body style="margin:0;height:1500px"><span style="position:absolute;top:276px">Revenue</span></body></html>',
+      '<!doctype html><html><body style="margin:0;height:1500px"><span style="position:absolute;top:276px">Revenue</span><output style="position:absolute;top:200px"></output></body></html>',
+    ).replace(
+      "<head>",
+      `<head><script>addEventListener("message",({data})=>{
+        const known=data?.params?.shortcuts?.some(({key})=>key==="u"), out=document.querySelector("output");
+        if(out&&known!==undefined)out.textContent=known?"Cite key known":"";
+      })</script>`,
     );
     const src = URL.createObjectURL(
       new Blob([html, HTML_RENDER_SELECTION_SCRIPT], { type: "text/html" }),
@@ -72,7 +78,10 @@ describe("HtmlRenderDocument", () => {
         </div>
       </div>,
     );
-    const revenue = page.frameLocator(screen.getByTitle("Chart")).getByText("Revenue");
+    const chart = page.frameLocator(screen.getByTitle("Chart"));
+    const revenue = chart.getByText("Revenue");
+    // The page learns the shortcut in a message after the menu shows; hover waits for its mark.
+    const citeKeyKnown = chart.getByText("Cite key known");
     await revenue.dblClick();
     const cite = screen.getByRole("button", { name: "Cite selection in composer" });
     await expect.element(cite).toBeVisible();
@@ -95,6 +104,7 @@ describe("HtmlRenderDocument", () => {
 
     await revenue.dblClick();
     await expect.element(cite).toBeVisible();
+    await citeKeyKnown.hover();
     const chord = { modifiers: 10, key: "U", code: "KeyU", windowsVirtualKeyCode: 85 };
     await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "rawKeyDown" });
     await expect.element(menu).toHaveFocus();
@@ -105,6 +115,7 @@ describe("HtmlRenderDocument", () => {
     await revenue.click();
     await revenue.dblClick();
     await expect.element(cite).toBeVisible();
+    await citeKeyKnown.hover();
     await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "rawKeyDown" });
     await expect.element(menu).toHaveFocus();
     await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "keyUp" });
@@ -113,6 +124,7 @@ describe("HtmlRenderDocument", () => {
 
     await revenue.dblClick();
     await expect.element(cite).toBeVisible();
+    await citeKeyKnown.hover();
     await userEvent.keyboard("{Control>}{Shift>}{u>}");
     await expect.element(menu).toHaveFocus();
     await userEvent.keyboard("{/Shift}{/Control}");
