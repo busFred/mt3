@@ -1,8 +1,91 @@
-import type { ReactNode, Ref } from "react";
+import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
+import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useRef } from "react";
 
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useResizeDrag } from "~/hooks/useResizeDrag";
 import { cn } from "~/lib/utils";
+import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
 
-const NOT_EMPTY = "[data-sidebar-row],button,a,input,textarea,[role=button],[role=tab]";
+const NOT_EMPTY =
+  "[data-sidebar-row],button,a,input,textarea,[role=button],[role=tab],[role=separator]";
+
+const TOP_HEIGHT_KEY = "t3code:sidebar:top-height";
+/** The most the upper part takes, in pixels; null for as much as it needs. */
+const TopHeight = Schema.NullOr(Schema.Finite);
+/** Two rows. */
+const TOP_MIN_HEIGHT = 60;
+const KEY_STEP = 16;
+
+/** The line above the projects. Pulled up, it lets the part above scroll in less height. */
+function TopHeightLine(props: {
+  readonly partRef: RefObject<HTMLDivElement | null>;
+  readonly height: number | null;
+  readonly onHeight: (height: number | null) => void;
+}) {
+  const gt = useGT();
+  const { partRef } = props;
+  const show = (height: number | null) => {
+    if (partRef.current) partRef.current.style.maxHeight = height === null ? "" : `${height}px`;
+  };
+  const commit = (height: number) => {
+    const whole = height >= (partRef.current?.scrollHeight ?? 0);
+    const next = whole ? null : Math.round(height);
+    show(next);
+    props.onHeight(next);
+  };
+  const {
+    cancel: _cancel,
+    refresh: _refresh,
+    ...handlers
+  } = useResizeDrag<HTMLElement>(() => {
+    const part = partRef.current;
+    if (!part) return null;
+    return {
+      width: part.offsetHeight,
+      edge: "bottom",
+      bounds: { min: Math.min(TOP_MIN_HEIGHT, part.scrollHeight), max: part.scrollHeight },
+      cancelOnInterrupt: true,
+      resize: (height) => {
+        show(height);
+        return height;
+      },
+      cleanup: () => show(props.height),
+      finish: (height, moved) => {
+        if (moved) commit(height);
+      },
+    };
+  });
+  const onKeyDown = (event: KeyboardEvent) => {
+    const part = partRef.current;
+    if (!part) return;
+    const steps: Partial<Record<string, number>> = {
+      ArrowUp: part.offsetHeight - KEY_STEP,
+      ArrowDown: part.offsetHeight + KEY_STEP,
+      Home: TOP_MIN_HEIGHT,
+      End: part.scrollHeight,
+    };
+    const next = steps[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    commit(Math.max(TOP_MIN_HEIGHT, next));
+  };
+  return (
+    <RightPanelResizeHandle
+      orientation="horizontal"
+      label={gt`Resize the part above the projects`}
+      tabIndex={0}
+      {...(props.height === null ? {} : { "aria-valuenow": props.height })}
+      handlers={handlers}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => {
+        show(null);
+        props.onHeight(null);
+      }}
+    />
+  );
+}
 
 /**
  * The list of the VS Code-like layout in parts with one keyboard order. Projects scroll; what stands
@@ -26,6 +109,8 @@ export function SidebarListParts(props: {
   readonly children: ReactNode;
 }) {
   const { projectsFolded } = props;
+  const topPartRef = useRef<HTMLDivElement | null>(null);
+  const [topHeight, setTopHeight] = useLocalStorage(TOP_HEIGHT_KEY, null, TopHeight);
   return (
     <div
       ref={props.frameRef}
@@ -46,12 +131,14 @@ export function SidebarListParts(props: {
       <div className="shrink-0 empty:hidden">{props.before}</div>
       {props.heading}
       <div
+        ref={topPartRef}
         data-slot="scroll-area-viewport"
         data-sidebar-list-top=""
         className={cn(
-          "min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]",
+          "peer min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]",
           projectsFolded ? "flex-1" : props.hasWorkspaces && "min-h-7.5",
         )}
+        style={projectsFolded || topHeight === null ? undefined : { maxHeight: topHeight }}
       >
         <ul
           ref={props.topRef}
@@ -72,6 +159,11 @@ export function SidebarListParts(props: {
           props.inert && "**:pointer-events-none",
         )}
       />
+      {projectsFolded ? null : (
+        <div className="relative z-20 shrink-0 peer-has-[>ul:empty]:hidden">
+          <TopHeightLine partRef={topPartRef} height={topHeight} onHeight={setTopHeight} />
+        </div>
+      )}
       {/* Over the part above, whose last line its own upper line covers. */}
       <ul ref={props.tabsRef} role="presentation" className="relative z-10 shrink-0 pb-px" />
       {props.children}

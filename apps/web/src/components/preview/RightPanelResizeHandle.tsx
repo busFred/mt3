@@ -9,24 +9,41 @@ interface Props extends Pick<
   handlers: ResizableWidthHandlers;
   className?: string;
   label?: string;
+  /** "horizontal" is a line between two parts one above the other. */
+  orientation?: "vertical" | "horizontal";
 }
 
-export function RightPanelResizeHandle({ handlers, className, label, ...separatorProps }: Props) {
+export function RightPanelResizeHandle({
+  handlers,
+  className,
+  label,
+  orientation = "vertical",
+  ...separatorProps
+}: Props) {
+  const horizontal = orientation === "horizontal";
   return (
     <div
       role="separator"
       aria-label={label}
-      aria-orientation="vertical"
+      aria-orientation={orientation}
       {...separatorProps}
       className={cn(
-        "group absolute inset-y-0 left-0 z-40 w-2 cursor-col-resize touch-none select-none",
+        "group absolute z-40 touch-none select-none",
+        horizontal
+          ? "inset-x-0 -top-1 h-2 cursor-row-resize outline-none pointer-coarse:-top-2 pointer-coarse:h-4"
+          : "inset-y-0 left-0 w-2 cursor-col-resize",
         className,
       )}
       {...handlers}
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-0 w-px -translate-x-1/2 bg-transparent transition-colors duration-150 group-hover:bg-border group-focus-visible:bg-primary/60 group-active:bg-primary/60"
+        className={cn(
+          "pointer-events-none absolute bg-transparent transition-colors duration-150",
+          horizontal
+            ? "inset-x-0 top-1/2 h-0.5 -translate-y-1/2 group-hover:bg-primary group-focus-visible:bg-primary group-active:bg-primary"
+            : "inset-y-0 left-0 w-px -translate-x-1/2 group-hover:bg-border group-focus-visible:bg-primary/60 group-active:bg-primary/60",
+        )}
       />
     </div>
   );

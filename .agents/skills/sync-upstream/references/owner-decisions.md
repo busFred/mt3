@@ -488,10 +488,13 @@ grep -nE 'topBar\("(drafts|pinned)"|^ +"needs-you",$' apps/web/src/components/Si
 workspace windows too. They take all the height they need, however many there are (the owner rejected a limit
 of half the list on 2026-12-29: "nothing can scroll them"). Only a window too low for them and three rows of
 projects scrolls them, with the headings Workspaces and Projects always in sight. Arrow keys, Home and End go
-through both parts. Expect no limit on the height and a passing test:
+through both parts. **The line above Projects can be dragged** (2026-12-29; mouse, touch or arrow keys): the
+part above then scrolls in the height the owner gave it, kept per device; a double click or the full height
+ends that. Expect no other limit on the height, one line and a passing test:
 
 ```bash
 ! grep -n 'max-h-' apps/web/src/components/sidebar/SidebarListParts.tsx
+grep -n '<TopHeightLine' apps/web/src/components/sidebar/SidebarListParts.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
 ```
 
