@@ -36,7 +36,7 @@ const UpdateWriteTool = Tool.make("t3_update_write", {
       Schema.Array(Schema.Struct({ heading: Schema.String, text: Schema.String })),
     ).annotate({
       description:
-        'Markdown under a heading, figures as ```figure blocks. A new page needs all its sections, in order. The first says what this is about and how it stands, for a reader who remembers nothing. The others fit the topic; keep their headings the same later. Check each number at its source now; an older one only with its time. Explain names the user would have to look up, and leave out how you got there. Add "Needed from you" when something waits for the user, and still ask them the question itself.',
+        'Markdown under a heading, figures as ```figure blocks. A new page needs all its sections, in order. The first says what this is about and how it stands, for a reader who remembers nothing. The others fit the topic; keep their headings the same later. Check each number at its source now; an older one only with its time, in the time zone of the user. Explain names the user would have to look up, and leave out how you got there. Add "Needed from you" when something waits for the user, and still ask them the question itself.',
     }),
     remove: Schema.optional(Schema.Array(Schema.String)).annotate({
       description: "Headings to take off the page.",
@@ -70,7 +70,7 @@ const pageFacts = {
 const UpdateReadTool = Tool.make("t3_update_read", {
   ...shared,
   description:
-    "List this session's update pages, or read one, as before a change to it. `asOf`: its last change. `settled`: the user put the page away; a change opens it again.",
+    "List this session's update pages, or read one, as before a change to it. `asOf`: its last change, in UTC. `settled`: the user put the page away; a change opens it again.",
   parameters: Schema.Struct({
     page: Schema.optional(Schema.String).annotate({
       description: "The page's name. Leave it out for the list.",
