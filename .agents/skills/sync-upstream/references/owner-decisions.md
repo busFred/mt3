@@ -1625,8 +1625,8 @@ under the pointer, and smaller in a small window. Expect one line:
 grep -n 'bg-new-window ' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
-**2026-12-29: a project's dot stands left of its "+",** level with the dots of its sessions, and no more on the
-icon. Pointed at, the row makes room for **Collapse sessions** and the dot moves aside; the buttons never move.
+**2026-12-29: a project's dot stands left of its "+" and never moves,** level with the dots of its sessions, and no
+more on the icon. Pointed at, the row makes room for **Collapse sessions** left of the dot.
 Expect one line:
 
 ```bash

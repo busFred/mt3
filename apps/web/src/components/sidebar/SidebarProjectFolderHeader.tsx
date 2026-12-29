@@ -260,9 +260,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             }}
             className={cn(
               "relative flex w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
-              sessions ? "h-7 gap-1.5 ps-1.5 pe-7" : "h-8 rounded-(--control-radius)",
+              sessions
+                ? cn("h-7 gap-1.5 ps-1.5", rowDot ? "pe-11" : "pe-7")
+                : "h-8 rounded-(--control-radius)",
               canCollapse &&
-                "pointer-fine:group-hover/project-folder:pe-13 pointer-fine:group-has-focus-visible/project-folder:pe-13",
+                (rowDot
+                  ? "pointer-fine:group-hover/project-folder:pe-17 pointer-fine:group-has-focus-visible/project-folder:pe-17"
+                  : "pointer-fine:group-hover/project-folder:pe-13 pointer-fine:group-has-focus-visible/project-folder:pe-13"),
             )}
           />
         }
@@ -308,11 +312,6 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             role="img"
             className="size-3 shrink-0 text-sidebar-muted-foreground"
           />
-        ) : null}
-        {rowDot ? (
-          <span className="ms-auto flex shrink-0 pe-1">
-            <SidebarDot dot={rowDot} />
-          </span>
         ) : null}
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
@@ -377,6 +376,12 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             >
               <CopyMinusIcon aria-hidden />
             </SharedTooltipTrigger>
+          </span>
+        ) : null}
+        {/* Beside the button that comes and goes, so it never moves. */}
+        {rowDot ? (
+          <span className="pointer-events-none flex shrink-0 pe-1">
+            <SidebarDot dot={rowDot} />
           </span>
         ) : null}
         <SharedTooltipTrigger
