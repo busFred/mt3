@@ -37,6 +37,7 @@ import { Kbd } from "../ui/kbd";
 import { useCardRoom } from "./cardRoom";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { JustifiedText } from "./justifiedText/JustifiedText";
 import { answerBoxShortcutDigit } from "./answerBoxShortcutDigit";
 import { QUESTION_CARD_SELECTOR } from "./composerFocusRedirect";
 import { usePlainMessageActions } from "./plainMessageActions";
@@ -670,12 +671,11 @@ export function QuestionOptions({
                 {option.label}
               </span>
               {option.description && option.description !== option.label ? (
-                <span
+                <JustifiedText
                   className="text-secondary-label text-2xs"
                   dir={textDirection(option.description)}
-                >
-                  {option.description}
-                </span>
+                  text={option.description}
+                />
               ) : null}
             </div>
             {index < 9 && !readOnly ? (

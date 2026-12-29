@@ -1,6 +1,8 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import { expect, it, vi } from "vite-plus/test";
 
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import "~/index.css";
 import { render, type Screen } from "../../../../test/render";
 import {
@@ -11,6 +13,7 @@ import { readAloudController } from "../../../speech/readAloud";
 import { hoverReadAloudWord, readAloudHighlightRoot } from "../../../speech/readAloudHighlight";
 import ChatMarkdown from "../../ChatMarkdown";
 import { collectFindRuns } from "../threadFindHighlights";
+import { JustifiedText } from "./JustifiedText";
 import { readDivideWord } from "./wordDivision";
 
 const WORDS =
@@ -140,6 +143,30 @@ it("fills its lines without wide gaps and goes back to plain text", async () => 
   }
   await screen.rerender(answer(ANSWER, { justified: false }));
   expect(withoutIds(rootOf(screen).innerHTML)).toBe(withoutIds(rootOf(plain).innerHTML));
+});
+
+it("sets all text to read in even lines, unless the setting is off", async () => {
+  const short = "Release it";
+  const texts = (id: string) => (
+    <div key={id} style={{ width: 380 }}>
+      <ChatMarkdown cwd={undefined} text={WORDS} />
+      <ChatMarkdown cwd={undefined} text={WORDS} inline />
+      <JustifiedText text={WORDS} />
+      <JustifiedText text={short} />
+    </div>
+  );
+  const fitted = (screen: Screen) =>
+    [...screen.container.querySelectorAll("[data-justified]")].map((block) => block.textContent);
+  try {
+    await using screen = await render(texts("on"));
+    await vi.waitFor(() => expect(fitted(screen)).toEqual([WORDS, WORDS]));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, justifiedText: false });
+    await screen.rerender(texts("off"));
+    await vi.waitFor(() => expect(fitted(screen)).toEqual([]));
+    expect(screen.container.textContent).toBe(WORDS + WORDS + WORDS + short);
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
 });
 
 it("keeps shown lines and a selection in them while text arrives", async () => {

@@ -363,6 +363,10 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
 });
 
+// The app shell subscribes to the shared resize observer before any list mounts, so it is notified
+// before Legend measures the resized viewport and rewrapped rows.
+observeResize(document.documentElement, () => {});
+
 describe("MessagesTimeline work rows", () => {
   it("stays at the end when a shorter question reveals an unmeasured earlier reply", async () => {
     setup();
@@ -622,11 +626,6 @@ describe("MessagesTimeline work rows", () => {
       ),
       reply("progress"),
     ];
-    // The app shell subscribes to the shared resize observer before any list mounts, so it is
-    // notified before Legend measures the resized viewport and rewrapped rows.
-    const shell = document.body.appendChild(document.createElement("div"));
-    onTestFinished(() => shell.remove());
-    onTestFinished(observeResize(shell, () => {}));
     await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
       container,
     });

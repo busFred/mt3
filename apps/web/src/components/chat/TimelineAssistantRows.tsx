@@ -53,14 +53,12 @@ import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts"
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useTimelinePagePlace } from "./TimelineColumns";
 import { TimelineMovableSlot } from "./timelineMovables";
-import { useJustifiedTextEnabled } from "./justifiedText/useJustifiedText";
 
 const FigureWordsNotes = lazy(() => loadOptionalChunk(() => import("./FigureNotes")));
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const justified = useJustifiedTextEnabled();
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
     row.message.streaming ? ctx.threadRef : null,
@@ -134,7 +132,6 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                 isStreaming={Boolean(row.message.streaming)}
                 streamingId={row.message.id}
                 lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-                justified={justified}
                 skills={ctx.skills}
                 headingLevelOffset={MESSAGE_HEADING_LEVEL}
                 onUseArtifactTemplate={ctx.onUseArtifactTemplate}
@@ -200,7 +197,6 @@ export function SentMessageTimelineRow({
   row: Extract<TimelineRow, { kind: "sent-message" }>;
 }) {
   const ctx = use(TimelineRowCtx);
-  const justified = useJustifiedTextEnabled();
 
   return (
     <div className="min-w-0 px-1 py-0.5">
@@ -219,7 +215,6 @@ export function SentMessageTimelineRow({
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
           lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
-          justified={justified}
           skills={ctx.skills}
           headingLevelOffset={MESSAGE_HEADING_LEVEL}
           onUseArtifactTemplate={ctx.onUseArtifactTemplate}

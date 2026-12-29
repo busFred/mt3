@@ -25,7 +25,6 @@ import { LINE_WIDTH_SAMPLE } from "../chat/chatColumns";
 import { useChatColumnsRequest } from "../chat/chatColumnsStore";
 import { useFiguresAndUpdatesEnabled } from "../chat/figuresAndUpdatesEnabled";
 import { CardCiteContext } from "../chat/figureContexts";
-import { useJustifiedTextEnabled } from "../chat/justifiedText/useJustifiedText";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { usePseudocodeEnabled } from "../chat/pseudocodeEnabled";
 import {
@@ -113,7 +112,6 @@ export default function UpdatePage({
   const appendToComposer = useAppendToComposer();
   const canQuote = useCanAppendToComposer();
   const isChatHidden = use(DetachedComposerDraftContext) !== null;
-  const justified = useJustifiedTextEnabled();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const now = Date.parse(`${useNowMinute(false)}:00Z`);
   const line = useLineWidth(scopedThreadKey(threadRef));
@@ -398,7 +396,6 @@ export default function UpdatePage({
                               threadRef={threadRef}
                               previewMarkdownFences
                               lineBreaks={shouldPreserveAssistantLineBreaks(text)}
-                              justified={justified}
                               headingLevelOffset={TEXT_HEADING_LEVEL}
                             />
                           </CardCiteContext>

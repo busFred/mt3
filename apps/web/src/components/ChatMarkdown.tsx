@@ -111,7 +111,7 @@ import {
 } from "../markdown/markdownText";
 import { renderSkillInlineMarkdownChildren } from "./chat/SkillInlineText";
 import { justifiedTree } from "./chat/justifiedText/justifiedTree";
-import { useJustifiedText } from "./chat/justifiedText/useJustifiedText";
+import { useJustifiedText, useJustifiedTextEnabled } from "./chat/justifiedText/useJustifiedText";
 import {
   resolveMarkdownMediaPreview,
   type ExpandedImagePreview,
@@ -323,7 +323,7 @@ interface ChatMarkdownProps {
   skills?: ReadonlyArray<ProviderMentionSkill>;
   className?: string;
   lineBreaks?: boolean;
-  /** Sets paragraphs and list items in lines of even length. */
+  /** Paragraphs and list items in lines of even length; without it, as the setting says. */
   justified?: boolean;
   parseRawHtml?: boolean;
   onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
@@ -796,7 +796,7 @@ function useChatMarkdownState(
     headingLevelOffset = 0,
     sourceControlContent = false,
     sourceControlMediaRepository,
-    justified = false,
+    justified: justifiedProp,
   }: ChatMarkdownProps,
   streamingBlocks: MarkdownStreamBlocks | null | undefined,
 ) {
@@ -804,6 +804,8 @@ function useChatMarkdownState(
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
+  const justifiedSetting = useJustifiedTextEnabled();
+  const justified = !inline && (justifiedProp ?? justifiedSetting);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
   const mediaScopeKey = [
@@ -2835,7 +2837,10 @@ function ChatMarkdown({
   });
   const sources = tree ? (
     <ChatMarkdownTextContext value={text}>
-      {renderHastWithIslands(tree, markdownIslandOptions(componentState))}
+      {renderHastWithIslands(
+        componentState.justified ? justifiedTree(tree) : tree,
+        markdownIslandOptions(componentState),
+      )}
     </ChatMarkdownTextContext>
   ) : streamingBlocks === null ? (
     [

@@ -530,7 +530,7 @@ it("finds a paragraph whose last word is a rendered formula, not an earlier head
   await act(() => readAloudWords.emit({ start: at, end: at + 3 }));
   const word = [...(CSS.highlights.get("t3-read-aloud-word") ?? [])][0];
   expect(String(word)).toBe("The");
-  expect(word?.startContainer.parentElement?.tagName).toBe("P");
+  expect(word?.startContainer.parentElement?.closest("h2, p")?.tagName).toBe("P");
 
   // A formula's words tint it whole; no text highlight runs through math, whose glyphs it covers.
   const hat = spoken.lastIndexOf("y hat sub i");
@@ -1268,7 +1268,9 @@ describe("ChatMarkdown inline code selection", () => {
       "Before [docs](https://example.com/docs) after words\n\nBefore [App.tsx](/tmp/project/src/App.tsx) after words",
     );
     const tripleClickWord = async (paragraph: HTMLElement, word: string) => {
-      const text = [...paragraph.childNodes].find((node) => node.textContent?.includes(word))!;
+      const text = [...paragraph.childNodes].find((node) =>
+        node.textContent?.includes(word),
+      )!.firstChild!;
       const range = document.createRange();
       range.setStart(text, text.textContent!.indexOf(word));
       range.setEnd(text, text.textContent!.indexOf(word) + word.length);
@@ -1320,7 +1322,7 @@ describe("ChatMarkdown inline code selection", () => {
     const paragraph = screen.container.querySelector("p")!;
     const text = [...paragraph.childNodes].find((node) =>
       node.textContent?.includes("and two docs"),
-    )!;
+    )!.firstChild!;
     const range = document.createRange();
     range.setStart(text, text.textContent!.indexOf("and"));
     range.setEnd(text, text.textContent!.indexOf("and") + 3);
@@ -2167,9 +2169,7 @@ it("reads a list item's word from its text, not from a formula's TeX beside it",
     </div>,
   );
   const item = document.querySelector("li")!;
-  const last = [...item.childNodes].findLast(
-    (node) => node instanceof Text && node.data.includes("x"),
-  );
+  const last = [...item.childNodes].findLast((node) => node.textContent?.includes("x"))!.firstChild;
   expect(last && readAloudSourceAt("reply", markdown, last, (last as Text).data.indexOf("x"))).toBe(
     markdown.lastIndexOf("x"),
   );

@@ -343,7 +343,7 @@ export function release(element: HTMLElement) {
 }
 
 /** Only Chromium is known to break lines at our marks alone. */
-export const canJustify = /\bChrom(?:e|ium)\//.test(navigator.userAgent);
+export const canJustify = /Chrom(?:e|ium)\//.test(navigator.userAgent);
 
 /** Fits the marked paragraphs in `element` and keeps them fitted. */
 export function justify(element: HTMLElement, streamed: boolean): () => void {

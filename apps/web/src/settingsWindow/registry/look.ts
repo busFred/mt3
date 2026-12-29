@@ -324,7 +324,7 @@ export const LOOK_GROUP = {
               id: "justified-text",
               name: msg("Justified text"),
               help: msg(
-                "Agents' answers have even edges on both sides, as in a book. Long words may be divided.",
+                "Longer text has even edges on both sides, as in a book. Long words may be divided.",
               ),
               differs: "computer",
               keywords: [msg("justify block alignment hyphen hyphenation")],

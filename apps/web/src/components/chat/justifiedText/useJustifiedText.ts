@@ -4,7 +4,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 
 import { canJustify, justify, release, updateJustified } from "./justifiedText";
 
-/** Whether agents' answers are set in lines of even length. */
+/** Whether text to read is set in lines of even length. */
 export const useJustifiedTextEnabled = (): boolean =>
   useClientSettings((settings) => settings.justifiedText) && canJustify;
 
