@@ -1899,7 +1899,7 @@ html[data-theme-token-probe] *::after {
 /* Workspace actions use a small, separate chrome hierarchy. Keeping these
    roles explicit prevents the thread toolbar from falling back to the default
    dark-mode whites while preserving the same theme file across clients. */
-html[data-theme-id] [data-chat-header] {
+html[data-theme-id]:not([data-layout-mode="vscode"]) [data-chat-header] {
   background-color: var(--toolbar-background);
   color: var(--contrast-toolbar-foreground);
 }
@@ -1958,6 +1958,16 @@ html[data-theme-id][data-layout-mode="vscode"]
 
   &:is(:hover, [data-pressed]) {
     background-color: var(--accent);
+  }
+}
+
+/* On the ground of the session list, whose colors a theme can set apart from the toolbar's. */
+html[data-layout-mode="vscode"] [data-chat-header] {
+  color: var(--divider-ink);
+
+  & > * {
+    --contrast-foreground: var(--divider-ink);
+    --contrast-toolbar-foreground: var(--divider-ink);
   }
 }
 
@@ -3929,7 +3939,8 @@ code {
   );
 }
 
-/* Under what divides the session list: Projects, Workspaces and a workspace's name. */
+/* Under what divides the session list (Projects, Workspaces and a workspace's name), the title row of
+   the terminals and the session's title bar. */
 @utility sidebar-divider-ground {
   --divider-ink: color-mix(
     in oklab,

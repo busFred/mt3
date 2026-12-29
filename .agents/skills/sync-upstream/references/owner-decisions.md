@@ -1633,4 +1633,12 @@ Expect one line:
 grep -n 'SidebarDot dot={rowDot}' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
 ```
 
+**2026-12-29: a session's title bar has the gray of the row of buttons above the message box**
+(`sidebar-divider-ground`), so it is apart from the chat; its text and buttons take the ink made for that
+ground. Expect one line:
+
+```bash
+grep -n 'vscodeLayout ? "sidebar-divider-ground' apps/web/src/components/ChatView.tsx
+```
+
 When the owner decides something new like this, add it here in the same commit.
