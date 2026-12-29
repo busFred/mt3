@@ -322,7 +322,6 @@ export type SidebarSessionControlsProps = Omit<
   /** The arrow stands on the open session's blue. */
   onOpenRow: boolean;
   /** Where the line between the session's row and its items starts, level with the row's color. */
-  itemsLineClassName: string;
 };
 
 export function SidebarSessionControls(props: SidebarSessionControlsProps) {
@@ -390,10 +389,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
         <>
           <span
             aria-hidden
-            className={cn(
-              "pointer-events-none z-10 self-end border-b border-sidebar-border [grid-area:1/1]",
-              props.itemsLineClassName,
-            )}
+            className="pointer-events-none z-10 self-end border-b border-sidebar-border [grid-area:1/1]"
           />
           <SidebarSessionChildren
             {...props}
@@ -773,9 +769,8 @@ function SessionSectionRows<A>(props: {
   );
 }
 
-// Over the line beside it, so that a level is as far in as in the list itself.
 // The first one's line closes the heading, so it reaches the line the heading hangs on.
-const SECTION_ITEM_CLASS = cn("-ms-px first:before:start-0", SECTION_SEPARATOR_CLASS_NAME);
+const SECTION_ITEM_CLASS = cn("first:before:start-0", SECTION_SEPARATOR_CLASS_NAME);
 /** A line above each heading but the first, which stands under the session's own line. */
 const SECTION_HEADING_CLASS =
   "relative not-first:before:pointer-events-none not-first:before:absolute not-first:before:inset-x-0 not-first:before:top-0 not-first:before:z-10 not-first:before:border-t not-first:before:border-sidebar-border";
@@ -962,13 +957,7 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
   const { sideChats, subagents } = groupSessionThreads(props.threads);
   const doneSteps = props.taskSteps.filter((step) => step.status === "completed").length;
   return (
-    <div
-      className={cn(
-        "mb-px min-w-0 border-s border-sidebar-border text-sm leading-4.5 text-sidebar-foreground",
-        // Under the middle of the session's own arrow.
-        SESSION_ROW_START[props.place].items,
-      )}
-    >
+    <div className="ms-2.75 mb-px min-w-0 border-s border-sidebar-border text-sm leading-4.5 text-sidebar-foreground">
       <ul>
         {session ? (
           <SessionUpdates

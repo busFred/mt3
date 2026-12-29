@@ -75,7 +75,7 @@ import {
   MenuSubPopup,
   MenuItemDetail,
 } from "../ui/menu";
-import { SidebarProjectLine, sidebarRowLineClassName } from "./SidebarSectionLine";
+import { SidebarProjectStrip, sidebarRowClassName } from "./SidebarSectionLine";
 
 type Thread = EnvironmentThreadShell;
 interface Outline {
@@ -271,7 +271,7 @@ export function SidebarThreadGroup(props: {
   onNewThread: (projectRef: ScopedProjectRef) => void;
   sessionRow: boolean;
   /** The project it stands in, in a session list: the color of its line, and whether anything follows. */
-  inProject?: { color: ProjectIconColor | undefined; last: boolean } | undefined;
+  inProject?: { color: ProjectIconColor | undefined } | undefined;
   tint: ProjectIconColor | undefined;
 }) {
   const gt = useGT();
@@ -363,9 +363,9 @@ export function SidebarThreadGroup(props: {
         "group/thread-group flex shrink-0 list-none items-center",
         props.sessionRow
           ? cn(
-              "isolate h-7.5 before:absolute before:end-0 before:inset-y-0 before:-z-10",
-              sidebarRowLineClassName(inProject && !inProject.last ? "project" : "edge"),
-              inProject ? "before:start-3.25" : "before:start-0",
+              "h-7.5 before:absolute before:end-0 before:inset-y-0 before:-z-10",
+              sidebarRowClassName(inProject ? 1 : 0),
+              inProject ? "before:start-3" : "before:start-0",
               props.tint ? projectIconTintClassName(props.tint) : "before:bg-foreground/9",
             )
           : cn(
@@ -402,7 +402,7 @@ export function SidebarThreadGroup(props: {
         setMenuOpen(true);
       }}
     >
-      {inProject ? <SidebarProjectLine color={inProject.color} last={inProject.last} /> : null}
+      {inProject ? <SidebarProjectStrip color={inProject.color} /> : null}
       <button
         type="button"
         data-sidebar-row={id}
@@ -416,7 +416,7 @@ export function SidebarThreadGroup(props: {
           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
           "flex h-full min-w-0 flex-1 cursor-pointer select-none items-center gap-2 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           // Its arrow stands where those of the sessions beside it do.
-          props.sessionRow ? "ps-4.25 pb-0.5" : "rounded-md ps-1.5",
+          props.sessionRow ? "ps-1.5 pb-0.5" : "rounded-md ps-1.5",
           active
             ? "text-sidebar-foreground"
             : "text-sidebar-foreground/75 hover:text-sidebar-foreground",

@@ -20,76 +20,83 @@ export function SidebarSectionLine() {
   );
 }
 
-/**
- * A band from edge to edge, such as a project's heading, with its line below. The margin takes back
- * the list's 1px gap, so whatever follows touches the line.
- */
-export const SIDEBAR_BAND_CLASS_NAME = "relative -mb-px list-none border-b border-sidebar-border";
 export const SIDEBAR_BAND_TINT_CLASS_NAME = "bg-foreground/9 forced-colors:border";
 /** The row of the session that is open in the chat. */
 export const SIDEBAR_ROW_OPEN_CLASS_NAME =
   "bg-sidebar-row-open sidebar-row-open-ink hover:bg-sidebar-row-open";
 
-/**
- * The line under a row in the list, drawn over the row's last pixel: room of its own would show the
- * list between the two, at some zooms by a pixel more. Inside a project it starts beside the project's line, and inside
- * a thread group beside the group's, so the strip left of it stays plain. The last row closes with
- * the line of what is around it.
+/*
+ * The list in levels. A section's or a project's heading and the strip beside its rows are one
+ * ground, a turned L. Every level is `3` wide and its last pixel is the line its rows start at, so
+ * no line between rows runs into a strip. Whatever stands in the list is as high as its place, with
+ * its line on its last pixel: room between two rows shows the list, at some zooms by a pixel more.
  */
-export type SidebarRowLineStart = "edge" | "project" | "group";
 
-const ROW_LINE_START = {
-  edge: "after:start-0",
-  project: "after:start-3.25",
-  group: "after:start-5.75",
-} satisfies Record<SidebarRowLineStart, string>;
-
-export const sidebarRowLineClassName = (from: SidebarRowLineStart) =>
+/** A heading from edge to edge. Its upper line covers the line of the row before it. */
+export const sidebarHeadingClassName = (
+  of: "section" | "project",
+  /** Whether rows stand below it, which its lower line then ends beside. */
+  hasRows: boolean,
+) =>
   cn(
-    "relative -mb-px after:pointer-events-none after:absolute after:end-0 after:bottom-0 after:border-b after:border-sidebar-border",
-    ROW_LINE_START[from],
+    "sidebar-divider-ink relative isolate -my-px list-none border-t pb-px after:pointer-events-none after:absolute after:end-0 after:bottom-0 after:border-b",
+    of === "section"
+      ? "border-sidebar-section-line bg-sidebar-section after:border-sidebar-section-line"
+      : "border-sidebar-project-line after:border-sidebar-project-line",
+    hasRows ? "after:start-3" : "after:start-0",
   );
 
-/**
- * A row's own color starts beside the line it hangs on. The strip left of it is a clear border, so
- * a click there still opens the row.
- */
-export const SIDEBAR_ROW_COLOR_START = {
-  project: {
-    surface:
-      "border-s-[length:--spacing(3.25)] border-transparent bg-clip-padding forced-colors:border-[Canvas]",
-    content: "-ms-3.25",
-  },
-  section: {
-    surface:
-      "border-s-[length:--spacing(3)] border-transparent bg-clip-padding forced-colors:border-[Canvas]",
-    content: "-ms-3",
-  },
-};
+/** A project's own color on its heading and its strip. */
+export const sidebarProjectGroundClassName = (color: ProjectIconColor | undefined) =>
+  color
+    ? cn("border-sidebar-tinted-line bg-sidebar-tinted", projectIconColorClassName(color))
+    : "border-sidebar-project-line bg-sidebar-project";
 
-/** A row of an item under a session: a chat, a page, a browser tab, a task. */
-export const SIDEBAR_CHILD_ROW_CLASS_NAME = cn(
-  "relative flex w-full cursor-pointer items-start gap-2 rounded-md py-1.25 ps-4.5 pe-2.5 text-start text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-  SIDEBAR_ROW_COLOR_START.section.surface,
-);
+const ROW_LEVEL = {
+  0: "after:start-0",
+  1: "ps-3 after:start-3",
+  2: "ps-6 after:start-6",
+} as const;
 
-/** A row's piece of the line that runs from a project's arrow to its last row. */
-export function SidebarProjectLine(props: {
-  color: ProjectIconColor | undefined;
-  /** Ends on the line below it, which runs from edge to edge. */
-  last: boolean;
-}) {
+/** How many levels a row is in: a section or a project is one, a thread group in it the next. */
+export type SidebarRowLevel = keyof typeof ROW_LEVEL;
+
+/** A row with the line under it. */
+export const sidebarRowClassName = (level: SidebarRowLevel) =>
+  cn(
+    "relative isolate -mb-px after:pointer-events-none after:absolute after:end-0 after:bottom-0 after:border-b after:border-sidebar-border",
+    ROW_LEVEL[level],
+  );
+
+const STRIP_CLASS_NAME = "pointer-events-none absolute -top-px bottom-0 start-0 z-10 w-3 border-e";
+
+/** A row's piece of its section's strip. */
+export function SidebarSectionStrip() {
   return (
     <span
       aria-hidden
-      className={cn(
-        // A border, as contrast themes drop backgrounds.
-        "pointer-events-none absolute top-0 start-3 z-10 border-s",
-        props.last ? "bottom-px" : "bottom-0",
-        props.color
-          ? cn("border-current opacity-50", projectIconColorClassName(props.color))
-          : "border-sidebar-border",
-      )}
+      className={cn(STRIP_CLASS_NAME, "border-sidebar-section-line bg-sidebar-section")}
     />
   );
 }
+
+/** A list whose rows all belong to one section, whose strip runs beside them in one piece. */
+export const SIDEBAR_STRIPED_LIST_CLASS_NAME =
+  "ps-3 before:pointer-events-none before:absolute before:top-0 before:-bottom-px before:start-0 before:w-3 before:border-e before:border-sidebar-section-line before:bg-sidebar-section";
+
+/** A row's piece of its project's strip. */
+export function SidebarProjectStrip(props: { color?: ProjectIconColor | undefined }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(STRIP_CLASS_NAME, sidebarProjectGroundClassName(props.color))}
+    />
+  );
+}
+
+/**
+ * A row of an item under a session: a chat, a page, a browser tab, a task. Its color starts beside
+ * the line it hangs on. The strip left of it is a clear border, so a click there still opens the row.
+ */
+export const SIDEBAR_CHILD_ROW_CLASS_NAME =
+  "relative flex w-full cursor-pointer items-start gap-2 sidebar-child-row-start rounded-md py-1.25 ps-4.5 pe-2.5 text-start text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";

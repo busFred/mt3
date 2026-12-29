@@ -31,7 +31,7 @@ import {
   SidebarDot,
   type SidebarStatusDot,
 } from "./SidebarStatusDot";
-import { SIDEBAR_BAND_CLASS_NAME, SIDEBAR_BAND_TINT_CLASS_NAME } from "./SidebarSectionLine";
+import { sidebarHeadingClassName, sidebarProjectGroundClassName } from "./SidebarSectionLine";
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
@@ -116,6 +116,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   draggedProject: SidebarProjectSnapshot | undefined;
   onDropProject: (group: SidebarProjectSnapshot) => void;
   sessionCount?: number | undefined;
+  /** Whether rows stand below it. Closed, it still lists the open session. */
+  hasRows?: boolean | undefined;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
@@ -177,29 +179,33 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const hasCount = count > 0;
   const rowColors = useProjectRowColors();
   const iconFallbacks = groupIconFallbacks(group.memberProjects, group);
+  const accentColor =
+    rowColors && !group.isScratch
+      ? projectAccentColor([group, ...iconFallbacks], rowColors)
+      : undefined;
   return (
     <li
       data-testid="sidebar-project-folder"
       className={cn(
         "group/project-folder",
-        sessions ? SIDEBAR_BAND_CLASS_NAME : "relative mt-2 list-none first:mt-0",
+        sessions
+          ? sidebarHeadingClassName("project", props.hasRows === true)
+          : "relative mt-2 list-none first:mt-0",
       )}
     >
       <span
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-0",
-          !sessions && "rounded-(--control-radius)",
-          group.isScratch && !sessions
-            ? "border border-dashed border-sidebar-muted-foreground/50"
-            : rowColors && !group.isScratch
-              ? cn(
-                  "bg-current opacity-15",
-                  projectIconColorClassName(
-                    projectAccentColor([group, ...iconFallbacks], rowColors),
-                  ),
-                )
-              : sessions && SIDEBAR_BAND_TINT_CLASS_NAME,
+          sessions
+            ? sidebarProjectGroundClassName(accentColor)
+            : cn(
+                "rounded-(--control-radius)",
+                group.isScratch
+                  ? "border border-dashed border-sidebar-muted-foreground/50"
+                  : accentColor &&
+                      cn("bg-current opacity-15", projectIconColorClassName(accentColor)),
+              ),
         )}
       />
       <SharedTooltipTrigger

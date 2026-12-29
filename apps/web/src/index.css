@@ -399,6 +399,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-row-open: #3b61ba;
   --color-sidebar-border: var(--contrast-sidebar-border);
+  /* A section of the session list and a project in it, each with the line around it. Solid, as
+     their pieces overlap. */
+  --color-sidebar-section: color-mix(in srgb, var(--sidebar), var(--sidebar-foreground) 30%);
+  --color-sidebar-section-line: color-mix(in srgb, var(--sidebar), var(--sidebar-foreground) 62%);
+  --color-sidebar-project: color-mix(in srgb, var(--sidebar), var(--sidebar-foreground) 15%);
+  --color-sidebar-project-line: color-mix(in srgb, var(--sidebar), var(--sidebar-foreground) 42%);
+  --color-sidebar-tinted: color-mix(in srgb, currentColor 15%, var(--sidebar));
+  --color-sidebar-tinted-line: color-mix(in srgb, currentColor 50%, var(--sidebar));
   /* --roundness is 1, or 0 in the VS Code-like layout, where every box is a rectangle. A corner
      with a length of its own multiplies it in. */
   --radius-xs: calc(0.125rem * var(--roundness));
@@ -3948,15 +3956,29 @@ code {
   );
 }
 
-/* Under what divides the session list (Projects, Workspaces and a workspace's name), the title row of
-   the terminals and the session's title bar. */
+/* Under the title row of the terminals and the session's title bar. */
 @utility sidebar-divider-ground {
+  @apply sidebar-divider-ink;
+  background-color: color-mix(in srgb, var(--sidebar), var(--sidebar-foreground) 18%);
+}
+
+/* The clear strip left of an item under a session. */
+@utility sidebar-child-row-start {
+  border-inline-start: --spacing(3) solid transparent;
+  background-clip: padding-box;
+
+  @media (forced-colors: active) {
+    border-inline-start-color: Canvas;
+  }
+}
+
+/* Text on that ground, or on the darker one of the headings in the session list. */
+@utility sidebar-divider-ink {
   --divider-ink: color-mix(
     in oklab,
     var(--contrast-sidebar-foreground),
     var(--appearance-contrast-target) 35%
   );
-  background-color: color-mix(in srgb, var(--sidebar), var(--sidebar-foreground) 18%);
 
   /* Muted text and icons are made for the list's own, lighter ground. */
   & > * {

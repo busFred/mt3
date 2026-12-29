@@ -43,7 +43,7 @@ export function SidebarListParts(props: {
         data-sidebar-list-top=""
         className={cn(
           "min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]",
-          props.hasWorkspaces && "min-h-7.25",
+          props.hasWorkspaces && "min-h-7.5",
         )}
       >
         <ul
@@ -52,12 +52,13 @@ export function SidebarListParts(props: {
           className={cn(
             "relative flex flex-col gap-px pb-px empty:hidden",
             // The Workspaces heading covers an edge while rows are hidden behind it.
-            props.hasWorkspaces && "**:data-sidebar-row:scroll-my-7.25",
+            props.hasWorkspaces && "**:data-sidebar-row:scroll-my-7.5",
             props.inert && "**:pointer-events-none",
           )}
         />
       </div>
-      <ul ref={props.tabsRef} role="presentation" className="shrink-0 pb-px" />
+      {/* Over the part above, whose last line its own upper line covers. */}
+      <ul ref={props.tabsRef} role="presentation" className="relative z-10 shrink-0 pb-px" />
       {props.children}
     </div>
   );

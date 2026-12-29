@@ -3,7 +3,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import { SIDEBAR_BAND_CLASS_NAME } from "./SidebarSectionLine";
+import { sidebarHeadingClassName } from "./SidebarSectionLine";
 
 export type SidebarTopSection = "needs-you" | "drafts" | "pinned";
 
@@ -12,6 +12,8 @@ export function SidebarTopSectionBar(props: {
   section: SidebarTopSection;
   count: number;
   expanded: boolean;
+  /** Whether rows stand below it. Folded, it still lists the open session. */
+  hasRows: boolean;
   onToggle: () => void;
   isDropTarget?: boolean;
   /** Beside the count, as while the rows are folded away. */
@@ -24,7 +26,7 @@ export function SidebarTopSectionBar(props: {
     pinned: gt({ context: "sidebar section" })`Pinned`,
   }[props.section];
   return (
-    <li className={cn(SIDEBAR_BAND_CLASS_NAME, "sidebar-divider-ground forced-colors:border")}>
+    <li className={sidebarHeadingClassName("section", props.hasRows)}>
       <button
         type="button"
         data-sidebar-row={`top:${props.section}`}

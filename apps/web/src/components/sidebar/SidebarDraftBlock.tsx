@@ -40,7 +40,11 @@ import {
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
-import { SIDEBAR_ROW_OPEN_CLASS_NAME, sidebarRowLineClassName } from "./SidebarSectionLine";
+import {
+  SIDEBAR_ROW_OPEN_CLASS_NAME,
+  sidebarRowClassName,
+  SidebarSectionStrip,
+} from "./SidebarSectionLine";
 
 /**
  * As tall as a thread card with something for every item on the layout, but never shorter than the
@@ -221,7 +225,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     onDiscard(draftId);
   };
   return (
-    <li className={cn("list-none", props.sessionRow ? sidebarRowLineClassName("edge") : "py-0.5")}>
+    <li className={cn("list-none", props.sessionRow ? sidebarRowClassName(1) : "py-0.5")}>
+      {props.sessionRow ? <SidebarSectionStrip /> : null}
       <div
         role="button"
         tabIndex={0}

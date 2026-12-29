@@ -554,12 +554,10 @@ grep -n 'window.setIcon(picture)' apps/desktop/src/window/workspaceTaskbar.ts
 grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
 ```
 
-**The headings Projects and Workspaces and a workspace's name are one darker gray** made from the list's
-color (`sidebar-divider-ground`); the lighter band is for projects and groups alone. Projects has no tabs
-beside it. Expect four lines:
+**A workspace's name above the list of its window has the gray of the headings below it.** Expect one line:
 
 ```bash
-grep -rn 'sidebar-divider-ground' apps/web/src/index.css apps/web/src/components/sidebar/SidebarProjectsHeading.tsx apps/web/src/workspaces/WorkspaceList.tsx
+grep -n 'bg-sidebar-section sidebar-divider-ink' apps/web/src/workspaces/WorkspaceList.tsx
 ```
 
 **The open session's row is VS Code's blue with white text,** in every theme, and starts at the line it
@@ -572,22 +570,20 @@ grep -n 'SIDEBAR_ROW_OPEN_CLASS_NAME =' apps/web/src/components/sidebar/SidebarS
 grep -n '"pointer-events-none z-10 self-end border-b' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
 ```
 
-**The headings in the list are bands without gaps:** Workspaces and a project's band, with its arrow, go
-from edge to edge, and they stand right under each other, with
-one line of 1 px between them and between a band and its rows, also in workspace windows. "No project" is a band like the others, without a dashed frame. Inside a project
-the lines between rows start at its vertical line, and in a thread group at the group's; the strip left of
-it stays plain. The line after a project's last row goes the whole width. A row's color always reaches
-its line, at every zoom: no pixel of the list between them and never two lines side by side. So the line
-lies over the row's last pixel, a selected row has no frame of its own, the outline of an open waiting row
-takes the place of its lines, and `content-visibility` stands inside a row, never on it. Expect one line each:
+**The session list in levels** (2026-12-29, chosen from a picture, "darker lines"). The headings of the
+sections (Needs attention, Drafts, Pinned, Workspaces, Projects) are a darker gray with a dark line above
+and below. The gray runs down as a strip at the left beside all rows of the section, like a turned L, with
+a dark line at its edge. A project does the same in a lighter gray, or in its own color. Every level is
+equally wide. Lines between sessions stay light. **No horizontal line may run into a strip:** each ends at
+the vertical line, also a heading's lower one. No gaps at any zoom, never two lines side by side: whatever
+stands in the list is as high as its place and has its line on its last pixel, and `content-visibility`
+stands inside a row, never on it. "No project" is a band like the others. Expect one line each:
 
 ```bash
-grep -n 'SIDEBAR_BAND_CLASS_NAME =' apps/web/src/components/sidebar/SidebarSectionLine.tsx
-grep -n 'sessions ? SIDEBAR_BAND_CLASS_NAME' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
-grep -n 'group.isScratch && !sessions' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
-grep -n ': inProjectFolder && !props.lastInProject' apps/web/src/components/sidebar/SidebarThreadRow.tsx
-grep -n '"relative -mb-px after:' apps/web/src/components/sidebar/SidebarSectionLine.tsx
-grep -n 'props.sessionRow ? "isolate"' apps/web/src/components/sidebar/SidebarThreadRow.tsx
+grep -n 'export const sidebarHeadingClassName' apps/web/src/components/sidebar/SidebarSectionLine.tsx
+grep -n 'hasRows ? "after:start-3"' apps/web/src/components/sidebar/SidebarSectionLine.tsx
+grep -n 'export const SIDEBAR_STRIPED_LIST_CLASS_NAME' apps/web/src/components/sidebar/SidebarSectionLine.tsx
+grep -n 'sidebarHeadingClassName("project"' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
 ```
 
 **A tab that waits for the user stands first in its row** and goes back after the answer, in the order of

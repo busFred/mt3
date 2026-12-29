@@ -29,6 +29,12 @@ import {
   type SessionShelf,
   type useSessionShelfPreferences,
 } from "./sessionShelves";
+import {
+  sidebarHeadingClassName,
+  sidebarProjectGroundClassName,
+  SidebarProjectStrip,
+  sidebarRowClassName,
+} from "./SidebarSectionLine";
 import { useProjects } from "../../state/entities";
 
 export type SessionShelfPreferences = ReturnType<typeof useSessionShelfPreferences>;
@@ -90,7 +96,7 @@ export function SessionShelfBar(props: {
       {expanded || props.keepsRows ? (
         <ul
           role="presentation"
-          className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain pb-px [overflow-anchor:none]"
+          className="flex min-h-0 flex-col gap-px overflow-x-hidden overflow-y-auto overscroll-contain pb-px [overflow-anchor:none]"
         >
           {count === 0 ? (
             <li className="px-5 py-1 text-xs text-sidebar-muted-foreground">
@@ -114,14 +120,19 @@ function ShelfFolder(props: {
   const { rowId, group, collapsed, count } = props.folder;
   return (
     <>
-      <li>
+      <li
+        className={cn(
+          sidebarHeadingClassName("project", !collapsed),
+          sidebarProjectGroundClassName(undefined),
+        )}
+      >
         <button
           type="button"
           data-sidebar-row={rowId}
           data-sidebar-parent={`shelf:${props.shelf}`}
           aria-expanded={!collapsed}
           onClick={() => props.preferences.toggleFolder(rowId)}
-          className="flex h-6 w-full cursor-pointer items-center gap-1 px-0.5 text-xs outline-none hover:bg-sidebar-row-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex h-6 w-full cursor-pointer items-center gap-1.5 px-1.5 text-xs outline-none hover:bg-sidebar-row-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <ChevronDownIcon
             aria-hidden
@@ -167,56 +178,60 @@ function ArchiveFolder(props: {
                 contextMenuSourceOf(event),
               );
             }}
-            className="group/archive flex items-center gap-1 ps-5 pe-1 hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover"
+            className={cn(sidebarRowClassName(1), "group/archive")}
           >
-            <button
-              type="button"
-              data-sidebar-row={key}
-              data-sidebar-parent={folder.rowId}
-              aria-haspopup="menu"
-              disabled={actions.pendingKeys.has(key)}
-              onClick={(event) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                void actions.handleContextMenu(
-                  thread,
-                  { x: rect.left, y: rect.bottom },
-                  contextMenuSourceOf(event),
-                );
-              }}
-              className="flex min-w-0 flex-1 cursor-pointer select-none flex-col py-1 text-start text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              <span className="line-clamp-2 w-full font-medium wrap-anywhere" dir="auto">
-                {thread.title}
+            <SidebarProjectStrip />
+            <div className="flex items-center gap-1 ps-4.75 pe-1 hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover">
+              <button
+                type="button"
+                data-sidebar-row={key}
+                data-sidebar-parent={folder.rowId}
+                aria-haspopup="menu"
+                disabled={actions.pendingKeys.has(key)}
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  void actions.handleContextMenu(
+                    thread,
+                    { x: rect.left, y: rect.bottom },
+                    contextMenuSourceOf(event),
+                  );
+                }}
+                className="flex min-w-0 flex-1 cursor-pointer select-none flex-col py-1 text-start text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <span className="line-clamp-2 w-full font-medium wrap-anywhere" dir="auto">
+                  {thread.title}
+                </span>
+                <span className="w-full truncate text-2xs text-sidebar-muted-foreground">
+                  <RelativeTime timestamp={thread.archivedAt ?? thread.createdAt} />
+                </span>
+              </button>
+              <span className="flex opacity-0 group-hover/archive:opacity-100 group-focus-within/archive:opacity-100 pointer-coarse:opacity-100">
+                {ARCHIVE_ACTIONS.map(({ action, label, threadLabel, Icon }) => (
+                  <SharedTooltipTrigger
+                    key={action}
+                    label={m(label)}
+                    render={
+                      <Button
+                        data-sidebar-action-for={key}
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label={m(threadLabel({ title: thread.title }))}
+                        disabled={actions.pendingKeys.has(key)}
+                        onClick={() => void actions.handleThreadAction(action, thread)}
+                      />
+                    }
+                  >
+                    <Icon aria-hidden />
+                  </SharedTooltipTrigger>
+                ))}
               </span>
-              <span className="w-full truncate text-2xs text-sidebar-muted-foreground">
-                <RelativeTime timestamp={thread.archivedAt ?? thread.createdAt} />
-              </span>
-            </button>
-            <span className="flex opacity-0 group-hover/archive:opacity-100 group-focus-within/archive:opacity-100 pointer-coarse:opacity-100">
-              {ARCHIVE_ACTIONS.map(({ action, label, threadLabel, Icon }) => (
-                <SharedTooltipTrigger
-                  key={action}
-                  label={m(label)}
-                  render={
-                    <Button
-                      data-sidebar-action-for={key}
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      aria-label={m(threadLabel({ title: thread.title }))}
-                      disabled={actions.pendingKeys.has(key)}
-                      onClick={() => void actions.handleThreadAction(action, thread)}
-                    />
-                  }
-                >
-                  <Icon aria-hidden />
-                </SharedTooltipTrigger>
-              ))}
-            </span>
+            </div>
           </li>
         );
       })}
       {folder.threads.length > limit ? (
-        <li>
+        <li className={sidebarRowClassName(1)}>
+          <SidebarProjectStrip />
           <button
             type="button"
             className="h-6 w-full cursor-pointer text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover"

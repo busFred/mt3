@@ -355,7 +355,11 @@ import { WorkspaceDialog } from "../workspaces/WorkspaceDialog";
 import { HiddenShelf, UnreachableProjects } from "../workspaces/WorkspaceListParts";
 import { hidePinnedRowDrag, PINNED_ROW_COPY, showPinnedRowDrag } from "./sidebar/pinnedRowDrag";
 import { SidebarProjectsHeading } from "./sidebar/SidebarProjectsHeading";
-import { SidebarProjectLine, sidebarRowLineClassName } from "./sidebar/SidebarSectionLine";
+import {
+  SIDEBAR_STRIPED_LIST_CLASS_NAME,
+  SidebarProjectStrip,
+  sidebarRowClassName,
+} from "./sidebar/SidebarSectionLine";
 import { WorkspaceHeading, WorkspaceSection } from "../workspaces/WorkspaceList";
 
 declare module "@tanstack/react-router" {
@@ -4715,7 +4719,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   role="presentation"
                   className={cn(
                     "relative flex flex-col gap-px",
-                    sidebarListItems.length > 0 && "flex-1",
+                    vscodeLayout
+                      ? !emptyState && SIDEBAR_STRIPED_LIST_CLASS_NAME
+                      : sidebarListItems.length > 0 && "flex-1",
                     actionSweep !== null && "**:pointer-events-none",
                     // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                     // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
@@ -4749,7 +4755,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
                       wait?: Pick<NeedsYouEntry, "kind" | "since">,
-                      lastInProject?: boolean,
+                      inProject?: boolean,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -4787,7 +4793,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
-                          lastInProject={lastInProject}
+                          inProject={inProject}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
                             dragState?.activeKey === threadKey && !isContextDrag
@@ -4919,13 +4925,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     };
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
-                    const topBar = (section: SidebarTopSection, count: number, mark?: ReactNode) =>
+                    const topBar = (
+                      section: SidebarTopSection,
+                      count: number,
+                      shownCount: number,
+                      mark?: ReactNode,
+                    ) =>
                       vscodeLayout && count > 0 ? (
                         <SidebarTopSectionBar
                           key={`top:${section}`}
                           section={section}
                           count={count}
                           expanded={!topFolded.includes(section)}
+                          hasRows={shownCount > 0}
                           onToggle={() => toggleTopSection(section)}
                           isDropTarget={section === "pinned" && dragTargetSection === "pinned"}
                           mark={topFolded.includes(section) ? mark : null}
@@ -4935,6 +4947,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       topBar(
                         "needs-you",
                         needsYou.length,
+                        shownNeedsYou.length,
                         <SidebarDot dot={hasLongWait ? "long-wait" : "attention"} />,
                       ),
                       ...shownNeedsYou.map(({ key, thread, kind, since }) =>
@@ -4945,7 +4958,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           { kind, since },
                         ),
                       ),
-                      topBar("drafts", allDraftIds.length),
+                      topBar("drafts", allDraftIds.length, draftIds.length),
                       <SidebarDraftBlock
                         key="draft-sessions"
                         draftIds={draftIds}
@@ -4966,6 +4979,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const projectsHeading = (
                       <SidebarProjectsHeading
                         projectScope={projectScope}
+                        hasRows={!emptyState}
                         onAddProject={openAddProjectCommandPalette}
                         onCollapseAll={(event) => {
                           keepUnderPointer(
@@ -5005,16 +5019,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       );
                     };
                     if (vscodeLayout && sidebarListItems.length === 0) endTopPart();
-                    const rowsInProject = (rows: readonly SidebarListItem[]) => {
-                      const shown = rows.filter((row) => row.kind !== "thread" || !row.hidden);
-                      return shown.map((row, index) => ({
-                        row,
-                        last: index === shown.length - 1,
-                      }));
-                    };
                     const renderGroupRow = (
                       key: string,
-                      inProject?: { color: ProjectIconColor | undefined; last: boolean },
+                      inProject?: { color: ProjectIconColor | undefined },
                     ) => {
                       const outline = groupOutlines.get(key);
                       if (!outline) return null;
@@ -5139,6 +5146,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               draggedProject={draggedProject}
                               onDropProject={dropProject}
                               sessionCount={vscodeLayout ? folder.sessionCount : undefined}
+                              hasRows={folder.threads.length > 0 || showMore || folder.canShowLess}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
@@ -5158,18 +5166,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           const hasMoreRow = showMore || folder.canShowLess;
                           const projectColor = folderColorByRow.get(folderRow);
                           if (rows) {
-                            for (const { row, last: lastRow } of rowsInProject(rows)) {
-                              const last = lastRow && !hasMoreRow;
+                            for (const row of rows) {
                               if (row.kind === "group")
-                                items.push(renderGroupRow(row.key, { color: projectColor, last }));
-                              if (row.kind === "thread") {
+                                items.push(renderGroupRow(row.key, { color: projectColor }));
+                              if (row.kind === "thread" && !row.hidden) {
                                 items.push(
                                   renderThreadRow(
                                     threadByKey.get(row.key)!,
                                     "active",
                                     folderRow,
                                     undefined,
-                                    last,
+                                    true,
                                   ),
                                 );
                               }
@@ -5183,14 +5190,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             items.push(
                               <li
                                 key={`project-folder-more:${folder.group.projectKey}`}
-                                className={cn(
-                                  "list-none",
-                                  vscodeLayout && sidebarRowLineClassName("edge"),
-                                )}
+                                className={cn("list-none", vscodeLayout && sidebarRowClassName(1))}
                               >
-                                {vscodeLayout ? (
-                                  <SidebarProjectLine color={projectColor} last />
-                                ) : null}
+                                {vscodeLayout ? <SidebarProjectStrip color={projectColor} /> : null}
                                 <button
                                   type="button"
                                   data-sidebar-row={`${folderRow}:more`}
@@ -5200,7 +5202,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   }
                                   className={cn(
                                     REVEAL_ROW_CLASS_NAME,
-                                    vscodeLayout && "h-7.5 rounded-none ps-7.5 pb-0.5",
+                                    vscodeLayout && "h-7.5 rounded-none ps-4.75 pb-0.5",
                                   )}
                                 >
                                   <ChevronDownIcon
@@ -5232,7 +5234,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       switch (item.marker) {
                         case "pinned-header":
                           items.push(
-                            topBar("pinned", pinnedThreads.length),
+                            topBar("pinned", pinnedThreads.length, shownPinnedThreads.length),
                             <SidebarDragBoundary
                               key="pinned-header"
                               marker="pinned-header"
@@ -5448,16 +5450,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             )
                           }
                           renderFolder={(folder, section) =>
-                            rowsInProject(rowsOf(folder.threads, section)).map(({ row, last }) =>
+                            rowsOf(folder.threads, section).map((row) =>
                               row.kind === "group"
-                                ? renderGroupRow(row.key, { color: undefined, last })
-                                : row.kind === "thread"
+                                ? renderGroupRow(row.key, { color: undefined })
+                                : row.kind === "thread" && !row.hidden
                                   ? renderThreadRow(
                                       threadByKey.get(row.key)!,
                                       section,
                                       folder.rowId,
                                       undefined,
-                                      last,
+                                      true,
                                     )
                                   : null,
                             )

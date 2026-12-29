@@ -2,15 +2,18 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { resolveSidebarStatusDot, SidebarRowEnd } from "../components/sidebar/SidebarStatusDot";
 import {
   type SessionShelfPreferences,
   SessionShelfBar,
 } from "../components/sidebar/SidebarSessionShelves";
-import { SIDEBAR_BAND_CLASS_NAME } from "../components/sidebar/SidebarSectionLine";
-import { SESSION_ROW_START } from "../components/sidebar/sessionRowStart";
+import {
+  sidebarHeadingClassName,
+  SidebarProjectStrip,
+  sidebarRowClassName,
+} from "../components/sidebar/SidebarSectionLine";
 import { cn } from "~/lib/utils";
 import { editWorkspace } from "./data";
 import type { UnreachableProject } from "./members";
@@ -44,10 +47,7 @@ export function HiddenShelf({
         return (
           <li
             key={threadKey}
-            className={cn(
-              "relative flex items-start gap-2 py-1.25 pe-2.5 text-sm leading-4.5 font-medium",
-              SESSION_ROW_START.list.title,
-            )}
+            className="relative flex items-start gap-2 py-1.25 ps-6.5 pe-2.5 text-sm leading-4.5 font-medium"
           >
             <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" dir="auto">
               {thread.title}
@@ -76,18 +76,25 @@ export function UnreachableProjects({
 }) {
   const navigate = useNavigate();
   return projects.map(({ project, machine }) => (
-    <li key={`workspace-away:${project.key}`} className={SIDEBAR_BAND_CLASS_NAME}>
-      <div className="relative flex h-7.25 items-center gap-1.5 border-b border-sidebar-border ps-6 pe-1.5 text-sm font-semibold text-sidebar-muted-foreground">
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-sidebar-muted-foreground/12"
-        />
+    <Fragment key={`workspace-away:${project.key}`}>
+      <li
+        className={cn(
+          sidebarHeadingClassName("project", true),
+          "flex h-7.5 items-center gap-1.5 bg-sidebar-project ps-6 pe-1.5 text-sm font-semibold text-sidebar-muted-foreground",
+        )}
+      >
         <AwayProjectIcon name={project.name} />
         <span className="min-w-0 flex-1 truncate" dir="auto">
           {project.name}
         </span>
-      </div>
-      <div className="ms-2.75 flex items-center gap-2 border-s-2 border-sidebar-muted-foreground/60 py-1.25 ps-4.25 pe-2.5 text-xs text-sidebar-muted-foreground">
+      </li>
+      <li
+        className={cn(
+          sidebarRowClassName(1),
+          "flex items-center gap-2 py-1.25 ps-7.75 pe-2.5 text-xs text-sidebar-muted-foreground",
+        )}
+      >
+        <SidebarProjectStrip />
         <span className="min-w-0 flex-1">
           {machine === null ? (
             <T>Not found any more</T>
@@ -106,7 +113,7 @@ export function UnreachableProjects({
             <T context="verb, connect to the machine">Connect</T>
           </button>
         )}
-      </div>
-    </li>
+      </li>
+    </Fragment>
   ));
 }

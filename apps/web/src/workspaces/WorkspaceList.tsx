@@ -27,7 +27,11 @@ import { isOpenRow, workspaceThreads } from "./members";
 import type { Workspace } from "./types";
 import { openWorkspaceWindow } from "./windows";
 import { WorkspaceDialog } from "./WorkspaceDialog";
-import { SIDEBAR_BAND_CLASS_NAME } from "../components/sidebar/SidebarSectionLine";
+import {
+  sidebarHeadingClassName,
+  sidebarRowClassName,
+  SidebarSectionStrip,
+} from "../components/sidebar/SidebarSectionLine";
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 
@@ -56,9 +60,9 @@ export function WorkspaceSection(props: {
       {/* Always in sight in the part of the list that stays: it sticks to whichever edge it passes. */}
       <li
         data-sidebar-list-sticky=""
-        className={cn(SIDEBAR_BAND_CLASS_NAME, "sticky top-0 -bottom-px z-20 bg-sidebar")}
+        className={cn(sidebarHeadingClassName("section", expanded), "sticky top-0 -bottom-px z-20")}
       >
-        <div className="sidebar-divider-ground flex forced-colors:border">
+        <div className="flex">
           <button
             type="button"
             data-sidebar-row={SECTION_ROW_ID}
@@ -115,7 +119,7 @@ export function WorkspaceSection(props: {
       </li>
       {expanded ? (
         <li className="-mb-px list-none">
-          <ul>
+          <ul className="flex flex-col gap-px pb-px">
             {workspaces.map((workspace) => (
               <WorkspaceRow
                 key={workspace.id}
@@ -209,7 +213,7 @@ export function WorkspaceHeading({
   return (
     <div
       data-workspace-heading=""
-      className="flex h-7.25 shrink-0 items-center gap-2 border-b border-sidebar-border sidebar-divider-ground ps-2 pe-1 text-sm text-sidebar-foreground forced-colors:border"
+      className="flex h-7.25 shrink-0 items-center gap-2 border-b border-sidebar-section-line bg-sidebar-section sidebar-divider-ink ps-2 pe-1 text-sm text-sidebar-foreground forced-colors:border"
       onContextMenu={(event) => {
         event.preventDefault();
         void showMenu(event, { x: event.clientX, y: event.clientY }, false);
@@ -267,7 +271,8 @@ function WorkspaceRow({
   );
   const showMenu = useWorkspaceMenu(workspace, onEdit);
   return (
-    <li className="border-b border-sidebar-border">
+    <li className={sidebarRowClassName(1)}>
+      <SidebarSectionStrip />
       <button
         type="button"
         data-workspace={workspace.id}
