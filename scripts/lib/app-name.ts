@@ -10,8 +10,10 @@ const KEPT = [
   // A linked machine's session label, which both sides compare.
   "T3 Code · ",
   // Folders, programs and extensions with the old name.
-  String.raw`T3 Code \((?:Alpha|Beta|Dev|Nightly)\)`,
-  String.raw`T3 Code\.exe`,
+  String.raw`T3 Code \\?\((?:Alpha|Beta|Dev|Nightly)\b`,
+  String.raw`T3 Code \\\(`,
+  String.raw`T3 Code\.(?:exe|app|AppImage)\b`,
+  "/T3 Code/",
   "T3 Code SnapShots",
   "T3 Code (?:GNOME )?extension",
   // Upstream's own: its releases, its layout, its phone apps, its report to its team.
@@ -19,10 +21,12 @@ const KEPT = [
   "[Oo]fficial T3 Code",
   "T3 Code's own layout",
   "T3 Code app for iPhone",
+  "T3 Code for phones",
+  "T3 Code Mobile",
   "(?:Install|Use) T3 Code on your phone",
   String.raw`· T3 Code \$`,
   "T3 Code Wrapped",
-  "report about T3 Code",
+  "(?:report|feedback) about T3 Code",
   "T3 Code problem",
 ];
 const NAME = new RegExp(String.raw`(${KEPT.join("|")})|\b([Aa]) T3 Code\b|T3 Code\b`, "g");

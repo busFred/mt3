@@ -11,6 +11,10 @@ describe("withAppName", () => {
     "[T3 Code: 3 queued messages from T3 Code and other agents, not the user, sent together by T3 Code, oldest first.]",
     'Revoke "T3 Code · laptop"',
     "T3 Code (Beta).exe",
+    String.raw`/T3 Code \((Alpha|Dev)\)/`,
+    "/opt/T3 Code/t3code",
+    "T3 Code.AppImage",
+    "T3 Code for phones",
     "Upstream T3 Code v1 is out",
   ])("keeps what other programs read and what is upstream's: %s", (text) => {
     expect(withAppName(text)).toBe(text);

@@ -34,6 +34,16 @@
   Pop $0
 !macroend
 
+!macro renameProgramIn KEY NAME
+  Push $0
+  ReadRegStr $0 HKCU "${KEY}" "${NAME}"
+  ${If} $0 != ""
+    ${StrRep} $0 $0 "T3 Code (Beta).exe" "${PRODUCT_FILENAME}.exe"
+    WriteRegStr HKCU "${KEY}" "${NAME}" $0
+  ${EndIf}
+  Pop $0
+!macroend
+
 !macro customInstall
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"
@@ -44,14 +54,10 @@
     ${EndIf}
   !endif
 
-  # Up to 0.1.18 the program was "T3 Code (Beta).exe"; the start at sign-in names it.
-  Push $0
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
-  ${If} $0 != ""
-    ${StrRep} $0 $0 "T3 Code (Beta).exe" "${PRODUCT_FILENAME}.exe"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}" $0
-  ${EndIf}
-  Pop $0
+  # Up to 0.1.18 the program was "T3 Code (Beta).exe". The start at sign-in and t3code:// links name
+  # it, and the app itself corrects only the links, once it is opened.
+  !insertmacro renameProgramIn "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+  !insertmacro renameProgramIn "Software\Classes\t3code\shell\open\command" ""
 
   # The template relaunches after a silent install only with --force-run, which WinGet does not pass.
   ${If} ${Silent}
