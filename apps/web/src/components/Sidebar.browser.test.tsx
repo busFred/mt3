@@ -363,6 +363,7 @@ describe("sidebar render isolation", () => {
     using stack = new DisposableStack();
     const previous = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previous));
+    stack.defer(() => localStorage.clear());
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
     // The app loads the layout before its first VS Code-like paint; until then rows render natively.
     await loadVscodeLayout();
@@ -384,11 +385,12 @@ describe("sidebar render isolation", () => {
       routeDraftId: null,
       routeThreadRef: null,
     });
-    await using screen = await render(
+    const list = () => (
       <SidebarProvider>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
+      </SidebarProvider>
     );
+    await using screen = await render(list());
     await expect.element(screen.getByText("Thread 0")).toBeInTheDocument();
     const folder = screen.getByRole("button", { name: /first/i }).first();
     const rows = vi.mocked(SortableThreadRow);
@@ -399,6 +401,19 @@ describe("sidebar render isolation", () => {
     await userEvent.click(folder);
     await expect.element(screen.getByText("Thread 0")).toBeInTheDocument();
     expect(rows).toHaveBeenCalledTimes(6);
+
+    // Projects folds as a whole. A link to a session inside opens it again.
+    const projectsHeading = screen.getByRole("button", { name: /^Projects/ });
+    await userEvent.click(projectsHeading);
+    await expect.element(folder).not.toBeInTheDocument();
+    await expect.element(projectsHeading).toHaveAttribute("aria-expanded", "false");
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(projects[1]!.environmentId, ThreadId.make("thread-7")),
+    });
+    await screen.rerender(list());
+    await expect.element(screen.getByText("Thread 7")).toBeVisible();
+    await expect.element(projectsHeading).toHaveAttribute("aria-expanded", "true");
   });
 
   it("opens a session with sections only by its arrow, wherever its row stands", async () => {

@@ -5,11 +5,12 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { sidebarHeadingClassName } from "./SidebarSectionLine";
 
-export type SidebarTopSection = "needs-you" | "drafts" | "pinned";
+/** The sections of the list that fold. The user's choice is kept by these names. */
+export type SidebarTopSection = "needs-you" | "drafts" | "pinned" | "projects";
 
 /** The thin bar over the sessions that need the user, the drafts or the pinned sessions. */
 export function SidebarTopSectionBar(props: {
-  section: SidebarTopSection;
+  section: Exclude<SidebarTopSection, "projects">;
   count: number;
   expanded: boolean;
   /** Whether rows stand below it. Folded, it still lists the open session. */

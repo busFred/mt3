@@ -75,6 +75,7 @@ import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   memo,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -354,7 +355,7 @@ import {
 import { WorkspaceDialog } from "../workspaces/WorkspaceDialog";
 import { HiddenShelf, UnreachableProjects } from "../workspaces/WorkspaceListParts";
 import { hidePinnedRowDrag, PINNED_ROW_COPY, showPinnedRowDrag } from "./sidebar/pinnedRowDrag";
-import { SidebarProjectsHeading } from "./sidebar/SidebarProjectsHeading";
+import { FoldedProjectsDot, SidebarProjectsHeading } from "./sidebar/SidebarProjectsHeading";
 import {
   SIDEBAR_STRIPED_LIST_CLASS_NAME,
   SidebarProjectStrip,
@@ -677,6 +678,11 @@ function useSidebarThreads(input: {
     Schema.Boolean,
   );
   const [topFolded, setTopFolded] = useLocalStorage(TOP_FOLDED_KEY, NO_TOP_FOLDED, TopFolded);
+  const setSectionFolded = (section: SidebarTopSection, folded: boolean) =>
+    setTopFolded((current) => [
+      ...current.filter((other) => other !== section),
+      ...(folded ? [section] : []),
+    ]);
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
@@ -816,6 +822,7 @@ function useSidebarThreads(input: {
             canShowLess: showAll && hidden.length > 0,
           };
         });
+  const projectsFolded = vscodeLayout && !!projectFolders?.length && topFolded.includes("projects");
   const snoozedFolders =
     vscodeLayout && folderGroups && snoozedShelfExpanded
       ? sessionShelfFolders(
@@ -839,7 +846,9 @@ function useSidebarThreads(input: {
     ...shownPinnedThreads,
     ...(projectFolders === null
       ? activeThreads
-      : projectFolders.flatMap((folder) => folder.threads)),
+      : projectsFolded
+        ? EMPTY_THREADS
+        : projectFolders.flatMap((folder) => folder.threads)),
     ...visibleWorkingThreads,
     ...(vscodeLayout ? snoozedFolders.flatMap((folder) => folder.threads) : visibleSnoozedThreads),
     ...(vscodeLayout ? settledFolders.flatMap((folder) => folder.threads) : renderedSettledThreads),
@@ -871,11 +880,9 @@ function useSidebarThreads(input: {
     shownPinnedThreads,
     topFolded,
     toggleTopSection: (section: SidebarTopSection) =>
-      setTopFolded((folded) =>
-        folded.includes(section)
-          ? folded.filter((other) => other !== section)
-          : [...folded, section],
-      ),
+      setSectionFolded(section, !topFolded.includes(section)),
+    projectsFolded,
+    openProjects: () => setSectionFolded("projects", false),
     // With the threads of their sections, which stepping visits after them.
     needsYouRowKeys: new Set([
       ...needsYouKeys,
@@ -1411,6 +1418,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [shelfSlot, setShelfSlot] = useState<HTMLDivElement | null>(null);
   // Where the VS Code-like layout draws what stays above the projects.
   const [topSlot, setTopSlot] = useState<HTMLUListElement | null>(null);
+  const [bottomSlot, setBottomSlot] = useState<HTMLUListElement | null>(null);
   const [tabsSlot, setTabsSlot] = useState<HTMLUListElement | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement | null>(null);
   const dragLabelOffsetRef = useRef(0);
@@ -1781,6 +1789,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shownPinnedThreads,
     topFolded,
     toggleTopSection,
+    projectsFolded,
+    openProjects,
     draggableThreadKeys,
     activeThreads,
     workingThreads,
@@ -1844,6 +1854,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || keepsEmptyFolder(workspace, group),
   });
+  const openFoldedProjects = useEffectEvent(() => {
+    if (
+      projectsFolded &&
+      projectFolders?.some(({ threads, hiddenThreads }) =>
+        [...threads, ...hiddenThreads].some(
+          (thread) => threadShellKey(thread) === routeListedThreadKey,
+        ),
+      )
+    )
+      openProjects();
+  });
+  const revealedRouteKeyRef = useRef(routeRevealKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links, history and the palette open sessions that the folded projects hide; the state of the last run stays
+  useEffect(() => {
+    if (revealedRouteKeyRef.current === routeRevealKey) return;
+    revealedRouteKeyRef.current = routeRevealKey;
+    openFoldedProjects();
+  }, [routeRevealKey]);
 
   const setThreadGroups = useSetThreadGroups();
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
@@ -3018,7 +3046,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ];
     });
   const folderRows = vscodeLayout
-    ? projectFolders?.map((folder) => rowsOf(folder.threads, "active"))
+    ? projectsFolded
+      ? []
+      : projectFolders?.map((folder) => rowsOf(folder.threads, "active"))
     : undefined;
   const projectRowColors = useProjectRowColors();
   const folderColorByRow = new Map(
@@ -4528,7 +4558,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     )
                   }
                   hasWorkspaces={listsWorkspaces}
+                  projectsFolded={projectsFolded}
                   topRef={attachTopRef}
+                  bottomRef={setBottomSlot}
                   tabsRef={attachTabsRef}
                   inert={actionSweep !== null}
                   onEmptyClick={clearSelection}
@@ -4926,7 +4958,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
                     const topBar = (
-                      section: SidebarTopSection,
+                      section: Exclude<SidebarTopSection, "projects">,
                       count: number,
                       shownCount: number,
                       mark?: ReactNode,
@@ -4976,10 +5008,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onFileDropDraft={handleFileDrop}
                       />,
                     ];
+                    const sectionDotOf = (owners: readonly EnvironmentThreadShell[]) =>
+                      placement.sectionsByOwner.size === 0
+                        ? null
+                        : mostUrgentSidebarDot(
+                            owners.flatMap(
+                              (thread) =>
+                                placement.sectionsByOwner
+                                  .get(threadShellKey(thread))
+                                  ?.map(({ needsUserDot }) => needsUserDot) ?? [],
+                            ),
+                          );
+                    const foldedProjectThreads = projectsFolded
+                      ? (projectFolders ?? []).flatMap(({ threads, hiddenThreads }) => [
+                          ...threads,
+                          ...hiddenThreads,
+                        ])
+                      : EMPTY_THREADS;
                     const projectsHeading = (
                       <SidebarProjectsHeading
                         projectScope={projectScope}
-                        hasRows={!emptyState}
+                        count={projectFolders?.length ?? 0}
+                        expanded={!projectsFolded}
+                        onToggle={() => toggleTopSection("projects")}
+                        hasRows={!emptyState && !projectsFolded}
+                        mark={
+                          projectsFolded ? (
+                            <FoldedProjectsDot
+                              threads={foldedProjectThreads}
+                              sectionDot={sectionDotOf(foldedProjectThreads)}
+                            />
+                          ) : null
+                        }
                         onAddProject={openAddProjectCommandPalette}
                         onCollapseAll={(event) => {
                           keepUnderPointer(
@@ -4996,6 +5056,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         {emptyState}
                       </li>
                     ) : null;
+                    const workspaceSection = listsWorkspaces ? (
+                      <WorkspaceSection
+                        expanded={workspacesExpanded}
+                        onExpandedChange={setWorkspacesExpanded}
+                      />
+                    ) : null;
                     /** What the list has so far stays above the Projects heading, and the rest scrolls below it. */
                     const endTopPart = () => {
                       const top = items.splice(0);
@@ -5004,16 +5070,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           createPortal(
                             <>
                               {top}
-                              {listsWorkspaces ? (
-                                <WorkspaceSection
-                                  expanded={workspacesExpanded}
-                                  onExpandedChange={setWorkspacesExpanded}
-                                />
-                              ) : null}
+                              {projectsFolded ? null : workspaceSection}
                             </>,
                             topSlot,
                             "top",
                           ),
+                        projectsFolded &&
+                          bottomSlot &&
+                          createPortal(workspaceSection, bottomSlot, "bottom"),
                         tabsSlot && createPortal(projectsHeading, tabsSlot, "tabs"),
                         belowHeading,
                       );
@@ -5120,6 +5184,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
+                        if (projectsFolded) continue;
                         for (const [index, folder] of projectFolders.entries()) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
@@ -5129,18 +5194,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               group={folder.group}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
-                              sectionDot={
-                                placement.sectionsByOwner.size === 0
-                                  ? null
-                                  : mostUrgentSidebarDot(
-                                      [...folder.threads, ...folder.hiddenThreads].flatMap(
-                                        (thread) =>
-                                          placement.sectionsByOwner
-                                            .get(threadShellKey(thread))
-                                            ?.map(({ needsUserDot }) => needsUserDot) ?? [],
-                                      ),
-                                    )
-                              }
+                              sectionDot={sectionDotOf([
+                                ...folder.threads,
+                                ...folder.hiddenThreads,
+                              ])}
                               shownThreads={vscodeLayout ? folder.threads : undefined}
                               onDragProject={manualProjectOrder ? setDraggedProjectKey : undefined}
                               draggedProject={draggedProject}

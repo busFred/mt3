@@ -1697,4 +1697,14 @@ by itself once nothing waits there, and **Close** in its menu closes it for good
 vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/tabFront.logic.test.ts -t 'small tab'
 ```
 
+**2026-12-29: Projects can be folded** by the arrow of its heading, which shows how many there are. The
+order stays Workspaces, then Projects. Folded, Projects and the Workspaces above it (open or not) stand at the
+bottom of the list and the sessions have the room; without workspaces only Projects moves. The heading then
+shows the dot of the most urgent session inside. Opening a session inside opens Projects again. Kept per
+device. Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
+```
+
 When the owner decides something new like this, add it here in the same commit.

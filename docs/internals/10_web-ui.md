@@ -92,6 +92,9 @@ and the Projects heading in their place with portals, so drag, focus and context
   list" uses `threadListRef`, the frame around both; code that scrolls asks the row for its scroll area.
 - The Workspaces heading sticks to the upper or lower edge with CSS. Its place follows the scroll
   position, so what measures rows skips it (`data-sidebar-list-sticky`), and rows keep a scroll margin.
+- Folded projects draw nothing. The workspaces then go into a third place at the bottom, and
+  whatever opens a session inside has to open Projects: `useSidebarThreads` leaves its rows out of the
+  keyboard order.
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
 ## Text for the agent
