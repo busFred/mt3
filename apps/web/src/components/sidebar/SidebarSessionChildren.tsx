@@ -1,4 +1,4 @@
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   parseScopedThreadKey,
   scopeThreadRef,
@@ -42,7 +42,14 @@ import {
 } from "lucide-react";
 import { serverEnvironment } from "~/state/server";
 import { environmentSummaries } from "~/state/presentation";
-import { use, useState, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
+import {
+  use,
+  useEffect,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { type ThreadMenuPlace, useSideChatMenu } from "~/hooks/useThreadActionMenu";
 import { cn } from "~/lib/utils";
@@ -177,16 +184,22 @@ const sessionTaskStepsAtom = Atom.family((threadKey: string) => {
   const ref = parseScopedThreadKey(threadKey);
   return Atom.make((get): readonly SessionTaskStep[] | null => {
     const projection = ref ? get(environmentThreadDetails.quietThreadAtom(ref)) : null;
-    const steps =
-      findLatestTaskList(projection?.projection ?? null)?.steps.map(({ id, text, status }) => ({
-        id,
-        text,
-        status,
-      })) ?? null;
+    const steps = projection
+      ? (findLatestTaskList(projection.projection)?.steps.map(({ id, text, status }) => ({
+          id,
+          text,
+          status,
+        })) ?? [])
+      : null;
     const previous = Option.getOrNull(get.self<readonly SessionTaskStep[] | null>());
     return previous && steps && sameItems(previous, steps, sameSessionTaskStep) ? previous : steps;
   });
 });
+/**
+ * How many tasks each session had while it was open. Only an open session's list is loaded, so
+ * without this its arrow would leave with the click that opens another session.
+ */
+const seenTaskCountsAtom = Atom.make<ReadonlyMap<string, number>>(new Map()).pipe(Atom.keepAlive);
 const reuseSameKeys = (
   previous: ReadonlySet<string> | undefined,
   next: ReadonlySet<string>,
@@ -234,6 +247,7 @@ export const sessionItemKeysAtom = Atom.family((scope: string) => {
         keys.add(key);
       }
     }
+    for (const key of get(seenTaskCountsAtom).keys()) keys.add(key);
     if (taskSessionKey && get(sessionTaskStepsAtom(taskSessionKey))?.length) {
       keys.add(taskSessionKey);
     }
@@ -271,8 +285,29 @@ export type SidebarSessionChildrenProps = {
   sectionRevealKey: string | null;
 };
 
-export function SidebarSessionFamily({ sessionKey }: { sessionKey: string | null }) {
-  useSidebarSessionFamily(sessionKey);
+export function SidebarSessionFamily(props: {
+  sessionKey: string | null;
+  /** The session whose detail the chat loaded. */
+  tasksKey: string | null;
+}) {
+  const { tasksKey } = props;
+  useSidebarSessionFamily(props.sessionKey);
+  const count = useAtomValue(
+    tasksKey === null ? noTaskStepsAtom : sessionTaskStepsAtom(tasksKey),
+    countTasks,
+  );
+  const setSeen = useAtomSet(seenTaskCountsAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps what the server told about the open session after it is closed
+  useEffect(() => {
+    if (tasksKey === null || count === null) return;
+    setSeen((seen) => {
+      if ((seen.get(tasksKey) ?? 0) === count) return seen;
+      const next = new Map(seen);
+      if (count > 0) next.set(tasksKey, count);
+      else next.delete(tasksKey);
+      return next;
+    });
+  }, [tasksKey, count, setSeen]);
   return null;
 }
 
@@ -298,9 +333,16 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
       ? sessionServersForAtom(sessionScopeKey(props.serverEnvironmentId, props.sessionKey))
       : noItemsAtom,
   );
-  const taskSteps =
-    useAtomValue(props.tasksLoaded ? sessionTaskStepsAtom(props.sessionKey) : noTaskStepsAtom) ??
-    NO_ITEMS;
+  // Only the user opens a session: a chat that is shown or asks for something never does.
+  const choice = useSessionChoice(props.sessionKey);
+  const chatsExpanded = choice.open;
+  const seenTasks = useAtomValue(seenTaskCountsAtom).get(props.sessionKey) ?? 0;
+  const loadedSteps = useAtomValue(
+    props.tasksLoaded || (chatsExpanded && seenTasks > 0)
+      ? sessionTaskStepsAtom(props.sessionKey)
+      : noTaskStepsAtom,
+  );
+  const taskSteps = loadedSteps ?? NO_ITEMS;
   const updateCount = useAtomValue(sessionUpdateRowsAtom(props.sessionKey), countRows);
   const nestedCount =
     updateCount +
@@ -309,10 +351,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
     props.tasks.length +
     browserTabs.length +
     servers.length +
-    taskSteps.length;
-  // Only the user opens a session: a chat that is shown or asks for something never does.
-  const choice = useSessionChoice(props.sessionKey);
-  const chatsExpanded = choice.open;
+    (loadedSteps?.length ?? seenTasks);
   const isGroupOpen = (group: string) =>
     choice.groups[group] ??
     (group.startsWith(LABELLED_SECTION_PREFIX) && !group.endsWith(SETTLED_SUFFIX));
@@ -371,6 +410,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
 }
 
 const countRows = (rows: readonly unknown[]) => rows.length;
+const countTasks = (steps: readonly unknown[] | null) => steps?.length ?? null;
 
 const PAGE_SIZE = 50;
 

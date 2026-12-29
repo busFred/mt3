@@ -4480,7 +4480,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   ) : null;
   return (
     <SidebarFolderDrop ref={vscodeLayout ? attachSidebarTree : undefined}>
-      {layout ? <layout.SidebarSessionFamily sessionKey={routeRowThreadKey} /> : null}
+      {layout ? (
+        <layout.SidebarSessionFamily sessionKey={routeRowThreadKey} tasksKey={sessionTasksKey} />
+      ) : null}
       {vscodeLayout ? null : <SidebarChromeHeader isElectron={isElectron} />}
       <SidebarContent
         ref={sidebarContentRef}
