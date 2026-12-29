@@ -300,6 +300,8 @@ export interface ProviderSessionManagerV2Shape {
     readonly initialNativeThreadId?: string;
     readonly requireExistingSession?: boolean;
     readonly initialProviderItemIdentityVersion?: 2;
+    /** Keeps a session whose account settings changed until the caller's scope closes. */
+    readonly holdWhileOpen?: boolean;
   }) => Effect.Effect<
     ProviderAdapter.ProviderAdapterSessionRuntime,
     ProviderSessionManagerV2Error,
@@ -426,6 +428,8 @@ interface LiveSessionEntry {
   readonly internetAddressByThread: Map<ThreadId, string | undefined>;
   /** Scopes of the starts and rollbacks using this session, which do not count as busy turns. */
   readonly openScopes: Set<Scope.Scope>;
+  /** The open scopes that a changed account setting waits for. */
+  readonly holdingScopes: Set<Scope.Scope>;
 }
 
 interface IdleThreadUnload {
@@ -1117,7 +1121,7 @@ export const layerWithOptions = (
 
       const failSubscribers = Effect.fn("ProviderSessionManager.failSubscribers")(function* (
         entry: LiveSessionEntry,
-        detail: string,
+        detail: string | ProviderAdapter.ProviderSettingsChangedError,
         afterDrain: Effect.Effect<void>,
         cause?: Cause.Cause<ProviderAdapter.ProviderAdapterError>,
         detachedThreadId?: ThreadId,
@@ -1996,6 +2000,8 @@ export const layerWithOptions = (
         readonly retireProcess?: boolean;
         readonly gracefulSubscribers?: boolean;
         readonly eventStreamCause?: Cause.Cause<ProviderAdapter.ProviderAdapterError>;
+        /** Tells the chat that the account changed instead of reporting a broken stream. */
+        readonly accountChanged?: boolean;
       }) =>
         Effect.acquireUseRelease(
           removeLiveEntry(input),
@@ -2035,7 +2041,9 @@ export const layerWithOptions = (
                   } else {
                     yield* failSubscribers(
                       entry,
-                      input.detail ?? `Provider session released: ${input.reason}.`,
+                      input.accountChanged === true
+                        ? new ProviderAdapter.ProviderSettingsChangedError()
+                        : (input.detail ?? `Provider session released: ${input.reason}.`),
                       afterDrain,
                       input.eventStreamCause,
                       input.detachedThreadId,
@@ -2300,7 +2308,17 @@ export const layerWithOptions = (
           yield* cancelIdleFiber(previous);
           yield* checkWhenIdle(
             entry.runtime,
-            releaseIfStillIdle({ providerSessionId, idleFiber }),
+            Effect.gen(function* () {
+              // A start between open and its busy turn would lose the process it just opened.
+              if (
+                entry.holdingScopes.size > 0 &&
+                entry.superseded &&
+                (yield* Deferred.isDone(entry.superseded))
+              ) {
+                return "retry" as const;
+              }
+              return yield* releaseIfStillIdle({ providerSessionId, idleFiber });
+            }),
             undefined,
             entry.requestIdleRelease,
           );
@@ -3904,6 +3922,7 @@ export const layerWithOptions = (
                   providerSessionId,
                   reason: "manual_shutdown",
                   detail: `Provider instance ${entry.runtime.instanceId} was reconfigured.`,
+                  accountChanged: true,
                   // A replacement opened under the same id belongs to the new instance.
                   keepIf: Ref.get(sessions).pipe(
                     Effect.map((current) => current.get(key)?.runtime !== entry.runtime),
@@ -3983,10 +4002,17 @@ export const layerWithOptions = (
             input.providerSessionId,
             Effect.gen(function* () {
               const openScope = yield* Effect.scope;
-              const holdOpen = ({ openScopes }: LiveSessionEntry) =>
+              const holdOpen = ({ openScopes, holdingScopes }: LiveSessionEntry) =>
                 Effect.acquireRelease(
-                  Effect.sync(() => openScopes.add(openScope)),
-                  () => Effect.sync(() => openScopes.delete(openScope)),
+                  Effect.sync(() => {
+                    openScopes.add(openScope);
+                    if (input.holdWhileOpen === true) holdingScopes.add(openScope);
+                  }),
+                  () =>
+                    Effect.sync(() => {
+                      openScopes.delete(openScope);
+                      holdingScopes.delete(openScope);
+                    }),
                 );
               const cwd = input.runtimePolicy.cwd;
               if (cwd !== null) {
@@ -4048,7 +4074,10 @@ export const layerWithOptions = (
                 (workspaceChanged ||
                   (existing.superseded && (yield* Deferred.isDone(existing.superseded))))
               ) {
-                // Pins such as a listening dev server must not keep a new turn on a stale catalog or directory.
+                const { runtime, openScopes } = existing;
+                // A listening dev server must not keep a new turn on old settings or in an old
+                // directory. Work the provider reports, or another thread's start, keeps the old
+                // process, and this turn runs in it.
                 yield* releaseEntry({
                   providerSessionId: input.providerSessionId,
                   reason: "manual_shutdown",
@@ -4056,6 +4085,16 @@ export const layerWithOptions = (
                     ? "The thread's working directory changed."
                     : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
+                  ...(workspaceChanged
+                    ? {}
+                    : {
+                        accountChanged: true,
+                        keepIf: [...openScopes].some((scope) => scope !== openScope)
+                          ? Effect.succeed(true)
+                          : (runtime.hasPendingBackgroundWork ?? Effect.succeed(false)).pipe(
+                              Effect.catchCause(() => Effect.succeed(false)),
+                            ),
+                      }),
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
                 if (workspaceChanged && existing !== undefined) {
@@ -4076,6 +4115,7 @@ export const layerWithOptions = (
                     cause: `Provider ${existing.runtime.driver} does not support attaching multiple app threads to one session.`,
                   });
                 }
+                yield* holdOpen(existing);
                 if (!attached) yield* agentScope.clear(input.threadId);
                 yield* ensureThreadAttached({
                   providerSessionId: input.providerSessionId,
@@ -4084,11 +4124,8 @@ export const layerWithOptions = (
                 });
                 yield* touchActivity(input.providerSessionId);
                 const live = (yield* Ref.get(sessions)).get(key);
-                if (live?.runtime === existing.runtime) {
-                  yield* holdOpen(live);
-                  return existing.exposedRuntime;
-                }
-                // Released before the attach could hold it: open a fresh session instead.
+                if (live?.runtime === existing.runtime) return existing.exposedRuntime;
+                // Released before the hold: open a fresh session instead.
               }
 
               const adapter = yield* lookupAdapter(target);
@@ -4123,7 +4160,7 @@ export const layerWithOptions = (
               const superseded =
                 adapter.superseded === undefined ? undefined : yield* Deferred.make<void>();
               if (requestIdleRelease && adapter.superseded && superseded) {
-                // A model-list edit lets the running turn finish, then reopens on the new catalog.
+                // A changed setting lets the running turn finish, then reopens on the new settings.
                 yield* adapter.superseded.pipe(
                   Effect.andThen(Deferred.succeed(superseded, undefined)),
                   Effect.andThen(Deferred.succeed(requestIdleRelease, undefined)),
@@ -4233,6 +4270,7 @@ export const layerWithOptions = (
                 idleThreadUnloads: new Map(),
                 internetAddressByThread: new Map(),
                 openScopes: new Set(),
+                holdingScopes: new Set(),
               };
               // Publish the entry and its generation in one step, so an interruption cannot leave a
               // live replacement whose release still looks stale.
@@ -4290,10 +4328,10 @@ export const layerWithOptions = (
               if (adapter.retired !== undefined) {
                 yield* releaseWhenRetired(entry, adapter.retired, sessionClosed);
               }
+              yield* holdOpen(entry);
               yield* scheduleIdleRelease(input.providerSessionId);
               if (runtime.releaseOnNetworkChange)
                 entry.internetAddressByThread.set(input.threadId, yield* internetAddress);
-              yield* holdOpen(entry);
               return exposedRuntime;
             }),
           ),
@@ -4343,6 +4381,7 @@ export const layerWithOptions = (
                   providerSessionId: entry.runtime.providerSessionId,
                   reason: "manual_shutdown",
                   detail: `Provider instance ${instanceId} logged out.`,
+                  accountChanged: true,
                 }).pipe(Effect.exit),
               { concurrency: "unbounded" },
             );

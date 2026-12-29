@@ -81,6 +81,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
@@ -1420,11 +1421,25 @@ it.effect("ProviderSessionManagerV2 releases sessions when their provider instan
       yield* eventSink.write({
         events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
       });
-      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
       assert.isTrue(yield* manager.isLive(providerSessionId));
+      const told = yield* runtime.events.pipe(
+        Stream.runDrain,
+        Effect.flip,
+        Effect.forkChild({ startImmediately: true }),
+      );
 
       yield* Deferred.succeed(retired, undefined);
 
+      assert.include(
+        makeProviderFailure({ cause: yield* Fiber.join(told) }).message,
+        "A setting of this account was changed",
+      );
       assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
       assert.isFalse(yield* manager.isLive(providerSessionId));
       assert.equal((yield* Ref.get(state)).closeCount, 1);
@@ -1493,6 +1508,80 @@ it.effect.each([false, true])(
         ),
       );
     }),
+);
+
+it.effect("a changed setting waits for background work, and turns started meanwhile join it", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const superseded = yield* Deferred.make<void>();
+    const background = yield* Ref.make(true);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-background");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const input = { threadId, providerSessionId, modelSelection, runtimePolicy };
+      const runtime = yield* manager.open(input);
+      yield* Deferred.succeed(superseded, undefined);
+      assert.strictEqual(yield* manager.open(input), runtime);
+      assert.equal((yield* Ref.get(state)).closeCount, 0);
+      yield* Ref.set(background, false);
+      assert.notStrictEqual(yield* manager.open(input), runtime);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          superseded,
+          hasPendingBackgroundWork: Ref.get(background),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("a setting changed while a turn is starting does not take its process away", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const superseded = yield* Deferred.make<void>();
+    const eventStreamsEnded = yield* Queue.unbounded<ProviderSessionId>();
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-starting");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      yield* Effect.gen(function* () {
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+          holdWhileOpen: true,
+        });
+        yield* Deferred.succeed(superseded, undefined);
+        yield* TestClock.adjust("59 seconds");
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+      }).pipe(Effect.scoped);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
+    }).pipe(
+      Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, eventStreamsEnded, superseded })),
+    );
+  }),
 );
 
 const NO_MAC = "00:00:00:00:00:00";

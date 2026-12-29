@@ -233,6 +233,31 @@ it("surfaces Codex managed requirements rejections for simple and compound polic
   );
 });
 
+it("says in plain words that a setting of the account ended the session", () => {
+  const failure = makeProviderFailure({
+    cause: new ProviderAdapter.ProviderAdapterEventStreamError({
+      driver: ProviderDriverKind.make("codex"),
+      providerSessionId: ProviderSessionId.make("session"),
+      raisedByT3: true,
+      cause: new ProviderAdapter.ProviderSettingsChangedError(),
+    }),
+  });
+  assert.include(failure.message, "A setting of this account was changed");
+  assert.notInclude(failure.message, "event stream");
+  const item = makeProviderFailureTurnItem({
+    driver: ProviderDriverKind.make("codex"),
+    threadId: ThreadId.make("thread"),
+    runId: null,
+    nodeId: null,
+    providerThreadId: ProviderThreadId.make("provider-thread"),
+    providerTurnId: ProviderTurnId.make("turn"),
+    itemOrdinal: 1,
+    failure,
+    occurredAt: DateTime.makeUnsafe("2026-12-29T00:00:00Z"),
+  });
+  assert.equal(item.title, "Account setting changed");
+});
+
 it("does not expose defect text nested inside a known error category", () => {
   const failure = makeProviderFailure({
     cause: {

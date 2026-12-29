@@ -22,7 +22,10 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 
 import * as IdAllocator from "./IdAllocator.ts";
-import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
+import {
+  ProviderSettingsChangedError,
+  type ProviderAdapterFailureReason,
+} from "./ProviderAdapter.ts";
 import * as Schema from "effect/Schema";
 
 export class ContextHandoffBudgetError extends Schema.TaggedError<ContextHandoffBudgetError>()(
@@ -110,6 +113,9 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   attachment_unreadable: "an attachment could not be read",
 };
 
+/** The failure code of a session T3 ended because its account changed. */
+const PROVIDER_SETTINGS_CHANGED_CODE = "provider_settings_changed";
+
 /**
  * Failure codes of a provider process that ended by itself. The Claude SDK names the first two;
  * `makeProviderFailure` gives the last to an ACP or Codex process exit that has no code.
@@ -156,6 +162,12 @@ function curatedCauseMessages(cause: unknown): {
             known: new ContextHandoffBackgroundWorkError().message,
             category: categoryMessage(),
             code: ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
+          };
+        case "ProviderSettingsChangedError":
+          return {
+            known: new ProviderSettingsChangedError().message,
+            category: categoryMessage(),
+            code: PROVIDER_SETTINGS_CHANGED_CODE,
           };
         case "ClaudeBackgroundWorkBlocksQueryReplacementError":
           return {
@@ -452,7 +464,12 @@ export function makeProviderFailureTurnItem(input: {
     parentItemId: null,
     ordinal: input.itemOrdinal,
     status: "failed",
-    title: input.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error",
+    title:
+      input.failure.class === "usage_limit"
+        ? "Usage limit reached"
+        : input.failure.code === PROVIDER_SETTINGS_CHANGED_CODE
+          ? "Account setting changed"
+          : "Provider error",
     startedAt: input.retryStartedAt ?? input.occurredAt,
     completedAt: input.occurredAt,
     updatedAt: input.occurredAt,

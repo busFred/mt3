@@ -1733,6 +1733,7 @@ export const layer: Layer.Layer<
             restartContinuationOfRunId: run.restartContinuationOfRunId,
           }),
           providerSessionId,
+          holdWhileOpen: true,
           modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
           expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
