@@ -121,7 +121,8 @@ describe("readFigure", () => {
     ["at the end", "x  A\n1  0\n2  5\n3 6", "3 6"],
     ["at the start", "x  A\n1 0\n2  5\n3  6", "1 0"],
     ["with units", "x  A\n1  3 s\n2 4 s", "2 4 s"],
-    ["with a range", "x  A\n1  3 (2-4)\n2 4 (3 - 5)", "2 4 (3 - 5)"],
+    ["with a range", "x  A\n1 4 s (3 s - 5 s)\n2  6 s\n3  7 s", "1 4 s (3 s - 5 s)"],
+    ["in two", "x  A\n1  3\n2\n4", "2"],
   ])("does not draw a table without its torn line %s", (_, table, line) => {
     expect(reasonOf(`Time.\n\n${table}\n\nAxis: Time (s)`)).toContain(`The line "${line}"`);
   });
@@ -131,6 +132,7 @@ describe("readFigure", () => {
     ["Time (seconds, average)", "250 s", "lines"],
     ["Load (requests per second)", "3 s", 'the unit "s", but Axis says'],
     ["Load (requests per second)", "3 req/s", "lines"],
+    ["Time (seconds, minimum)", "3 min", 'the unit "min", but Axis says'],
     ["Time (ms per request)", "3 ms/req", "lines"],
     ["Memory (MB per chat)", "3 MB", "lines"],
     ["Runs that pass (percent of all)", "3%", "lines"],

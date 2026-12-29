@@ -211,19 +211,11 @@ function findTable(lines: ReadonlyArray<string>): TableLines | null {
   return best;
 }
 
-/** A line of the table that was read as something else: values would be missing without a word. */
+/**
+ * A line of the table that was read as something else: values would be missing without a word.
+ * What a broken line looks like cannot be listed, so any other text needs an empty line.
+ */
 function tornLine(lines: ReadonlyArray<string>, { first, last }: TableLines) {
-  const isTorn = (line: string) => {
-    const words = line.trim().split(/\s+/);
-    const endsInValue = words
-      .slice(1)
-      .slice(-6)
-      .some((_, index, ends) => {
-        const end = ends.slice(index).join(" ");
-        return isMissing(end) || isFigureCell(end);
-      });
-    return endsInValue || splitCells(line).slice(1).some(isFigureCell);
-  };
   const beside = (from: number, step: number) => {
     const found: string[] = [];
     for (let index = from; (lines[index] ?? "").trim() !== ""; index += step) {
@@ -233,10 +225,10 @@ function tornLine(lines: ReadonlyArray<string>, { first, last }: TableLines) {
     }
     return found;
   };
-  // Above, a caption may end in a number: only a head further up makes it a line of the table.
+  // Above stands a caption as a rule. Only a head further up makes a line one of the table.
   const above = beside(first - 1, -1);
   const head = above.findLastIndex((line) => splitCells(line).length > 1);
-  return above.slice(0, Math.max(0, head)).find(isTorn) ?? beside(last, 1).find(isTorn);
+  return above.slice(0, Math.max(0, head)).find((line) => /\d/.test(line)) ?? beside(last, 1)[0];
 }
 
 const key = (name: string) => name.toLowerCase().replace(/\s+/g, " ").trim();
@@ -259,27 +251,37 @@ const SHORT_UNITS: Readonly<Record<string, string>> = {
   minutes: "min",
   hours: "h",
   percent: "%",
+};
+/** Other ways to write a unit, only to compare with. */
+const UNIT_ALIASES: Readonly<Record<string, string>> = {
   kilobytes: "kb",
   megabytes: "mb",
   gigabytes: "gb",
   degrees: "°",
   times: "x",
+  secs: "s",
+  msec: "ms",
+  minute: "min",
+  mins: "min",
+  hour: "h",
+  hrs: "h",
+  req: "request",
+  reqs: "request",
+  tok: "token",
+  op: "operation",
+  ops: "operation",
   usd: "$",
   eur: "€",
 };
-const shortUnit = (unit: string) => SHORT_UNITS[key(unit)] ?? key(unit);
-/** "req" is "requests": one is the start of the other, from three letters on. */
-const isSameUnit = (one: string, other: string) => {
-  const [short, long] = [shortUnit(one), shortUnit(other)].sort((a, b) => a.length - b.length);
-  return short === long || (short!.length > 2 && long!.startsWith(short!));
-};
+const plainUnit = (unit: string) =>
+  SHORT_UNITS[key(unit)] ?? UNIT_ALIASES[key(unit)] ?? key(unit).replace(/(?<=\p{L}{3})s$/u, "");
 const perParts = (unit: string) => unit.split(/\s*\/\s*|\s+per\s+/i);
 /** Whether "Time (seconds, average)" or "Load (requests per second)" speaks of the values' unit. */
 const saysUnit = (bracket: string, unit: string) =>
   bracket.split(/[,;]/).some((text) => {
     const said = perParts(text.trim());
     return perParts(unit).every((part, index) =>
-      (said[index] ?? "").split(/\s+/).some((word) => isSameUnit(word, part)),
+      (said[index] ?? "").split(/\s+/).some((word) => plainUnit(word) === plainUnit(part)),
     );
   });
 const COUNT = /\b(?:count|counts|number of|no unit|unitless)\b/i;
