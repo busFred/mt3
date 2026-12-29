@@ -173,7 +173,8 @@ const browserTestProject = {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
-    testTimeout: 15_000,
+    // A slow release computer needed 16 s for a test that takes 9 s on others.
+    testTimeout: 30_000,
     setupFiles: ["./test/browserSetup.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {

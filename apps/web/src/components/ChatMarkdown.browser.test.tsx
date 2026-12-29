@@ -1261,6 +1261,14 @@ describe("ChatMarkdown model mentions", () => {
   });
 });
 
+// Where even edges cut a text depends on the machine's fonts.
+function textNodes(root: Node): Text[] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  return nodes;
+}
+
 describe("ChatMarkdown inline code selection", () => {
   it("selects the whole line on triple-click beside a favicon link or a file chip", async () => {
     setup();
@@ -1268,9 +1276,7 @@ describe("ChatMarkdown inline code selection", () => {
       "Before [docs](https://example.com/docs) after words\n\nBefore [App.tsx](/tmp/project/src/App.tsx) after words",
     );
     const tripleClickWord = async (paragraph: HTMLElement, word: string) => {
-      const text = [...paragraph.childNodes].find((node) =>
-        node.textContent?.includes(word),
-      )!.firstChild!;
+      const text = textNodes(paragraph).find((node) => node.data.includes(word))!;
       const range = document.createRange();
       range.setStart(text, text.textContent!.indexOf(word));
       range.setEnd(text, text.textContent!.indexOf(word) + word.length);
@@ -1320,9 +1326,7 @@ describe("ChatMarkdown inline code selection", () => {
       ).toBe("true"),
     );
     const paragraph = screen.container.querySelector("p")!;
-    const text = [...paragraph.childNodes].find((node) =>
-      node.textContent?.includes("and two docs"),
-    )!.firstChild!;
+    const text = textNodes(paragraph).find((node) => node.data.includes("and"))!;
     const range = document.createRange();
     range.setStart(text, text.textContent!.indexOf("and"));
     range.setEnd(text, text.textContent!.indexOf("and") + 3);
@@ -2169,8 +2173,8 @@ it("reads a list item's word from its text, not from a formula's TeX beside it",
     </div>,
   );
   const item = document.querySelector("li")!;
-  const last = [...item.childNodes].findLast((node) => node.textContent?.includes("x"))!.firstChild;
-  expect(last && readAloudSourceAt("reply", markdown, last, (last as Text).data.indexOf("x"))).toBe(
+  const last = textNodes(item).findLast((node) => node.data.includes("x"));
+  expect(last && readAloudSourceAt("reply", markdown, last, last.data.indexOf("x"))).toBe(
     markdown.lastIndexOf("x"),
   );
 });
