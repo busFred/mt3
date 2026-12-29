@@ -11,7 +11,8 @@ upstream itself, or that another program reads, goes into the list of kept texts
 command, what agents read, `.t3`, the app id, the package name `t3code` (the Linux keyring entry has that name) and the
 names of the release files stay. The icons are in `assets/mt3` (white t3 before an M in the two blues of the extension's ribbon); never run `icons:export` for production. Both READMEs open
 with a red box that the project is unofficial. Texts say "unofficial fork of T3 Code" and never spell
-out the owner's username; it stands only in links. Expect `mt3` three times, the icons, and a passing test:
+out the owner's username; it stands only in links. Never change `productName` again: it names the Windows program,
+and an update that renames it removes the Start menu entry and the taskbar pin. Other updates keep both. Expect `mt3` three times, the icons, and a passing test:
 
 ```bash
 git grep -nE 'productName|APP_BASE_NAME =|"short_name"' -- apps/desktop/package.json apps/desktop/src/app/DesktopEnvironment.ts apps/web/public/manifest.webmanifest
