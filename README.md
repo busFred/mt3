@@ -28,6 +28,22 @@ Compared with official T3 Code 0.1.18.
 
 Most of this belongs to the VS Code-like layout. Switch it on in **Settings → Advanced → Experiments → Layout**.
 
+## What it looks like
+
+The projects and sessions in these pictures are made up. They show the VS Code-like layout with a gray color theme.
+
+**A session beside a page its agent keeps.** The agent hands over numbers, and the app draws the figures.
+
+![A session with a list of three pieces of work, and beside it a page with a line chart](.github/readme/updates.webp)
+
+**A question from an agent.** It stays on top of the session list until you answer.
+
+![A yellow question card with a table, two answers and a box for a comment](.github/readme/question.webp)
+
+**Formulas and LaTeX algorithms are drawn in the chat.** Algorithms have a switch in the settings.
+
+![An answer with a formula and an algorithm as a paper prints it](.github/readme/algorithm.webp)
+
 ## What is different in other ways
 
 |               | This fork                                             | Official T3 Code                                                                                                                                                                  |
