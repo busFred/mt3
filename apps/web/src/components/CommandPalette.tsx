@@ -324,7 +324,6 @@ import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { loadedVscodeLayout } from "../vscodeLayout";
 import { useThreadRouteTarget, WindowThreadContext } from "../hooks/useThreadRouteTarget";
 import { SharedTooltipTrigger, SharedTooltipProvider } from "./ui/shared-tooltip";
-import { openLimitsWindow } from "../limitsWindow/openLimits";
 import { useCommandPaletteProjectScriptItem } from "./CommandPaletteProjectScriptItems";
 import { OwnerWindowContext, useOwnerWindow } from "../lib/ownerWindow";
 import { PortalContainerContext } from "./ui/portal-container";
@@ -2386,18 +2385,6 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
-    },
-  });
-
-  actionItems.push({
-    kind: "action",
-    value: "action:limits-window",
-    searchTerms: ["limits", "usage", "quota", "accounts", "window"],
-    title: gt`Open limits window`,
-    icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
-    shortcutCommand: "usage.openLimitsWindow",
-    run: async () => {
-      openLimitsWindow(() => void navigate({ to: "/usage" }));
     },
   });
 

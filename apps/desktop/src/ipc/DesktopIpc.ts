@@ -202,7 +202,6 @@ const TRAY_WINDOW_CHANNELS: ReadonlySet<string> = new Set([
   IpcChannels.CLOSE_TRAY_WINDOW_CHANNEL,
   IpcChannels.OPEN_FROM_TRAY_CHANNEL,
   IpcChannels.OPEN_SETTINGS_WINDOW_CHANNEL,
-  IpcChannels.OPEN_LIMITS_WINDOW_CHANNEL,
 ]);
 
 export const layer = (ipcMain: DesktopIpcMain) =>
@@ -224,7 +223,6 @@ export const layer = (ipcMain: DesktopIpcMain) =>
           return (
             sentBy(yield* electronWindow.main, event) ||
             sentBy(yield* electronWindow.settings, event) ||
-            sentBy(yield* electronWindow.limits, event) ||
             (TRAY_WINDOW_CHANNELS.has(channel) && sentBy(yield* electronWindow.tray, event))
           );
         }),

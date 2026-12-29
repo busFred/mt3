@@ -14,13 +14,13 @@ it.effect.each<{
   name: string;
   main: Answer;
   settings?: Answer;
-  limits?: Answer;
+  popout?: Answer;
   result: DesktopSaveWorkResult;
 }>([
-  { name: "all saved", main: "saved", settings: "saved", limits: "saved", result: "saved" },
+  { name: "all saved", main: "saved", settings: "saved", popout: "saved", result: "saved" },
   { name: "unsaved settings", main: "saved", settings: "unsaved", result: "unsaved" },
   { name: "one failed", main: "failed", settings: "unsaved", result: "failed" },
-  { name: "one that does not answer", main: "saved", limits: "silent", result: "failed" },
+  { name: "one that does not answer", main: "saved", popout: "silent", result: "failed" },
   {
     name: "a crashed page beside a saved one",
     main: "saved",
@@ -30,13 +30,13 @@ it.effect.each<{
   { name: "a server at work", main: "working", settings: "saved", result: "working" },
   { name: "no main window to say what servers do", main: undefined, result: "working" },
   { name: "a crashed main window", main: "crashed", settings: "saved", result: "working" },
-])("asks every window and takes the worst answer: $name", ({ main, settings, limits, result }) =>
+])("asks every window and takes the worst answer: $name", ({ main, settings, popout, result }) =>
   Effect.gen(function* () {
     const asked = yield* Queue.unbounded<{ id: number; request: number }>();
     const replies = new Map<number, Answer>([
       [1, main],
       [2, settings],
-      [3, limits],
+      [3, popout],
     ]);
     const written: number[] = [];
     const window = (id: number) => {
@@ -74,7 +74,7 @@ it.effect.each<{
       Effect.forkChild,
     );
     const saving = yield* service.saveAll.pipe(Effect.forkChild);
-    if (limits === "silent") yield* TestClock.adjust("10 seconds");
+    if (popout === "silent") yield* TestClock.adjust("10 seconds");
     assert.equal(yield* Fiber.join(saving), result);
     // Only what every window saved goes to the disk.
     const alive = [...replies.values()].filter((reply) => reply && reply !== "crashed").length;

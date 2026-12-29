@@ -256,14 +256,15 @@ git grep -n '<WorkspacePageContainer width="table">' -- apps/web/src/components/
 groups of columns. Each provider has its own columns, evenly wide, and one bar alone is as long as one of
 two. A dark line on each bar, also in the card over the usage icon and on an account's page, shows the
 even pace (`evenPaceMarkPercent`), and a number under 10 % is red. No chart, no pooled total. Usage → Limits
-and the small limits window show the same `LimitsTable`; upstream's pooled bars in
+shows this `LimitsTable`; upstream's pooled bars in
 `UsageLimitsPooled.tsx` stay out. New things upstream adds to those bars go into the table or are left
-out. E-mail addresses are never blurred there, nor in the card over the usage icon. The Usage page has no button for the window. Expect passing tests and five lines: two uses of the
-table, the button in the card over the usage icon, the palette and the shortcut:
+out. E-mail addresses are never blurred there, nor in the card over the usage icon. Owner, 2026-12-28: no
+separate window for the limits; the tray's Usage limits opens Usage > Limits in the main window. Expect
+passing tests and two lines, the use of the table and the tray window's button:
 
 ```bash
 vp test run apps/web/src/limitsWindow/limitGroups.test.ts
-git grep -nE '<LimitsTable$|<LimitsTable |<LimitsWindowButton|action:limits-window|"usage.openLimitsWindow": \(' -- apps/web/src
+git grep -nE '<LimitsTable$|<LimitsTable |kind: "usage-limits"' -- apps/web/src
 ```
 
 **The user can name every account,** also one that only a usage hub reports: **Rename…** on its line, or

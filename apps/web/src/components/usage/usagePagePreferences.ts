@@ -29,3 +29,16 @@ export function saveUsagePagePreferences(preferences: UsagePagePreferences): voi
     console.error("Could not save Usage page preferences.", error);
   }
 }
+
+const SHOW_LIMITS_EVENT = "t3code:show-usage-limits";
+
+/** Makes the Usage page show its Limits, also one that is open already. */
+export function showUsageLimits(): void {
+  saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
+  window.dispatchEvent(new Event(SHOW_LIMITS_EVENT));
+}
+
+export function onShowUsageLimits(listener: () => void): () => void {
+  window.addEventListener(SHOW_LIMITS_EVENT, listener);
+  return () => window.removeEventListener(SHOW_LIMITS_EVENT, listener);
+}

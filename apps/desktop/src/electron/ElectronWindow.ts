@@ -126,9 +126,6 @@ export class ElectronWindow extends Context.Service<
     /** The settings window: the app's own page in a window of its own, trusted like the main one. */
     readonly settings: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly setSettings: (window: Electron.BrowserWindow) => Effect.Effect<void>;
-    /** The limits window, trusted for the same reason. */
-    readonly limits: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
-    readonly setLimits: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     /** The small window at the tray icon, trusted for the same reason. */
     readonly tray: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly setTray: (window: Electron.BrowserWindow) => Effect.Effect<void>;
@@ -162,7 +159,6 @@ export const make = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => Effect.sync(() => windowsForegroundFocus?.close()));
   const mainWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const settingsWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-  const limitsWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const trayWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const auxiliaryWindows = new WeakSet<Electron.BrowserWindow>();
   const titleBarOverlayWindows = new WeakSet<Electron.BrowserWindow>();
@@ -292,10 +288,6 @@ export const make = Effect.gen(function* () {
     settings: liveWindow(settingsWindowRef),
     setSettings: Effect.fn("ElectronWindow.setSettings")(function (window) {
       return Ref.set(settingsWindowRef, Option.some(window));
-    }),
-    limits: liveWindow(limitsWindowRef),
-    setLimits: Effect.fn("ElectronWindow.setLimits")(function (window) {
-      return Ref.set(limitsWindowRef, Option.some(window));
     }),
     tray: liveWindow(trayWindowRef),
     setTray: Effect.fn("ElectronWindow.setTray")(function (window) {

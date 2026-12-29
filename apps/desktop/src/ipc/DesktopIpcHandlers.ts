@@ -84,8 +84,6 @@ import {
   revealThreadPopout,
   setThreadPopoutWorkspace,
   openSettingsWindow,
-  openLimitsWindow,
-  fitLimitsWindow,
   closeSettingsWindow,
   setSettingsWindowUnsaved,
   saveWorkDone,
@@ -237,8 +235,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setThreadPopoutWorkspace);
   yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(openSettingsWindow);
-  yield* ipc.handle(openLimitsWindow);
-  yield* ipc.handle(fitLimitsWindow);
   yield* ipc.handle(setTrayMark);
   yield* ipc.handle(getTrayWindowState);
   yield* ipc.handle(fitTrayWindow);

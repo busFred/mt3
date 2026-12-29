@@ -76,8 +76,7 @@ import {
   type CloseDialogChoice,
 } from "../backend/DesktopServiceDecision.ts";
 import { settledWindowBounds } from "./settledWindowBounds.ts";
-import { makeAppPageWindow, onFullscreenChange } from "./AppPageWindow.ts";
-import { fittedLimitsBounds, LIMITS_WINDOW_PATH, LIMITS_WINDOW_SIZE } from "./LimitsWindow.ts";
+import { onFullscreenChange } from "./AppPageWindow.ts";
 import {
   makeSettingsWindow,
   SETTINGS_WINDOW_MIN_SIZE,
@@ -86,7 +85,7 @@ import {
 import { canPrepareWindows } from "./preparedWindows.ts";
 
 const LOW_TITLEBAR_HEIGHT = 40;
-/** The title bar the settings and limits pages draw themselves, in apps/web/src. */
+/** The title bar the settings page draws themselves, in apps/web/src. */
 const PAGE_WINDOW_TITLEBAR_HEIGHT = 36;
 /** By then the app has started, and its servers have answered. */
 const PREPARE_AFTER_START_MS = 20_000;
@@ -244,11 +243,7 @@ export class DesktopWindow extends Context.Service<
     readonly threadPopout: (name: string) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     /** Opens the settings window at a place in it, or brings it forward. */
     readonly openSettings: (path?: string) => Effect.Effect<void, DesktopWindowError>;
-    /** Opens the window with every account's usage limits, or brings it forward. */
-    readonly openLimits: () => Effect.Effect<void, DesktopWindowError>;
-    /** Makes the limits window as tall as its page. */
-    readonly fitLimits: (pageHeight: number) => Effect.Effect<void>;
-    /** The settings or limits page with this id shows the place it was asked for. */
+    /** The settings page with this id shows the place it was asked for. */
     readonly ownPageReady: (webContentsId: number) => Effect.Effect<void>;
     readonly setDrawsTextMenu: (webContentsId: number, draws: boolean) => Effect.Effect<void>;
     readonly chooseFromTextMenu: (
@@ -805,7 +800,7 @@ export const make = Effect.gen(function* () {
   // Links, context menu and quit shortcut of another window with the app's page, as the main
   // window has them.
   let dressAppWindow = (_window: Electron.BrowserWindow): void => {};
-  // Set below, where the settings and limits windows are made.
+  // Set below, where the settings window is made.
   let prepareWindows = (_delayMs: number): void => {};
   let discardPreparedWindows: Effect.Effect<void> = Effect.void;
 
@@ -1916,9 +1911,9 @@ export const make = Effect.gen(function* () {
     yield* dispatch;
   });
 
-  /** What the windows with a page of their own share: place, look, keys and rights. */
+  /** A window with a page of its own: place, look, keys and rights. */
   const pageWindow = (page: {
-    readonly surface: "settings" | "limits";
+    readonly surface: "settings";
     readonly title: () => string;
     readonly size: { readonly width: number; readonly height: number };
     readonly minSize: { readonly width: number; readonly height: number };
@@ -1930,7 +1925,6 @@ export const make = Effect.gen(function* () {
       bounds: DesktopAppSettings.DesktopWindowBounds,
     ) => Effect.Effect<unknown, DesktopAppSettings.DesktopSettingsWriteError>;
     readonly register: (window: Electron.BrowserWindow) => Effect.Effect<void>;
-    readonly onCloseKey?: (window: Electron.BrowserWindow) => void;
   }) => {
     let pendingBoundsSave: Fiber.Fiber<void> | undefined;
     return {
@@ -2000,7 +1994,7 @@ export const make = Effect.gen(function* () {
             void runPromise(electronShell.openExternal(url));
           }
         });
-        window.webContents.on("before-input-event", (event, input) => {
+        window.webContents.on("before-input-event", (_event, input) => {
           const closeKey =
             (environment.platform === "darwin" ? input.meta : input.control) &&
             !input.alt &&
@@ -2008,9 +2002,6 @@ export const make = Effect.gen(function* () {
             input.key.toLowerCase() === "w";
           // Without an own answer, Cmd/Ctrl+W reaches the page, which closes the window.
           window.webContents.setIgnoreMenuShortcuts(closeKey);
-          if (!closeKey || input.type !== "keyDown" || page.onCloseKey === undefined) return;
-          event.preventDefault();
-          page.onCloseKey(window);
         });
         window.webContents.on("zoom-changed", (_event, direction) => {
           window.webContents.setZoomLevel(
@@ -2064,41 +2055,21 @@ export const make = Effect.gen(function* () {
     yield* settingsWindow.open(path);
   });
 
-  const limitsTitle = () => m(msg("Limits"));
-  const limitsWindow = makeAppPageWindow({
-    ...pageWindow({
-      surface: "limits",
-      title: limitsTitle,
-      size: LIMITS_WINDOW_SIZE,
-      minSize: DesktopAppSettings.MIN_LIMITS_WINDOW_SIZE,
-      savedBounds: (settings) => settings.limitsWindowBounds,
-      normalizeBounds: DesktopAppSettings.normalizeLimitsWindowBounds,
-      persistBounds: desktopSettings.setLimitsWindowBounds,
-      register: electronWindow.setLimits,
-      onCloseKey: (window) => window.close(),
-    }),
-    path: LIMITS_WINDOW_PATH,
-    title: limitsTitle,
-  });
-
   let preparing: Fiber.Fiber<void> | undefined;
   const stopPreparing = Effect.suspend(() => {
     const fiber = preparing;
     preparing = undefined;
     return fiber === undefined ? Effect.void : Fiber.interrupt(fiber);
   });
-  discardPreparedWindows = Effect.all(
-    [stopPreparing, settingsWindow.discardWaiting, limitsWindow.discardWaiting],
-    { discard: true },
-  );
+  discardPreparedWindows = Effect.all([stopPreparing, settingsWindow.discardWaiting], {
+    discard: true,
+  });
   const prepareNow = Effect.gen(function* () {
     if (yield* Ref.get(desktopState.quitting)) return;
     // Never without the main window: closing that one must still end the app.
     if (Option.isNone(yield* electronWindow.main) || (yield* waitingForBackend)) return;
     if (!canPrepareWindows(environment.platform)) return;
     yield* settingsWindow.prepare;
-    // Many never open the limits window. Whoever did has a place saved for it.
-    if ((yield* desktopSettings.get).limitsWindowBounds !== null) yield* limitsWindow.prepare;
   }).pipe(
     Effect.catchCause((cause) => logWindowWarning("failed to prepare a window", { cause })),
     Effect.withSpan("desktop.window.prepareWindows"),
@@ -2221,22 +2192,6 @@ export const make = Effect.gen(function* () {
       return Option.filter(Option.fromNullishOr(popout), (open) => !open.isDestroyed());
     }),
     openSettings,
-    openLimits: Effect.fn("desktop.window.openLimits")(function* () {
-      if (yield* Ref.get(desktopState.quitting)) return;
-      if (Option.isNone(yield* electronWindow.main) && (yield* waitingForBackend)) return;
-      yield* limitsWindow.open();
-    }),
-    fitLimits: Effect.fn("desktop.window.fitLimits")(function* (pageHeight) {
-      yield* Effect.sync(() => {
-        const window = limitsWindow.live();
-        if (window === null || window.isMaximized() || window.isFullScreen()) return;
-        const bounds = window.getBounds();
-        const screen = displayMatching(bounds, readDisplayWorkAreasOrEmpty());
-        if (screen === undefined) return;
-        const height = pageHeight * window.webContents.getZoomFactor();
-        limitsWindow.place(fittedLimitsBounds(bounds, height, screen));
-      });
-    }),
     setDrawsTextMenu: Effect.fn("desktop.window.setDrawsTextMenu")((webContentsId, draws) =>
       Effect.sync(() => {
         if (draws && environment.platform !== "darwin") textMenuPages.add(webContentsId);
@@ -2254,7 +2209,6 @@ export const make = Effect.gen(function* () {
     ),
     ownPageReady: Effect.fn("desktop.window.ownPageReady")(function* (webContentsId) {
       yield* settingsWindow.pageReady(webContentsId);
-      yield* limitsWindow.pageReady(webContentsId);
     }),
     setSettingsUnsaved: settingsWindow.setUnsaved,
     answerSettingsClose: settingsWindow.answerClose,
@@ -2282,10 +2236,9 @@ export const make = Effect.gen(function* () {
         ),
       );
       if (environment.platform !== "darwin") {
-        for (const window of [yield* electronWindow.settings, yield* electronWindow.limits]) {
-          if (Option.isSome(window)) {
-            window.value.setTitleBarOverlay({ height: PAGE_WINDOW_TITLEBAR_HEIGHT });
-          }
+        const settings = yield* electronWindow.settings;
+        if (Option.isSome(settings)) {
+          settings.value.setTitleBarOverlay({ height: PAGE_WINDOW_TITLEBAR_HEIGHT });
         }
       }
       // Chromium makes a pop-out's window, so ElectronWindow does not know it has an overlay.

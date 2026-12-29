@@ -105,6 +105,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../../diffPanelStore";
 import { selectActiveRightPanel, useRightPanelStore } from "../../rightPanelStore";
+import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { DesktopWebLinkCoordinator } from "./DesktopWebLinkCoordinator";
 
 const discoverySettled = allReachableShellsLiveAtom as Atom.Writable<boolean>;
@@ -244,6 +245,15 @@ it.each([["github.com", "pull/9339/commits"]])(
     expect(state.openLink).not.toHaveBeenCalled();
   },
 );
+
+it("opens Usage on its Limits for the tray's Usage limits", async () => {
+  setup();
+  saveUsagePagePreferences({ metric: "cost", windowDays: 30 });
+  await using _coordinator = await mount("t3code://usage/limits");
+
+  await vi.waitFor(() => expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/usage" }));
+  expect(readUsagePagePreferences().metric).toBe("limits");
+});
 
 it("starts a webpage's browser thread on the backend of the thread on screen", async () => {
   setup();

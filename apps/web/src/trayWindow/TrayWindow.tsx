@@ -167,10 +167,8 @@ function TrayPage({ view }: { readonly view: TrayView }) {
       {listsAll ? null : (
         <footer ref={setFoot} className="flex h-10 shrink-0 items-center gap-1 px-1.5">
           {footButton(gt`Settings`, <SettingsIcon />, window.desktopBridge?.openSettingsWindow)}
-          {footButton(
-            gt`Usage limits`,
-            <ChartNoAxesColumnIcon />,
-            window.desktopBridge?.openLimitsWindow,
+          {footButton(gt`Usage limits`, <ChartNoAxesColumnIcon />, async () =>
+            window.desktopBridge?.openFromTray?.({ kind: "usage-limits" }),
           )}
         </footer>
       )}

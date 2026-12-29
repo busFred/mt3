@@ -29,7 +29,6 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { LimitsWindowButton } from "../../limitsWindow/LimitsWindowButton";
 import { ensureLocalApi } from "../../localApi";
 import { environmentPresentations } from "../../state/presentation";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
@@ -293,10 +292,7 @@ function UsageLimitsList({
             </MenuPopup>
           </Menu>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {provider.url ? <ManageUsage url={provider.url} /> : null}
-          <LimitsWindowButton />
-        </div>
+        {provider.url ? <ManageUsage url={provider.url} /> : null}
       </div>
       {provider.info ? (
         <SharedTooltipTrigger

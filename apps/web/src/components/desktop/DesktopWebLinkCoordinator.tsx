@@ -10,7 +10,11 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
-import { readSessionAppLink, readWorkspaceAppLink } from "@t3tools/shared/workspaces";
+import {
+  isUsageLimitsAppLink,
+  readSessionAppLink,
+  readWorkspaceAppLink,
+} from "@t3tools/shared/workspaces";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -38,6 +42,7 @@ import { previewEnvironment } from "../../state/preview";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { showUsageLimits } from "../usage/usagePagePreferences";
 import { openTraySession } from "../../trayWindow/openTraySession";
 import { readTrayData } from "../../trayWindow/trayData";
 import { openWorkspaceWhenReady } from "../../workspaces/windows";
@@ -237,6 +242,11 @@ export function DesktopWebLinkCoordinator() {
     if (threadKey !== null) {
       const listed = readTrayData().sessions.find((entry) => entry.threadKey === threadKey);
       await openTraySession(router, { threadKey, workspaceIds: listed?.workspaceIds ?? [] });
+      return;
+    }
+    if (isUsageLimitsAppLink(url)) {
+      showUsageLimits();
+      await router.navigate({ to: "/usage" });
       return;
     }
     const appPath = promptLinkAppPath(url);

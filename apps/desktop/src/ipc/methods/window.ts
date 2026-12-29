@@ -783,24 +783,6 @@ export const openSettingsWindow = DesktopIpc.makeIpcMethod({
   }),
 });
 
-export const openLimitsWindow = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.OPEN_LIMITS_WINDOW_CHANNEL,
-  payload: Schema.Undefined,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.window.openLimitsWindow")(function* () {
-    yield* (yield* DesktopWindow.DesktopWindow).openLimits();
-  }),
-});
-
-export const fitLimitsWindow = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.FIT_LIMITS_WINDOW_CHANNEL,
-  payload: Schema.Finite,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.window.fitLimitsWindow")(function* (pageHeight) {
-    yield* (yield* DesktopWindow.DesktopWindow).fitLimits(pageHeight);
-  }),
-});
-
 export const setDrawsTextMenu = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.SET_DRAWS_TEXT_MENU_CHANNEL,
   payload: Schema.Boolean,

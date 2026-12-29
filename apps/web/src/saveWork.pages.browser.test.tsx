@@ -160,9 +160,6 @@ it("is ready to restart after settings were changed and lists searched", async (
   await open("/pull-requests");
   await userEvent.type(page.getByPlaceholder("Search pull requests, or label:bug"), "crash");
   expect(await saveWork()).toBe("saved");
-
-  await open("/limits-window");
-  expect(await saveWork()).toBe("saved");
 });
 
 const press = (key: string) => userEvent.keyboard(`{${key}}`);

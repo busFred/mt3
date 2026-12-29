@@ -67,6 +67,11 @@ import { platformOs } from "./environment/ServerEnvironment.ts";
 import { type EverywhereShortcuts, syncKeybindingsFile } from "./keybindingsEverywhere.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
+/** Commands T3 Code no longer has: their rules in a saved file are no mistake of the user's. */
+const RETIRED_COMMANDS = new Set<unknown>(["usage.openLimitsWindow"]);
+const isRetired = (entry: unknown) =>
+  Predicate.hasProperty(entry, "command") && RETIRED_COMMANDS.has(entry.command);
+
 export const ResolvedKeybindingFromConfig = KeybindingRule.pipe(
   Schema.decodeTo(
     Schema.toType(ResolvedKeybindingRule),
@@ -460,11 +465,12 @@ const make = Effect.fn("Keybindings.make")(function* (options: {
       readonly saved: ReadonlyArray<SavedKeybinding>;
       readonly issues: readonly ServerConfigIssue[];
       readonly entries: ReadonlyArray<unknown>;
+      readonly retired: ReadonlyArray<unknown>;
     },
     KeybindingsConfigError
   > {
     if (!(yield* readConfigExists)) {
-      return { keybindings: [], saved: [], issues: [], entries: [] };
+      return { keybindings: [], saved: [], issues: [], entries: [], retired: [] };
     }
 
     const rawConfig = yield* readRawConfig;
@@ -476,6 +482,7 @@ const make = Effect.fn("Keybindings.make")(function* (options: {
         saved: [],
         issues: [malformedConfigIssue(detail)],
         entries: [],
+        retired: [],
       };
     }
 
@@ -483,6 +490,7 @@ const make = Effect.fn("Keybindings.make")(function* (options: {
     const saved: SavedKeybinding[] = [];
     const issues: ServerConfigIssue[] = [];
     for (const [index, entry] of decodedEntries.value.entries()) {
+      if (isRetired(entry)) continue;
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
@@ -512,7 +520,8 @@ const make = Effect.fn("Keybindings.make")(function* (options: {
       saved.push({ rule: decodedRule.value, own: isMarkedOwn(entry) });
     }
 
-    return { keybindings, saved, issues, entries: decodedEntries.value };
+    const entries = decodedEntries.value.filter((entry) => !isRetired(entry));
+    return { keybindings, saved, issues, entries, retired: decodedEntries.value.filter(isRetired) };
   });
 
   const appliedMigrationsPath = path.join(
@@ -765,7 +774,11 @@ const make = Effect.fn("Keybindings.make")(function* (options: {
             replacements.find((late) => isSameKeybindingRule(entry, late.match))?.replaceWith ??
             runtimeConfig.entries[index],
         );
-        yield* writeConfigAtomically([...defaultsToAppend, ...updatedConfig]);
+        yield* writeConfigAtomically([
+          ...defaultsToAppend,
+          ...updatedConfig,
+          ...runtimeConfig.retired,
+        ]);
         yield* reloadAndEmitIfChanged;
       }
       const settledLateDefaults = pendingLateDefaults.filter(

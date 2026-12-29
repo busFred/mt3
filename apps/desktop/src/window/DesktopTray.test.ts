@@ -73,6 +73,7 @@ function harness(input: {
 }) {
   const recorded = {
     activations: 0,
+    links: [] as Array<string>,
     client: { ...DEFAULT_CLIENT_SETTINGS, keepRunningInTray: input.keepRunningInTray === true },
     clientWriteFails: false,
   };
@@ -88,10 +89,13 @@ function harness(input: {
             isVisible: () => false,
           } as Electron.BrowserWindow),
           sendAll: () => Effect.void,
+          main: Effect.succeedNone,
         }),
         Layer.mock(ElectronApp.ElectronApp)({}),
         Layer.mock(ElectronTheme.ElectronTheme)({}),
-        Layer.mock(DesktopWebLinks.DesktopWebLinks)({}),
+        Layer.mock(DesktopWebLinks.DesktopWebLinks)({
+          receive: (url) => Effect.sync(() => void recorded.links.push(url)),
+        }),
         Layer.mock(DesktopClientSettings.DesktopClientSettings)({
           get: Effect.sync(() => Option.some(recorded.client)),
           set: (settings) =>
@@ -167,6 +171,14 @@ describe("DesktopTray", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("sends the tray window's Usage limits to the app as a link", () => {
+    const { layer, recorded } = harness({ closeWindowBehavior: "ask" });
+    return Effect.gen(function* () {
+      yield* (yield* DesktopTray.DesktopTray).open({ kind: "usage-limits" });
+      assert.deepEqual(recorded.links, ["t3code://usage/limits"]);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("shows the hidden window when the last reason for the icon is turned off", () => {
     const { recorded, layer } = harness({

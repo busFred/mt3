@@ -49,7 +49,6 @@ const VALUES: Record<GroupId, ReadonlyArray<string>> = {
     "action:scheduled-tasks",
     "action:workflows",
     "action:usage",
-    "action:limits-window",
     "action:wrapped",
     "action:archive",
     "action:settings",

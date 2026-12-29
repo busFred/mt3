@@ -10,7 +10,12 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { TrayMark, TrayOpenTarget, TrayWindowState } from "@t3tools/contracts/ipc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { sessionAppLink, TRAY_SQUARES, workspaceAppLink } from "@t3tools/shared/workspaces";
+import {
+  sessionAppLink,
+  TRAY_SQUARES,
+  usageLimitsAppLink,
+  workspaceAppLink,
+} from "@t3tools/shared/workspaces";
 import { msg } from "gt-i18n";
 
 import * as Electron from "electron";
@@ -98,6 +103,10 @@ export const make = Effect.gen(function* () {
   const openWorkspace = (id: string) =>
     webLinks.receive(workspaceAppLink(getDesktopScheme(environment.isDevelopment), id));
 
+  const openUsageLimits = webLinks.receive(
+    usageLimitsAppLink(getDesktopScheme(environment.isDevelopment)),
+  );
+
   const workspaceItems = (
     workspaces: TrayMark["workspaces"],
   ): Electron.MenuItemConstructorOptions[] =>
@@ -142,16 +151,7 @@ export const make = Effect.gen(function* () {
           {
             label: m(msg("Usage limits")),
             enabled: mark !== null,
-            click: () =>
-              void runPromise(
-                desktopWindow
-                  .openLimits()
-                  .pipe(
-                    Effect.catchCause((cause) =>
-                      logWarning("failed to open the usage limits", { cause }),
-                    ),
-                  ),
-              ),
+            click: () => void runPromise(openUsageLimits),
           },
         ];
 
@@ -460,7 +460,11 @@ export const make = Effect.gen(function* () {
     fitWindow: trayWindow.fit,
     closeWindow: trayWindow.close,
     open: Effect.fn("desktop.tray.open")(function* (target) {
-      yield* target.kind === "app" ? activateApp : openWorkspace(target.id);
+      yield* target.kind === "workspace"
+        ? openWorkspace(target.id)
+        : target.kind === "usage-limits"
+          ? openUsageLimits
+          : activateApp;
       yield* trayWindow.close;
     }),
   });

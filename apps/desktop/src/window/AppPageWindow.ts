@@ -224,10 +224,5 @@ export function makeAppPageWindow<E, R>(
         ready = window;
         return placeShown === null ? Effect.void : Deferred.succeed(placeShown, undefined);
       }).pipe(Effect.asVoid),
-    /** Moves the window as the app does, not the user: what it was given is what gets saved. */
-    place: (bounds: DesktopWindowBounds) => {
-      given = bounds;
-      live()?.setBounds(bounds);
-    },
   };
 }

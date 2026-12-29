@@ -1,18 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-import { isLimitsWindowPage } from "./limitsWindow/openLimits";
 import { isSettingsWindowPage } from "./settingsWindow/openSettings";
 import { isTrayWindowPage } from "./trayWindow/place";
 
-/** Whether this page is the settings, limits or tray window, which starts only what it needs. */
-export const isOwnWindowPage = (): boolean =>
-  isSettingsWindowPage() || isLimitsWindowPage() || isTrayWindowPage();
+/** Whether this page is the settings or tray window, which starts only what it needs. */
+export const isOwnWindowPage = (): boolean => isSettingsWindowPage() || isTrayWindowPage();
 
 const isVisible = () => document.visibilityState === "visible";
 let shown = typeof document === "undefined" || !isOwnWindowPage() || isVisible();
 
 /**
- * Whether anyone has seen this page. The desktop app loads the settings and limits windows ahead,
+ * Whether anyone has seen this page. The desktop app loads the settings window ahead,
  * hidden: until one is opened it talks to its own server only and starts no work.
  */
 export const hasBeenShown = (): boolean => shown;

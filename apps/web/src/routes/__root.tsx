@@ -74,7 +74,6 @@ import { TaskEditorHost } from "../components/scheduledTasks/TaskEditorHost";
 import { NewWorkspaceDialogHost } from "../workspaces/NewWorkspaceDialogHost";
 import { SecretCopyDialogHost } from "../components/settings/SecretCopyDialogHost";
 import { AppInvitePickupCoordinator } from "../components/desktop/AppInvitePickupCoordinator";
-import { isLimitsWindowPath } from "../limitsWindow/openLimits";
 import { isSettingsWindowPath } from "../settingsWindow/link";
 import { openSettingsWindow } from "../settingsWindow/openSettings";
 import { LinkedEnvironmentAutoAdd } from "../components/LinkedEnvironmentAutoAdd";
@@ -128,7 +127,6 @@ export const Route = createRootRoute({
       authGateState.status === "authenticated" &&
       getDesktopSnapShotBridge() &&
       !isSettingsWindowPath(location.pathname) &&
-      !isLimitsWindowPath(location.pathname) &&
       shouldResumeSnapShotSetupOnStartup() &&
       !openSettingsWindow("/settings/snap-shot")
     ) {

@@ -191,6 +191,34 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("loads a file with a rule for a command that is gone, without an issue", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
+          { key: "mod+shift+u", command: "usage.openLimitsWindow" },
+          { key: "mod+alt+j", command: "terminal.toggle" },
+        ]),
+      );
+
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const configState = yield* keybindings.loadConfigState;
+
+      assert.deepEqual(configState.issues, []);
+      assert.isTrue(
+        configState.keybindings.some(
+          (entry) => entry.command === "terminal.toggle" && entry.shortcut.altKey,
+        ),
+      );
+      const written = yield* fs.readFileString(keybindingsConfigPath);
+      assert.include(written, "usage.openLimitsWindow");
+      assert.include(written, "sidebar.toggle");
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("ignores invalid entries in runtime and reports them as issues", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

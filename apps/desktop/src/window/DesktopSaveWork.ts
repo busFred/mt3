@@ -87,12 +87,12 @@ export const make = (input: {
 
 export const layer = Layer.effect(
   DesktopSaveWork,
-  Effect.map(ElectronWindow.ElectronWindow, ({ main, settings, limits }) =>
+  Effect.map(ElectronWindow.ElectronWindow, ({ main, settings }) =>
     make({
       main,
       // Nobody typed in a waiting window, and one that is still loading would not answer.
-      others: Effect.map(Effect.all([settings, limits]), (found) =>
-        found.flatMap(Option.toArray).filter((window) => !waitingWindows.has(window)),
+      others: Effect.map(settings, (found) =>
+        Option.toArray(found).filter((window) => !waitingWindows.has(window)),
       ),
     }),
   ),

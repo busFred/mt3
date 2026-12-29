@@ -88,7 +88,6 @@ import { startEverywhereSettings } from "./settingsWindow/everywhere/everywhereS
 import { isSettingsWindowPath } from "./settingsWindow/link";
 import { answerSettingsWindows } from "./settingsWindow/mainWindow";
 import { installSettingsNavigation } from "./settingsWindow/openSettings";
-import { isLimitsWindowPath } from "./limitsWindow/openLimits";
 import { isOwnWindowPage } from "./ownWindowPage";
 import { loadVscodeLayout } from "./vscodeLayout";
 import { keepSelectAllInFields } from "./lib/selectAll";
@@ -114,7 +113,7 @@ function startDocumentTitle(router: AppRouter): void {
   const write = async () => {
     // The settings window names itself, also where it shows in this tab.
     const { pathname } = router.state.location;
-    if (isSettingsWindowPath(pathname) || isLimitsWindowPath(pathname)) return;
+    if (isSettingsWindowPath(pathname)) return;
     if (!isClientSettingsHydrated() || getClientSettings().broadcastMode) {
       if (document.title !== APP_DISPLAY_NAME) document.title = APP_DISPLAY_NAME;
       return;

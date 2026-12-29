@@ -13,7 +13,6 @@ import { toggleThemeEditorForTheme } from "../components/settings/themeEditorSto
 import { toastManager } from "../components/ui/toast";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { eventDocument } from "../lib/ownerWindow";
-import { openLimitsWindow } from "../limitsWindow/openLimits";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { readPagePanelRef } from "../state/pagePanel";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
@@ -142,11 +141,6 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
         void router.navigate({ to: "/usage" });
-      },
-      "usage.openLimitsWindow": (event) => {
-        consume(event);
-        if (event.repeat) return;
-        openLimitsWindow(() => void router.navigate({ to: "/usage" }));
       },
       ...overlayCommands,
     },

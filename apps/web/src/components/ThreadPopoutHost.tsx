@@ -48,7 +48,6 @@ import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { PortalContainerContext } from "./ui/portal-container";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
 import { useLayoutMode } from "../hooks/useSettings";
-import { openLimitsWindow } from "../limitsWindow/openLimits";
 import { usePaneHost } from "../vscodeLayout";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 
@@ -109,11 +108,6 @@ function startPopoutWindow(view: Window, hasPanes: boolean): () => void {
       void window.desktopBridge?.revealWindow();
     };
   }
-  commands["usage.openLimitsWindow"] = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    openLimitsWindow(() => void runMainWindowCommand("usage.openLimitsWindow", event));
-  };
   // The main window's handler acts on the thread of its route. This window's panel hears the
   // action instead, and checks what the user may do.
   commands["preview.toggle"] = (event) => {

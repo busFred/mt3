@@ -33,7 +33,6 @@ it.effect("answers only the app's own top frames, and the tray window only what 
               settings: Effect.succeedSome({
                 webContents: { id: 3, mainFrame: settingsFrame },
               } as unknown as Electron.BrowserWindow),
-              limits: Effect.succeedNone,
               tray: Effect.succeedSome({
                 webContents: { id: 4, mainFrame: trayFrame },
               } as unknown as Electron.BrowserWindow),

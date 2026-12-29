@@ -77,6 +77,7 @@ import {
 } from "./usageShortcuts";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import {
+  onShowUsageLimits,
   readUsagePagePreferences,
   saveUsagePagePreferences,
   type UsagePagePreferences,
@@ -218,6 +219,9 @@ export function UsagePage() {
     if (nextMetric === "limits") setLimitsNow(Date.now());
     updatePreferences({ metric: nextMetric });
   };
+  const showLimits = useEffectEvent(() => selectMetric("limits"));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the tray asks an open Usage page for its limits
+  useEffect(() => onShowUsageLimits(() => showLimits()), []);
   const refreshLimits = (automatic = false) =>
     // Settled so the timestamp still advances when a refresh throws.
     settlePromise(() =>

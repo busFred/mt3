@@ -43,7 +43,7 @@ const GAP = 8;
 const nameWidth = (width: number, scale: number) =>
   Math.max(width * 0.24, Math.min(208 * scale, width * 0.34));
 
-/** Every account's usage limits, one line each: the limits window and Usage → Limits. */
+/** Every account's usage limits, one line each, as Usage → Limits shows them. */
 export function LimitsTable({
   groups,
   now,

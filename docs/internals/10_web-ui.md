@@ -466,31 +466,22 @@ browser tab. It does not depend on the main window, which can reload, sleep or h
   or the app would not end.
 - While a page loads, `index.html` draws the window's frame instead of the splash.
 
-## The limits window
+## The limits table
 
-Every account's usage limits, one line each, in a page of its own at `/limits-window`
-([`limitsWindow`](../../apps/web/src/limitsWindow)). Usage → Limits shows the same table.
+Usage → Limits shows one line per account ([`limitsWindow`](../../apps/web/src/limitsWindow), named
+for a window that is gone).
 
-- It is built like the settings window, not as a window the main page draws, so it keeps working while
-  the main window sleeps or hides. Both use
-  [`AppPageWindow.ts`](../../apps/desktop/src/window/AppPageWindow.ts). It is prepared only for
-  those who have opened it before.
-- Numbers, names, grouping and order come from `packages/shared/src/usageLimits.ts`, as on the Usage
-  page. Never compute them here.
-- An automatic read asks every machine and usage source. Its 5-minute pause is kept in local storage,
-  because the pause in `refreshUsageLimits` ends with the page.
+- Numbers, names, grouping and order come from `packages/shared/src/usageLimits.ts`. Never compute
+  them in the table.
 - Renaming an account always saves the name shared by all machines, and sends each machine only the
   name. A server without `providerInstanceRename` gets nothing: it would replace the whole account,
   and bring back a removed one. The card of the account says where the old name stays.
-- The window follows the height of its page until the user picks a height.
-- Agents cannot open it: not supported for any provider for now. It is a view for a person at the
-  screen.
 
 ## The tray window
 
 The small window at the tray icon ([`trayWindow`](../../apps/web/src/trayWindow) and
 [`TrayWindow.ts`](../../apps/desktop/src/window/TrayWindow.ts)) is one hidden page that is shown and
-hidden, unlike the settings and limits windows, so it is there at the click.
+hidden, unlike the settings window, so it is there at the click.
 
 - Its page never connects to a server, so looking at it starts and wakes nothing. `bootstrap.ts` loads
   it instead of `main.tsx`: no router and none of the app's services. What it shows, the main window's
@@ -506,4 +497,4 @@ hidden, unlike the settings and limits windows, so it is there at the click.
 - A window that nobody sees still keeps the app running. It goes with the main window (`discard`).
 - The icon and its menu get their pictures from the main window's page (`setTrayMark`). When that page
   goes, the icon turns gray; an old number would be a lie.
-- Agents cannot open it or change its pins: not supported for any provider, as for the limits window.
+- Agents cannot open it or change its pins: not supported for any provider.

@@ -106,7 +106,7 @@ function ExternalUsageInfo({ link }: { readonly link: ExternalUsageLink }) {
   );
 }
 
-/** Usage → Limits: the table of the limits window. Upstream draws pooled bars here. */
+/** Usage → Limits: one line for each account. Upstream draws pooled bars here. */
 export function UsageLimitsPooled({
   presentations,
   now,

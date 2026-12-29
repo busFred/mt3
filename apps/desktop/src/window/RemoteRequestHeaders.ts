@@ -8,7 +8,7 @@ const REMOTE_REQUEST_URL_PATTERNS = ["http://*/*", "https://*/*", "ws://*/*", "w
 export interface MainWindowRequestHeaderPolicy {
   readonly desktopOrigin: string;
   readonly mainWebContentsId: number;
-  /** The pages of the settings and limits windows, which connect to the same machines. */
+  /** The page of the settings window, which connect to the same machines. */
   readonly pageWebContentsIds?: ReadonlySet<number>;
   readonly clerkFrontendApiHostname?: string | undefined;
   readonly devServerOrigin?: string | undefined;
