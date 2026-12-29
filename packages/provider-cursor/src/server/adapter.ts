@@ -1058,7 +1058,7 @@ function startsRepeatedCursorAnswer(context: ActiveCursorTurn, update: Interacti
 type CursorTurnUsage = NonNullable<Extract<InteractionUpdate, { type: "turn-ended" }>["usage"]>;
 
 const CURSOR_BACKGROUND_WAIT_INSTRUCTIONS =
-  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and T3 wakes you when the shell exits. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.';
+  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and T3 wakes you when the shell exits. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true` and `userAction`. Do not mark work you leave running, or PRs.';
 
 const BACKGROUND_SHELL_DETAIL_COMMAND_MAX_LENGTH = 200;
 
@@ -1180,6 +1180,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             readonly stop: () => void;
             awaited: boolean;
             needsUserAction: boolean;
+            userAction?: string | undefined;
           }
         >();
         // Runs a Stop ended; a shell they started that is reported only afterwards is stopped too.
@@ -1209,6 +1210,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                       : { description: shell.command.trim() }),
                     ...(shell.awaited ? { awaited: true as const } : {}),
                     ...(shell.needsUserAction ? { needsUserAction: true as const } : {}),
+                    ...(shell.userAction === undefined ? {} : { userAction: shell.userAction }),
                   },
                 ]
               : [],
@@ -3799,6 +3801,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             taskIds,
             awaited,
             needsUserAction,
+            userAction,
           }) {
             // Cursor shows the agent a shell's id and its pid; either names it.
             const matched = [...new Set(taskIds)].filter((taskId) => {
@@ -3810,6 +3813,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               if (shell?.providerThreadId !== providerThread.id) return false;
               shell.awaited = awaited;
               shell.needsUserAction = awaited && needsUserAction === true;
+              shell.userAction = shell.needsUserAction ? userAction : undefined;
               return true;
             });
             if (matched.length > 0) yield* publishBackgroundShells(providerThread.id);

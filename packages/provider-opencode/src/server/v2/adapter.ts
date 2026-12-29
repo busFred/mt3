@@ -267,7 +267,8 @@ interface Wake {
   readonly first: string | undefined;
   readonly children: Set<string>;
   readonly awaited: Set<string>;
-  readonly needsUserAction: Set<string>;
+  /** By shell id, what the user must do: undefined when the agent did not say it. */
+  readonly needsUserAction: Map<string, string | undefined>;
   readonly shellDirectories: Map<string, string>;
   /** Held shell launches whose end report arrived first; the report already cleared their status. */
   readonly ended: Map<
@@ -1248,6 +1249,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         running: boolean;
         awaited?: boolean;
         needsUserAction?: boolean;
+        userAction?: string | undefined;
         stopping?: boolean;
         output: string;
         cursor: number;
@@ -2188,6 +2190,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             description: shell.command,
             ...(shell.awaited === true ? { awaited: true } : {}),
             ...(shell.needsUserAction === true ? { needsUserAction: true } : {}),
+            ...(shell.userAction === undefined ? {} : { userAction: shell.userAction }),
             ...(shell.state.subagent === undefined
               ? {}
               : { parentTaskId: shell.state.subagent.call.nativeId }),
@@ -2223,6 +2226,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             task.description === allTasks[index]?.description &&
             task.awaited === allTasks[index]?.awaited &&
             task.needsUserAction === allTasks[index]?.needsUserAction &&
+            task.userAction === allTasks[index]?.userAction &&
             (task.kind === "subagent" ? task.childThreadId : undefined) ===
               (allTasks[index]?.kind === "subagent" ? allTasks[index]?.childThreadId : undefined),
         )
@@ -2541,7 +2545,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               command: info.command,
               awaited: marked?.awaited === true || held?.awaited.has(info.id) === true,
               ...(marked?.needsUserAction === true || held?.needsUserAction.has(info.id) === true
-                ? { needsUserAction: true }
+                ? {
+                    needsUserAction: true,
+                    userAction: marked?.userAction ?? held?.needsUserAction.get(info.id),
+                  }
                 : {}),
               running: true,
               output: "",
@@ -3643,7 +3650,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               command: stringField(tool.input, "command") ?? "Shell command",
               ...(replaying?.awaited.has(shellId) === true ? { awaited: true } : {}),
               ...(replaying?.needsUserAction.has(shellId) === true
-                ? { needsUserAction: true }
+                ? {
+                    needsUserAction: true,
+                    userAction: replaying.needsUserAction.get(shellId),
+                  }
                 : {}),
               running: true,
               output: "",
@@ -3808,7 +3818,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         first: leading ?? delivered[0]?.inboxId,
         children: new Set(),
         awaited: new Set(),
-        needsUserAction: new Set(),
+        needsUserAction: new Map(),
         shellDirectories: new Map(),
         ended: new Map(),
       };
@@ -5871,7 +5881,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           mcpSession?.capabilities?.has("preview") === true,
         ),
         mcpAvailable
-          ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.'
+          ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true` and `userAction`. Do not mark work you leave running, or PRs.'
           : undefined,
       ]
         .filter((part) => part !== undefined && part.length > 0)
@@ -6890,8 +6900,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           ),
       ),
       awaitBackgroundTasks: Effect.fn("OpenCode2Adapter.awaitBackgroundTasks")(
-        function* ({ providerThread, taskIds, awaited, needsUserAction }) {
-          const userAction = awaited && needsUserAction === true;
+        function* ({ providerThread, taskIds, awaited, needsUserAction, userAction }) {
+          const needsUser = awaited && needsUserAction === true;
           const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
           const state = nativeThreadId == null ? undefined : threads.get(nativeThreadId);
           if (state === undefined) return { matched: [] };
@@ -6909,12 +6919,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               const wake = wakeLaunchingShell(state, taskId)!;
               if (awaited) wake.awaited.add(taskId);
               else wake.awaited.delete(taskId);
-              if (userAction) wake.needsUserAction.add(taskId);
+              if (needsUser) wake.needsUserAction.set(taskId, userAction);
               else wake.needsUserAction.delete(taskId);
               continue;
             }
             shell.awaited = awaited;
-            shell.needsUserAction = userAction;
+            shell.needsUserAction = needsUser;
+            shell.userAction = needsUser ? userAction : undefined;
             yield* syncRosterAncestors(shell.state);
           }
           return { matched };

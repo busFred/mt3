@@ -35,6 +35,7 @@ import { render } from "../../../test/render";
 import { BackgroundWorkBar } from "./BackgroundWorkBar";
 import { backgroundWorkNowItems } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
+import { YourTurnBar } from "./YourTurnBar";
 
 it("offers to open a subagent running in a linked environment", async () => {
   const remoteItemId = TurnItemId.make("subagent-item-1");
@@ -313,4 +314,50 @@ it("opens the bar on the message box with a click anywhere, and offers Stop only
   await stop.click();
   expect(onStop).toHaveBeenCalledTimes(1);
   await expect.element(stop).toBeVisible();
+});
+
+it("says what only the user can do, and opens the full text and the command that waits", async () => {
+  const since = "2026-12-29T14:02:00.000Z";
+  const view = (task: { readonly userAction?: string; readonly needsUserActionAt?: string }) => (
+    <YourTurnBar
+      timestampFormat="24-hour"
+      item={
+        backgroundWorkNowItems({
+          environmentId: EnvironmentId.make("test"),
+          threadId: ThreadId.make("parent"),
+          locale: undefined,
+          tasks: [
+            {
+              taskId: "login",
+              kind: "command",
+              description: "Wait for sign-in",
+              command: "acme login",
+              awaited: true,
+              needsUserAction: true,
+              ...task,
+            },
+          ],
+          turnItems: [],
+          stopDisabled: false,
+          stopping: false,
+          onStop: async () => undefined,
+          onOpenThread: () => undefined,
+        }).userAction!
+      }
+    />
+  );
+  // An older server sends neither the sentence nor the time.
+  await using screen = await render(view({}));
+  const bar = screen.getByRole("region", { name: "Your turn" });
+  await expect.element(bar.getByRole("alert")).toHaveTextContent("Your turnWait for sign-in");
+
+  await screen.rerender(view({ userAction: "Approve the sign-in.", needsUserActionAt: since }));
+  await expect.element(bar.getByRole("alert")).toHaveTextContent("Your turnApprove the sign-in.");
+  await bar.getByRole("button", { name: /^Your turn/ }).click();
+  await expect.element(bar.getByText(/^since .*\d\d:\d\d$/)).toBeVisible();
+  await expect.element(bar.getByText("acme login")).not.toBeInTheDocument();
+  await bar.getByRole("button", { name: "Show", exact: true }).click();
+  await expect.element(bar.getByText("acme login")).toBeVisible();
+  await bar.getByRole("button", { name: "Your turn", exact: true }).click();
+  await expect.element(bar.getByText("acme login")).not.toBeInTheDocument();
 });

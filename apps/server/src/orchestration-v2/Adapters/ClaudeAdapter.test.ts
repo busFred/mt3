@@ -8877,6 +8877,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           taskIds: [WAKE_TASK_ID, "already-finished"],
           awaited: true,
           needsUserAction: true,
+          userAction: "Approve the sign-in in your browser.",
         })).matched,
         [WAKE_TASK_ID],
       );
@@ -8885,17 +8886,26 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         ["dev-server", false, false],
       ]);
 
-      // Replacing snapshot rebuilds entries; mark survives.
+      // Replacing snapshot rebuilds entries; mark survives, with what the user must do.
       yield* h.claude.emit(roster(["dev-server", WAKE_TASK_ID]));
-      assert.deepStrictEqual(marks(yield* nextRoster((t) => t[0]?.taskId === "dev-server")), [
+      const replaced = yield* nextRoster((t) => t[0]?.taskId === "dev-server");
+      assert.deepStrictEqual(marks(replaced), [
         ["dev-server", false, false],
         [WAKE_TASK_ID, true, true],
       ]);
+      assert.deepStrictEqual(
+        replaced.map((task) => task.userAction),
+        [undefined, "Approve the sign-in in your browser."],
+      );
 
       // Off live roster keeps awaited hold but drops needsUserAction.
       yield* h.claude.emit(roster(["dev-server"]));
       assert.deepStrictEqual(
-        marks(yield* nextRoster((t) => t.length === 2 && !t.some((x) => x.needsUserAction))),
+        marks(
+          yield* nextRoster(
+            (t) => t.length === 2 && !t.some((x) => x.needsUserAction || x.userAction),
+          ),
+        ),
         [
           ["dev-server", false, false],
           [WAKE_TASK_ID, true, false],

@@ -1084,6 +1084,8 @@ export interface ProviderAdapterSessionRuntime {
     readonly awaited: boolean;
     /** Only a person can end this work, so the thread asks for input instead of showing Working. */
     readonly needsUserAction?: boolean;
+    /** What the user must do and where. Set only while `needsUserAction` is. */
+    readonly userAction?: string;
   }) => Effect.Effect<
     {
       readonly matched: ReadonlyArray<string>;

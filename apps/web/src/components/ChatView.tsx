@@ -485,6 +485,7 @@ import {
   shouldShowThreadErrorBanner,
 } from "./chat/ThreadErrorBanner";
 import { BackgroundWorkBar } from "./chat/BackgroundWorkBar";
+import { YourTurnBar } from "./chat/YourTurnBar";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
 import { useProactivePanels } from "../hooks/useProactivePanels";
@@ -4120,7 +4121,10 @@ export default function ChatView(props: ChatViewProps) {
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
   const workBar = vscodeLayout && composerMounted && workNow?.bar ? workNow : null;
   const workLine = workBar === null ? workNow : null;
-  const hasThreadNow = attentionNow !== null || workLine !== null || goalNow !== null;
+  const yourTurnBar =
+    vscodeLayout && composerMounted && attentionNow?.yourTurn ? attentionNow : null;
+  const attentionLine = yourTurnBar === null ? attentionNow : null;
+  const hasThreadNow = attentionLine !== null || workLine !== null || goalNow !== null;
   // The queue control mounts only while it shows something, by its own rule: an optimistic
   // message stops counting once the server has it.
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
@@ -4217,7 +4221,7 @@ export default function ChatView(props: ChatViewProps) {
             <PendingMergeBackRow />
           </div>
         ) : null}
-        <ThreadNow key={routeThreadKey} attention={attentionNow} work={workLine} goal={goalNow} />
+        <ThreadNow key={routeThreadKey} attention={attentionLine} work={workLine} goal={goalNow} />
         {threadStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (
           <GuestPendingMessages
@@ -4951,6 +4955,13 @@ export default function ChatView(props: ChatViewProps) {
                                 drafts={composerDrafts}
                                 queuedRuns={
                                   <>
+                                    {yourTurnBar ? (
+                                      <YourTurnBar
+                                        key={`your-turn:${routeThreadKey}`}
+                                        item={yourTurnBar}
+                                        timestampFormat={timestampFormat}
+                                      />
+                                    ) : null}
                                     {workBar ? (
                                       <BackgroundWorkBar key={routeThreadKey} item={workBar} />
                                     ) : null}

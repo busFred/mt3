@@ -49,6 +49,11 @@ export interface ThreadNowItem {
     readonly stop: ReactNode;
     readonly list: ReactNode;
   };
+  /** What only the user can do, for the yellow bar on the message box. */
+  readonly yourTurn?: {
+    readonly actions: ReadonlyArray<{ readonly taskId: string; readonly text: string }>;
+    readonly since: string | null;
+  };
 }
 
 /** Matches ThreadStatusLine, so every line at the end of the timeline reads as one family. */

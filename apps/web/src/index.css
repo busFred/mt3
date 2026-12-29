@@ -3850,6 +3850,15 @@ code {
   );
 }
 
+/* The bar for what only the user can do is as solid as a question's title. */
+:root[data-layout-mode="vscode"] [data-your-turn-bar] {
+  --contrast-muted-foreground: var(--contrast-foreground);
+
+  &::before {
+    background: color-mix(in srgb, var(--chat-composer-attached-surface), var(--attention) 40%);
+  }
+}
+
 /*
  * While a question waits, a line goes round what the user is writing: the box and its open tab, like
  * the character 凸, in yellow for the answer and in the accent color for the own message. The tool

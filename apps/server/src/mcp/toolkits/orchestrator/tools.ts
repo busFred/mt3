@@ -166,6 +166,11 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
     ),
     waiting: Schema.optional(Schema.Boolean),
     needsUserAction: Schema.optional(Schema.Boolean),
+    userAction: Schema.optional(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(500)).annotate({
+        description: "With `needsUserAction`: one sentence, what the user must do and where.",
+      }),
+    ),
   }),
   success: Schema.Struct({
     matched: Schema.Array(Schema.String),

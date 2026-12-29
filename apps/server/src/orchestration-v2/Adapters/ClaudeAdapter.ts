@@ -2988,7 +2988,7 @@ const LISTED_BACKGROUND_TASK_IDS_MAX = 256;
 const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
 ### Waiting
 
-To wait for background work (not dev servers), call \`t3_background_wait\` before your turn ends. If only the user can end it (sign-in), add \`needsUserAction: true\`.
+To wait for background work (not dev servers), call \`t3_background_wait\` before your turn ends. If only the user can end it (sign-in), add \`needsUserAction: true\` and \`userAction\`.
 `;
 
 // Claude Code words every `Query.backgroundTasks` move as the user's, and only T3 calls it.
@@ -4979,16 +4979,19 @@ function claudePendingBackgroundTasksFromRoster(
   roster: ReadonlyMap<string, OrchestrationV2PendingBackgroundTask>,
   awaitedTaskIds: ReadonlySet<string>,
   userActionTaskIds: ReadonlySet<string> = new Set(),
+  userActions: ReadonlyMap<string, string> = new Map(),
 ): ReadonlyArray<OrchestrationV2PendingBackgroundTask> {
-  return Array.from(roster.values(), (task) =>
-    !awaitedTaskIds.has(task.taskId)
-      ? task
-      : {
-          ...task,
-          awaited: true as const,
-          ...(userActionTaskIds.has(task.taskId) ? { needsUserAction: true as const } : {}),
-        },
-  );
+  return Array.from(roster.values(), (task) => {
+    if (!awaitedTaskIds.has(task.taskId)) return task;
+    if (!userActionTaskIds.has(task.taskId)) return { ...task, awaited: true as const };
+    const userAction = userActions.get(task.taskId);
+    return {
+      ...task,
+      awaited: true as const,
+      needsUserAction: true as const,
+      ...(userAction === undefined ? {} : { userAction }),
+    };
+  });
 }
 
 function parseClaudeBackgroundTaskEntry(
@@ -7641,6 +7644,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const userActionBackgroundTasksByNativeThread = yield* Ref.make(
           new Map<string, Set<string>>(),
         );
+        /** By task id, what the user must do. Read only for the tasks of the set above. */
+        const userActions = new Map<string, string>();
         // Wake eligibility is separate from the Waiting roster. It survives empty
         // background_tasks_changed levels (SDK: empty level can precede task_notification) and
         // is consumed when the first idle notification is buffered/offered so duplicates cannot
@@ -7905,6 +7910,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             roster,
             awaitedTaskIds,
             userActionTaskIds,
+            userActions,
           );
           if (nativeThreadId === null) return tasks;
           return [
@@ -8708,7 +8714,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               (yield* isKnownOpaqueBackgroundTaskOnNativeThread(nativeThreadId, task.taskId))
             ) {
               // The work ended, so only its wake is owed; nobody has to act any more.
-              const { needsUserAction: _ended, ...owed } = task;
+              const { needsUserAction: _ended, userAction: _done, ...owed } = task;
               tasks.push(owed);
             }
           }
@@ -19299,7 +19305,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             stop.accepted = true;
           }),
           awaitBackgroundTasks: Effect.fn("ClaudeAdapter.awaitBackgroundTasks")(
-            function* ({ providerThread, taskIds, awaited, needsUserAction }) {
+            function* ({ providerThread, taskIds, awaited, needsUserAction, userAction }) {
               const requestedNativeThreadId = providerThread.nativeThreadRef?.nativeId;
               if (requestedNativeThreadId == null) return { matched: [] };
               const nativeThreadId = resolveAdoptedNativeThreadId(requestedNativeThreadId);
@@ -19332,6 +19338,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     taskId,
                   );
                 }
+              }
+              for (const taskId of matched) {
+                if (userAction === undefined) userActions.delete(taskId);
+                else userActions.set(taskId, userAction);
               }
               if (awaited && needsUserAction === true) {
                 yield* addTaskIdsToNativeThreadSet(

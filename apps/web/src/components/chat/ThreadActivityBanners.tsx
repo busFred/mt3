@@ -423,6 +423,21 @@ function backgroundWorkNowItem(
       stop,
       list: <BackgroundWorkList {...details} onOpenThread={onOpenThread} inBar />,
     },
+    ...(forUser
+      ? {
+          yourTurn: {
+            actions: presentation.items.map(({ taskId, label }) => ({
+              taskId,
+              // An older server or an agent that left it out: what the work is called.
+              text: input.tasks.find((task) => task.taskId === taskId)?.userAction ?? label,
+            })),
+            since:
+              input.tasks
+                .flatMap(({ needsUserActionAt }) => needsUserActionAt ?? [])
+                .toSorted()[0] ?? null,
+          },
+        }
+      : {}),
   };
 }
 

@@ -1641,4 +1641,15 @@ ground. Expect one line:
 grep -n 'vscodeLayout ? "sidebar-divider-ground' apps/web/src/components/ChatView.tsx
 ```
 
+**2026-12-29: what only the owner can do is a yellow bar on the message box,** "Your turn" with one sentence, on
+top of the other bars. A click opens the full text and since when it waits; **Show** opens the command that waits
+with its output, and Stop stands at the other end. The agent writes the sentence (`userAction` of
+`t3_background_wait`, optional everywhere); without it the bar has the name of the work, as with an older server.
+Upstream's layout keeps its line, and the phone apps their own. Expect two passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx -t 'only the user can do'
+vp test run apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts -t 'the agent marks awaited'
+```
+
 When the owner decides something new like this, add it here in the same commit.

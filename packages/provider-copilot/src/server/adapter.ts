@@ -119,7 +119,7 @@ const STEER_SETTLE_DELAY = "10 seconds";
 const MAX_HELD_NOTICES = 10;
 
 const BACKGROUND_WAIT_INSTRUCTIONS =
-  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. It returns at once, and you are woken when the shell exits. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.';
+  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. It returns at once, and you are woken when the shell exits. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true` and `userAction`. Do not mark work you leave running, or PRs.';
 
 const RESUME_PROMPT = "Continue from where you left off.";
 
@@ -259,6 +259,7 @@ interface BackgroundShell {
   readonly description: string;
   awaited: boolean;
   needsUserAction: boolean;
+  userAction?: string | undefined;
 }
 
 interface ThreadState {
@@ -707,6 +708,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             ...(shell.description.trim().length === 0 ? {} : { description: shell.description }),
             ...(shell.awaited ? { awaited: true as const } : {}),
             ...(shell.needsUserAction ? { needsUserAction: true as const } : {}),
+            ...(shell.userAction === undefined ? {} : { userAction: shell.userAction }),
           })),
           updatedAt: yield* DateTime.now,
         };
@@ -3035,7 +3037,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             const state = stateFor(providerThread);
             return state?.shells.has(taskId) === true ? stopTask(state, taskId) : Effect.void;
           }),
-        awaitBackgroundTasks: ({ providerThread, taskIds, awaited, needsUserAction }) =>
+        awaitBackgroundTasks: ({ providerThread, taskIds, awaited, needsUserAction, userAction }) =>
           permit.withPermit(
             Effect.gen(function* () {
               const state = stateFor(providerThread);
@@ -3044,6 +3046,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
                 if (shell === undefined) return false;
                 shell.awaited = awaited;
                 shell.needsUserAction = awaited && needsUserAction === true;
+                shell.userAction = shell.needsUserAction ? userAction : undefined;
                 return true;
               });
               if (state !== undefined && matched.length > 0) yield* publishThread(state);

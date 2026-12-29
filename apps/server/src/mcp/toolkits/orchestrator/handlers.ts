@@ -82,7 +82,8 @@ const handlers = {
           threadId: caller.thread.threadId,
           taskIds: input.taskIds,
           awaited: input.waiting ?? true,
-          needsUserAction: input.needsUserAction === true,
+          needsUserAction: input.needsUserAction === true || input.userAction !== undefined,
+          ...(input.userAction === undefined ? {} : { userAction: input.userAction }),
         })
         .pipe(
           Effect.mapError((cause) => {

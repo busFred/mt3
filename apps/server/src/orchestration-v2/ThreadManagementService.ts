@@ -465,7 +465,7 @@ export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<Thre
       case "unsupported":
         return "This provider cannot mark background work as awaited.";
       case "user_action_unsupported":
-        return "This provider keeps the thread Working while it waits, so it cannot show that the wait needs the user. Nothing was marked. Tell the user in your message what they must do, then call again without `needsUserAction`.";
+        return "This provider keeps the thread Working while it waits, so it cannot show that the wait needs the user. Nothing was marked. Tell the user in your message what they must do, then call again without `needsUserAction` and `userAction`.";
       case "unavailable":
         return "This thread has no live provider session.";
       case "failed":
@@ -665,6 +665,8 @@ export interface ThreadManagementServiceShape {
     readonly awaited: boolean;
     /** Only a person can end the awaited work; ignored when unmarking. */
     readonly needsUserAction?: boolean;
+    /** What the user must do and where; ignored without `needsUserAction`. */
+    readonly userAction?: string;
   }) => Effect.Effect<
     { readonly matched: ReadonlyArray<string>; readonly unmatched: ReadonlyArray<string> },
     ThreadManagementBackgroundWaitError
@@ -2488,6 +2490,9 @@ const make = Effect.gen(function* () {
         taskIds: input.taskIds,
         awaited: input.awaited,
         needsUserAction,
+        ...(needsUserAction && input.userAction !== undefined
+          ? { userAction: input.userAction }
+          : {}),
       })
       .pipe(
         Effect.timeout("15 seconds"),
