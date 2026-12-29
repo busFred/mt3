@@ -508,6 +508,16 @@ gray box of code (`bare`). Expect passing tests:
 vp test run packages/shared/src/pseudocode.test.ts packages/shared/src/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
 ```
 
+**Agents hand over numbers and the app draws them.** A ` ```figure ` block is a plain paper figure (black on
+white, serif, patterns instead of colors), also in dark themes, while `figuresAndUpdatesEnabled` is on, which
+it is from the start. The phones show the block's text, so it must read as a table. A refused block shows its
+text with the reason, and the agent hears of it once, with the next message; no turn starts by itself. Off,
+agents' instructions stay as they are to the byte. Expect passing tests:
+
+```bash
+vp test run packages/shared/src/figure.test.ts packages/shared/src/figureDrawing.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts apps/server/stories/FigureNotes.story.ts
+```
+
 **Agents' answers have even edges on both sides.** `justifiedText` is on from the start. Off, the page has
 today's structure and the rules for dividing words are not loaded. On: only paragraphs and lists of agents'
 answers, US English division, no gap over twice a normal space, a short line rather than a wide gap, and

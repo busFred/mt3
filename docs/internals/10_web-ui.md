@@ -195,6 +195,21 @@ paragraph itself and writes them into the page React has drawn. That is safe onl
   A plan that depended on anything else would put the copies out of line.
 - While a width changes the text is plain, and is fitted once at rest.
 
+## Figures
+
+`packages/shared/src/figure.ts` reads a ` ```figure ` block and `figureDrawing.ts` draws it, both
+without app parts: other tools use them too.
+
+- A figure is drawn anew for its width, never scaled. Everything the mouse can show has its place
+  reserved, so the sheet keeps its height: a new line in the names needs its room in the still drawing.
+- The sheet is white in dark themes. Its colors are fixed, not theme colors.
+- `[data-citation-text]` stands for a figure in citations: its letters are a drawing. The block's text
+  is what an agent gets, and what a citation finds again after a reload.
+- Side by side is done with floats in `index.css`, because each block of a streamed answer is drawn on
+  its own and nothing can be wrapped around two of them.
+- The number counts every block, also a refused one, in the page (CSS counter) and in `figureProblems`.
+  They must agree, or the agent mends the wrong figure.
+
 ## Tool tabs in the VS Code-like layout
 
 The right panel's tools are tabs in chat groups there. A tool tab in the pane layout only points at a
