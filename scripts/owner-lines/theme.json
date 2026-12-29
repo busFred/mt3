@@ -1,0 +1,26 @@
+{
+  "name": "Owner Lines Gray",
+  "type": "light",
+  "colors": {
+    "editor.background": "#fafafa",
+    "editor.foreground": "#1a1a1a",
+    "foreground": "#1a1a1a",
+    "focusBorder": "#0a5fb4",
+    "input.background": "#fdfdf0",
+    "input.foreground": "#1a1a1a",
+    "input.border": "#b0b0b0",
+    "sideBar.background": "#dbdbdb",
+    "sideBar.foreground": "#1a1a1a",
+    "sideBarTitle.background": "#c9cdd2",
+    "sideBarSectionHeader.background": "#cfcfcf",
+    "titleBar.activeBackground": "#d2d6da",
+    "titleBar.activeForeground": "#1a1a1a",
+    "editorGroupHeader.tabsBackground": "#d2d6da",
+    "tab.activeBackground": "#f4f7f2",
+    "tab.activeForeground": "#101010",
+    "tab.inactiveBackground": "#c4c9ce",
+    "tab.inactiveForeground": "#303030",
+    "button.background": "#0a5fb4",
+    "button.foreground": "#ffffff"
+  }
+}
