@@ -380,6 +380,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("account-a");
       let failCreate = false;
+      const usageAccess: Array<Effect.Effect<boolean>> = [];
       const driver: typeof CodexDriver = {
         ...CodexDriver,
         create: (input) => {
@@ -392,6 +393,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
               }),
             );
           }
+          if (input.usageAccess) usageAccess.push(input.usageAccess);
           return CodexDriver.create(input).pipe(
             Effect.map((instance) => ({
               ...instance,
@@ -455,9 +457,128 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       if (reason === "removal") yield* mutator.reconcile({});
       else if (reason === "access change") {
         yield* mutator.reconcile({ [instanceId]: { ...next, usageAccess: "allowed" } });
+        expect(ended.pollUnsafe()).toBeUndefined();
+        expect(yield* usageAccess[0]!).toBe(true);
+        yield* Fiber.interrupt(b);
       } else yield* Fiber.interrupt(b);
       yield* Fiber.join(ended);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  const key = (reference: string) => ({
+    name: "KEY",
+    value: { provider: SecretProviderId.make("personal"), reference },
+    sensitive: true,
+  });
+  const plain = (value: string) => ({ name: "KEY", value, sensitive: false });
+  // Every folder is a temporary one, so no test touches the real Codex home.
+  const runningWork = (
+    change:
+      | "rebuild"
+      | "removed"
+      | ((home: string, config: Record<string, unknown>) => Partial<ProviderInstanceConfig>),
+  ) =>
+    Effect.gen(function* () {
+      const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const config = { binaryPath: "missing-codex", homePath: `${home}/one` };
+      const instanceId = ProviderInstanceId.make("account-a");
+      const driver: typeof CodexDriver = {
+        ...CodexDriver,
+        create: (input) =>
+          CodexDriver.create(input).pipe(
+            Effect.map((instance) => ({
+              ...instance,
+              orchestrationAdapter: {
+                ...instance.orchestrationAdapter,
+                openSession: () => Effect.never,
+              },
+            })),
+          ),
+      };
+      const entry: ProviderInstanceConfig = {
+        driver: driver.driverKind,
+        enabled: true,
+        environment: [key("one")],
+        config,
+      };
+      const { registry, mutator } = yield* makeProviderInstanceRegistry({
+        drivers: [driver],
+        configMap: {},
+      }).pipe(
+        Effect.provideService(SecretResolver.SecretResolver, {
+          label: (provider) => Effect.succeed(provider),
+          read: (references) => Effect.succeed(references.map(({ reference }) => reference)),
+          invalidate: () => Effect.void,
+        }),
+      );
+      yield* mutator.reconcile({ [instanceId]: entry });
+      const first = (yield* registry.getInstance(instanceId))!.orchestrationAdapter;
+      const ended = yield* first.retired!.pipe(Effect.forkChild({ startImmediately: true }));
+      const session = yield* first
+        .openSession({
+          threadId: ThreadId.make("running"),
+          providerSessionId: ProviderSessionId.make("running"),
+          modelSelection: { instanceId, model: "any" },
+          runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+        })
+        .pipe(Effect.scoped, Effect.forkChild({ startImmediately: true }));
+      if (change === "removed") yield* mutator.reconcile({});
+      else if (change === "rebuild") yield* mutator.rebuild([instanceId]);
+      else yield* mutator.reconcile({ [instanceId]: { ...entry, ...change(home, config) } });
+      const current = yield* registry.getInstance(instanceId);
+      expect(current?.orchestrationAdapter).not.toBe(first);
+      return { ended, session, superseded: first.superseded! };
+    });
+
+  it.effect.each<{ setting: string; change: Parameters<typeof runningWork>[0] }>([
+    {
+      setting: "command",
+      change: (_, config) => ({ config: { ...config, binaryPath: "other" } }),
+    },
+    {
+      setting: "config folder",
+      change: (home, config) => ({ config: { ...config, homePath: `${home}/two` } }),
+    },
+    {
+      setting: "account folder",
+      change: (home, config) => ({ config: { ...config, shadowHomePath: `${home}/login` } }),
+    },
+    {
+      setting: "launch argument",
+      change: (_, config) => ({ config: { ...config, launchArgs: "--verbose" } }),
+    },
+    { setting: "variable", change: () => ({ environment: [plain("two")] }) },
+    { setting: "secret of a variable", change: () => ({ environment: [key("two")] }) },
+    {
+      setting: "value that is invalid",
+      change: (_, config) => ({ config: { ...config, binaryPath: 5 } }),
+    },
+    { setting: "search path for a missing command", change: "rebuild" },
+    {
+      setting: "usage access with another setting",
+      change: (_, config) => ({
+        usageAccess: "allowed",
+        config: { ...config, launchArgs: "--verbose" },
+      }),
+    },
+  ])("a changed $setting waits for the running work of the account", ({ change }) =>
+    Effect.gen(function* () {
+      const { ended, session, superseded } = yield* runningWork(change);
+      yield* superseded;
+      expect(ended.pollUnsafe()).toBeUndefined();
+      yield* Fiber.interrupt(session);
+      yield* Fiber.join(ended);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.each<{ what: string; change: Parameters<typeof runningWork>[0] }>([
+    { what: "switching the account off", change: () => ({ enabled: false }) },
+    { what: "removing the account", change: "removed" },
+  ])("$what stops its running work at once", ({ change }) =>
+    Effect.gen(function* () {
+      const { ended } = yield* runningWork(change);
+      yield* Fiber.join(ended);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("retires the adapter only when a runtime setting changes", () =>
