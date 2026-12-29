@@ -42,6 +42,7 @@ import { useFiguresAndUpdatesEnabled } from "./figuresAndUpdatesEnabled";
 import { mayHoldFigure } from "./MarkdownFigureCodeBlock";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import { useLayoutMode } from "../../hooks/useSettings";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import {
   TimelineRowCtx,
@@ -65,6 +66,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const vscodeLayout = useLayoutMode() === "vscode";
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
@@ -156,6 +158,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
+        {vscodeLayout &&
+        !row.showAssistantMeta &&
+        !row.assistantMetaBelow &&
+        !row.message.streaming &&
+        !emptyResponse ? (
+          <MidTurnMessageTime at={row.message.updatedAt} />
+        ) : null}
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
             className="mt-1.5"
@@ -197,6 +206,7 @@ export function SentMessageTimelineRow({
   row: Extract<TimelineRow, { kind: "sent-message" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const vscodeLayout = useLayoutMode() === "vscode";
 
   return (
     <div className="min-w-0 px-1 py-0.5">
@@ -222,6 +232,7 @@ export function SentMessageTimelineRow({
           onImageExpand={ctx.onImageExpand}
         />
       </AssistantCitationSource>
+      {vscodeLayout ? <MidTurnMessageTime at={row.createdAt} /> : null}
     </div>
   );
 }
@@ -308,7 +319,6 @@ function AssistantMessageMeta({
   copyStreaming: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
-  const m = useMessages();
 
   return (
     <div className={cn("flex items-center gap-2 text-xs tabular-nums", className)}>
@@ -335,16 +345,33 @@ function AssistantMessageMeta({
           windowsDrivePaths={ctx.windowsDrivePaths}
         />
       )}
-      {!message.streaming && (
-        <SharedTooltipTrigger
-          render={<p className="text-muted-foreground text-xs tabular-nums" />}
-          label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}
-        >
-          {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
-        </SharedTooltipTrigger>
-      )}
+      {!message.streaming && <AssistantMessageTime at={message.updatedAt} />}
     </div>
   );
+}
+
+function AssistantMessageTime({
+  at,
+  className,
+}: {
+  readonly at: string;
+  readonly className?: string;
+}) {
+  const { timestampFormat } = use(TimelineRowCtx);
+  const m = useMessages();
+  return (
+    <SharedTooltipTrigger
+      render={<p className={cn("text-muted-foreground text-xs tabular-nums", className)} />}
+      label={formatChatTimestampTooltip(at, timestampFormat, m)}
+    >
+      {formatDayAwareTimestamp(at, timestampFormat, undefined, undefined, m)}
+    </SharedTooltipTrigger>
+  );
+}
+
+/** The time under a message in the middle of a turn, in the space the row keeps below its text. */
+function MidTurnMessageTime({ at }: { readonly at: string }) {
+  return <AssistantMessageTime at={at} className="-mb-2 w-fit leading-4" />;
 }
 
 function AssistantStatusBadge({ status }: { status: string }) {

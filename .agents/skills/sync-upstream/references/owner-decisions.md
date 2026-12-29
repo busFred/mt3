@@ -1664,4 +1664,12 @@ vp test run apps/web/src/components/chat/agentTurnFolds.test.ts
 vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t 'boxes turns only agents'
 ```
 
+**2026-12-29: the time is under every message of the assistant,** also the ones in the middle of a turn. There it
+is only the time, in the space the row has anyway, without the row of buttons. Only in the VS Code-like layout.
+Expect three lines:
+
+```bash
+grep -n 'MidTurnMessageTime' apps/web/src/components/chat/TimelineAssistantRows.tsx
+```
+
 When the owner decides something new like this, add it here in the same commit.
