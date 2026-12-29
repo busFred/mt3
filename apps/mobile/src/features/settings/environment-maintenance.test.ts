@@ -57,7 +57,7 @@ describe("environment release checks", () => {
   const signal = new AbortController().signal;
   const feed = (...tags: ReadonlyArray<string>) =>
     new Response(
-      `<feed><id>tag:github.com,2008:https://github.com/busFred/myt3code/releases</id>${tags
+      `<feed><id>tag:github.com,2008:https://github.com/busFred/mt3/releases</id>${tags
         .map((tag) => `<entry><id>tag:github.com,2008:Repository/1/${tag}</id></entry>`)
         .join("")}</feed>`,
     );
@@ -66,7 +66,7 @@ describe("environment release checks", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
-        url === "https://github.com/busFred/myt3code/releases.atom"
+        url === "https://github.com/busFred/mt3/releases.atom"
           ? feed(
               "desktop-preview",
               "v1.0.0-preview.20260924.3",
@@ -91,7 +91,7 @@ describe("environment release checks", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
-        url === "https://github.com/busFred/myt3code/releases/latest"
+        url === "https://github.com/busFred/mt3/releases/latest"
           ? Response.json({ tag_name: "v1.0.0-rev.1" })
           : new Response(null, { status: 403 }),
       ),

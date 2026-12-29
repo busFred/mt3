@@ -42,7 +42,7 @@ Most of this belongs to the VS Code-like layout. Switch it on in **Settings → 
 ## Install
 
 1. Back up the folder `.t3` in your home folder if you already use T3 Code. Both versions keep their data there, and a newer version changes the database. Use only one of the two on a computer.
-2. Download from [this fork's releases](https://github.com/busFred/myt3code/releases/latest): the `.exe` for Windows, the `.AppImage` for Linux, or a `t3-…` archive for a computer without a screen. `SHA256SUMS` lists the checksums.
+2. Download from [this fork's releases](https://github.com/busFred/mt3/releases/latest): the `.exe` for Windows, the `.AppImage` for Linux, or a `t3-…` archive for a computer without a screen. `SHA256SUMS` lists the checksums.
 3. Install and sign in to at least one agent, for example [Claude Code](https://claude.com/product/claude-code) or [Codex](https://developers.openai.com/codex/cli). [Provider setup](./docs/user/install.md#providers) has the steps for each one.
 
 The commands on t3.codes and in package managers install the official version, not this one. The desktop app and `t3 update` of this fork take their updates from this repository.

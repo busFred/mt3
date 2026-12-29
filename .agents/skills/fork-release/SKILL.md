@@ -1,6 +1,6 @@
 ---
 name: fork-release
-description: Release the busFred/myt3code fork (X.Y.Z or X.Y.Z-rev.N) from fork-dev through build/fork-release, then follow up with the t3-vscode extension submodule (re-sync, review, package, publish). Use when the owner asks to release, tag or publish the fork or the extension. Not for upstream syncs; use sync-upstream for those.
+description: Release the busFred/mt3 fork (X.Y.Z or X.Y.Z-rev.N) from fork-dev through build/fork-release, then follow up with the t3-vscode extension submodule (re-sync, review, package, publish). Use when the owner asks to release, tag or publish the fork or the extension. Not for upstream syncs; use sync-upstream for those.
 ---
 
 # Fork release
@@ -42,17 +42,17 @@ and the newest `bd recall release-*` note first.
 
 ```bash
 git push origin <commit>:refs/heads/build/fork-release   # fast-forward only
-gh variable set PAUSE_NIGHTLY --body true -R busFred/myt3code
-gh workflow enable release.yml -R busFred/myt3code
-gh workflow enable release-desktop.yml -R busFred/myt3code
+gh variable set PAUSE_NIGHTLY --body true -R busFred/mt3
+gh workflow enable release.yml -R busFred/mt3
+gh workflow enable release-desktop.yml -R busFred/mt3
 git tag <tag> <commit> && git push origin refs/tags/<tag>
-gh run list -R busFred/myt3code --workflow release.yml --limit 1   # watch this run
+gh run list -R busFred/mt3 --workflow release.yml --limit 1   # watch this run
 ```
 
 Use the file names: `gh` cannot find a disabled workflow by its display name.
 Watch the run with a background `until` loop on `gh run view <id> --json status,conclusion`
 (about 20–25 minutes). Read a failed job with
-`gh api repos/busFred/myt3code/actions/jobs/<job>/logs`.
+`gh api repos/busFred/mt3/actions/jobs/<job>/logs`.
 
 **A run that fails before publishing:** fix the cause on `fork-dev`, fast-forward both
 branches, `gh run cancel <id>`, then move the tag:

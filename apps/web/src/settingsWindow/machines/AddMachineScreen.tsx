@@ -32,7 +32,7 @@ import { linkMachinesAtom, takeBack } from "./machinesState";
 import { isBeingRemoved } from "./removing";
 import { usePairingCode } from "./usePairingCode";
 
-const APP_DOWNLOAD_URL = "https://github.com/busFred/myt3code/releases";
+const APP_DOWNLOAD_URL = "https://github.com/busFred/mt3/releases";
 
 export function AddMachineScreen() {
   const gt = useGT();

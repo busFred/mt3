@@ -1,6 +1,6 @@
 ---
 name: sync-upstream
-description: Move the busFred/myt3code fork onto a new upstream T3 Code release, from finding the version to a tested, reviewed branch, then ask the owner whether to publish. Always covers the t3-vscode extension too. Use when the owner says upstream released a version, or asks to sync, migrate, merge or update to upstream. Optional argument is the upstream version (default is the latest stable release).
+description: Move the busFred/mt3 fork onto a new upstream T3 Code release, from finding the version to a tested, reviewed branch, then ask the owner whether to publish. Always covers the t3-vscode extension too. Use when the owner says upstream released a version, or asks to sync, migrate, merge or update to upstream. Optional argument is the upstream version (default is the latest stable release).
 ---
 
 # Sync upstream
@@ -299,7 +299,7 @@ another machine asks. The release workflow starts nothing here on a schedule and
 Expect one line and passing tests:
 
 ```bash
-git grep -nF "'busFred/myt3code' && github.event_name != 'schedule' && inputs.channel != 'nightly'" -- .github/workflows/release.yml
+git grep -nF "'busFred/mt3' && github.event_name != 'schedule' && inputs.channel != 'nightly'" -- .github/workflows/release.yml
 vp test run apps/desktop/src/settings/DesktopAppSettings.test.ts -t 'saved nightly track as unset'
 vp test run apps/desktop/src/updates/DesktopRemoteUpdates.test.ts -t 'keeps a stable build on stable'
 ```
@@ -312,7 +312,7 @@ line, passing tests, and a fork version whose `X.Y.Z` is not above upstream's:
 grep -nF '(-rev\.\d+)?$' .github/scripts/release-version.cjs
 node --test .github/scripts/release-version.test.cjs
 vp test run packages/shared/src/semver.test.ts packages/shared/src/cliRelease.test.ts
-gh release view -R busFred/myt3code --json tagName -q .tagName
+gh release view -R busFred/mt3 --json tagName -q .tagName
 gh release view -R pingdotgg/t3code --json tagName -q .tagName
 ```
 
@@ -336,7 +336,7 @@ Upstream may remain only as the accepted old update feed, the "upstream released
 link to user docs. The triage agent (`apps/server/src/triage`) still works against upstream.
 
 ```bash
-git grep -nE 'busFred/myt3code' -- apps/web/src packages/shared/src ':!*.test.*'
+git grep -nE 'busFred/mt3' -- apps/web/src packages/shared/src ':!*.test.*'
 git grep -nE 'pingdotgg/t3code|t3\.codes/download' -- apps/web/src apps/desktop/src packages/shared/src ':!*.test.*'
 ```
 
