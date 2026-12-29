@@ -677,6 +677,18 @@ type MessagesTimelineRowContent =
       expanded: boolean;
     }
   | {
+      /** Turns that only agents started, in the VS Code-like layout (agentTurnFolds.ts). */
+      kind: "agent-turns";
+      id: string;
+      createdAt: string;
+      endedAt: string;
+      runIds: ReadonlyArray<RunId>;
+      /** Messages of agents and reports of helpers. */
+      count: number;
+      lastText: string;
+      expanded: boolean;
+    }
+  | {
       kind: "attempt-fold";
       deferredWorkItemIds?: ReadonlyArray<string>;
       id: string;
@@ -3426,6 +3438,19 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         (a.kind !== "turn-fold" || (bf.kind === "turn-fold" && shallow(a.agents, bf.agents))) &&
         anchors.length === nextAnchors.length &&
         anchors.every((id, index) => id === nextAnchors[index])
+      );
+    }
+
+    case "agent-turns": {
+      const bt = b as typeof a;
+      return (
+        a.createdAt === bt.createdAt &&
+        a.endedAt === bt.endedAt &&
+        a.count === bt.count &&
+        a.lastText === bt.lastText &&
+        a.expanded === bt.expanded &&
+        a.historyEndOrdinal === bt.historyEndOrdinal &&
+        shallow(a.runIds, bt.runIds)
       );
     }
 

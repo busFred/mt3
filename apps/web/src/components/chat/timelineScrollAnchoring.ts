@@ -100,6 +100,7 @@ export interface RememberedTimelinePosition {
     readonly runs: RunFolds;
     readonly workGroups: ReadonlySet<string>;
     readonly attempts: ReadonlySet<RunAttemptId>;
+    readonly agentRuns: ReadonlySet<RunId>;
     readonly workGroupState: {
       scrollPositions: Map<string, { readonly entryId: string; readonly offset: number }>;
       expandedEntries: Set<string>;

@@ -1652,4 +1652,16 @@ vp test run apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx 
 vp test run apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts -t 'the agent marks awaited'
 ```
 
+**2026-12-29: turns only agents started are one gray box in the chat,** "Agents at work" with the number of
+messages, the last sentence and the time. It opens and closes in place. The owner's messages and their answers,
+questions, errors, what waits for the owner, a running turn and the last answer of every such stretch stay in
+view. A turn started by a finished command or a watched pull request is not in it. The grouping works on the
+finished rows (`agentTurnFolds.ts`), so upstream's own folds stay as they are. Only in the VS Code-like layout.
+Expect both to pass:
+
+```bash
+vp test run apps/web/src/components/chat/agentTurnFolds.test.ts
+vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t 'boxes turns only agents'
+```
+
 When the owner decides something new like this, add it here in the same commit.

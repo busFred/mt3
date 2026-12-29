@@ -8,6 +8,7 @@ import {
   type MessagesTimelineRow,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
+import { timelineEntryRunId } from "./agentTurnFolds";
 import type { ThreadFindPositionReader } from "./threadFind";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { attachThreadFindTimeline } from "./threadFindStore";
@@ -72,7 +73,8 @@ export function useThreadFindPositionReader({
             a && timelineEntries.indexOf(a) < timelineEntries.indexOf(b) ? a : b;
           let folded: TimelineEntry | undefined;
           for (const row of rows.slice(Math.max(0, rowIndex))) {
-            if (row.kind !== "turn-fold" && row.kind !== "attempt-fold") {
+            const closedAgentTurns = row.kind === "agent-turns" && !row.expanded;
+            if (row.kind !== "turn-fold" && row.kind !== "attempt-fold" && !closedAgentTurns) {
               const entry = entryById.get(row.id);
               if (entry && (entry.kind === "message" || entry.kind === "proposed-plan"))
                 return earlier(folded, entry).id;
@@ -87,8 +89,12 @@ export function useThreadFindPositionReader({
                     : entry.kind === "proposed-plan"
                       ? entry.proposedPlan.runId
                       : null;
+              const inRow =
+                row.kind === "agent-turns"
+                  ? row.runIds.some((each) => each === timelineEntryRunId(entry))
+                  : runId === row.runId;
               return (
-                runId === row.runId &&
+                inRow &&
                 (entry.kind === "proposed-plan" ||
                   (entry.kind === "message" && entry.message.role === "assistant")) &&
                 (row.kind !== "attempt-fold" || entry.attempt?.id === row.attemptId)

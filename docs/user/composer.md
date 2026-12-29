@@ -216,6 +216,8 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 When an agent in another thread messages an idle thread, the message waits in the queue, which shows until when. Only a message its sender marks as urgent starts the thread at once, and so does a message to a subagent. A thread that is already working gets every message right away. To let ordinary messages start an idle thread again, turn off **Settings → Sessions → Sending messages → Hold agents' ordinary messages**; messages sent for later still wait. After 5 minutes the agent gets everything that came in as one turn. If another agent, an automation, or a subagent result starts the thread sooner, the waiting messages join that turn. After a message from you, they follow in a turn of their own. This works the same when batching queued messages is off, and these messages do not pause when the server restarts. Settling the thread removes messages sent for later; an ordinary one still arrives at its time and reopens the thread. Archiving removes both. Change the wait in **Settings → Sessions → Sending messages → Hold messages that can wait**.
 
+In the VS Code-like layout, turns that only agents started, one after the other, become one gray box in the chat: **Agents at work**, with the number of messages, the last sentence and the time. Click it to open or close it. Your own messages and their answers, questions, errors, a turn that still runs and the last answer stay outside the box. Search and links open the box when what they lead to is in it.
+
 ## Commands and skills
 
 Type `/` for commands or `$` for skills from the selected environment and provider.

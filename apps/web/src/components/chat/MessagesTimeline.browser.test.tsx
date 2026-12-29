@@ -1828,6 +1828,67 @@ describe("MessagesTimeline agent messages", () => {
     expect(screen.text()).not.toContain("drops the index");
   });
 
+  it("boxes turns only agents started, opens them in place, and goes to a pinned message in them", async () => {
+    setup();
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
+    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    const target = document.createElement("div");
+    document.body.append(target);
+    onTestFinished(() => target.remove());
+    const turn = (name: string, createdBy: "user" | "agent") => {
+      const runId = RunId.make(`run-${name}`);
+      return [
+        message(`Ask ${name}`, { runId, createdBy, creationSource: "mcp" }, `ask-${name}`),
+        message(
+          `Answer ${name}\n\n${"One more line.\n\n".repeat(8)}`,
+          { runId, role: "assistant" },
+          `answer-${name}`,
+        ),
+      ];
+    };
+    const pin = {
+      messageId: MessageId.make("answer-3"),
+      isOwn: false,
+      preview: "The pin",
+      sentAt: CREATED_AT,
+    };
+    await using screen = await renderElement(
+      <MessagePinsCtx value={{ pins: [pin], setPin: () => {}, canPin: () => true }}>
+        <MessagesTimeline
+          {...baseProps()}
+          messageListTarget={target}
+          timelineEntries={[
+            ...turn("1", "user"),
+            ...turn("2", "agent"),
+            ...turn("3", "agent"),
+            ...turn("4", "agent"),
+            ...turn("5", "user"),
+            ...turn("6", "user"),
+          ]}
+        />
+      </MessagePinsCtx>,
+    );
+    const box = page.getByRole("button", { name: /^Agents at work/ });
+    await box.element().scrollIntoView({ block: "center" });
+    await expect.element(box).toMatchTextContent("Agents at work3 messagesAnswer 3");
+    expect(screen.text()).toContain("Answer 1");
+    expect(screen.text()).toContain("Answer 4");
+    expect(screen.text()).not.toContain("Ask 4");
+
+    const top = () => box.element().getBoundingClientRect().top;
+    const before = top();
+    await box.click();
+    await expect.element(page.getByText("Answer 2")).toBeVisible();
+    await vi.waitFor(() => expect(Math.abs(top() - before)).toBeLessThan(2));
+    await box.click();
+    await expect.element(page.getByText("Answer 2")).not.toBeInTheDocument();
+    expect(Math.abs(top() - before)).toBeLessThan(2);
+
+    target.querySelector("button")!.click();
+    await page.getByText("The pin").click();
+    await expect.element(page.getByText("Answer 3")).toBeInViewport();
+  });
+
   it("truncates a right-to-left folded preview from its end", async () => {
     setup();
     await using screen = await renderTimeline([

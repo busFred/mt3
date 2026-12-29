@@ -78,6 +78,8 @@ import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { MAX_CHAT_COLUMNS, type TimestampFormat } from "@t3tools/contracts/settings";
+import { foldAgentTurns, timelineEntryRunId, type AgentTurnsRow } from "./agentTurnFolds";
+import { AgentTurnsTimelineRow } from "./AgentTurnsRow";
 import { estimateRowHeight } from "./timelineColumnLayout";
 import { useAtomValue } from "@effect/atom-react";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -593,6 +595,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
     () => listState.rememberedPosition?.disclosures?.attempts ?? new Set(),
   );
+  const [openAgentRunIds, setOpenAgentRunIds] = useState<ReadonlySet<RunId>>(
+    () => listState.rememberedPosition?.disclosures?.agentRuns ?? new Set(),
+  );
   // A list that opens on a thread with find open takes the opening step below,
   // so the restore runs and releases follow once for find.
   const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
@@ -611,6 +616,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   let paintedRunFolds = runFolds;
   let paintedExpandedWorkGroupIds = expandedWorkGroupIds;
   let paintedExpandedAttemptIds = expandedAttemptIds;
+  let paintedOpenAgentRunIds = openAgentRunIds;
   const identityChanged = listState.identity !== listIdentityKey;
   const { rememberedPosition, workGroupViewState } = identityChanged
     ? timelineListStateFor(listIdentityKey)
@@ -631,9 +637,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     paintedRunFolds = rememberedPosition?.disclosures?.runs ?? INITIAL_RUN_FOLDS;
     paintedExpandedWorkGroupIds = rememberedPosition?.disclosures?.workGroups ?? new Set();
     paintedExpandedAttemptIds = rememberedPosition?.disclosures?.attempts ?? new Set();
+    paintedOpenAgentRunIds = rememberedPosition?.disclosures?.agentRuns ?? new Set();
     setRunFolds(paintedRunFolds);
     setExpandedWorkGroupIds(paintedExpandedWorkGroupIds);
     setExpandedAttemptIds(paintedExpandedAttemptIds);
+    setOpenAgentRunIds(paintedOpenAgentRunIds);
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
   const lastPrompt = timelineEntries.findLast(
@@ -687,6 +695,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
       }
       return next;
     });
+  };
+  const onToggleAgentTurns = (row: AgentTurnsRow) => {
+    // Reading what opens above the end must not be cut off by the turn that still runs.
+    if (!row.expanded) viewportRef.current?.navigate({ releasesFollow: true });
+    preserveDisclosurePosition(row.id, true);
+    setOpenAgentRunIds((existing) => {
+      if (!row.expanded) return new Set(existing).add(row.runIds[0]!);
+      const next = new Set(existing);
+      for (const runId of row.runIds) next.delete(runId);
+      return next;
+    });
+  };
+  const openAgentTurnsOf = (entry: TimelineEntry) => {
+    const runId = timelineEntryRunId(entry);
+    if (runId === null || openAgentRunIds.has(runId)) return false;
+    setOpenAgentRunIds((existing) => new Set(existing).add(runId));
+    return true;
   };
 
   const [observedLatestRun, setObservedLatestRun] = useState({
@@ -779,6 +804,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       )
     ).get(citedEntry.id);
     setCitationExpandedFor(citationRequest.key);
+    openAgentTurnsOf(citedEntry);
     if (citedRunId) {
       setRunFolds((folds) => expandRunFold(folds, citedRunId));
     }
@@ -793,9 +819,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ? expandRunFold(paintedRunFolds, activeFindRunId)
     : paintedRunFolds;
 
-  const activeFindAttemptId = activeFindMatch
-    ? timelineEntries.find((entry) => entry.id === activeFindMatch.entryId)?.attempt?.id
+  const activeFindEntry = activeFindMatch
+    ? timelineEntries.find((entry) => entry.id === activeFindMatch.entryId)
     : undefined;
+  const [openedFindEntryId, setOpenedFindEntryId] = useState<string | undefined>();
+  if (openedFindEntryId !== activeFindEntry?.id) {
+    setOpenedFindEntryId(activeFindEntry?.id);
+    if (activeFindEntry) openAgentTurnsOf(activeFindEntry);
+  }
+  const activeFindAttemptId = activeFindEntry?.attempt?.id;
   const [expandedFindAttemptId, setExpandedFindAttemptId] = useState<RunAttemptId | undefined>();
   if (expandedFindAttemptId !== activeFindAttemptId) {
     setExpandedFindAttemptId(activeFindAttemptId);
@@ -836,7 +868,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const shownRows = vscodeLayout
+    ? foldAgentTurns({
+        rows: rawRows,
+        timelineEntries,
+        latestRun,
+        runningRunId,
+        isWorking,
+        openRunIds: paintedOpenAgentRunIds,
+      })
+    : rawRows;
+  const rows = useStableRows(shownRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1203,6 +1245,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             runs: paintedRunFolds,
             workGroups: paintedExpandedWorkGroupIds,
             attempts: paintedExpandedAttemptIds,
+            agentRuns: paintedOpenAgentRunIds,
             workGroupState: workGroupViewState,
           },
         };
@@ -1640,7 +1683,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
         attempt?.status === "superseded" && !expandedAttemptIds.has(attempt.id) ? attempt.id : null;
       setRunFolds(openedFolds);
       if (attemptId) setExpandedAttemptIds(new Set(expandedAttemptIds).add(attemptId));
-      return openedFolds !== runFolds || attemptId !== null;
+      const openedAgentTurns = openAgentTurnsOf(entry);
+      return openedFolds !== runFolds || attemptId !== null || openedAgentTurns;
     },
     onReach: (index) => {
       navigateTimeline();
@@ -1703,6 +1747,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onForkFromRun,
     onToggleTurnFold,
     onToggleAttemptFold,
+    onToggleAgentTurns,
     onToggleWorkGroup,
     onToggleWorkEntry: (anchorKey) => preserveDisclosurePosition(anchorKey, true),
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
@@ -2467,6 +2512,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         </WorkLogBlock>
       ) : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
+      {row.kind === "agent-turns" ? <AgentTurnsTimelineRow row={row} /> : null}
       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
