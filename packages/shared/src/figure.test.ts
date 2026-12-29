@@ -84,6 +84,16 @@ describe("readFigure", () => {
     ]);
   });
 
+  it("splits at one space behind a range, where a line has too few columns", () => {
+    const table =
+      "Products (all)  A  B  C\n10  1 (1-2)  2 (2-3)  -\n1,000 (~)  11.9 (11.1-13.0) 1.3 (1.2-1.5) -";
+    expect(valuesOf(`Time. Lower is better.\n\n${table}\n\nAxis: Time (s)`)).toEqual([
+      ["1 [1 2]", "11.9 [11.1 13]"],
+      ["2 [2 3]", "1.3 [1.2 1.5]"],
+      ["-", "-"],
+    ]);
+  });
+
   it.each([
     ["4.5 s (4.2-4.7 s)", "4.5 [4.2 4.7]"],
     ["4.5 (4.2–4.7)", "4.5 [4.2 4.7]"],

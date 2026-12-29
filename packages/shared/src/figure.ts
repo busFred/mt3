@@ -150,6 +150,12 @@ function splitCells(line: string): string[] {
   return line.trim().split(/ {2,}/);
 }
 
+/** A long range uses up the gap behind it, and agents then leave one space: "11.9 (11-13) 1.3". */
+const splitTight = (cells: string[]): string[] =>
+  cells.flatMap((cell, index) =>
+    index === 0 ? [cell] : cell.split(/(?<=\d\)) (?=~?\d|-(?:\d|\s|$))/),
+  );
+
 const SETTING = /^\s*(kind|axis|runs)\s*:\s*(.*)$/i;
 /** A line that says what a name means, also with the texts lined up behind the names. */
 const isNamed = (line: string) =>
@@ -187,7 +193,8 @@ function findTable(lines: ReadonlyArray<string>): TableLines | null {
       const name = nameOf(line);
       if (cells.length < 2 || isNamed(line) || (name !== undefined && names.has(name))) break;
       if (rows.length === 0) names = new Set(cells.map(key));
-      rows.push(cells);
+      const isShort = rows.length > 0 && cells.length < rows[0]!.length;
+      rows.push(isShort ? splitTight(cells) : cells);
     }
     if (rows.length === 0) continue;
     const head = rows[0]!;

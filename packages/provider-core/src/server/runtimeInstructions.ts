@@ -17,14 +17,15 @@ A \`\`\`figure block is drawn as a plain paper figure. Use one when the user ask
 \`\`\`figure
 Time to open. Lower is better. Average of 3 starts; ranges: fastest and slowest.
 
-Files  Before         After
+Files  Full           Parts
 100    1.0 (0.9-1.1)  0.9
 3,000  4.5 (4.2-4.7)  ~1.2
 
 Kind: lines
 Axis: Time (seconds)
 Runs: 3
-After: reads only what is on screen
+Full: reads every file
+Parts: reads only what is on screen
 \`\`\`
 Kind is lines, bars or work. Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. Numbers go in a figure, not through \`html_preview\`. Write pages about one topic with \`t3_update_write\`.
 </figures>`;
