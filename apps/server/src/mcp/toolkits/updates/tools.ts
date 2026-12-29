@@ -24,7 +24,7 @@ const shared = {
 const UpdateWriteTool = Tool.make("t3_update_write", {
   ...shared,
   description:
-    "Write an update page: one topic of this session, kept for the user to come back to, such as ongoing work or a comparison. Not for an answer read once. A section you pass replaces the whole section with that heading, or is added at the end; the others stay as they are.",
+    "Write an update page: one topic of this session, kept for the user to come back to, such as ongoing work or a comparison. Not for an answer read once, and not your own task list or memory. One page per topic; read it before you change it, and pass only what changed. A section you pass replaces the whole section with that heading, or is added at the end; the others stay as they are.",
   parameters: Schema.Struct({
     page: Schema.String.annotate({
       description: `Short name for the user's list, at most ${SESSION_UPDATE_NAME_MAX} characters. A name that exists changes that page.`,
@@ -36,7 +36,7 @@ const UpdateWriteTool = Tool.make("t3_update_write", {
       Schema.Array(Schema.Struct({ heading: Schema.String, text: Schema.String })),
     ).annotate({
       description:
-        'Markdown under a heading, figures as ```figure blocks. A new page needs all its sections, in order. The first says what this is about and how it stands, for a reader who remembers nothing. The others fit the topic; keep their headings the same later. Add "Needed from you" when something waits for the user.',
+        'Markdown under a heading, figures as ```figure blocks. A new page needs all its sections, in order. The first says what this is about and how it stands, for a reader who remembers nothing. The others fit the topic; keep their headings the same later. Check each number at its source now; an older one only with its time. Explain names the user would have to look up, and leave out how you got there. Add "Needed from you" when something waits for the user, and still ask them the question itself.',
     }),
     remove: Schema.optional(Schema.Array(Schema.String)).annotate({
       description: "Headings to take off the page.",
@@ -70,7 +70,7 @@ const pageFacts = {
 const UpdateReadTool = Tool.make("t3_update_read", {
   ...shared,
   description:
-    "List this session's update pages, or read one, for example after your history was shortened. `asOf`: its last change. `settled`: the user put the page away; a change opens it again.",
+    "List this session's update pages, or read one, as before a change to it. `asOf`: its last change. `settled`: the user put the page away; a change opens it again.",
   parameters: Schema.Struct({
     page: Schema.optional(Schema.String).annotate({
       description: "The page's name. Leave it out for the list.",

@@ -36,7 +36,7 @@ const caller = Effect.gen(function* () {
 });
 
 const sayWhatIsNew =
-  "Say in your answer in one or two sentences what is new, with `link` as it is.";
+  "Say in your answer in one or two sentences what is new, with `link` as it is. Do not repeat the page there.";
 
 export const layer = McpToolAccess.toLayer(UpdatesToolkit, {
   t3_update_write: McpToolAccess.actsAsCaller((input) =>
