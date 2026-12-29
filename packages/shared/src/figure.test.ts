@@ -94,6 +94,17 @@ describe("readFigure", () => {
     ]);
   });
 
+  it("splits at one space before a state, where a line has too few columns", () => {
+    const table =
+      "Work        State      Done  Since\nAll done    done       -     -\nPhone test needs you  -     -";
+    expect(readFigure(`Work.\n\n${table}`)).toMatchObject({
+      rows: [
+        { name: "All done", state: "done" },
+        { name: "Phone test", state: "needs you" },
+      ],
+    });
+  });
+
   it.each([
     ["4.5 MB (4.2-4.7 MB)", "4.5 [4.2 4.7]"],
     ["4.5 (4.2–4.7)", "4.5 [4.2 4.7]"],

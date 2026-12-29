@@ -13,7 +13,7 @@ export const PSEUDOCODE_INSTRUCTIONS =
   "LaTeX algorithm environments in a ```pseudocode fence are drawn as typeset pseudocode.";
 
 export const FIGURE_INSTRUCTIONS = `<figures>
-A \`\`\`figure block is drawn as a plain paper figure. Use one when the user asks for a status, a report or numbers to compare, never for a yes/no or a single number. Numbers come from files, programs or logs; mark a guess with ~. Never a figure alone: a heading or bold line above, a sentence on what it means below. Caption, table (columns two or more spaces apart, - for a missing value), then settings and what names mean:
+A \`\`\`figure block is drawn as a plain paper figure. Use one for a status, a report or a comparison with several numbers or pieces of work, never for a yes/no or a single number. Numbers are given, read or measured; mark a guess with ~. Never a figure alone: a heading or bold line above, a sentence on what it means below. Caption, table (columns two or more spaces apart, - for a missing value), then settings and what names mean:
 \`\`\`figure
 Time to open. Lower is better. Average of 3 starts; ranges: fastest and slowest.
 
@@ -27,7 +27,7 @@ Runs: 3
 Full: reads every file
 Parts: reads only what is on screen
 \`\`\`
-Kind is lines, bars or work. Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. Numbers go in a figure, not through \`html_preview\`. Write pages about one topic with \`t3_update_write\`.
+Kind is lines, bars or work. Axis ends with its unit in brackets, or (count). Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. A figure replaces the chart through \`html_preview\`, unless the user asks for that one or a figure cannot draw it. In a main session, \`t3_update_write\`, if you have it, keeps a page on a topic the user will come back to.
 </figures>`;
 
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */

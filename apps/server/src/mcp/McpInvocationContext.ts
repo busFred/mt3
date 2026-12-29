@@ -294,11 +294,14 @@ export const hiddenWhileThreadGroupsOff = (): boolean => {
   return scope?.threadGroups === true;
 };
 
-/** `hiddenFromOutsideClients`, and hidden while figures and updates are off. The handler refuses the call too. */
+/**
+ * `hiddenFromOutsideClients`, and hidden while figures and updates are off and from subagents, which
+ * report to their parent. The handler refuses the call too.
+ */
 export const hiddenWhileUpdatesOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.thread !== undefined && scope.updates === true;
+  return scope?.thread !== undefined && scope.thread.subagent !== true && scope.updates === true;
 };
 
 /** `McpSchema.EnabledWhen` for agent feedback tools, for every client including `t3 feedback`. */

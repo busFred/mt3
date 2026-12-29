@@ -150,11 +150,14 @@ function splitCells(line: string): string[] {
   return line.trim().split(/ {2,}/);
 }
 
-/** A long range uses up the gap behind it, and agents then leave one space: "11.9 (11-13) 1.3". */
+/**
+ * A long cell uses up the gap behind it, and agents then leave one space: "11.9 (11-13) 1.3", or
+ * "Phone test needs you".
+ */
 const splitTight = (cells: string[]): string[] =>
-  cells.flatMap((cell, index) =>
-    index === 0 ? [cell] : cell.split(/(?<=\d\)) (?=~?\d|-(?:\d|\s|$))/),
-  );
+  cells.flatMap((cell, index) => cell.split(index === 0 ? BEFORE_STATE : BEFORE_VALUE));
+const BEFORE_VALUE = /(?<=\d\)) (?=~?\d|-(?:\d|\s|$))/;
+const BEFORE_STATE = new RegExp(` (?=(?:${FIGURE_WORK_STATES.join("|")})$)`, "i");
 
 const SETTING = /^\s*(kind|axis|runs)\s*:\s*(.*)$/i;
 /** A line that says what a name means, also with the texts lined up behind the names. */

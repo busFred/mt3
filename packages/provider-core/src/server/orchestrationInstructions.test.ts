@@ -159,6 +159,7 @@ describe("T3 device instructions", () => {
     const fullRuntimeBlock = buildRuntimeInstructions({
       harness: "acpRegistry",
       agentFeedback: "auto",
+      figures: true,
       runtimePolicy: {
         cwd: "/repo/a",
         workspace: {

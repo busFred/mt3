@@ -1421,18 +1421,23 @@ it.effect("refuses only linked agents while agents on other machines are switche
 );
 
 it.effect(
-  "offers feedback and update tools only while on, and update tools to no outside client",
+  "offers feedback and update tools only while on, and update tools to no outside client or subagent",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         const registryContext = yield* Layer.build(layerSessionRegistry);
         const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
-        const agentIssued = yield* registry.issue({
-          threadId: ThreadId.make("thread-feedback"),
-          providerInstanceId: ProviderInstanceId.make("codex"),
-          capabilities: new Set(["orchestration"]),
-        });
-        const agentToken = agentIssued.config.authorizationHeader.slice("Bearer ".length);
+        const issueFor = (name: string, subagent: boolean) =>
+          registry
+            .issue({
+              threadId: ThreadId.make(name),
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              capabilities: new Set(["orchestration"]),
+              subagent,
+            })
+            .pipe(Effect.map(({ config }) => config.authorizationHeader.slice("Bearer ".length)));
+        const agentToken = yield* issueFor("thread-feedback", false);
+        const childToken = yield* issueFor("thread-feedback-child", true);
         // Any OAuth client can register under the label `t3 feedback` signs in with.
         const cliScope: McpInvocationContext.McpInvocationScope = {
           environmentId,
@@ -1546,6 +1551,7 @@ it.effect(
           "t3_update_write",
           "t3_update_read",
         ]);
+        expect(yield* listed(childToken)).toEqual(["t3_feedback"]);
 
         yield* settings.updateSettings({
           agentFeedback: { mode: "off" },
