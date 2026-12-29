@@ -322,11 +322,14 @@ async function checkIndents(desk: Desk) {
   const beside = rows.find(
     (row) => !row.settled && row.kind === "name" && row.depth === (below?.depth ?? 0) - 1,
   );
-  if (below !== undefined && beside !== undefined && below.x - beside.x < 6)
+  if (below !== undefined && beside !== undefined && below.x - beside.x < 6) {
+    const helpers = desk.main.locator("[data-app-sidebar]").getByText(/^Helper \d/);
+    if ((await helpers.count()) > 0) await helpers.last().scrollIntoViewIfNeeded();
     await desk.problem(
       "below Settled",
       `“${below.text}” stands under the line “Settled” and goes in by ${(below.x - beside.x).toFixed(1)} px.`,
     );
+  }
 }
 
 const STATES = [
