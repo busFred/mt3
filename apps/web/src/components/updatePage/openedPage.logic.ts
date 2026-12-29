@@ -36,6 +36,7 @@ export const updatePageMarkdown = (
 export const updatePageQuote = (link: string, words: string): string =>
   `${link}:\n${words
     .trim()
+    .replaceAll(/\n{3,}/g, "\n\n")
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n")}\n\n`;

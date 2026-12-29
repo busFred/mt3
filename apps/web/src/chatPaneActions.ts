@@ -523,6 +523,16 @@ export const updatePageInFront = (windowId: number, threadRef: ScopedThreadRef, 
   focusedChatPane(windowPaneLayout(useChatPaneStore.getState(), windowId))?.activeTabKey ===
   chatTabKey(updatePageTab(threadRef, pageId));
 
+/** The update page the group in use of a window shows, or null. */
+export function frontUpdatePage(windowId: number) {
+  const active = focusedChatPane(windowPaneLayout(useChatPaneStore.getState(), windowId));
+  const tab = active?.tabs.find((entry) => chatTabKey(entry) === active.activeTabKey);
+  const surface = tab?.kind === "tool" ? readToolSurface(tab) : null;
+  return tab?.kind === "tool" && surface?.kind === "update-page"
+    ? { threadRef: tab.threadRef, pageId: surface.pageId }
+    : null;
+}
+
 /** Where the terminals at the bottom of a window are kept. */
 const windowTerminalBar = (windowId: number): ScopedThreadRef =>
   terminalBarRef(paneWindowBar(useChatPaneStore.getState(), windowId));

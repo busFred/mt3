@@ -5,7 +5,9 @@ import * as Schema from "effect/Schema";
 
 import { hostedSegment } from "./threadLinks.ts";
 
-const PREFIX = "t3-update://v1/";
+export const UPDATE_LINK_PROTOCOL = "t3-update";
+
+const PREFIX = `${UPDATE_LINK_PROTOCOL}://v1/`;
 
 export interface UpdateLink {
   readonly environmentId: EnvironmentId;

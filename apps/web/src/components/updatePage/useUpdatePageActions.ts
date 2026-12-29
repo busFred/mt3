@@ -40,22 +40,33 @@ async function reportFailure<A, E>(result: AtomCommandResult<A, E>, title: Msg |
   return false;
 }
 
+/** Puts an update page away as done, or takes it back. False when that failed. */
+export function useSettleUpdatePage() {
+  const setSettled = useAtomCommand(sessionUpdateEnvironment.setSettled, { reportFailure: false });
+  return async (
+    { environmentId, threadId }: ScopedThreadRef,
+    id: SessionUpdateId,
+    isSettled: boolean,
+  ) =>
+    reportFailure(
+      await setSettled({ environmentId, input: { threadId, id, isSettled } }),
+      isSettled ? msg("Could not settle the page") : msg("Could not open the page again"),
+    );
+}
+
 /** What the owner can do to the update pages of a session, wherever a page stands. */
 export function useUpdatePageActions({ environmentId, threadId }: ScopedThreadRef) {
   const gt = useGT();
   const view = useOwnerWindow();
   const canChange = useAtomValue(sessionUpdateEnvironment.setSettled.permissionAtom(environmentId));
-  const setSettled = useAtomCommand(sessionUpdateEnvironment.setSettled, { reportFailure: false });
+  const settle = useSettleUpdatePage();
   const markUnread = useAtomCommand(sessionUpdateEnvironment.markUnread, { reportFailure: false });
   const move = useAtomCommand(sessionUpdateEnvironment.move, { reportFailure: false });
   const remove = useAtomCommand(sessionUpdateEnvironment.delete, { reportFailure: false });
   return {
     canChange,
-    setSettled: async ({ id }: Pick<Page, "id">, isSettled: boolean) =>
-      reportFailure(
-        await setSettled({ environmentId, input: { threadId, id, isSettled } }),
-        isSettled ? msg("Could not settle the page") : msg("Could not open the page again"),
-      ),
+    setSettled: ({ id }: Pick<Page, "id">, isSettled: boolean) =>
+      settle({ environmentId, threadId }, id, isSettled),
     markUnread: async ({ id }: Pick<Page, "id">) =>
       reportFailure(
         await markUnread({ environmentId, input: { threadId, id } }),

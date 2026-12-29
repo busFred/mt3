@@ -46,6 +46,7 @@ import {
   formatComposerContextReference,
   PICTURE_WORDS_MAX_CHARS,
 } from "@t3tools/shared/composerContextReferences";
+import { formatUpdateLink } from "@t3tools/shared/updateLinks";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -4000,7 +4001,8 @@ it("lists a session's update pages, settles one, opens it again and puts back a 
 
 it("opens an update page again when it changes on screen, keeping its marks, and not in the background", async () => {
   const start = updateRow("Start time", { mark: "changed", revision: 3 });
-  await using app = await openUpdates("updates-page", [start]);
+  const memory = updateRow("Memory");
+  await using app = await openUpdates("updates-page", [start, memory]);
   const { updates } = app;
   const change = (revision: number, text: string) => {
     updates.pages.set(start.id, {
@@ -4025,14 +4027,25 @@ it("opens an update page again when it changes on screen, keeping its marks, and
 
   await userEvent.click(page.getByRole("tab", { name: /Thread updates-page/ }));
   await expect.element(page.getByText("It takes two seconds.")).not.toBeInTheDocument();
-  change(5, "It takes one second.");
-  await vi.waitFor(() => expect(app.list()).toEqual(["changedStart time"]));
+  const link = formatUpdateLink(
+    { ...target, environmentId: ENVIRONMENT_ID, pageId: memory.id },
+    "the other page",
+  );
+  change(5, `It takes one second. See ${link}.`);
+  await vi.waitFor(() => expect(app.list()).toEqual(["changedStart time", "Memory"]));
   expect(updates.opened).toHaveLength(2);
   await userEvent.click(page.getByRole("tab", { name: /Start time/ }));
-  await expect.element(page.getByText("It takes one second.")).toBeVisible();
+  await expect.element(page.getByText(/It takes one second/)).toBeVisible();
   expect(updates.opened).toHaveLength(3);
   expect(updates.opened[2]).toEqual(target);
 
-  updates.publish([]);
+  const groups = () => document.querySelectorAll("[data-chat-pane]").length;
+  expect(groups()).toBe(1);
+  await userEvent.click(page.getByRole("link", { name: "the other page" }), {
+    modifiers: ["Control"],
+  });
+  await vi.waitFor(() => expect(groups()).toBe(2));
+  await vi.waitFor(() => expect(updates.opened.at(-1)).toEqual({ ...target, id: memory.id }));
+  updates.publish([memory]);
   await expect.element(page.getByText("This page does not exist any more.")).toBeVisible();
 });

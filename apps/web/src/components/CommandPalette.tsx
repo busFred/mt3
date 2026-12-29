@@ -294,6 +294,7 @@ import {
   useCommandPaletteThreadItems,
 } from "./CommandPaletteThreadItems";
 import { useCommandPaletteTerminalItem } from "./CommandPaletteTerminalItems";
+import { useCommandPaletteUpdateItems } from "./CommandPaletteUpdateItems";
 import { useCommandPaletteSettingsItems } from "./CommandPaletteSettingsItems";
 import { useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
 import {
@@ -1107,6 +1108,9 @@ function OpenCommandPaletteDialog(props: {
     currentProjectId,
   );
   const currentProjectCwd = currentProject?.workspaceRoot ?? null;
+  const updateItems = useCommandPaletteUpdateItems(
+    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+  );
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
@@ -1943,6 +1947,7 @@ function OpenCommandPaletteDialog(props: {
   }
   if (projectScriptItem) actionItems.push(projectScriptItem);
   if (terminalItem) actionItems.push(terminalItem);
+  actionItems.push(...updateItems);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"

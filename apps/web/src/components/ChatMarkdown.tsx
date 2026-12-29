@@ -98,10 +98,12 @@ import React, {
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { parseUpdateLinkHref } from "@t3tools/shared/updateLinks";
 import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
 import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink, threadLinkOrigins } from "./chat/MarkdownThreadLink";
+import { MarkdownUpdateLink } from "./chat/MarkdownUpdateLink";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
   decodeMarkdownLinkEscapes,
@@ -1745,6 +1747,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       ) : (
         <span>{label ?? gt`Thread`}</span>
+      );
+    }
+    const updateLink = href ? parseUpdateLinkHref(href) : null;
+    if (updateLink) {
+      return (
+        <MarkdownUpdateLink
+          link={updateLink}
+          label={hastPlainTextDeep(node)}
+          className={props.className}
+        >
+          <MarkdownLinkContext value>{children}</MarkdownLinkContext>
+        </MarkdownUpdateLink>
       );
     }
     const contextReference = href ? parseComposerContextHref(href) : null;

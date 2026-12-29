@@ -1,0 +1,37 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
+import { useNavigate } from "@tanstack/react-router";
+
+import type { UpdatePageOpenMode } from "~/chatPaneActions";
+import { getClientSettings } from "~/hooks/useSettings";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { openPanelInPlace, useRightPanelStore } from "~/rightPanelStore";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { sessionUpdateRowsAtom } from "~/state/sessionUpdates";
+import { paneWindowIdOf } from "~/threadPopoutStore";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { loadedVscodeLayout } from "~/vscodeLayout";
+
+/**
+ * Opens an update page from outside its session's list: as a tab, or in the layout without tabs in
+ * its session's panel, which has one place and no side.
+ */
+export function useOpenUpdatePage() {
+  const navigate = useNavigate();
+  const view = useOwnerWindow();
+  return (threadRef: ScopedThreadRef, id: SessionUpdateId, mode: UpdatePageOpenMode) => {
+    const rows = appAtomRegistry.get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)));
+    const page = { id, name: rows.find((row) => row.id === id)?.name };
+    const layout = getClientSettings().layoutMode === "vscode" ? loadedVscodeLayout() : undefined;
+    if (layout) {
+      layout.openUpdatePageTab(threadRef, page, mode, paneWindowIdOf(view));
+      return;
+    }
+    openPanelInPlace(() => useRightPanelStore.getState().openUpdatePage(threadRef, page));
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+    });
+  };
+}
