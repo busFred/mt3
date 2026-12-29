@@ -144,7 +144,7 @@ function withUnit(text: string, unit: string): string {
   return `${withMinus(text)}${unit === "%" ? "" : " "}${unit}`;
 }
 
-export const figureValueText = (value: FigureValue, unit: string) =>
+const figureValueText = (value: FigureValue, unit: string) =>
   `${value.isEstimate ? "~" : ""}${withUnit(value.text, unit)}`;
 
 const rangeText = (range: { low: FigureNumber; high: FigureNumber }, unit: string) =>

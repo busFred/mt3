@@ -4,9 +4,9 @@
  */
 
 export const MAX_FIGURE_BYTES = 128 * 1024;
-export const MAX_FIGURE_ROWS = 2000;
+const MAX_FIGURE_ROWS = 2000;
 /** More lines in one drawing cannot be told apart in black and white. */
-export const MAX_FIGURE_SERIES = 8;
+const MAX_FIGURE_SERIES = 8;
 const MAX_CAPTION = 1000;
 const MAX_NAME = 80;
 const MAX_MEANING = 240;
@@ -43,14 +43,7 @@ export interface PlotFigure {
   readonly series: ReadonlyArray<FigureSeries>;
 }
 
-export const FIGURE_WORK_STATES = [
-  "done",
-  "running",
-  "waiting",
-  "needs you",
-  "failed",
-  "paused",
-] as const;
+const FIGURE_WORK_STATES = ["done", "running", "waiting", "needs you", "failed", "paused"] as const;
 export type FigureWorkState = (typeof FIGURE_WORK_STATES)[number];
 
 export interface FigureWorkRow {
@@ -440,7 +433,7 @@ function read(source: string): Figure {
   };
 }
 
-export const isFigureLanguage = (language: string) => language.toLowerCase() === "figure";
+const isFigureLanguage = (language: string) => language.toLowerCase() === "figure";
 /** What can stand before a fence in a quote or a list. */
 const INDENT = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*/;
 const MAY_HOLD_FIGURE = /(?:`{3}|~{3})[ \t]*figure(?![^\s])/i;
