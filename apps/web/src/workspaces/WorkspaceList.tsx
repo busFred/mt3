@@ -188,14 +188,23 @@ function useWorkspaceMenu(workspace: Workspace, onEdit: () => void) {
           ? [{ id: "open" as const, label: gt({ context: "verb, open the workspace" })`Open` }]
           : []),
         { id: "edit", label: gt`Edit` },
-        { id: "delete", label: gt`Delete workspace`, separatorBefore: true, destructive: true },
+        { id: "delete", label: gt`Delete workspace…`, separatorBefore: true, destructive: true },
       ],
       at,
       contextMenuSourceOf(event),
     );
     if (clicked === "open") openWorkspaceWindow(workspace.id);
     else if (clicked === "edit") onEdit();
-    else if (clicked === "delete") deleteWithUndo(workspace, m);
+    else if (clicked === "delete") {
+      const confirmed = await readLocalApi()?.dialogs.confirm(
+        [
+          m(msg`Delete workspace "${{ name: workspace.name }}"?`),
+          m(msg("Its sessions and projects stay.")),
+        ].join("\n"),
+        { variant: "destructive" },
+      );
+      if (confirmed) deleteWithUndo(workspace, m);
+    }
   };
 }
 

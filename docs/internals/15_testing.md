@@ -71,3 +71,21 @@ vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main --upload-comm
 - The app starts with a minimal env (`PATH`, `HOME`, temp dir); pass extra env vars via `T3_SCENARIO_INHERIT_ENV='VAR,PREFIX_*'`. Run one scenario run at a time per checkout.
 - `scenarios:prove` exits `0` only when the test fails on base and passes on head (`1` = did not prove, `2` = app failed to start, `3` = scenario failed before its assertion). iOS scenarios lease a Simlock simulator and require `SIMLOCK_AGENT_DEVICE_URL` and `AGENT_DEVICE_DAEMON_AUTH_TOKEN`.
 - Scenarios cannot cover desktop shell/IPC, Android, provider-specific protocol behavior (replay speaks generic ACP), or timing/perf regressions.
+
+## The owner's lines
+
+`scripts/check-owner-lines.ts` drives the built desktop app like a person and checks what the owner never wants to see broken again. It runs before each release, and one failure stops it. It makes its own homes, hidden screens (`Xvfb`) and a second machine, and only the free replay agent runs.
+
+```sh
+vp run --filter t3 build && vp run build:desktop:bundle
+systemd-run --user --scope --quiet --collect --slice-inherit -p MemoryMax=12G -p MemorySwapMax=0 -- \
+  timeout -k 10 600 node scripts/check-owner-lines.ts --artifacts-dir <dir>
+```
+
+- Both builds must end without an error, or the check runs on old files. `build:desktop` also builds a native helper and stops where the libsecret headers are missing.
+- `--line 1,6` runs only these. `--prove` also breaks the app on purpose and fails when a check does not notice; use it with `--line`.
+- **Add a line** in `scripts/owner-lines/lines/`: number, the owner's sentence, the check, and at least one break. Lines of one `group` share an app and run one after the other, the groups run side by side; put a line where time is left. Prove it before you commit.
+- `desk.problem(part, measured)` notes a failure with a picture. What this computer cannot check goes to `desk.notCheckedHere(reason)`, never into a check that always passes.
+- Wait for a state with `desk.comes`, never for a time. Start with `desk.fresh()`, and leave no text and no changed session behind for the next line of the group.
+- **A setting that was removed or moved on purpose** goes into `scripts/owner-lines/settings-moved.json` with the reason. `--save-settings` writes the list of settings anew after one was added. Settings that show only on Windows or macOS are not in it.
+- The values of `scripts/owner-lines/program.json` are what Windows knows the installed program by. Never change them to make the check pass.

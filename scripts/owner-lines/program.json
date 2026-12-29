@@ -1,0 +1,12 @@
+{
+  "appId": "com.t3tools.t3code",
+  "productName": "mt3",
+  "executableName": null,
+  "taskbarId": "com.t3tools.t3code",
+  "packageName": "t3code",
+  "target": ["nsis"],
+  "installer": {
+    "differentialPackage": true,
+    "include": "apps/desktop/resources/installer.nsh"
+  }
+}

@@ -227,6 +227,8 @@ type ShellTrimRow = Pick<
  */
 interface ShellTrimFacts {
   readonly subagentThreadIds: Set<string>;
+  /** The first thread above each subagent that is not one itself. */
+  readonly threadsWithSubagents: ReadonlyArray<ThreadId>;
   /** Only the store's index knows these; shells alone leave it empty. */
   readonly remoteTaskParentIds: ReadonlySet<string>;
   /**
@@ -253,6 +255,22 @@ function newestSettledCutMs(rows: ReadonlyArray<ShellTrimRow>): number | undefin
     )
     .sort((left, right) => right - left);
   return settledTimes[NEWEST_SETTLED_KEPT - 1] ?? settledTimes.at(-1);
+}
+
+function threadsAboveSubagents(rows: ReadonlyArray<ShellTrimRow>): ReadonlyArray<ThreadId> {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const seen = new Set<ThreadId>();
+  const above = new Set<ThreadId>();
+  for (const row of rows) {
+    let current: ShellTrimRow | undefined = row;
+    while (current?.lineage.relationshipToParent === "subagent" && !seen.has(current.id)) {
+      seen.add(current.id);
+      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      current = parentId === null ? undefined : byId.get(parentId);
+      if (current && current.lineage.relationshipToParent !== "subagent") above.add(current.id);
+    }
+  }
+  return [...above];
 }
 
 function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
@@ -283,6 +301,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   }
   return {
     subagentThreadIds,
+    threadsWithSubagents: threadsAboveSubagents(rows),
     remoteTaskParentIds,
     nestedSubagentAncestorIds,
     olderSettledBeforeMs,
@@ -418,15 +437,19 @@ function trimShellSnapshot(
   facts: ShellTrimFacts,
   options: ShellSubscriberOptions & { readonly now: DateTime.Utc },
 ): OrchestrationV2ShellSnapshot {
-  const threads = options.omitIdleSubagents
-    ? omitIdleSubagentShellsWith(base.threads, facts)
-    : base.threads;
-  if (!options.omitOlderSettled) return { ...base, threads };
+  const trimmed = options.omitIdleSubagents
+    ? {
+        ...base,
+        threads: omitIdleSubagentShellsWith(base.threads, facts),
+        threadsWithSubagents: facts.threadsWithSubagents,
+      }
+    : base;
+  if (!options.omitOlderSettled) return trimmed;
   const older = omitOlderSettledShellsWith(
-    { threads, snapshotSequence: base.snapshotSequence, now: options.now },
+    { threads: trimmed.threads, snapshotSequence: base.snapshotSequence, now: options.now },
     facts,
   );
-  return { ...base, threads: older.threads, olderSettled: older.olderSettled };
+  return { ...trimmed, threads: older.threads, olderSettled: older.olderSettled };
 }
 
 /**

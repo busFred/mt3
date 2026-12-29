@@ -76,27 +76,33 @@ interface RegistryState {
 const entryEqual = (a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean =>
   Equal.equals(a, b);
 
+const omitConfigField = (config: unknown, field: string) => {
+  // The first saved field turns an implicit default instance into an explicit config.
+  if (config == null) return {};
+  if (typeof config !== "object" || Array.isArray(config)) return config;
+  const { [field]: _omitted, ...rest } = config as Record<string, unknown>;
+  return rest;
+};
+
 const withoutPresentation = ({
   displayName: _displayName,
   accentColor: _accentColor,
   usageAccess: _usageAccess,
   ...runtime
-}: ProviderInstanceConfig) => runtime;
+}: ProviderInstanceConfig) => ({
+  ...runtime,
+  config: omitConfigField(runtime.config, "idleCompaction"),
+});
 
-// Labels and the usage access grant must not stop the instance's sessions; drivers read the grant live.
+// Labels, the usage access grant and when idle threads are compacted must not stop the instance's
+// sessions; the last two are read live.
 const runtimeEqual = (a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean =>
   Equal.equals(withoutPresentation(a), withoutPresentation(b));
 
 // Only a catalog edit can leave an old provider alive. Never delay a credential,
 // permission, executable, environment, disable or removal change.
 function catalogOnly(a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean {
-  const omitModels = (config: unknown) => {
-    // The first custom model turns an implicit default instance into an explicit config.
-    if (config == null) return {};
-    if (typeof config !== "object" || Array.isArray(config)) return config;
-    const { customModels: _models, ...rest } = config as Record<string, unknown>;
-    return rest;
-  };
+  const omitModels = (config: unknown) => omitConfigField(config, "customModels");
   return (
     a.usageAccess === b.usageAccess &&
     runtimeEqual({ ...a, config: omitModels(a.config) }, { ...b, config: omitModels(b.config) })

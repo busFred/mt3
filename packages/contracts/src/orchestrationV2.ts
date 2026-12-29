@@ -3173,6 +3173,11 @@ export const OrchestrationV2ShellSnapshot = Schema.Struct({
   eventLogId: EventLogId,
   projects: Schema.Array(OrchestrationProjectShell),
   olderSettled: Schema.optionalKey(OrchestrationV2OlderSettledThreads),
+  /**
+   * With `omitIdleSubagents`: the threads that have subagents, whether listed or left out, so a
+   * list can offer to show them without reading each family. Absent from older servers.
+   */
+  threadsWithSubagents: Schema.optionalKey(Schema.Array(ThreadId)),
 });
 export type OrchestrationV2ShellSnapshot = typeof OrchestrationV2ShellSnapshot.Type;
 

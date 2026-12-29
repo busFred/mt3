@@ -324,6 +324,27 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each([undefined, { binaryPath: "/usr/bin/true", idleCompaction: "off" }])(
+    "keeps running sessions when only the compaction of idle threads changes, from %o",
+    (config) =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("claudeAgent");
+        const entry = { driver: ClaudeDriver.driverKind, enabled: false, config };
+        const { registry, mutator } = yield* makeProviderInstanceRegistry({
+          drivers: [ClaudeDriver],
+          configMap: { [instanceId]: entry },
+        });
+        const instance = yield* registry.getInstance(instanceId);
+        const saved = { ...config, idleCompaction: "beforeCacheExpires" };
+        yield* mutator.reconcile({ [instanceId]: { ...entry, config: saved } });
+        expect(yield* registry.getInstance(instanceId)).toBe(instance);
+        yield* mutator.reconcile({
+          [instanceId]: { ...entry, config: { ...saved, binaryPath: "/usr/bin/false" } },
+        });
+        expect(yield* registry.getInstance(instanceId)).not.toBe(instance);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("tells clients which instances can investigate a checkout", () =>
     Effect.gen(function* () {
       const reader = ProviderInstanceId.make("reader");

@@ -11,7 +11,7 @@ T3 Code is a GUI for coding agents: a Node WebSocket server wraps agent CLIs (Co
 - No push, PR, tag, build for release or release without the owner's yes to that one.
 - Show a mock-up before a visible design change, in T3 Code's existing style.
 - The phone apps come from upstream. Never break what they read from the server.
-- The full list, with checks: [owner-decisions.md](.agents/skills/sync-upstream/references/owner-decisions.md). A new decision goes there in the same commit.
+- The full list, with checks: [owner-decisions.md](.agents/skills/sync-upstream/references/owner-decisions.md). A new decision goes there in the same commit. Its entry starts with the owner's own words and the date.
 
 ## The four ways to hurt yourself
 
@@ -43,6 +43,7 @@ Setup, ports, test data and sign-in: [00_development.md](docs/operations/00_deve
 - While working: `vp test run <files>` and `vp run check <paths>`. Without paths the check takes about 12 GB of memory. Plain `vp lint` and `vp check` fail here.
 - Before a push: `vp run check:changed`. Do not run repo-wide tests unless asked.
 - Add a test only when it clears the bar in [15_testing.md](docs/internals/15_testing.md). None is fine.
+- A regression the owner reports counts as fixed only with a test that failed before the fix.
 - Try user-visible changes once in the real app with the `test-t3-app` skill and the free `Replay (dev)` provider. Subagents do not start dev servers.
 - Before changing text that models read (instructions, tool descriptions), read [evals/README.md](evals/README.md).
 

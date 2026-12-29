@@ -516,6 +516,9 @@ describe("omitOlderSettledShells", () => {
           "remote-child-parent",
         ]);
         expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 3 }]);
+        // "new-0" keeps its arrow in the session list though its only child is left out.
+        expect(snapshot.threadsWithSubagents).toContain("new-0");
+        expect(snapshot.threadsWithSubagents).not.toContain("new-1");
         // Trimming full shells, as the HTTP snapshot does, keeps the same rows.
         expect(omit(all).threads.map((thread) => thread.id)).toContain("thread:import:moved");
       }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
