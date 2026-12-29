@@ -7,6 +7,8 @@ import {
   sanitizeInlineContextLabel,
 } from "@t3tools/shared/composerContextReferences";
 import { PencilIcon } from "lucide-react";
+import { useClientSettings } from "~/hooks/useSettings";
+import { clipboardPicture } from "~/lib/clipboardPicture";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { ContextChipAction } from "../ContextChip";
@@ -17,6 +19,7 @@ import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle } from "../ui/popover";
 import { InfoText } from "../ui/info-tip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { cn } from "~/lib/utils";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
 import {
@@ -97,6 +100,8 @@ export function ComposerPictureChip({
   const accessibleName = useImageChipLabel({ ...chip, name: label });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const inEditorLayout = useClientSettings((settings) => settings.layoutMode === "vscode");
+  const [clipboardProblem, setClipboardProblem] = useState<"empty" | "unreadable" | null>(null);
   const newPicturesRef = useRef<ReadonlyArray<string>>([]);
   // From the open window: reading the tools here would draw every label anew on each key press.
   const movePicturesRef = useRef<OptionNoteTools["onMovePictures"]>(null);
@@ -125,12 +130,28 @@ export function ComposerPictureChip({
     leave();
   };
 
+  const replaceWith = (picture: File) => {
+    rename();
+    setOpen(false);
+    edits?.select();
+    replacePicture?.(picture);
+  };
+  const replaceFromClipboard = async (view: Window | null) => {
+    setClipboardProblem(null);
+    const picture = await clipboardPicture(view);
+    // The window can have closed meanwhile, as with Escape.
+    if (leftRef.current || !inputRef.current) return;
+    if (picture instanceof File) replaceWith(picture);
+    else setClipboardProblem(picture);
+  };
+
   const openWindow = () => {
     if (!edits?.editable()) {
       actions.expandImage(imageId);
       return;
     }
     setWords(label);
+    setClipboardProblem(null);
     setEnlarged(false);
     setOpen(true);
   };
@@ -288,7 +309,35 @@ export function ComposerPictureChip({
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {replacePicture ? (
+                  {replacePicture && inEditorLayout ? (
+                    <>
+                      <span className="text-sm">
+                        <T context="followed by the buttons Clipboard and File">Replace with</T>
+                      </span>
+                      <span className="flex gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={gt`Replace with the picture in the clipboard`}
+                          onClick={(event) =>
+                            void replaceFromClipboard(event.currentTarget.ownerDocument.defaultView)
+                          }
+                        >
+                          <T>Clipboard</T>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={gt`Replace with a picture from a file`}
+                          onClick={() => fileRef.current?.click()}
+                        >
+                          <T context="button, chooses a picture from a file">File…</T>
+                        </Button>
+                      </span>
+                    </>
+                  ) : replacePicture ? (
                     <SharedTooltipTrigger
                       render={
                         <Button
@@ -312,6 +361,7 @@ export function ComposerPictureChip({
                     type="button"
                     size="sm"
                     variant="outline"
+                    className={cn(inEditorLayout && "ms-4")}
                     onClick={() => {
                       setOpen(false);
                       edits.remove();
@@ -329,6 +379,15 @@ export function ComposerPictureChip({
                     <T>Save</T>
                   </Button>
                 </div>
+                {clipboardProblem ? (
+                  <p role="alert" className="text-sm text-destructive-foreground">
+                    {clipboardProblem === "empty" ? (
+                      <T>The clipboard has no picture.</T>
+                    ) : (
+                      <T>The clipboard could not be read.</T>
+                    )}
+                  </p>
+                ) : null}
               </div>
             </div>
             <input
@@ -341,11 +400,7 @@ export function ComposerPictureChip({
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
-                if (!file) return;
-                rename();
-                setOpen(false);
-                edits.select();
-                replacePicture?.(file);
+                if (file) replaceWith(file);
               }}
             />
           </PopoverPopup>

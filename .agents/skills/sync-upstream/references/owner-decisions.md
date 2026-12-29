@@ -1480,7 +1480,7 @@ vp test run apps/web/src/reactCompilerCoverage.test.ts
 
 **A picture keeps the words it was put on:** marked words become the label of a pasted, dropped or
 attached picture (of the first, when there are several), before and after sending. A click on its number or
-pencil opens a small window with the picture, Description, Replace picture…, Remove and Save, without explaining text. A
+pencil opens a small window with the picture, Description, "Replace with" **Clipboard** and **File…**, Remove and Save, without explaining text. A
 picture put over a marked label takes over the words, and one undo brings the old picture back. The words
 may be 4,000 characters long (`PICTURE_WORDS_MAX_CHARS`, also in the pattern that reads a label), with a count
 below the field from 80 percent on; a longer paste keeps what fits. They wrap in a field that grows and can
@@ -1684,6 +1684,13 @@ the snapshot keeps upstream's look, below them. Expect a passing test:
 
 ```bash
 vp test run apps/web/src/components/chat/sentPictures.logic.test.ts -t 'snapshot'
+```
+
+**2026-12-29: the picture window replaces a picture from the clipboard at once** and keeps the words. Without a
+picture in the clipboard it says so below the buttons. **Remove** stands apart from both. Expect one line:
+
+```bash
+grep -n 'void replaceFromClipboard' apps/web/src/components/chat/ComposerPictureChip.tsx
 ```
 
 When the owner decides something new like this, add it here in the same commit.
