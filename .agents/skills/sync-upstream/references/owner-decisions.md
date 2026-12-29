@@ -24,6 +24,8 @@ vp test run scripts/lib/app-name.test.ts
 the mouse comes to rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a
 touch screen shows one (`InfoTip`). Rows get higher only for a finger: the `finger` variant in `index.css`
 goes back as soon as a mouse moves (owner, 2026-12-29: larger in tablet mode, as before in laptop mode).
+In laptop mode a tap changes no size (owner, 2026-12-29): the desktop app asks Windows for the position,
+because `pointer: coarse` can stay true in a page that was open while the laptop was folded.
 The main window does the same by a larger `--spacing`; heights written in plain rem do not follow it. Only what is true right now, such as a problem or an address, stays visible
 (`Row` has `status` for that and `help` for the rest). Rows stand at the left in a column of 35 rem, so a
 wide window does not pull a name and its control apart; only the pages in `FILL_PAGES` use the width.

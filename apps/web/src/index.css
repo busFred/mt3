@@ -39,13 +39,11 @@
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
 @custom-variant wco (&:is(.wco, .wco *));
 
-/* Room for a finger. Windows calls a folded laptop a tablet also while its mouse is in use, and
-   the page must not change its size under the mouse. */
+/* Room for a finger, only where lib/fingerRoom.ts says so: `pointer: coarse` alone can stay true
+   after a folded laptop is a laptop again, and also while its mouse is in use. */
 @custom-variant finger {
-  @media (pointer: coarse) {
-    &:not([data-mouse-in-use] *) {
-      @slot;
-    }
+  &:is([data-finger-room] *) {
+    @slot;
   }
 }
 
@@ -3604,8 +3602,8 @@ code {
 
 /* A laptop folded into a tablet: buttons, rows and gaps grow by a fifth, text does not. Not on phones,
    and not in the settings window, whose rows have their own `finger` sizes. */
-@media (pointer: coarse) and (min-width: 30rem) {
-  :root[data-layout-mode="vscode"]:not([data-mouse-in-use], [data-boot-window="settings"]) {
+@media (min-width: 30rem) {
+  :root[data-layout-mode="vscode"][data-finger-room]:not([data-boot-window="settings"]) {
     --spacing: 0.3rem;
   }
 }

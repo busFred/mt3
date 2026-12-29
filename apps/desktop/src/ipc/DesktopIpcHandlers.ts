@@ -57,6 +57,7 @@ import {
   getPreferredSystemLanguages,
   getPrimaryPasteEnabled,
   getWindowFullscreenState,
+  isTabletMode,
   isMainWindowShown,
   isQuitting,
   startsInTray,
@@ -155,6 +156,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(getPreferredSystemLanguages);
   yield* ipc.handleSync(getPrimaryPasteEnabled);
   yield* ipc.handleSync(getWindowFullscreenState);
+  yield* ipc.handle(isTabletMode);
   yield* ipc.handleSync(isMainWindowShown);
   yield* ipc.handleSync(isQuitting);
   yield* ipc.handleSync(startsInTray);
