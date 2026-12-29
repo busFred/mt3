@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, MinusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -17,22 +17,30 @@ import { shortcutLabelForCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 /** Folds the question to one row above the message, with what was answered so far. */
-export function FoldQuestionButton({ onFold }: { readonly onFold: () => void }) {
+export function FoldQuestionButton({
+  onFold,
+  minus = false,
+}: {
+  readonly onFold: () => void;
+  /** As in the question's large window, among the buttons at the end. */
+  readonly minus?: boolean;
+}) {
   const gt = useGT();
   const shortcut = useAtomValue(primaryServerKeybindingsAtom, (keybindings) =>
     shortcutLabelForCommand(keybindings, "composer.toggleQuestion"),
   );
+  const label = minus ? gt`Fold to one line` : gt`Fold the question`;
   return (
     <Button
       type="button"
       size="icon-xs"
       variant="ghost"
       aria-expanded="true"
-      aria-label={gt`Fold the question`}
-      title={shortcut ? gt`Fold the question (${{ shortcut }})` : gt`Fold the question`}
+      aria-label={label}
+      title={shortcut ? `${label} (${shortcut})` : label}
       onClick={onFold}
     >
-      <ChevronDownIcon aria-hidden />
+      {minus ? <MinusIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
     </Button>
   );
 }

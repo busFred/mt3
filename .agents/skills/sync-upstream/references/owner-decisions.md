@@ -765,8 +765,8 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's contex
 grep -n 'opens it the next morning and remembers nothing' apps/server/src/mcp/toolkits/message/tools.ts
 ```
 
-**A question is never closed by accident.** No X on a question card: the arrow at its left folds it to one
-row, away from the red **Dismiss** at the right, which asks first. Esc never dismisses. A question that closed without an answer
+**A question is never closed by accident.** No X on a question card: "_" folds it to one
+row, a clear gap away from the red **Dismiss**, which asks first. Esc never dismisses. A question that closed without an answer
 keeps a row in the chat with **Answer after all**, which opens it again with what was typed; one the
 agent stood still for is then answered by a message. Phones read a reopened question like a new one: it
 is a new request, whose id starts with the first one's, so a late answer to the closed one is refused.
@@ -1670,6 +1670,13 @@ Expect three lines:
 
 ```bash
 grep -n 'MidTurnMessageTime' apps/web/src/components/chat/TimelineAssistantRows.tsx
+```
+
+**2026-12-29: the open question card folds with a "\_"** as its large window does, left of the button that opens it
+large, with the question icon at the left and a gap before **Dismiss**. The folded card keeps its arrow. Expect one line:
+
+```bash
+grep -n '<FoldQuestionButton minus' apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
 ```
 
 When the owner decides something new like this, add it here in the same commit.

@@ -329,6 +329,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
   const backgroundThread = use(BackgroundThreadContext);
+  const inEditorLayout = useClientSettings((settings) => settings.layoutMode === "vscode");
   const opensAsWindow = useClientSettings((settings) => settings.questionOpensAs) === "window";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- where the keyboard is when a question first shows is known only then; its window must not take it from a terminal or another field
   useEffect(() => {
@@ -436,9 +437,15 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         className="py-1.5 pe-4 @max-[24rem]/composer-surface:pe-2"
         data-question-title=""
       >
-        <ComposerBanner.Icon aria-hidden={false}>
-          <FoldQuestionButton onFold={() => onToggle(prompt.requestId)} />
-        </ComposerBanner.Icon>
+        {inEditorLayout ? (
+          <ComposerBanner.Icon>
+            <CircleHelpIcon className="text-attention-foreground" />
+          </ComposerBanner.Icon>
+        ) : (
+          <ComposerBanner.Icon aria-hidden={false}>
+            <FoldQuestionButton onFold={() => onToggle(prompt.requestId)} />
+          </ComposerBanner.Icon>
+        )}
         <ComposerBanner.Content>
           {plain ? (
             <>
@@ -462,6 +469,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           ) : null}
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="flex-nowrap">
+          {inEditorLayout ? (
+            <FoldQuestionButton minus onFold={() => onToggle(prompt.requestId)} />
+          ) : null}
           <ComposerBanner.Dismiss
             type="button"
             aria-label={gt`Open the question large`}
@@ -471,10 +481,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             <Maximize2Icon className="size-3.5" />
           </ComposerBanner.Dismiss>
           {prompt.dismissible ? (
-            <DismissQuestionButton
-              disabled={disabled || isResponding}
-              onDismiss={() => onDismiss(prompt.requestId)}
-            />
+            <span className={cn("flex", inEditorLayout && "ms-4")}>
+              <DismissQuestionButton
+                disabled={disabled || isResponding}
+                onDismiss={() => onDismiss(prompt.requestId)}
+              />
+            </span>
           ) : null}
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
