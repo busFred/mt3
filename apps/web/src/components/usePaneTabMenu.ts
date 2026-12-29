@@ -94,7 +94,10 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
     if (!api) return;
     const position = { x: event.clientX, y: event.clientY };
     const source = contextMenuSourceOf(event);
-    const own = await readOwn();
+    const all = await readOwn();
+    // A page's Delete stands last, apart from the ways to close its tab.
+    const isLast = (entry: TabMenuEntry) => tab.kind !== "server" && entry.destructive === true;
+    const own = all.filter((entry) => !isLast(entry));
     const key = chatTabKey(tab);
     // As the row shows them: what stands to the right of a tab is what the user sees there.
     const shown = readShownTabs(pane);
@@ -132,6 +135,7 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
         run: () => void closeOtherPaneTabs(router, pane.id, after, tab),
       },
       { label: gt`Close all in this group`, run: () => void closeChatPane(router, pane) },
+      ...all.filter(isLast),
     ];
     const menu = menuOfEntries(entries);
     const release = holdTabRows();
