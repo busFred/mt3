@@ -212,7 +212,21 @@ export default function UpdatePage({
         </WorkspaceBreadcrumb>
         {page && notice === null ? (
           <MessageCopyButton
-            text={updatePageMarkdown(page, asOf)}
+            text={updatePageMarkdown(
+              {
+                title: page.title,
+                sections: page.sections.map((section) => {
+                  const version = earlier[section.id];
+                  return version
+                    ? {
+                        heading: version.heading,
+                        text: `*${gt`Earlier version, from ${{ time: time(version.writtenAt) }}`}*\n\n${version.text}`,
+                      }
+                    : section;
+                }),
+              },
+              asOf,
+            )}
             label={gt`Copy page as Markdown`}
             size="icon-xs"
             variant="ghost"
@@ -277,6 +291,16 @@ export default function UpdatePage({
                     {gt`${{ machine }} is not connected, so this page may have changed.`}
                   </p>
                 )}
+                {connected && failure ? (
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border px-3 py-1.5">
+                    <span role="status" dir="auto">
+                      {gt`This page changed, but the change could not be read: ${{ reason: failure.message }}`}
+                    </span>
+                    <Button size="xs" variant="outline" onClick={retry}>
+                      <T>Try again</T>
+                    </Button>
+                  </div>
+                ) : null}
                 <h1
                   dir={textDirection(page.title)}
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 text-lg font-semibold wrap-anywhere"

@@ -34,7 +34,13 @@ export const marksSinceOf = ({
 
 /** The page as one Markdown document, for the clipboard. */
 export const updatePageMarkdown = (
-  { title, sections }: Pick<SessionUpdateOpenResult, "title" | "sections">,
+  {
+    title,
+    sections,
+  }: {
+    readonly title: string;
+    readonly sections: ReadonlyArray<{ readonly heading: string; readonly text: string }>;
+  },
   asOf: string,
 ): string =>
   [
