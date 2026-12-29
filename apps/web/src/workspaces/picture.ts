@@ -97,8 +97,15 @@ export const workspaceTaskbarMark = async (workspace: Marked): Promise<Workspace
 export const workspaceMenuPicture = (mark: ReturnType<typeof workspaceMark>) =>
   drawPng(MENU_SIZE, (context) => drawTile(context, mark, { x: 0, y: 0, size: MENU_SIZE }));
 
-/** As the app's own icon, for the whole of it in a color. */
-const ICON = { radius: 0.22, mark: 0.78 };
+/** As assets/mt3/app.svg, whose sides are 256 long, for the whole of it in a color. */
+const ICON = {
+  side: 256,
+  radius: 20,
+  letters: { x: 46.47, y: 82, width: 162.6 },
+  m: "M18 230V26H64L128 88L192 26H238V230H192V90L128 152L64 90V230Z",
+};
+const WAITS = { ground: "#facc15", m: "#c69200", letters: "#111111" };
+const FINISHED = { ground: "#16a34a", m: "#0b6b2d", letters: "#ffffff" };
 
 /**
  * That sessions wait, to lie over the tray icon: yellow while one asks something, green while they
@@ -112,7 +119,7 @@ export const trayBadge = (
     TRAY_SIZES.map(async (size) => ({
       size,
       png: await drawPng(size, (context) => {
-        const color = asks ? "#facc15" : "#16a34a";
+        const colors = asks ? WAITS : FINISHED;
         const disc = (radius: number, fill: string) => {
           const center = size - Math.round(size * 0.18);
           context.beginPath();
@@ -123,18 +130,19 @@ export const trayBadge = (
         if (mark === "dot") {
           const radius = size * 0.18;
           disc(radius + Math.max(1, size / 24), "#111111");
-          disc(radius, color);
+          disc(radius, colors.ground);
           return;
         }
+        context.scale(size / ICON.side, size / ICON.side);
         context.beginPath();
-        context.roundRect(0, 0, size, size, size * ICON.radius);
-        context.fillStyle = color;
+        context.roundRect(0, 0, ICON.side, ICON.side, ICON.radius);
+        context.fillStyle = colors.ground;
         context.fill();
-        drawMark(context, asks ? "#111111" : "#ffffff", {
-          x: (size * (1 - ICON.mark)) / 2,
-          y: (size - (size * ICON.mark * MARK.height) / MARK.width) / 2,
-          width: size * ICON.mark,
-        });
+        context.fillStyle = colors.m;
+        const m = new Path2D(ICON.m);
+        // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas, not an array
+        context.fill(m);
+        drawMark(context, colors.letters, ICON.letters);
       }),
     })),
   );
