@@ -639,6 +639,8 @@ const make = Effect.gen(function* () {
       return yield* changing(
         threadId,
         Effect.gen(function* () {
+          // Again under the lock: the session may have been deleted with its pages since.
+          yield* sessionOf(threadId);
           const now = DateTime.formatIso(yield* DateTime.now);
           const row = yield* pageNamed(threadId, name);
           if (row === undefined) {
@@ -729,7 +731,6 @@ const make = Effect.gen(function* () {
   const deleteForThread: SessionUpdateService["Service"]["deleteForThread"] = Effect.fn(
     "SessionUpdateService.deleteForThread",
   )(function* (threadId) {
-    if ((yield* rowsOf(threadId)).length === 0) return;
     yield* changing(
       threadId,
       Effect.gen(function* () {
