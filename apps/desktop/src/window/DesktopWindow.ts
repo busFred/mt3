@@ -85,7 +85,7 @@ import {
 import { canPrepareWindows } from "./preparedWindows.ts";
 
 const LOW_TITLEBAR_HEIGHT = 40;
-/** The title bar the settings page draws themselves, in apps/web/src. */
+/** The title bar the settings page draws itself, in apps/web/src. */
 const PAGE_WINDOW_TITLEBAR_HEIGHT = 36;
 /** By then the app has started, and its servers have answered. */
 const PREPARE_AFTER_START_MS = 20_000;

@@ -52,6 +52,7 @@ export default function LookChat() {
         <SwitchRow id="justified-text" setting="justifiedText" />
         <SwitchRow id="math-rendering" setting="mathRenderingEnabled" />
         <SwitchRow id="pseudocode" setting="pseudocodeEnabled" />
+        <SwitchRow id="figures-and-updates" setting="figuresAndUpdatesEnabled" />
       </Section>
       <Section id="chat-message-box">
         <SelectRow

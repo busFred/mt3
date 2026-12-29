@@ -344,6 +344,15 @@ export const LOOK_GROUP = {
               differs: "machine",
               keywords: [msg("latex algorithm algorithm2e algorithmic algpseudocode")],
             },
+            {
+              id: "figures-and-updates",
+              name: msg("Figures and updates"),
+              help: msg(
+                "Agents hand over numbers and the app draws them. Under each session, Updates holds a page for each topic it works on.",
+              ),
+              differs: "machine",
+              keywords: [msg("chart graph plot bars lines report status page")],
+            },
           ],
         },
         {
