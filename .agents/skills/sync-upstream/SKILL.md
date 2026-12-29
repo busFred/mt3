@@ -119,7 +119,7 @@ The source keeps upstream's "T3 Code": the web and desktop builds rename it in t
 (`scripts/lib/app-name.ts`), so a sync has nothing to merge there. A new upstream text that means
 upstream itself, or that another program reads, goes into the list of kept texts in that file. The server, the `t3`
 command, what agents read, `.t3`, the app id, the package name `t3code` (the Linux keyring entry has that name) and the
-names of the release files stay. The icons are in `assets/mt3`; never run `icons:export` for production. Both READMEs open
+names of the release files stay. The icons are in `assets/mt3` (white t3 before an M in the two blues of the extension's ribbon); never run `icons:export` for production. Both READMEs open
 with a red box that the project is unofficial. Texts say "unofficial fork of T3 Code" and never spell
 out the owner's username; it stands only in links. Expect `mt3` three times, the icons, and a passing test:
 
