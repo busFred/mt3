@@ -1,16 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
+import { figureProblems } from "@t3tools/shared/figure";
 
 import {
   buildRuntimeInstructions,
+  FIGURE_INSTRUCTIONS,
   PSEUDOCODE_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
-  it("names pseudocode only when it is drawn, and changes nothing else", () => {
+  it("names pseudocode and figures only when they are drawn, and changes nothing else", () => {
     const off = buildRuntimeInstructions({ harness: "Codex" });
-    assert.equal(buildRuntimeInstructions({ harness: "Codex", pseudocode: false }), off);
-    assert.notInclude(off, "pseudocode");
+    assert.equal(
+      buildRuntimeInstructions({ harness: "Codex", pseudocode: false, figures: false }),
+      off,
+    );
+    assert.notMatch(off, /pseudocode|figure/);
+    assert.equal(
+      buildRuntimeInstructions({ harness: "Codex", figures: true }).replace(
+        `\n\n${FIGURE_INSTRUCTIONS}`,
+        "",
+      ),
+      off,
+    );
     assert.equal(
       buildRuntimeInstructions({ harness: "Codex", pseudocode: true }).replace(
         ` ${PSEUDOCODE_INSTRUCTIONS}`,
@@ -18,6 +30,10 @@ describe("buildRuntimeInstructions", () => {
       ),
       off,
     );
+  });
+
+  it("shows agents a figure block that is drawn, with words around it", () => {
+    assert.deepEqual(figureProblems(FIGURE_INSTRUCTIONS.replace("<figures>", "**Figures**")), []);
   });
 
   it("lists a multi-folder thread's folders and leaves single-folder text unchanged", () => {

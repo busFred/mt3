@@ -454,6 +454,7 @@ interface ActiveOpenCodeTurn {
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   readonly agentFeedback: AgentFeedbackMode;
   readonly pseudocode: boolean | undefined;
+  readonly figures: boolean | undefined;
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
   readonly providerThreadId: OrchestrationV2ProviderTurn["providerThreadId"];
   readonly runOrdinal: number;
@@ -3024,6 +3025,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             runtimePolicy: state.parentSubagent.parentTurn.runtimePolicy,
             agentFeedback: state.parentSubagent.parentTurn.agentFeedback,
             pseudocode: state.parentSubagent.parentTurn.pseudocode,
+            figures: state.parentSubagent.parentTurn.figures,
             providerTurnId,
             providerThreadId: providerTurn.providerThreadId,
             runOrdinal: state.parentSubagent.parentTurn.runOrdinal,
@@ -4089,6 +4091,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               reasoningEffort: variant,
               agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
               pseudocode: turn.pseudocode,
+              figures: turn.figures,
               runtimePolicy: turn.runtimePolicy,
             }),
           ]
@@ -5038,6 +5041,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 runtimePolicy: turnInput.runtimePolicy,
                 agentFeedback: turnInput.agentFeedback ?? "off",
                 pseudocode: turnInput.pseudocode,
+                figures: turnInput.figures,
                 providerTurnId,
                 providerThreadId: turnInput.providerThread.id,
                 runOrdinal: turnInput.runOrdinal,

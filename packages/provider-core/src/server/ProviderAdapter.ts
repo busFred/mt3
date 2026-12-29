@@ -680,6 +680,8 @@ export interface ProviderAdapterTurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
   /** The user has pseudocode drawn, so the agent is told how to write it. */
   readonly pseudocode?: boolean;
+  /** The user has figures drawn, so the agent is told how to write one. */
+  readonly figures?: boolean;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;
   readonly runId: RunId;

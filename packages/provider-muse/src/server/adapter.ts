@@ -2161,6 +2161,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                       buildRuntimeInstructions({
                         agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
                         pseudocode: turnInput.pseudocode,
+                        figures: turnInput.figures,
                         harness: "Muse Code",
                         model: session.model ?? undefined,
                         reasoningEffort: effort,

@@ -2249,12 +2249,17 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           yield* mcpSessions.read(state.appThreadId),
           { agent: "copilot", cwd: threadCwd, environment },
         );
-        const { agentFeedback, pseudocode } = yield* host.settings.get.pipe(
+        const { agentFeedback, pseudocode, figures } = yield* host.settings.get.pipe(
           Effect.map((settings) => ({
             agentFeedback: settings.agentFeedback.mode,
             pseudocode: settings.pseudocodeEnabled,
+            figures: settings.figuresAndUpdatesEnabled,
           })),
-          Effect.orElseSucceed(() => ({ agentFeedback: "off" as const, pseudocode: false })),
+          Effect.orElseSucceed(() => ({
+            agentFeedback: "off" as const,
+            pseudocode: false,
+            figures: false,
+          })),
         );
         const config: SessionConfig = {
           cwd: threadCwd,
@@ -2275,6 +2280,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               harness: "GitHub Copilot CLI",
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
               pseudocode,
+              figures,
               runtimePolicy: policy,
             }),
           ]

@@ -12,6 +12,23 @@ export const AGENT_FEEDBACK_INSTRUCTIONS = {
 export const PSEUDOCODE_INSTRUCTIONS =
   "LaTeX algorithm environments in a ```pseudocode fence are drawn as typeset pseudocode.";
 
+export const FIGURE_INSTRUCTIONS = `<figures>
+A \`\`\`figure block is drawn as a plain paper figure. Use one when the user asks for a status, a report or numbers to compare, never for a yes/no or a single number. Numbers come from files, programs or logs; mark a guess with ~. Never a figure alone: a heading or bold line above, a sentence on what it means below. Caption, table (columns two or more spaces apart, - for a missing value), then settings and what names mean:
+\`\`\`figure
+Time to open. Lower is better. Average of 3 starts; ranges: fastest and slowest.
+
+Files  Before         After
+100    1.0 (0.9-1.1)  0.9
+3,000  4.5 (4.2-4.7)  ~1.2
+
+Kind: lines
+Axis: Time (seconds)
+Runs: 3
+After: reads only what is on screen
+\`\`\`
+Kind is lines, bars or work. Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. Write pages about one topic with \`t3_update_write\`.
+</figures>`;
+
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
 export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
 Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.
@@ -24,6 +41,8 @@ export function buildRuntimeInstructions(runtime: {
   readonly agentFeedback?: AgentFeedbackMode;
   /** The user has pseudocode drawn. Off, the text must stay as it is: agents have it cached. */
   readonly pseudocode?: boolean | undefined;
+  /** The user has figures drawn. Off, the text must stay as it is, too. */
+  readonly figures?: boolean | undefined;
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
@@ -49,7 +68,11 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  return [
+    linked + feedback,
+    ...(runtime.figures === true ? [FIGURE_INSTRUCTIONS] : []),
+    ...(workspace === "" ? [] : [workspace]),
+  ].join("\n\n");
 }
 
 const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);

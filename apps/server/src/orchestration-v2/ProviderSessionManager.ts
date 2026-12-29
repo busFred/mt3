@@ -635,13 +635,18 @@ export const layerWithOptions = (
           );
       // Read per turn, so these instructions follow the settings without a restart.
       const instructionSettings = Option.isNone(serverSettings)
-        ? Effect.succeed({ agentFeedback: "off" as const, pseudocode: false })
+        ? Effect.succeed({ agentFeedback: "off" as const, pseudocode: false, figures: false })
         : serverSettings.value.getSettings.pipe(
             Effect.map((settings) => ({
               agentFeedback: settings.agentFeedback.mode,
               pseudocode: settings.pseudocodeEnabled,
+              figures: settings.figuresAndUpdatesEnabled,
             })),
-            Effect.orElseSucceed(() => ({ agentFeedback: "off" as const, pseudocode: false })),
+            Effect.orElseSucceed(() => ({
+              agentFeedback: "off" as const,
+              pseudocode: false,
+              figures: false,
+            })),
           );
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
         id: thread.projectId,
