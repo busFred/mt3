@@ -6,7 +6,8 @@ description: Release the busFred/mt3 fork (X.Y.Z or X.Y.Z-rev.N) from fork-dev t
 # Fork release
 
 Publishing is outward-facing. Release only the version the owner named, and publish the
-extension only to the version and channel the owner named. Read `bd recall fork-sync-policy`
+extension on the Marketplace only with the version and channel the owner named. On GitHub every
+finished change to the extension is released without asking again (owner, 2026-12-29). Read `bd recall fork-sync-policy`
 and the newest `bd recall release-*` note first.
 
 ## Branches and versions
@@ -72,17 +73,17 @@ Follow the extension's AGENTS.md and docs/publishing.md; they are binding. In or
 
 1. `node scripts/sync-vendor.mjs <fork checkout> <tag>` so `vendor/VERSION.json` records the
    released commit. If the tag moved, re-sync; only VERSION.json should change.
-2. Bump `package.json` only to the version the owner named; `preview: true` is what makes
+2. Raise the patch version in `package.json`; `preview: true` is what makes
    packaging pass `--pre-release`. Update the changelog and feature history.
 3. A fresh-context regression reviewer signs off on the diff since the last published or
    reviewed commit, and on each later fix.
 4. `node scripts/verify-edh.mjs --base-dir <isolated-home> --undo-only` on the final source.
    Any source change, including VERSION.json, needs a new stamp. Never set the waiver.
 5. `pnpm package`, then write the `.sha256` beside the VSIX in `target-installer/`.
-6. `npx vsce publish --packagePath target-installer/<vsix> [--pre-release]`. The Marketplace
+6. Only with the owner's yes to this version and channel: `npx vsce publish --packagePath target-installer/<vsix> [--pre-release]`. The Marketplace
    listing can lag; record that rather than claiming it is installable.
-7. Annotated tag `vX.Y.Z` on the published commit, `gh release create` (add `--prerelease` for
-   the prerelease channel) with the VSIX and checksum, fast-forward `main`, and record the
+7. Annotated tag `vX.Y.Z` on the published commit, `gh release create --latest` (never
+   `--prerelease`, also when the Marketplace gets a pre-release) with the VSIX and checksum, fast-forward `main`, and record the
    publication in docs/publishing.md.
 8. Commit the new submodule pointer on `fork-dev` only; `build/fork-release` stays on the tag.
 
