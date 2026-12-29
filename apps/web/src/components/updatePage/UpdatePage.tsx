@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUpdateId, SessionUpdateVersion } from "@t3tools/contracts/sessionUpdates";
 import { formatUpdateLink } from "@t3tools/shared/updateLinks";
@@ -6,7 +7,7 @@ import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsi
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import { type CSSProperties, type ReactNode, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, use, useRef, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -23,18 +24,25 @@ import { AssistantSelectionToolbar } from "../chat/AssistantSelectionToolbar";
 import { LINE_WIDTH_SAMPLE } from "../chat/chatColumns";
 import { useChatColumnsRequest } from "../chat/chatColumnsStore";
 import { useFiguresAndUpdatesEnabled } from "../chat/figuresAndUpdatesEnabled";
+import { CardCiteContext } from "../chat/figureContexts";
 import { useJustifiedTextEnabled } from "../chat/justifiedText/useJustifiedText";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
-import { useAppendToComposer, useCanAppendToComposer } from "../toolTab/detachedComposer";
+import { usePseudocodeEnabled } from "../chat/pseudocodeEnabled";
+import {
+  DetachedComposerDraftContext,
+  useAppendToComposer,
+  useCanAppendToComposer,
+} from "../toolTab/detachedComposer";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
+import { toastManager } from "../ui/toast";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
-import { updatePageMarkdown, updatePageQuote } from "./openedPage.logic";
+import { numbersBefore, updatePageMarkdown, updatePageQuote } from "./openedPage.logic";
 import { UpdateMark } from "./UpdateMark";
 import { UpdateVersionMenu } from "./UpdateVersionMenu";
 import { useOpenedUpdatePage } from "./useOpenedUpdatePage";
@@ -97,12 +105,14 @@ export default function UpdatePage({
   const environment = useEnvironment(environmentId);
   const machine = environment?.label ?? gt`this machine`;
   const isEnabled = useFiguresAndUpdatesEnabled(environmentId);
+  const usesPseudocode = usePseudocodeEnabled(environmentId);
   const sessionTitle = useQuietThreadShell(threadRef)?.title.trim() || gt`Session`;
   const { row, page, connected, isListed, failure, retry, readScrollTop, saveScrollTop } =
     useOpenedUpdatePage(threadRef, pageId, visible);
   const { canChange, setSettled } = useUpdatePageActions(threadRef);
   const appendToComposer = useAppendToComposer();
   const canQuote = useCanAppendToComposer();
+  const isChatHidden = use(DetachedComposerDraftContext) !== null;
   const justified = useJustifiedTextEnabled();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const now = Date.parse(`${useNowMinute(false)}:00Z`);
@@ -161,6 +171,18 @@ export default function UpdatePage({
     return <PageNotice>{gt`Opening the page…`}</PageNotice>;
   };
   const notice = readNotice();
+  const quote = ({ text, comment }: AssistantCitation) => {
+    const link = formatUpdateLink({ ...threadRef, pageId }, pageName);
+    const added = appendToComposer(updatePageQuote(link, text, comment), { focus: true }) ?? false;
+    if (!added) toastManager.add({ type: "error", title: gt`Unable to add to chat` });
+    else if (isChatHidden)
+      toastManager.add({ type: "success", title: gt`Added to this chat's draft` });
+    return added;
+  };
+  const before = numbersBefore(
+    page?.sections.map((section) => (earlier[section.id] ?? section).text) ?? [],
+    usesPseudocode,
+  );
   // On a first opening every section is new, which the page's own tag says once.
   const marksSections = page?.mark !== "new";
 
@@ -236,16 +258,7 @@ export default function UpdatePage({
               isWorking={false}
               threadRef={threadRef}
               floating={false}
-              {...(canQuote
-                ? {
-                    onCite: ({ text }) => {
-                      const link = formatUpdateLink({ ...threadRef, pageId }, page.name);
-                      return (
-                        appendToComposer(updatePageQuote(link, text), { focus: true }) ?? false
-                      );
-                    },
-                  }
-                : {})}
+              {...(canQuote ? { onCite: quote } : {})}
             />
             <div
               className="px-4 pt-6 pb-16 select-text @2xl/update:px-8"
@@ -345,15 +358,27 @@ export default function UpdatePage({
                             </Button>
                           </div>
                         ) : null}
-                        <ChatMarkdown
-                          text={text}
-                          cwd={cwd}
-                          threadRef={threadRef}
-                          previewMarkdownFences
-                          lineBreaks={shouldPreserveAssistantLineBreaks(text)}
-                          justified={justified}
-                          headingLevelOffset={TEXT_HEADING_LEVEL}
-                        />
+                        <div
+                          className="contents"
+                          style={
+                            {
+                              "--algorithms-before": before[index]!.algorithms,
+                              "--figures-before": before[index]!.figures,
+                            } as CSSProperties
+                          }
+                        >
+                          <CardCiteContext value={canQuote ? quote : null}>
+                            <ChatMarkdown
+                              text={text}
+                              cwd={cwd}
+                              threadRef={threadRef}
+                              previewMarkdownFences
+                              lineBreaks={shouldPreserveAssistantLineBreaks(text)}
+                              justified={justified}
+                              headingLevelOffset={TEXT_HEADING_LEVEL}
+                            />
+                          </CardCiteContext>
+                        </div>
                       </section>
                     );
                   })}

@@ -4,7 +4,7 @@ import { createContext } from "react";
 
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 
-/** Cites into the answer of the question card a figure stands on, instead of into the message box. */
+/** Cites a figure of a question card into its answer, and one of an update page as a quote of the page. */
 export const CardCiteContext = createContext<
   ((citation: AssistantCitation, anchor: AssistantCitationSourceAnchor) => boolean) | null
 >(null);

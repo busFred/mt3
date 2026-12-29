@@ -1,4 +1,6 @@
 import type { SessionUpdateOpenResult, SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
+import { figureStarts } from "@t3tools/shared/figure";
+import { algorithmStarts, fenceLatexAlgorithms } from "@t3tools/shared/latexAlgorithms";
 
 /**
  * Whether a page on screen has to be opened: it is not there yet, it changed, or the owner comes
@@ -32,11 +34,23 @@ export const updatePageMarkdown = (
     .filter((part) => part !== "")
     .join("\n\n") + "\n";
 
-/** A quote of a page for a message: where it is from, then its words. */
-export const updatePageQuote = (link: string, words: string): string =>
+/** How many algorithms and figures a page has before each of its texts, for their numbers. */
+export function numbersBefore(texts: ReadonlyArray<string>, pseudocode: boolean) {
+  let algorithms = 0;
+  let figures = 0;
+  return texts.map((text) => {
+    const before = { algorithms, figures };
+    if (pseudocode) algorithms += algorithmStarts(fenceLatexAlgorithms(text)).length;
+    figures += figureStarts(text).length;
+    return before;
+  });
+}
+
+/** A quote of a page for a message: where it is from, its words, and what was said to them. */
+export const updatePageQuote = (link: string, words: string, comment = ""): string =>
   `${link}:\n${words
     .trim()
     .replaceAll(/\n{3,}/g, "\n\n")
     .split("\n")
     .map((line) => `> ${line}`)
-    .join("\n")}\n\n`;
+    .join("\n")}\n\n${comment === "" ? "" : `${comment}\n\n`}`;
