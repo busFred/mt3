@@ -184,7 +184,7 @@ function useWorkspaceMenu(workspace: Workspace, onEdit: () => void) {
           ? [{ id: "open" as const, label: gt({ context: "verb, open the workspace" })`Open` }]
           : []),
         { id: "edit", label: gt`Edit` },
-        { id: "delete", label: gt`Delete workspace`, separatorBefore: true, destructive: true },
+        { id: "delete", label: gt`Delete workspace…`, separatorBefore: true, destructive: true },
       ],
       at,
       contextMenuSourceOf(event),

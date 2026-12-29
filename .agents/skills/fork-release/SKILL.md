@@ -10,6 +10,17 @@ extension on the Marketplace only with the version and channel the owner named. 
 finished change to the extension is released without asking again (owner, 2026-12-29). Read `bd recall fork-sync-policy`
 and the newest `bd recall release-*` note first.
 
+## What goes into a release, and when
+
+The owner, 2026-12-29, after many regressions: "Repairs only, then slower".
+
+- Repairs and features never share a release. Features wait on a branch of their own.
+- After a release with repairs, no features until the owner has used it for two days. Then at most one
+  release a day.
+- A regression the owner reported counts as fixed only with a test that failed before the fix.
+- What nobody tried on the kind of computer it is for stays switched off, or the owner is asked first.
+- The extension keeps its own rule above.
+
 ## Branches and versions
 
 - `fork-dev` is the working branch. `build/fork-release` holds the latest released source and

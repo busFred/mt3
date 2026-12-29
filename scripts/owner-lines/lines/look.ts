@@ -19,10 +19,10 @@ async function checkMessageBox(desk: Desk) {
     const box = (
       await desk.paint({ ...text, x: text.x + text.width / 2, width: text.width / 2 - 4 }, page)
     ).most();
-    if (distance(box, fromHex(colors["input.background"])) > 4)
+    if (distance(box, fromHex(colors["editor.background"])) > 4)
       await desk.problem(
         "box has the theme's color",
-        `${where}: the box is ${hex(box)}, the theme's input is ${colors["input.background"]}.`,
+        `${where}: the box is ${hex(box)}, the theme's editor is ${colors["editor.background"]}.`,
         page,
       );
     if (strength(bar) > 0.08 || contrast(bar, box) < 1.25)
@@ -288,7 +288,7 @@ async function checkSquareAndTheme(desk: Desk) {
 export const LOOK_LINES: ReadonlyArray<OwnerLine> = [
   {
     number: 12,
-    says: "The message box keeps the chosen look: a white box (the theme's input color) and a gray row of buttons.",
+    says: "The message box keeps the chosen look: a box in the color of the page (the theme's editor) and a gray row of buttons.",
     group: "look",
     check: checkMessageBox,
     breaks: [

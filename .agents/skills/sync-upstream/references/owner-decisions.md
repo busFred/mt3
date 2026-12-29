@@ -237,7 +237,7 @@ git grep -nE 'pingdotgg/t3code|t3\.codes/download' -- apps/web/src apps/desktop/
 ```
 
 **VS Code-like layout:** pin, snooze and settle only in the right-click menu of session rows; status
-only as a dot at the end of the row, right before the time; the arrow of a session's items on the left, before the title, as a strip over the whole height of the entry that never opens the session or starts a drag; the same step to the right for every level, project, session, heading and row, with each line under its arrow (numbers in `sessionRowStart.ts`); no agent icon and no machine names in the list; tools as tabs, not a side panel;
+only as a dot at the end of the row, right before the time; the arrow of a session's items on the left, before the title, as a strip over the whole height of the entry that never opens the session or starts a drag; the same step to the right for every level, project, session, heading, "Settled" below a heading, and row, with each line under its arrow (numbers in `sessionRowStart.ts`); no agent icon and no machine names in the list; tools as tabs, not a side panel;
 separate windows with tabs; message columns; a tight chat header with the folder beside its branch and one ⋯
 button (no VS Code button), whose menu has one **Open with** entry for all editors, the preferred one
 first with the shortcut, and no "Open in <editor>" above it; one shared menu for rows, tabs, ⋯ and side chats; Cite and Ask in side chat
@@ -541,6 +541,9 @@ projects, then "a + 3 more". Expect one line each:
 grep -n '<WorkspaceHeading' apps/web/src/components/Sidebar.tsx
 grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
 ```
+
+"Buttons that stop or delete need a second click and say so after the first" (owner, 2026-12-29, from the
+list of what must never break). **Deleting a workspace asks first,** though it deletes no session and can be undone.
 
 **A workspace has a color,** one of six dark ones, chosen where it is edited: a line along the top edge of
 its windows and the whole corner around the button for its list, up to the divider (the owner rejected a
@@ -1439,8 +1442,10 @@ vp test run packages/client-runtime/src/composerThreadItems.test.ts
 grep -n 'readMachineFileCopies({' apps/web/src/components/chat/useComposerSend.ts
 ```
 
-**The message box has the theme's input color** in the VS Code-like layout: `input.background`, else VS
-Code's own default (white in light), never a computed gray, and its row of buttons has the color of the
+"does it makes sense to have the composer box also share the same background color as the background? ...
+white is just way too bright" (owner, 2026-12-27). **The message box has the color of the page**, the theme's
+`editor.background`, in the VS Code-like layout, and so has every box one writes in (the words of a quote, the
+description of a picture). It is never the theme's `input.background`, and its row of buttons has the color of the
 sidebar's title. A theme imported earlier gets both without a new import. Built-in themes keep their
 look. Expect passing tests:
 
