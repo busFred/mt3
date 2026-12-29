@@ -213,8 +213,17 @@ function findTable(lines: ReadonlyArray<string>): TableLines | null {
 
 /** A line of the table that was read as something else: values would be missing without a word. */
 function tornLine(lines: ReadonlyArray<string>, { first, last }: TableLines) {
-  const isTorn = (line: string) =>
-    splitCells(line).length > 1 || isFigureCell(/\S+$/.exec(line.trim())?.[0] ?? "");
+  const isTorn = (line: string) => {
+    const words = line.trim().split(/\s+/);
+    const endsInValue = words
+      .slice(1)
+      .slice(-6)
+      .some((_, index, ends) => {
+        const end = ends.slice(index).join(" ");
+        return isMissing(end) || isFigureCell(end);
+      });
+    return endsInValue || splitCells(line).slice(1).some(isFigureCell);
+  };
   const beside = (from: number, step: number) => {
     const found: string[] = [];
     for (let index = from; (lines[index] ?? "").trim() !== ""; index += step) {
@@ -224,10 +233,10 @@ function tornLine(lines: ReadonlyArray<string>, { first, last }: TableLines) {
     }
     return found;
   };
-  return (
-    beside(first - 1, -1).find((line) => splitCells(line).length > 1) ??
-    beside(last, 1).find(isTorn)
-  );
+  // Above, a caption may end in a number: only a head further up makes it a line of the table.
+  const above = beside(first - 1, -1);
+  const head = above.findLastIndex((line) => splitCells(line).length > 1);
+  return above.slice(0, Math.max(0, head)).find(isTorn) ?? beside(last, 1).find(isTorn);
 }
 
 const key = (name: string) => name.toLowerCase().replace(/\s+/g, " ").trim();
@@ -258,10 +267,21 @@ const SHORT_UNITS: Readonly<Record<string, string>> = {
   usd: "$",
   eur: "€",
 };
-const sameUnit = (unit: string) => SHORT_UNITS[key(unit)] ?? key(unit);
-/** Whether "Time (seconds, average)" speaks of the unit its values have. */
+const shortUnit = (unit: string) => SHORT_UNITS[key(unit)] ?? key(unit);
+/** "req" is "requests": one is the start of the other, from three letters on. */
+const isSameUnit = (one: string, other: string) => {
+  const [short, long] = [shortUnit(one), shortUnit(other)].sort((a, b) => a.length - b.length);
+  return short === long || (short!.length > 2 && long!.startsWith(short!));
+};
+const perParts = (unit: string) => unit.split(/\s*\/\s*|\s+per\s+/i);
+/** Whether "Time (seconds, average)" or "Load (requests per second)" speaks of the values' unit. */
 const saysUnit = (bracket: string, unit: string) =>
-  [bracket, ...bracket.split(/[\s,;]+/)].some((word) => sameUnit(word) === sameUnit(unit));
+  bracket.split(/[,;]/).some((text) => {
+    const said = perParts(text.trim());
+    return perParts(unit).every((part, index) =>
+      (said[index] ?? "").split(/\s+/).some((word) => isSameUnit(word, part)),
+    );
+  });
 const COUNT = /\b(?:count|counts|number of|no unit|unitless)\b/i;
 
 function bounded(what: string, text: string, max: number): string {
@@ -505,6 +525,8 @@ interface FigureBlock {
   readonly start: number;
   /** The lines of words around it, without those of other blocks. */
   readonly before: ReadonlyArray<string>;
+  /** Of those, the ones since the figure before it. */
+  readonly since: ReadonlyArray<string>;
   readonly after: ReadonlyArray<string>;
 }
 
@@ -544,10 +566,11 @@ function figureBlocks(markdown: string): ReadonlyArray<FigureBlock> {
   close(lines.length);
   const words = (from: number, to: number) =>
     lines.slice(from, to).filter((_, index) => isWords[from + index]);
-  return blocks.map(({ source, start, first, last }) => ({
+  return blocks.map(({ source, start, first, last }, index) => ({
     source,
     start,
     before: words(0, first),
+    since: words((blocks[index - 1]?.last ?? -1) + 1, first),
     after: words(last + 1, lines.length),
   }));
 }
@@ -568,6 +591,7 @@ export interface FigureProblem {
 const HEADLINE = /^\s*(?:#{1,6}\s+\S|\*\*\S|__\S|<h[1-6][\s>])/;
 const isSentence = (line: string) =>
   !/^\s*#{1,6}\s/.test(line) && (line.match(/\p{L}+/gu)?.length ?? 0) >= 3;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
 
 /** What is wrong with the figures of a finished Markdown text: an answer, or a page. */
 export function figureProblems(markdown: string): ReadonlyArray<FigureProblem> {
@@ -576,12 +600,13 @@ export function figureProblems(markdown: string): ReadonlyArray<FigureProblem> {
     const read = readFigure(block.source);
     const figure = index + 1;
     if (read.kind === "refused") return [{ figure, kind: "refused", reason: read.reason }];
-    const headline = block.before.findLastIndex((line) => HEADLINE.test(line));
+    const hasHeadline = block.before.some((line) => HEADLINE.test(line));
+    const near = block.since.slice(block.since.findLastIndex((line) => HEADLINE.test(line)) + 1);
     const isTold =
       block.after.some(isSentence) ||
-      (headline >= 0 && block.before.slice(headline + 1).some(isSentence));
+      (hasHeadline && near.some((line) => isSentence(line) && !LIST_ITEM.test(line)));
     const missing = [
-      ...(headline >= 0 ? [] : ["a heading or a bold first line above it"]),
+      ...(hasHeadline ? [] : ["a heading or a bold first line above it"]),
       ...(isTold ? [] : ["a sentence below it that says what it means"]),
     ];
     return missing.length === 0

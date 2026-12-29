@@ -1185,7 +1185,9 @@ export function figureLatex(figure: PlotFigure): string {
     ...(isBars
       ? ["  ybar, bar width=8pt, enlarge x limits=0.15, ymin=0,"].map((line) =>
           figure.series.some((one) =>
-            one.values.some((value) => value !== null && (value.range?.low ?? value).value < 0),
+            one.values.some(
+              (value) => value !== null && Math.min(value.value, value.range?.low.value ?? 0) < 0,
+            ),
           )
             ? line.replace(" ymin=0,", "")
             : line,

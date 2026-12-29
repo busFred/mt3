@@ -119,7 +119,9 @@ describe("readFigure", () => {
   it.each([
     ["in the middle", "x  A\n1  0\n2  5\n3 6\n4  8", "3 6"],
     ["at the end", "x  A\n1  0\n2  5\n3 6", "3 6"],
-    ["at the start", "x  A\n1 0\n2  5\n3  6", "x  A"],
+    ["at the start", "x  A\n1 0\n2  5\n3  6", "1 0"],
+    ["with units", "x  A\n1  3 s\n2 4 s", "2 4 s"],
+    ["with a range", "x  A\n1  3 (2-4)\n2 4 (3 - 5)", "2 4 (3 - 5)"],
   ])("does not draw a table without its torn line %s", (_, table, line) => {
     expect(reasonOf(`Time.\n\n${table}\n\nAxis: Time (s)`)).toContain(`The line "${line}"`);
   });
@@ -127,10 +129,20 @@ describe("readFigure", () => {
   it.each([
     ["Time (seconds)", "250 ms", 'the unit "ms", but Axis says "seconds"'],
     ["Time (seconds, average)", "250 s", "lines"],
+    ["Load (requests per second)", "3 s", 'the unit "s", but Axis says'],
+    ["Load (requests per second)", "3 req/s", "lines"],
+    ["Time (ms per request)", "3 ms/req", "lines"],
+    ["Memory (MB per chat)", "3 MB", "lines"],
+    ["Runs that pass (percent of all)", "3%", "lines"],
     ["Cost (USD)", "$3", "lines"],
     ["Speed (GB/s)", "3 GB/s", "lines"],
   ])("compares the unit of Axis: %s with %s", (axis, cell, outcome) => {
     expect(reasonOf(withCell(cell).replace(/Axis: .*/, `Axis: ${axis}`))).toContain(outcome);
+  });
+
+  it("reads a caption right above the table", () => {
+    const caption = "Time.  Lower is better.\nAverage of three runs.";
+    expect(reasonOf(`${caption}\nx  A\n1  3\n\nAxis: Time (s)`)).toBe("lines");
   });
 
   it("reads a work list", () => {
@@ -204,7 +216,11 @@ describe("figureProblems", () => {
   it("wants a headline above a figure and a sentence below it", () => {
     expect(figureProblems(`**It is faster**\n\n${block}\n\nI keep that way.`)).toEqual([]);
     expect(figureProblems(`## Speed\n\nI keep that way.\n\n${block}`)).toEqual([]);
-    expect(figureProblems(`I keep that way.\n\n## Speed\n\n${block}`)).toHaveLength(1);
+    for (const text of ["I keep that way.\n\n## Speed", "## Speed\n\n- Run all the tests"])
+      expect(figureProblems(`${text}\n\n${block}`)).toHaveLength(1);
+    expect(figureProblems(`## Speed\n\nI keep that way.\n\n${block}\n\n${block}`)).toMatchObject([
+      { figure: 2, kind: "alone" },
+    ]);
     expect(figureProblems(`Text.\n\n${block}\n\n## Next`)).toEqual([
       {
         figure: 1,

@@ -31,7 +31,8 @@ it("shows a lone value among many missing ones", () => {
 });
 
 it("leaves room in LaTeX for a range below zero", () => {
-  expect(figureLatex(plot("x  A\n1  0.2 (-0.3 to 0.7)", "Kind: bars"))).not.toContain("ymin=0");
+  for (const cell of ["0.2 (-0.3 to 0.7)", "-1 (1-2)"])
+    expect(figureLatex(plot(`x  A\n1  ${cell}`, "Kind: bars"))).not.toContain("ymin=0");
   expect(figureLatex(plot("x  A\n1  0.2 (0.1 to 0.7)", "Kind: bars"))).toContain("ymin=0");
 });
 
