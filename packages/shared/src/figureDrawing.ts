@@ -774,6 +774,7 @@ function drawPlot(
           }),
         );
       let errors = "";
+      let dots = "";
       const marks: FigureElement[] = [];
       one.values.forEach((value, i) => {
         if (value === null) return;
@@ -787,7 +788,10 @@ function drawPlot(
           (spacing >= 3 && (isAlone || value.isEstimate));
         if (isShown)
           marks.push(mark(index, x, y, hasEstimates ? !value.isEstimate : FILLED[index]!));
+        // No line leads to it, so without a dot it could not be seen.
+        else if (isAlone) dots += `M${round(x - 1)} ${round(y)}h2`;
       });
+      if (dots !== "") parts.push(path(dots, { "stroke-width": 2 }));
       if (errors !== "") parts.push(path(errors, { "stroke-width": 0.9 }));
       parts.push(...marks);
     }
@@ -938,7 +942,10 @@ function drawWork(
   const elements: FigureElement[] = [];
   let y = 0;
   for (const row of figure.rows) {
-    elements.push(path(`M0 ${round(y + 0.5)}H${width}`, { stroke: "#c9cdd1", "stroke-width": 1 }));
+    if (y > 0)
+      elements.push(
+        path(`M0 ${round(y + 0.5)}H${width}`, { stroke: "#c9cdd1", "stroke-width": 1 }),
+      );
     let line = y + 20;
     for (const name of wrap(row.name, nameRoom, bold, measure)) {
       elements.push(label(name, 2, line, { "font-weight": 600, "font-size": 13 }));
@@ -961,7 +968,8 @@ function drawWork(
       }),
       label(row.state, left + 15, facts, { "font-size": 13 }),
     );
-    left += (isWide ? stateWidth : 15 + measure(row.state, text)) + (isWide ? gap : 12);
+    const isAligned = isWide || 2 + stateWidth + 12 + doneWidth <= width;
+    left += (isAligned ? stateWidth : 15 + measure(row.state, text)) + (isWide ? gap : 12);
     if (row.done !== null) {
       const share = row.done.total === 0 ? 0 : row.done.count / row.done.total;
       elements.push(
@@ -1176,7 +1184,9 @@ export function figureLatex(figure: PlotFigure): string {
     "  width=\\columnwidth, height=0.62\\columnwidth,",
     ...(isBars
       ? ["  ybar, bar width=8pt, enlarge x limits=0.15, ymin=0,"].map((line) =>
-          figure.series.some((one) => one.values.some((value) => value !== null && value.value < 0))
+          figure.series.some((one) =>
+            one.values.some((value) => value !== null && (value.range?.low ?? value).value < 0),
+          )
             ? line.replace(" ymin=0,", "")
             : line,
         )

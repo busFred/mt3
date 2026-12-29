@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { type PlotFigure, readFigure } from "./figure.ts";
-import { drawFigure, type FigureElement, figureSvg } from "./figureDrawing.ts";
+import { drawFigure, type FigureElement, figureLatex, figureSvg } from "./figureDrawing.ts";
 
 const plot = (table: string, more = "") => {
   const figure = readFigure(`Sizes.\n\n${table}\n\nAxis: Size (MB)\n${more}`);
@@ -20,6 +20,19 @@ it("breaks a line where a value is missing", () => {
   );
   expect(lines).toHaveLength(1);
   expect(lines[0]).toMatch(/^M[^ML]+L[^ML]+M[^ML]+L[^ML]+$/);
+});
+
+it("shows a lone value among many missing ones", () => {
+  const rows = Array.from({ length: 200 }, (_, index) => `${index}  ${index === 5 ? 3 : "-"}`);
+  const { svg } = draw(plot(`x  A\n${rows.join("\n")}`), { width: 400 });
+  expect(elements(svg).some(({ attributes }) => /^M[\d. ]+h2$/.test(String(attributes.d)))).toBe(
+    true,
+  );
+});
+
+it("leaves room in LaTeX for a range below zero", () => {
+  expect(figureLatex(plot("x  A\n1  0.2 (-0.3 to 0.7)", "Kind: bars"))).not.toContain("ymin=0");
+  expect(figureLatex(plot("x  A\n1  0.2 (0.1 to 0.7)", "Kind: bars"))).toContain("ymin=0");
 });
 
 it.each([300, 500])("moves nothing while a position is read, %ipx wide", (width) => {

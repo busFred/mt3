@@ -211,6 +211,25 @@ function findTable(lines: ReadonlyArray<string>): TableLines | null {
   return best;
 }
 
+/** A line of the table that was read as something else: values would be missing without a word. */
+function tornLine(lines: ReadonlyArray<string>, { first, last }: TableLines) {
+  const isTorn = (line: string) =>
+    splitCells(line).length > 1 || isFigureCell(/\S+$/.exec(line.trim())?.[0] ?? "");
+  const beside = (from: number, step: number) => {
+    const found: string[] = [];
+    for (let index = from; (lines[index] ?? "").trim() !== ""; index += step) {
+      const line = lines[index]!;
+      if (isNamed(line) || nameOf(line) !== undefined || isRule(line)) break;
+      found.push(line);
+    }
+    return found;
+  };
+  return (
+    beside(first - 1, -1).find((line) => splitCells(line).length > 1) ??
+    beside(last, 1).find(isTorn)
+  );
+}
+
 const key = (name: string) => name.toLowerCase().replace(/\s+/g, " ").trim();
 const nameEnd = (line: string) => line.search(/:(?=\s|$)/);
 const nameOf = (line: string) => {
@@ -231,7 +250,18 @@ const SHORT_UNITS: Readonly<Record<string, string>> = {
   minutes: "min",
   hours: "h",
   percent: "%",
+  kilobytes: "kb",
+  megabytes: "mb",
+  gigabytes: "gb",
+  degrees: "°",
+  times: "x",
+  usd: "$",
+  eur: "€",
 };
+const sameUnit = (unit: string) => SHORT_UNITS[key(unit)] ?? key(unit);
+/** Whether "Time (seconds, average)" speaks of the unit its values have. */
+const saysUnit = (bracket: string, unit: string) =>
+  [bracket, ...bracket.split(/[\s,;]+/)].some((word) => sameUnit(word) === sameUnit(unit));
 const COUNT = /\b(?:count|counts|number of|no unit|unitless)\b/i;
 
 function bounded(what: string, text: string, max: number): string {
@@ -265,6 +295,11 @@ function read(source: string): Figure {
   if (table === null || table.rows.length < 2)
     return refuse(
       "The table is missing: a line with the names, then lines with numbers, its columns split by two or more spaces.",
+    );
+  const torn = tornLine(lines, table);
+  if (torn !== undefined)
+    return refuse(
+      `The line ${quoted(torn.trim())} beside the table is not split like it; put two or more spaces between its columns, or an empty line around other text.`,
     );
   const head = table.rows[0]!;
   const rows = table.rows.slice(1);
@@ -431,6 +466,10 @@ function read(source: string): Figure {
   if (bracket === undefined && unit === "" && !COUNT.test(axis))
     return refuse(
       `Axis has no unit: write it in brackets, as in "${axis.slice(0, 40)} (seconds)", or "(count)".`,
+    );
+  if (bracket !== undefined && unit !== "" && !saysUnit(bracket, unit))
+    return refuse(
+      `The values have the unit ${quoted(unit)}, but Axis says ${quoted(bracket)}; write both in one unit.`,
     );
   const isCount = bracket === undefined || COUNT.test(bracket) || /\d/.test(bracket);
   return {

@@ -95,14 +95,14 @@ describe("readFigure", () => {
   });
 
   it.each([
-    ["4.5 s (4.2-4.7 s)", "4.5 [4.2 4.7]"],
+    ["4.5 MB (4.2-4.7 MB)", "4.5 [4.2 4.7]"],
     ["4.5 (4.2–4.7)", "4.5 [4.2 4.7]"],
     ["4.5 [4.2, 4.7]", "4.5 [4.2 4.7]"],
     ["-1.2 (-1.5 to -0.9)", "-1.2 [-1.5 -0.9]"],
-    ["-1.2 s (-1.5 s--0.9 s)", "-1.2 [-1.5 -0.9]"],
+    ["-1.2 MB (-1.5 MB--0.9 MB)", "-1.2 [-1.5 -0.9]"],
     ["−1.2 (-1.5--0.9)", "-1.2 [-1.5 -0.9]"],
     ["4.5 ± 0.2", "4.5 [4.3 4.7]"],
-    ["1,234,567 ms", "1234567"],
+    ["1,234,567 MB", "1234567"],
     ["1.5e-7", "1.5e-7"],
     ["~4.5", "~4.5"],
   ])("reads the cell %s", (cell, value) => {
@@ -115,6 +115,23 @@ describe("readFigure", () => {
       expect(reasonOf(withCell(cell))).toContain("is not a number");
     },
   );
+
+  it.each([
+    ["in the middle", "x  A\n1  0\n2  5\n3 6\n4  8", "3 6"],
+    ["at the end", "x  A\n1  0\n2  5\n3 6", "3 6"],
+    ["at the start", "x  A\n1 0\n2  5\n3  6", "x  A"],
+  ])("does not draw a table without its torn line %s", (_, table, line) => {
+    expect(reasonOf(`Time.\n\n${table}\n\nAxis: Time (s)`)).toContain(`The line "${line}"`);
+  });
+
+  it.each([
+    ["Time (seconds)", "250 ms", 'the unit "ms", but Axis says "seconds"'],
+    ["Time (seconds, average)", "250 s", "lines"],
+    ["Cost (USD)", "$3", "lines"],
+    ["Speed (GB/s)", "3 GB/s", "lines"],
+  ])("compares the unit of Axis: %s with %s", (axis, cell, outcome) => {
+    expect(reasonOf(withCell(cell).replace(/Axis: .*/, `Axis: ${axis}`))).toContain(outcome);
+  });
 
   it("reads a work list", () => {
     const figure = readFigure(`Three parts of the work.
