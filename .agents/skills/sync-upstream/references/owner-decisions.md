@@ -510,6 +510,19 @@ and it can be dragged anywhere by its title bar. Expect a passing test:
 vp test run apps/web/src/components/chat/chatCanvasLayout.test.ts -t 'floats like a window'
 ```
 
+**A draft in the list has a red trash button that always shows.** Expect one line:
+
+```bash
+grep -n '<Trash2Icon' apps/web/src/components/sidebar/SidebarDraftBlock.tsx
+```
+
+**An address in the message box is a link,** typed or pasted. Pasted over marked words, it makes them the words of
+the link. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerLinks.browser.test.tsx -t address
+```
+
 **A workspace's name is no part of the title bar:** it stands above the list of its window with "⋯" for Edit
 and Delete, and in the hint of the button that opens a closed list. A suggested name has at most two
 projects, then "a + 3 more". Expect one line each:

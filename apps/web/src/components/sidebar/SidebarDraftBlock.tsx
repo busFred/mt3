@@ -4,7 +4,7 @@ import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitation
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { T, useGT, useMessages, plural, part } from "gt-react";
-import { SquarePenIcon, XIcon } from "lucide-react";
+import { SquarePenIcon, Trash2Icon, XIcon } from "lucide-react";
 import {
   memo,
   useState,
@@ -291,9 +291,18 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                     type="button"
                     aria-label={gt`Discard draft`}
                     onClick={handleDiscard}
-                    className="pointer-events-none inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
+                    className={cn(
+                      "inline-flex cursor-pointer items-center rounded-md bg-transparent px-1",
+                      props.sessionRow
+                        ? "h-5 text-destructive hover:bg-destructive/15 focus-visible:bg-destructive/15"
+                        : "pointer-events-none text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100",
+                    )}
                   >
-                    <XIcon className="size-3" />
+                    {props.sessionRow ? (
+                      <Trash2Icon className="size-3.5" />
+                    ) : (
+                      <XIcon className="size-3" />
+                    )}
                   </button>
                 }
                 label={
