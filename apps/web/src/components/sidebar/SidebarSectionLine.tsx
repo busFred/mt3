@@ -27,7 +27,8 @@ export function SidebarSectionLine() {
 export const SIDEBAR_BAND_CLASS_NAME = "relative -mb-px list-none border-b border-sidebar-border";
 export const SIDEBAR_BAND_TINT_CLASS_NAME = "bg-foreground/9 forced-colors:border";
 /** The row of the session that is open in the chat. */
-export const SIDEBAR_ROW_OPEN_CLASS_NAME = "bg-sidebar-row-open sidebar-row-open-ink";
+export const SIDEBAR_ROW_OPEN_CLASS_NAME =
+  "bg-sidebar-row-open sidebar-row-open-ink hover:bg-sidebar-row-open";
 
 /**
  * The line under a row in the list, drawn over the row's last pixel: room of its own would show the
@@ -65,6 +66,12 @@ export const SIDEBAR_ROW_COLOR_START = {
     content: "-ms-3",
   },
 };
+
+/** A row of an item under a session: a chat, a page, a browser tab, a task. */
+export const SIDEBAR_CHILD_ROW_CLASS_NAME = cn(
+  "relative flex w-full cursor-pointer items-start gap-2 rounded-md py-1.25 ps-4.5 pe-2.5 text-start text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+  SIDEBAR_ROW_COLOR_START.section.surface,
+);
 
 /** A row's piece of the line that runs from a project's arrow to its last row. */
 export function SidebarProjectLine(props: {

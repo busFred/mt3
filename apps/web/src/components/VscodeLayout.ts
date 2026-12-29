@@ -42,6 +42,7 @@ export {
   openInPane,
   openListTab,
   openMachineTerminal,
+  openUpdatePageTab,
   paneIdInUse,
   setTerminalBarOpen,
   showChatInSpace,

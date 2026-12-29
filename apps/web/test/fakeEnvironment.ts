@@ -635,6 +635,8 @@ export function installFakeEnvironment(
     readonly agentFiles?: boolean;
     /** Keeps drafts on a session. */
     readonly sessionDrafts?: boolean;
+    /** Keeps the update pages of sessions. */
+    readonly sessionUpdates?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
@@ -656,6 +658,7 @@ export function installFakeEnvironment(
         ...(options?.everywhereSettings ? { everywhereSettings: true } : {}),
         ...(options?.agentFiles ? { agentFiles: true } : {}),
         ...(options?.sessionDrafts ? { sessionDrafts: true } : {}),
+        ...(options?.sessionUpdates ? { sessionUpdates: true } : {}),
       },
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,

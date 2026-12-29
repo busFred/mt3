@@ -463,6 +463,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
     case "pull-request-list":
     case "issue-list":
     case "scheduled-task-list":
+    case "update-page":
       return null;
   }
 }

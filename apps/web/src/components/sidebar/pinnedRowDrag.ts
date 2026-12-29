@@ -1,6 +1,9 @@
 import type { SensorPoint } from "../Sidebar.pointer";
 
-/** Marks a pinned session's list item with its key, so a drag finds the places between them. */
+/**
+ * Marks a pinned session's list item with its key, so a drag finds the places between them. The
+ * update pages of a session have a mark of their own, as their rows stand between pinned sessions.
+ */
 const ROW = "data-pinned-row";
 const LIFTED = "data-pin-lifted";
 /** The lifted copy, which lies under the pointer. */
@@ -125,7 +128,7 @@ function lift(row: HTMLElement, point: SensorPoint) {
 }
 
 /**
- * Shows a pinned row's drag inside its list: the row under the pointer and a line where it lands.
+ * Shows a row's drag inside its list: the row under the pointer and a line where it lands.
  * Returns the row whose place a release at `point` takes.
  */
 export function showPinnedRowDrag(
@@ -133,9 +136,10 @@ export function showPinnedRowDrag(
   key: string,
   point: SensorPoint,
   canTake: (over: string) => boolean,
+  mark = ROW,
 ): string | null {
-  const rows = [...(list?.querySelectorAll<HTMLElement>(`[${ROW}]`) ?? [])];
-  const own = rows.find((row) => row.getAttribute(ROW) === key);
+  const rows = [...(list?.querySelectorAll<HTMLElement>(`[${mark}]`) ?? [])];
+  const own = rows.find((row) => row.getAttribute(mark) === key);
   if (!own) {
     hidePinnedRowDrag();
     return null;
@@ -145,7 +149,7 @@ export function showPinnedRowDrag(
     lift(own, point);
   }
   if (!lifted) return null;
-  shownAgain = () => void showPinnedRowDrag(list, key, point, canTake);
+  shownAgain = () => void showPinnedRowDrag(list, key, point, canTake, mark);
   const { copy, line, origin, grip } = lifted;
   const boxes = rows.map((row) => row.getBoundingClientRect());
   const left = own.getBoundingClientRect().left - origin.left;
@@ -155,7 +159,7 @@ export function showPinnedRowDrag(
   const shownPart = viewport && shownBox(viewport);
   const y = shownPart ? Math.min(Math.max(point.y, shownPart.top), shownPart.bottom) : point.y;
   const drop = pinnedDropAt(
-    boxes.map(({ top, bottom }, index) => ({ key: rows[index]!.getAttribute(ROW)!, top, bottom })),
+    boxes.map(({ top, bottom }, index) => ({ key: rows[index]!.getAttribute(mark)!, top, bottom })),
     key,
     y,
   );

@@ -137,6 +137,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
+import { installFakeUpdates, updateRow } from "../../test/fakeSessionUpdates";
 import { openApp } from "../../test/openApp";
 import { act, stubGlobal, render } from "../../test/render";
 
@@ -3933,4 +3934,66 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
     box()?.images.map(({ id }) => id),
   );
+});
+
+/** The VS Code layout with one session whose pages are open in the session list. */
+async function openUpdates(name: string, rows: ReadonlyArray<ReturnType<typeof updateRow>>) {
+  await page.viewport(1400, 900);
+  await using stack = new AsyncDisposableStack();
+  const thread = threadWithHistory(name, 1);
+  stack.use(installFakeEnvironment([thread], { sessionUpdates: true }));
+  const updates = stack.use(installFakeUpdates(thread.id, rows));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const { router } = stack.use(await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`));
+  await userEvent.click(page.getByRole("button", { name: /Show items/ }));
+  const heading = page.getByRole("button", { name: /^Updates/ });
+  const list = () =>
+    Array.from(
+      document.querySelectorAll(`[data-sidebar-parent$=":group:updates"]`),
+      (row) => row.textContent,
+    );
+  const opened = stack.move();
+  return {
+    updates,
+    router,
+    heading,
+    list,
+    [Symbol.asyncDispose]: () => opened.disposeAsync(),
+  };
+}
+
+it("lists a session's update pages, settles one, opens it again and puts back a refused move", async () => {
+  await using app = await openUpdates("updates-list", [
+    updateRow("Memory", { mark: "changed" }),
+    updateRow("Start time"),
+  ]);
+  await expect.element(app.heading).toHaveTextContent("Updates21 new");
+  await userEvent.click(app.heading);
+  expect(app.list()).toEqual(["changedMemory", "Start time"]);
+
+  const memory = page.getByRole("button", { name: /Memory$/ });
+  const menuItem = async (item: string) => {
+    await userEvent.click(memory, { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: item }));
+  };
+  await menuItem("Settle");
+  await vi.waitFor(() => expect(app.list()).toEqual(["Start time", "Settled 1"]));
+  await userEvent.click(page.getByRole("button", { name: "Settled 1" }));
+  await menuItem("Open again");
+  await vi.waitFor(() => expect(app.list()).toEqual(["changedMemory", "Start time"]));
+
+  (memory.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+  await vi.waitFor(() => expect(app.updates.moves.at(-1)).toMatchObject({ beforeId: null }));
+  expect(app.list()).toEqual(["Start time", "changedMemory"]);
+  app.updates.refuse();
+  (memory.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+  await expect.element(page.getByText("Could not move the page").first()).toBeVisible();
+  expect(app.updates.moves).toHaveLength(2);
+  expect(app.list()).toEqual(["Start time", "changedMemory"]);
 });

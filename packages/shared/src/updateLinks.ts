@@ -22,7 +22,7 @@ const decodeLink = Schema.decodeUnknownOption(
  * The address of an update page, for a Markdown link. It has a protocol of its own because readers
  * of `t3-thread://`, the phone apps among them, take all that follows the environment as a thread id.
  */
-const updateLinkHref = ({ environmentId, threadId, pageId }: UpdateLink): string =>
+export const updateLinkHref = ({ environmentId, threadId, pageId }: UpdateLink): string =>
   PREFIX + [environmentId, threadId, pageId].map(hostedSegment).join("/");
 
 /** The address as a Markdown link that shows `label`. */

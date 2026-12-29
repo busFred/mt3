@@ -18,6 +18,7 @@ import {
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Option from "effect/Option";
@@ -29,6 +30,7 @@ import {
   ChevronRightIcon,
   CircleDotIcon,
   CircleIcon,
+  FileChartColumnIcon,
   GlobeIcon,
   ListTodoIcon,
   type LucideIcon,
@@ -49,6 +51,7 @@ import { activePreviewSessionsAtom } from "~/previewStateStore";
 import { findLatestTaskList } from "~/session-logic";
 import { previewEnvironment } from "~/state/preview";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { sessionUpdateListsAtom, sessionUpdateRowsAtom } from "~/state/sessionUpdates";
 import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
@@ -65,7 +68,7 @@ import { startSidebarChatDrag } from "../chat/threadContextDrag";
 import { SESSION_ROW_START, type SessionRowPlace } from "./sessionRowStart";
 import {
   SECTION_SEPARATOR_CLASS_NAME,
-  SIDEBAR_ROW_COLOR_START,
+  SIDEBAR_CHILD_ROW_CLASS_NAME,
   SIDEBAR_ROW_OPEN_CLASS_NAME,
   SidebarSectionLine,
 } from "./SidebarSectionLine";
@@ -74,11 +77,13 @@ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { openDiscoveredPort } from "../preview/openDiscoveredPort";
 import { showPreviewTab } from "../preview/showPreviewPopup";
+import { Badge } from "../ui/badge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { resolveSidebarStatusDot, SidebarRowEnd, SidebarRowTitle } from "./SidebarStatusDot";
 import { ThreadTitleInput } from "../ThreadTitleInput";
 import { useSessionChoice } from "./openSessions";
+import { SidebarUpdateRow, useUpdateRows } from "./SidebarUpdateRows";
 import { ThreadSectionsContext } from "./threadSectionsContext";
 import {
   RelativeTimeLabel,
@@ -182,6 +187,13 @@ const sessionTaskStepsAtom = Atom.family((threadKey: string) => {
     return previous && steps && sameItems(previous, steps, sameSessionTaskStep) ? previous : steps;
   });
 });
+const reuseSameKeys = (
+  previous: ReadonlySet<string> | undefined,
+  next: ReadonlySet<string>,
+): ReadonlySet<string> =>
+  previous && previous.size === next.size && [...next].every((key) => previous.has(key))
+    ? previous
+    : next;
 const NO_ITEMS: readonly never[] = [];
 const noItemsAtom = Atom.make(NO_ITEMS);
 const noTaskStepsAtom = Atom.make(null);
@@ -197,15 +209,26 @@ const sessionServersForAtom = Atom.family((scope: string) => {
       : NO_ITEMS,
   );
 });
+// Its own atom, so that a page that changes in some session does not read the other lists again.
+const sessionsWithUpdatesAtom = Atom.make((get): ReadonlySet<string> => {
+  const keys = new Set<string>();
+  for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
+    for (const threadId of get(sessionUpdateListsAtom(environmentId))?.keys() ?? []) {
+      keys.add(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
+    }
+  }
+  return reuseSameKeys(Option.getOrUndefined(get.self<ReadonlySet<string>>()), keys);
+});
 /**
- * The sessions with browser tabs, servers or tasks, keyed by the environment whose servers are
+ * The sessions with browser tabs, servers, tasks or update pages, keyed by the environment whose servers are
  * followed and the session whose detail is loaded. It changes only as a session gains or loses
  * items, so the sidebar knows which rows get controls without following their contents.
  */
 export const sessionItemKeysAtom = Atom.family((scope: string) => {
   const [environmentId, taskSessionKey] = parseSessionScopeKey(scope);
   return Atom.make((get): ReadonlySet<string> => {
-    const keys = new Set(get(sessionBrowserTabsAtom).keys());
+    const keys = new Set(get(sessionsWithUpdatesAtom));
+    for (const key of get(sessionBrowserTabsAtom).keys()) keys.add(key);
     if (environmentId) {
       for (const key of get(sessionServersAtom(EnvironmentId.make(environmentId))).keys()) {
         keys.add(key);
@@ -214,10 +237,7 @@ export const sessionItemKeysAtom = Atom.family((scope: string) => {
     if (taskSessionKey && get(sessionTaskStepsAtom(taskSessionKey))?.length) {
       keys.add(taskSessionKey);
     }
-    const previous = Option.getOrUndefined(get.self<ReadonlySet<string>>());
-    return previous && previous.size === keys.size && [...keys].every((key) => previous.has(key))
-      ? previous
-      : keys;
+    return reuseSameKeys(Option.getOrUndefined(get.self<ReadonlySet<string>>()), keys);
   });
 });
 const disabledSessionChildrenAtom = Atom.make(null);
@@ -281,7 +301,9 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
   const taskSteps =
     useAtomValue(props.tasksLoaded ? sessionTaskStepsAtom(props.sessionKey) : noTaskStepsAtom) ??
     NO_ITEMS;
+  const updateCount = useAtomValue(sessionUpdateRowsAtom(props.sessionKey), countRows);
   const nestedCount =
+    updateCount +
     props.sectionThreadCount +
     props.threads.length +
     props.tasks.length +
@@ -348,6 +370,8 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
   );
 }
 
+const countRows = (rows: readonly unknown[]) => rows.length;
+
 const PAGE_SIZE = 50;
 
 const LABELLED_SECTION_PREFIX = "section:";
@@ -356,11 +380,6 @@ const labelledSectionId = (name: string) => `${LABELLED_SECTION_PREFIX}${name}`;
 
 const threadRowKey = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-
-const CHILD_ROW_CLASS = cn(
-  "relative flex w-full cursor-pointer items-start gap-2 rounded-md py-1.25 ps-4.5 pe-2.5 text-start text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-  SIDEBAR_ROW_COLOR_START.section.surface,
-);
 
 type SessionItemRowProps = {
   rowKey: string;
@@ -454,7 +473,7 @@ function SessionItemRow(props: SessionItemRowProps) {
               onClick={props.disabledReason ? undefined : props.onClick}
               onContextMenu={props.onContextMenu}
               className={cn(
-                CHILD_ROW_CLASS,
+                SIDEBAR_CHILD_ROW_CLASS_NAME,
                 "aria-disabled:cursor-default aria-disabled:opacity-60",
               )}
             />
@@ -469,7 +488,7 @@ function SessionItemRow(props: SessionItemRowProps) {
           data-sidebar-row={props.rowKey}
           data-sidebar-parent={props.groupKey}
           tabIndex={0}
-          className={cn(CHILD_ROW_CLASS, "cursor-default")}
+          className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, "cursor-default")}
         >
           {content}
         </div>
@@ -488,17 +507,56 @@ const KEEPS_OWN_DRAGS = {
   onDrop: stopPropagation,
 };
 
+type SectionProps = {
+  sessionKey: string;
+  sectionKey: string;
+  expanded: boolean;
+  onToggle: () => void;
+  settledOpen: boolean;
+  onToggleSettled: () => void;
+};
+
+const updateRowKey = (row: SessionUpdateRow) => row.id;
+
+/** The pages an agent keeps about the session's topics. It reads them itself, as they change often. */
+function SessionUpdates(props: {
+  sessionKey: string;
+  session: ScopedThreadRef;
+  sectionProps: SectionProps;
+}) {
+  const gt = useGT();
+  const { open, settled, unseen, moveRow } = useUpdateRows(props.sessionKey, props.session);
+  return (
+    <SessionSection
+      {...props.sectionProps}
+      icon={FileChartColumnIcon}
+      label={gt({ context: "pages an agent keeps for the user about a session" })`Updates`}
+      items={open}
+      settledItems={settled}
+      closedTag={
+        unseen > 0 ? (
+          <Badge variant="outline">{gt({
+            context: "how many update pages are new or changed",
+          })`${{ count: unseen }} new`}</Badge>
+        ) : null
+      }
+      itemKey={updateRowKey}
+      renderItem={(row, groupKey) => (
+        <SidebarUpdateRow
+          threadRef={props.session}
+          row={row}
+          groupKey={groupKey}
+          onMove={row.isSettled ? null : moveRow}
+        />
+      )}
+    />
+  );
+}
+
 function LabelledSections(props: {
   sessionKey: string;
   revealKey: string | null;
-  sectionProps: (id: string) => {
-    sessionKey: string;
-    sectionKey: string;
-    expanded: boolean;
-    onToggle: () => void;
-    settledOpen: boolean;
-    onToggleSettled: () => void;
-  };
+  sectionProps: (id: string) => SectionProps;
 }) {
   const { sectionsOf, renderThread } = use(ThreadSectionsContext);
   return sectionsOf(props.sessionKey).map((section) => (
@@ -570,7 +628,7 @@ function SessionThreadRow(props: {
   const dot = resolveSidebarStatusDot({ ...thread, lastVisitedAt }, isUnread);
   if (renaming) {
     return (
-      <div className={CHILD_ROW_CLASS} onPointerDown={stopPropagation}>
+      <div className={SIDEBAR_CHILD_ROW_CLASS_NAME} onPointerDown={stopPropagation}>
         <ThreadTitleInput threadRef={ref} title={thread.title} onDone={() => setRenaming(false)} />
         <SidebarRowEnd dot={dot} />
       </div>
@@ -602,7 +660,7 @@ function SessionThreadRow(props: {
             props.onContextMenu?.(ref, event, { onStartRename: () => setRenaming(true) })
           }
           onKeyDown={props.onContextMenu ? openContextMenuFromKeyboard : undefined}
-          className={cn(CHILD_ROW_CLASS, props.active && SIDEBAR_ROW_OPEN_CLASS_NAME)}
+          className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, props.active && SIDEBAR_ROW_OPEN_CLASS_NAME)}
         />
       }
     >
@@ -664,7 +722,7 @@ function SessionSectionRows<A>(props: {
             data-sidebar-row={`${parentKey}:more`}
             data-sidebar-parent={parentKey}
             onPointerDown={(event) => event.stopPropagation()}
-            className={cn(CHILD_ROW_CLASS, "text-sidebar-muted-foreground")}
+            className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, "text-sidebar-muted-foreground")}
             onClick={() => setLimit(limit + PAGE_SIZE)}
           >{gt`Show ${{ count: more }} more`}</button>
         </li>
@@ -689,6 +747,8 @@ function SessionSection<A>(props: {
   settledItems?: readonly A[];
   badge?: string | undefined;
   badgeClassName?: string | undefined;
+  /** Stands at the end of the heading while the section is closed. */
+  closedTag?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
   settledOpen: boolean;
@@ -724,6 +784,9 @@ function SessionSection<A>(props: {
         {count === null ? null : (
           <span className={cn("text-xs tabular-nums", props.badgeClassName)}>{count}</span>
         )}
+        {expanded || !props.closedTag ? null : (
+          <span className="ms-auto me-1 flex">{props.closedTag}</span>
+        )}
       </button>
       {expanded ? (
         <ul>
@@ -745,7 +808,7 @@ function SessionSection<A>(props: {
                 aria-expanded={settledOpen}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={props.onToggleSettled}
-                className={cn(CHILD_ROW_CLASS, "text-sidebar-muted-foreground")}
+                className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, "text-sidebar-muted-foreground")}
               >
                 <ChevronRightIcon
                   aria-hidden
@@ -864,6 +927,13 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
       )}
     >
       <ul>
+        {session ? (
+          <SessionUpdates
+            sessionKey={props.sessionKey}
+            session={session}
+            sectionProps={sectionProps("updates")}
+          />
+        ) : null}
         {props.sectionThreadCount > 0 ? (
           <LabelledSections
             sessionKey={props.sessionKey}

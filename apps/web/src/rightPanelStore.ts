@@ -5,6 +5,8 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
+import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -37,6 +39,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request-list",
   "issue-list",
   "scheduled-task-list",
+  "update-page",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -132,7 +135,36 @@ export type RightPanelSurface =
       environmentId: string;
       runId: string;
       title: string;
-    };
+    }
+  | UpdatePageSurface;
+
+/** A page an agent keeps about one topic of the session whose panel or tab this is. */
+export type UpdatePageSurface = {
+  id: `update-page:${string}`;
+  kind: "update-page";
+  pageId: SessionUpdateId;
+  /** Its name in the session list; empty until a page opened by a link is read. */
+  name: string;
+  tabMode?: "preview";
+};
+
+export const updatePageSurfaceId = (pageId: string): UpdatePageSurface["id"] =>
+  `update-page:${pageId}`;
+
+const isSessionUpdateId = Schema.is(SessionUpdateId);
+
+/** A saved page's surface with its id rebuilt, or null when it names no page. */
+export function decodeUpdatePageSurface(surface: object): UpdatePageSurface | null {
+  const { pageId, name, tabMode } = surface as Record<string, unknown>;
+  if (!isSessionUpdateId(pageId) || typeof name !== "string") return null;
+  return {
+    id: updatePageSurfaceId(pageId),
+    kind: "update-page",
+    pageId,
+    name,
+    ...(tabMode === "preview" ? { tabMode } : {}),
+  };
+}
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -223,7 +255,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "workflow-run"
+      | "update-page"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -265,6 +304,18 @@ interface RightPanelStoreState {
     keepSource?: boolean,
   ) => void;
   openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
+  /** Opens a page of `ref`'s session; without a name, the one an open tab has stays. */
+  openUpdatePage: (
+    ref: ScopedThreadRef,
+    page: { readonly id: SessionUpdateId; readonly name?: string | undefined },
+    tabMode?: FileTabMode,
+  ) => void;
+  /** Keeps a previewed page, or gives a page opened by a link the name it has. */
+  updateUpdatePage: (
+    ref: ScopedThreadRef,
+    surfaceId: string,
+    change: { readonly keep: true } | { readonly name: string },
+  ) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
     target: {
@@ -368,6 +419,7 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "workflow-run"
+    | "update-page"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -404,6 +456,11 @@ export function isPreviewFileSurface(
     surface.kind === "file" && surface.tabMode === "preview" && surface.attachment === undefined
   );
 }
+
+/** Whether its tab makes way for the next preview: a file or an update page nobody kept yet. */
+export const isPreviewSurface = (surface: RightPanelSurface): boolean =>
+  isPreviewFileSurface(surface) ||
+  (surface.kind === "update-page" && surface.tabMode === "preview");
 
 // Workspace entry paths use '/', including on Windows.
 function normalizeWorkspaceFilePath(requestedPath: string): string {
@@ -875,6 +932,10 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
                     if (surface.kind === "linked-thread") {
                       const decoded = decodeLinkedThreadSurface(surface);
+                      return decoded === null ? [] : [decoded];
+                    }
+                    if (surface.kind === "update-page") {
+                      const decoded = decodeUpdatePageSurface(surface);
                       return decoded === null ? [] : [decoded];
                     }
                     if (
@@ -1456,6 +1517,47 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             surfaces: current.surfaces.map((surface) =>
               surface.id === existing.id ? kept : surface,
             ),
+          }));
+        }),
+      openUpdatePage: (ref, { id, name }, tabMode = "kept") =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surfaceId = updatePageSurfaceId(id);
+            const existing = current.surfaces.find(
+              (entry): entry is UpdatePageSurface => entry.id === surfaceId,
+            );
+            const preview = tabMode === "preview" && (!existing || existing.tabMode === "preview");
+            const surface: UpdatePageSurface = {
+              id: surfaceId,
+              kind: "update-page",
+              pageId: id,
+              name: name ?? existing?.name ?? "",
+              ...(preview ? { tabMode: "preview" } : {}),
+            };
+            return {
+              ...current,
+              isOpen: true,
+              activeSurfaceId: surfaceId,
+              surfaces: existing
+                ? current.surfaces.map((entry) => (entry === existing ? surface : entry))
+                : [...current.surfaces, surface],
+            };
+          }),
+        ),
+      updateUpdatePage: (ref, surfaceId, change) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(rightPanelHostRef(ref));
+          const existing = state.byThreadKey[threadKey]?.surfaces.find(
+            (surface): surface is UpdatePageSurface => surface.id === surfaceId,
+          );
+          if (!existing) return state;
+          const { tabMode, ...kept } = existing;
+          if ("name" in change ? change.name === existing.name : tabMode === undefined)
+            return state;
+          const next = "name" in change ? { ...existing, name: change.name } : kept;
+          return automaticUpdate(state, threadKey, (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((surface) => (surface === existing ? next : surface)),
           }));
         }),
       settleFileReveal: (ref, requestedPath, revealRequestId) =>

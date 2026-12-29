@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
@@ -34,9 +35,11 @@ import {
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { readLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime, readThreadPreviewState } from "../previewStateStore";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
 import { useEnvironmentSupportsServerBrowser } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
+import { sessionUpdateRowsAtom } from "../state/sessionUpdates";
 import { holdTabRows, readShownTabs } from "../tabFront";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { paneWindowIdOf, threadPopoutsSupported } from "../threadPopoutStore";
@@ -46,6 +49,7 @@ import { previewBridge } from "./preview/previewBridge";
 import { previewTabIdOf, tabMuteMenuItem } from "./RightPanelTabs";
 import { useAddBrowserTab } from "./toolTab/useAddBrowserTab";
 import { useToolSurface } from "./toolTab/toolTabLabel";
+import { useUpdatePageMenu } from "./updatePage/useUpdatePageMenu";
 import { useToolThread } from "./toolTab/ToolTabView";
 
 type TabMenuEntry = Omit<ContextMenuItem, "id" | "children"> & {
@@ -203,8 +207,17 @@ export function useToolTabMenuEntries(pane: ChatPane, tab: ToolTab, onRename: ()
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
   const serverBrowser = useEnvironmentSupportsServerBrowser(threadRef.environmentId);
   const browserMenu = useFileBrowserMenu(threadRef.environmentId, threadRef);
+  const { readMenu: readPageMenu } = useUpdatePageMenu(threadRef);
   return async (): Promise<ReadonlyArray<TabMenuEntry>> => {
     switch (surface?.kind) {
+      case "update-page": {
+        const row = appAtomRegistry
+          .get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)))
+          .find(({ id }) => id === surface.pageId);
+        if (row === undefined) return [];
+        const { items, run } = readPageMenu(row, "tab");
+        return menuEntriesOf(items, run);
+      }
       case "device":
         return [{ label: gt`Rename`, run: onRename }];
       case "file": {

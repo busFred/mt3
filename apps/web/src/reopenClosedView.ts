@@ -180,6 +180,9 @@ function reopenPanelTab(
     case "linked-thread":
       panels.openLinkedThread(ref, surface);
       break;
+    case "update-page":
+      panels.openUpdatePage(ref, { id: surface.pageId, name: surface.name });
+      break;
     case "workflow-run":
       return false;
     default:

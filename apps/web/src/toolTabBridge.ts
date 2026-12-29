@@ -58,6 +58,7 @@ import { previewMiniPlayerSourceKey, usePreviewMiniPlayerStore } from "./preview
 import { setActivePreviewTab } from "./previewStateStore";
 import {
   isPreviewFileSurface,
+  isPreviewSurface,
   ISSUES_PANEL_REF,
   PULL_REQUESTS_PANEL_REF,
   type RightPanelSurface,
@@ -153,8 +154,7 @@ export function followPanelChange(
     pane.tabs.filter(
       (tab): tab is ToolTab => tab.kind === "tool" && scopedThreadKey(tab.threadRef) === threadKey,
     );
-  const modeOf = (surface: RightPanelSurface) =>
-    isPreviewFileSurface(surface) ? "preview" : "pinned";
+  const modeOf = (surface: RightPanelSurface) => (isPreviewSurface(surface) ? "preview" : "pinned");
   const wasThere = (surface: RightPanelSurface) =>
     before.surfaces.some((entry) => entry.id === surface.id);
 
@@ -188,7 +188,7 @@ export function followPanelChange(
   }
   for (const surface of after.surfaces) {
     const old = before.surfaces.find((entry) => entry.id === surface.id);
-    if (old && isPreviewFileSurface(old) && !isPreviewFileSurface(surface)) {
+    if (old && isPreviewSurface(old) && !isPreviewSurface(surface)) {
       next = pinChatTab(next, toolTab(surface));
     }
   }
@@ -422,7 +422,7 @@ export function placeSavedPanel(
       fromPaneId,
       size,
       holdsFiles: () => false,
-      mode: isPreviewFileSurface(surface) ? "preview" : "pinned",
+      mode: isPreviewSurface(surface) ? "preview" : "pinned",
       reveal: "none",
     });
     paneId ??= findChatPane(next, tab)!.id;

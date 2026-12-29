@@ -41,6 +41,7 @@ import {
   paneWindowSpace,
   paneTabWindows,
   pinChatTab,
+  placeToolTab,
   reconcilePromotedChatPanes,
   removeChatPane,
   removeChatTab,
@@ -81,8 +82,10 @@ import {
 import { isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
 import { readThreadPreviewState } from "./previewStateStore";
 import {
+  type FileTabMode,
   type RightPanelSurface,
   selectThreadRightPanelState,
+  updatePageSurfaceId,
   useRightPanelStore,
 } from "./rightPanelStore";
 import { mSource as m } from "gt-react";
@@ -136,6 +139,13 @@ function chatPaneRoute(target: ThreadRouteTarget) {
         params: buildThreadRouteParams(target.threadRef),
       };
 }
+
+/** The tab of an update page, whether or not it is open. */
+export const updatePageTab = (threadRef: ScopedThreadRef, pageId: string): ToolTab => ({
+  kind: "tool",
+  threadRef,
+  surfaceId: updatePageSurfaceId(pageId),
+});
 
 const hasNoChat = (tab: PaneTab) => tab.kind === "tool" && hasNoThread(tab.threadRef);
 
@@ -438,6 +448,66 @@ export function openListTab(
   return mainRouter ? showPaneTab(mainRouter, tab, { windowId }) : Promise.resolve();
 }
 
+/** How a click opens an update page: as a preview, to stay, or in a group beside the one in use. */
+export type UpdatePageOpenMode = FileTabMode | "side";
+
+/** The group beside the one in use, a new one if there is none. Null without room for it. */
+function paneToTheSide(tab: ToolTab, windowId: number): number | null {
+  const layout = currentChatPaneLayout(windowId);
+  const size = chatPaneGridSize(windowId);
+  const placed = placeToolTab(layout, tab, { size, holdsFiles: () => false });
+  const paneId = findChatPane(placed, tab)?.id ?? null;
+  if (paneId === layout.focusedPaneId) {
+    reportSplitUnavailable();
+    return null;
+  }
+  if (chatPanes(layout.root).some(({ id }) => id === paneId)) return paneId;
+  const split = splitChatPane(layout, layout.focusedPaneId, null, "right", size);
+  updateChatPaneLayout(() => split, windowId);
+  return split.focusedPaneId;
+}
+
+/** Opens an update page in `windowId`, or shows it where the window's space has it. */
+export function openUpdatePageTab(
+  threadRef: ScopedThreadRef,
+  page: Parameters<ReturnType<typeof useRightPanelStore.getState>["openUpdatePage"]>[1],
+  mode: UpdatePageOpenMode,
+  windowId = paneWindowInUse(),
+) {
+  if (!mainRouter) return;
+  const tab = updatePageTab(threadRef, page.id);
+  const isOpen = findPaneTabWindow(currentPaneLayouts(), tab, windowId) !== undefined;
+  const paneId = mode === "side" && !isOpen ? paneToTheSide(tab, windowId) : paneIdInUse(windowId);
+  if (paneId === null) return;
+  openInPane(paneId, threadRef, () =>
+    useRightPanelStore
+      .getState()
+      .openUpdatePage(threadRef, page, mode === "preview" ? "preview" : "kept"),
+  );
+  if (
+    mode === "side" &&
+    isOpen &&
+    focusedChatPane(currentChatPaneLayout(windowId))?.id === paneId
+  ) {
+    const toSide = readTabToSide(tab);
+    if (toSide && !toSide.disabled) toSide.run();
+  }
+  // Another page of the main window can be on screen, which hides the groups.
+  void showPaneTab(mainRouter, tab, { windowId });
+}
+
+/** Whether "Open to the side" can do something for an update page. */
+export function canOpenUpdatePageToSide(tab: ToolTab, windowId: number) {
+  const layout = currentChatPaneLayout(windowId);
+  if (findPaneTabWindow(currentPaneLayouts(), tab, windowId) !== undefined)
+    return readTabToSide(tab)?.disabled === false;
+  const placed = placeToolTab(layout, tab, {
+    size: chatPaneGridSize(windowId),
+    holdsFiles: () => false,
+  });
+  return findChatPane(placed, tab)?.id !== layout.focusedPaneId;
+}
+
 /** Whether the group in use of a window shows this list. */
 export function isListInFront(windowId: number, kind: ListTabKind) {
   const layouts = useChatPaneStore.getState();
@@ -447,6 +517,11 @@ export function isListInFront(windowId: number, kind: ListTabKind) {
     chatTabKey({ kind: "tool", threadRef, surfaceId: kind })
   );
 }
+
+/** Whether the group in use of a window shows this update page. */
+export const updatePageInFront = (windowId: number, threadRef: ScopedThreadRef, pageId: string) =>
+  focusedChatPane(windowPaneLayout(useChatPaneStore.getState(), windowId))?.activeTabKey ===
+  chatTabKey(updatePageTab(threadRef, pageId));
 
 /** Where the terminals at the bottom of a window are kept. */
 const windowTerminalBar = (windowId: number): ScopedThreadRef =>
@@ -805,6 +880,8 @@ export function keepChatPaneTab(target: PaneTab, from = paneWindowInUse()) {
     const surface = readToolSurface(target);
     if (surface?.kind === "file")
       useRightPanelStore.getState().keepFile(target.threadRef, surface.relativePath);
+    if (surface?.kind === "update-page")
+      useRightPanelStore.getState().updateUpdatePage(target.threadRef, surface.id, { keep: true });
     return;
   }
   const chat = resolvedChatTarget(target);
