@@ -368,7 +368,7 @@ function FolderRow({
               <button
                 key={entry.fullPath}
                 type="button"
-                className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-start text-sm outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-start text-sm outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:min-h-11"
                 onClick={() => onChange(appendBrowsePathSegment(browse.directoryPath, entry.name))}
               >
                 <FolderIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />

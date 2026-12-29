@@ -133,7 +133,7 @@ function VisibleRow({
       className={cn(
         // Named for buttons that show on hover.
         "group/row @container/settings-row relative flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-1 outline-none",
-        "min-h-8.75 pointer-coarse:min-h-11",
+        "min-h-8.75 finger:min-h-11",
         // The mark of a row a link or search went to, drawn a little outside its text.
         "before:pointer-events-none before:absolute before:-inset-x-2 before:inset-y-0 before:rounded-xl data-marked:before:animate-settings-mark motion-reduce:data-marked:before:animate-none motion-reduce:data-marked:focus:before:ring-2 motion-reduce:data-marked:focus:before:ring-primary/70 motion-reduce:data-marked:focus:before:ring-inset",
         indent && "ps-6",
@@ -178,7 +178,7 @@ function VisibleRow({
             {control}
           </div>
           {/* Each column is there only on a page that uses it, and then controls line up. */}
-          <div className="hidden shrink-0 group-has-data-row-more/settings-page:flex pointer-coarse:group-has-data-row-info/settings-page:flex">
+          <div className="hidden shrink-0 group-has-data-row-more/settings-page:flex finger:group-has-data-row-info/settings-page:flex">
             <div
               data-row-more={more ? "" : undefined}
               className="hidden w-6 justify-center group-has-data-row-more/settings-page:flex"
@@ -187,7 +187,7 @@ function VisibleRow({
             </div>
             <div
               data-row-info={shownHelp ? "" : undefined}
-              className="hidden w-6 justify-center pointer-coarse:group-has-data-row-info/settings-page:flex"
+              className="hidden w-6 justify-center finger:group-has-data-row-info/settings-page:flex"
             >
               {shownHelp ? <InfoTip label={gt`More about it`} info={shownHelp} /> : null}
             </div>

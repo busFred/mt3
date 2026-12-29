@@ -27,7 +27,7 @@ export function FoldedRows({
         type="button"
         aria-expanded={open}
         data-slot="setting-list-row"
-        className="flex h-8.75 w-full cursor-pointer items-center border-b border-border px-1.5 text-start text-sm outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
+        className="flex h-8.75 w-full cursor-pointer items-center border-b border-border px-1.5 text-start text-sm outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:h-11"
         onClick={() => setOpen(!open)}
       >
         <ChevronRightIcon
@@ -120,7 +120,7 @@ export function ListRow({
         "flex w-full items-center border-b border-border px-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         indent && "ps-11",
         onOpen
-          ? "h-8.75 has-[[data-slot=setting-list-row-open]:hover]:bg-foreground/6 pointer-coarse:h-11"
+          ? "h-8.75 has-[[data-slot=setting-list-row-open]:hover]:bg-foreground/6 finger:h-11"
           : "min-h-8.75 py-1",
       )}
     >
@@ -133,7 +133,7 @@ export function ListRow({
           type="button"
           aria-expanded={expanded}
           aria-label={gt`What belongs to it`}
-          className="-ms-1.5 flex h-full shrink-0 cursor-pointer items-center ps-1.5 pe-1 outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pe-3"
+          className="-ms-1.5 flex h-full shrink-0 cursor-pointer items-center ps-1.5 pe-1 outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:pe-3"
           onClick={() => setExpanded(!expanded)}
         >
           <ChevronRightIcon

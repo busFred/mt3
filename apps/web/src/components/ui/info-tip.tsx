@@ -42,7 +42,7 @@ export function InfoTip({
   readonly info: InfoPoints;
 }) {
   return (
-    <span className="hidden shrink-0 pointer-coarse:flex">
+    <span className="hidden shrink-0 finger:flex">
       <Popover>
         <PopoverTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={label} />}>
           <InfoIcon />

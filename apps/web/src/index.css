@@ -39,6 +39,16 @@
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
 @custom-variant wco (&:is(.wco, .wco *));
 
+/* Room for a finger. Windows calls a folded laptop a tablet also while its mouse is in use, and
+   the page must not change its size under the mouse. */
+@custom-variant finger {
+  @media (pointer: coarse) {
+    &:not([data-mouse-in-use] *) {
+      @slot;
+    }
+  }
+}
+
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
 @custom-variant any-hover {
   @media (any-hover: hover) {

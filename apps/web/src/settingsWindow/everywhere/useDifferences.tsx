@@ -91,7 +91,7 @@ export function useDifferences({
             render={
               <button
                 type="button"
-                className="block max-w-full cursor-pointer truncate rounded-sm text-start text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+                className="block max-w-full cursor-pointer truncate rounded-sm text-start text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:min-h-11"
                 onClick={() => setOpen(true)}
               />
             }

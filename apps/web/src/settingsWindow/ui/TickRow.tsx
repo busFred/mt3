@@ -37,7 +37,7 @@ export function TickRow({
       info={info}
       data-slot="setting-tick-row"
       className={cn(
-        "flex min-h-8.75 w-full items-center border-b border-border px-1.5 text-sm pointer-coarse:min-h-11",
+        "flex min-h-8.75 w-full items-center border-b border-border px-1.5 text-sm finger:min-h-11",
         !disabled && "hover:bg-foreground/6",
         indent && "ps-6",
       )}

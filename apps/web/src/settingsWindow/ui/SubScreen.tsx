@@ -30,7 +30,7 @@ export function SubScreen({
     <>
       <button
         type="button"
-        className="mb-1.5 flex max-w-full cursor-pointer items-center gap-0.5 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+        className="mb-1.5 flex max-w-full cursor-pointer items-center gap-0.5 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:min-h-11"
         onClick={back}
       >
         <ChevronLeftIcon aria-hidden className="size-3.5 shrink-0 rtl:rotate-180" />

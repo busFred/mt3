@@ -79,7 +79,8 @@ export function FrameBarRow() {
       <BackButton />
       <SidebarThreadUndoNotice />
       <StatusText />
-      <li aria-hidden className="ms-auto" />
+      {/* Takes back one of the two gaps beside it. */}
+      <li aria-hidden className="ms-auto -me-1" />
       <PinListButton />
       <TerminalButton along="row" />
     </SidebarMenu>

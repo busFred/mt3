@@ -305,7 +305,7 @@ export function ModelsInPicker({
 }
 
 const MODEL_ROW =
-  "flex h-7 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-foreground/6 pointer-coarse:h-11";
+  "flex h-7 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-foreground/6 finger:h-11";
 
 function ModelName({
   model,

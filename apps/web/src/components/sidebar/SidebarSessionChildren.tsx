@@ -675,6 +675,9 @@ function SessionSectionRows<A>(props: {
 
 // Over the line beside it, so that a level is as far in as in the list itself.
 const SECTION_ITEM_CLASS = cn("-ms-px", SECTION_SEPARATOR_CLASS_NAME);
+/** A line above each heading but the first, which stands under the session's own line. */
+const SECTION_HEADING_CLASS =
+  "relative not-first:before:pointer-events-none not-first:before:absolute not-first:before:inset-x-0 not-first:before:top-0 not-first:before:z-10 not-first:before:border-t not-first:before:border-sidebar-border";
 
 /** One heading under a session with its rows, and the settled ones folded into a last line. */
 function SessionSection<A>(props: {
@@ -702,7 +705,7 @@ function SessionSection<A>(props: {
   const settledKey = `${sectionKey}:settled`;
   const count = props.badge ?? (items.length > 0 ? items.length : null);
   return (
-    <li>
+    <li className={SECTION_HEADING_CLASS}>
       <button
         type="button"
         data-sidebar-row={sectionKey}

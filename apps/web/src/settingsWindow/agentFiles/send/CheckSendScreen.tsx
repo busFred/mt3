@@ -404,7 +404,7 @@ function FileRow({
   const id = useId();
   const { newCommits } = file;
   return (
-    <div className="flex min-h-8.75 items-center gap-2.25 border-b border-border px-1 py-1 text-sm pointer-coarse:min-h-11">
+    <div className="flex min-h-8.75 items-center gap-2.25 border-b border-border px-1 py-1 text-sm finger:min-h-11">
       <Checkbox
         id={id}
         checked={checked}

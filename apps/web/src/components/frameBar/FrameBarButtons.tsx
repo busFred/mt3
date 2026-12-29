@@ -130,7 +130,8 @@ function BarButton({
     />
   );
   return (
-    <SidebarMenuItem className="shrink-0">
+    // In a narrow list the buttons of the row give way evenly, so that the last one stays inside.
+    <SidebarMenuItem className={cn(along === "row" ? "min-w-6 shrink *:max-w-full" : "shrink-0")}>
       <SharedTooltipTrigger
         render={render ? render(button) : button}
         label={label}
@@ -217,7 +218,7 @@ function UsageButton({ along }: { readonly along: Along }) {
   const [hidden] = useHiddenNavigationEntries();
   if (hidden.includes("usage")) return null;
   return (
-    <SidebarMenuItem className="shrink-0">
+    <SidebarMenuItem className={cn(along === "row" ? "min-w-6 shrink *:max-w-full" : "shrink-0")}>
       <UsageLimitsHover
         side={along === "column" ? "right" : undefined}
         onOpenChange={(open) => setPopup("usage", open)}

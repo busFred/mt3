@@ -53,6 +53,7 @@ import {
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
+import { syncMouseInUseAttribute } from "./lib/mouseInUse";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
   syncDocumentElectronPlatformClasses,
@@ -254,6 +255,7 @@ export function startAppServices(): AppRouter {
   }
 
   syncDocumentPinchZoomAttribute();
+  syncMouseInUseAttribute(window);
   installDesktopPasteAsText(window.desktopBridge, window);
   guardDomAgainstPageTranslation();
   keepSelectAllInFields();

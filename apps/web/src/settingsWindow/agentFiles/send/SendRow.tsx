@@ -92,7 +92,7 @@ function SendRowView({
       ) : (
         <button
           type="button"
-          className="min-w-0 cursor-pointer truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+          className="min-w-0 cursor-pointer truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:min-h-11"
           onClick={onShow}
         >
           {send.phase === "sending" ? (

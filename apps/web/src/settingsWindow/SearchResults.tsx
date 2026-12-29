@@ -190,7 +190,7 @@ function ResultGroup({
     <div className={cn("mt-5", ifRows && "hidden has-data-[slot=setting-row]:block")}>
       <button
         type="button"
-        className="flex max-w-full cursor-pointer items-center gap-1 rounded-sm text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+        className="flex max-w-full cursor-pointer items-center gap-1 rounded-sm text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:min-h-11"
         onClick={onOpen}
       >
         {group.name === page.name ? null : (

@@ -343,7 +343,7 @@ function TreeRowButton({
           aria-current={
             document !== undefined && document.key === tabs.current ? "true" : undefined
           }
-          className="flex w-full cursor-pointer items-center gap-1 rounded-sm px-1.25 py-0.75 text-start whitespace-nowrap outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-disabled:cursor-default aria-disabled:text-muted-foreground aria-[current=true]:bg-foreground/12 forced-colors:aria-[current=true]:outline-2 forced-colors:aria-[current=true]:outline-solid forced-colors:aria-[current=true]:-outline-offset-2 pointer-coarse:min-h-11"
+          className="flex w-full cursor-pointer items-center gap-1 rounded-sm px-1.25 py-0.75 text-start whitespace-nowrap outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-disabled:cursor-default aria-disabled:text-muted-foreground aria-[current=true]:bg-foreground/12 forced-colors:aria-[current=true]:outline-2 forced-colors:aria-[current=true]:outline-solid forced-colors:aria-[current=true]:-outline-offset-2 finger:min-h-11"
           style={{ paddingInlineStart: 5 + row.depth * 13 }}
           onContextMenu={(event) => void showMenu(event)}
           onClick={() => {
@@ -379,7 +379,7 @@ function TreeRowButton({
         <button
           type="button"
           aria-label={gt`Delete ${{ name: removal.name }}`}
-          className="absolute end-1 top-0.75 flex size-4.5 cursor-pointer items-center justify-center rounded-sm bg-background text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:top-0 pointer-coarse:h-11 pointer-coarse:w-9 pointer-coarse:opacity-100"
+          className="absolute end-1 top-0.75 flex size-4.5 cursor-pointer items-center justify-center rounded-sm bg-background text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:top-0 finger:h-11 pointer-coarse:w-9 pointer-coarse:opacity-100"
           onClick={() => onRemove?.(removal)}
         >
           <Trash2Icon aria-hidden className="size-3" />
@@ -456,7 +456,7 @@ function TabButton({
         <button
           type="button"
           aria-pressed={selected}
-          className="cursor-pointer py-1.5 ps-2.5 pe-1 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+          className="cursor-pointer py-1.5 ps-2.5 pe-1 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:min-h-11"
           onClick={onSelect}
         >
           {label}
@@ -465,7 +465,7 @@ function TabButton({
       <button
         type="button"
         aria-label={unsaved ? gt`Close, with unsaved changes` : gt`Close`}
-        className="flex size-4.5 cursor-pointer items-center justify-center rounded-sm outline-none hover:bg-foreground/12 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:size-8"
+        className="flex size-4.5 cursor-pointer items-center justify-center rounded-sm outline-none hover:bg-foreground/12 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset finger:size-8"
         onClick={onClose}
       >
         {unsaved ? (
