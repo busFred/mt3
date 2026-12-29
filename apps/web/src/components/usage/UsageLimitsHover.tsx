@@ -386,7 +386,7 @@ function UsageWindow({ window }: { window: HoverWindow }) {
             ? gt`${{ label }} · ${{ used }}% used`
             : gt`${{ label }} · ${{ remaining: remaining ?? 100 - used }}% left`}
       </p>
-      <div className="flex h-1 gap-px">
+      <div className="flex h-1 gap-2">
         {window.segments.map(({ key, used, expired, evenPace }) => (
           <span
             key={key}
