@@ -1,4 +1,7 @@
-import { chatTabKey, type PaneTab } from "./chatPaneLayout.logic";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+
+import { chatTabKey, type ChatPane, isSmallTab, type PaneTab } from "./chatPaneLayout.logic";
 
 /** The tabs as their row shows them: those that wait for the user first, the rest as stored. */
 export function tabsWithFront(
@@ -22,6 +25,25 @@ export const nextTabFront = (input: {
   readonly front: readonly string[];
 }): readonly string[] =>
   input.waiting.filter((key) => key !== input.activeTabKey || input.front.includes(key));
+
+/** The small tabs whose chats wait for nothing any more. A chat that is not loaded yet can still. */
+export function smallTabsWithoutWait(
+  pane: ChatPane,
+  waiting: readonly string[],
+  threads: readonly Pick<EnvironmentThreadShell, "environmentId" | "id">[],
+): string[] {
+  const small = pane.tabs.filter((tab) => {
+    const key = chatTabKey(tab);
+    return isSmallTab(pane, key) && !waiting.includes(key);
+  });
+  if (small.length === 0) return [];
+  const loaded = new Set(
+    threads.map(({ environmentId, id }) => scopedThreadKey(scopeThreadRef(environmentId, id))),
+  );
+  return small.flatMap((tab) =>
+    tab.kind === "server" && loaded.has(scopedThreadKey(tab.threadRef)) ? [chatTabKey(tab)] : [],
+  );
+}
 
 const MAX_STUCK_TABS = 3;
 

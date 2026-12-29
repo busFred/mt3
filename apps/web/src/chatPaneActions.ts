@@ -24,6 +24,8 @@ import {
   focusChatPane,
   focusedChatPane,
   isChatTab,
+  isOnlyOpenTab,
+  isSmallTab,
   keepLastChatPane,
   keepWindowPane,
   lastFocusedChatTab,
@@ -48,6 +50,7 @@ import {
   reopenPaneTab,
   resolvePromotedChatTarget,
   setWindowPaneLayout,
+  shrinkPaneTab,
   splitChatPane,
   toggleExpandedChatPane,
   windowPaneLayout,
@@ -65,6 +68,7 @@ import { agentControlledBrowserCloseConfirmation } from "./components/ChatView.l
 import { placeInDrawer, startDefaultTerminal } from "./components/terminal/drawerTerminals";
 import { newTerminalId } from "./components/terminal/openTerminals";
 import { toastManager } from "./components/ui/toast";
+import { isTabWaiting } from "./components/WaitingTabs";
 import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
 import { getClientSettings } from "./hooks/useSettings";
@@ -792,15 +796,17 @@ export function isChatOpenInPanes(threadRef: ScopedThreadRef) {
 }
 
 /**
- * Whether the URL names a chat that is not the one in use: one that was closed, which stays there
- * while the main window's group is empty, or one behind the tab with every scheduled task.
+ * Whether the URL names a chat that is not the one in use: one that was closed or is small, which
+ * stays there while the main window's group shows none, or one behind the tab with every scheduled task.
  */
 export function isRouteChatAside(target: ThreadRouteTarget) {
   if (isListInFront(MAIN_PANE_WINDOW, "scheduled-task-list")) return true;
   const { layout } = useChatPaneStore.getState();
+  const chat = resolvedChatTarget(target);
+  const owner = findChatPane(layout, chat);
   return (
-    focusedChatPane(layout)?.tabs.length === 0 &&
-    findChatPane(layout, resolvedChatTarget(target)) === undefined
+    focusedChatPane(layout)?.activeTabKey === null &&
+    (owner === undefined || isSmallTab(owner, chatTabKey(chat)))
   );
 }
 
@@ -880,7 +886,8 @@ export function readTabToSide(tab: PaneTab) {
   if (!pane) return null;
   return {
     disabled:
-      pane.tabs.length < 2 || !canAddChatPane(layout, pane.id, "right", chatPaneGridSize(windowId)),
+      isOnlyOpenTab(pane, chatTabKey(target)) ||
+      !canAddChatPane(layout, pane.id, "right", chatPaneGridSize(windowId)),
     run: () => dropChatPaneTab(target, { paneId: pane.id, direction: "right" }),
   };
 }
@@ -1412,7 +1419,10 @@ async function navigateAfterClose(
   for (const pane of focused ? [focused, ...panes.filter((pane) => pane !== focused)] : panes) {
     for (const tab of [
       activeChatTab(pane),
-      ...pane.tabs.filter((tab) => chatTabKey(tab) !== pane.activeTabKey),
+      ...pane.tabs.filter((tab) => {
+        const key = chatTabKey(tab);
+        return key !== pane.activeTabKey && !isSmallTab(pane, key);
+      }),
     ]) {
       if (!isChatTab(tab)) continue;
       const target = resolvedChatTarget(tab);
@@ -1427,11 +1437,26 @@ async function navigateAfterClose(
   return route === null || !closedKeys.has(chatTabKey(route));
 }
 
-/** Closes chats the user is not looking at any more, keeping their places. */
-function closeHiddenChats(paneId: number, tabs: ReadonlyArray<PaneTab>) {
+/**
+ * Closes chats the user is not looking at any more, keeping their places. One that waits for the
+ * user becomes small instead, unless the user is `done` with it.
+ */
+function closeHiddenChats(paneId: number, tabs: ReadonlyArray<PaneTab>, done = false) {
   const windowId = paneWindowId(paneId);
   for (const tab of tabs) {
     if (!isChatTab(tab)) continue;
+    if (!done && isTabWaiting(resolvedChatTarget(tab))) {
+      updateChatPaneLayout(
+        () =>
+          shrinkPaneTab(
+            currentChatPaneLayout(windowId),
+            paneId,
+            chatTabKey(resolvedChatTarget(tab)),
+          ),
+        windowId,
+      );
+      continue;
+    }
     const { layout, closed } = closePaneTab(
       currentChatPaneLayout(windowId),
       paneId,
@@ -1554,6 +1579,42 @@ export function closeMissingToolTabs(router: AnyRouter, threadRef: ScopedThreadR
     void followPaneFocus(router, { replace: true });
 }
 
+/** Closes small tabs whose chats wait for nothing any more. */
+export function closeSmallTabs(paneId: number, keys: ReadonlyArray<string>) {
+  updateChatPaneLayout(
+    (layout) =>
+      keys.reduce((next, key) => {
+        const pane = chatPanes(next.root).find(({ id }) => id === paneId);
+        return pane && isSmallTab(pane, key) ? removeChatTab(next, paneId, key) : next;
+      }, layout),
+    paneWindowId(paneId),
+  );
+}
+
+/** Leaves a chat that waits for the user as an icon at the front of its row. */
+async function shrinkChatTab(anyRouter: AnyRouter, pane: ChatPane, target: ThreadRouteTarget) {
+  const router = mainRouter ?? anyRouter;
+  const windowId = paneWindowId(pane.id);
+  const isMain = windowId === MAIN_PANE_WINDOW;
+  const key = chatTabKey(target);
+  const layout = currentChatPaneLayout(windowId);
+  const owner = findChatPane(layout, target);
+  if (owner?.id !== pane.id || isSmallTab(owner, key)) return;
+  const isInUse = key === owner.activeTabKey && pane.id === layout.focusedPaneId;
+  if (
+    isMain &&
+    isInUse &&
+    !(await navigateAfterClose(router, shrinkPaneTab(layout, pane.id, key), new Set([key]), true))
+  )
+    return;
+  updateChatPaneLayout(
+    () => shrinkPaneTab(currentChatPaneLayout(windowId), pane.id, key),
+    windowId,
+  );
+  if (isMain) await followPaneFocus(router, { replace: true });
+  if (isInUse) requestPaneFocus(windowId);
+}
+
 /** Closes a chat tab. One the user closed can be reopened; a missing thread's cannot. */
 export async function closeChatTab(
   anyRouter: AnyRouter,
@@ -1611,7 +1672,7 @@ export async function closeThreadChat(
     if (!pane) continue;
     const bar = paneWindowBar(currentPaneLayouts(), windowId);
     if (pane.activeTabKey === key) await closeChatTab(router, pane, target);
-    else closeHiddenChats(pane.id, [target]);
+    else closeHiddenChats(pane.id, [target], true);
     const place = closedPlaces.get(key);
     if (place?.paneId === pane.id) places.push({ bar, place });
   }
@@ -1656,8 +1717,19 @@ async function reopenThreadChat(
   await (mainRouter ?? router).navigate({ ...chatPaneRoute(target), state });
 }
 
-/** Closes any tab as the user does, from its button or the close shortcut. */
-export function closePaneTabByUser(router: AnyRouter, pane: ChatPane, tab: PaneTab) {
-  if (isChatTab(tab)) void closeChatTab(router, pane, tab);
-  else toolTabClosers.get(chatTabKey(tab))?.close();
+/**
+ * Closes any tab as the user does, from its button or the close shortcut. A chat that waits for the
+ * user only becomes small, unless its menu closes it `forGood`.
+ */
+export function closePaneTabByUser(
+  router: AnyRouter,
+  pane: ChatPane,
+  tab: PaneTab,
+  forGood = false,
+) {
+  if (isChatTab(tab)) {
+    const target = resolvedChatTarget(tab);
+    if (!forGood && isTabWaiting(target)) void shrinkChatTab(router, pane, target);
+    else void closeChatTab(router, pane, tab);
+  } else toolTabClosers.get(chatTabKey(tab))?.close();
 }

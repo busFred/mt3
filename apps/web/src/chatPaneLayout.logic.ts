@@ -33,7 +33,7 @@ const GroupId = Schema.Int.check(Schema.isGreaterThan(0));
 const Pane = Schema.Struct({
   id: GroupId,
   tabs: Schema.Array(PersistedTab),
-  /** Null only in an empty group. */
+  /** Null while the group shows none of its tabs: it is empty, or has only small ones. */
   activeTabKey: Schema.NullOr(Schema.String),
   previewTabKey: Schema.NullOr(Schema.String),
 });
@@ -45,7 +45,13 @@ export interface ToolTab {
   readonly surfaceId: string;
 }
 export type PaneTab = ThreadRouteTarget | ToolTab;
-export type ChatPane = typeof Pane.Type;
+export type ChatPane = typeof Pane.Type & {
+  /**
+   * The tabs closed while their chat waited for the user, which stay as icons. Never the active one.
+   * Saved apart from the groups, as an older version drops a group with a field it does not know.
+   */
+  readonly smallTabKeys?: readonly string[];
+};
 export type ChatPaneNode = ChatPane | ChatPaneSplit;
 export interface ChatPaneSplit {
   readonly direction: "horizontal" | "vertical";
@@ -198,8 +204,12 @@ export function chatTabKey(tab: PaneTab): string {
   }
 }
 
-/** The tab a group shows, of any kind; null in an empty group. */
+export const isSmallTab = (pane: ChatPane, key: string) =>
+  pane.smallTabKeys?.includes(key) === true;
+
+/** The tab a group shows, of any kind; null in a group with none open. */
 export function activeChatTab(pane: ChatPane): PaneTab | null {
+  if (pane.activeTabKey === null) return null;
   return pane.tabs.find((tab) => chatTabKey(tab) === pane.activeTabKey) ?? pane.tabs[0] ?? null;
 }
 
@@ -250,8 +260,55 @@ function updateNode(
   return root === layout.root ? layout : { ...layout, root };
 }
 
-function putPane(layout: ChatPaneLayout, pane: ChatPane): ChatPaneLayout {
-  return updateNode(layout, (node) => ("id" in node && node.id === pane.id ? pane : node));
+function putPane(layout: ChatPaneLayout, { smallTabKeys = [], ...pane }: ChatPane): ChatPaneLayout {
+  const keys = new Set(pane.tabs.map(chatTabKey));
+  const small = smallTabKeys.filter((key) => key !== pane.activeTabKey && keys.has(key));
+  const next = small.length === 0 ? pane : { ...pane, smallTabKeys: small };
+  return updateNode(layout, (node) => ("id" in node && node.id === pane.id ? next : node));
+}
+
+function addSmallTab(layout: ChatPaneLayout, tab: PaneTab): ChatPaneLayout {
+  const pane = focusedChatPane(layout);
+  if (!pane || findChatPane(layout, tab)) return layout;
+  return putPane(layout, {
+    ...pane,
+    tabs: [...pane.tabs, tab],
+    smallTabKeys: [...(pane.smallTabKeys ?? []), chatTabKey(tab)],
+  });
+}
+
+/** Puts a group that lost a tab. One left with only small tabs closes, and gives them to another. */
+function putRestOfPane(layout: ChatPaneLayout, pane: ChatPane): ChatPaneLayout {
+  const next = putPane(layout, pane);
+  if (pane.activeTabKey !== null) return next;
+  const others = removeChatPane(next, pane.id);
+  return others.root === null ? next : pane.tabs.reduce(addSmallTab, others);
+}
+
+/** The tab to show once the one at `index` is gone or small: the next open one, else the last. */
+function openTabNear(
+  tabs: readonly PaneTab[],
+  index: number,
+  smallTabKeys: readonly string[] = [],
+): string | null {
+  const isOpen = (tab: PaneTab) => !smallTabKeys.includes(chatTabKey(tab));
+  const tab = tabs.slice(index).find(isOpen) ?? tabs.slice(0, index).findLast(isOpen);
+  return tab ? chatTabKey(tab) : null;
+}
+
+/** Leaves a tab as an icon in its group, and shows the next one if it was open. */
+export function shrinkPaneTab(layout: ChatPaneLayout, id: number, key: string): ChatPaneLayout {
+  const pane = chatPanes(layout.root).find((pane) => pane.id === id);
+  const index = pane?.tabs.findIndex((tab) => chatTabKey(tab) === key) ?? -1;
+  if (!pane || index === -1) return layout;
+  const smallTabKeys = [...new Set([...(pane.smallTabKeys ?? []), key])];
+  return putRestOfPane(layout, {
+    ...pane,
+    smallTabKeys,
+    activeTabKey:
+      pane.activeTabKey === key ? openTabNear(pane.tabs, index, smallTabKeys) : pane.activeTabKey,
+    previewTabKey: pane.previewTabKey === key ? null : pane.previewTabKey,
+  });
 }
 
 export function focusChatPane(layout: ChatPaneLayout, id: number): ChatPaneLayout {
@@ -384,6 +441,9 @@ export function replaceChatTab(layout: ChatPaneLayout, key: string, tab: PaneTab
     tabs: pane.tabs.map((other) => (chatTabKey(other) === key ? tab : other)),
     activeTabKey: pane.activeTabKey === key ? nextKey : pane.activeTabKey,
     previewTabKey: pane.previewTabKey === key ? nextKey : pane.previewTabKey,
+    ...(pane.smallTabKeys
+      ? { smallTabKeys: pane.smallTabKeys.map((other) => (other === key ? nextKey : other)) }
+      : {}),
   });
 }
 
@@ -420,13 +480,11 @@ export function removeChatTab(layout: ChatPaneLayout, id: number, key: string): 
   if (!pane || index === -1) return layout;
   const tabs = pane.tabs.filter((tab) => chatTabKey(tab) !== key);
   if (tabs.length === 0) return removeChatPane(layout, id);
-  return putPane(layout, {
+  return putRestOfPane(layout, {
     ...pane,
     tabs,
     activeTabKey:
-      pane.activeTabKey === key
-        ? chatTabKey(tabs[Math.min(index, tabs.length - 1)]!)
-        : pane.activeTabKey,
+      pane.activeTabKey === key ? openTabNear(tabs, index, pane.smallTabKeys) : pane.activeTabKey,
     previewTabKey: pane.previewTabKey === key ? null : pane.previewTabKey,
   });
 }
@@ -472,13 +530,15 @@ export function closePaneTab(
   const pane = chatPanes(layout.root).find((pane) => pane.id === id);
   const index = pane?.tabs.findIndex((tab) => chatTabKey(tab) === key) ?? -1;
   if (!pane || index === -1) return { layout, closed: null };
+  const next = removeChatTab(layout, id, key);
+  const isPaneLeft = chatPanes(next.root).some((pane) => pane.id === id);
   return {
-    layout: removeChatTab(layout, id, key),
+    layout: next,
     closed: {
       tab: pane.tabs[index]!,
       paneId: id,
       index,
-      beside: pane.tabs.length === 1 ? paneNeighbor(layout.root, id) : null,
+      beside: isPaneLeft ? null : paneNeighbor(layout.root, id),
     },
   };
 }
@@ -537,17 +597,18 @@ export function moveChatTab(
   destinationId: number,
   index?: number,
 ): ChatPaneLayout {
-  const pane = chatPanes(layout.root).find((pane) => pane.id === destinationId);
-  if (!pane) return layout;
   const owner = findChatPane(layout, target);
   const key = chatTabKey(target);
-  if (owner === pane && index === undefined) return openChatTab(layout, target, "pinned");
+  if (owner?.id === destinationId && index === undefined)
+    return openChatTab(layout, target, "pinned");
+  const next = owner && owner.id !== destinationId ? removeChatTab(layout, owner.id, key) : layout;
+  const pane = chatPanes(next.root).find((pane) => pane.id === destinationId);
+  if (!pane) return layout;
   const tabs = [...pane.tabs];
   const previousIndex = tabs.findIndex((tab) => chatTabKey(tab) === key);
   if (previousIndex !== -1) tabs.splice(previousIndex, 1);
   const slot = index ?? tabs.length;
   tabs.splice(previousIndex !== -1 && previousIndex < slot ? slot - 1 : slot, 0, target);
-  const next = owner && owner !== pane ? removeChatTab(layout, owner.id, key) : layout;
   return putPane(focusChatPane(next, pane.id), {
     ...pane,
     tabs,
@@ -708,6 +769,10 @@ function splitNode(
   };
 }
 
+/** Whether a group shows no tab but this one. Its small tabs do not count. */
+export const isOnlyOpenTab = (pane: ChatPane, key: string) =>
+  pane.tabs.map(chatTabKey).every((other) => other === key || isSmallTab(pane, other));
+
 /** Splits a group and focuses the new one, which stays empty when `target` is null. */
 export function splitChatPane(
   layout: ChatPaneLayout,
@@ -722,7 +787,7 @@ export function splitChatPane(
       : { ...layout, root: makePane(1, null, false), focusedPaneId: 1 };
   }
   const owner = target && findChatPane(layout, target);
-  if (target && owner?.id === id && owner?.tabs.length === 1)
+  if (target && owner?.id === id && isOnlyOpenTab(owner, chatTabKey(target)))
     return openChatTab(layout, target, "pinned");
   const base = target && owner ? removeChatTab(layout, owner.id, chatTabKey(target)) : layout;
   if (!canAddChatPane(base, id, direction, size)) return layout;
@@ -1069,17 +1134,19 @@ export function setWindowPaneLayout(
 ): PaneLayouts {
   if (windowPaneLayout(layouts, windowId) === layout) return layouts;
   if (windowId === MAIN_PANE_WINDOW) return { ...layouts, layout };
-  return {
+  const next = {
     ...layouts,
-    windows:
-      paneTabs(layout).length === 0 && !keepsEmptyPane(layouts, windowId)
-        ? layouts.windows.filter((entry) => entry.id !== windowId)
-        : layouts.windows.map((entry) =>
-            entry.id === windowId
-              ? { ...entry, layout: keepWindowPane(layouts, windowId, layout) }
-              : entry,
-          ),
+    windows: layouts.windows.map((entry) =>
+      entry.id === windowId
+        ? { ...entry, layout: keepWindowPane(layouts, windowId, layout) }
+        : entry,
+    ),
   };
+  // Small tabs alone hold no window either.
+  return chatPanes(layout.root).every((pane) => activeChatTab(pane) === null) &&
+    !keepsEmptyPane(layouts, windowId)
+    ? closePaneWindow(next, windowId)
+    : next;
 }
 
 /** Closes a tab in some windows. One that stays open keeps a group to show. */
@@ -1185,18 +1252,25 @@ export function paneWindowHome(layouts: PaneLayouts, windowId: number): number {
   return (space === null ? undefined : homeWindowOf(layouts, space)?.id) ?? MAIN_PANE_WINDOW;
 }
 
-/** Closes a window. Its tabs join its space's own window, which shows its focused tab. */
+/** Closes a window. Its tabs join its space's own window, which shows its focused tab, if any. */
 export function closePaneWindow(layouts: PaneLayouts, windowId: number): PaneLayouts {
   const closing = layouts.windows.find((entry) => entry.id === windowId);
   if (!closing) return layouts;
   const homeId = paneWindowHome(layouts, windowId);
   const focused = focusedChatPane(closing.layout);
-  const shown = (focused && activeChatTab(focused)) ?? paneTabs(closing.layout)[0];
-  const layout = paneTabs(closing.layout).reduce(
-    (next, tab) => openPaneTab(next, tab, { paneId: next.focusedPaneId, reveal: "none" }),
-    windowPaneLayout(layouts, homeId),
-  );
+  const isSmall = (tab: PaneTab) =>
+    chatPanes(closing.layout.root).some((pane) => isSmallTab(pane, chatTabKey(tab)));
+  const tabs = paneTabs(closing.layout);
   const rest = { ...layouts, windows: layouts.windows.filter((entry) => entry !== closing) };
+  if (tabs.length === 0) return rest;
+  const shown = (focused && activeChatTab(focused)) ?? tabs.find((tab) => !isSmall(tab));
+  const layout = tabs.reduce(
+    (next, tab) =>
+      isSmall(tab)
+        ? addSmallTab(next, tab)
+        : openPaneTab(next, tab, { paneId: next.focusedPaneId, reveal: "none" }),
+    keepLastChatPane(windowPaneLayout(layouts, homeId), firstPaneId(homeId)),
+  );
   return setWindowPaneLayout(rest, homeId, shown ? openChatTab(layout, shown, "route") : layout);
 }
 
@@ -1319,26 +1393,89 @@ export interface SavedPaneLayouts {
   readonly windows?: unknown;
   readonly workspaceWindows?: unknown;
   readonly closedWorkspaces?: unknown;
+  readonly smallTabs?: unknown;
 }
 
-export function savedPaneLayouts({ layout, windows, closedWorkspaces }: PaneLayouts) {
-  const inWorkspace = windows.filter(({ workspaceId }) => workspaceId !== undefined);
+/** Names a chat's tab by its space, which has one at most. */
+const spaceTab = (workspaceId: string | undefined, key: string) => `${workspaceId ?? ""} ${key}`;
+
+/** A layout as every version reads it: a group with tabs always shows one of them. */
+const withoutSmallTabs = (layout: ChatPaneLayout): ChatPaneLayout =>
+  updateNode(layout, (node) => {
+    if ("children" in node || node.smallTabKeys === undefined) return node;
+    const { smallTabKeys: _small, ...pane } = node;
+    return { ...pane, activeTabKey: pane.activeTabKey ?? chatTabKey(pane.tabs[0]!) };
+  });
+
+const withSmallTabs = (
+  layout: ChatPaneLayout,
+  workspaceId: string | undefined,
+  smallTabs: ReadonlySet<unknown>,
+): ChatPaneLayout =>
+  updateNode(layout, (node) => {
+    if ("children" in node) return node;
+    const small = node.tabs
+      .map(chatTabKey)
+      .filter((key) => smallTabs.has(spaceTab(workspaceId, key)));
+    if (small.length === 0) return node;
+    const isActiveSmall = node.activeTabKey !== null && small.includes(node.activeTabKey);
+    return {
+      ...node,
+      smallTabKeys: small,
+      activeTabKey: isActiveSmall ? openTabNear(node.tabs, 0, small) : node.activeTabKey,
+    };
+  });
+
+export function savedPaneLayouts({ layout, windows, closedWorkspaces = {} }: PaneLayouts) {
+  const smallTabs: string[] = [];
+  const save = (each: ChatPaneLayout, workspaceId?: string) => {
+    for (const { smallTabKeys = [] } of chatPanes(each.root))
+      smallTabs.push(...smallTabKeys.map((key) => spaceTab(workspaceId, key)));
+    return withoutSmallTabs(each);
+  };
+  const saved = windows.map((entry) => ({
+    ...entry,
+    layout: save(entry.layout, entry.workspaceId),
+  }));
+  const inWorkspace = saved.filter(({ workspaceId }) => workspaceId !== undefined);
+  const closed = Object.entries(closedWorkspaces).map(
+    ([workspaceId, entries]) =>
+      [
+        workspaceId,
+        entries.map((entry) => ({ ...entry, layout: save(entry.layout, workspaceId) })),
+      ] as const,
+  );
   return {
-    layout,
-    windows: windows.filter(({ workspaceId }) => workspaceId === undefined),
+    layout: save(layout),
+    windows: saved.filter(({ workspaceId }) => workspaceId === undefined),
     ...(inWorkspace.length > 0 ? { workspaceWindows: inWorkspace } : {}),
-    ...(Object.keys(closedWorkspaces ?? {}).length > 0 ? { closedWorkspaces } : {}),
+    ...(closed.length > 0 ? { closedWorkspaces: Object.fromEntries(closed) } : {}),
+    ...(smallTabs.length > 0 ? { smallTabs } : {}),
   };
 }
 
 /** Reads saved windows. A broken one is left out, and so is a tab another window has already. */
 export function normalizePaneLayouts(saved: SavedPaneLayouts): PaneLayouts {
-  const main = numberPanesFor(normalizeChatPaneLayout(saved.layout), MAIN_PANE_WINDOW);
+  const smallTabs = new Set<unknown>(Array.isArray(saved.smallTabs) ? saved.smallTabs : []);
+  const main = withSmallTabs(
+    numberPanesFor(normalizeChatPaneLayout(saved.layout), MAIN_PANE_WINDOW),
+    undefined,
+    smallTabs,
+  );
   const closed = Object.entries(
     saved.closedWorkspaces && typeof saved.closedWorkspaces === "object"
       ? saved.closedWorkspaces
       : {},
-  ).map(([workspaceId, windows]) => [workspaceId, readSavedWindows(windows)] as const);
+  ).map(
+    ([workspaceId, windows]) =>
+      [
+        workspaceId,
+        readSavedWindows(windows).map((entry) => ({
+          ...entry,
+          layout: withSmallTabs(entry.layout, workspaceId, smallTabs),
+        })),
+      ] as const,
+  );
   let layouts: PaneLayouts = {
     layout: main,
     windows: [],
@@ -1356,7 +1493,7 @@ export function normalizePaneLayouts(saved: SavedPaneLayouts): PaneLayouts {
     const id = nextPaneWindowId(layouts);
     const added = { ...entry, id };
     const open = { ...layouts, windows: [...layouts.windows, added] };
-    let own = numberPanesFor(entry.layout, id);
+    let own = withSmallTabs(numberPanesFor(entry.layout, id), entry.workspaceId, smallTabs);
     for (const tab of paneTabs(own)) {
       const elsewhere = paneTabWindows(layouts, tab).some(
         (other) => !isChatTab(tab) || paneWindowSpace(open, other) === paneWindowSpace(open, id),

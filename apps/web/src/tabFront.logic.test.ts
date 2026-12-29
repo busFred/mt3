@@ -2,7 +2,13 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import { chatTabKey, type PaneTab } from "./chatPaneLayout.logic";
-import { nextTabFront, storedTabIndex, stuckTabCount, tabsWithFront } from "./tabFront.logic";
+import {
+  nextTabFront,
+  smallTabsWithoutWait,
+  storedTabIndex,
+  stuckTabCount,
+  tabsWithFront,
+} from "./tabFront.logic";
 
 const chat = (name: string): PaneTab => ({
   kind: "server",
@@ -31,6 +37,21 @@ it("leaves the open tab where it is until the user goes to another one", () => {
   expect(nextTabFront({ waiting, activeTabKey: chatTabKey(c), front: afterwards })).toEqual(
     afterwards,
   );
+});
+
+it("closes a small tab once its chat waits no more, and not before the chat is loaded", () => {
+  const pane = {
+    id: 1,
+    tabs: [a, b, c, d],
+    activeTabKey: chatTabKey(a),
+    previewTabKey: null,
+    smallTabKeys: keys(b, c, d),
+  };
+  const threads = [a, b, c].map((tab) => ({
+    environmentId: EnvironmentId.make("machine"),
+    id: tab.kind === "draft" ? ThreadId.make("") : tab.threadRef.threadId,
+  }));
+  expect(smallTabsWithoutWait(pane, keys(b), threads)).toEqual(keys(c));
 });
 
 it("stores a dropped tab beside the one it was dropped before", () => {

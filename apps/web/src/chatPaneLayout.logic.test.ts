@@ -44,6 +44,7 @@ import {
   rewriteChatThreadRef,
   savedPaneLayouts,
   setWindowPaneLayout,
+  shrinkPaneTab,
   splitChatPane,
   toggleExpandedChatPane,
   windowPaneLayout,
@@ -596,6 +597,52 @@ describe("chat pane layout", () => {
     ]);
     const forgotten = closeWorkspaceWindows(closed, "w1", true);
     expect(show(openWorkspaceWindows(forgotten, "w1")).at(-1)).toEqual([[]]);
+  });
+
+  it("leaves a waiting chat as a small tab until it is opened, also after a restart", () => {
+    const smallOf = (layout: ChatPaneLayout) =>
+      chatPanes(layout.root).map((pane) => pane.smallTabKeys ?? []);
+    const activeOf = (layout: ChatPaneLayout) => activeChatTab(focusedChatPane(layout)!);
+    const reload = (layouts: PaneLayouts) =>
+      normalizePaneLayouts(JSON.parse(JSON.stringify(savedPaneLayouts(layouts))));
+    const both = openChatTab(openChatTab(initial, b, "pinned"), a, "route");
+
+    const small = shrinkPaneTab(both, 1, chatTabKey(a));
+    expect([tabsOf(small), smallOf(small), activeOf(small)]).toEqual([
+      [[a, b]],
+      [[chatTabKey(a)]],
+      b,
+    ]);
+    const alone = removeChatTab(small, 1, chatTabKey(b));
+    expect([tabsOf(alone), activeOf(alone)]).toEqual([[[a]], null]);
+    expect(reload({ layout: alone, windows: [] }).layout).toEqual(alone);
+    expect(
+      normalizeChatPaneLayout(savedPaneLayouts({ layout: alone, windows: [] }).layout),
+    ).toEqual({ ...initial, lastChatTabKey: alone.lastChatTabKey });
+    const opened = openChatTab(alone, a, "route");
+    expect([smallOf(opened), activeOf(opened)]).toEqual([[[]], a]);
+
+    // Neither a group nor a window stays for small tabs alone.
+    const split = splitChatPane(initial, 1, b, "right", size);
+    const joined = shrinkPaneTab(split, split.focusedPaneId!, chatTabKey(b));
+    expect([tabsOf(joined), smallOf(joined), activeOf(joined)]).toEqual([
+      [[a, b]],
+      [[chatTabKey(b)]],
+      a,
+    ]);
+    const window = openPaneWindow({ layout: both, windows: [] }, b, null);
+    const { id, layout } = window.windows[0]!;
+    const returned = setWindowPaneLayout(
+      window,
+      id,
+      shrinkPaneTab(layout, layout.focusedPaneId!, chatTabKey(b)),
+    );
+    expect(returned.windows).toEqual([]);
+    expect([tabsOf(returned.layout), smallOf(returned.layout), activeOf(returned.layout)]).toEqual([
+      [[a, b]],
+      [[chatTabKey(b)]],
+      a,
+    ]);
   });
 
   it("lets a window of tools work for the thread of the tool used last, else the main chat", () => {

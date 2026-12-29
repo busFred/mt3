@@ -122,7 +122,7 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
       {
         label: gt`Close`,
         separatorBefore: tab.kind === "server",
-        run: () => closePaneTabByUser(router, pane, tab),
+        run: () => closePaneTabByUser(router, pane, tab, true),
       },
       {
         label: gt`Close others`,

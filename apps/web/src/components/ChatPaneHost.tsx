@@ -42,7 +42,6 @@ import {
   chatPaneOwner,
   chatPaneProject,
   closeChatPane,
-  closeChatTab,
   closeMissingChatTab,
   closeMissingToolTabs,
   closePaneTabByUser,
@@ -79,6 +78,7 @@ import {
   focusChatPane,
   focusedChatPane,
   isChatTab,
+  isSmallTab,
   keepLastChatPane,
   lastFocusedChatTab,
   MAIN_PANE_WINDOW,
@@ -494,7 +494,7 @@ function ChatPaneTab({ pane, tab }: { pane: ChatPane; tab: ThreadRouteTarget }) 
       pane={pane}
       tab={tab}
       title={title}
-      onClose={() => void closeChatTab(router, pane, tab)}
+      onClose={() => closePaneTabByUser(router, pane, tab)}
       menuEntries={menuEntries}
       nameInput={
         renaming && ref ? (
@@ -557,6 +557,7 @@ function PaneTabFrame({
   const needsYou = useTabNeedsYou(tab);
   const longWait = useTabLongWait(tab);
   const stuckPlace = useStuckTabPlace(pane, chatTabKey(tab));
+  const isSmall = isSmallTab(pane, chatTabKey(tab)) && nameInput === null;
   const isShrinkable = needsYou !== undefined && !selected && nameInput === null;
   const menuPressed = useRef(false);
   return (
@@ -586,6 +587,7 @@ function PaneTabFrame({
         selected &&
           "sticky start-[calc(var(--stuck-tabs,0)*2rem)] end-0 z-5 text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
         isShrinkable && "group-data-short/tabs:w-8 group-data-short/tabs:overflow-hidden",
+        isSmall && "w-8 overflow-hidden",
         stuckPlace !== -1 &&
           "group-data-short/tabs:sticky group-data-short/tabs:start-[calc(var(--stuck-place)*2rem)] group-data-short/tabs:z-10",
         needsYou && needsYouSurfaceClassName(selected, "tab", longWait),
@@ -611,6 +613,7 @@ function PaneTabFrame({
         className={cn(
           "flex shrink-0",
           isShrinkable && "group-data-short/tabs:hidden",
+          isSmall && "hidden",
           !selected &&
             "pointer-fine:opacity-0 group-hover/chat-tab:opacity-100 group-focus-within/chat-tab:opacity-100",
         )}
@@ -944,7 +947,12 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
           <MenuRadioItemIndicator />
         </span>
       </MenuRadioItem>
-      <span className="absolute end-1.5 top-1/2 flex -translate-y-1/2 pointer-fine:opacity-0 group-hover/menu-tab:opacity-100">
+      <span
+        className={cn(
+          "absolute end-1.5 top-1/2 flex -translate-y-1/2 pointer-fine:opacity-0 group-hover/menu-tab:opacity-100",
+          isSmallTab(pane, chatTabKey(tab)) && "hidden",
+        )}
+      >
         <Button
           size="icon-micro"
           variant="ghost-muted"
@@ -1515,7 +1523,7 @@ export function ChatPaneHost({
         (tab) => tab.kind === "tool" && chatTabKey(tab) === focus,
       );
       const empty = chatPanes(before.root).find(
-        (entry) => entry.tabs.length === 0 && focus === `group:${entry.id}`,
+        (entry) => entry.activeTabKey === null && focus === `group:${entry.id}`,
       );
       const { href } = router.history.location;
       // A tab is in one window, so a route to one of another window's tabs shows it there. The

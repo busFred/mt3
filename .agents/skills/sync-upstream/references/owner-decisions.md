@@ -1693,4 +1693,12 @@ picture in the clipboard it says so below the buttons. **Remove** stands apart f
 grep -n 'void replaceFromClipboard' apps/web/src/components/chat/ComposerPictureChip.tsx
 ```
 
+**2026-12-29: closing the tab of a chat that waits for the owner only shrinks it** to its icon at the front of the
+row: with ×, a middle click, the shortcut and the ways to close several. A click opens it as a normal tab. It closes
+by itself once nothing waits there, and **Close** in its menu closes it for good. Expect two passing tests:
+
+```bash
+vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/tabFront.logic.test.ts -t 'small tab'
+```
+
 When the owner decides something new like this, add it here in the same commit.

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { chatTabKey, type PaneTab } from "../chatPaneLayout.logic";
 import { cn } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadShells } from "../state/threads";
 import { chatsNeedingYou } from "./sidebar/needsYou.logic";
 import type { NeedsYouKind } from "./sidebar/needsYouKind";
@@ -43,6 +44,9 @@ export const waitingTabKeysAtom = Atom.make((get) =>
     })
     .join("\n"),
 ).pipe(Atom.withLabel("web-waiting-tab-keys"));
+
+export const isTabWaiting = (tab: PaneTab) =>
+  appAtomRegistry.get(waitingTabKeysAtom).split("\n").includes(chatTabKey(tab));
 
 const waitOf = (tab: PaneTab, chats: ReturnType<typeof chatsNeedingYou>) =>
   tab.kind === "server" ? chats.get(scopedThreadKey(tab.threadRef)) : undefined;

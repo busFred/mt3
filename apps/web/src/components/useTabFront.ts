@@ -2,9 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { activeChatTab, type ChatPane, chatTabKey } from "../chatPaneLayout.logic";
+import { closeSmallTabs } from "../chatPaneActions";
 import { scrollToTab } from "../lib/keepTabInView";
 import { useOwnerWindow } from "../lib/ownerWindow";
-import { nextTabFront } from "../tabFront.logic";
+import { environmentThreadShells } from "../state/threads";
+import { nextTabFront, smallTabsWithoutWait } from "../tabFront.logic";
 import { holdTabRows, readTabFront, setTabFront, useTabFrontStore } from "../tabFront";
 import { waitingTabKeysAtom } from "./WaitingTabs";
 
@@ -28,6 +30,9 @@ export function useTabFront(pane: ChatPane, strip: RefObject<HTMLElement | null>
   const active = activeChatTab(pane);
   const activeTabKey = active && chatTabKey(active);
   const waiting = useAtomValue(waitingTabKeysAtom);
+  const waitedFor = useAtomValue(environmentThreadShells.threadShellsAtom, (threads) =>
+    smallTabsWithoutWait(pane, waiting.split("\n"), threads).join("\n"),
+  );
   const front = useTabFrontStore((state) => state.front[id]);
   const before = useRef<{ front: readonly string[]; places: Map<Element, number> } | null>(null);
 
@@ -39,7 +44,12 @@ export function useTabFront(pane: ChatPane, strip: RefObject<HTMLElement | null>
       activeTabKey,
       front: front ?? [],
     });
-    if (front?.length === next.length && next.every((key, index) => key === front[index])) return;
+    if (
+      waitedFor === "" &&
+      front?.length === next.length &&
+      next.every((key, index) => key === front[index])
+    )
+      return;
     const settle = () => {
       if (front !== undefined) {
         if (useTabFrontStore.getState().holds > 0 || isRowInUse(view.document)) return;
@@ -52,6 +62,7 @@ export function useTabFront(pane: ChatPane, strip: RefObject<HTMLElement | null>
         };
       }
       setTabFront(id, next);
+      if (waitedFor !== "") closeSmallTabs(id, waitedFor.split("\n"));
     };
     settle();
     if (readTabFront(id) === next) return;
@@ -69,7 +80,7 @@ export function useTabFront(pane: ChatPane, strip: RefObject<HTMLElement | null>
       for (const event of events) view.document.removeEventListener(event, retry, true);
       stopHolds();
     };
-  }, [activeTabKey, front, id, strip, tabs, view, waiting]);
+  }, [activeTabKey, front, id, strip, tabs, view, waitedFor, waiting]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls and slides the tabs from where they stood, before the browser paints them
   useLayoutEffect(() => {
