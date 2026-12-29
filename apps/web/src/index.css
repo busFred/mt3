@@ -3544,6 +3544,14 @@ code {
   }
 }
 
+/* A laptop folded into a tablet: buttons, rows and gaps grow by a fifth, text does not. Not on phones,
+   and not in the settings window, whose rows have their own `finger` sizes. */
+@media (pointer: coarse) and (min-width: 30rem) {
+  :root[data-layout-mode="vscode"]:not([data-mouse-in-use], [data-boot-window="settings"]) {
+    --spacing: 0.3rem;
+  }
+}
+
 /* The editor-style workspace uses flat, edge-to-edge chrome. */
 :root[data-layout-mode="vscode"] {
   --roundness: 0;

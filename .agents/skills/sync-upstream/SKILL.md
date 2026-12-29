@@ -133,7 +133,8 @@ vp test run scripts/lib/app-name.test.ts
 **Settings rows are one line:** name, control, and what the setting does in a hint that opens where
 the mouse comes to rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a
 touch screen shows one (`InfoTip`). Rows get higher only for a finger: the `finger` variant in `index.css`
-goes back as soon as a mouse moves (owner, 2026-12-29: larger in tablet mode, as before in laptop mode). Only what is true right now, such as a problem or an address, stays visible
+goes back as soon as a mouse moves (owner, 2026-12-29: larger in tablet mode, as before in laptop mode).
+The main window does the same by a larger `--spacing`; heights written in plain rem do not follow it. Only what is true right now, such as a problem or an address, stays visible
 (`Row` has `status` for that and `help` for the rest). Rows stand at the left in a column of 35 rem, so a
 wide window does not pull a name and its control apart; only the pages in `FILL_PAGES` use the width.
 Rows are indented a little under their heading.
