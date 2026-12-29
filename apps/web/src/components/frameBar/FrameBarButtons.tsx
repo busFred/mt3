@@ -49,6 +49,7 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebar, useSidebarMobile } from
 import { UsageLimitsHover } from "../usage/UsageLimitsHover";
 import { useFrameBar } from "./frameBarContext";
 import { useRestToPeek } from "./ListPeek";
+import { type ListButtonId, listButtonsInOrder } from "./listButtonOrder";
 import { NOTICE_ICONS } from "./NoticeRow";
 import { useWaitingCount } from "./waitingCount";
 
@@ -457,14 +458,22 @@ export function TerminalButton({ along }: { readonly along: Along }) {
   );
 }
 
+const BUTTONS = {
+  settings: GearMenu,
+  notices: NoticeBell,
+  tasks: TasksButton,
+  usage: UsageButton,
+} satisfies Record<ListButtonId, unknown>;
+
 /** The buttons at the start of the bar: the terminal's stands apart at its end. */
 export function FrameBarButtons({ along }: { readonly along: Along }) {
+  const order = useClientSettings((settings) => settings.listButtonOrder);
   return (
     <>
-      <GearMenu along={along} />
-      <UsageButton along={along} />
-      <TasksButton along={along} />
-      <NoticeBell along={along} />
+      {listButtonsInOrder(order).map((id) => {
+        const Button = BUTTONS[id];
+        return <Button key={id} along={along} />;
+      })}
     </>
   );
 }

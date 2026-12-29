@@ -87,7 +87,7 @@ function CodexSignInChoice({ open: { account, locks, save } }: { readonly open: 
           disabled={locks?.configKeys.has("setupMode") === true}
           options={[
             { value: "managed", label: gt`ChatGPT account` },
-            { value: "existing", label: gt`The Codex command's own sign-in` },
+            { value: "existing", label: gt`The Codex command` },
           ]}
           onChange={(setupMode) =>
             void save({

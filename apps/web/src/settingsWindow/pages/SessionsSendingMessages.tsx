@@ -45,10 +45,7 @@ export default function SessionsSendingMessages() {
           options={[
             { value: "enter", label: gt`Enter` },
             { value: "mod-enter", label: gt`${{ modifier }}+Enter` },
-            {
-              value: "mod-enter-multiline",
-              label: gt`Enter, or ${{ modifier }}+Enter for several lines`,
-            },
+            { value: "mod-enter-multiline", label: gt`Enter, if only one line` },
           ]}
         />
         <SwitchRow id="composer-rich-text" setting="composerRichTextEnabled" />

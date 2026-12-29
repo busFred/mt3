@@ -234,7 +234,7 @@ export const LOOK_GROUP = {
             {
               id: "navigation-entries",
               name: msg("Small buttons under the list"),
-              help: msg("Pull requests, issues and usage. Settings is always there."),
+              help: msg("Which ones show, and in the VS Code-like layout also their order."),
             },
           ],
         },

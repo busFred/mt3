@@ -10,6 +10,7 @@ import { useHiddenNavigationEntries } from "~/hooks/useHiddenNavigationEntries";
 import { useLayoutMode } from "~/hooks/useSettings";
 import { useSettingsWindowLocation } from "../location";
 import { Lockable, SelectRow, SwitchRow, useSettingValue } from "../rows";
+import { ListButtonOrder } from "../rows/ListButtonOrder";
 import { ProjectColorRow } from "../rows/ProjectColorRow";
 import { ButtonControl, NumberControl, SwitchControl, ValueText } from "../ui/controls";
 import { Page } from "../ui/Page";
@@ -118,13 +119,19 @@ function LinksScreen() {
   const m = useMessages();
   const [hidden, setHidden] = useHiddenNavigationEntries();
   const layoutMode = useLayoutMode();
+  if (layoutMode === "vscode") {
+    return (
+      <SubScreen title={gt`Small buttons under the list`}>
+        <Section title={gt`Drag to change the order`}>
+          <ListButtonOrder />
+        </Section>
+      </SubScreen>
+    );
+  }
   return (
     <SubScreen title={gt`Small buttons under the list`}>
       <Section title={gt`Show`}>
-        {OPTIONAL_NAVIGATION_ENTRIES.filter(
-          // The VS Code-like layout has the lists in the "+" menu instead.
-          (entry) => layoutMode !== "vscode" || entry === "usage",
-        ).map((entry) => (
+        {OPTIONAL_NAVIGATION_ENTRIES.map((entry) => (
           <Row
             key={entry}
             name={m(NAVIGATION_ENTRY_LABELS[entry])}

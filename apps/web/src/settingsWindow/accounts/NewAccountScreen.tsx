@@ -99,7 +99,7 @@ export function NewAccountScreen({
                 value={signInWith}
                 options={[
                   { value: "chatgpt", label: gt`ChatGPT account` },
-                  { value: "command", label: gt`The Codex command's own sign-in` },
+                  { value: "command", label: gt`The Codex command` },
                 ]}
                 onChange={setSignInWith}
               />

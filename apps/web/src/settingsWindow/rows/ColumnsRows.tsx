@@ -14,8 +14,8 @@ export function ColumnsWhenNarrowRow() {
       setting="chatColumnsWhenNarrow"
       options={[
         { value: "keep", label: gt`Keep my columns` },
-        { value: "one", label: gt`Go straight to one column` },
-        { value: "fewer", label: gt`Take away one column at a time` },
+        { value: "one", label: gt`Go to 1 column` },
+        { value: "fewer", label: gt`Reduce by 1 column` },
       ]}
     />
   );

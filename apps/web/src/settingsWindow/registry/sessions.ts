@@ -122,7 +122,9 @@ export const SESSIONS_GROUP = {
             {
               id: "send-shortcut",
               name: msg("Send with"),
-              help: msg("What Enter does."),
+              help: msg(
+                "What Enter does. With “if only one line”, several lines need Ctrl+Enter, or ⌘+Enter on a Mac.",
+              ),
               differs: "computer",
             },
             {
