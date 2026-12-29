@@ -5,18 +5,19 @@ interface Picture {
 
 /**
  * The pictures of a message that show small, in the order the text names them, then the others.
- * Empty with a snapshot among them, which shows its page and app instead.
+ * A snapshot is not among them: it shows its page and app instead.
  */
 export function smallPictures<P extends Picture>(
   pictures: ReadonlyArray<P>,
   named: ReadonlyArray<string>,
 ): ReadonlyArray<P> {
-  if (pictures.some(({ source }) => source?.kind === "snap-shot")) return [];
   const place = (picture: P) => {
     const index = named.indexOf(picture.id);
     return index < 0 ? named.length : index;
   };
-  return pictures.toSorted((left, right) => place(left) - place(right));
+  return pictures
+    .filter(({ source }) => source?.kind !== "snap-shot")
+    .toSorted((left, right) => place(left) - place(right));
 }
 
 /** One alone needs no number. */

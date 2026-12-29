@@ -1204,7 +1204,7 @@ git grep -n 'readonly found: boolean' -- apps/web/src/components/chat/citationPr
 frames of 106×80 px on white with the quiet border of the message box, never black, right-aligned, starting at picture 1; the row scrolls sideways when
 they don't fit, fades where it is cut, and a plain wheel still scrolls the chat. The order is that of the
 text, the same number stands on the picture's name in the text and in the message box, and a line below
-says "5 pictures". One picture alone has the same frame, without a number. With a page snapshot among them, a message looks as upstream draws it. Upstream's cropped collage stays only in
+says "5 pictures". One picture alone has the same frame, without a number. Upstream's cropped collage stays only in
 its own layout. Numbers and names are light blue with dark blue text, solid at every contrast setting, from
 one component (`PictureLabel.tsx`) for the text and the message box. Expect passing tests and two lines:
 
@@ -1677,6 +1677,13 @@ large, with the question icon at the left and a gap before **Dismiss**. The fold
 
 ```bash
 grep -n '<FoldQuestionButton minus' apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
+```
+
+**2026-12-29: a sent message with an app or page snapshot shows its other pictures small,** as any message does. Only
+the snapshot keeps upstream's look, below them. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/chat/sentPictures.logic.test.ts -t 'snapshot'
 ```
 
 When the owner decides something new like this, add it here in the same commit.

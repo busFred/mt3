@@ -14,10 +14,10 @@ it("numbers pictures as the text names them, then the others", () => {
   ]);
 });
 
-it("shows a picture alone as small, without a number, and leaves snapshots their own look", () => {
+it("shows a picture alone as small, without a number, and leaves only a snapshot its own look", () => {
   const alone = smallPictures(pictures.slice(0, 1), []);
   expect(alone).toHaveLength(1);
   expect(pictureNumbers(alone).size).toBe(0);
   const snapshot = { id: "s", source: { kind: "snap-shot" } };
-  expect(smallPictures([...pictures, snapshot], [])).toEqual([]);
+  expect(smallPictures([snapshot, ...pictures], [])).toEqual(pictures);
 });

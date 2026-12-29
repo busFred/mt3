@@ -794,6 +794,12 @@ function UserTimelineRow({
     attachmentReferences.map((reference) => reference.attachmentId),
   );
   const numbers = pictureNumbers(smallImages);
+  const largeImages =
+    smallImages.length === 0
+      ? regularImages
+      : regularImages.filter((image) => !smallImages.includes(image));
+  // The large view goes through all of them, in the order they stand here.
+  const shownImages = smallImages.length === 0 ? regularImages : [...smallImages, ...largeImages];
   const unchippedFiles = otherUserFiles.filter((file) => !chippedAttachmentIds.has(file.id));
   // Images or videos sent without words show as media, not as a bubble around them.
   const mediaOnly =
@@ -990,7 +996,7 @@ function UserTimelineRow({
           pictureNumber={attachment ? numbers.get(attachment.id) : undefined}
           onExpandImage={(image) => {
             const gallery = smallImages.some(({ id }) => id === image.id)
-              ? smallImages
+              ? shownImages
               : userImages;
             const preview = buildExpandedImagePreview(gallery, image.id, copySnapshot);
             if (preview) onImageExpand(preview);
@@ -1005,13 +1011,13 @@ function UserTimelineRow({
     );
   };
 
-  const mediaBlock =
+  const smallMediaBlock =
     smallImages.length > 0 ? (
       <div className={cn("flex min-w-0 max-w-full", !standaloneMedia && "mb-2")}>
         <SentPictures
           pictures={smallImages}
           onOpen={(image) => {
-            const preview = buildExpandedImagePreview(smallImages, image.id, copySnapshot);
+            const preview = buildExpandedImagePreview(shownImages, image.id, copySnapshot);
             if (preview) onImageExpand(preview);
           }}
         >
@@ -1022,7 +1028,10 @@ function UserTimelineRow({
           ))}
         </SentPictures>
       </div>
-    ) : regularImages.length > 0 || userVideos.length > 0 ? (
+    ) : null;
+  const largeVideos = smallImages.length > 0 ? [] : userVideos;
+  const largeMediaBlock =
+    largeImages.length > 0 || largeVideos.length > 0 ? (
       <div
         className={cn(
           "grid",
@@ -1046,7 +1055,7 @@ function UserTimelineRow({
                   : "w-80 max-w-full grid-cols-2 gap-2",
         )}
       >
-        {regularImages.map((image, index) => (
+        {largeImages.map((image, index) => (
           <div
             key={image.id}
             className={cn(
@@ -1089,11 +1098,7 @@ function UserTimelineRow({
                   {...hoverPreviewProps(image.previewUrl)}
                   aria-label={gt`Preview ${{ label: image.name }}`}
                   onClick={() => {
-                    const preview = buildExpandedImagePreview(
-                      regularImages,
-                      image.id,
-                      copySnapshot,
-                    );
+                    const preview = buildExpandedImagePreview(shownImages, image.id, copySnapshot);
                     if (!preview) return;
                     ctx.onImageExpand(preview);
                   }}
@@ -1142,7 +1147,7 @@ function UserTimelineRow({
             ) : null}
           </div>
         ))}
-        {userVideos.map((file) => (
+        {largeVideos.map((file) => (
           <UserVideoAttachment
             key={file.id}
             file={file}
@@ -1154,6 +1159,15 @@ function UserTimelineRow({
         ))}
       </div>
     ) : null;
+  const mediaBlock =
+    smallMediaBlock && largeMediaBlock ? (
+      <div className="flex min-w-0 max-w-full flex-col items-end gap-2">
+        {smallMediaBlock}
+        {largeMediaBlock}
+      </div>
+    ) : (
+      (smallMediaBlock ?? largeMediaBlock)
+    );
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
