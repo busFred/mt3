@@ -31,7 +31,7 @@ function stableVersion(raw) {
     release_channel: "stable",
     version,
     tag: `v${version}`,
-    name: `T3 Code v${version}`,
+    name: `mt3 v${version}`,
     cli_dist_tag: "latest",
     is_prerelease: isPrerelease,
     make_latest: !isPrerelease,

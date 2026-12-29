@@ -253,7 +253,7 @@ export const locateDesktopApp = Effect.fn("cli.desktop_app.locate")(function* (b
       (yield* exists(path.join(installDir, "resources", "app.asar")))
     ) {
       // The executable is named after the product name each channel builds with.
-      for (const productName of ["T3 Code (Beta)", "T3 Code (Nightly)", "T3 Code (Alpha)"]) {
+      for (const productName of ["mt3", "T3 Code (Beta)", "T3 Code (Nightly)", "T3 Code (Alpha)"]) {
         const executable = path.join(installDir, `${productName}.exe`);
         if (yield* exists(executable)) return found({ kind: "nsis", installDir, executable });
       }

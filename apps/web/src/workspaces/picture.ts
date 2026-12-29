@@ -2,7 +2,7 @@ import type { TrayMark, WorkspaceTaskbarMark } from "@t3tools/contracts/ipc";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { workspaceMark, type WorkspaceRecord } from "@t3tools/shared/workspaces";
 
-import { T3_WORDMARK_PATH, T3_WORDMARK_VIEWBOX } from "../components/t3WordmarkPath";
+import { APP_MARK_PATH, APP_MARK_VIEWBOX } from "../components/appMark";
 
 type Marked = Pick<WorkspaceRecord, "id" | "name" | "color">;
 
@@ -10,7 +10,7 @@ type Marked = Pick<WorkspaceRecord, "id" | "name" | "color">;
 const TASKBAR_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
 /** Below this the T3 mark is a smudge, and the two letters take the whole picture. */
 const MIN_SIZE_WITH_MARK = 24;
-const MARK = T3_WORDMARK_VIEWBOX;
+const MARK = APP_MARK_VIEWBOX;
 /** A menu shows 16 px, drawn for a screen of twice the points. */
 const MENU_SIZE = 32;
 /** The tray icon at the scales Windows draws it, and 32 px on Linux. */
@@ -65,7 +65,7 @@ function drawMark(
   context.scale(width / MARK.width, width / MARK.width);
   context.translate(-MARK.x, -MARK.y);
   context.fillStyle = color;
-  const mark = new Path2D(T3_WORDMARK_PATH);
+  const mark = new Path2D(APP_MARK_PATH);
   // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas, not an array
   context.fill(mark);
   context.restore();

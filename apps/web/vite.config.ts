@@ -8,6 +8,7 @@ import { defineProject, type TestProjectInlineConfiguration } from "vite-plus/te
 import { defineConfig, type Connect, type Plugin } from "vite-plus";
 import * as Hash from "effect/Hash";
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
+import { APP_NAME, appNamePlugin, withAppName } from "../../scripts/lib/app-name";
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import {
@@ -400,8 +401,8 @@ function bootstrapTitlePlugin(): Plugin {
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
-      return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      const title = formatAppDisplayName({ baseName: APP_NAME, stageLabel });
+      return withAppName(html).replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
     },
   };
 }
@@ -444,6 +445,7 @@ export default defineConfig(({ command, mode }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
+      appNamePlugin,
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       desktopFrontendPlugin(),

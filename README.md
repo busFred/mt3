@@ -1,11 +1,11 @@
-# myt3code: busFred's unofficial fork of T3 Code
+# mt3: busFred's unofficial fork of T3 Code
 
 > [!CAUTION]
 > **Unofficial. This is not T3 Code by T3 Tools.** It is a personal fork, maintained by [busFred](https://github.com/busFred). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 >
 > The official project is [pingdotgg/t3code](https://github.com/pingdotgg/t3code), with its website [t3.codes](https://t3.codes). Go there for the official apps, documentation and support.
 
-T3 Code is an open-source app by T3 Tools for working with coding agents such as Claude Code and Codex on your own computers. This fork takes each stable T3 Code release and adds what its owner uses every day: mainly a window that works like VS Code, and sessions, settings and workspaces that are the same on several computers.
+T3 Code is an open-source app by T3 Tools for working with coding agents such as Claude Code and Codex on your own computers. mt3 takes each stable T3 Code release and adds what its owner uses every day: mainly a window that works like VS Code, and sessions, settings and workspaces that are the same on several computers.
 
 Most of what you find here is the work of the T3 Code team and its contributors. Both versions are maintained, and neither replaces the other: use the one that fits how you work.
 
@@ -53,7 +53,7 @@ The commands on t3.codes and in package managers install the official version, n
 
 ## Documentation
 
-The [docs](./docs/README.md) folder describes this fork. Most pages come from the official documentation and hold for both; some still link to the official site and downloads.
+The [docs](./docs/README.md) folder describes this fork. They call the app T3 Code, also where the fork's app says mt3. Most pages come from the official documentation and hold for both; some still link to the official site and downloads.
 
 - [Session list, windows and workspaces](./docs/user/appearance.md)
 - [Message box](./docs/user/composer.md)

@@ -114,6 +114,21 @@ Upstream brings these back. After the rebase, run each check from the repo root,
 and paste the output into the report. A renamed file or test means finding the new name and
 updating the check here, not skipping it.
 
+**The app is called mt3 and has its own icon** (owner, 2026-12-28), so nobody takes it for T3 Tools' app.
+The source keeps upstream's "T3 Code": the web and desktop builds rename it in the texts they show
+(`scripts/lib/app-name.ts`), so a sync has nothing to merge there. A new upstream text that means
+upstream itself, or that another program reads, goes into the list of kept texts in that file. The server, the `t3`
+command, what agents read, `.t3`, the app id, the package name `t3code` (the Linux keyring entry has that name) and the
+names of the release files stay. The icons are in `assets/mt3`; never run `icons:export` for production. Both READMEs open
+with a red box that the project is unofficial. Expect `mt3` three times, the icons, and a passing test:
+
+```bash
+git grep -nE 'productName|APP_BASE_NAME =|"short_name"' -- apps/desktop/package.json apps/desktop/src/app/DesktopEnvironment.ts apps/web/public/manifest.webmanifest
+git grep -n 'assets/mt3' -- scripts/lib/brand-assets.ts
+git grep -n '\[!CAUTION\]' -- README.md
+vp test run scripts/lib/app-name.test.ts
+```
+
 **Settings rows are one line:** name, control, and what the setting does in a hint that opens where
 the mouse comes to rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a
 touch screen shows one (`InfoTip`). Only what is true right now, such as a problem or an address, stays visible

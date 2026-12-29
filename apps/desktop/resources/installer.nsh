@@ -44,6 +44,15 @@
     ${EndIf}
   !endif
 
+  # Up to 0.1.18 the program was "T3 Code (Beta).exe"; the start at sign-in names it.
+  Push $0
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+  ${If} $0 != ""
+    ${StrRep} $0 $0 "T3 Code (Beta).exe" "${PRODUCT_FILENAME}.exe"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}" $0
+  ${EndIf}
+  Pop $0
+
   # The template relaunches after a silent install only with --force-run, which WinGet does not pass.
   ${If} ${Silent}
   ${AndIfNot} ${isForceRun}

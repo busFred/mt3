@@ -31,7 +31,7 @@ test("only a plain x.y.z stable version becomes the latest release", () => {
     release_channel: "stable",
     version: "1.2.3",
     tag: "v1.2.3",
-    name: "T3 Code v1.2.3",
+    name: "mt3 v1.2.3",
     cli_dist_tag: "latest",
     is_prerelease: false,
     make_latest: true,

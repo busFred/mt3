@@ -1,5 +1,9 @@
 # Brand icons
 
+This fork's own icons are in `mt3`: `app.svg` and the pictures drawn from it. Its builds use those instead of `prod`. Do not run `icons:export` for the production icons: it would write upstream's icon over them.
+
+The rest of this page is about upstream's icons.
+
 The three Icon Composer projects are the source of truth for full application icons:
 
 - `dev/app-icon.icon`

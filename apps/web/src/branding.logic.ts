@@ -4,7 +4,8 @@ export function formatAppDisplayName(input: {
   readonly baseName: string;
   readonly stageLabel: string;
 }): string {
-  if (input.stageLabel.trim().toLowerCase() === "latest") {
+  // This fork has stable releases only, so only a development build adds its label.
+  if (/^(?:latest|beta)$/i.test(input.stageLabel.trim())) {
     return input.baseName;
   }
 
