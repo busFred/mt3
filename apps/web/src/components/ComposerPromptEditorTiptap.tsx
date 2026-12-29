@@ -141,7 +141,10 @@ import {
   moveDraftPictures,
   removeDraftLabels,
 } from "@t3tools/client-runtime/composer-editor/draft-pictures";
-import { ComposerLinkExtension } from "@t3tools/client-runtime/composer-editor/links";
+import {
+  ComposerLinkExtension,
+  linkSelectedWords,
+} from "@t3tools/client-runtime/composer-editor/links";
 import {
   ComposerListNumbersExtension,
   hasNewListNumbers,
@@ -182,7 +185,7 @@ import { isThreadNavigationShortcut } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
-import { inlineMarkdownLinks } from "@t3tools/shared/inlineLinks";
+import { bareWebAddresses, inlineMarkdownLinks } from "@t3tools/shared/inlineLinks";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { ComposerLinks } from "./chat/ComposerLinks";
 import { ListNumberWindow, useListNumberMenu } from "./chat/ComposerListNumbers";
@@ -1942,6 +1945,13 @@ function ComposerPromptEditorTiptapInner(
       );
       return true;
     }
+    if (!onNewLine && !literalText && !paste.context?.records.length) {
+      const linked = linkSelectedWords(view.state.tr, pastedText.trim());
+      if (linked) {
+        view.dispatch(markAsClipboardEdit(linked, "paste").scrollIntoView());
+        return true;
+      }
+    }
     // Shown Markdown source is parsed when the caret leaves, so paste one line into it as text.
     const sourceType = view.state.schema.marks[MARKDOWN_SOURCE_MARK];
     const { from: pasteFrom, to: pasteTo, $from: $pasteFrom } = view.state.selection;
@@ -1971,7 +1981,8 @@ function ComposerPromptEditorTiptapInner(
     const lastToken = tokens.at(-1);
     if (
       (isChip(lastToken) && lastToken?.end === text.length) ||
-      (richText && text.endsWith(")") && inlineMarkdownLinks(text).at(-1)?.end === text.length)
+      (richText && text.endsWith(")") && inlineMarkdownLinks(text).at(-1)?.end === text.length) ||
+      (richText && bareWebAddresses(text).at(-1)?.end === text.length)
     ) {
       text += " ";
     }

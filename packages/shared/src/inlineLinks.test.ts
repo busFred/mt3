@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { inlineMarkdownLinks } from "./inlineLinks.ts";
+import { bareWebAddresses, inlineMarkdownLinks } from "./inlineLinks.ts";
 
 it("finds the links a sent message would show, and leaves code, images and plain brackets", () => {
   const text =
@@ -24,5 +24,18 @@ it("finds the links a sent message would show, and leaves code, images and plain
       destination: "https://a.b",
       source: "[![i](x.png)](https://a.b)",
     },
+  ]);
+});
+
+it("finds the addresses written without Markdown, without the punctuation around them", () => {
+  const text =
+    "https://a.b/c_d?e=1, (see https://a.b/x_(y)) *http://c.d* https://e.f/. [w](https://no.no) " +
+    "`https://no.no` xhttps://no.no https:// https://ü.de/ä";
+  expect(bareWebAddresses(text).map(({ start, end }) => text.slice(start, end))).toEqual([
+    "https://a.b/c_d?e=1",
+    "https://a.b/x_(y)",
+    "http://c.d",
+    "https://e.f/",
+    "https://ü.de/ä",
   ]);
 });

@@ -62,7 +62,7 @@ function ComposerLinkChip({
         <ContextChip
           kind="mention"
           render={<button type="button" />}
-          className="inline text-start"
+          className="inline text-start [&_svg]:inline-block"
           aria-label={gt`Open ${{ destination }}`}
           data-composer-link-chip=""
           onMouseDown={(event) => event.preventDefault()}

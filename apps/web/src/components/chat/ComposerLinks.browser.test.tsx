@@ -59,6 +59,15 @@ async function mountBox(value: string) {
     open,
     editor,
     text: () => serializeEditorDoc(editor.state.doc).value,
+    paste: (text: string) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      return act(() =>
+        editor.view.dom.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, cancelable: true }),
+        ),
+      );
+    },
     source: () =>
       Array.from(
         editor.view.dom.querySelectorAll<HTMLElement>(".composer-link-source"),
@@ -107,13 +116,7 @@ it("shows the Markdown of a link while the caret is in it, and undo knows nothin
 it("draws a pasted link at once, with room to go on typing", async () => {
   await using box = await mountBox("");
   await act(() => box.editor.commands.focus("end"));
-  const clipboardData = new DataTransfer();
-  clipboardData.setData("text/plain", WEB);
-  await act(() =>
-    box.editor.view.dom.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData, cancelable: true }),
-    ),
-  );
+  await box.paste(WEB);
   expect(box.chips()).toEqual(["the links start at"]);
   await userEvent.keyboard("next");
   expect(box.text()).toBe(`${WEB} next`);
@@ -150,4 +153,54 @@ it("shows the Markdown at the caret also after the draft changed under the keybo
   });
   await userEvent.keyboard("{Control>}{Home}{/Control}");
   await expect.poll(box.chips).toEqual([]);
+});
+
+it("draws a bare address as a link, and leaves code alone", async () => {
+  await using box = await mountBox("");
+  await act(() => box.editor.commands.focus("end"));
+  await box.paste("https://a.example/b_c?d=1");
+  expect(box.chips()).toEqual(["https://a.example/b_c?d=1"]);
+  const chip = box.getByRole("button", { name: /^Open/ });
+  await expect.poll(() => chip.element().querySelector("svg")).toBeTruthy();
+  const { bottom } = chip.element().querySelector("svg")!.getBoundingClientRect();
+  const words = chip.element().lastElementChild!.getBoundingClientRect();
+  expect(bottom).toBeGreaterThan(words.top + words.height / 2);
+  await userEvent.click(box.getByRole("button", { name: /^Open/ }));
+  expect(box.open.mock.lastCall).toEqual(["https://a.example/b_c?d=1"]);
+  await userEvent.keyboard("or `https://no.example` ok");
+  expect(box.chips()).toHaveLength(1);
+  expect(box.text()).toBe("https://a.example/b_c?d=1 or `https://no.example` ok");
+});
+
+it("turns the marked words into a link when an address is pasted over them", async () => {
+  const value = "see the notes and **all of it**, or [a](https://b.example)";
+  await using box = await mountBox(value);
+  const mark = (words: string) => {
+    let at = 0;
+    box.editor.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text!.includes(words)) at = pos + node.text!.indexOf(words);
+    });
+    return act(() =>
+      box.editor
+        .chain()
+        .focus()
+        .setTextSelection({ from: at, to: at + words.length })
+        .run(),
+    );
+  };
+  await mark("the notes");
+  await box.paste("https://n.example/x_(y)\n");
+  const first =
+    "see [the notes](<https://n.example/x_(y)>) and **all of it**, or [a](https://b.example)";
+  expect(box.text()).toBe(first);
+  expect(box.chips()).toEqual(["the notes", "a"]);
+  await mark("of it");
+  await box.paste("https://o.example");
+  expect(box.text()).toBe(first.replace("of it", "[of it](https://o.example)"));
+  await userEvent.keyboard("{Control>}z{/Control}");
+  expect(box.text()).toBe(first);
+  // Words that hold a link already are replaced, as before.
+  await mark("or [a](https://b.example)");
+  await box.paste("https://z.example");
+  expect(box.text()).toContain("it**, https://z.example");
 });

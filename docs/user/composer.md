@@ -9,7 +9,7 @@ Use the composer to send prompts, attach files, reference threads or pull reques
 
 ## Formatting
 
-The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed. A link shows as its words: click it to open the page or file, or `Ctrl`+click (macOS: `Cmd`+click) to edit it.
+The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed. A web address is a link as soon as you type past it or paste it. Paste one over marked words to make those words the link. A link shows as its words: click it to open the page or file, or `Ctrl`+click (macOS: `Cmd`+click) to edit it.
 
 - In the [VS Code-like layout](./appearance.md#layout), a row of buttons on top of the message box does the same, and holds the attach button. What does not fit is in **…**. **List assist**, the lines with an arrow beside the lists, decides whether a new line in a list starts the next item. Hide the row in **Settings → Sessions → Sending messages → Formatting buttons**.
 - Disable live styling, list continuation and nesting, and wrapping of selected text in **Settings → Sessions → Sending messages → Format as you type**.
