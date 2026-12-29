@@ -510,6 +510,29 @@ and it can be dragged anywhere by its title bar. Expect a passing test:
 vp test run apps/web/src/components/chat/chatCanvasLayout.test.ts -t 'floats like a window'
 ```
 
+**"The composer gets that super messed up overlapping button AGAIN" (2026-12-29).** However narrow the message box is,
+its icons never overlap: first the figure of the context goes, then the words, then the row wraps. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'icons of the message box never overlap'
+```
+
+**"I got the context menu in my way" (2026-12-29).** A tap of a pen or finger on marked text opens no menu; a long
+press does. Expect a passing test:
+
+```bash
+cd apps/desktop && vp test run src/window/DesktopWindow.test.ts -t 'only where there is something for it'
+```
+
+**"The vertical line thickness from project down and from the session down is different, that definitely looks odd"
+(2026-12-29).** All lines of the session list are one pixel, and the line under a heading reaches the line the heading
+hangs on. Expect no match, then one line:
+
+```bash
+! grep -n 'border-s-2' apps/web/src/components/sidebar/SidebarSectionLine.tsx
+grep -n 'first:before:start-0' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
+```
+
 **A workspace's name is no part of the title bar:** it stands above the list of its window with "⋯" for Edit
 and Delete, and in the hint of the button that opens a closed list. A suggested name has at most two
 projects, then "a + 3 more". Expect one line each:
