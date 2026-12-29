@@ -147,18 +147,15 @@ const archivePageSize = 30;
 function ArchiveFolder(props: {
   folder: Folder;
   preferences: Preferences;
-  environmentLabels: ArchiveScope["environmentLabels"];
   actions: ReturnType<typeof useArchivedThreadActions>;
 }) {
-  const { folder, actions, environmentLabels } = props;
+  const { folder, actions } = props;
   const m = useMessages();
   const [limit, setLimit] = useState(archivePageSize);
   return (
     <ShelfFolder preferences={props.preferences} folder={folder} shelf="archive">
       {folder.threads.slice(0, limit).map((thread) => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-        const label =
-          environmentLabels.size > 1 ? environmentLabels.get(thread.environmentId) : null;
         return (
           <li
             key={key}
@@ -192,7 +189,6 @@ function ArchiveFolder(props: {
                 {thread.title}
               </span>
               <span className="w-full truncate text-2xs text-sidebar-muted-foreground">
-                {label ? `${label} · ` : null}
                 <RelativeTime timestamp={thread.archivedAt ?? thread.createdAt} />
               </span>
             </button>
@@ -306,7 +302,6 @@ function ArchiveShelf({ preferences, scope }: { preferences: Preferences; scope:
           key={folder.rowId}
           folder={folder}
           preferences={preferences}
-          environmentLabels={scope.environmentLabels}
           actions={actions}
         />
       ))}

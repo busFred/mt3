@@ -84,9 +84,8 @@ export default function AgentsBrowser() {
         ) : null}
         <Row
           id="browser-profiles"
-          {...(isElectron ? {} : { help: gt`Only in the desktop app.` })}
           control={
-            <ButtonControl disabled={!isElectron} onClick={() => openScreen("profiles")}>
+            <ButtonControl onClick={() => openScreen("profiles")}>
               <T>Manage</T>
             </ButtonControl>
           }

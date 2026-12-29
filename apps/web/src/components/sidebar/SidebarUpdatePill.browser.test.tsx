@@ -352,26 +352,31 @@ describe("the bar below the session list of the VS Code-like layout", () => {
     await userEvent.click(page.getByRole("menuitem", { name: /^(Update to|Install updates)/ }));
     await userEvent.click(page.getByRole("button", { name: "Close" }));
 
-    act(() =>
-      setUpdateEverythingRun(() => ({
-        localVersion: null,
-        phase: "updating",
-        restartAt: null,
-        machines: [
-          {
-            environmentId: EnvironmentId.make("desk"),
-            label: "Desk",
-            updatesProviders: false,
-            server: null,
-            handedOffVersion: null,
-            startedAt: 0,
-            result: "failed",
-            failure: "The server did not come back.",
-            providerFailure: null,
-          },
-        ],
-      })),
-    );
+    const run = (result: "failed" | null) =>
+      act(() =>
+        setUpdateEverythingRun(() => ({
+          localVersion: null,
+          phase: "updating",
+          restartAt: null,
+          machines: [
+            {
+              environmentId: EnvironmentId.make("desk"),
+              label: "Desk",
+              updatesProviders: false,
+              server: null,
+              handedOffVersion: null,
+              startedAt: 0,
+              result,
+              failure: result && "The server did not come back.",
+              providerFailure: null,
+            },
+          ],
+        })),
+      );
+    run(null);
+    await expect.element(screen.getByRole("button", { name: "0 of 1 updated" })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("updated");
+    run("failed");
     await userEvent.click(screen.getByRole("button", { name: /failed/i }));
     await expect.element(page.getByText("The server did not come back.")).toBeVisible();
   });

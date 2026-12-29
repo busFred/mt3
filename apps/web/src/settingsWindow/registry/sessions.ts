@@ -90,7 +90,7 @@ export const SESSIONS_GROUP = {
             {
               id: "batch-queued-agent-messages",
               name: msg("Combine waiting messages"),
-              help: msg("Sends messages from other sessions as one turn."),
+              help: msg("Messages from other sessions become one turn. Your own keep their own."),
               differs: "computer",
             },
             {

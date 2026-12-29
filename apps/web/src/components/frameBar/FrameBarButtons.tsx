@@ -3,6 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
+  ArrowUpIcon,
   BellIcon,
   CalendarClockIcon,
   ChartNoAxesColumnIcon,
@@ -326,15 +327,19 @@ function DismissedNotices() {
 
 function NoticeBell({ along }: { readonly along: Along }) {
   const gt = useGT();
-  const { notices, dismissed, dismissAll, fresh, popup, setPopup } = useFrameBar();
+  const { notices, dismissed, dismissAll, fresh, status, popup, setPopup } = useFrameBar();
+  const running = status === null || status.failed ? null : status;
   return (
-    <Popover open={popup === "bell"} onOpenChange={(open) => setPopup("bell", open)}>
+    <Popover
+      open={popup === "bell"}
+      onOpenChange={(open) => (open && running ? running.show() : setPopup("bell", open))}
+    >
       <BarButton
         along={along}
-        label={fresh === 0 ? gt`Notices` : gt`Notices, ${{ count: fresh }} new`}
+        label={running?.label ?? (fresh === 0 ? gt`Notices` : gt`Notices, ${{ count: fresh }} new`)}
         render={(button) => <PopoverTrigger render={button} />}
       >
-        <BellIcon />
+        {running ? <ArrowUpIcon /> : <BellIcon />}
         <CountMark count={fresh} />
       </BarButton>
       <PopoverPopup {...popupPlace(along)} padding="none" width="md" aria-label={gt`Notices`}>

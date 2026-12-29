@@ -17,10 +17,10 @@ import {
 import { FrameBarButtons, PinListButton, TerminalButton } from "./FrameBarButtons";
 import { useFrameBar } from "./frameBarContext";
 
-/** A running or failed update in words, so nobody has to open the bell to learn of it. */
+/** Words only for what needs the user: an update that failed, or a restart to put off. The bell shows one that runs. */
 function StatusText() {
   const { status } = useFrameBar();
-  if (status === null) return null;
+  if (status === null || (!status.failed && status.onLater === null)) return null;
   return (
     <SidebarMenuItem className="min-w-0 flex-1">
       <div className="flex items-center gap-1.5 ps-1 text-xs">

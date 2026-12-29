@@ -2571,10 +2571,10 @@ it("shows one thread in the main window and in a workspace, each with its own li
     expect(stays.textContent).toMatch(/^(Tabs|Projects)$/);
     expect(stays.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   }
-  // Many waiting and pinned sessions push the projects down and never scroll.
+  // Many waiting and pinned sessions push the projects down to three rows and never scroll.
   const top = document.querySelector("[data-sidebar-list-top]")!;
   const many = document.createElement("li");
-  many.style.height = `${Math.round(top.parentElement!.clientHeight * 0.6)}px`;
+  many.style.height = `${top.parentElement!.lastElementChild!.clientHeight - 95}px`;
   top.firstElementChild!.append(many);
   expect(top.scrollHeight).toBe(top.clientHeight);
   many.remove();

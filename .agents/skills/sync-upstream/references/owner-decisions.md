@@ -154,7 +154,7 @@ even pace (`evenPaceMarkPercent`), and a number under 10 % is red. No chart, no 
 shows this `LimitsTable`; upstream's pooled bars in
 `UsageLimitsPooled.tsx` stay out. New things upstream adds to those bars go into the table or are left
 out. E-mail addresses are never blurred there, nor in the card over the usage icon. Owner, 2026-12-28: no
-separate window for the limits; the tray's Usage limits opens Usage > Limits in the main window. Expect
+separate window for the limits; the small tray window shows them itself. Expect
 passing tests and two lines, the use of the table and the tray window's button:
 
 ```bash
@@ -862,7 +862,7 @@ vp test run apps/web/src/components/ComposerPromptEditorTiptap.citationDraft.bro
 git grep -lF 'useNoteMentions({' -- apps/web/src/components/chat ':!*OptionNoteBox*'
 ```
 
-**The large question window stays inside the app and is resized** by its edges, corners and the line between
+**The large question window opens inside the app or as a window of its own, as Settings says, and is resized** by its edges, corners and the line between
 text and answers, and moved by its top row. A double-click brings the standard size back. Each computer
 remembers it. It is never over the system's buttons, and fits itself into a smaller app window without
 losing the size. Expect passing tests:
@@ -1239,8 +1239,8 @@ was connected and is offline for two minutes, or all of them at once in one noti
 its right, apart from its other button, and "Dismiss all" is at the top. Dismissed ones stay under
 "Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
 puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
-box can be closed in this layout. A running or failed update also shows in words in
-the row, without opening anything. The terminal button shows and hides the window's terminal
+box can be closed in this layout. While an update runs, the bell is an arrow and says how far it is when pointed at;
+only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
 bar; its shells run on. Expect passing tests and one line each:
 
 ```bash
@@ -1291,8 +1291,8 @@ vp test run packages/shared/src/keybindingPresets.test.ts apps/server/src/keybin
 ```
 
 **Workspace windows:** a session can be open in the main window and in each workspace at once. In the
-VS Code-like layout the taskbar says `T3 Code` in the main window, also without any workspace, and
-`<name> – T3 Code` in a workspace, whose name also stands before its tabs. New code
+VS Code-like layout the taskbar says `mt3` in the main window, also without any workspace, and
+`<name> – mt3` in a workspace. New code
 that asks for "the window of this thread" must say from which window. Expect passing tests, and only
 `chatPaneActions.ts` and `toolTabBridge.ts` for the second line:
 

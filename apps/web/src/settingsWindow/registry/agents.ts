@@ -186,6 +186,7 @@ export const AGENTS_GROUP = {
               id: "browser-profiles",
               name: msg("Profiles"),
               help: msg("Keep cookies and sign-ins apart."),
+              only: "desktop",
             },
           ],
         },
