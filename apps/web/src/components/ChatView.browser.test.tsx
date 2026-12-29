@@ -37,6 +37,7 @@ import {
   type SessionDraftSetTimeInput,
 } from "@t3tools/contracts/sessionDrafts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { createModelCapabilities } from "@t3tools/shared/model";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
@@ -3227,16 +3228,74 @@ it("a question never takes the message box from a message or from another answer
     .toHaveAttribute("aria-expanded", "false");
 });
 
+it("the icons of the message box never overlap, however narrow it is", async () => {
+  await page.viewport(1280, 800);
+  await using stack = new AsyncDisposableStack();
+  stack.use(appStyles());
+  const history = threadWithHistory("narrow", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [run] };
+  const efforts = [
+    { id: "low", label: "Low" },
+    { id: "high", label: "High", isDefault: true },
+  ];
+  const capabilities = createModelCapabilities({
+    optionDescriptors: [
+      { id: "reasoningEffort", label: "Reasoning", type: "select", options: efforts },
+    ],
+  });
+  const models = CODEX_PROVIDER.models.map((model) => ({ ...model, capabilities }));
+  stack.use(
+    installFakeEnvironment([thread], {
+      acceptCommands: true,
+      providers: [{ ...CODEX_PROVIDER, models }],
+    }),
+  );
+  await loadVscodeLayout();
+  stack.use(await openApp(`/${ENVIRONMENT_ID}/${thread.id}`));
+  act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
+  askQuestion(thread, "Color");
+  await expect.element(page.getByRole("button", { name: /^Yes/ })).toBeVisible();
+  const footer = document.querySelector<HTMLElement>("[data-chat-composer-footer]")!;
+  const surface = footer.closest<HTMLElement>(String.raw`.\@container\/composer-surface`)!;
+  await expect.element(page.elementLocator(footer).getByText("High")).toBeVisible();
+  for (let width = 520; width >= 180; width -= 20) {
+    surface.style.width = `${width}px`;
+    const boxes = Array.from(
+      footer.querySelectorAll("button svg, button [data-composer-control-label], button"),
+    )
+      .filter((part) => part.checkVisibility({ visibilityProperty: true }))
+      .filter((part) => part.matches("svg, span") || part.querySelector("svg") === null)
+      .map((part) => part.getBoundingClientRect())
+      .filter((box) => box.width > 1);
+    expect(boxes.length).toBeGreaterThan(2);
+    for (const [index, a] of boxes.entries())
+      for (const b of boxes.slice(index + 1))
+        expect(
+          a.right <= b.left + 1 ||
+            b.right <= a.left + 1 ||
+            a.bottom <= b.top + 1 ||
+            b.bottom <= a.top + 1,
+          `${width} px: ${JSON.stringify([a, b])}`,
+        ).toBe(true);
+  }
+});
+
 it("a picture pasted into an option's note goes out with the answer, named where it stands", async () => {
   const history = threadWithHistory("note", 1);
   const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
   const thread = { ...history, runs: [run] };
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   using _uploads = acceptAttachmentUploads();
+  using _styles = appStyles();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText("Answer 0 for note.")).toBeVisible();
   askQuestion(thread, "Color");
+  const option = page.getByRole("button", { name: /^Yes/ });
+  await expect.element(option).toBeVisible();
+  const { width } = option.element().getBoundingClientRect();
   await userEvent.click(page.getByRole("button", { name: "Add a note to Yes" }));
+  expect(option.element().getBoundingClientRect().width).toBe(width);
   const note = page.getByRole("textbox", { name: "Note on Yes" });
   await expect.element(note).toHaveFocus();
   await userEvent.keyboard("like ");

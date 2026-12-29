@@ -684,12 +684,16 @@ export function QuestionOptions({
               </span>
             ) : null}
           </Option>
-          {notes === null || showsNote || readOnly ? null : (
+          {notes === null || readOnly ? null : (
             <button
               type="button"
               disabled={disabled}
               aria-label={gt`Add a note to ${{ option: option.label }}`}
-              className="my-1.5 flex h-5 shrink-0 cursor-pointer items-center border-b border-dotted border-foreground/45 px-0.5 text-xs text-foreground/75 outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-8"
+              className={cn(
+                "my-1.5 flex h-5 shrink-0 cursor-pointer items-center border-b border-dotted border-foreground/45 px-0.5 text-xs text-foreground/75 outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-8",
+                // Its place stays while the note is open, so the option's lines never break anew.
+                showsNote && "invisible",
+              )}
               onClick={() => setWriting(key)}
             >
               <T context="button, add a note to an option">+ note</T>

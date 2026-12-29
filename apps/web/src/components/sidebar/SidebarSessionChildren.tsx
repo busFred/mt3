@@ -748,7 +748,9 @@ function SessionSectionRows<A>(props: {
       {items.slice(0, limit).map((item) => (
         <li
           key={props.itemKey(item)}
-          className={props.drawsOwnLine ? "-ms-px" : SECTION_ITEM_CLASS}
+          className={
+            props.drawsOwnLine ? "-ms-px [&:first-child>*]:before:start-0" : SECTION_ITEM_CLASS
+          }
         >
           {props.drawsOwnLine ? null : <SidebarSectionLine />}
           {props.renderItem(item, parentKey)}
@@ -772,7 +774,8 @@ function SessionSectionRows<A>(props: {
 }
 
 // Over the line beside it, so that a level is as far in as in the list itself.
-const SECTION_ITEM_CLASS = cn("-ms-px", SECTION_SEPARATOR_CLASS_NAME);
+// The first one's line closes the heading, so it reaches the line the heading hangs on.
+const SECTION_ITEM_CLASS = cn("-ms-px first:before:start-0", SECTION_SEPARATOR_CLASS_NAME);
 /** A line above each heading but the first, which stands under the session's own line. */
 const SECTION_HEADING_CLASS =
   "relative not-first:before:pointer-events-none not-first:before:absolute not-first:before:inset-x-0 not-first:before:top-0 not-first:before:z-10 not-first:before:border-t not-first:before:border-sidebar-border";
@@ -961,7 +964,7 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
   return (
     <div
       className={cn(
-        "mb-1 min-w-0 border-s border-sidebar-border text-sm leading-4.5 text-sidebar-foreground",
+        "mb-px min-w-0 border-s border-sidebar-border text-sm leading-4.5 text-sidebar-foreground",
         // Under the middle of the session's own arrow.
         SESSION_ROW_START[props.place].items,
       )}

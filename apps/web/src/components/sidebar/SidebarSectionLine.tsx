@@ -84,7 +84,7 @@ export function SidebarProjectLine(props: {
       aria-hidden
       className={cn(
         // A border, as contrast themes drop backgrounds.
-        "pointer-events-none absolute top-0 start-2.75 z-10 border-s-2",
+        "pointer-events-none absolute top-0 start-3 z-10 border-s",
         props.last ? "bottom-px" : "bottom-0",
         props.color
           ? cn("border-current opacity-50", projectIconColorClassName(props.color))

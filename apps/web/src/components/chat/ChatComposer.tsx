@@ -485,13 +485,14 @@ const COMPOSER_TOOLS_CLASS = cn(
   "@max-[17rem]/composer-surface:[&_[data-context-figure]]:hidden group-data-wide-actions/composer-footer:@max-[22rem]/composer-surface:[&_[data-context-figure]]:hidden",
 );
 
-// The editor-like layout keeps one row: the context figure goes first, then the model's name is cut.
+// The editor-like layout goes by the room these tools have, whatever stands beside them: the context
+// figure goes first, then the model's name is cut, then name and effort go. Where not even the icons
+// fit, the row wraps.
 const EDITOR_COMPOSER_TOOLS_CLASS = cn(
-  "flex min-w-0 flex-1 items-center gap-2",
-  "@max-[17rem]/composer-surface:[&_[data-context-figure]]:hidden group-data-wide-actions/composer-footer:@max-[22rem]/composer-surface:[&_[data-context-figure]]:hidden",
+  "@container/composer-tools flex min-w-26 flex-1 items-center gap-2",
+  "@max-[15rem]/composer-tools:[&_[data-context-figure]]:hidden",
   "[&_[data-chat-provider-model-picker]]:min-w-0",
-  // Beside Previous only a letter of the name would be left.
-  "group-has-data-previous-question/composer-footer:@max-[16rem]/composer-surface:[&_[data-chat-provider-model-picker-label]]:hidden",
+  "@max-[11rem]/composer-tools:[&_:is([data-chat-provider-model-picker-label],[data-composer-control-label])]:hidden @max-[11rem]/composer-tools:[&_[data-chat-provider-model-picker]]:min-w-min",
 );
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
@@ -6422,7 +6423,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }
               className={cn(
                 "group/composer-footer relative flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 overflow-visible px-2 pb-2",
-                editorLikeLayout && "flex-nowrap",
                 pendingUserInputs.length > 0 && "pt-2",
                 showMobilePendingAnswerActions &&
                   keys.length === 0 &&

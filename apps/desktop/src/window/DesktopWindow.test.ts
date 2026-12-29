@@ -1483,6 +1483,13 @@ describe("DesktopWindow", () => {
         assert.deepEqual(rightClick(fakeWindow, selected), [["Copy"]]);
         assert.deepEqual(rightClick(fakeWindow, { ...selected, y: 300 }), []);
         assert.deepEqual(rightClick(fakeWindow, { isEditable: true }), [all]);
+        // A tap on selected text, then a long press.
+        for (const menuSourceType of ["touch", "adjustSelectionReset"] as const)
+          assert.deepEqual(rightClick(fakeWindow, { isEditable: true, menuSourceType }), []);
+        assert.deepEqual(
+          rightClick(fakeWindow, { isEditable: true, menuSourceType: "longPress" }),
+          [all],
+        );
         assert.deepEqual(rightClick(fakeWindow, { linkURL: "https://example.com/" }), [
           ["Copy Link"],
         ]);

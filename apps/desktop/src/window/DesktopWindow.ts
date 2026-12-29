@@ -128,6 +128,17 @@ function editMenuEntries(
   return onSelection ? ["copy"] : [];
 }
 
+/**
+ * Chromium asks for a menu after every tap of a finger or pen on selected text, where the user wants
+ * to write. A deliberate press comes as "longPress" or "longTap".
+ */
+const isTapOnSelection = (params: Electron.ContextMenuParams) =>
+  ["touch", "touchHandle", "adjustSelection", "adjustSelectionReset"].includes(
+    params.menuSourceType,
+  ) &&
+  params.linkURL === "" &&
+  params.mediaType === "none";
+
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
   "ContextMenuImageCopyError",
   { cause: Schema.Defect() },
@@ -1050,6 +1061,7 @@ export const make = Effect.gen(function* () {
       contents.on("context-menu", (event, params) => {
         event.preventDefault();
         if (contents.isDestroyed() || ownerWindow.isDestroyed()) return;
+        if (isTapOnSelection(params)) return;
         // Right-clicking a guest may leave native editing roles targeting the host renderer.
         contents.focus();
 
