@@ -746,7 +746,7 @@ function SessionSection<A>(props: {
               >
                 <ChevronRightIcon
                   aria-hidden
-                  className={cn("absolute start-4 top-1.75 size-3.5", settledOpen && "rotate-90")}
+                  className={cn("absolute start-0.5 top-1.75 size-3.5", settledOpen && "rotate-90")}
                 />
                 <T>
                   Settled <Var>{settledItems.length}</Var>
