@@ -48,6 +48,12 @@ export function updateSection(
   };
 }
 
+// The app's subscription outlives a test, so the next one's pages reach it here.
+const subscribers = new Set<Queue.Queue<SessionUpdatesEvent>>();
+const send = (event: SessionUpdatesEvent) => {
+  for (const queue of subscribers) Effect.runSync(Queue.offer(queue, event));
+};
+
 /** Keeps the pages of one session as the server does, as far as the web app sees it. */
 export function installFakeUpdates(threadId: ThreadId, first: readonly SessionUpdateRow[]) {
   let rows = first;
@@ -55,13 +61,11 @@ export function installFakeUpdates(threadId: ThreadId, first: readonly SessionUp
   const pages = new Map<SessionUpdateId, Partial<SessionUpdateOpenResult>>();
   const opened: SessionUpdateOpenInput[] = [];
   const moves: SessionUpdateMoveInput[] = [];
-  const subscribers = new Set<Queue.Queue<SessionUpdatesEvent>>();
   const stack = new DisposableStack();
 
   const publish = (next: readonly SessionUpdateRow[]) => {
     rows = next;
-    for (const queue of subscribers)
-      Effect.runSync(Queue.offer(queue, { type: "session", threadId, pages: rows }));
+    send({ type: "session", threadId, pages: rows });
   };
   const change = (id: SessionUpdateId, values: Partial<SessionUpdateRow>) =>
     publish(rows.map((row) => (row.id === id ? { ...row, ...values } : row)));
@@ -117,6 +121,7 @@ export function installFakeUpdates(threadId: ThreadId, first: readonly SessionUp
       });
     }),
   );
+  send({ type: "snapshot", sessions: [{ threadId, pages: rows }] });
   return {
     opened,
     moves,

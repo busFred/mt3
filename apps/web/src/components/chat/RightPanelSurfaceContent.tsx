@@ -49,6 +49,7 @@ const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
+const UpdatePage = lazyPanel(() => import("../updatePage/UpdatePage"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
 type RightPanelTerminalProps = Omit<
@@ -463,7 +464,17 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
     case "pull-request-list":
     case "issue-list":
     case "scheduled-task-list":
-    case "update-page":
       return null;
+    case "update-page":
+      return (
+        <UpdatePage
+          key={`${scopedThreadKey(threadRef)}:${surface.pageId}`}
+          threadRef={threadRef}
+          pageId={surface.pageId}
+          name={surface.name}
+          cwd={props.files.workspaceRoot}
+          visible={visible}
+        />
+      );
   }
 }

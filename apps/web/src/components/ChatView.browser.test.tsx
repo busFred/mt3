@@ -137,7 +137,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { installFakeUpdates, updateRow } from "../../test/fakeSessionUpdates";
+import { installFakeUpdates, updateRow, updateSection } from "../../test/fakeSessionUpdates";
 import { openApp } from "../../test/openApp";
 import { act, stubGlobal, render } from "../../test/render";
 
@@ -3996,4 +3996,43 @@ it("lists a session's update pages, settles one, opens it again and puts back a 
   await expect.element(page.getByText("Could not move the page").first()).toBeVisible();
   expect(app.updates.moves).toHaveLength(2);
   expect(app.list()).toEqual(["Start time", "changedMemory"]);
+});
+
+it("opens an update page again when it changes on screen, keeping its marks, and not in the background", async () => {
+  const start = updateRow("Start time", { mark: "changed", revision: 3 });
+  await using app = await openUpdates("updates-page", [start]);
+  const { updates } = app;
+  const change = (revision: number, text: string) => {
+    updates.pages.set(start.id, {
+      title: "How fast it starts",
+      mark: "changed",
+      revision,
+      marksSince: 2,
+      sections: [updateSection("Result", text, { mark: "changed" })],
+    });
+    updates.change(start.id, { revision, mark: "changed" });
+  };
+  change(3, "It takes four seconds.");
+  await userEvent.click(app.heading);
+  await userEvent.click(page.getByRole("button", { name: /Start time$/ }));
+  await expect.element(page.getByText("It takes four seconds.")).toBeVisible();
+  const target = { threadId: ThreadId.make("updates-page"), id: start.id };
+  expect(updates.opened).toEqual([target]);
+
+  change(4, "It takes two seconds.");
+  await expect.element(page.getByText("It takes two seconds.")).toBeVisible();
+  expect(updates.opened).toEqual([target, { ...target, marksSince: 2 }]);
+
+  await userEvent.click(page.getByRole("tab", { name: /Thread updates-page/ }));
+  await expect.element(page.getByText("It takes two seconds.")).not.toBeInTheDocument();
+  change(5, "It takes one second.");
+  await vi.waitFor(() => expect(app.list()).toEqual(["changedStart time"]));
+  expect(updates.opened).toHaveLength(2);
+  await userEvent.click(page.getByRole("tab", { name: /Start time/ }));
+  await expect.element(page.getByText("It takes one second.")).toBeVisible();
+  expect(updates.opened).toHaveLength(3);
+  expect(updates.opened[2]).toEqual(target);
+
+  updates.publish([]);
+  await expect.element(page.getByText("This page does not exist any more.")).toBeVisible();
 });

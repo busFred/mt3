@@ -1,0 +1,367 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SessionUpdateId, SessionUpdateVersion } from "@t3tools/contracts/sessionUpdates";
+import { formatUpdateLink } from "@t3tools/shared/updateLinks";
+import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
+import { Link } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
+import { ChevronRightIcon } from "lucide-react";
+import { type CSSProperties, type ReactNode, useRef, useState } from "react";
+
+import { useClientSettings } from "~/hooks/useSettings";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { observeResize } from "~/lib/observeResize";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { cn } from "~/lib/utils";
+import { useQuietThreadShell } from "~/state/entities";
+import { useEnvironment } from "~/state/environments";
+import { textDirection } from "~/textDirection";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { formatDateTimeTimestamp, formatDayAwareTimestamp } from "~/timestampFormat";
+import ChatMarkdown from "../ChatMarkdown";
+import { AssistantSelectionToolbar } from "../chat/AssistantSelectionToolbar";
+import { LINE_WIDTH_SAMPLE } from "../chat/chatColumns";
+import { useChatColumnsRequest } from "../chat/chatColumnsStore";
+import { useFiguresAndUpdatesEnabled } from "../chat/figuresAndUpdatesEnabled";
+import { useJustifiedTextEnabled } from "../chat/justifiedText/useJustifiedText";
+import { MessageCopyButton } from "../chat/MessageCopyButton";
+import { useAppendToComposer, useCanAppendToComposer } from "../toolTab/detachedComposer";
+import { Button } from "../ui/button";
+import { ScrollArea } from "../ui/scroll-area";
+import {
+  WorkspaceBreadcrumb,
+  WorkspaceBreadcrumbItem,
+  WorkspaceBreadcrumbSeparator,
+  WorkspaceBreadcrumbText,
+} from "../WorkspaceBreadcrumb";
+import { updatePageMarkdown, updatePageQuote } from "./openedPage.logic";
+import { UpdateMark } from "./UpdateMark";
+import { UpdateVersionMenu } from "./UpdateVersionMenu";
+import { useOpenedUpdatePage } from "./useOpenedUpdatePage";
+import { useUpdatePageActions } from "./useUpdatePageActions";
+
+/** Under the page's name and a section's heading. */
+const TEXT_HEADING_LEVEL = 2;
+
+/** The width of a chat line of the session, where the owner set one in characters. */
+function useLineWidth(threadKey: string) {
+  const { lineWidth } = useChatColumnsRequest(threadKey);
+  const [letter, setLetter] = useState(0);
+  const probe = (element: HTMLElement | null) => {
+    if (!element) return;
+    const measure = () =>
+      setLetter(element.getBoundingClientRect().width / LINE_WIDTH_SAMPLE.length);
+    measure();
+    return observeResize([element], measure);
+  };
+  return {
+    probe: lineWidth === null ? null : probe,
+    style: (lineWidth === null || letter === 0
+      ? {}
+      : { "--chat-content-max-width": `${Math.ceil(lineWidth * letter)}px` }) as CSSProperties,
+  };
+}
+
+/** Says in one sentence why there is no page to read. */
+function PageNotice({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+      <p role="status" dir="auto" className="max-w-120 text-sm text-balance wrap-anywhere">
+        {children}
+      </p>
+      {action}
+    </div>
+  );
+}
+
+/** A page an agent keeps about one topic of a session, as a tab. */
+export default function UpdatePage({
+  threadRef,
+  pageId,
+  name,
+  cwd,
+  visible,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly pageId: SessionUpdateId;
+  /** The name the tab has, for while the page is not read. */
+  readonly name: string;
+  /** The session's folder, where files its text names are. */
+  readonly cwd: string | undefined;
+  readonly visible: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const view = useOwnerWindow();
+  const { environmentId } = threadRef;
+  const environment = useEnvironment(environmentId);
+  const machine = environment?.label ?? gt`this machine`;
+  const isEnabled = useFiguresAndUpdatesEnabled(environmentId);
+  const sessionTitle = useQuietThreadShell(threadRef)?.title.trim() || gt`Session`;
+  const { row, page, connected, isListed, failure, retry, readScrollTop, saveScrollTop } =
+    useOpenedUpdatePage(threadRef, pageId, visible);
+  const { canChange, setSettled } = useUpdatePageActions(threadRef);
+  const appendToComposer = useAppendToComposer();
+  const canQuote = useCanAppendToComposer();
+  const justified = useJustifiedTextEnabled();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const now = Date.parse(`${useNowMinute(false)}:00Z`);
+  const line = useLineWidth(scopedThreadKey(threadRef));
+  const [viewport, setViewport] = useState<HTMLElement | null>(null);
+  const sectionsRef = useRef<HTMLDivElement>(null);
+  /** The earlier versions that stand in place of their sections. */
+  const [earlier, setEarlier] = useState<Readonly<Record<string, SessionUpdateVersion | null>>>({});
+
+  const time = (at: string) => formatDayAwareTimestamp(at, timestampFormat, now, undefined, m);
+  const pageName = row?.name ?? page?.name ?? name;
+  const isSettled = row?.isSettled ?? page?.isSettled ?? false;
+  const asOf = page
+    ? gt`As of ${{ time: formatDateTimeTimestamp(page.updatedAt, timestampFormat) }}`
+    : "";
+  const jumpTo = (id: string) => {
+    const section = [...(sectionsRef.current?.children ?? [])].find(
+      (element) => element.getAttribute("data-update-section") === id,
+    );
+    section?.scrollIntoView({ block: "start" });
+  };
+  const showEarlier = (id: string, version: SessionUpdateVersion | null) => {
+    setEarlier((shown) => ({ ...shown, [id]: version }));
+    // Above the section the reader stands in: the new text goes under the same heading.
+    if (version) view.requestAnimationFrame(() => jumpTo(id));
+  };
+
+  const readNotice = () => {
+    if (environment === null)
+      return <PageNotice>{gt`The machine of this page is not known here any more.`}</PageNotice>;
+    if (!connected)
+      return page ? null : (
+        <PageNotice>{gt`${{ machine }} is not connected. The page shows when it is back.`}</PageNotice>
+      );
+    if (environment.serverConfig?.environment.capabilities.sessionUpdates !== true)
+      return (
+        <PageNotice>{gt`${{ machine }} runs a version without update pages. Update it to read this one.`}</PageNotice>
+      );
+    if (!isEnabled)
+      return (
+        <PageNotice>{gt`Figures and updates are switched off in the settings of ${{ machine }}.`}</PageNotice>
+      );
+    if (failure?.isMissing || (isListed && row === null))
+      return <PageNotice>{gt`This page does not exist any more.`}</PageNotice>;
+    if (page) return null;
+    if (failure)
+      return (
+        <PageNotice
+          action={
+            <Button variant="outline" onClick={retry}>
+              <T>Try again</T>
+            </Button>
+          }
+        >{gt`The page could not be opened: ${{ reason: failure.message }}`}</PageNotice>
+      );
+    return <PageNotice>{gt`Opening the page…`}</PageNotice>;
+  };
+  const notice = readNotice();
+  // On a first opening every section is new, which the page's own tag says once.
+  const marksSections = page?.mark !== "new";
+
+  return (
+    <div className="@container/update relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <header className="flex h-10 shrink-0 items-center gap-1.5 ps-3 pe-3">
+        <WorkspaceBreadcrumb ariaLabel={gt`Place of the page`} density="compact" className="flex-1">
+          <WorkspaceBreadcrumbItem className="min-w-0 shrink">
+            <Link
+              to="/$environmentId/$threadId"
+              params={buildThreadRouteParams(threadRef)}
+              className="min-w-0 rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <WorkspaceBreadcrumbText dir={textDirection(sessionTitle)}>
+                {sessionTitle}
+              </WorkspaceBreadcrumbText>
+            </Link>
+          </WorkspaceBreadcrumbItem>
+          <WorkspaceBreadcrumbSeparator>
+            <ChevronRightIcon className="size-3.5" />
+          </WorkspaceBreadcrumbSeparator>
+          <WorkspaceBreadcrumbItem current className="shrink-0">
+            <WorkspaceBreadcrumbText dir={textDirection(pageName)}>
+              {pageName || gt({ context: "name of an update page not read yet" })`Update`}
+            </WorkspaceBreadcrumbText>
+          </WorkspaceBreadcrumbItem>
+        </WorkspaceBreadcrumb>
+        {page && notice === null ? (
+          <MessageCopyButton
+            text={updatePageMarkdown(page, asOf)}
+            label={gt`Copy page as Markdown`}
+            size="icon-xs"
+            variant="ghost"
+          />
+        ) : null}
+        {row && canChange ? (
+          <Button variant="outline" size="sm" onClick={() => void setSettled(row, !row.isSettled)}>
+            {isSettled
+              ? gt({ context: "verb, take the page out of the settled ones" })`Open again`
+              : gt({ context: "verb, put the page away as done" })`Settle`}
+          </Button>
+        ) : null}
+      </header>
+      {notice ??
+        (page ? (
+          <ScrollArea
+            radius="none"
+            className="min-h-0 flex-1"
+            focusRing={false}
+            ref={(root) => {
+              const element =
+                root?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null;
+              setViewport(element);
+              if (!element) return;
+              // Only a page that comes back returns to its place: later the reader scrolls it.
+              if (element !== viewport) element.scrollTop = readScrollTop();
+              const save = () => saveScrollTop(element.scrollTop);
+              element.addEventListener("scroll", save, { passive: true });
+              return () => element.removeEventListener("scroll", save);
+            }}
+          >
+            {line.probe ? (
+              <span
+                ref={line.probe}
+                aria-hidden
+                className="chat-text pointer-events-none invisible absolute whitespace-pre text-sm"
+              >
+                {LINE_WIDTH_SAMPLE}
+              </span>
+            ) : null}
+            <AssistantSelectionToolbar
+              viewport={viewport}
+              isWorking={false}
+              threadRef={threadRef}
+              floating={false}
+              {...(canQuote
+                ? {
+                    onCite: ({ text }) => {
+                      const link = formatUpdateLink({ ...threadRef, pageId }, page.name);
+                      return (
+                        appendToComposer(updatePageQuote(link, text), { focus: true }) ?? false
+                      );
+                    },
+                  }
+                : {})}
+            />
+            <div
+              className="px-4 pt-6 pb-16 select-text @2xl/update:px-8"
+              data-assistant-citation-viewport="true"
+            >
+              <article
+                style={line.style}
+                className="chat-content-lane chat-text flex flex-col text-sm outline-none"
+                tabIndex={-1}
+                data-assistant-citation-source={`update:${pageId}`}
+                data-assistant-citation-environment={threadRef.environmentId}
+                data-assistant-citation-thread={threadRef.threadId}
+              >
+                {connected ? null : (
+                  <p role="status" dir="auto" className="mb-4 border px-3 py-1.5">
+                    {gt`${{ machine }} is not connected, so this page may have changed.`}
+                  </p>
+                )}
+                <h1
+                  dir={textDirection(page.title)}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 text-lg font-semibold wrap-anywhere"
+                >
+                  {page.title}
+                  {page.mark === "new" ? <UpdateMark mark="new" /> : null}
+                </h1>
+                <p className="mt-2 text-muted-foreground">{asOf}</p>
+                <ol className="mt-3 border-y py-1.5">
+                  {page.sections.map((section, index) => {
+                    const hasVersions = section.earlierVersions > 0 && connected;
+                    return (
+                      <li key={section.id} className="flex min-h-6 items-center gap-2 py-0.5">
+                        <button
+                          type="button"
+                          onClick={() => jumpTo(section.id)}
+                          className="min-w-0 cursor-pointer rounded-sm text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        >
+                          {index + 1}. <bdi>{section.heading}</bdi>
+                        </button>
+                        {marksSections && section.mark ? <UpdateMark mark={section.mark} /> : null}
+                        <span
+                          className={cn(
+                            "ms-auto shrink-0 text-xs text-muted-foreground tabular-nums",
+                            hasVersions && "-me-2",
+                          )}
+                        >
+                          {hasVersions ? (
+                            <UpdateVersionMenu
+                              threadRef={threadRef}
+                              pageId={pageId}
+                              section={section}
+                              shown={earlier[section.id] ?? null}
+                              time={time}
+                              onShow={(version) => showEarlier(section.id, version)}
+                            />
+                          ) : (
+                            time(section.updatedAt)
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <div ref={sectionsRef} className="flex flex-col gap-6 pt-6">
+                  {page.sections.map((section, index) => {
+                    const version = earlier[section.id];
+                    const mark = marksSections && !version ? section.mark : null;
+                    const { heading, text } = version ?? section;
+                    return (
+                      <section
+                        key={section.id}
+                        data-update-section={section.id}
+                        aria-label={heading}
+                        className={cn(
+                          "relative flex scroll-mt-4 flex-col gap-2",
+                          mark &&
+                            "before:absolute before:inset-y-0 before:-start-3 before:border-s-3 before:border-foreground",
+                        )}
+                      >
+                        <div className="flex items-center gap-3">
+                          <h2
+                            dir={textDirection(heading)}
+                            className="min-w-0 flex-1 text-base font-semibold wrap-anywhere"
+                          >
+                            {index + 1}. {heading}
+                          </h2>
+                          {mark ? <UpdateMark mark={mark} /> : null}
+                        </div>
+                        {version ? (
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-dashed px-3 py-1">
+                            <span role="status">{gt`Earlier version, from ${{ time: time(version.writtenAt) }}`}</span>
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              onClick={() => showEarlier(section.id, null)}
+                            >
+                              <T>Back to the current one</T>
+                            </Button>
+                          </div>
+                        ) : null}
+                        <ChatMarkdown
+                          text={text}
+                          cwd={cwd}
+                          threadRef={threadRef}
+                          previewMarkdownFences
+                          lineBreaks={shouldPreserveAssistantLineBreaks(text)}
+                          justified={justified}
+                          headingLevelOffset={TEXT_HEADING_LEVEL}
+                        />
+                      </section>
+                    );
+                  })}
+                </div>
+              </article>
+            </div>
+          </ScrollArea>
+        ) : null)}
+    </div>
+  );
+}

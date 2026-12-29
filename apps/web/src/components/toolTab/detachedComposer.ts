@@ -39,6 +39,12 @@ export function useAppendToComposer() {
   };
 }
 
+/** Whether a tool tab has a message to add text to. */
+export function useCanAppendToComposer(): boolean {
+  const composerRef = useComposerHandleContext();
+  return use(DetachedComposerDraftContext) !== null || composerRef !== null;
+}
+
 export function addTerminalContextToDraft(
   threadRef: ScopedThreadRef,
   target: ScopedThreadRef | DraftId,
