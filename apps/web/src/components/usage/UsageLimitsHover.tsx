@@ -231,7 +231,7 @@ export function UsageLimitsHover({
         <div ref={setMenuContainer}>
           <PortalContainerContext value={menuContainer ?? undefined}>
             <div className="max-h-(--available-height) overflow-y-auto">
-              <UsageLimitsList presentationsAtom={presentationsAtom} />
+              <LiveUsageLimitsList presentationsAtom={presentationsAtom} />
             </div>
           </PortalContainerContext>
         </div>
@@ -240,17 +240,30 @@ export function UsageLimitsHover({
   );
 }
 
-function UsageLimitsList({
+function LiveUsageLimitsList({
   presentationsAtom,
 }: {
   presentationsAtom: Atom.Atom<LimitPresentations>;
+}) {
+  return (
+    <UsageLimitsList
+      presentations={useAtomValue(presentationsAtom)}
+      names={useAtomValue(everywhereEntriesAtom)}
+    />
+  );
+}
+
+export function UsageLimitsList({
+  presentations,
+  names,
+}: {
+  readonly presentations: LimitPresentations;
+  readonly names: EverywhereSettings;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [openedAt] = useState(() => Date.now());
   const now = Math.max(openedAt, Date.parse(`${useNowMinute()}:00Z`));
-  const presentations = useAtomValue(presentationsAtom);
-  const names = useAtomValue(everywhereEntriesAtom);
   const [choice, setChoice] = useLocalStorage(PROVIDER_KEY, null, ProviderChoice);
   const providers = usageHoverProviders(presentations, now, messages, names);
   const provider =

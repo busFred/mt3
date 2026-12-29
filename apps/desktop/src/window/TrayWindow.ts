@@ -17,7 +17,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { TRAY_WINDOW_STATE_CHANNEL } from "../ipc/channels.ts";
 import { canPrepareWindows, waitingWindows } from "./preparedWindows.ts";
-import { trayWindowPlace } from "./trayWindowPlace.ts";
+import { panelEnd, trayWindowPlace } from "./trayWindowPlace.ts";
 
 const TRAY_WINDOW_PATH = "/tray-window";
 const WIDTH = 348;
@@ -205,7 +205,11 @@ export const makeTrayWindow = Effect.fn("desktop.trayWindow.make")(function* (in
         : !known && sinceClosed < UNKNOWN_PLACE_CLICK_MS;
       lostFocus = { at: 0, overIcon: false };
       if (wasClosing) return;
-      icon = known ? at : { ...Electron.screen.getCursorScreenPoint(), width: 1, height: 1 };
+      icon = known
+        ? at
+        : environment.platform === "linux"
+          ? panelEnd(Electron.screen.getPrimaryDisplay())
+          : { ...Electron.screen.getCursorScreenPoint(), width: 1, height: 1 };
       yield* open;
     }),
     /** Makes the window ahead, hidden, where the computer has the memory for it. */

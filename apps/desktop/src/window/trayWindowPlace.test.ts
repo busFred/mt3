@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { trayWindowPlace } from "./trayWindowPlace.ts";
+import { panelEnd, trayWindowPlace } from "./trayWindowPlace.ts";
 
 const size = { width: 348, height: 400 };
 const icon = (x: number, y: number) => ({ x, y, width: 24, height: 24 });
@@ -34,6 +34,22 @@ describe("trayWindowPlace", () => {
       y: 10,
       width: 348,
       height: 280,
+    });
+  });
+});
+
+describe("panelEnd", () => {
+  const bounds = { x: 1080, y: 420, width: 1920, height: 1080 };
+  it.each([
+    ["below", { ...bounds, height: 1040 }, { x: 2642, y: 1050 }],
+    ["above", { ...bounds, y: 460, height: 1040 }, { x: 2642, y: 470 }],
+    ["at the right", { ...bounds, width: 1860 }, { x: 2582, y: 1090 }],
+    ["at the left", { ...bounds, x: 1140, width: 1860 }, { x: 1150, y: 1090 }],
+    ["nowhere", bounds, { x: 2642, y: 1090 }],
+  ])("puts the window at the end of the panel: %s", (_name, workArea, place) => {
+    expect(trayWindowPlace(panelEnd({ bounds, workArea }), size, workArea)).toEqual({
+      ...place,
+      ...size,
     });
   });
 });

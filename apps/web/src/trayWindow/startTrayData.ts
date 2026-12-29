@@ -17,7 +17,8 @@ import {
 } from "../hooks/useLocalStorage";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { environmentSummaries } from "../state/presentation";
+import { everywhereEntriesAtom } from "../settingsWindow/everywhere/copyAtoms";
+import { environmentPresentations, environmentSummaries } from "../state/presentation";
 import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
 import { useThreadPopoutStore } from "../threadPopoutStore";
@@ -39,9 +40,12 @@ import {
   type TraySession,
   writeTrayData,
 } from "./trayData";
+import { trayUsageOf, writeTrayUsage } from "./trayUsage";
 
 /** Many threads change at once while agents work, and nobody looks at the icon that closely. */
 const SAVE_AFTER_MS = 400;
+/** A provider reports its limits every few minutes, in a config that also changes for more. */
+const USAGE_SAVE_AFTER_MS = 2_000;
 /** A snooze that ends changes no thread. */
 const LOOK_AGAIN_MS = 60_000;
 
@@ -170,6 +174,33 @@ function trackWorkspaceUse(): () => void {
   });
 }
 
+/** Keeps the usage limits the tray window shows in step with the app. */
+function trackUsage(): () => void {
+  const presentationsAtom = environmentPresentations.presentationsWithProvidersAtom;
+  let timer: number | undefined;
+  const save = () => {
+    timer = undefined;
+    writeTrayUsage(
+      trayUsageOf(
+        appAtomRegistry.get(presentationsAtom),
+        appAtomRegistry.get(everywhereEntriesAtom),
+      ),
+    );
+  };
+  const saveSoon = () => {
+    timer ??= window.setTimeout(save, USAGE_SAVE_AFTER_MS);
+  };
+  const stops = [
+    appAtomRegistry.subscribe(presentationsAtom, saveSoon),
+    appAtomRegistry.subscribe(everywhereEntriesAtom, saveSoon),
+  ];
+  saveSoon();
+  return () => {
+    window.clearTimeout(timer);
+    for (const stop of stops) stop();
+  };
+}
+
 /** Keeps the tray icon, its menu and what its window shows in step with the app. */
 export function startTrayData(): () => void {
   const setMark = window.desktopBridge?.setTrayMark;
@@ -211,6 +242,7 @@ export function startTrayData(): () => void {
   const clock = window.setInterval(saveSoon, LOOK_AGAIN_MS);
   const stops = [
     trackWorkspaceUse(),
+    trackUsage(),
     appAtomRegistry.subscribe(environmentThreadShells.quietThreadShellsAtom, saveSoon),
     appAtomRegistry.subscribe(environmentProjects.projectsAtom, saveSoon),
     appAtomRegistry.subscribe(environmentSummaries.connectedEnvironmentIdsAtom, saveSoon),

@@ -20,6 +20,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { isContextMenuOpen, showContextMenuFallback } from "../contextMenuFallback";
+import { UsageLimitsList } from "../components/usage/UsageLimitsHover";
 import { useNowSecond } from "../hooks/useNowSecond";
 import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
@@ -32,6 +33,7 @@ import {
   type TrayWorkspace,
   writeTrayPins,
 } from "./trayData";
+import { readTrayUsage } from "./trayUsage";
 import { type TrayView, useTrayView } from "./useTrayView";
 
 const ROW_CLASS_NAME =
@@ -68,7 +70,9 @@ export function TrayWindow() {
 
 function TrayPage({ view }: { readonly view: TrayView }) {
   const gt = useGT();
-  const [listsAll, setListsAll] = useState(false);
+  const [page, setPage] = useState<"start" | "workspaces" | "usage">("start");
+  const isStart = page === "start";
+  const listsAll = page === "workspaces";
   const [head, setHead] = useState<HTMLElement | null>(null);
   const [content, setContent] = useState<HTMLElement | null>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
@@ -95,7 +99,7 @@ function TrayPage({ view }: { readonly view: TrayView }) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
-  const footButton = (label: string, icon: ReactNode, open: (() => Promise<void>) | undefined) => (
+  const footButton = (label: string, icon: ReactNode, open: () => void, early = false) => (
     <SharedTooltipTrigger
       label={label}
       side="top"
@@ -104,11 +108,9 @@ function TrayPage({ view }: { readonly view: TrayView }) {
           size="icon-sm"
           variant="ghost-muted"
           aria-label={label}
-          disabled={!view.running}
-          onClick={() => {
-            void open?.();
-            closeWindow();
-          }}
+          // What needs the app waits until it runs.
+          disabled={!early && !view.running}
+          onClick={open}
         />
       }
     >
@@ -122,7 +124,7 @@ function TrayPage({ view }: { readonly view: TrayView }) {
         ref={setHead}
         className="flex h-10 shrink-0 items-center gap-1 border-b border-sidebar-border ps-3 pe-1.5 text-sm"
       >
-        {listsAll ? (
+        {isStart ? null : (
           <SharedTooltipTrigger
             label={gt`Back`}
             render={
@@ -131,21 +133,32 @@ function TrayPage({ view }: { readonly view: TrayView }) {
                 variant="ghost-muted"
                 className="-ms-2"
                 aria-label={gt`Back`}
-                onClick={() => setListsAll(false)}
+                onClick={() => setPage("start")}
               />
             }
           >
             <ChevronLeftIcon />
           </SharedTooltipTrigger>
-        ) : null}
+        )}
         <h1 className="min-w-0 flex-1 truncate font-semibold">
-          {listsAll ? <T>All workspaces</T> : APP_BASE_NAME}
+          {listsAll ? (
+            <T>All workspaces</T>
+          ) : page === "usage" ? (
+            <T>Usage limits</T>
+          ) : (
+            APP_BASE_NAME
+          )}
         </h1>
         {listsAll ? null : (
           <Button
             size="xs"
             variant="ghost"
-            onClick={() => void window.desktopBridge?.openFromTray?.({ kind: "app" })}
+            disabled={page === "usage" && !view.running}
+            onClick={() =>
+              void window.desktopBridge?.openFromTray?.({
+                kind: page === "usage" ? "usage-limits" : "app",
+              })
+            }
           >
             <AppWindowIcon />
             <T context="verb, open the app's main window">Open</T>
@@ -156,24 +169,33 @@ function TrayPage({ view }: { readonly view: TrayView }) {
         <div ref={setContent}>
           {listsAll ? (
             <AllWorkspaces view={view} />
+          ) : page === "usage" ? (
+            <TrayUsageLimits />
           ) : (
             <>
-              <WorkspaceSquares view={view} onListAll={() => setListsAll(true)} />
+              <WorkspaceSquares view={view} onListAll={() => setPage("workspaces")} />
               <Sessions view={view} />
             </>
           )}
         </div>
       </main>
-      {listsAll ? null : (
+      {isStart ? (
         <footer ref={setFoot} className="flex h-10 shrink-0 items-center gap-1 px-1.5">
-          {footButton(gt`Settings`, <SettingsIcon />, window.desktopBridge?.openSettingsWindow)}
-          {footButton(gt`Usage limits`, <ChartNoAxesColumnIcon />, async () =>
-            window.desktopBridge?.openFromTray?.({ kind: "usage-limits" }),
-          )}
+          {footButton(gt`Settings`, <SettingsIcon />, () => {
+            void window.desktopBridge?.openSettingsWindow?.();
+            closeWindow();
+          })}
+          {footButton(gt`Usage limits`, <ChartNoAxesColumnIcon />, () => setPage("usage"), true)}
         </footer>
-      )}
+      ) : null}
     </div>
   );
+}
+
+/** As the usage button in the app shows them, from what the app saved last. */
+function TrayUsageLimits() {
+  const [usage] = useState(readTrayUsage);
+  return <UsageLimitsList {...usage} />;
 }
 
 function Band({ children }: { readonly children: ReactNode }) {
