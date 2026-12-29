@@ -4039,6 +4039,7 @@ it("opens an update page again when it changes on screen, keeping its marks, and
   expect(updates.opened).toHaveLength(3);
   expect(updates.opened[2]).toEqual(target);
 
+  updates.pages.set(memory.id, { mark: "new" });
   const groups = () => document.querySelectorAll("[data-chat-pane]").length;
   expect(groups()).toBe(1);
   await userEvent.click(page.getByRole("link", { name: "the other page" }), {
@@ -4046,6 +4047,15 @@ it("opens an update page again when it changes on screen, keeping its marks, and
   });
   await vi.waitFor(() => expect(groups()).toBe(2));
   await vi.waitFor(() => expect(updates.opened.at(-1)).toEqual({ ...target, id: memory.id }));
+  // Everything on it was new: what changes from here on is marked against what was read.
+  updates.change(memory.id, { revision: memory.revision + 1, mark: "changed" });
+  await vi.waitFor(() =>
+    expect(updates.opened.at(-1)).toEqual({
+      ...target,
+      id: memory.id,
+      marksSince: memory.revision,
+    }),
+  );
   updates.publish([memory]);
   await expect.element(page.getByText("This page does not exist any more.")).toBeVisible();
 });

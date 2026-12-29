@@ -21,7 +21,7 @@ import { updatePageSurfaceId, useRightPanelStore } from "~/rightPanelStore";
 import { useEnvironmentConnectedWithConfig } from "~/state/environments";
 import { sessionUpdateEnvironment, sessionUpdateListsAtom } from "~/state/sessionUpdates";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { needsOpening } from "./openedPage.logic";
+import { marksSinceOf, needsOpening } from "./openedPage.logic";
 
 const KEPT_PAGES = 20;
 
@@ -62,7 +62,7 @@ export function useOpenedUpdatePage(
   const opening = needsOpening({ page, row, marksSince });
   if (!shown && marksSince !== null) setMarksSince(null);
   if (!shown && failure !== null) setFailure(null);
-  if (shown && marksSince === null && page !== null && !opening) setMarksSince(page.marksSince);
+  if (shown && marksSince === null && page !== null && !opening) setMarksSince(marksSinceOf(page));
 
   const busy = useRef(false);
   const request = useEffectEvent(() =>
@@ -77,7 +77,7 @@ export function useOpenedUpdatePage(
       if (next.revision < before) return;
       remember(key, { page: next, scrollTop: lastShown.get(key)?.scrollTop ?? 0 });
       setPage(next);
-      setMarksSince(next.marksSince);
+      setMarksSince(marksSinceOf(next));
       // A page opened by a link is without its name until now.
       useRightPanelStore
         .getState()

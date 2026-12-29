@@ -21,6 +21,17 @@ export function needsOpening({
   return marksSince === null && row.mark !== null;
 }
 
+/**
+ * What later changes of a page on screen are marked against. On a first opening everything is new,
+ * so only what changes after it is worth a mark.
+ */
+export const marksSinceOf = ({
+  mark,
+  marksSince,
+  revision,
+}: Pick<SessionUpdateOpenResult, "mark" | "marksSince" | "revision">): number =>
+  mark === "new" ? revision : marksSince;
+
 /** The page as one Markdown document, for the clipboard. */
 export const updatePageMarkdown = (
   { title, sections }: Pick<SessionUpdateOpenResult, "title" | "sections">,
