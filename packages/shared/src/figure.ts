@@ -93,7 +93,11 @@ const VALUE = new RegExp(
 
 function toNumber(text: string): FigureNumber {
   const value = Number(text.replaceAll(",", "").replaceAll("−", "-"));
-  return Number.isFinite(value) ? { value, text } : refuse(`${quoted(text)} is too large.`);
+  const size = Math.abs(value);
+  // Further out, the steps of an axis are no longer exact numbers.
+  return size === 0 || (size < 1e100 && size > 1e-100)
+    ? { value, text }
+    : refuse(`${quoted(text)} is too large or too small to draw.`);
 }
 
 const quoted = (text: string) => `"${text.length > 40 ? `${text.slice(0, 39)}…` : text}"`;
@@ -158,6 +162,15 @@ const SETTING = /^\s*(kind|axis|runs)\s*:\s*(.*)$/i;
 const isNamed = (line: string) =>
   SETTING.test(line) || (!line.includes("|") && splitCells(line)[0]!.endsWith(":"));
 
+/** A head that starts with a gap or a stroke: its first column has no name. */
+const NAMELESS = /^(?:\s{2}|\s*\|)/;
+
+/** The head of a table with one column of numbers, whose first column has no name. */
+const isLoneName = (line: string, next: string | undefined) => {
+  const below = next === undefined ? [] : splitCells(next);
+  return NAMELESS.test(line) && below.length === 2 && isFigureCell(below[1]!);
+};
+
 interface TableLines {
   readonly first: number;
   readonly last: number;
@@ -176,14 +189,16 @@ function findTable(lines: ReadonlyArray<string>): TableLines | null {
       const line = lines[last]!;
       if (rows.length === 1 && isRule(line)) continue;
       const cells = splitCells(line);
-      if (cells.length < 2 || isNamed(line) || names.has(nameOf(line) ?? "")) break;
+      if (rows.length === 0 && cells.length === 1 && isLoneName(line, lines[last + 1]))
+        cells.unshift("");
+      const name = nameOf(line);
+      if (cells.length < 2 || isNamed(line) || (name !== undefined && names.has(name))) break;
       if (rows.length === 0) names = new Set(cells.map(key));
       rows.push(cells);
     }
     if (rows.length === 0) continue;
     const head = rows[0]!;
-    // Columns under a heading that starts further right: the first one has no name.
-    if (rows[1]?.length === head.length + 1 && /^\s{2}/.test(lines[first]!)) head.unshift("");
+    if (rows[1]?.length === head.length + 1 && NAMELESS.test(lines[first]!)) head.unshift("");
     const score = rows
       .slice(1)
       .reduce((sum, cells) => sum + cells.slice(1).filter(isFigureCell).length, 0);

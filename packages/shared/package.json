@@ -129,6 +129,7 @@
     "./preview": "./src/preview.ts",
     "./pseudocode": "./src/pseudocode.ts",
     "./figure": "./src/figure.ts",
+    "./figureDrawing": "./src/figureDrawing.ts",
     "./latexAlgorithms": "./src/latexAlgorithms.ts",
     "./latexSource": "./src/latexSource.ts",
     "./previewViewport": "./src/previewViewport.ts",

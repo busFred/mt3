@@ -65,9 +65,15 @@ describe("readFigure", () => {
     ]);
   });
 
+  it("reads one column of numbers when the first column has no name", () => {
+    const source = "Size.\n\n | Before\n1 chat | 318\n\nKind: bars\nAxis: Memory (MB)";
+    expect(valuesOf(source)).toEqual([["318"]]);
+  });
+
   it.each([
     ["a Markdown table", "| x | A | B |\n|---|---:|:-:|\n| 1 | 2 | |\n| 2 | 3 | 4 |"],
     ["tabs", "x\tA\tB\n1\t2\t\n2\t3\t4"],
+    ["strokes and no name for x", " | A | B\n1 | 2 | -\n2 | 3 | 4"],
     ["spaces with a rule and no name for x", "   A  B\n-  --  --\n1  2  -\n2  3  4"],
   ])("reads %s, with the parts in another order", (_, table) => {
     expect(
