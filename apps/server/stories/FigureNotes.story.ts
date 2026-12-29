@@ -8,7 +8,7 @@ const NOTE = /^Figure 1 of your last answer was not drawn: [^\n]+\n\nUser messag
 describe("Spec: The agent learns which of its figures was not drawn", () => {
   it.effect("with the next message, once", () => {
     const thread = Thread.ref("figure-note");
-    return Story.make({ name: "figure-note" })(
+    return Story.make({ name: "figure-note", settings: { figuresAndUpdatesEnabled: true } })(
       Story.runningTurn(thread, "report"),
       Story.emit(Provider.assistantMessage(thread, FIGURE)),
       Story.emit(Provider.turnCompleted(thread)),
