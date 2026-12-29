@@ -64,6 +64,7 @@ export interface StoryOptions extends Pick<
     readonly laterMessageHoldMinutes?: number;
     readonly subagentResultHoldMinutes?: number;
     readonly remindUnaskedQuestions?: boolean;
+    readonly figuresAndUpdatesEnabled?: boolean;
   };
 }
 

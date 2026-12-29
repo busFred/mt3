@@ -118,6 +118,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
+import { figureNote } from "./FigureNote.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
@@ -2141,6 +2142,15 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
+      // The words the user reads matter more than a figure: a failed read only leaves the note out.
+      const figures =
+        slashCommand || manualResume || deliveredRunIds().has(run.id)
+          ? ""
+          : yield* figureNote(run, projection.runs).pipe(
+              Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+              Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
+              Effect.orElseSucceed(() => ""),
+            );
       const turnContext = [
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
@@ -2153,6 +2163,8 @@ export const layer: Layer.Layer<
         stoppedPullRequestWatches.length === 0
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
+        // "Ask to fix" sends the same words as a message.
+        userText.includes(figures) ? "" : figures,
         scheduledContext,
       ]
         .filter((part) => part !== "")
