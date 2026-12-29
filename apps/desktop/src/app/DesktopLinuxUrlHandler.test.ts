@@ -281,6 +281,27 @@ describe("DesktopLinuxUrlHandler", () => {
     });
   });
 
+  it.effect("gives the menu entry of a moved .deb install the app's name and icon of today", () => {
+    const recorded = emptyRecording();
+    const menuIcon = "/home/alice/.local/share/icons/t3code-appimage.png";
+    const entry = (name: string, comment: string) =>
+      `[Desktop Entry]\nName=${name}\nExec="/home/alice/Applications/T3-Code.AppImage" %U\nIcon=${menuIcon}\nComment=${comment}\n`;
+
+    return Effect.gen(function* () {
+      yield* runRegister(recorded, {
+        iconSource: "/tmp/.mount_t3/icon.png",
+        existingEntry: entry("Old name", "Old text"),
+        environment: { displayName: "New name" },
+      });
+
+      assert.deepInclude(recorded.files, {
+        path: "/home/alice/.local/share/applications/t3code.desktop",
+        content: entry("New name", "Desktop app for coding agents"),
+      });
+      assert.deepInclude(recorded.icons, { path: menuIcon, bytes: [...ICON_BYTES] });
+    });
+  });
+
   it.effect("falls back to the process executable outside an AppImage", () => {
     const recorded = emptyRecording();
 

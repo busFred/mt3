@@ -340,6 +340,22 @@ export const make = Effect.gen(function* () {
       .stat(filePath)
       .pipe(Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime() ?? 0));
 
+  // Moving from the .deb to the AppImage wrote this entry once; it has the name and icon of that day.
+  const refreshMenuEntry = Effect.fn("desktop.linuxUrlHandler.refreshMenuEntry")(function* (
+    icon: Uint8Array,
+  ) {
+    if (Option.isNone(environment.appImagePath)) return;
+    const entryPath = environment.path.join(environment.linuxApplicationsDir, "t3code.desktop");
+    const menuIconPath = environment.path.join(iconsDir, "t3code-appimage.png");
+    const entry = yield* fileSystem.readFileString(entryPath).pipe(Effect.orElseSucceed(() => ""));
+    if (!entry.split("\n").includes(`Icon=${escapeDesktopEntryString(menuIconPath)}`)) return;
+    yield* fileSystem.writeFile(menuIconPath, icon);
+    const renamed = entry
+      .replace(/^Name=.*$/mu, () => `Name=${escapeDesktopEntryString(environment.displayName)}`)
+      .replace(/^Comment=.*$/mu, "Comment=Desktop app for coding agents");
+    if (renamed !== entry) yield* fileSystem.writeFileString(entryPath, renamed);
+  });
+
   const installThemeIcons = Effect.gen(function* () {
     const source = yield* assets.resolveResourcePath(`icons/${LINUX_THEME_ICON_SIZE}.png`);
     if (Option.isNone(source)) return;
@@ -423,7 +439,9 @@ export const make = Effect.gen(function* () {
       // The AppImage mount is temporary; the chooser needs the icon after exit.
       yield* fileSystem.makeDirectory(iconsDir, { recursive: true });
       // Electron's copyFile from app.asar extracts to a temp file it never deletes.
-      yield* fileSystem.writeFile(iconPath, yield* fileSystem.readFile(png.value));
+      const icon = yield* fileSystem.readFile(png.value);
+      yield* fileSystem.writeFile(iconPath, icon);
+      yield* refreshMenuEntry(icon);
     }).pipe(
       Effect.catch((error) =>
         logWarning("URL handler icon install failed", { iconPath, category: error.reason._tag }),
