@@ -17,6 +17,16 @@ export const PREVIEW_MINI_PLAYER_WEBVIEW_Z_INDEX = 48;
 const PREVIEW_MINI_PLAYER_DEFAULT_BOX = { width: 320, height: 320 } as const;
 export const PREVIEW_MINI_PLAYER_MIN_SIZE = { width: 240, height: 150 } as const;
 
+/** The bar the VS Code-like layout draws above the picture, `h-7`. */
+const TITLE_BAR_HEIGHT = 28;
+
+export const withMiniPlayerTitleBar = (
+  source: PreviewMiniPlayerSourceSize,
+): PreviewMiniPlayerSourceSize => ({
+  ...source,
+  barHeight: (source.barHeight ?? 0) + TITLE_BAR_HEIGHT,
+});
+
 export interface PreviewMiniPlayerFrame extends PreviewMiniPlayerPosition, PreviewMiniPlayerSize {}
 
 export interface PreviewMiniPlayerSourceSize extends PreviewMiniPlayerSize {

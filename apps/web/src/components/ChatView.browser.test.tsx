@@ -2571,6 +2571,23 @@ it("shows one thread in the main window and in a workspace, each with its own li
     expect(stays.textContent).toMatch(/^(Tabs|Projects)$/);
     expect(stays.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   }
+  // Many waiting and pinned sessions push the projects down and never scroll.
+  const top = document.querySelector("[data-sidebar-list-top]")!;
+  const many = document.createElement("li");
+  many.style.height = `${Math.round(top.parentElement!.clientHeight * 0.6)}px`;
+  top.firstElementChild!.append(many);
+  expect(top.scrollHeight).toBe(top.clientHeight);
+  many.remove();
+  // Whatever stands in a chat, its title bar and message box stay where they are.
+  const chat = document.querySelector("[data-chat-column]")!;
+  const tall = document.createElement("div");
+  tall.style.cssText = "flex: none; height: 3000px";
+  for (const box of [chat, chat.parentElement!]) {
+    chat.append(tall);
+    box.scrollTop = 500;
+    expect(box.scrollTop).toBe(0);
+    tall.remove();
+  }
   // Opening it there opens nothing here, and the other way round.
   await clickRow(view.document, other);
   await vi.waitFor(() => expect(shownGroups(view.document)).toEqual([`*[Thread ${other.id}]`]));

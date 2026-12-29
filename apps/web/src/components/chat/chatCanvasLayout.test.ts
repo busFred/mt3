@@ -83,6 +83,31 @@ describe("chat canvas layout", () => {
   });
 });
 
+describe("a preview that floats like a window", () => {
+  const floating = { ...preview, floats: true };
+  it("never moves or narrows the chat, and goes wherever it is dragged", () => {
+    for (const width of [700, 953, 1344, 1600]) {
+      const original = resolve(width, null);
+      for (const size of [null, 300]) {
+        for (const position of [null, { x: 12, y: 12 }, { x: width / 3, y: 600 }]) {
+          const result = resolve(width, { ...floating, width: size, position });
+          expect(result).toMatchObject({
+            chat: original.chat,
+            htmlPreview: original.htmlPreview,
+            overlapsChat: false,
+          });
+          if (position) expect(result.frame).toMatchObject(position);
+        }
+      }
+    }
+  });
+  it("opens beside the message box, or at the top where that leaves no room", () => {
+    const at = (width: number) => resolve(width, floating).frame!;
+    expect(at(1600).y + at(1600).height).toBe(888);
+    expect(at(1000).y).toBe(12);
+  });
+});
+
 describe("html preview lane", () => {
   const wide = (
     width: number,

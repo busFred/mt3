@@ -485,13 +485,29 @@ grep -nE 'topBar\("(drafts|pinned)"|^ +"needs-you",$' apps/web/src/components/Si
 ```
 
 **Only projects scroll.** Waiting sessions, drafts, pins, Workspaces and the Projects heading stay, in
-workspace windows too. They take at most half of the list; if there are more, they scroll on their own, with
-the headings Workspaces and Projects always in sight, and three rows below stay visible in a low window. Arrow
-keys, Home and End go through both parts. Expect the limit and a passing test:
+workspace windows too. They take all the height they need, however many there are (the owner rejected a limit
+of half the list on 2026-12-29: "nothing can scroll them"). Only a window too low for them and three rows of
+projects scrolls them, with the headings Workspaces and Projects always in sight. Arrow keys, Home and End go
+through both parts. Expect no limit on the height and a passing test:
 
 ```bash
-grep -n 'max-h-\[calc(50%' apps/web/src/components/sidebar/SidebarListParts.tsx
+! grep -n 'max-h-' apps/web/src/components/sidebar/SidebarListParts.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
+```
+
+**The chat itself never scrolls away.** Its title bar and message box stay, whatever stands in it; only the messages
+scroll. An overflow that is hidden in one direction scrolls in the other, so both boxes around the chat are clipped.
+The test above covers it. Expect two lines:
+
+```bash
+grep -n 'paneSlots ? "overflow-clip"' apps/web/src/components/ChatView.tsx
+```
+
+**The small floating window (browser or device) lies over the chat.** The chat never moves or gets narrower for it,
+and it can be dragged anywhere by its title bar. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/chat/chatCanvasLayout.test.ts -t 'floats like a window'
 ```
 
 **A workspace's name is no part of the title bar:** it stands above the list of its window with "⋯" for Edit

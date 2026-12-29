@@ -26,6 +26,7 @@ import {
   type PreviewMiniPlayerSourceSize,
   resolveDeviceMiniPlayerSourceSize,
   resolvePreviewMiniPlayerSourceSize,
+  withMiniPlayerTitleBar,
 } from "./previewMiniPlayerLayout";
 
 // What the stream reports about its source. It lives outside the player so the
@@ -109,6 +110,7 @@ export function useBrowserMiniPlayerSource(
 export function useThreadPreviewCanvasSource(
   threadRef: ScopedThreadRef | null,
   miniPlayer: PreviewMiniPlayerState | null,
+  floats: boolean,
 ): ChatCanvasPreview | null {
   const source = miniPlayer?.source ?? null;
   const browser = useBrowserMiniPlayerSource(
@@ -130,14 +132,15 @@ export function useThreadPreviewCanvasSource(
   );
   if (!miniPlayer || !source || sourceKey === null) return null;
   if (source.kind === "browser" && !browser.snapshot) return null;
+  const picture =
+    source.kind === "browser"
+      ? browser.sourceSize
+      : resolveDeviceMiniPlayerSourceSize(source.platform, screen);
   return {
     key: sourceKey,
     width: miniPlayer.width,
     position: miniPlayer.position,
-    source:
-      heldSource ??
-      (source.kind === "browser"
-        ? browser.sourceSize
-        : resolveDeviceMiniPlayerSourceSize(source.platform, screen)),
+    source: heldSource ?? (floats ? withMiniPlayerTitleBar(picture) : picture),
+    floats,
   };
 }

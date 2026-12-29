@@ -13,6 +13,8 @@ export interface ChatCanvasPreview {
   readonly width: number | null;
   readonly position: PreviewMiniPlayerPosition | null;
   readonly source: PreviewMiniPlayerSourceSize;
+  /** Lies over the chat like a window of its own: the chat never makes room, and it goes anywhere. */
+  readonly floats?: boolean;
 }
 
 const GAP = 12;
@@ -54,7 +56,18 @@ export function resolveChatCanvasLayout({
   };
   let frame: PreviewMiniPlayerFrame | null = null;
   let overlapsChat = false;
-  if (preview && container.width > 0 && container.height > 0) {
+  if (preview?.floats && container.width > 0 && container.height > 0) {
+    frame = resolvePreviewMiniPlayerFrame({ ...preview, container });
+    // Until it is moved: beside the message box where that fits, else at the top, off the new text.
+    if (preview.position === null) {
+      const besideComposer = frame.x >= normalLeft + normalWidth + GAP;
+      const top = Math.min(
+        (findBar?.bottom ?? 0) + GAP,
+        Math.max(GAP, container.height - frame.height - GAP),
+      );
+      frame = { ...frame, y: besideComposer ? container.height - frame.height - GAP : top };
+    }
+  } else if (preview && container.width > 0 && container.height > 0) {
     const explicitlySized = preview.width !== null;
     const canReflowChat =
       normalWidth === centeredWidth &&
@@ -190,9 +203,10 @@ export function resolveChatCanvasLayout({
   );
   // A wider HTML preview stays centered on the chat column while that fits, and
   // clear of the details card and a mini player on either side of the chat column.
-  const playerOnLeft = frame !== null && frame.x + frame.width + GAP <= chat.left;
-  const laneStart = frame && playerOnLeft ? frame.x + frame.width + GAP : padding;
-  const laneEnd = frame && !playerOnLeft ? Math.min(laneRight, frame.x - GAP) : laneRight;
+  const player = preview?.floats ? null : frame;
+  const playerOnLeft = player !== null && player.x + player.width + GAP <= chat.left;
+  const laneStart = player && playerOnLeft ? player.x + player.width + GAP : padding;
+  const laneEnd = player && !playerOnLeft ? Math.min(laneRight, player.x - GAP) : laneRight;
   const htmlPreviewWidth = overlapsChat ? 0 : Math.min(maxHtmlPreviewWidth, laneEnd - laneStart);
   const htmlPreview =
     htmlPreviewWidth > chat.width

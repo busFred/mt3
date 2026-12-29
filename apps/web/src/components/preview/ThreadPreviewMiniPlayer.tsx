@@ -63,6 +63,7 @@ import {
   type PreviewMiniPlayerSourceSize,
   resolveDeviceMiniPlayerCornerRadius,
   resolveDeviceMiniPlayerSourceSize,
+  withMiniPlayerTitleBar,
 } from "./previewMiniPlayerLayout";
 import {
   miniPlayerDeviceViewId,
@@ -79,9 +80,10 @@ interface Props {
   readonly miniPlayer: PreviewMiniPlayerState;
 }
 
+const inVscodeLayout = () => getClientSettings().layoutMode === "vscode";
+
 // The VS Code-like layout has rectangles only. The page inside takes a number, not a CSS length.
-const frameCornerRadius = () =>
-  getClientSettings().layoutMode === "vscode" ? 0 : PREVIEW_MINI_PLAYER_CORNER_RADIUS;
+const frameCornerRadius = () => (inVscodeLayout() ? 0 : PREVIEW_MINI_PLAYER_CORNER_RADIUS);
 
 const RESIZE_HANDLES: ReadonlyArray<{
   readonly direction: BrowserViewportResizeDirection;
@@ -188,6 +190,11 @@ function BrowserMiniPlayer({
       miniPlayer={miniPlayer}
       sourceSize={sourceSize}
       label={gt`Floating browser preview`}
+      title={
+        snapshot.navStatus._tag === "Idle"
+          ? gt`Browser`
+          : snapshot.navStatus.title || snapshot.navStatus.url
+      }
       recording={recording}
       onOpenInPanel={foreign ? undefined : openInPanel}
       pillActions={
@@ -317,6 +324,7 @@ function DeviceMiniPlayer({
       miniPlayer={miniPlayer}
       sourceSize={sourceSize}
       label={gt`Floating device preview`}
+      title={device?.name ?? source.name}
       onOpenInPanel={openInPanel}
       cornerRadius={cornerRadius}
     >
@@ -346,8 +354,9 @@ function DeviceMiniPlayer({
 function MiniPlayerShell({
   threadRef,
   miniPlayer,
-  sourceSize,
+  sourceSize: pictureSize,
   label,
+  title,
   onOpenInPanel,
   pillActions,
   recording = false,
@@ -358,6 +367,8 @@ function MiniPlayerShell({
   readonly miniPlayer: PreviewMiniPlayerState;
   readonly sourceSize: PreviewMiniPlayerSourceSize;
   readonly label: string;
+  /** What the title bar of the VS Code-like layout says. */
+  readonly title: string;
   /** Absent for another thread's browser, which the host's panel cannot hold. */
   readonly onOpenInPanel: (() => void) | undefined;
   readonly pillActions?: ReactNode;
@@ -366,6 +377,8 @@ function MiniPlayerShell({
   readonly children: (frame: PreviewMiniPlayerFrame) => ReactNode;
 }) {
   const gt = useGT();
+  const titled = inVscodeLayout();
+  const sourceSize = titled ? withMiniPlayerTitleBar(pictureSize) : pictureSize;
   const canvas = useChatCanvas();
   const gestureRef = useRef<PreviewMiniPlayerGesture | null>(null);
   const captureRef = useRef<HTMLElement | null>(null);
@@ -502,6 +515,50 @@ function MiniPlayerShell({
     }
   };
 
+  const actions = (
+    <>
+      {onOpenInPanel ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={gt`Open preview in right panel`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={onOpenInPanel}
+            />
+          }
+          label={
+            <>
+              <T>Open in right panel</T>
+            </>
+          }
+        >
+          <PanelRightIcon />
+        </SharedTooltipTrigger>
+      ) : null}
+      {pillActions}
+      <SharedTooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={gt`Close floating preview`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={close}
+          />
+        }
+        label={
+          <>
+            <T>Close floating preview</T>
+          </>
+        }
+      >
+        <XIcon />
+      </SharedTooltipTrigger>
+    </>
+  );
+
   return (
     <div className="pointer-events-none absolute inset-0">
       {frame ? (
@@ -517,87 +574,72 @@ function MiniPlayerShell({
             borderRadius: radius,
           }}
         >
-          <div
-            ref={handleRef}
-            data-pill-open={pillOpen ? "" : undefined}
-            className="group pointer-events-auto absolute z-[49] size-3 touch-none cursor-grab active:cursor-grabbing pointer-coarse:-m-2.5 pointer-coarse:size-8"
-            style={{ right: pillInset, top: pillInset }}
-            onPointerDown={(event) => beginGesture(event, null)}
-            onPointerMove={handlePointerMove}
-            onPointerUp={endGesture}
-            onPointerCancel={endGesture}
-            onLostPointerCapture={handleLostCapture}
-            onClick={() => {
-              if (!handleTappedRef.current) return;
-              handleTappedRef.current = false;
-              setPillOpen((open) => !open);
-            }}
-          >
+          {titled ? (
             <div
-              role={recording ? "status" : undefined}
-              aria-label={recording ? gt`Recording preview` : undefined}
-              aria-hidden={!recording}
-              className="absolute right-0 top-0 size-2 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 group-data-pill-open:opacity-0 pointer-coarse:right-2.5 pointer-coarse:top-2.5"
+              className="pointer-events-auto absolute inset-x-0 top-0 z-[49] flex h-7 cursor-grab touch-none items-center gap-0.5 sidebar-divider-ground border-b border-border ps-2 pe-0.5 active:cursor-grabbing"
+              onPointerDown={(event) => beginGesture(event, null)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={endGesture}
+              onPointerCancel={endGesture}
+              onLostPointerCapture={handleLostCapture}
             >
-              <span
-                className={cn(
-                  "block size-2 rounded-full shadow-sm ring-1 ring-background/70",
-                  recording
-                    ? "bg-destructive motion-safe:animate-status-pulse"
-                    : "bg-foreground/25",
-                )}
-              />
-            </div>
-            <div className="pointer-events-none absolute right-0 top-0 flex h-8 cursor-grab items-center gap-0.5 rounded-lg border border-border/80 bg-popover/92 p-0.5 opacity-0 shadow-lg/20 backdrop-blur-xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-data-pill-open:pointer-events-auto group-data-pill-open:opacity-100 active:cursor-grabbing pointer-coarse:right-2.5 pointer-coarse:top-2.5">
               {recording ? (
-                <span aria-hidden className="flex size-6 shrink-0 items-center justify-center">
-                  <span className="size-2 rounded-full bg-destructive motion-safe:animate-status-pulse" />
-                </span>
+                <span
+                  role="status"
+                  aria-label={gt`Recording preview`}
+                  className="me-1 size-2 shrink-0 rounded-full bg-destructive motion-safe:animate-status-pulse"
+                />
               ) : null}
-              {onOpenInPanel ? (
-                <SharedTooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={gt`Open preview in right panel`}
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={onOpenInPanel}
-                    />
-                  }
-                  label={
-                    <>
-                      <T>Open in right panel</T>
-                    </>
-                  }
-                >
-                  <PanelRightIcon />
-                </SharedTooltipTrigger>
-              ) : null}
-              {pillActions}
-              <SharedTooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={gt`Close floating preview`}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={close}
-                  />
-                }
-                label={
-                  <>
-                    <T>Close floating preview</T>
-                  </>
-                }
-              >
-                <XIcon />
-              </SharedTooltipTrigger>
+              <span className="min-w-0 flex-1 truncate text-xs">{title}</span>
+              {actions}
             </div>
-          </div>
+          ) : (
+            <div
+              ref={handleRef}
+              data-pill-open={pillOpen ? "" : undefined}
+              className="group pointer-events-auto absolute z-[49] size-3 touch-none cursor-grab active:cursor-grabbing pointer-coarse:-m-2.5 pointer-coarse:size-8"
+              style={{ right: pillInset, top: pillInset }}
+              onPointerDown={(event) => beginGesture(event, null)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={endGesture}
+              onPointerCancel={endGesture}
+              onLostPointerCapture={handleLostCapture}
+              onClick={() => {
+                if (!handleTappedRef.current) return;
+                handleTappedRef.current = false;
+                setPillOpen((open) => !open);
+              }}
+            >
+              <div
+                role={recording ? "status" : undefined}
+                aria-label={recording ? gt`Recording preview` : undefined}
+                aria-hidden={!recording}
+                className="absolute right-0 top-0 size-2 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 group-data-pill-open:opacity-0 pointer-coarse:right-2.5 pointer-coarse:top-2.5"
+              >
+                <span
+                  className={cn(
+                    "block size-2 rounded-full shadow-sm ring-1 ring-background/70",
+                    recording
+                      ? "bg-destructive motion-safe:animate-status-pulse"
+                      : "bg-foreground/25",
+                  )}
+                />
+              </div>
+              <div className="pointer-events-none absolute right-0 top-0 flex h-8 cursor-grab items-center gap-0.5 rounded-lg border border-border/80 bg-popover/92 p-0.5 opacity-0 shadow-lg/20 backdrop-blur-xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-data-pill-open:pointer-events-auto group-data-pill-open:opacity-100 active:cursor-grabbing pointer-coarse:right-2.5 pointer-coarse:top-2.5">
+                {recording ? (
+                  <span aria-hidden className="flex size-6 shrink-0 items-center justify-center">
+                    <span className="size-2 rounded-full bg-destructive motion-safe:animate-status-pulse" />
+                  </span>
+                ) : null}
+                {actions}
+              </div>
+            </div>
+          )}
 
           <div className="absolute inset-0 z-[47] rounded-[inherit] bg-muted shadow-2xl/35" />
-          {children(frame)}
+          <div className={cn("absolute inset-x-0 bottom-0", titled ? "top-7" : "top-0")}>
+            {children(frame)}
+          </div>
           <div className="pointer-events-none absolute inset-0 z-[49] rounded-[inherit] ring-1 ring-inset ring-border/80" />
           {RESIZE_HANDLES.map(({ direction, className }) => (
             <div
