@@ -16,7 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -57,6 +57,7 @@ import { rightPanelHostRef } from "~/rightPanelStore";
 import { activePreviewSessionsAtom } from "~/previewStateStore";
 import { findLatestTaskList } from "~/session-logic";
 import { previewEnvironment } from "~/state/preview";
+import { environmentShell } from "~/state/shell";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sessionUpdateListsAtom, sessionUpdateRowsAtom } from "~/state/sessionUpdates";
 import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "~/state/threads";
@@ -200,6 +201,14 @@ const sessionTaskStepsAtom = Atom.family((threadKey: string) => {
  * without this its arrow would leave with the click that opens another session.
  */
 const seenTaskCountsAtom = Atom.make<ReadonlyMap<string, number>>(new Map()).pipe(Atom.keepAlive);
+/** Finished helpers come only with the family of an open session; the server names who has some. */
+const threadsWithSubagentsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get): readonly ThreadId[] =>
+      Option.getOrNull(get(environmentShell.stateValueAtom(environmentId)).snapshot)
+        ?.threadsWithSubagents ?? NO_ITEMS,
+  ),
+);
 const reuseSameKeys = (
   previous: ReadonlySet<string> | undefined,
   next: ReadonlySet<string>,
@@ -233,7 +242,7 @@ const sessionsWithUpdatesAtom = Atom.make((get): ReadonlySet<string> => {
   return reuseSameKeys(Option.getOrUndefined(get.self<ReadonlySet<string>>()), keys);
 });
 /**
- * The sessions with browser tabs, servers, tasks or update pages, keyed by the environment whose servers are
+ * The sessions with browser tabs, servers, tasks, helpers or update pages, keyed by the environment whose servers are
  * followed and the session whose detail is loaded. It changes only as a session gains or loses
  * items, so the sidebar knows which rows get controls without following their contents.
  */
@@ -248,6 +257,11 @@ export const sessionItemKeysAtom = Atom.family((scope: string) => {
       }
     }
     for (const key of get(seenTaskCountsAtom).keys()) keys.add(key);
+    for (const connected of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
+      for (const threadId of get(threadsWithSubagentsAtom(connected))) {
+        keys.add(scopedThreadKey(scopeThreadRef(connected, threadId)));
+      }
+    }
     if (taskSessionKey && get(sessionTaskStepsAtom(taskSessionKey))?.length) {
       keys.add(taskSessionKey);
     }
@@ -355,9 +369,15 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
   const isGroupOpen = (group: string) =>
     choice.groups[group] ??
     (group.startsWith(LABELLED_SECTION_PREFIX) && !group.endsWith(SETTLED_SUFFIX));
-  const chatsLabel = chatsExpanded
-    ? gt`Hide items (${{ count: nestedCount }})`
-    : gt`Show items (${{ count: nestedCount }})`;
+  // Finished helpers are counted once the session is open.
+  const chatsLabel =
+    nestedCount === 0
+      ? chatsExpanded
+        ? gt`Hide items`
+        : gt`Show items`
+      : chatsExpanded
+        ? gt`Hide items (${{ count: nestedCount }})`
+        : gt`Show items (${{ count: nestedCount }})`;
   return (
     <>
       <SharedTooltipTrigger
@@ -864,14 +884,19 @@ function SessionSection<A>(props: {
             </li>
           ) : null}
           {settledOpen ? (
-            <SessionSectionRows
-              parentKey={settledKey}
-              items={settledItems}
-              drawsOwnLine={props.drawsOwnLine}
-              revealKey={revealKey}
-              itemKey={props.itemKey}
-              renderItem={props.renderItem}
-            />
+            <li className="relative -ms-px">
+              <SidebarSectionLine />
+              <ul className="ms-2.75">
+                <SessionSectionRows
+                  parentKey={settledKey}
+                  items={settledItems}
+                  drawsOwnLine={props.drawsOwnLine}
+                  revealKey={revealKey}
+                  itemKey={props.itemKey}
+                  renderItem={props.renderItem}
+                />
+              </ul>
+            </li>
           ) : null}
         </ul>
       ) : null}

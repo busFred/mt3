@@ -191,7 +191,16 @@ function useWorkspaceMenu(workspace: Workspace, onEdit: () => void) {
     );
     if (clicked === "open") openWorkspaceWindow(workspace.id);
     else if (clicked === "edit") onEdit();
-    else if (clicked === "delete") deleteWithUndo(workspace, m);
+    else if (clicked === "delete") {
+      const confirmed = await readLocalApi()?.dialogs.confirm(
+        [
+          m(msg`Delete workspace "${{ name: workspace.name }}"?`),
+          m(msg("Its sessions and projects stay.")),
+        ].join("\n"),
+        { variant: "destructive" },
+      );
+      if (confirmed) deleteWithUndo(workspace, m);
+    }
   };
 }
 
