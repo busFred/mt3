@@ -77,11 +77,12 @@ vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main --upload-comm
 `scripts/check-owner-lines.ts` drives the built desktop app like a person and checks what the owner never wants to see broken again. It runs before each release, and one failure stops it. It makes its own homes, hidden screens (`Xvfb`) and a second machine, and only the free replay agent runs.
 
 ```sh
-vp run build:desktop
+vp run --filter t3 build && vp run build:desktop:bundle
 systemd-run --user --scope --quiet --collect --slice-inherit -p MemoryMax=12G -p MemorySwapMax=0 -- \
   timeout -k 10 600 node scripts/check-owner-lines.ts --artifacts-dir <dir>
 ```
 
+- Both builds must end without an error, or the check runs on old files. `build:desktop` also builds a native helper and stops where the libsecret headers are missing.
 - `--line 1,6` runs only these. `--prove` also breaks the app on purpose and fails when a check does not notice; use it with `--line`.
 - **Add a line** in `scripts/owner-lines/lines/`: number, the owner's sentence, the check, and at least one break. Lines of one `group` share an app and run one after the other, the groups run side by side; put a line where time is left. Prove it before you commit.
 - `desk.problem(part, measured)` notes a failure with a picture. What this computer cannot check goes to `desk.notCheckedHere(reason)`, never into a check that always passes.
