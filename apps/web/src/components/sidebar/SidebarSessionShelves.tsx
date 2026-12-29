@@ -1,8 +1,10 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { presentThreadShell, scopeProject } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { T, useGT, useMessages } from "gt-react";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
+import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
   ActivityIcon,
   AlarmClockIcon,
@@ -18,13 +20,19 @@ import { ARCHIVE_ACTIONS, useArchivedThreadActions } from "../../hooks/useArchiv
 import { useClientSettings } from "../../hooks/useSettings";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { cn } from "../../lib/utils";
-import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
+import {
+  buildSidebarProjectSnapshots,
+  type SidebarProjectSnapshot,
+} from "../../sidebarProjectGrouping";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import type { ProjectShelf } from "./projectShelves";
+import { projectKeysOf } from "./projectShelves.logic";
 import {
+  bySessionActivity,
   sessionShelfFolders,
   type SessionShelf,
   type useSessionShelfPreferences,
@@ -34,6 +42,7 @@ import {
   sidebarProjectGroundClassName,
   SidebarProjectStrip,
   sidebarRowClassName,
+  SidebarShelfStrip,
 } from "./SidebarSectionLine";
 import { useProjects } from "../../state/entities";
 
@@ -43,6 +52,8 @@ type Folder = ReturnType<typeof sessionShelfFolders>[number];
 type ArchiveScope = {
   environmentIds: readonly EnvironmentId[];
   scopedProjectKeys: ReadonlySet<string> | null;
+  /** How many there are, once known without loading them. */
+  count: number | null;
   environmentLabels: ReadonlyMap<EnvironmentId, string>;
 };
 const icons = {
@@ -155,17 +166,21 @@ function ShelfFolder(props: {
 
 const archivePageSize = 30;
 
-function ArchiveFolder(props: {
-  folder: Folder;
-  preferences: Preferences;
-  actions: ReturnType<typeof useArchivedThreadActions>;
+type ArchivedActions = ReturnType<typeof useArchivedThreadActions>;
+
+function ArchiveRows(props: {
+  rowId: string;
+  threads: readonly EnvironmentThreadShell[];
+  actions: ArchivedActions;
+  /** Under a line at the end of a project. */
+  inProject?: { color: ProjectIconColor | undefined };
 }) {
-  const { folder, actions } = props;
+  const { rowId, threads, actions, inProject } = props;
   const m = useMessages();
   const [limit, setLimit] = useState(archivePageSize);
   return (
-    <ShelfFolder preferences={props.preferences} folder={folder} shelf="archive">
-      {folder.threads.slice(0, limit).map((thread) => {
+    <>
+      {threads.slice(0, limit).map((thread) => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return (
           <li
@@ -178,14 +193,15 @@ function ArchiveFolder(props: {
                 contextMenuSourceOf(event),
               );
             }}
-            className={cn(sidebarRowClassName(1), "group/archive")}
+            className={cn(sidebarRowClassName(inProject ? 2 : 1), "group/archive")}
           >
-            <SidebarProjectStrip />
+            <SidebarProjectStrip color={inProject?.color} />
+            {inProject ? <SidebarShelfStrip /> : null}
             <div className="flex items-center gap-1 ps-4.75 pe-1 hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover">
               <button
                 type="button"
                 data-sidebar-row={key}
-                data-sidebar-parent={folder.rowId}
+                data-sidebar-parent={rowId}
                 aria-haspopup="menu"
                 disabled={actions.pendingKeys.has(key)}
                 onClick={(event) => {
@@ -229,21 +245,156 @@ function ArchiveFolder(props: {
           </li>
         );
       })}
-      {folder.threads.length > limit ? (
-        <li className={sidebarRowClassName(1)}>
-          <SidebarProjectStrip />
+      {threads.length > limit ? (
+        <li className={sidebarRowClassName(inProject ? 2 : 1)}>
+          <SidebarProjectStrip color={inProject?.color} />
+          {inProject ? <SidebarShelfStrip /> : null}
           <button
             type="button"
             className="h-6 w-full cursor-pointer text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover"
-            data-sidebar-row={`${folder.rowId}:more`}
-            data-sidebar-parent={folder.rowId}
+            data-sidebar-row={`${rowId}:more`}
+            data-sidebar-parent={rowId}
             onClick={() => setLimit((value) => value + archivePageSize)}
           >
             <T>Show more</T>
           </button>
         </li>
       ) : null}
+    </>
+  );
+}
+
+function ArchiveFolder(props: {
+  folder: Folder;
+  preferences: Preferences;
+  actions: ArchivedActions;
+}) {
+  const { folder } = props;
+  return (
+    <ShelfFolder preferences={props.preferences} folder={folder} shelf="archive">
+      <ArchiveRows rowId={folder.rowId} threads={folder.threads} actions={props.actions} />
     </ShelfFolder>
+  );
+}
+
+function ArchiveStatus(props: { error: boolean; isLoading: boolean; onRetry: () => void }) {
+  const gt = useGT();
+  if (props.error)
+    return (
+      <Button size="sm" variant="ghost-muted" onClick={props.onRetry}>
+        {gt`Could not load archived threads`} · {gt`Retry`}
+      </Button>
+    );
+  return props.isLoading ? (
+    <p className="px-5 py-1 text-xs text-sidebar-muted-foreground">{gt`Loading archived threads`}</p>
+  ) : null;
+}
+
+/** The archived sessions of one project. */
+function ProjectArchive(props: {
+  rowId: string;
+  group: SidebarProjectSnapshot;
+  color: ProjectIconColor | undefined;
+}) {
+  const { group, color } = props;
+  const { snapshots, isLoading, error, refresh } = useArchivedThreadSnapshots([
+    ...new Set(group.memberProjectRefs.map((ref) => ref.environmentId)),
+  ]);
+  const actions = useArchivedThreadActions(refresh);
+  const members = new Set(projectKeysOf(group));
+  const threads = bySessionActivity(
+    snapshots.flatMap(({ environmentId, snapshot }) =>
+      snapshot.threads
+        .filter((thread) => members.has(`${environmentId}:${thread.projectId}`))
+        .map((thread) => presentThreadShell(environmentId, thread)),
+    ),
+  );
+  return (
+    <>
+      <ArchiveRows rowId={props.rowId} threads={threads} actions={actions} inProject={{ color }} />
+      {error !== null || (isLoading && threads.length === 0) ? (
+        <li className={sidebarRowClassName(2)}>
+          <SidebarProjectStrip color={color} />
+          <SidebarShelfStrip />
+          <ArchiveStatus error={error !== null} isLoading={isLoading} onRetry={refresh} />
+        </li>
+      ) : null}
+    </>
+  );
+}
+
+/** Snoozed, Settled or Archive at the end of a project, and what it lists while it is open. */
+export function SidebarProjectShelf(props: {
+  line: ProjectShelf;
+  group: SidebarProjectSnapshot;
+  color: ProjectIconColor | undefined;
+  parentRow: string;
+  preferences: Preferences;
+  onToggle: (line: ProjectShelf) => void;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  const { line, group, color, preferences } = props;
+  const Icon = icons[line.shelf];
+  return (
+    <>
+      <li className={cn("list-none", sidebarRowClassName(1))}>
+        <SidebarProjectStrip color={color} />
+        <button
+          type="button"
+          data-sidebar-row={line.rowId}
+          data-sidebar-parent={props.parentRow}
+          aria-expanded={line.expanded}
+          onClick={() => props.onToggle(line)}
+          onContextMenu={preferences.onContextMenu}
+          className="flex h-7.5 w-full cursor-pointer items-center gap-1.5 ps-1.5 pe-2.5 pb-0.5 text-sm text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-sidebar-muted-foreground",
+              !line.expanded && "-rotate-90",
+            )}
+          />
+          <Icon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          <span className="min-w-0 truncate">{preferences.labels[line.shelf]}</span>
+          <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground">
+            {line.count}
+          </span>
+        </button>
+      </li>
+      {!line.expanded ? null : line.shelf === "archive" ? (
+        <ProjectArchive rowId={line.rowId} group={group} color={color} />
+      ) : (
+        props.children
+      )}
+      {line.more ? (
+        <li className={cn("list-none", sidebarRowClassName(2))}>
+          <SidebarProjectStrip color={color} />
+          <SidebarShelfStrip />
+          <button
+            type="button"
+            data-sidebar-row={`${line.rowId}:more`}
+            data-sidebar-parent={line.rowId}
+            aria-disabled={line.more.loading}
+            onClick={line.more.show}
+            className="h-6 w-full cursor-pointer text-xs text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            {line.more.loading
+              ? gt`Loading`
+              : line.more.failed
+                ? gt`Could not load older threads. Retry`
+                : gt`${plural(
+                    { count: line.more.count },
+                    {
+                      one: part`Show ${{ count: line.more.count }} more`,
+                      other: part`Show ${{ count: line.more.count }} more`,
+                    },
+                  )}`}
+          </button>
+        </li>
+      ) : null}
+    </>
   );
 }
 
@@ -296,7 +447,6 @@ function useArchiveFolders(
 }
 
 function ArchiveShelf({ preferences, scope }: { preferences: Preferences; scope: ArchiveScope }) {
-  const gt = useGT();
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const { folders, count, isLoading, error, refresh } = useArchiveFolders(
     scope,
@@ -309,7 +459,7 @@ function ArchiveShelf({ preferences, scope }: { preferences: Preferences; scope:
       shelf="archive"
       expanded={!!expanded}
       preferences={preferences}
-      count={expanded === null || isLoading || error ? null : count}
+      count={expanded === null || isLoading || error ? scope.count : count}
       onToggle={() => setExpanded((open) => !open)}
     >
       {folders.map((folder) => (
@@ -320,14 +470,10 @@ function ArchiveShelf({ preferences, scope }: { preferences: Preferences; scope:
           actions={actions}
         />
       ))}
-      {error ? (
+      {error || isLoading ? (
         <li>
-          <Button size="sm" variant="ghost-muted" onClick={refresh}>
-            {gt`Could not load archived threads`} · {gt`Retry`}
-          </Button>
+          <ArchiveStatus error={!!error} isLoading={isLoading} onRetry={refresh} />
         </li>
-      ) : isLoading ? (
-        <li className="px-5 py-1 text-xs text-sidebar-muted-foreground">{gt`Loading archived threads`}</li>
       ) : null}
     </SessionShelfBar>
   );
@@ -354,6 +500,8 @@ export function SidebarSessionShelves(props: {
   archive: ArchiveScope;
   renderFolder: (folder: Folder, section: "settled" | "snoozed") => ReactNode;
   moreSettled: ReactNode;
+  /** Lists only what no project of the list holds, so an empty shelf has no bar. */
+  onlyFilled: boolean;
   /** A shelf above the others, in a workspace. */
   first?: ReactNode;
 }) {
@@ -377,6 +525,7 @@ export function SidebarSessionShelves(props: {
       {(["snoozed", "settled"] as const).map((shelf) => {
         if (preferences.hidden.includes(shelf)) return null;
         const section = props[shelf];
+        if (props.onlyFilled && section.count === 0) return null;
         return (
           <SessionShelfBar
             key={shelf}
@@ -400,7 +549,8 @@ export function SidebarSessionShelves(props: {
           </SessionShelfBar>
         );
       })}
-      {preferences.hidden.includes("archive") ? null : (
+      {preferences.hidden.includes("archive") ||
+      (props.onlyFilled && !props.archive.count) ? null : (
         <ArchiveShelf scope={props.archive} preferences={preferences} />
       )}
     </>,

@@ -95,6 +95,9 @@ and the Projects heading in their place with portals, so drag, focus and context
 - Folded projects draw nothing. The workspaces then go into a third place at the bottom, and
   whatever opens a session inside has to open Projects: `useSidebarThreads` leaves its rows out of the
   keyboard order.
+- What a project put away is counted from the server's own counts, not from loaded rows: older settled
+  threads and the archive are not in the list's data. The bottom shelves then hold the projects without
+  a folder, so a count never goes missing ([`projectShelves.ts`](../../apps/web/src/components/sidebar/projectShelves.ts)).
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
 ## Text for the agent

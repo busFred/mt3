@@ -1060,6 +1060,11 @@ export interface ProjectionStoreV2Shape {
   readonly listOlderSettledThreads: (
     query: OlderSettledThreadsQuery,
   ) => Effect.Effect<OlderSettledThreadsListing, ProjectionStoreV2Error>;
+  /** Per project, what a snapshot of the archive would list. */
+  readonly countArchivedThreads: () => Effect.Effect<
+    ReadonlyArray<OrchestrationV2OlderSettledCount>,
+    ProjectionStoreV2Error
+  >;
   /**
    * Callers that combine the shell with other reads run this inside their own
    * transaction and the returned decode after it commits, so the shared
@@ -15153,6 +15158,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       };
     }, Effect.mapError(shellSnapshotReadError));
 
+    const countArchivedThreads: ProjectionStoreV2Shape["countArchivedThreads"] = Effect.fn(
+      "ProjectionStore.countArchivedThreads",
+    )(function* () {
+      // The index covers every field read here, so no thread payload is read.
+      const rows = yield* sql<{ readonly project_id: string; readonly count: number }>`
+        SELECT t.project_id, COUNT(*) AS count
+        FROM orchestration_v2_projection_threads t
+          INDEXED BY orchestration_v2_projection_threads_project_settled_idx
+        WHERE t.deleted_at IS NULL AND t.archived_at IS NOT NULL
+        GROUP BY t.project_id
+      `;
+      return rows.map((row) => ({
+        projectId: ProjectId.make(row.project_id),
+        count: row.count,
+      }));
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getThreadShell: ProjectionStoreV2Shape["getThreadShell"] = (threadId) =>
       sql.withTransaction(selectShellThreadRows(threadId).pipe(Effect.flatMap(readShellRows))).pipe(
         Effect.flatMap(decodeShells),
@@ -15241,6 +15263,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listActiveThreadPage: readOnReader(listActiveThreadPage),
       readShellSnapshot: readOnReader(readShellSnapshot),
       listOlderSettledThreads: readOnReader(listOlderSettledThreads),
+      countArchivedThreads: readOnReader(countArchivedThreads),
       getThreadShell: readOnReader(getThreadShell),
       hasProviderThread: readOnReader(hasProviderThread),
       findGuestShareThreadId: readOnReader(findGuestShareThreadId),

@@ -51,7 +51,7 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Working section (beta)
 
-Enabled by default under **Settings → Look → Session list → Working section** (mobile: **Settings → General → Working section**). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active (in the VS Code-like layout: a fixed row above **Snoozed**; right-click it to turn it off), and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+Enabled by default under **Settings → Look → Session list → Working section** (mobile: **Settings → General → Working section**). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active (in the VS Code-like layout: a fixed row at the bottom of the list; right-click it to turn it off), and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
@@ -86,11 +86,11 @@ On web and desktop, set **Settings → Look → Session list → Project order**
 
 ## Settle, snooze, and archive
 
-| Action      | When to use          | Effect                                                                                                                                                                                               |
-| ----------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Settle**  | Task is done for now | Moves to **Settled** with its [side chats](#side-chats); stays searchable; any new message reactivates it. Closes idle terminals (and stops actions with `stopOnSettle: true`).                      |
-| **Snooze**  | Defer until later    | Hides until wake time (thread keeps working in the background). Wakes early on approvals, questions, errors, or new messages.                                                                        |
-| **Archive** | Out of the way       | Leaves sidebar and search; open it with **Open archive** in the command palette (mobile: **Settings → Archive**). Refuses new messages (including from agents and scheduled tasks) until unarchived. |
+| Action      | When to use          | Effect                                                                                                                                                                                                                                                                      |
+| ----------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Settle**  | Task is done for now | Moves to **Settled** with its [side chats](#side-chats); stays searchable; any new message reactivates it. Closes idle terminals (and stops actions with `stopOnSettle: true`).                                                                                             |
+| **Snooze**  | Defer until later    | Hides until wake time (thread keeps working in the background). Wakes early on approvals, questions, errors, or new messages.                                                                                                                                               |
+| **Archive** | Out of the way       | Leaves sidebar and search; open it with **Open archive** in the command palette (VS Code-like layout: also under **Archive** at the end of its project; mobile: **Settings → Archive**). Refuses new messages (including from agents and scheduled tasks) until unarchived. |
 
 > Settling or archiving a thread pauses its repeating scheduled tasks until it reopens; settling for inactivity does not. See [Scheduled tasks](./project-settings.md#scheduled-tasks-and-webhooks).
 

@@ -174,6 +174,7 @@ import { SESSION_ROW_START } from "./sessionRowStart";
 import {
   SECTION_SEPARATOR_CLASS_NAME,
   SidebarSectionLine,
+  SidebarShelfStrip,
   SidebarProjectStrip,
   SIDEBAR_ROW_OPEN_CLASS_NAME,
   sidebarRowClassName,
@@ -196,6 +197,13 @@ import type {
 import { useSessionOpen } from "./openSessions";
 import { needsYouSurfaceClassName } from "./needsYouSurface";
 import { useLongWait } from "./useLongWait";
+
+/** A row of a thread group, one level further in than the group's heading. */
+const GROUP_ROW = {
+  0: { start: "ps-3", line: "after:start-3", tint: "before:start-0", rail: "start-2.75" },
+  1: { start: "ps-6", line: "after:start-6", tint: "before:start-3", rail: "start-5.75" },
+  2: { start: "ps-9", line: "after:start-9", tint: "before:start-6", rail: "start-8.75" },
+} as const;
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -950,7 +958,7 @@ type SidebarThreadRowProps = {
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** Nothing of its project follows it. Only a row in a project has this. */
-  inProject?: boolean | undefined;
+  inProject?: boolean | "shelf" | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
   followsGroupDrag?: boolean | undefined;
   /** While this row is dragged: whether the drop puts it in a group. Null when it is not dragged. */
@@ -2117,9 +2125,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     reservesWrappedTitle: titleWraps && !titleGrows,
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
-  const inProjectFolder = props.sessionRow && props.inProject === true;
+  const inProjectFolder = props.sessionRow && !!props.inProject;
+  const inShelf = inProjectFolder && props.inProject === "shelf";
   const inSection = props.sessionRow && props.navigationParent?.includes(":group:section:");
-  const hasStrip = inProjectFolder || rootRow;
+  const level = inShelf ? 2 : inProjectFolder || rootRow ? 1 : 0;
   const nestedChats = props.SessionControls ? (
     <props.SessionControls
       sessionKey={threadKey}
@@ -2196,16 +2205,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ? cn(SECTION_SEPARATOR_CLASS_NAME, "isolate ps-3")
             : props.sessionRow &&
                 cn(
-                  sidebarRowClassName(hasStrip ? 1 : 0),
-                  inGroup && (hasStrip ? "ps-6" : "ps-3"),
-                  inGroup && !props.lastInGroup && (hasStrip ? "after:start-6" : "after:start-3"),
+                  sidebarRowClassName(level),
+                  inGroup && GROUP_ROW[level].start,
+                  inGroup && !props.lastInGroup && GROUP_ROW[level].line,
                 ),
           outlinesItself && "-mt-px",
           groupTint &&
             cn(
               "isolate before:absolute before:end-0 before:-z-10",
               props.sessionRow
-                ? cn("before:inset-y-0", hasStrip ? "before:start-3" : "before:start-0")
+                ? cn("before:inset-y-0", GROUP_ROW[level].tint)
                 : cn(
                     "before:start-0 before:-top-px before:bottom-0",
                     props.lastInGroup && "before:rounded-b-md",
@@ -2222,6 +2231,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : props.sessionRow && rootRow ? (
           <SidebarSectionStrip />
         ) : null}
+        {inShelf ? <SidebarShelfStrip /> : null}
         {outline && props.dragInGroup !== false ? (
           // One opacity group: the rail and the branch share pixels where they meet, and two
           // translucent lines add up there. It ends at the row surface.
@@ -2230,11 +2240,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             className={cn(
               "pointer-events-none absolute w-2",
               props.sessionRow
-                ? cn(
-                    "-top-px",
-                    hasStrip ? "start-5.75" : "start-2.75",
-                    props.lastInGroup ? "bottom-px" : "bottom-0",
-                  )
+                ? cn("-top-px", GROUP_ROW[level].rail, props.lastInGroup ? "bottom-px" : "bottom-0")
                 : "start-3 -top-px bottom-0",
               "text-sidebar-foreground",
               props.activeGroup ? "opacity-40" : "opacity-20",

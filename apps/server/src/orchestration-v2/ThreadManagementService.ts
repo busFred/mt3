@@ -569,6 +569,7 @@ export interface ThreadManagementServiceShape {
   readonly listActiveShellIndex: Orchestrator.OrchestratorV2["Service"]["listActiveShellIndex"];
   readonly listActiveThreadPage: Orchestrator.OrchestratorV2["Service"]["listActiveThreadPage"];
   readonly listOlderSettledThreads: Orchestrator.OrchestratorV2["Service"]["listOlderSettledThreads"];
+  readonly countArchivedThreads: Orchestrator.OrchestratorV2["Service"]["countArchivedThreads"];
   readonly readShellSnapshot: (
     options?: Pick<ShellSnapshotOptions, "location" | "familyOf" | "worktreePath" | "threadIds">,
   ) => Effect.Effect<
@@ -2796,6 +2797,7 @@ const make = Effect.gen(function* () {
     listActiveShellIndex: orchestrator.listActiveShellIndex,
     listActiveThreadPage: orchestrator.listActiveThreadPage,
     listOlderSettledThreads: orchestrator.listOlderSettledThreads,
+    countArchivedThreads: orchestrator.countArchivedThreads,
     readShellSnapshot: orchestrator.readShellSnapshot,
     getThreadShell: orchestrator.getThreadShell,
     findAppOwnedTaskThreadId: orchestrator.findAppOwnedTaskThreadId,

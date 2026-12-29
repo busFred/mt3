@@ -4793,6 +4793,8 @@ export const OrchestrationV2PromptSuggestion = Schema.NullOr(
 export type OrchestrationV2PromptSuggestion = typeof OrchestrationV2PromptSuggestion.Type;
 
 export const OrchestrationV2GetArchivedShellSnapshotInput = Schema.Struct({
+  /** Fills `counts` and leaves the lists empty. A server that does not know it sends the lists. */
+  countsOnly: Schema.optionalKey(Schema.Boolean),
   compactShell: Schema.optionalKey(Schema.Boolean),
   compactIds: Schema.optionalKey(Schema.Boolean),
 });
@@ -4805,6 +4807,7 @@ export const OrchestrationV2ArchivedShellSnapshot = withCompactShellWire(
     snapshotSequence: NonNegativeInt,
     projects: Schema.Array(OrchestrationProjectShell),
     threads: Schema.Array(OrchestrationV2ThreadShell),
+    counts: Schema.optionalKey(Schema.Array(OrchestrationV2OlderSettledCount)),
     compactShell: CompactShellMarker,
     idTable: IdTableMarker,
   }),

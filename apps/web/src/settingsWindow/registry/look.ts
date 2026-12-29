@@ -211,6 +211,13 @@ export const LOOK_GROUP = {
               differs: "computer",
             },
             {
+              id: "session-shelves-place",
+              name: msg("Snoozed, settled and archived"),
+              help: msg("Where the list keeps sessions you put away."),
+              differs: "computer",
+              keywords: [msg("Archive")],
+            },
+            {
               id: "long-wait",
               name: msg("Red when a session waits too long"),
               help: msg(

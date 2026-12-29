@@ -369,11 +369,18 @@ describe("sidebar render isolation", () => {
     await loadVscodeLayout();
     const projects = [project("first"), project("second")];
     vi.mocked(useProjects).mockReturnValue(projects);
-    vi.mocked(useQuietThreadShells).mockReturnValue(
-      projects.flatMap((item, index) =>
+    const settled = (item: Project, index: number) => ({
+      ...threadShell(item.id, index),
+      settledOverride: "settled" as const,
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      ...projects.flatMap((item, index) =>
         Array.from({ length: 6 }, (_, i) => threadShell(item.id, index * 6 + i)),
       ),
-    );
+      settled(projects[1]!, 20),
+      settled(project("gone"), 21),
+    ]);
     vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -414,6 +421,19 @@ describe("sidebar render isolation", () => {
     await screen.rerender(list());
     await expect.element(screen.getByText("Thread 7")).toBeVisible();
     await expect.element(projectsHeading).toHaveAttribute("aria-expanded", "true");
+
+    // Its settled session is inside the project; one whose project is gone stays at the bottom.
+    await expect.element(screen.getByText("Thread 20")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Settled/ }).first());
+    await expect.element(screen.getByText("Thread 20")).toBeVisible();
+    await expect.element(screen.getByTestId("sidebar-settled-shelf-toggle")).toBeVisible();
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      layoutMode: "vscode",
+      sessionShelvesPlace: "bottom",
+    });
+    await screen.rerender(list());
+    await expect.element(screen.getByText("Thread 20")).not.toBeInTheDocument();
   });
 
   it("opens a session with sections only by its arrow, wherever its row stands", async () => {

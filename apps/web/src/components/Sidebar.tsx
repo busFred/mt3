@@ -341,8 +341,10 @@ import { ThreadSectionsContext } from "./sidebar/threadSectionsContext";
 import {
   bySessionActivity,
   sessionShelfFolders,
+  sessionShelfNames,
   useSessionShelfPreferences,
 } from "./sidebar/sessionShelves";
+import { useProjectShelves, usePutAwayCounts } from "./sidebar/projectShelves";
 import { keepsEmptyFolder } from "../workspaces/members";
 import { useListsWorkspaces, useWorkspaceList } from "../workspaces/useWorkspaceList";
 import { setWaitingCount } from "./frameBar/waitingCount";
@@ -584,6 +586,10 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
 
 const NO_SESSION_DATA = Atom.make(null);
 const subscribeNothing = () => () => {};
+const NO_FOLDERS: readonly {
+  readonly group: SidebarProjectSnapshot;
+  readonly collapsed: boolean;
+}[] = [];
 const NO_SORTABLE_ITEMS: readonly SidebarListItem[] = [];
 const NO_DRAGGED_ORDER: readonly string[] = [];
 const NO_NEEDS_YOU: readonly NeedsYouEntry[] = [];
@@ -749,45 +755,23 @@ function useSidebarThreads(input: {
       : pinnedThreads;
   const activeThreads = inPlace(partition.activeThreads);
   const workingThreads = inPlace(partition.workingThreads);
-  // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
-  const olderSettledShelf = useOlderSettledShelf({
-    scopes: resolveOlderSettledScopes({
-      environmentIds: [...serverConfigs.keys()],
-      scopedProjectKeys: input.loadedProjectKeys,
-    }),
-    expanded: settledShelfExpanded,
-    visibleCount: settledVisibleCount,
-  });
-  const shelves = deriveThreadListShelves({
-    workingThreads,
+  const heldThreads =
+    sectionThreads.length === 0
+      ? partition.visibleThreads
+      : [...partition.visibleThreads, ...sectionThreads];
+  const shelvesInProjects =
+    useClientSettings((settings) => settings.sessionShelvesPlace) === "projects" &&
+    vscodeLayout &&
+    folderGroups !== null;
+  const putAway = usePutAwayCounts({
+    enabled: shelvesInProjects,
+    environmentIds: [...serverConfigs.keys()],
+    connectedEnvironmentIds,
+    scopedProjectKeys: input.loadedProjectKeys,
     snoozedThreads,
-    settledThreads:
-      vscodeLayout && settledShelfExpanded ? bySessionActivity(settledThreads) : settledThreads,
-    workingShelfExpanded,
-    snoozedShelfExpanded,
-    settledShelfExpanded,
-    workingRouteThreadKey: routeRowThreadKey,
-    parkedRouteThreadKey: shelfRouteThreadKey,
-    settledLimit: settledVisibleCount,
-    isListedSettled: olderSettledShelf.isListed,
-    // The server counts a settled thread that a section lists too.
-    unloadedSettledCount: olderSettledShelf.unloadedCount(
-      sectionThreads.length === 0
-        ? partition.visibleThreads
-        : [...partition.visibleThreads, ...sectionThreads],
-    ),
+    settledThreads,
+    heldThreads,
   });
-  const olderSettledFailed = useOlderSettledShelfGrowth(
-    olderSettledShelf,
-    shelves.listedSettledThreads,
-  );
-  const {
-    settledCount,
-    hiddenSettledCount,
-    renderedSettledThreads,
-    visibleSnoozedThreads,
-    visibleWorkingThreads,
-  } = shelves;
   const projectFolders =
     folderGroups === null
       ? null
@@ -795,7 +779,13 @@ function useSidebarThreads(input: {
           folderGroups,
           // All of them, so a project keeps its folder and count while its sessions wait on top.
           partition.activeThreads,
-          keepEmpty,
+          (group) =>
+            keepEmpty(group) ||
+            (shelvesInProjects &&
+              !group.archived &&
+              sessionShelfNames.some(
+                (shelf) => !shelfPreferences.hidden.includes(shelf) && putAway.of(group)[shelf] > 0,
+              )),
         ).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
@@ -823,6 +813,61 @@ function useSidebarThreads(input: {
           };
         });
   const projectsFolded = vscodeLayout && !!projectFolders?.length && topFolded.includes("projects");
+  const projectShelves = useProjectShelves({
+    enabled: shelvesInProjects,
+    folders: projectsFolded ? NO_FOLDERS : (projectFolders ?? NO_FOLDERS),
+    hidden: shelfPreferences.hidden,
+    countsOf: putAway.of,
+    snoozedThreads,
+    settledThreads,
+  });
+  // The bottom then keeps only what no project of the list holds, as the sessions of an archived one.
+  const outside = shelvesInProjects
+    ? putAway.outside((projectFolders ?? []).map(({ group }) => group))
+    : null;
+  const atBottom = (list: readonly EnvironmentThreadShell[]) =>
+    outside === null
+      ? list
+      : list.filter((thread) => outside.keys.has(`${thread.environmentId}:${thread.projectId}`));
+  const bottomSnoozedThreads = atBottom(snoozedThreads);
+  const bottomSettledThreads = atBottom(settledThreads);
+  // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+  const olderSettledShelf = useOlderSettledShelf({
+    scopes: resolveOlderSettledScopes({
+      environmentIds: [...serverConfigs.keys()],
+      scopedProjectKeys: outside === null ? input.loadedProjectKeys : outside.keys,
+    }),
+    expanded: settledShelfExpanded,
+    visibleCount: settledVisibleCount,
+  });
+  const shelves = deriveThreadListShelves({
+    workingThreads,
+    snoozedThreads: bottomSnoozedThreads,
+    settledThreads:
+      vscodeLayout && settledShelfExpanded
+        ? bySessionActivity(bottomSettledThreads)
+        : bottomSettledThreads,
+    workingShelfExpanded,
+    snoozedShelfExpanded,
+    settledShelfExpanded,
+    workingRouteThreadKey: routeRowThreadKey,
+    parkedRouteThreadKey: shelfRouteThreadKey,
+    settledLimit: settledVisibleCount,
+    isListedSettled: olderSettledShelf.isListed,
+    // The server counts a settled thread that a section lists too.
+    unloadedSettledCount: olderSettledShelf.unloadedCount(heldThreads),
+  });
+  const olderSettledFailed = useOlderSettledShelfGrowth(
+    olderSettledShelf,
+    shelves.listedSettledThreads,
+  );
+  const {
+    settledCount,
+    hiddenSettledCount,
+    renderedSettledThreads,
+    visibleSnoozedThreads,
+    visibleWorkingThreads,
+  } = shelves;
   const snoozedFolders =
     vscodeLayout && folderGroups && snoozedShelfExpanded
       ? sessionShelfFolders(
@@ -848,7 +893,10 @@ function useSidebarThreads(input: {
       ? activeThreads
       : projectsFolded
         ? EMPTY_THREADS
-        : projectFolders.flatMap((folder) => folder.threads)),
+        : projectFolders.flatMap((folder) => [
+            ...folder.threads,
+            ...projectShelves.shelvesOf(folder.group).flatMap((line) => line.threads),
+          ])),
     ...visibleWorkingThreads,
     ...(vscodeLayout ? snoozedFolders.flatMap((folder) => folder.threads) : visibleSnoozedThreads),
     ...(vscodeLayout ? settledFolders.flatMap((folder) => folder.threads) : renderedSettledThreads),
@@ -919,15 +967,25 @@ function useSidebarThreads(input: {
     shelfPreferences,
     snoozedFolders,
     settledFolders,
+    projectShelves,
+    bottomSnoozedCount: bottomSnoozedThreads.length,
+    archiveScope: {
+      environmentIds: connectedEnvironmentIds,
+      scopedProjectKeys: outside === null ? input.loadedProjectKeys : outside.keys,
+      count: outside === null ? null : outside.counts.archive,
+    },
+    shelvesInProjects,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
-    collapseProjectFolders: () =>
+    collapseProjectFolders: () => {
       setProjectExpanded(
         projectFolders?.flatMap(({ group }) => sidebarFolderExpansionKeys(group)) ?? [],
         false,
-      ),
+      );
+      projectShelves.closeAll();
+    },
     toggleProjectFolderShowAll: (projectKey: string) =>
       setShowAllFolderKeys((current) => {
         const next = new Set(current);
@@ -1817,6 +1875,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shelfPreferences,
     snoozedFolders,
     settledFolders,
+    projectShelves,
+    bottomSnoozedCount,
+    archiveScope,
+    shelvesInProjects,
     toggleProjectFolder,
     collapseProjectFolders,
     toggleProjectFolderShowAll,
@@ -1885,6 +1947,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ["active", folder.threads, sidebarFolderRowId(folder.group.projectKey)] as const,
             )
           : []),
+        ...(projectFolders ?? [])
+          .flatMap(({ group }) => projectShelves.shelvesOf(group))
+          .flatMap(({ shelf, threads: listed, rowId }) =>
+            shelf === "archive" ? [] : [[shelf, listed, rowId] as const],
+          ),
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
         ...(vscodeLayout
           ? [
@@ -3052,15 +3119,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : undefined;
   const projectRowColors = useProjectRowColors();
   const folderColorByRow = new Map(
-    projectFolders?.map(({ group }) => [
-      sidebarFolderRowId(group.projectKey),
-      group.isScratch || projectRowColors === null
-        ? undefined
-        : projectAccentColor(
-            [group, ...groupIconFallbacks(group.memberProjects, group)],
-            projectRowColors,
-          ),
-    ]),
+    projectFolders?.flatMap(({ group }) => {
+      const color =
+        group.isScratch || projectRowColors === null
+          ? undefined
+          : projectAccentColor(
+              [group, ...groupIconFallbacks(group.memberProjects, group)],
+              projectRowColors,
+            );
+      return [
+        [sidebarFolderRowId(group.projectKey), color] as const,
+        ...projectShelves.shelvesOf(group).map(({ rowId }) => [rowId, color] as const),
+      ];
+    }),
   );
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
@@ -3149,7 +3220,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders
       ?.map(
         (folder) =>
-          `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
+          `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}:${projectShelves
+            .shelvesOf(folder.group)
+            .map((line) => [line.rowId, ...line.threads.map(threadShellKey)].join(","))
+            .join(";")}`,
       )
       .join("\n") ?? "",
     draftIds.join("\n"),
@@ -3161,6 +3235,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
+    projectFolders
+      ?.flatMap(({ group }) => projectShelves.shelvesOf(group))
+      .filter((line) => line.expanded)
+      .map((line) => line.rowId)
+      .join(","),
     showEmptyState,
     workspacesExpanded,
     topFolded.join(","),
@@ -4787,7 +4866,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
                       wait?: Pick<NeedsYouEntry, "kind" | "since">,
-                      inProject?: boolean,
+                      inProject?: boolean | "shelf",
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -5085,7 +5164,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     if (vscodeLayout && sidebarListItems.length === 0) endTopPart();
                     const renderGroupRow = (
                       key: string,
-                      inProject?: { color: ProjectIconColor | undefined },
+                      inProject?: { color: ProjectIconColor | undefined; inShelf?: boolean },
                     ) => {
                       const outline = groupOutlines.get(key);
                       if (!outline) return null;
@@ -5169,6 +5248,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         />
                       );
                     };
+                    const renderShelfRows = (
+                      listed: readonly EnvironmentThreadShell[],
+                      section: "settled" | "snoozed",
+                      rowId: string,
+                      inProject: { color: ProjectIconColor | undefined; inShelf?: boolean },
+                    ) =>
+                      rowsOf(listed, section).map((row) =>
+                        row.kind === "group"
+                          ? renderGroupRow(row.key, inProject)
+                          : row.kind === "thread" && !row.hidden
+                            ? renderThreadRow(
+                                threadByKey.get(row.key)!,
+                                section,
+                                rowId,
+                                undefined,
+                                inProject.inShelf ? "shelf" : true,
+                              )
+                            : null,
+                      );
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         if (projectFolders === null || item.section !== "active") {
@@ -5188,6 +5286,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         for (const [index, folder] of projectFolders.entries()) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
+                          const hasMoreRow = showMore || folder.canShowLess;
+                          const lines = projectShelves.shelvesOf(folder.group);
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
@@ -5203,7 +5303,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               draggedProject={draggedProject}
                               onDropProject={dropProject}
                               sessionCount={vscodeLayout ? folder.sessionCount : undefined}
-                              hasRows={folder.threads.length > 0 || showMore || folder.canShowLess}
+                              hasRows={folder.threads.length > 0 || hasMoreRow || lines.length > 0}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
@@ -5220,7 +5320,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           const rows = folderRows?.[index];
-                          const hasMoreRow = showMore || folder.canShowLess;
                           const projectColor = folderColorByRow.get(folderRow);
                           if (rows) {
                             for (const row of rows) {
@@ -5279,6 +5378,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               </li>,
                             );
                           }
+                          if (layout)
+                            for (const line of lines)
+                              items.push(
+                                <layout.SidebarProjectShelf
+                                  key={line.rowId}
+                                  line={line}
+                                  group={folder.group}
+                                  color={projectColor}
+                                  parentRow={folderRow}
+                                  preferences={shelfPreferences}
+                                  onToggle={projectShelves.toggle}
+                                >
+                                  {line.shelf === "archive"
+                                    ? null
+                                    : renderShelfRows(line.threads, line.shelf, line.rowId, {
+                                        color: projectColor,
+                                        inShelf: true,
+                                      })}
+                                </layout.SidebarProjectShelf>,
+                              );
                         }
                         items.push(
                           <UnreachableProjects
@@ -5482,7 +5601,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           snoozed={{
                             folders: snoozedFolders,
                             expanded: snoozedShelfExpanded,
-                            count: snoozedThreads.length,
+                            count: bottomSnoozedCount,
                             onToggle: toggleSnoozedShelf,
                           }}
                           settled={{
@@ -5491,11 +5610,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             count: settledCount,
                             onToggle: toggleSettledShelf,
                           }}
-                          archive={{
-                            environmentIds: connectedEnvironmentIds,
-                            scopedProjectKeys: loadedProjectKeys,
-                            environmentLabels: environmentLabelById,
-                          }}
+                          archive={{ ...archiveScope, environmentLabels: environmentLabelById }}
+                          onlyFilled={shelvesInProjects}
                           moreSettled={moreSettled}
                           first={
                             workspaceId === null ? null : (
@@ -5507,19 +5623,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             )
                           }
                           renderFolder={(folder, section) =>
-                            rowsOf(folder.threads, section).map((row) =>
-                              row.kind === "group"
-                                ? renderGroupRow(row.key, { color: undefined })
-                                : row.kind === "thread" && !row.hidden
-                                  ? renderThreadRow(
-                                      threadByKey.get(row.key)!,
-                                      section,
-                                      folder.rowId,
-                                      undefined,
-                                      true,
-                                    )
-                                  : null,
-                            )
+                            renderShelfRows(folder.threads, section, folder.rowId, {
+                              color: undefined,
+                            })
                           }
                         />
                       </ThreadSectionsContext>

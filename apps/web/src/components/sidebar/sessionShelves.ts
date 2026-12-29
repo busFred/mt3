@@ -12,9 +12,9 @@ import { readLocalApi } from "../../localApi";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { groupSidebarThreadsByProject } from "../Sidebar.logic";
 
-const shelfNames = ["snoozed", "settled", "archive"] as const;
-export type SessionShelf = (typeof shelfNames)[number];
-const HiddenShelves = Schema.Array(Schema.Literals(shelfNames));
+export const sessionShelfNames = ["snoozed", "settled", "archive"] as const;
+export type SessionShelf = (typeof sessionShelfNames)[number];
+const HiddenShelves = Schema.Array(Schema.Literals(sessionShelfNames));
 const CollapsedFolders = Schema.Array(Schema.String);
 
 export function useSessionShelfPreferences() {
@@ -41,7 +41,7 @@ export function useSessionShelfPreferences() {
     if (event.defaultPrevented) return;
     event.preventDefault();
     const selected = await readLocalApi()?.contextMenu.show(
-      (["working", ...shelfNames] as const).map((id) => ({
+      (["working", ...sessionShelfNames] as const).map((id) => ({
         id,
         label: labels[id],
         checked: id === "working" ? workingShown : !hidden.includes(id),

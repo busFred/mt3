@@ -602,8 +602,8 @@ grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 ```
 
 **"Collapse all"** stands left of the filter in the Projects heading: it closes all listed projects and
-every session's items, waiting and pinned ones too, in one write (`closeAll`). Workspaces and the shelves
-below stay. A project's band has the same button left of **＋** only while one of its sessions is open and
+every session's items, waiting and pinned ones too, in one write (`closeAll`), and the put-away lines
+inside the projects. Workspaces and the rows at the bottom stay. A project's band has the same button left of **＋** only while one of its sessions is open and
 the pointer or the keyboard is on it, for touch only in its menu as "Collapse sessions". What is closed is
 closed as by hand, with the groups inside kept, and the clicked button stays under the mouse. The command
 palette has it without a shortcut. Expect a passing test and
@@ -1232,7 +1232,7 @@ git grep -n 'foreground: "#d0cfcc", background: "#171421"' -- packages/contracts
 git grep -n 'look-terminal' -- apps/web/src/settingsWindow/pages/index.ts
 ```
 
-**"Working" is a fixed row above Snoozed in the VS Code-like layout,** never a heading inside the projects,
+**"Working" is a fixed row at the bottom of the list in the VS Code-like layout,** never a heading inside the projects,
 where it scrolled away. It stays with a count of 0, and closed it still lists the open session. The rows'
 right-click menu turns it off through its setting, which puts its sessions back into their projects.
 Expect one line:
@@ -1707,6 +1707,20 @@ shows the dot of the most urgent session inside. Opening a session inside opens 
 device. Expect a passing test:
 
 ```bash
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
+```
+
+**2026-12-29: Snoozed, Settled and Archive stand inside each project** (chosen from a picture, "a line each"):
+at the end of an open project, each with an arrow, an icon, its name and its count, and only when not empty.
+Opened, a line lists that project's sessions with the menus and "Show more". The three lines at the bottom
+are gone; what no listed project holds, such as the sessions of a hidden project, stays reachable there. A
+project whose sessions are all put away keeps its place in the list. **Settings > Look > Session list**
+switches back to "At the bottom". Speed: a closed line mounts no rows, and the archive is only counted until
+one is opened (`countsOnly`). Expect the start value and passing tests:
+
+```bash
+grep -A2 'sessionShelvesPlace:' packages/contracts/src/settings.ts
+vp test run apps/web/src/components/sidebar/projectShelves.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
 ```
 

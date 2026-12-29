@@ -61,6 +61,16 @@ export default function LookSessionList() {
       ) : null}
       <Section id="session-list-sessions">
         <SwitchRow id="working-shelf" setting="sidebarWorkingShelfEnabled" />
+        {layoutMode === "vscode" ? (
+          <SelectRow
+            id="session-shelves-place"
+            setting="sessionShelvesPlace"
+            options={[
+              { value: "projects", label: gt`Inside each project` },
+              { value: "bottom", label: gt`At the bottom` },
+            ]}
+          />
+        ) : null}
         {layoutMode === "vscode" ? <LongWaitRows /> : null}
       </Section>
       <Section id="session-list-buttons">

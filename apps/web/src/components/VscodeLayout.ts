@@ -1,4 +1,4 @@
-export { SidebarSessionShelves } from "./sidebar/SidebarSessionShelves";
+export { SidebarProjectShelf, SidebarSessionShelves } from "./sidebar/SidebarSessionShelves";
 export { ChatPaneSlots, ChatPaneTabsSlot, ChatPaneTitleBar } from "./ChatPaneTitleBar";
 export { SidebarSessionShortcuts } from "./sidebar/SidebarSessionShortcuts";
 export {

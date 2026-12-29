@@ -75,7 +75,7 @@ import {
   MenuSubPopup,
   MenuItemDetail,
 } from "../ui/menu";
-import { SidebarProjectStrip, sidebarRowClassName } from "./SidebarSectionLine";
+import { SidebarProjectStrip, SidebarShelfStrip, sidebarRowClassName } from "./SidebarSectionLine";
 
 type Thread = EnvironmentThreadShell;
 interface Outline {
@@ -271,7 +271,7 @@ export function SidebarThreadGroup(props: {
   onNewThread: (projectRef: ScopedProjectRef) => void;
   sessionRow: boolean;
   /** The project it stands in, in a session list: the color of its line, and whether anything follows. */
-  inProject?: { color: ProjectIconColor | undefined } | undefined;
+  inProject?: { color: ProjectIconColor | undefined; inShelf?: boolean } | undefined;
   tint: ProjectIconColor | undefined;
 }) {
   const gt = useGT();
@@ -364,8 +364,12 @@ export function SidebarThreadGroup(props: {
         props.sessionRow
           ? cn(
               "h-7.5 before:absolute before:end-0 before:inset-y-0 before:-z-10",
-              sidebarRowClassName(inProject ? 1 : 0),
-              inProject ? "before:start-3" : "before:start-0",
+              sidebarRowClassName(inProject?.inShelf ? 2 : inProject ? 1 : 0),
+              inProject?.inShelf
+                ? "before:start-6"
+                : inProject
+                  ? "before:start-3"
+                  : "before:start-0",
               props.tint ? projectIconTintClassName(props.tint) : "before:bg-foreground/9",
             )
           : cn(
@@ -403,6 +407,7 @@ export function SidebarThreadGroup(props: {
       }}
     >
       {inProject ? <SidebarProjectStrip color={inProject.color} /> : null}
+      {inProject?.inShelf ? <SidebarShelfStrip /> : null}
       <button
         type="button"
         data-sidebar-row={id}

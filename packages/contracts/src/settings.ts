@@ -442,6 +442,9 @@ export type LayoutMode = typeof LayoutMode.Type;
 /** Where a project's color shows: its icon, also its rows in the session list, or nowhere. */
 export const ProjectColorMode = Schema.Literals(["icon", "icon-and-row", "none"]);
 export type ProjectColorMode = typeof ProjectColorMode.Type;
+/** Where the VS Code-like layout lists snoozed, settled and archived sessions. */
+export const SessionShelvesPlace = Schema.Literals(["projects", "bottom"]);
+export type SessionShelvesPlace = typeof SessionShelvesPlace.Type;
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
@@ -885,6 +888,9 @@ export const ClientSettingsFields = Schema.Struct({
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sidebarProjectSortOrder: SidebarProjectSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_SORT_ORDER)),
+  ),
+  sessionShelvesPlace: SessionShelvesPlace.pipe(
+    Schema.withDecodingDefault(Effect.succeed("projects" as const)),
   ),
   projectColorMode: ProjectColorMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("icon" as const)),

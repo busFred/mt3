@@ -3777,6 +3777,15 @@ const layerWsRpc = (
           "ws.orchestrationV2.getArchivedShellSnapshot",
         )(
           function* (input: OrchestrationV2GetArchivedShellSnapshotInput) {
+            if (input.countsOnly === true) {
+              return {
+                schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+                snapshotSequence: yield* applicationEvents.latestApplicationSequence,
+                projects: [],
+                threads: [],
+                counts: yield* threadManagement.countArchivedThreads(),
+              } as const;
+            }
             const { threads, projects, snapshotSequence } = yield* loadShellSnapshotParts({
               sql,
               readThreads: threadManagement.readShellSnapshot({ location: "archive" }),

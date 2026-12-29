@@ -80,6 +80,16 @@ export function SidebarSectionStrip() {
   );
 }
 
+/** A row's piece of the light line beside what a line at the end of a project holds. */
+export function SidebarShelfStrip() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute -top-px bottom-0 start-3 z-10 w-3 border-e border-sidebar-border"
+    />
+  );
+}
+
 /** A list whose rows all belong to one section, whose strip runs beside them in one piece. */
 export const SIDEBAR_STRIPED_LIST_CLASS_NAME =
   "ps-3 before:pointer-events-none before:absolute before:top-0 before:-bottom-px before:start-0 before:w-3 before:border-e before:border-sidebar-section-line before:bg-sidebar-section";

@@ -3732,6 +3732,9 @@ it.effect("SQL list older settled threads below a cursor", () =>
       .map((row) => row.detail)
       .join("\n");
     assert.include(olderPlan, "orchestration_v2_projection_threads_active_shell_idx");
+    assert.deepEqual(yield* store.countArchivedThreads(), [
+      { projectId: ProjectId.make("project:a"), count: 1 },
+    ]);
     assert.sameDeepMembers(
       [...(yield* list(before, 0)).counts],
       [
