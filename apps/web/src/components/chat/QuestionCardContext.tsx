@@ -15,6 +15,7 @@ import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ScrollArea } from "../ui/scroll-area";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
+import { CardCiteContext } from "./figureContexts";
 
 type Question = PendingUserInput["questions"][number];
 export type CiteText = NonNullable<ComponentProps<typeof AssistantSelectionToolbar>["onCite"]>;
@@ -139,7 +140,7 @@ export function CitableCardText({
         data-assistant-citation-environment={threadRef.environmentId}
         data-assistant-citation-thread={threadRef.threadId}
       >
-        {children}
+        <CardCiteContext value={onCite}>{children}</CardCiteContext>
       </div>
     </div>
   );

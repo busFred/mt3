@@ -8,8 +8,9 @@ import {
   agentWorkingDirectories,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { use, useState } from "react";
+import { lazy, Suspense, use, useState } from "react";
 import { GitForkIcon, LayoutGridIcon } from "lucide-react";
+import { loadOptionalChunk } from "~/lib/chunkReloadGuard";
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { bringHere, usePlaceElsewhere } from "~/onePlace";
@@ -36,6 +37,9 @@ import { MessageCopyButton } from "./MessageCopyButton";
 import { MessagePinButton } from "./MessagePins";
 import { MessageReplyButton } from "./MessageReplyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
+import { FigureAnswerContext } from "./figureContexts";
+import { useFiguresAndUpdatesEnabled } from "./figuresAndUpdatesEnabled";
+import { mayHoldFigure } from "./MarkdownFigureCodeBlock";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
@@ -51,6 +55,8 @@ import { useTimelinePagePlace } from "./TimelineColumns";
 import { TimelineMovableSlot } from "./timelineMovables";
 import { useJustifiedTextEnabled } from "./justifiedText/useJustifiedText";
 
+const FigureWordsNotes = lazy(() => loadOptionalChunk(() => import("./FigureNotes")));
+
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
@@ -64,6 +70,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
+  const figuresEnabled = useFiguresAndUpdatesEnabled(ctx.threadRef?.environmentId ?? null);
+  const { runId } = row.message;
+  const figureAnswer =
+    figuresEnabled && !row.message.streaming && mayHoldFigure(text) ? { text, runId } : null;
 
   return (
     <>
@@ -88,51 +98,60 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             request={ctx.citationRequest}
             listRef={ctx.listRef}
           >
-            <ChatMarkdown
-              text={messageText}
-              // Adding offsets only at completion replaces static list HTML and clears selections.
-              speechOffsets={ctx.readAloudEnabled && !emptyResponse}
-              renderInsights
-              previewMarkdownFences
-              cwd={ctx.markdownCwd}
-              agentDirectories={() => {
-                const { threadRef, markdownCwd } = ctx;
-                const reply = row.projectedItem;
-                if (!threadRef || !reply || !markdownCwd) return { worked: [] };
-                const items = readThreadTurnItems(threadRef);
-                const visited = agentWorkingDirectories(items, reply, markdownCwd);
-                return {
-                  git: () =>
-                    agentGitDirectories(items, reply, markdownCwd, [markdownCwd, ...visited]),
-                  worked: [
-                    () => visited,
-                    async () =>
-                      agentDelegateWorktrees(
-                        items,
-                        reply,
-                        [markdownCwd, ...visited],
-                        await readEnvironmentThreadsWithFamily(
-                          threadRef.environmentId,
-                          reply.sourceThreadId,
+            <FigureAnswerContext value={figureAnswer}>
+              <ChatMarkdown
+                text={messageText}
+                // Adding offsets only at completion replaces static list HTML and clears selections.
+                speechOffsets={ctx.readAloudEnabled && !emptyResponse}
+                renderInsights
+                previewMarkdownFences
+                cwd={ctx.markdownCwd}
+                agentDirectories={() => {
+                  const { threadRef, markdownCwd } = ctx;
+                  const reply = row.projectedItem;
+                  if (!threadRef || !reply || !markdownCwd) return { worked: [] };
+                  const items = readThreadTurnItems(threadRef);
+                  const visited = agentWorkingDirectories(items, reply, markdownCwd);
+                  return {
+                    git: () =>
+                      agentGitDirectories(items, reply, markdownCwd, [markdownCwd, ...visited]),
+                    worked: [
+                      () => visited,
+                      async () =>
+                        agentDelegateWorktrees(
+                          items,
+                          reply,
+                          [markdownCwd, ...visited],
+                          await readEnvironmentThreadsWithFamily(
+                            threadRef.environmentId,
+                            reply.sourceThreadId,
+                          ),
                         ),
-                      ),
-                  ],
-                };
-              }}
-              threadRef={ctx.threadRef ?? undefined}
-              isStreaming={Boolean(row.message.streaming)}
-              streamingId={row.message.id}
-              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-              justified={justified}
-              skills={ctx.skills}
-              headingLevelOffset={MESSAGE_HEADING_LEVEL}
-              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-              onRunShellCommand={ctx.onRunShellCommand}
-              onImageExpand={ctx.onImageExpand}
-              mediaSizes={row.message.mediaSizes}
-            />
+                    ],
+                  };
+                }}
+                threadRef={ctx.threadRef ?? undefined}
+                isStreaming={Boolean(row.message.streaming)}
+                streamingId={row.message.id}
+                lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+                justified={justified}
+                skills={ctx.skills}
+                headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+                onRunShellCommand={ctx.onRunShellCommand}
+                onImageExpand={ctx.onImageExpand}
+                mediaSizes={row.message.mediaSizes}
+              />
+            </FigureAnswerContext>
           </AssistantCitationSource>
         </div>
+        {figureAnswer ? (
+          <FigureAnswerContext value={figureAnswer}>
+            <Suspense fallback={null}>
+              <FigureWordsNotes />
+            </Suspense>
+          </FigureAnswerContext>
+        ) : null}
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (

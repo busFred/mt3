@@ -10,6 +10,7 @@ import {
 import { transformMarkdownUrls } from "~/components/chat/markdownRenderer";
 import { markdownUrlTransform } from "~/components/chat/markdownUrlTransform";
 import { hastSize } from "~/markdown/htmlBlocks";
+import { figureStarts } from "@t3tools/shared/figure";
 import { algorithmStarts, fenceLatexAlgorithms } from "@t3tools/shared/latexAlgorithms";
 import { wordsBlocks } from "~/markdown/wordsHast";
 
@@ -37,8 +38,9 @@ export interface MarkdownPiece {
   readonly findTree: Root;
   /** Every id in `tree`, in order, as they are before `renderedMarkdownFragmentId`. */
   readonly ids: readonly string[];
-  /** How many algorithms the file has before this piece, for their numbers. */
+  /** How many algorithms and figures the file has before this piece, for their numbers. */
   readonly algorithmsBefore: number;
+  readonly figuresBefore: number;
   /** The text of a block that is too large to render, to show in its place. */
   readonly plainText: string | undefined;
 }
@@ -157,24 +159,27 @@ function treeIds(node: Nodes): string[] {
   return [...(typeof id === "string" ? [id] : []), ...node.children.flatMap(treeIds)];
 }
 
+type Numbered = "algorithms" | "figures";
+type CountBefore = (kind: Numbered, start: number) => number;
+
 /** Builds a piece's tree when something first shows or searches it. */
 class LazyPiece implements MarkdownPiece {
   #content: Content | undefined;
   #findTree: Root | undefined;
   readonly #read: (mathSearch: boolean) => Content;
   readonly #headingIds: () => readonly string[] | null;
-  readonly #algorithmsBefore: (start: number) => number;
+  readonly #before: CountBefore;
   readonly #size: number;
   constructor(
     size: number,
     read: (mathSearch: boolean) => Content,
     headingIds: () => readonly string[] | null,
-    algorithmsBefore: (start: number) => number,
+    before: CountBefore,
   ) {
     this.#size = size;
     this.#read = read;
     this.#headingIds = headingIds;
-    this.#algorithmsBefore = algorithmsBefore;
+    this.#before = before;
   }
   get #built() {
     return (this.#content ??= this.#read(false));
@@ -192,7 +197,10 @@ class LazyPiece implements MarkdownPiece {
     return (this.#findTree ??= this.#read(true).tree);
   }
   get algorithmsBefore() {
-    return this.#algorithmsBefore(this.start);
+    return this.#before("algorithms", this.start);
+  }
+  get figuresBefore() {
+    return this.#before("figures", this.start);
   }
   get ids() {
     return this.#headingIds() ?? treeIds(this.tree);
@@ -215,11 +223,11 @@ export function markdownPieces(
 ): readonly MarkdownPiece[] {
   const unfenced = maskMarkdownFrontmatter(markdown);
   const text = pseudocode ? fenceLatexAlgorithms(unfenced) : unfenced;
-  let starts: ReadonlyArray<number> | undefined;
-  const algorithmsBefore = (start: number) => {
-    if (!pseudocode) return 0;
-    starts ??= algorithmStarts(text);
-    return starts.filter((algorithm) => algorithm < start).length;
+  const starts: Partial<Record<Numbered, ReadonlyArray<number>>> = {};
+  const before: CountBefore = (kind, start) => {
+    if (kind === "algorithms" && !pseudocode) return 0;
+    const all = (starts[kind] ??= kind === "figures" ? figureStarts(text) : algorithmStarts(text));
+    return all.filter((one) => one < start).length;
   };
   const { blocks, hast, headingIds } = wordsBlocks(text, math);
   const read = (first: number, last: number, mathSearch: boolean) => {
@@ -240,7 +248,7 @@ export function markdownPieces(
           size,
           () => content,
           () => null,
-          algorithmsBefore,
+          before,
         );
       });
     }
@@ -251,7 +259,7 @@ export function markdownPieces(
         size,
         (mathSearch) => toContent(read(first, last, mathSearch), text),
         () => headingIds(first, last),
-        algorithmsBefore,
+        before,
       ),
     ];
   });

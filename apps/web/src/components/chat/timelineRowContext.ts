@@ -30,6 +30,7 @@ import type { AnsweredCard } from "@t3tools/shared/agentText";
 import type { PendingApproval } from "../../session-logic";
 import type { ChatFileAttachment, ChatMessage } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { AssistantCitationTarget } from "./AssistantCitationSource";
 import type { TimelineColumnsController } from "./timelineColumnsController";
 import type { MessagesTimelineRow, WorkGroupScrollAnchor } from "./MessagesTimeline.logic";
@@ -67,7 +68,9 @@ export interface TimelineRowSharedState {
   onRespondToApproval:
     | ((requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => Promise<unknown>)
     | undefined;
-  onCiteAssistantText: ((citation: AssistantCitation) => boolean) | undefined;
+  onCiteAssistantText:
+    | ((citation: AssistantCitation, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | undefined;
   onAskAssistantTextInSideChat: ((citation: AssistantCitation) => boolean) | undefined;
   citationRequest: AssistantCitationTarget | null;
   /** Absent hides "Reply", as in the guest view. */

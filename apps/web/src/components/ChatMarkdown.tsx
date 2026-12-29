@@ -250,6 +250,8 @@ import {
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownPseudocodeCodeBlock } from "./chat/MarkdownPseudocodeCodeBlock";
 import { usePseudocodeEnabled } from "./chat/pseudocodeEnabled";
+import { useFiguresAndUpdatesEnabled } from "./chat/figuresAndUpdatesEnabled";
+import { isFigureFence, MarkdownFigureCodeBlock } from "./chat/MarkdownFigureCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
 import {
@@ -1036,6 +1038,7 @@ function useChatMarkdownState(
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
   const mathEnabled = useClientSettings((settings) => settings.mathRenderingEnabled);
   const pseudocodeEnabled = usePseudocodeEnabled(environmentId);
+  const figuresEnabled = useFiguresAndUpdatesEnabled(environmentId);
   // Keyed by the file links found, not the text, so streamed text that adds none keeps the
   // renderer context, and every block reading it, unchanged.
   // A template literal marks the key as a string, so the compiler memoizes the maps on its value.
@@ -1418,6 +1421,7 @@ function useChatMarkdownState(
     justified,
     mathEnabled,
     pseudocodeEnabled,
+    figuresEnabled,
     isStreaming,
     previewMarkdownFences,
     linkTargetPreference,
@@ -2342,6 +2346,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       onRunShellCommand,
       previewMarkdownFences,
       pseudocodeEnabled,
+      figuresEnabled,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
@@ -2413,6 +2418,25 @@ const CHAT_MARKDOWN_COMPONENTS = {
         >
           {highlightedCode}
         </MarkdownMermaidCodeBlock>
+      );
+    }
+    if (figuresEnabled && isFigureFence(language)) {
+      return (
+        <MarkdownFigureCodeBlock
+          code={codeBlock.code}
+          copyMarkdown={serializeCodeBlockToMarkdown(codeBlock.code, language)}
+          isStreaming={isOpen}
+        >
+          <MarkdownCodeBlock
+            code={codeBlock.code}
+            language={language}
+            fenceTitle={fenceTitle}
+            theme={resolvedTheme}
+            isStreaming={isStreaming}
+          >
+            {highlightedCode}
+          </MarkdownCodeBlock>
+        </MarkdownFigureCodeBlock>
       );
     }
     if (previewMarkdownFences && /^(?:markdown|md)$/i.test(language)) {

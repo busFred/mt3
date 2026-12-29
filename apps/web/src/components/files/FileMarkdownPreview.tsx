@@ -39,7 +39,12 @@ export function FileMarkdownPreview(props: {
   return (
     <div
       className="contents"
-      style={{ "--algorithms-before": piece.algorithmsBefore } as CSSProperties}
+      style={
+        {
+          "--algorithms-before": piece.algorithmsBefore,
+          "--figures-before": piece.figuresBefore,
+        } as CSSProperties
+      }
     >
       <ChatMarkdown
         text={piece.source}

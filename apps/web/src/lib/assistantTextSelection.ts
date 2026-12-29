@@ -45,7 +45,10 @@ const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [hi
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
-/** A text node, or a whole rendered formula standing for its TeX. */
+/** A drawn figure stands for the text it was drawn from: its letters are a drawing. */
+const FIGURE_SELECTOR = "[data-citation-text]";
+
+/** A text node, or a whole rendered formula or figure standing for its source. */
 type TextChunk = { node: Text | Element; start: number; end: number };
 
 const isText = (node: Node): node is Text => node.nodeType === 3;
@@ -80,6 +83,8 @@ function readAssistantText(root: HTMLElement) {
     if (block || element.tagName === "BR") separator = true;
     if (element.matches("[data-markdown-math]")) {
       append(element, element.getAttribute("data-markdown-copy")?.trim() ?? "");
+    } else if (element.matches(FIGURE_SELECTOR)) {
+      append(element, element.getAttribute("data-citation-text") ?? "");
     } else {
       for (const child of element.childNodes) visit(child);
     }
@@ -150,8 +155,10 @@ export function captureAssistantTextSelection(
   // Paragraph selection can end at the next block's offset 0 or a parent
   // boundary. Validate the text actually selected, not that empty endpoint.
   // An endpoint inside a formula's glyphs takes in the whole formula.
-  const startFormula = mathWrapperOf(first.parentElement);
-  const endFormula = mathWrapperOf(last.parentElement);
+  const wholeOf = (node: Text) =>
+    node.parentElement?.closest(FIGURE_SELECTOR) ?? mathWrapperOf(node.parentElement);
+  const startFormula = wholeOf(first);
+  const endFormula = wholeOf(last);
   if (startFormula) range.setStartBefore(startFormula);
   else range.setStart(first, first === range.startContainer ? range.startOffset : 0);
   if (endFormula) range.setEndAfter(endFormula);
@@ -172,6 +179,22 @@ export function captureAssistantTextSelection(
   if (rawStart === null) return null;
   const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
   return selector === null ? null : { source, selector, range };
+}
+
+/** A whole figure as a citation of the message it stands in. */
+export function captureFigureCitation(
+  figure: HTMLElement,
+): (AssistantCitationSourceAnchor & { selector: AssistantTextSelector }) | null {
+  const source = figure.closest<HTMLElement>("[data-assistant-citation-source]");
+  const viewport = figure.closest<HTMLElement>("[data-assistant-citation-viewport]");
+  if (!source || !viewport) return null;
+  const stream = readAssistantText(source);
+  const chunk = stream.chunks.find(({ node }) => node === figure);
+  const selector = chunk && createAssistantTextSelector(stream.text, chunk.start, chunk.end);
+  if (!selector) return null;
+  const range = figure.ownerDocument.createRange();
+  range.selectNode(figure);
+  return { source, viewport, range, selector };
 }
 
 /** How much of a response a reply carries: enough to recognise it, not to resend it. */

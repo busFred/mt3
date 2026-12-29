@@ -1,8 +1,8 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { type ReactElement } from "react";
+import { type ComponentProps, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -13,6 +13,8 @@ import "../index.css";
 import { filesystemEnvironment } from "../state/filesystem";
 import { hostRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
+import { CardCiteContext, FigureAnswerContext } from "./chat/figureContexts";
+import { TimelineRowActivityCtx, TimelineRowCtx } from "./chat/timelineRowContext";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
 
@@ -103,6 +105,7 @@ vi.mock(import("../state/server"), async (original) => {
     "host-linux": hostConfig("linux", false),
     "host-windows": hostConfig("windows", true),
     pseudocode: hostConfig("linux", false, { pseudocodeEnabled: true }),
+    figures: hostConfig("linux", false, { figuresAndUpdatesEnabled: true }),
   };
   return {
     ...actual,
@@ -765,6 +768,119 @@ describe("ChatMarkdown pseudocode", () => {
     await expect.element(screen.getByText("\\end{algorithm}")).toBeVisible();
     await screen.getByRole("button", { name: "Show pseudocode" }).click();
     await vi.waitFor(() => expect(drawn()).toHaveLength(2));
+  });
+});
+
+describe("ChatMarkdown figures", () => {
+  const block = `Time to open. Lower is better.
+
+Files | Before | After
+100 | 1.5 | 1
+300 | 4 (3-5) | -
+
+Axis: Time (seconds)
+After: reads less`;
+  const message = (text: string, isStreaming = false) => (
+    <ChatMarkdown
+      cwd={undefined}
+      environmentId={EnvironmentId.make("figures")}
+      text={text}
+      isStreaming={isStreaming}
+    />
+  );
+  const fenced = (source: string) => `\`\`\`figure\n${source}\n\`\`\``;
+
+  it("draws a finished block, reads its values by key, and cites its numbers with what is hidden", async () => {
+    setup();
+    const onCite = vi.fn<ComponentProps<typeof CardCiteContext>["value"] & object>(() => true);
+    const answer = (text: string, isStreaming: boolean) => (
+      <CardCiteContext value={onCite}>
+        <div data-assistant-citation-viewport>
+          <div
+            data-assistant-citation-source="message"
+            data-assistant-citation-environment="figures"
+            data-assistant-citation-thread="thread"
+          >
+            {message(text, isStreaming)}
+          </div>
+        </div>
+      </CardCiteContext>
+    );
+    await using screen = await render(answer(`**Faster**\n\n\`\`\`figure\n${block}`, true));
+    await expect.element(screen.getByText(/Lower is better/)).toBeVisible();
+    expect(screen.container.querySelector("[data-markdown-figure]")).toBeNull();
+
+    await screen.rerender(answer(`**Faster**\n\n${fenced(block)}\n\nIt reads less.`, false));
+    const plot = screen.getByRole("slider");
+    await expect.element(plot).toBeVisible();
+    const sheet = screen.container.querySelector<HTMLElement>("[data-figure-sheet]")!;
+    const height = sheet.offsetHeight;
+    (plot.element() as HTMLElement).focus();
+    await userEvent.keyboard("{End}");
+    await expect.element(plot).toHaveAttribute("aria-valuetext", expect.stringMatching(/300.*4/));
+    expect(sheet.offsetHeight).toBe(height);
+
+    await screen.getByRole("button", { name: "Hide After" }).click();
+    await screen.getByRole("button", { name: "Cite" }).click();
+    expect(onCite.mock.calls[0]![0]).toMatchObject({
+      text: block,
+      prefix: expect.stringContaining("Faster"),
+      comment: "Hidden in the figure: After",
+    });
+
+    await screen.getByRole("button", { name: "Table" }).click();
+    using write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue(undefined);
+    await screen.getByRole("button", { name: "Copy table" }).click();
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    const plain = await write.mock.calls[0]![0][0]!.getType("text/plain");
+    expect(await plain.text()).toContain("| 300 | 4 (3 to 5) |");
+  });
+
+  it("shows a refused block as its text with the reason, and sends that to the agent once asked", async () => {
+    setup();
+    const text = `${fenced(block)}\n\n${fenced(block.replace(/^Axis.*$/m, ""))}`;
+    const runId = RunId.make("run");
+    const onSendAppMessage = vi.fn((_text: string) => Promise.resolve());
+    const timeline = { canOperateThread: true, onSendAppMessage };
+    await using screen = await render(
+      <TimelineRowCtx value={timeline as never}>
+        <TimelineRowActivityCtx value={{ latestRunId: runId } as never}>
+          <FigureAnswerContext value={{ text, runId }}>{message(text)}</FigureAnswerContext>
+        </TimelineRowActivityCtx>
+      </TimelineRowCtx>,
+    );
+    await expect.element(screen.getByText(/^Not drawn: /)).toBeVisible();
+    await expect.element(screen.getByText("Axis: Time (seconds)")).not.toBeInTheDocument();
+    expect(screen.container.querySelectorAll("[data-markdown-figure]")).toHaveLength(1);
+    await screen.getByRole("button", { name: "Ask to fix" }).click();
+    await expect.element(screen.getByRole("button", { name: "Asked" })).toBeDisabled();
+    expect(onSendAppMessage.mock.calls).toEqual([
+      [
+        expect.stringMatching(
+          /^Figure 1 of [^]*\nFigure 2 of your last answer was not drawn: .*Axis/,
+        ),
+      ],
+    ]);
+  });
+
+  it.each([
+    [500, true],
+    [440, false],
+  ])("in a page of %ipx, two in a row stand side by side: %s", async (width, isBeside) => {
+    setup();
+    await using screen = await render(
+      <div style={{ width }}>{message(`Two:\n\n${fenced(block)}\n\n${fenced(block)}\n\nEnd`)}</div>,
+    );
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll("[data-markdown-figure]")).toHaveLength(2),
+    );
+    const [first, second] = [...screen.container.querySelectorAll(".chat-markdown-figure")].map(
+      (figure) => figure.getBoundingClientRect(),
+    );
+    expect(first!.top === second!.top).toBe(isBeside);
+    expect(screen.getByText("End").element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      second!.bottom,
+    );
   });
 });
 

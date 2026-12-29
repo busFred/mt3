@@ -1,0 +1,56 @@
+/* The sheet is white paper in every theme, and its numbers stand as a paper prints them. */
+[data-figure-sheet],
+[data-figure-actions] {
+  color-scheme: light;
+  border: 1px solid #b9bfc5;
+  background: #fff;
+  color: #000;
+}
+
+[data-figure-sheet] button:not([aria-pressed="true"], :hover) {
+  color: #555;
+}
+
+[data-figure-letters] {
+  font:
+    13px / 17px "Liberation Serif",
+    "Times New Roman",
+    serif;
+}
+
+/* Twice, to come before the rules of the tables and code of an answer. */
+[data-figure-letters][data-figure-letters] table {
+  width: 100%;
+  border-collapse: collapse;
+  border-block: 1.2px solid #000;
+  font: inherit;
+  text-align: end;
+  white-space: nowrap;
+}
+
+[data-figure-letters][data-figure-letters] :is(th, td) {
+  max-width: none;
+  padding: 3px 8px;
+  border: 0;
+  font-weight: 400;
+  text-align: end;
+}
+
+[data-figure-letters][data-figure-letters] thead th {
+  border-bottom: 0.7px solid #000;
+  font-weight: 700;
+}
+
+[data-figure-letters][data-figure-letters] :is(th, td):first-child {
+  text-align: start;
+  white-space: normal;
+}
+
+[data-figure-sheet][data-figure-sheet] pre {
+  max-height: 24rem;
+  margin: 0;
+  border: 0;
+  background: none;
+  padding: 4px;
+  color: inherit;
+}

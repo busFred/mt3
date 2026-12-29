@@ -2882,10 +2882,68 @@ code {
   overflow-wrap: break-word;
 }
 
-/* Algorithms count through a message, also while the code of one is shown. A file is drawn in
-   pieces, which say how many came before them. */
+/* Algorithms and figures count through a message, also while the code of one is shown. A file is
+   drawn in pieces, which say how many came before them. */
 .chat-markdown {
-  counter-reset: algorithm var(--algorithms-before, 0);
+  counter-reset: algorithm var(--algorithms-before, 0) figure var(--figures-before, 0);
+}
+
+.chat-markdown-figure {
+  counter-increment: figure;
+  box-sizing: border-box;
+  margin-block: 0.65rem;
+}
+
+/* Two to four figures in a row stand side by side where each has 230px, else below each other. No
+   element goes around them: each block of a streamed answer is drawn on its own. */
+.chat-markdown > .chat-markdown-figure + .chat-markdown-figure,
+.chat-markdown > .chat-markdown-figure:has(+ .chat-markdown-figure) {
+  --count: 2;
+  --needed: calc(var(--count) * 230px + (var(--count) - 1) * 10px);
+  float: inline-start;
+  /* A float adds its margin to the one of the words above, instead of sharing it. */
+  margin-block-start: 0;
+  width: max(
+    calc((100% - (var(--count) - 1) * 10px) / var(--count) - 0.05px),
+    min(100%, calc((var(--needed) - 100%) * 9999))
+  );
+}
+
+.chat-markdown > .chat-markdown-figure:has(+ .chat-markdown-figure) {
+  margin-inline-end: clamp(0px, calc((100% - var(--needed) + 1px) * 9999), 10px);
+}
+
+.chat-markdown > .chat-markdown-figure:has(+ .chat-markdown-figure + .chat-markdown-figure),
+.chat-markdown > .chat-markdown-figure + .chat-markdown-figure:has(+ .chat-markdown-figure),
+.chat-markdown > .chat-markdown-figure + .chat-markdown-figure + .chat-markdown-figure {
+  --count: 3;
+}
+
+.chat-markdown
+  > .chat-markdown-figure:has(
+    + .chat-markdown-figure + .chat-markdown-figure + .chat-markdown-figure
+  ),
+.chat-markdown
+  > .chat-markdown-figure
+  + .chat-markdown-figure:has(+ .chat-markdown-figure + .chat-markdown-figure),
+.chat-markdown
+  > .chat-markdown-figure
+  + .chat-markdown-figure
+  + .chat-markdown-figure:has(+ .chat-markdown-figure),
+.chat-markdown
+  > .chat-markdown-figure
+  + .chat-markdown-figure
+  + .chat-markdown-figure
+  + .chat-markdown-figure {
+  --count: 4;
+}
+
+.chat-markdown > .chat-markdown-figure + :not(.chat-markdown-figure) {
+  clear: both;
+}
+
+.chat-markdown:has(> .chat-markdown-figure:last-child) {
+  display: flow-root;
 }
 
 .chat-markdown-pseudocode {
