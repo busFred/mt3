@@ -134,7 +134,9 @@ Work | State | Done | Since
 Fast list | done | 12 of 12 | done 14:05
 Less memory | Needs you | 5/8 | -
 
-Fast list: opens at once`),
+Fast list: opens at once
+Done: steps finished so far
+Paused: until the test ran`),
     ).toEqual({
       kind: "work",
       caption: "Three parts of the work.",
@@ -184,6 +186,8 @@ describe("figureProblems", () => {
 
   it("wants a headline above a figure and a sentence below it", () => {
     expect(figureProblems(`**It is faster**\n\n${block}\n\nI keep that way.`)).toEqual([]);
+    expect(figureProblems(`## Speed\n\nI keep that way.\n\n${block}`)).toEqual([]);
+    expect(figureProblems(`I keep that way.\n\n## Speed\n\n${block}`)).toHaveLength(1);
     expect(figureProblems(`Text.\n\n${block}\n\n## Next`)).toEqual([
       {
         figure: 1,

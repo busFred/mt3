@@ -337,7 +337,12 @@ function read(source: string): Figure {
     seen.add(key(name));
     bounded("A name", name, MAX_NAME);
   }
-  const stranger = unknown[0] ?? [...meanings.keys()].find((name) => !seen.has(name));
+  // The columns and states of a work list mean the same everywhere, so their text is left out.
+  const isWorkWord = (name: string) =>
+    kind === "work" && (isState(name) || head.some((column) => key(column) === key(name)));
+  const stranger = [...unknown, ...meanings.keys()].find(
+    (name) => !seen.has(name) && !isWorkWord(name),
+  );
   if (stranger !== undefined)
     return refuse(
       `${quoted(stranger)} is explained, but ${kind === "work" ? "no line of the table" : "no column of values"} has that name.`,
@@ -532,11 +537,13 @@ export function figureProblems(markdown: string): ReadonlyArray<FigureProblem> {
     const read = readFigure(block.source);
     const figure = index + 1;
     if (read.kind === "refused") return [{ figure, kind: "refused", reason: read.reason }];
+    const headline = block.before.findLastIndex((line) => HEADLINE.test(line));
+    const isTold =
+      block.after.some(isSentence) ||
+      (headline >= 0 && block.before.slice(headline + 1).some(isSentence));
     const missing = [
-      ...(block.before.some((line) => HEADLINE.test(line))
-        ? []
-        : ["a heading or a bold first line above it"]),
-      ...(block.after.some(isSentence) ? [] : ["a sentence below it that says what it means"]),
+      ...(headline >= 0 ? [] : ["a heading or a bold first line above it"]),
+      ...(isTold ? [] : ["a sentence below it that says what it means"]),
     ];
     return missing.length === 0
       ? []
