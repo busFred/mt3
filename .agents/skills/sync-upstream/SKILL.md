@@ -1686,4 +1686,14 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'update page'
 vp test run apps/server/src/auth/RpcAuthorization.test.ts -t 'update pages'
 ```
 
+**Update pages are read as tabs.** In the VS Code-like layout "Updates" is the first group under a session,
+with a square neutral "new" or "changed" on a page until it is opened, and nothing opens by itself. A page
+opens beside chats and files as a tab of its own kind, never as an HTML render: contents, marked sections,
+earlier versions, and Settle. Its links open it from answers, messages and pages; upstream's layout has no
+group, but a link opens the page in the side panel. Expect passing tests:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'update page')
+```
+
 When the owner decides something new like this, add it here in the same commit.

@@ -210,6 +210,15 @@ without app parts: other tools use them too.
 - The number counts every block, also a refused one, in the page (CSS counter) and in `figureProblems`.
   They must agree, or the agent mends the wrong figure.
 
+## Update pages
+
+- Opening a page clears its mark on the server, so only a visible tab may do it. A page that changes in
+  the background is opened when the reader comes back.
+- What was read and how far is kept outside React: only the front tab of a pane is mounted.
+- A new link scheme of the app must pass three places, and is dropped without a word by the first two:
+  the protocols in `packages/shared/src/markdownHast.ts`, `markdownUrlTransform.ts`, and the link in
+  `ChatMarkdown.tsx`.
+
 ## Tool tabs in the VS Code-like layout
 
 The right panel's tools are tabs in chat groups there. A tool tab in the pane layout only points at a

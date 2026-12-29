@@ -187,6 +187,15 @@ After: reads only what is on screen
 - `-` is a missing value and `~` marks an estimate. A range is written `4.5 (4.2-4.7)` or `4.5 ± 0.2`.
 - `Kind` is `lines`, `bars` or `work`. A work list has the columns Work, State, Done and Since.
 
+## Updates
+
+Agents can keep pages about the topics of a session, so that you don't have to search the chat for them. In the VS Code-like layout they stand under their session as **Updates**. A page is marked "new" or "changed" until you open it. The setting is the same as for figures.
+
+- Click a page to open it as a tab. What changed since you last read it has a line at its left. Where a section has an earlier text, click its time to read that one.
+- Drag a page to change the order, or use `Alt+Up` and `Alt+Down`. Right-click it to open it to the side, settle it, mark it unread, copy its link or delete it.
+- **Settle** puts a page away. It comes back when an agent changes it.
+- Select text on a page and right-click it to cite it in your message. A pasted link opens the page too, also in T3 Code's own layout.
+
 ## Motion
 
 Sidebars, the right panel, and the terminal drawer open immediately by default. Choose **Fast** or **Normal** in **Settings → Look → Theme → Panel animations** to enable transitions, unless OS reduced motion is enabled.
