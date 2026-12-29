@@ -2569,7 +2569,7 @@ it("shows one thread in the main window and in a workspace, each with its own li
   // The name of the workspace and the heading of the list stay while its projects scroll.
   for (const part of ["[data-workspace-heading]", "li > h2"]) {
     const stays = view.document.querySelector(`[data-app-sidebar] ${part}`)!;
-    expect(stays.textContent).toMatch(/^(Tabs|Projects)$/);
+    expect(stays.textContent).toMatch(/^(Tabs|Projects\d+)$/);
     expect(stays.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   }
   // Many waiting and pinned sessions push the projects down to three rows and never scroll.
