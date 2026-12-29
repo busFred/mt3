@@ -1,4 +1,4 @@
-# T3 Code, busFred's fork
+# mt3, an unofficial fork of T3 Code
 
 T3 Code is a GUI for coding agents: a Node WebSocket server wraps agent CLIs (Codex, Claude Code, Antigravity, Muse and others) and serves the web and desktop apps. This fork is for one owner, who uses the VS Code-like layout on Linux and Windows. It follows [upstream](https://github.com/pingdotgg/t3code) releases.
 

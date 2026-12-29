@@ -4252,11 +4252,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     ...(macWebAuthn ? { t3codeWebAuthn: macWebAuthn } : {}),
     private: true,
     packageManager: rootPackageJson.packageManager,
-    description:
-      "Desktop app for coding agents. busFred's unofficial fork of T3 Code, not made by T3 Tools.",
+    description: "Desktop app for coding agents. Unofficial fork of T3 Code, not made by T3 Tools.",
     license: "MIT",
     homepage: "https://github.com/busFred/myt3code",
-    author: "busFred",
+    author: "mt3",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
