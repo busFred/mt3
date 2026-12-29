@@ -21,28 +21,25 @@ and the newest `bd recall release-*` note first.
 
 ## Before tagging
 
-1. `vp run check` and `vp run knip:check` (the release workflow fails on
-   them). There is no `vp run typecheck`; `vp run check` covers types, lint and format.
+1. `vp run check` (the release workflow fails on it) and `vp run knip:check` (the release does
+   not run it, so nothing else catches it). There is no `vp run typecheck`; `vp run check` covers
+   types, lint and format.
 2. Run every test file the release changed. When UI text changed, also run the full suites of
-   apps/desktop, apps/mobile and apps/mobile-nitro: tests can assert on prefixes of old text
-   (v0.1.14-rev.2's first run failed on `DesktopApplicationMenu.test.ts` slicing "This re").
+   apps/desktop, apps/mobile and apps/mobile-nitro: tests can assert on prefixes of old text.
    Desktop's `browser-secret-native.test.mjs` fails locally without the native helper; it
    passes in CI.
-   Always run the packages' own tests, which no app's suite covers (v0.1.17-rev.7's first run
-   failed in `packages/shared`): `vp run --parallel --concurrency-limit 3 --filter '!t3'
-   --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/desktop' test`.
+   Always run the packages' own tests, which no app's suite covers:
+   `vp run --parallel --concurrency-limit 3 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/desktop' test`.
    Run the whole web suite too, in halves as the workflow does: in `apps/web`,
-   `npx vp test run --shard 1/2` and `2/2`. `check:changed` misses some affected files
-   (v0.1.18-rev.4's first run failed on `markdown-clipboard.test.ts`).
-3. The release workflow runs the full suite and publishes nothing if a test fails, so a full
-   local server run (about an hour here) is optional; ask the owner.
+   `npx vp test run --shard 1/2` and `2/2`. `check:changed` misses some affected files.
+3. Skip the full local server run (about an hour here) unless the owner asked for it: the release
+   workflow runs the full suite and publishes nothing if a test fails.
 4. If the extension submodule moved, push its branch first so the gitlink resolves.
 
 ## Release
 
 ```bash
 git push origin <commit>:refs/heads/build/fork-release   # fast-forward only
-gh variable set PAUSE_NIGHTLY --body true -R busFred/mt3
 gh workflow enable release.yml -R busFred/mt3
 gh workflow enable release-desktop.yml -R busFred/mt3
 git tag <tag> <commit> && git push origin refs/tags/<tag>
@@ -54,15 +51,16 @@ Watch the run with a background `until` loop on `gh run view <id> --json status,
 (about 20–25 minutes). Read a failed job with
 `gh api repos/busFred/mt3/actions/jobs/<job>/logs`.
 
-**A run that fails before publishing:** fix the cause on `fork-dev`, fast-forward both
-branches, `gh run cancel <id>`, then move the tag:
-`git push origin :refs/tags/<tag>`, `git tag -f <tag> <fixed>`, push the tag again.
-Confirm first with `gh release view <tag>` that no release was created. Overwriting a published
-release is emergency-only; see `fork-sync-policy`.
-If only a step at GitHub failed (v0.1.18-rev.4: HTTP 500 while creating the release), keep the
-tag and run `gh run rerun <id> --failed`.
+**A run that fails before publishing**, in this order:
 
-**After it publishes:** `gh workflow disable release.yml` and `release-desktop.yml`, `gh variable delete PAUSE_NIGHTLY`,
+1. `gh run cancel <id>`, then `gh release view <tag>`. If a release exists, stop: overwriting a
+   published release is emergency-only, see `fork-sync-policy`.
+2. If only a step at GitHub failed (such as an HTTP 500 while creating the release), keep the tag,
+   run `gh run rerun <id> --failed`, and skip step 3.
+3. Otherwise fix the cause on `fork-dev`, fast-forward both branches, then move the tag:
+   `git push origin :refs/tags/<tag>`, `git tag -f <tag> <fixed>`, push the tag again.
+
+**After it publishes:** `gh workflow disable release.yml` and `release-desktop.yml`,
 check `gh release view <tag>` (stable, not draft), and save `bd remember --key release-<version>`
 with the commit, contents, review and anything that went wrong.
 

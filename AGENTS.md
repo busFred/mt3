@@ -11,7 +11,7 @@ T3 Code is a GUI for coding agents: a Node WebSocket server wraps agent CLIs (Co
 - No push, PR, tag, build for release or release without the owner's yes to that one.
 - Show a mock-up before a visible design change, in T3 Code's existing style.
 - The phone apps come from upstream. Never break what they read from the server.
-- The full list, with checks: "Owner decisions a sync must never undo" in the `sync-upstream` skill. A new decision goes there in the same commit.
+- The full list, with checks: [owner-decisions.md](.agents/skills/sync-upstream/references/owner-decisions.md). A new decision goes there in the same commit.
 
 ## The four ways to hurt yourself
 
