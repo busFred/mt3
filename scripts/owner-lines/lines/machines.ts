@@ -12,9 +12,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 /** Changes what a server says about itself, so an update is on offer without any download. */
-const offerUpdates = (value: unknown, isSecond: boolean): void => {
+const offerUpdates = (value: unknown): void => {
   if (Array.isArray(value)) {
-    for (const each of value) offerUpdates(each, isSecond);
+    for (const each of value) offerUpdates(each);
     return;
   }
   if (!isRecord(value)) return;
@@ -35,19 +35,24 @@ const offerUpdates = (value: unknown, isSecond: boolean): void => {
       },
     });
   const capabilities = value["capabilities"];
-  if (isSecond && typeof value["serverVersion"] === "string" && isRecord(capabilities))
+  if (value["environmentId"] === MACHINES.second && isRecord(capabilities))
     capabilities["serverSelfUpdate"] = "boot-service";
-  for (const each of Object.values(value)) offerUpdates(each, isSecond);
+  for (const each of Object.values(value)) offerUpdates(each);
 };
 
 const PART = "\u001e";
 const PART_RECEIVED = '{"_tag":"Pong"}';
 
 async function routeServers(desk: Desk) {
-  const second = desk.machine?.url.replace("http", "ws") ?? "";
+  // The app reads a machine's description on its own too, and the later one counts.
+  await desk.main.route("**/.well-known/t3/environment", async (route) => {
+    const response = await route.fetch();
+    const content: unknown = await response.json();
+    offerUpdates(content);
+    await route.fulfill({ response, json: content });
+  });
   await desk.main.routeWebSocket(/^ws:/, (socket) => {
     const server = socket.connectToServer();
-    const isSecond = socket.url().startsWith(second);
     let held = "";
     server.onMessage((message) => {
       if (typeof message !== "string") return socket.send(message);
@@ -59,7 +64,7 @@ async function routeServers(desk: Desk) {
       held = "";
       if (!/"(driver|serverVersion)"/.test(whole)) return socket.send(whole);
       const content: unknown = JSON.parse(whole);
-      offerUpdates(content, isSecond);
+      offerUpdates(content);
       socket.send(JSON.stringify(content));
     });
   });
@@ -95,13 +100,16 @@ async function checkUpdateChoice(desk: Desk) {
   await routeServers(desk);
   await desk.connectMachine();
   await desk.fresh();
-  await main
-    .locator('[data-app-sidebar] button[aria-label^="Menu"], button[aria-label^="Menu"]')
-    .first()
-    .click();
-  await main.getByRole("menuitem", { name: /update/i }).click();
   const dialog = main.getByRole("alertdialog");
-  await dialog.waitFor();
+  const openDialog = async () => {
+    await main
+      .locator('[data-app-sidebar] button[aria-label^="Menu"], button[aria-label^="Menu"]')
+      .first()
+      .click();
+    await main.getByRole("menuitem", { name: /update/i }).click();
+    await dialog.waitFor();
+  };
+  await openDialog();
   const machines = Object.values(LABELS);
   const rows = async () =>
     (await dialog.locator("tbody tr").allInnerTexts()).map((text) => text.replaceAll(/\s+/g, " "));
@@ -115,7 +123,13 @@ async function checkUpdateChoice(desk: Desk) {
     const counts = await Promise.all(wanted.map((name) => tick(name).count()));
     return wanted.filter((_, index) => counts[index] !== 1);
   };
-  await desk.comes(async () => (await missingNow()).length === 0, 6_000);
+  // The window skips a machine that is not connected yet when it opens, so open it again then.
+  for (let round = 0; round < 6; round++) {
+    if (await desk.comes(async () => (await missingNow()).length === 0, 2_500)) break;
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await openDialog();
+  }
   const missing = await missingNow();
   if (missing.length > 0) {
     await desk.problem(
@@ -222,7 +236,7 @@ async function checkProjectOnce(desk: Desk) {
   );
   await desk.openProject(shared);
   const far = desk.row("second-1", main, MACHINES.second);
-  if (!(await desk.comes(async () => (await far.count()) > 0, 8_000))) {
+  if (!(await desk.comes(async () => (await far.count()) > 0, 20_000))) {
     await desk.openProject(shared);
     if (!(await desk.comes(async () => (await far.count()) > 0)))
       await desk.problem(
@@ -265,20 +279,8 @@ async function checkProjectOnce(desk: Desk) {
 }
 
 export const MACHINE_LINES: ReadonlyArray<OwnerLine> = [
-  {
-    number: 18,
-    says: "A project that is on several machines stands in a list once.",
-    group: "windows",
-    check: checkProjectOnce,
-    breaks: [
-      {
-        how: "A changed setting groups the projects by machine again.",
-        part: "once in each list",
-        value: "separate",
-      },
-    ],
-  },
-  // The last one, as its changes to the traffic stay until the app ends.
+  // Before any other line connects the second machine: the app keeps what a machine said about
+  // itself, and an update on offer has to be in there.
   {
     number: 17,
     says: "Update lets you choose machine, server, app and each provider; leaving out one machine hides no other.",
@@ -294,6 +296,19 @@ export const MACHINE_LINES: ReadonlyArray<OwnerLine> = [
         how: "A script takes the tick of one provider away.",
         part: "each can be chosen",
         script: `setInterval(() => document.querySelector('[role=alertdialog] [aria-label="Codex on Lab computer"]')?.removeAttribute("aria-label"), 30)`,
+      },
+    ],
+  },
+  {
+    number: 18,
+    says: "A project that is on several machines stands in a list once.",
+    group: "windows",
+    check: checkProjectOnce,
+    breaks: [
+      {
+        how: "A changed setting groups the projects by machine again.",
+        part: "once in each list",
+        value: "separate",
       },
     ],
   },

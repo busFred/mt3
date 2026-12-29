@@ -181,20 +181,19 @@ const report = (results: ReadonlyArray<Result>, seconds: number, artifacts: stri
     ),
     ...notHere.map((reason) => `                    NOT CHECKED HERE: ${reason}`),
   ]);
-  const proofs = results.flatMap((result) =>
-    result.broken === null
-      ? []
-      : [
-          `${String(result.number).padStart(4)}  ${
-            noticed(
-              result,
-              asItIs.find(({ number }) => number === result.number),
-            )
-              ? "noticed"
-              : "NOT NOTICED"
-          }  ${result.seconds.toFixed(0)} s  ${result.broken.how}`,
-        ],
-  );
+  const proofs = results.flatMap((result) => {
+    if (result.broken === null) return [];
+    const isNoticed = noticed(
+      result,
+      asItIs.find(({ number }) => number === result.number),
+    );
+    return [
+      `${String(result.number).padStart(4)}  ${isNoticed ? "noticed" : "NOT NOTICED"}  ${result.seconds.toFixed(0)} s  ${result.broken.how}`,
+      ...(isNoticed
+        ? []
+        : result.problems.map(({ measured, part }) => `        - ${part}: ${measured}`)),
+    ];
+  });
   const failed = asItIs.filter(({ problems }) => problems.length > 0).length;
   return [
     "Line  Result    Time  What the owner wants",

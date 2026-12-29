@@ -40,6 +40,8 @@ interface SettingsBridge {
 }
 
 export const PICTURE = "[data-chat-composer-expanded-image]";
+/** For what the replay agent does: on a busy computer it starts late. */
+export const AGENT_LIMIT = 45_000;
 const PICTURES_PER_LINE = 4;
 const ORIGIN = "t3code://app";
 
@@ -85,6 +87,7 @@ export function makeDesk(input: {
   const { app, seeded, artifacts } = input;
   const { main } = app;
   let line = 0;
+  let round = 0;
   let broken: Break | null = null;
   let problems: Array<Problem> = [];
   let notHere: Array<string> = [];
@@ -148,7 +151,9 @@ export function makeDesk(input: {
       picture:
         number > PICTURES_PER_LINE
           ? null
-          : await picture(page, `${broken === null ? "" : "broken-"}${number}`).catch(() => null),
+          : await picture(page, `${broken === null ? "" : `broken-${round}-`}${number}`).catch(
+              () => null,
+            ),
     });
   };
 
@@ -279,7 +284,7 @@ export function makeDesk(input: {
     await page
       .locator(`[data-project-folder$="/${name}"][aria-expanded="${open}"]`)
       .first()
-      .waitFor({ timeout: 5_000 });
+      .waitFor({ timeout: 15_000 });
     const more = page.locator(`[data-sidebar-row$="/${name}:more"]`);
     if (open && (await more.count()) > 0) await more.click();
     await settle(page);
@@ -305,11 +310,11 @@ export function makeDesk(input: {
       .locator('[role="tab"][aria-selected="true"]')
       .filter({ hasText: session(name).title })
       .first()
-      .waitFor({ timeout: 8_000 });
+      .waitFor({ timeout: 20_000 });
     await page
       .locator("section[data-chat-pane] [data-timeline-row-id][data-message-role]")
       .first()
-      .waitFor({ timeout: 8_000 });
+      .waitFor({ timeout: 20_000 });
     await settle(page);
   };
 
@@ -318,7 +323,14 @@ export function makeDesk(input: {
     const target = row(name, page);
     if ((await target.count()) === 0) await openProject(session(name).project, true, page);
     await target.scrollIntoViewIfNeeded();
-    await target.dblclick({ position: { x: 90, y: 10 } });
+    const front = page
+      .locator('[role="tab"][aria-selected="true"]')
+      .filter({ hasText: session(name).title });
+    // For half a second after rows moved by themselves the list takes no press, on purpose.
+    for (let round = 0; round < 3; round++) {
+      await target.dblclick({ position: { x: 90, y: 10 } });
+      if (await comes(async () => (await front.count()) > 0, 4_000)) break;
+    }
     await shown(name, page);
   };
 
@@ -404,7 +416,7 @@ export function makeDesk(input: {
     await comes(async () => {
       opened = app.pages().find((page) => !before.has(page) && page.url() === "about:blank");
       return opened !== undefined;
-    }, 8_000);
+    }, 20_000);
     if (opened === undefined) throw new Error(`The window of the workspace ${id} did not open.`);
     await opened.locator("[data-app-sidebar] [data-sidebar-row]").first().waitFor();
     await applyBreak(opened);
@@ -476,6 +488,7 @@ export function makeDesk(input: {
     /** A part that this computer or this program cannot check, with the reason. */
     notCheckedHere: (reason: string) => void notHere.push(reason),
     begin: (number: number, onPurpose: Break | null) => {
+      round = onPurpose === null ? 0 : round + 1;
       line = number;
       broken = onPurpose;
       problems = [];

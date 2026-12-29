@@ -37,7 +37,13 @@ and the newest `bd recall release-*` note first.
    `apps/server`: both know every setting by name.
 3. Skip the full local server run (about an hour here) unless the owner asked for it: the release
    workflow runs the full suite and publishes nothing if a test fails.
-4. If the extension submodule moved, push its branch first so the gitlink resolves.
+4. Check in the built app what the owner never wants to see broken again:
+   `node scripts/check-owner-lines.ts --artifacts-dir <dir>`. Build first; the build steps and the
+   memory cap are in [15_testing.md](../../../docs/internals/15_testing.md#the-owners-lines). One
+   FAILED line stops the release: look at its picture, then fix the app, or ask the owner whether
+   the line changed. [owner-decisions.md](../sync-upstream/references/owner-decisions.md) says how
+   the owner wants each of them. Never loosen a check to get a release out.
+5. If the extension submodule moved, push its branch first so the gitlink resolves.
 
 ## Release
 

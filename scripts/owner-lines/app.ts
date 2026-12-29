@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -83,7 +84,9 @@ const startProgram = Effect.fn("ownerLines.startProgram")(function* (input: {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
-      forceKillAfter: Duration.seconds(8),
+      // The app gives its server several seconds to end, more on a busy computer. An app that is
+      // killed earlier leaves its server running.
+      forceKillAfter: Duration.seconds(30),
     }),
   );
   yield* Effect.forEach(
@@ -238,6 +241,33 @@ export const startMachine = Effect.fn("ownerLines.startMachine")(function* (inpu
   return { url, token: stdout.trim() };
 });
 
+const ServerState = Schema.fromJsonString(Schema.Struct({ pid: Schema.Number }));
+
+/**
+ * Waits at the end until the app's server is gone too. One that still runs while its home is
+ * deleted loses its settings, falls back to the usual ones and starts the real agents.
+ */
+const outliveServer = Effect.fn("ownerLines.outliveServer")(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const server = yield* Ref.make<number | null>(null);
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      const pid = yield* Ref.get(server);
+      if (pid !== null && (yield* fs.exists(`/proc/${pid}`)))
+        return yield* new OwnerLinesError({ message: `The app's server ${pid} still runs.` });
+    }).pipe(
+      Effect.retry({ times: 120, schedule: Schedule.spaced("250 millis") }),
+      Effect.catch((error) => Effect.logWarning(error.message)),
+    ),
+  );
+  return fs.readFileString(path.join(home, "t3/userdata/server-runtime.json")).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ServerState)),
+    Effect.flatMap(({ pid }) => Ref.set(server, pid)),
+    Effect.ignore,
+  );
+});
+
 const isMainWindow = (page: Page) => {
   const url = page.url();
   return url.startsWith("t3code") && !/#\/(settings|tray)-window/.test(url);
@@ -267,6 +297,7 @@ export const startApp = Effect.fn("ownerLines.startApp")(function* (input: {
     "dist",
     (yield* fs.readFileString(path.join(electronDir, "path.txt"))).trim(),
   );
+  const noteServer = yield* outliveServer(input.home);
   const log = yield* Ref.make("");
   const endpoint = yield* Deferred.make<string, OwnerLinesError>();
   const inspector = yield* Deferred.make<string, OwnerLinesError>();
@@ -317,12 +348,24 @@ export const startApp = Effect.fn("ownerLines.startApp")(function* (input: {
       context.pages().find(isMainWindow) ??
       context.waitForEvent("page", { predicate: isMainWindow, timeout: 40_000 }),
   );
+  const inMain = runInMain(yield* Deferred.await(inspector));
+  yield* Effect.addFinalizer(() =>
+    noteServer.pipe(
+      // The app's own way out ends its server too; a signal can leave both hanging.
+      Effect.andThen(
+        driven("quit the app", () => inMain("setTimeout(() => electron.app.quit(), 50);")),
+      ),
+      Effect.andThen(child.exitCode),
+      Effect.timeout(Duration.seconds(20)),
+      Effect.ignore,
+    ),
+  );
   // The computer that builds a release does other work at the same time.
   context.setDefaultTimeout(20_000);
   return {
     main,
     pages: () => [main, ...context.pages().filter((page) => page !== main)],
     log: Ref.get(log),
-    inMain: runInMain(yield* Deferred.await(inspector)),
+    inMain,
   } satisfies StartedApp;
 });

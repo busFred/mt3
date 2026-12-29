@@ -2,7 +2,7 @@
 // Lines 6 to 9 and 19: the chat, its tabs, groups and windows.
 import type { Page } from "playwright-core";
 
-import type { Desk, OwnerLine } from "../desk.ts";
+import { AGENT_LIMIT, type Desk, type OwnerLine } from "../desk.ts";
 
 /** Where the parts of the focused chat stand, and the messages that are really in sight. */
 const chatPlaces = (page: Page) =>
@@ -106,7 +106,7 @@ async function checkChatInPlace(desk: Desk) {
   await main.keyboard.press("Enter");
   const working = desk.tab("long-2").locator('[data-status-dot="working"]');
   await desk.selectTab("long-1");
-  await working.waitFor({ timeout: 8_000 });
+  await working.waitFor({ timeout: AGENT_LIMIT });
   for (const name of ["long-3", "long-1", "long-3"]) {
     await desk.selectTab(name);
     await expectInPlace(
@@ -121,7 +121,7 @@ async function checkChatInPlace(desk: Desk) {
       "in place after a change of size",
     );
   }
-  await working.waitFor({ state: "detached", timeout: 25_000 }).catch(() => undefined);
+  await working.waitFor({ state: "detached", timeout: AGENT_LIMIT }).catch(() => undefined);
   await desk.selectTab("long-2");
   await expectInPlace("After long work in the background", "in place after work in the background");
   const asked = desk.activePane().locator('[data-message-role="user"]').last();
@@ -454,7 +454,7 @@ export const CHAT_LINES: ReadonlyArray<OwnerLine> = [
       {
         how: "A script answers a click in another window with a click on a session in the main window.",
         part: "stays in its window",
-        script: `(() => { const real = window.open; window.open = (...from) => { const opened = real.apply(window, from); setTimeout(() => opened.document.addEventListener("click", () => document.querySelector('[data-sidebar-row$="owner-lines-pin-2"]').click(), true), 1200); return opened; }; })()`,
+        script: `if (location.href === "about:blank") document.addEventListener("click", (event) => { if (event.target.closest?.("[role=tab]")) opener.document.querySelector('[data-sidebar-row$="owner-lines-pin-2"]').click(); }, true)`,
       },
     ],
   },

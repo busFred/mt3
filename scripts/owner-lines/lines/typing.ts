@@ -2,7 +2,7 @@
 // Lines 10, 11 and 14: what is typed, emptied, stopped and deleted.
 import type { Locator, Page } from "playwright-core";
 
-import { type Desk, type OwnerLine, PICTURE } from "../desk.ts";
+import { AGENT_LIMIT, type Desk, type OwnerLine, PICTURE } from "../desk.ts";
 
 const textOf = async (editor: Locator) =>
   (await editor.innerText()).replaceAll("\u200b", "").trim();
@@ -38,7 +38,7 @@ async function checkTextStays(desk: Desk) {
   await main.keyboard.press("Enter");
   await desk.comes(async () => (await textOf(desk.editor())) === "");
   await main.keyboard.type("Half a thought");
-  await desk.tab(asker).locator("xpath=self::*[@data-needs-you]").waitFor({ timeout: 20_000 });
+  await desk.tab(asker).locator("xpath=self::*[@data-needs-you]").waitFor({ timeout: AGENT_LIMIT });
   await desk.settle();
   await expectText("After a question came", "when a question comes", "Half a thought");
 
@@ -96,7 +96,7 @@ async function checkEmptying(desk: Desk) {
   await desk.fresh();
   await desk.open("pin-4");
   const pane = desk.activePane();
-  for (const keys of ["Delete", "Control+X"]) {
+  for (const keys of ["Delete", "Control+x"]) {
     await desk.editor().click();
     await main.keyboard.type("Read ");
     await desk.paste("link");
@@ -104,7 +104,7 @@ async function checkEmptying(desk: Desk) {
     await desk.paste("picture");
     await pane.locator(PICTURE).first().waitFor();
     if ((await textOf(desk.editor())) === "") throw new Error("The message box took no text.");
-    await main.keyboard.press("Control+A");
+    await main.keyboard.press("Control+a");
     await main.keyboard.press(keys);
     await desk.comes(async () => (await textOf(desk.editor())) === "", 1_500);
     await desk.settle();
@@ -123,9 +123,10 @@ async function checkEmptying(desk: Desk) {
   }
   const emptied = async (what: string, field: Locator) => {
     await field.waitFor();
-    for (const keys of ["Delete", "Control+X"]) {
+    for (const keys of ["Delete", "Control+x"]) {
       await field.click();
-      await main.keyboard.press("Control+A");
+      if ((await field.inputValue()) === "") throw new Error(`${what} took no text.`);
+      await main.keyboard.press("Control+a");
       await main.keyboard.press(keys);
       const value = await field.inputValue();
       if (value !== "")
@@ -149,9 +150,12 @@ async function checkEmptying(desk: Desk) {
 }
 
 /** What the window says beside a button after its first click. */
-const hint = async (page: Page) => {
-  const hints = page.locator("[data-slot=tooltip-popup]");
-  return (await hints.allInnerTexts()).join(" ").trim();
+/** A hint in sight that asks for one more click, not the one with the button's name. */
+const asksAgain = async (page: Page) => {
+  const hint = page
+    .locator("[data-slot=tooltip-popup]")
+    .filter({ hasText: /again/i, visible: true });
+  return (await hint.count()) > 0;
 };
 
 async function checkSecondClick(desk: Desk) {
@@ -164,15 +168,13 @@ async function checkSecondClick(desk: Desk) {
     isStillThere: () => Promise<boolean>,
   ) => {
     await button.click();
-    const says = await desk
-      .comes(async () => (await hint(main)) !== "", 1_500)
-      .then((came) => (came ? hint(main) : ""));
+    const says = await desk.comes(() => asksAgain(main), 1_500);
     await desk.settle();
     if (!(await isStillThere())) {
       await desk.problem("first click does nothing", `One click on “${what}” does it at once.`);
       return;
     }
-    if (says === "")
+    if (!says)
       await desk.problem(
         "says so",
         `After the first click on “${what}” nothing says that it needs another.`,
@@ -218,7 +220,7 @@ async function checkSecondClick(desk: Desk) {
     await main.keyboard.press("Enter");
   };
   if ((await working.count()) === 0) await say("Go on");
-  await working.first().waitFor({ timeout: 10_000 });
+  await working.first().waitFor({ timeout: AGENT_LIMIT });
   await say("Then this");
   const queued = desk.activePane().getByRole("button", { name: "Remove queued message" });
   if (await desk.comes(async () => (await queued.count()) > 0, 5_000))
