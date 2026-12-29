@@ -2,11 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { movePin, orderTrayWorkspaces } from "./trayData";
 
-const workspace = (id: string, waiting = 0, usedAt: string | null = null, asks = false) => ({
+const workspace = (id: string, finished = 0, usedAt: string | null = null, waiting = 0) => ({
   id,
   name: id,
   waiting,
-  asks,
+  finished,
   usedAt,
 });
 
@@ -20,7 +20,7 @@ describe("the workspaces in the tray window", () => {
       workspace("pinned-first"),
       workspace("finished", 1),
       workspace("finished-and-pinned", 2),
-      workspace("asks", 1, null, true),
+      workspace("asks", 0, null, 1),
     ];
     const pins = ["pinned-first", "finished-and-pinned", "pinned-second"];
 

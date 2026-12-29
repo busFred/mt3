@@ -82,8 +82,10 @@ export const TrayMark = Schema.Struct({
   connected: Schema.Boolean,
   /** That sessions wait, drawn to lie over the icon at each size. Empty for none. */
   badges: Schema.Array(Schema.Struct({ size: Schema.Number, png: Schema.Uint8Array })),
-  /** How many sessions wait, for the hint at the icon. Missing in older pages. */
+  /** How many sessions wait for an answer, for the hint at the icon. Missing in older pages. */
   waiting: Schema.optional(Schema.Number),
+  /** How many are done and not seen. */
+  finished: Schema.optional(Schema.Number),
   /** Every workspace, in the order the tray window has them. */
   workspaces: Schema.Array(
     Schema.Struct({ id: WorkspaceMarkId, name: Schema.String, png: Schema.Uint8Array }),

@@ -26,6 +26,7 @@ import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
 import { askMainWindow } from "../settingsWindow/mainWindow";
 import {
+  asksSomething,
   canPin,
   livePins,
   movePin,
@@ -48,8 +49,7 @@ const STATUS = {
   beside: msg`Asks and goes on`,
   action: msg`Waits for you`,
   request: msg`Guest's message`,
-  finished: msg({ context: "a session's work is done" })`Finished`,
-} satisfies Record<TraySession["kind"], unknown>;
+} satisfies Record<Exclude<TraySession["kind"], "finished">, unknown>;
 
 const openWorkspace = (id: string) =>
   void window.desktopBridge?.openFromTray?.({ kind: "workspace", id });
@@ -343,10 +343,18 @@ function WorkspaceSquares({
           const { id, name } = workspace;
           const isPinned = menu.pins.includes(id);
           const waiting = running ? workspace.waiting : 0;
+          const finished = running ? workspace.finished : 0;
+          const count = waiting || finished;
           return (
             <li key={id} className="min-w-0">
               <SharedTooltipTrigger
-                label={waiting > 0 ? gt`${{ name }}: ${{ count: waiting }} waiting for you` : name}
+                label={
+                  waiting > 0
+                    ? gt`${{ name }}: ${{ count: waiting }} waiting for you`
+                    : finished > 0
+                      ? gt`${{ name }}: ${{ count: finished }} finished`
+                      : name
+                }
                 render={
                   <button
                     type="button"
@@ -364,15 +372,15 @@ function WorkspaceSquares({
               >
                 <span className="relative">
                   <WorkspaceTile workspace={workspace} className="size-10 text-base" />
-                  {waiting > 0 ? (
+                  {count > 0 ? (
                     <span
                       aria-hidden
                       className={cn(
                         "absolute -end-2 -top-2 flex h-4.5 min-w-4.5 items-center justify-center border border-black/80 px-0.5 text-xs font-semibold text-black tabular-nums",
-                        workspace.asks ? "bg-attention" : "bg-success",
+                        waiting > 0 ? "bg-attention" : "bg-success",
                       )}
                     >
-                      {waiting}
+                      {count}
                     </span>
                   ) : null}
                 </span>
@@ -441,9 +449,11 @@ function AllWorkspaces({ view }: { readonly view: TrayView }) {
                 {menu.pins.includes(workspace.id) ? (
                   <PinIcon aria-label={gt`Pinned`} className="size-3 shrink-0" />
                 ) : null}
-                {view.running && workspace.waiting > 0 ? (
+                {view.running && workspace.waiting + workspace.finished > 0 ? (
                   <span className="shrink-0 text-xs font-medium">
-                    {gt`${{ count: workspace.waiting }} waiting`}
+                    {workspace.waiting > 0
+                      ? gt`${{ count: workspace.waiting }} waiting`
+                      : gt`${{ count: workspace.finished }} finished`}
                   </span>
                 ) : null}
               </button>
@@ -470,25 +480,33 @@ function Sessions({ view }: { readonly view: TrayView }) {
       </Line>
     );
   }
-  return (
-    <section>
-      <Band>
-        <h2 className="font-semibold">
-          <T>Waiting for you</T>
-        </h2>
-        <span className={countClassName}>{sessions.length}</span>
-      </Band>
-      <ul>
-        {sessions.map((session) => (
-          <li key={session.threadKey}>
-            <SessionRow
-              session={session}
-              workspace={workspaces.find(({ id }) => id === session.workspaceIds[0])}
-            />
-          </li>
-        ))}
-      </ul>
-    </section>
+  const parts = [
+    { key: "waiting", label: <T>Waiting for you</T>, sessions: sessions.filter(asksSomething) },
+    {
+      key: "finished",
+      label: <T context="sessions whose work is done, a heading">Finished</T>,
+      sessions: sessions.filter((session) => !asksSomething(session)),
+    },
+  ];
+  return parts.map(({ key, label, sessions }) =>
+    sessions.length === 0 ? null : (
+      <section key={key}>
+        <Band>
+          <h2 className="font-semibold">{label}</h2>
+          <span className={countClassName}>{sessions.length}</span>
+        </Band>
+        <ul>
+          {sessions.map((session) => (
+            <li key={session.threadKey}>
+              <SessionRow
+                session={session}
+                workspace={workspaces.find(({ id }) => id === session.workspaceIds[0])}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+    ),
   );
 }
 
@@ -559,8 +577,12 @@ function SessionRow({
             </>
           )}
           <span className="ms-auto shrink-0">
-            {m(STATUS[kind])}
-            {since === null ? null : ` · ${formatCompactRelativeTime(since, m)}`}
+            {[
+              kind === "finished" ? null : m(STATUS[kind]),
+              since === null ? null : formatCompactRelativeTime(since, m),
+            ]
+              .filter((part) => part !== null)
+              .join(" · ")}
           </span>
         </span>
       </span>

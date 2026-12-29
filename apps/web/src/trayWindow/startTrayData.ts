@@ -32,6 +32,7 @@ import {
 import { isOpenRow, workspaceThreads } from "../workspaces/members";
 import { trayBadge, workspaceMenuPicture } from "../workspaces/picture";
 import {
+  asksSomething,
   livePins,
   orderTrayWorkspaces,
   readTrayPins,
@@ -92,8 +93,6 @@ function sessionsToSee(threads: ReadonlyArray<EnvironmentThreadShell>, now: stri
   ];
 }
 
-const asksSomething = ({ kind }: Pick<TraySession, "kind">) => kind !== "finished";
-
 function readData(): TrayData {
   const now = new Date().toISOString();
   const threads = appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom);
@@ -110,12 +109,13 @@ function readData(): TrayData {
     connected: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom).length > 0,
     workspaces: workspaces.map(({ workspace, keys }) => {
       const own = sessions.filter(({ thread }) => keys.has(keyOf(thread)));
+      const waiting = own.filter(asksSomething).length;
       return {
         id: workspace.id,
         name: workspace.name,
         ...workspaceMark(workspace),
-        waiting: own.length,
-        asks: own.some(asksSomething),
+        waiting,
+        finished: own.length - waiting,
         usedAt: used[workspace.id] ?? null,
       };
     }),
@@ -147,7 +147,8 @@ const drawMark = async (data: TrayData): Promise<TrayMark> => ({
     data.connected && data.sessions.length > 0
       ? await trayBadge(getClientSettings().trayIconMark, data.sessions.some(asksSomething))
       : [],
-  waiting: data.connected ? data.sessions.length : 0,
+  waiting: data.connected ? data.sessions.filter(asksSomething).length : 0,
+  finished: data.connected ? data.sessions.filter((session) => !asksSomething(session)).length : 0,
   workspaces: await Promise.all(
     orderTrayWorkspaces(data.workspaces, livePins(readTrayPins(), data.workspaces)).map(
       async ({ id, name, color, letters }) => ({
@@ -222,7 +223,7 @@ export function startTrayData(): () => void {
     const mark = JSON.stringify([
       data.connected,
       data.sessions.length,
-      data.sessions.some(asksSomething),
+      data.sessions.filter(asksSomething).length,
       getClientSettings().trayIconMark,
       ordered.map(({ id, name, color }) => [id, name, color]),
       menuSessions(data),

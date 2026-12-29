@@ -12,10 +12,10 @@ const TrayWorkspace = Schema.Struct({
   name: Schema.String,
   color: Schema.String,
   letters: Schema.String,
-  /** Its sessions that wait for the user. */
+  /** Its sessions that stand still until the user answers. */
   waiting: Schema.Number,
-  /** Whether one of them asks something. The others have only finished. */
-  asks: Schema.Boolean,
+  /** Its sessions that are done, with a result the user has not seen. */
+  finished: Schema.Number,
   /** When the user last worked in its window on this computer. */
   usedAt: Schema.NullOr(Schema.String),
 });
@@ -31,6 +31,9 @@ const TraySession = Schema.Struct({
 });
 export type TraySession = typeof TraySession.Type;
 
+/** The others have only finished. */
+export const asksSomething = ({ kind }: Pick<TraySession, "kind">) => kind !== "finished";
+
 const TrayData = Schema.Struct({
   connected: Schema.Boolean,
   workspaces: Schema.Array(TrayWorkspace),
@@ -38,7 +41,7 @@ const TrayData = Schema.Struct({
 });
 export type TrayData = typeof TrayData.Type;
 
-export const TRAY_DATA_KEY = "t3code:tray-window:v1";
+export const TRAY_DATA_KEY = "t3code:tray-window:v2";
 export const TRAY_PINS_KEY = "t3code:tray-pins:v1";
 const NO_DATA: TrayData = { connected: false, workspaces: [], sessions: [] };
 const Pins = Schema.Array(Schema.String);
@@ -59,14 +62,14 @@ export const writeTrayPins = (pins: ReadonlyArray<string>) =>
  * ones used last.
  */
 export function orderTrayWorkspaces<
-  T extends Pick<TrayWorkspace, "id" | "name" | "waiting" | "asks" | "usedAt">,
+  T extends Pick<TrayWorkspace, "id" | "name" | "waiting" | "finished" | "usedAt">,
 >(workspaces: ReadonlyArray<T>, pins: ReadonlyArray<string>): ReadonlyArray<T> {
   const pinned = ({ id }: T) => pins.indexOf(id) + 1 || Infinity;
   const byNumber = (a: number, b: number) => (a === b ? 0 : a - b);
   return workspaces.toSorted(
     (a, b) =>
-      Number(b.asks) - Number(a.asks) ||
       Number(b.waiting > 0) - Number(a.waiting > 0) ||
+      Number(b.finished > 0) - Number(a.finished > 0) ||
       byNumber(pinned(a), pinned(b)) ||
       (b.usedAt ?? "").localeCompare(a.usedAt ?? "") ||
       a.name.localeCompare(b.name) ||

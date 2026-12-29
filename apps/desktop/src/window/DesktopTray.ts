@@ -223,10 +223,14 @@ export const make = Effect.gen(function* () {
 
   const refreshHint = () => {
     const waiting = mark?.waiting ?? 0;
+    const finished = mark?.finished ?? 0;
+    const appName = environment.displayName;
     tray?.setToolTip(
-      waiting === 0
-        ? environment.displayName
-        : m(msg`${{ appName: environment.displayName }}: ${{ count: waiting }} waiting for you`),
+      waiting > 0
+        ? m(msg`${{ appName }}: ${{ count: waiting }} waiting for you`)
+        : finished > 0
+          ? m(msg`${{ appName }}: ${{ count: finished }} finished`)
+          : appName,
     );
   };
 
@@ -234,7 +238,7 @@ export const make = Effect.gen(function* () {
     const before = mark;
     mark = next;
     refreshIcon();
-    if (before?.waiting !== next?.waiting) refreshHint();
+    if (before?.waiting !== next?.waiting || before?.finished !== next?.finished) refreshHint();
     // Linux closes an open menu that is set anew.
     if (
       before === null ||
