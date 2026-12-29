@@ -49,14 +49,13 @@ export function ThreadContextDragGhost() {
         <div
           {...{ [NEW_WINDOW_SPOT_ATTRIBUTE]: "" }}
           className={cn(
-            // In the middle, with room around it for the groups to take the tab.
-            "pointer-events-none fixed top-1/2 left-1/2 z-[99] flex -translate-1/2 items-center gap-2 border border-border px-5 py-2.5 text-sm shadow-md",
-            ghost.newWindowSpot === "over"
-              ? "border-primary bg-primary text-primary-foreground"
-              : "bg-popover text-popover-foreground",
+            // In the middle, and smaller in a small window, so the groups keep room to take the tab.
+            "pointer-events-none fixed top-1/2 left-1/2 z-[99] flex -translate-1/2 flex-col items-center gap-2.5 border border-new-window-over bg-new-window text-lg font-bold whitespace-nowrap text-white shadow-md",
+            ghost.newWindowSpot === "over" && "bg-new-window-over outline-2 outline-white",
           )}
+          style={{ padding: "min(34px, 5vh) min(90px, 10vw)" }}
         >
-          <AppWindowIcon className="size-4 shrink-0" />
+          <AppWindowIcon className="size-11 shrink-0" />
           <T>New window</T>
         </div>
       )}

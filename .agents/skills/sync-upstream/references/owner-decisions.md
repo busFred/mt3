@@ -1618,4 +1618,11 @@ group, but a link opens the page in the side panel. Expect passing tests:
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'update page')
 ```
 
+**2026-12-29: the "New window" field is large and solid blue** with white text, darker with a white line
+under the pointer, and smaller in a small window. Expect one line:
+
+```bash
+grep -n 'bg-new-window ' apps/web/src/components/chat/ThreadContextDragGhost.tsx
+```
+
 When the owner decides something new like this, add it here in the same commit.

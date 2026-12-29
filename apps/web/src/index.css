@@ -334,6 +334,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-attention: var(--attention);
   --color-attention-edge: var(--attention-edge);
   --color-attention-foreground: var(--attention-foreground);
+  /* The field a dragged tab gets a window of its own on, as strong in every theme. */
+  --color-new-window: #1d4ed8;
+  --color-new-window-over: #1e3a8a;
   --color-long-wait: var(--long-wait);
   --color-long-wait-edge: var(--long-wait-edge);
   --color-long-wait-foreground: var(--long-wait-foreground);
