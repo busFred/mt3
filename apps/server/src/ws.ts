@@ -283,6 +283,7 @@ import {
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as SessionDraftService from "./sessionDrafts/SessionDraftService.ts";
+import * as SessionUpdateService from "./sessionUpdates/SessionUpdateService.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
@@ -3559,6 +3560,7 @@ const layerWsRpc = (
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const sessionDrafts = yield* SessionDraftService.SessionDraftService;
+        const sessionUpdates = yield* SessionUpdateService.SessionUpdateService;
         const draftSender = {
           managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
         };
@@ -4187,6 +4189,13 @@ const layerWsRpc = (
           [WS_METHODS.sessionDraftsSaveUnsent]: (input) => sessionDrafts.saveUnsent(input),
           [WS_METHODS.sessionDraftsOpenUnsent]: (input) => sessionDrafts.openUnsent(input),
           [WS_METHODS.sessionDraftsSetPin]: (input) => sessionDrafts.setPin(input),
+          [WS_METHODS.sessionUpdatesSubscribe]: () => sessionUpdates.subscribe,
+          [WS_METHODS.sessionUpdatesOpen]: (input) => sessionUpdates.open(input),
+          [WS_METHODS.sessionUpdatesMarkUnread]: (input) => sessionUpdates.markUnread(input),
+          [WS_METHODS.sessionUpdatesSetSettled]: (input) => sessionUpdates.setSettled(input),
+          [WS_METHODS.sessionUpdatesMove]: (input) => sessionUpdates.move(input),
+          [WS_METHODS.sessionUpdatesDelete]: (input) => sessionUpdates.delete(input),
+          [WS_METHODS.sessionUpdatesVersions]: (input) => sessionUpdates.versions(input),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.delete(input)),

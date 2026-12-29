@@ -131,6 +131,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { UpdatesToolkit } from "./toolkits/updates/tools.ts";
+import * as UpdatesHandlers from "./toolkits/updates/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -369,12 +371,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
+      updates: settings.figuresAndUpdatesEnabled,
       allowLinkedAgents: settings.allowLinkedAgents,
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
+      updates: false,
       allowLinkedAgents: false,
     })),
   );
@@ -500,7 +504,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups, allowLinkedAgents } = yield* settingsFlags;
+    const { agentFeedback, workflows, threadGroups, updates, allowLinkedAgents } =
+      yield* settingsFlags;
     if (limited.client?.linked === true) {
       if (linksDisabled !== undefined) return linkedEnvironmentsOff(linksDisabled);
       if (!allowLinkedAgents) {
@@ -521,6 +526,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
+      updates,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1701,6 +1707,8 @@ export const layerMessageToolkit = servedToolkitRegistration(
   MessageHandlers.layer,
 ).pipe(Layer.provide(HtmlRender.layer));
 
+export const layerUpdatesToolkit = servedToolkitRegistration(UpdatesToolkit, UpdatesHandlers.layer);
+
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1823,6 +1831,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerUpdatesToolkit,
 );
 
 const enabledWhenFallbackClient = {

@@ -3353,6 +3353,8 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__html_render",
   "mcp__t3-code__send_to_user",
   "mcp__t3-code__ask_user",
+  "mcp__t3-code__t3_update_write",
+  "mcp__t3-code__t3_update_read",
   "mcp__t3-code__t3_submit_output",
 ];
 

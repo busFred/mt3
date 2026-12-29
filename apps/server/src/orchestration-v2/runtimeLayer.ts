@@ -72,6 +72,7 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as SessionDraftService from "../sessionDrafts/SessionDraftService.ts";
+import * as SessionUpdateService from "../sessionUpdates/SessionUpdateService.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
@@ -342,6 +343,9 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
 const layerSessionDraftsProvided = SessionDraftService.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
+const layerSessionUpdatesProvided = SessionUpdateService.layer.pipe(
+  Layer.provide(layerThreadManagementProvided),
+);
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -451,6 +455,8 @@ export const layerScheduledTask = layerScheduledTaskProvided.pipe(Layer.provide(
 
 export const layerSessionDrafts = layerSessionDraftsProvided.pipe(Layer.provide(layerLeaves));
 
+export const layerSessionUpdates = layerSessionUpdatesProvided.pipe(Layer.provide(layerLeaves));
+
 export const layerProduction = Layer.mergeAll(
   layerCommandReceiptStoreProvided,
   WorktreeBranchSync.layer.pipe(Layer.provide(layerThreadManagementProvided)),
@@ -460,6 +466,7 @@ export const layerProduction = Layer.mergeAll(
   layerThreadImportProvided,
   layerScheduledTaskProvided,
   layerSessionDraftsProvided,
+  layerSessionUpdatesProvided,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
@@ -480,7 +487,13 @@ export const layerProduction = Layer.mergeAll(
 ).pipe(
   Layer.provide(
     ResourceCleanupService.layer.pipe(
-      Layer.provide(Layer.merge(layerScheduledTaskProvided, layerSessionDraftsProvided)),
+      Layer.provide(
+        Layer.mergeAll(
+          layerScheduledTaskProvided,
+          layerSessionDraftsProvided,
+          layerSessionUpdatesProvided,
+        ),
+      ),
     ),
   ),
   Layer.provideMerge(layerLeaves),

@@ -117,6 +117,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SessionDraftService from "../sessionDrafts/SessionDraftService.ts";
+import * as SessionUpdateService from "../sessionUpdates/SessionUpdateService.ts";
 import * as DeviceHost from "../device/DeviceHost.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
@@ -533,11 +534,13 @@ const layerProjectDeletionTest = Layer.mergeAll(
   layerBaseRuntime,
   layerScheduledTasksForCleanup,
   layerSessionDraftsForCleanup,
+  RuntimeLayer.layerSessionUpdates,
 ).pipe(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
       Layer.provide(layerSessionDraftsForCleanup),
+      Layer.provide(RuntimeLayer.layerSessionUpdates),
       Layer.provide(PreviewManager.layer),
       Layer.provide(layerTerminalManagerTest),
     ),
@@ -552,7 +555,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   // Exposed so tests can reach the attachments directory that resource cleanup removes from.
   Layer.provideMerge(layerServerConfig),
@@ -649,6 +652,12 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
             Stream.runHead,
             Effect.map((list) => Option.getOrThrow(list).drafts.length),
           );
+        const updates = yield* SessionUpdateService.SessionUpdateService;
+        const sql = yield* SqlClient.SqlClient;
+        const updateRows = Effect.gen(function* () {
+          const pages = yield* sql`SELECT update_id FROM session_updates`;
+          return [pages.length, (yield* sql`SELECT text FROM session_update_versions`).length];
+        });
         for (const id of [threadId, otherThreadId]) {
           yield* drafts.save({
             threadId: id,
@@ -657,6 +666,13 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
             attachments: [],
             sendAt: null,
           });
+          for (const text of ["First", "Second"]) {
+            yield* updates.write(id, {
+              page: "Topic",
+              title: "What is it?",
+              sections: [{ heading: "Answer", text }],
+            });
+          }
         }
         yield* tasks.triggerWebhook({
           hookId: webhook.id,
@@ -681,6 +697,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           bound.id,
         );
         assert.equal(yield* draftsOf(threadId), 1);
+        assert.deepEqual(yield* updateRows, [2, 2]);
 
         if (deletion === "thread") {
           yield* orchestrator.dispatch({
@@ -700,6 +717,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         assert.notInclude(remainingIds, bound.id);
         assert.equal(yield* draftsOf(threadId), 0);
         assert.equal(yield* draftsOf(otherThreadId), 1);
+        assert.deepEqual(yield* updateRows, [1, 1]);
         assert.notInclude(remainingIds, webhook.id);
         assert.includeMembers(remainingIds, [independent.id, detached.id, moved.id, other.id]);
         assert.lengthOf((yield* tasks.listWebhookDeliveries({ id: webhook.id })).deliveries, 0);

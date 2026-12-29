@@ -29,7 +29,7 @@ import {
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import { SessionDraftId } from "@t3tools/contracts/sessionDrafts";
 import {
@@ -1272,6 +1272,31 @@ it.effect(
       }
       expect(yield* callAll([AuthFilesystemReadScope], "one-time-token")).toEqual(["unsent"]);
     }).pipe(Effect.scoped),
+);
+
+it.effect("keeps update pages to a person's app, as their order and settling are the owner's", () =>
+  Effect.gen(function* () {
+    const methods = [...WsRpcGroup.requests.values()].filter(({ _tag }) =>
+      _tag.startsWith("sessionUpdates."),
+    );
+    expect(methods).not.toEqual([]);
+    const refused = (scopes: ReadonlyArray<AuthEnvironmentScope>, subject: string | undefined) =>
+      Effect.gen(function* () {
+        const authorize = yield* RpcScopeAuthorization;
+        const outcomes = yield* Effect.forEach(methods, (rpc) =>
+          authorize(Effect.succeed(undefined as never), {
+            rpc,
+            payload: {},
+          } as unknown as Parameters<typeof authorize>[1]).pipe(Effect.exit),
+        );
+        return outcomes.filter((outcome) => outcome._tag === "Failure").length;
+      }).pipe(Effect.provide(RpcAuthorization.layer(scopes, undefined, subject)));
+    expect(yield* refused([AuthOrchestrationOperateScope], "one-time-token")).toBe(0);
+    expect(yield* refused([AuthOrchestrationReadScope], "one-time-token")).toBe(methods.length);
+    for (const subject of [MCP_CLIENT_SESSION_SUBJECT, "cli", "guest", undefined]) {
+      expect(yield* refused(AuthStandardClientScopes, subject)).toBe(methods.length);
+    }
+  }),
 );
 
 it.effect("keeps session drafts to a person's app, and a sign-out draft to who may sign out", () =>

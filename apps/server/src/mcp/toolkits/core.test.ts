@@ -26,6 +26,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import { parseUpdateLinkHref } from "@t3tools/shared/updateLinks";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -64,6 +65,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as SessionDraftService from "../../sessionDrafts/SessionDraftService.ts";
+import * as SessionUpdateService from "../../sessionUpdates/SessionUpdateService.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -1661,6 +1663,86 @@ it.effect("replays an attachment send after the client loses the reply", () => {
     ),
   );
 });
+
+it.effect(
+  "writes an update page in plan mode, with a link that opens it, until it is switched off",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (name: string, args: object, updates = true) =>
+        server
+          .callTool({ name, arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, { ...scope, updates }),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      const page = {
+        page: "Start [time]",
+        title: "How long does a start take?",
+        sections: [{ heading: "Answer", text: "Four seconds." }],
+      };
+      const written = yield* call("t3_update_write", page);
+      expect(written.isError).not.toBe(true);
+      const { link, ...result } = written.structuredContent as { readonly link: string };
+      expect(result).toMatchObject({
+        outcome: "created",
+        sections: [{ heading: "Answer", mark: "new" }],
+        message: expect.stringContaining("Say in your answer"),
+      });
+      const [, label, href] = /^\[(.*)\]\((.*)\)$/.exec(link)!;
+      expect(label).toBe("Start \\[time\\]");
+      const target = parseUpdateLinkHref(href!)!;
+      expect(target).toMatchObject({ environmentId, threadId });
+
+      const updates = yield* SessionUpdateService.SessionUpdateService;
+      yield* updates.setSettled({ threadId, id: target.pageId, isSettled: true });
+      expect((yield* call("t3_update_read", {})).structuredContent).toEqual({
+        pages: [{ name: page.page, title: page.title, asOf: expect.any(String), settled: true }],
+      });
+      const changed = {
+        page: page.page,
+        sections: [{ heading: "Answer", text: "Three seconds." }],
+      };
+      expect((yield* call("t3_update_write", changed)).structuredContent).toMatchObject({
+        link,
+        message: expect.stringContaining("open again"),
+      });
+      expect((yield* call("t3_update_read", { page: page.page })).structuredContent).toMatchObject({
+        page: { link, settled: false, sections: changed.sections },
+      });
+
+      const refused = yield* call("t3_update_write", {
+        ...page,
+        sections: [{ heading: "", text: "x" }],
+      });
+      expect(declaredFailure(refused)).toMatchObject({
+        code: "invalid_request",
+        message: "Section 1 has no heading.",
+      });
+      const off = yield* call("t3_update_write", page, false).pipe(Effect.exit);
+      expect(JSON.stringify(off)).not.toContain('"outcome"');
+      expect((yield* updates.read(threadId, page.page)).sections).toEqual(changed.sections);
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerUpdatesToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(SessionUpdateService.layer),
+          Layer.provide(
+            layerCoreSupport({
+              prefix: "t3-mcp-updates-",
+              seedThreads: [
+                McpToolAccessTestkit.liveThreadShell(threadId, {
+                  runtimeMode: "approval-required",
+                  interactionMode: "plan",
+                  activeRunId: RunId.make("mcp-core-run"),
+                }),
+              ],
+            }),
+          ),
+        ),
+      ),
+    ),
+);
 
 it.effect("gives no agent a person's draft before it is sent", () => {
   const markedText = "zebradrafttext";

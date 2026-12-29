@@ -16,6 +16,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SessionDraftService from "../sessionDrafts/SessionDraftService.ts";
+import * as SessionUpdateService from "../sessionUpdates/SessionUpdateService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 
 export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupError>()(
@@ -28,6 +29,7 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
       "attachment",
       "scheduled-tasks",
       "drafts",
+      "updates",
     ]),
     threadId: Schema.optional(Schema.String),
     attachmentId: Schema.optional(Schema.String),
@@ -38,6 +40,7 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
 export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupScheduledTasks: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupDrafts: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
+  readonly cleanupUpdates: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupTerminals: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupPreviews: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
   /** Releases the thread's device claims, as `device_close` does; the devices stay booted. */
@@ -49,6 +52,7 @@ export class ResourceCleanupService extends Context.Reference<{
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
     cleanupDrafts: () => Effect.void,
+    cleanupUpdates: () => Effect.void,
     cleanupTerminals: () => Effect.void,
     cleanupPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
@@ -66,6 +70,7 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const sessionDrafts = yield* SessionDraftService.SessionDraftService;
+    const sessionUpdates = yield* SessionUpdateService.SessionUpdateService;
     return {
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
@@ -87,6 +92,17 @@ export const layer = Layer.effect(
           .pipe(
             Effect.mapError(
               (cause) => new ResourceCleanupError({ operation: "drafts", threadId, cause }),
+            ),
+          );
+      }),
+      cleanupUpdates: Effect.fn("ResourceCleanupService.cleanupUpdates")(function (
+        threadId: ThreadId,
+      ) {
+        return sessionUpdates
+          .deleteForThread(threadId)
+          .pipe(
+            Effect.mapError(
+              (cause) => new ResourceCleanupError({ operation: "updates", threadId, cause }),
             ),
           );
       }),

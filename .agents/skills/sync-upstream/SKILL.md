@@ -1664,4 +1664,16 @@ git grep -nE '(list|openIn)InstalledBrowser' -- apps/server/src
 vp test run apps/desktop/src/shell/InstalledBrowsers.test.ts apps/web/src/components/chat/externalLinkContextMenu.test.ts
 ```
 
+**Agents keep update pages for the owner,** one per topic, under the session. Agents write only the sections
+that change, and never see the owner's order or what they opened. Only the owner settles, orders, marks and
+deletes; a change to a settled page opens it again as "changed". Side chats write to their parent's pages,
+delegated children write none. Off (`figuresAndUpdatesEnabled`), the tools are gone and the pages stay. Phone
+apps have no pages. Expect passing tests:
+
+```bash
+vp test run apps/server/src/sessionUpdates/SessionUpdateService.test.ts
+vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'update page'
+vp test run apps/server/src/auth/RpcAuthorization.test.ts -t 'update pages'
+```
+
 When the owner decides something new like this, add it here in the same commit.

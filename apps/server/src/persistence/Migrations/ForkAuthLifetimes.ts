@@ -19,6 +19,8 @@ const missingParts = Effect.gen(function* () {
     readonly sessionDrafts: number;
     readonly sessionUnsent: number;
     readonly sessionPins: number;
+    readonly sessionUpdates: number;
+    readonly sessionUpdateVersions: number;
   }>`
     SELECT
       (SELECT COUNT(*) FROM pragma_table_info('auth_pairing_links')
@@ -40,7 +42,11 @@ const missingParts = Effect.gen(function* () {
       (SELECT COUNT(*) FROM sqlite_master
         WHERE type = 'table' AND name = 'session_unsent') AS "sessionUnsent",
       (SELECT COUNT(*) FROM sqlite_master
-        WHERE type = 'table' AND name = 'session_pins') AS "sessionPins"
+        WHERE type = 'table' AND name = 'session_pins') AS "sessionPins",
+      (SELECT COUNT(*) FROM sqlite_master
+        WHERE type = 'table' AND name = 'session_updates') AS "sessionUpdates",
+      (SELECT COUNT(*) FROM sqlite_master
+        WHERE type = 'table' AND name = 'session_update_versions') AS "sessionUpdateVersions"
   `;
   return {
     pairingLifetime: row?.pairingLifetime === 0,
@@ -53,6 +59,8 @@ const missingParts = Effect.gen(function* () {
     sessionDrafts: row?.sessionDrafts === 0,
     sessionUnsent: row?.sessionUnsent === 0,
     sessionPins: row?.sessionPins === 0,
+    sessionUpdates: row?.sessionUpdates === 0,
+    sessionUpdateVersions: row?.sessionUpdateVersions === 0,
   };
 });
 
@@ -68,7 +76,9 @@ export const forkSchemaPending = missingParts.pipe(
       missing.lastThreads ||
       missing.sessionDrafts ||
       missing.sessionUnsent ||
-      missing.sessionPins,
+      missing.sessionPins ||
+      missing.sessionUpdates ||
+      missing.sessionUpdateVersions,
   ),
 );
 
@@ -142,6 +152,39 @@ export const applyForkSchema = Effect.gen(function* () {
         preview TEXT NOT NULL,
         sent_at TEXT NOT NULL,
         PRIMARY KEY (thread_id, message_id)
+      )
+    `;
+  }
+  // The text comes last: a list of all pages then never reads it from the file.
+  if (missing.sessionUpdates) {
+    yield* sql`
+      CREATE TABLE session_updates (
+        update_id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        opened_revision INTEGER NOT NULL DEFAULT 0,
+        unread_revision INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL,
+        settled_at TEXT,
+        updated_at TEXT NOT NULL,
+        sections_json TEXT NOT NULL,
+        UNIQUE (thread_id, name_key)
+      )
+    `;
+  }
+  if (missing.sessionUpdateVersions) {
+    yield* sql`
+      CREATE TABLE session_update_versions (
+        update_id TEXT NOT NULL,
+        section_id TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        heading TEXT NOT NULL,
+        written_at TEXT NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (update_id, section_id, revision)
       )
     `;
   }

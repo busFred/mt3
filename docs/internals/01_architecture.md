@@ -174,6 +174,25 @@ or an error. An agent with a free shell can still open the database file; that c
 - The table is made beside the fork's other tables, outside upstream's numbered migrations. An older
   version leaves it alone, and overdue drafts go out after the next update.
 
+## Update pages of a session
+
+Agents keep pages about a session's topics for its owner
+([`SessionUpdateService`](../../apps/server/src/sessionUpdates/SessionUpdateService.ts)), with
+`t3_update_write` and `t3_update_read`. Like drafts they are in no event and no projection.
+
+- What the owner does with a page stays the owner's: the order, what they opened, settling and deleting have
+  no tool, and their methods are refused to every session that is not an app's. A tool result lists pages by
+  name, because any other order would tell agents the owner's.
+- A mark is a comparison of revisions, not a flag. An open page is read again with the `marksSince` of its
+  first answer, so what was new when it was opened stays marked. "Mark unread" takes the last opening back.
+- One stream serves all sessions of a machine and carries no text. The page's text comes with `open`.
+- Pages belong to the main session. A side chat writes to its parent's; a delegated child is refused. A fork
+  starts without pages, and a session moved to another machine leaves them behind: the move is one tool call
+  to a server that may be older, and an unknown argument would refuse the whole move.
+- Links are `t3-update://`, not `t3-thread://`: the phone apps read everything after the environment as a
+  thread id.
+- Taking a section off a page also deletes its earlier versions.
+
 ## Desktop process isolation
 
 Native modules never load on the Electron main process startup path. Native capabilities that can

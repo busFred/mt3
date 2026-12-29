@@ -410,9 +410,9 @@ const requiredScopesForRpcCall = (
 };
 
 /**
- * Pushing a repository and replacing the skills agents run with is a person's click in the app, and
- * a draft is a message agents must not see, so these take only the sessions of apps. That keeps out
- * links, outside clients and `t3` commands. It can't stop an agent with a free shell, which can run
+ * What only a person does or sees: pushing a repository, replacing the skills agents run with, drafts,
+ * and the order, settling and deleting of update pages. These take only the sessions of apps, not
+ * links, outside clients or `t3` commands. It can't stop an agent with a free shell, which can run
  * Git itself, read the database or sign in with a pairing code.
  */
 const PERSON_ONLY_METHODS: ReadonlySet<string> = new Set([
@@ -429,6 +429,13 @@ const PERSON_ONLY_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.sessionDraftsSaveUnsent,
   WS_METHODS.sessionDraftsOpenUnsent,
   WS_METHODS.sessionDraftsSetPin,
+  WS_METHODS.sessionUpdatesSubscribe,
+  WS_METHODS.sessionUpdatesOpen,
+  WS_METHODS.sessionUpdatesMarkUnread,
+  WS_METHODS.sessionUpdatesSetSettled,
+  WS_METHODS.sessionUpdatesMove,
+  WS_METHODS.sessionUpdatesDelete,
+  WS_METHODS.sessionUpdatesVersions,
 ]);
 
 const isPersonOnlyRefused = (method: string, subject: string | undefined) =>
