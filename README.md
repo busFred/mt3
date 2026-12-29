@@ -1,7 +1,7 @@
 # myt3code: busFred's unofficial fork of T3 Code
 
-> [!IMPORTANT]
-> **This is not the official T3 Code.** It is a personal fork, maintained by [busFred](https://github.com/busFred). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
+> [!CAUTION]
+> **Unofficial. This is not T3 Code by T3 Tools.** It is a personal fork, maintained by [busFred](https://github.com/busFred). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 >
 > The official project is [pingdotgg/t3code](https://github.com/pingdotgg/t3code), with its website [t3.codes](https://t3.codes). Go there for the official apps, documentation and support.
 
