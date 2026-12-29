@@ -1625,4 +1625,12 @@ under the pointer, and smaller in a small window. Expect one line:
 grep -n 'bg-new-window ' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
+**2026-12-29: a project's dot stands left of its "+",** level with the dots of its sessions, and no more on the
+icon. Pointed at, the row makes room for **Collapse sessions** and the dot moves aside; the buttons never move.
+Expect one line:
+
+```bash
+grep -n 'SidebarDot dot={rowDot}' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+```
+
 When the owner decides something new like this, add it here in the same commit.

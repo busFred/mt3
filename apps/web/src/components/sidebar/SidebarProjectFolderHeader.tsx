@@ -28,7 +28,7 @@ import { closeSessions, useSomeSessionOpen } from "./openSessions";
 import {
   mostUrgentSidebarDot,
   resolveSidebarStatusDot,
-  SidebarDottedIcon,
+  SidebarDot,
   type SidebarStatusDot,
 } from "./SidebarStatusDot";
 import { SIDEBAR_BAND_CLASS_NAME, SIDEBAR_BAND_TINT_CLASS_NAME } from "./SidebarSectionLine";
@@ -160,7 +160,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         return { status, dot: resolveSidebarStatusDot(thread, hasUnseenCompletion(thread)) };
       })
     : [];
-  const iconDot = mostUrgentSidebarDot([
+  const rowDot = mostUrgentSidebarDot([
     ...sessionStates.map((state) => state.dot),
     sessions ? (props.sectionDot ?? null) : null,
   ]);
@@ -276,13 +276,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             )}
           />
         ) : null}
-        <SidebarDottedIcon dot={iconDot}>
-          <ProjectFavicon
-            project={group}
-            fallbackProjects={iconFallbacks}
-            className="pointer-events-none size-4 shrink-0"
-          />
-        </SidebarDottedIcon>
+        <ProjectFavicon
+          project={group}
+          fallbackProjects={iconFallbacks}
+          className="pointer-events-none size-4 shrink-0"
+        />
         <span
           ref={(name) => {
             if (name === null) return;
@@ -298,7 +296,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         >
           {group.displayName}
         </span>
-        {iconDot ? <span className="sr-only">{m(FOLDER_DOT_LABEL[iconDot])}</span> : null}
+        {rowDot ? <span className="sr-only">{m(FOLDER_DOT_LABEL[rowDot])}</span> : null}
         {sessions ? (
           <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground">
             {count}
@@ -310,6 +308,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             role="img"
             className="size-3 shrink-0 text-sidebar-muted-foreground"
           />
+        ) : null}
+        {rowDot ? (
+          <span className="ms-auto flex shrink-0 pe-1">
+            <SidebarDot dot={rowDot} />
+          </span>
         ) : null}
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
