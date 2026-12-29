@@ -529,7 +529,8 @@ describe("MessagesTimeline work rows", () => {
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    // The smooth scroll itself takes about 0.9 of the default second.
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2), { timeout: 10_000 });
   });
 
   it("keeps a turn the reader expanded open when the next run starts", async () => {
