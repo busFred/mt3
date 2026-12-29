@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  type FigureValue,
+  figureProblems,
+  figureProblemsNote,
+  figureStarts,
+  MAX_FIGURE_BYTES,
+  readFigure,
+} from "./figure.ts";
+
+const LINES = `Time until the session list shows. Lower is better. Average of 3 starts; bars: fastest and slowest.
+
+Sessions in the list  Before         In parts       When seen
+100                   1.0 (0.9-1.1)  1.0 (0.9-1.0)  0.9 (0.9-1.0)
+3,000                 4.5 (4.2-4.7)  2.8 (2.6-3.1)  -
+
+Kind: lines
+Axis: Time (seconds)
+Runs: 3
+Before: loads the whole list first
+In parts: loads 200 sessions
+  at a time`;
+
+const reasonOf = (source: string) => {
+  const figure = readFigure(source);
+  return figure.kind === "refused" ? figure.reason : figure.kind;
+};
+
+/** A value as `4.5 [4.2 4.7]`, with ~ before an estimate. */
+const written = (value: FigureValue | null) =>
+  value === null
+    ? "-"
+    : `${value.isEstimate ? "~" : ""}${value.value}${value.range ? ` [${value.range.low.value} ${value.range.high.value}]` : ""}`;
+
+const valuesOf = (source: string) => {
+  const figure = readFigure(source);
+  if (figure.kind !== "lines" && figure.kind !== "bars") throw new Error(reasonOf(source));
+  return figure.series.map((series) => series.values.map(written));
+};
+
+const withCell = (cell: string) => `Caption.\n\nx | A\n1 | ${cell}\n\nAxis: Size (MB)`;
+
+describe("readFigure", () => {
+  it("reads the caption, the table and the names", () => {
+    expect(readFigure(LINES)).toMatchObject({
+      kind: "lines",
+      caption:
+        "Time until the session list shows. Lower is better. Average of 3 starts; bars: fastest and slowest.",
+      axis: "Time (seconds)",
+      unit: "s",
+      xLabel: "Sessions in the list",
+      x: ["100", "3,000"],
+      runs: "3",
+      series: [
+        { name: "Before", meaning: "loads the whole list first" },
+        { name: "In parts", meaning: "loads 200 sessions at a time" },
+        { name: "When seen", meaning: "" },
+      ],
+    });
+    expect(valuesOf(LINES)).toEqual([
+      ["1 [0.9 1.1]", "4.5 [4.2 4.7]"],
+      ["1 [0.9 1]", "2.8 [2.6 3.1]"],
+      ["0.9 [0.9 1]", "-"],
+    ]);
+  });
+
+  it.each([
+    ["a Markdown table", "| x | A | B |\n|---|---:|:-:|\n| 1 | 2 | |\n| 2 | 3 | 4 |"],
+    ["tabs", "x\tA\tB\n1\t2\t\n2\t3\t4"],
+    ["spaces with a rule and no name for x", "   A  B\n-  --  --\n1  2  -\n2  3  4"],
+  ])("reads %s, with the parts in another order", (_, table) => {
+    expect(
+      valuesOf(`Axis: Runs (count)\nKind: bars\n\n${table}\n\nCaption: more is better.`),
+    ).toEqual([
+      ["2", "3"],
+      ["-", "4"],
+    ]);
+  });
+
+  it.each([
+    ["4.5 s (4.2-4.7 s)", "4.5 [4.2 4.7]"],
+    ["4.5 (4.2–4.7)", "4.5 [4.2 4.7]"],
+    ["4.5 [4.2, 4.7]", "4.5 [4.2 4.7]"],
+    ["-1.2 (-1.5 to -0.9)", "-1.2 [-1.5 -0.9]"],
+    ["-1.2 s (-1.5 s--0.9 s)", "-1.2 [-1.5 -0.9]"],
+    ["−1.2 (-1.5--0.9)", "-1.2 [-1.5 -0.9]"],
+    ["4.5 ± 0.2", "4.5 [4.3 4.7]"],
+    ["1,234,567 ms", "1234567"],
+    ["1.5e-7", "1.5e-7"],
+    ["~4.5", "~4.5"],
+  ])("reads the cell %s", (cell, value) => {
+    expect(valuesOf(withCell(cell))).toEqual([[value]]);
+  });
+
+  it.each(["4,5", "2 h 30 min", "5 of 8", "about 4", "4.5 (3)", "1/3"])(
+    "does not guess the number of %s",
+    (cell) => {
+      expect(reasonOf(withCell(cell))).toContain("is not a number");
+    },
+  );
+
+  it("reads a work list", () => {
+    const figure = readFigure(`Three parts of the work.
+
+Work         State      Done     Since
+Fast list    done       12 of 12 done 14:05
+Less memory  Needs you  5/8      15:40
+
+Kind: work
+Fast list: opens at once`);
+    // One space between two columns: said, not drawn wrong.
+    expect(figure).toMatchObject({ kind: "refused" });
+    expect(
+      readFigure(`Three parts of the work.
+
+Work | State | Done | Since
+Fast list | done | 12 of 12 | done 14:05
+Less memory | Needs you | 5/8 | -
+
+Fast list: opens at once`),
+    ).toEqual({
+      kind: "work",
+      caption: "Three parts of the work.",
+      rows: [
+        {
+          name: "Fast list",
+          meaning: "opens at once",
+          state: "done",
+          done: { count: 12, total: 12 },
+          since: "done 14:05",
+        },
+        {
+          name: "Less memory",
+          meaning: "",
+          state: "needs you",
+          done: { count: 5, total: 8 },
+          since: "",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    [LINES.slice(LINES.indexOf("Sessions in")), "The caption is missing"],
+    [LINES.replace("Axis: Time (seconds)", ""), 'The line "Axis:" is missing'],
+    [LINES.replace("(seconds)", ""), "Axis has no unit"],
+    [
+      LINES.replace("In parts: loads", "In pieces: loads"),
+      '"In pieces" is explained, but no column',
+    ],
+    [LINES.replace("2.8 (2.6-3.1)  -", "2.8 (2.6-3.1)"), "has 3 columns, its head has 4"],
+    [LINES.replace("4.5 (4.2-4.7)", "4500 ms"), "others have none"],
+    [LINES.replace(/\d.*\n/g, ""), "The table is missing"],
+    ["x".repeat(MAX_FIGURE_BYTES + 1), "longer than 128 KB"],
+  ])("says what is missing (%#)", (source, reason) => {
+    expect(reasonOf(source)).toContain(reason);
+  });
+
+  it("reads long lines of a stranger in no time", () => {
+    for (const line of ["-".repeat(1e5) + "x", " ".repeat(1e5) + "x", `1  ${"9,".repeat(5e4)}`])
+      expect(reasonOf(`Caption.\n\nx  A\n${line}\n`)).not.toBe("lines");
+  });
+});
+
+describe("figureProblems", () => {
+  const block = `\`\`\`figure\n${LINES}\n\`\`\``;
+
+  it("wants a headline above a figure and a sentence below it", () => {
+    expect(figureProblems(`**It is faster**\n\n${block}\n\nI keep that way.`)).toEqual([]);
+    expect(figureProblems(`Text.\n\n${block}\n\n## Next`)).toEqual([
+      {
+        figure: 1,
+        kind: "alone",
+        reason:
+          "It needs a heading or a bold first line above it and a sentence below it that says what it means.",
+      },
+    ]);
+  });
+
+  it("counts figures as the app does and leaves other code alone", () => {
+    const markdown = `# Result\n\n~~~md\n\`\`\`figure\n\`\`\`\n~~~\n\n- ${block.replaceAll("\n", "\n  ")}\n\n\`\`\`figure\nNothing\n\`\`\`\n\nThat is all.`;
+    const problems = figureProblems(markdown);
+    expect(problems).toMatchObject([{ figure: 2, kind: "refused" }]);
+    expect(figureProblemsNote(problems)).toMatch(
+      /^Figure 2 of your last answer was not drawn: The /,
+    );
+    expect(figureStarts(markdown).map((start) => markdown.slice(start, start + 5))).toEqual([
+      "- ```",
+      "```fi",
+    ]);
+  });
+});
