@@ -469,7 +469,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getWindowFullscreenState: () =>
     ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true,
   getWindowZoomFactor: () => webFrame.getZoomFactor(),
-  isTabletMode: () => ipcRenderer.invoke(IpcChannels.IS_TABLET_MODE_CHANNEL),
+  isInLaptopPosition: () => ipcRenderer.invoke(IpcChannels.IS_IN_LAPTOP_POSITION_CHANNEL),
   onWindowFullscreenStateChange: (listener, threadPopoutName) => {
     const wrappedListener = (
       _event: Electron.IpcRendererEvent,

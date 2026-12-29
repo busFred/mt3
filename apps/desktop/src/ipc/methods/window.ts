@@ -63,7 +63,7 @@ import * as ElectronMenu from "../../electron/ElectronMenu.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
-import { readWindowsTabletMode } from "../../electron/WindowsTabletMode.ts";
+import { readWindowsLaptopPosition } from "../../electron/WindowsLaptopPosition.ts";
 import * as WslImagePaste from "../../window/WslImagePaste.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -217,14 +217,14 @@ export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
   }),
 });
 
-export const isTabletMode = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.IS_TABLET_MODE_CHANNEL,
+export const isInLaptopPosition = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.IS_IN_LAPTOP_POSITION_CHANNEL,
   payload: Schema.Void,
   result: Schema.NullOr(Schema.Boolean),
-  handler: Effect.fn("desktop.ipc.window.isTabletMode")(function* () {
+  handler: Effect.fn("desktop.ipc.window.isInLaptopPosition")(function* () {
     const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
     if (platform !== "win32") return null;
-    return yield* Effect.promise(() => readWindowsTabletMode().catch(() => null));
+    return yield* Effect.promise(() => readWindowsLaptopPosition().catch(() => null));
   }),
 });
 

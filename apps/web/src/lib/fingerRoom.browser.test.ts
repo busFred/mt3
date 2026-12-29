@@ -8,10 +8,10 @@ const pointer = (type: string, pointerType: string) =>
   document.body.dispatchEvent(new PointerEvent(type, { pointerType, bubbles: true }));
 
 /** The page still says tablet, as it can after the laptop was folded back. */
-function start(stack: DisposableStack, isTabletMode: () => Promise<boolean | null>) {
+function start(stack: DisposableStack, isInLaptopPosition: () => Promise<boolean | null>) {
   const saved = window.desktopBridge;
   stack.defer(() => void Object.assign(window, { desktopBridge: saved }));
-  Object.assign(window, { desktopBridge: { isTabletMode } as Partial<DesktopBridge> });
+  Object.assign(window, { desktopBridge: { isInLaptopPosition } as Partial<DesktopBridge> });
   const media = Object.assign(new EventTarget(), { matches: true }) as MediaQueryList;
   const matchMedia = vi.spyOn(window, "matchMedia").mockReturnValue(media);
   stack.defer(() => matchMedia.mockRestore());
@@ -20,8 +20,8 @@ function start(stack: DisposableStack, isTabletMode: () => Promise<boolean | nul
 
 it("keeps every size on a tap in laptop mode", async () => {
   using stack = new DisposableStack();
-  const isTabletMode = vi.fn(async () => false);
-  start(stack, isTabletMode);
+  const isInLaptopPosition = vi.fn(async () => true);
+  start(stack, isInLaptopPosition);
   await vi.waitFor(() => expect(roomy()).toBe(false));
 
   pointer("pointermove", "mouse");
@@ -31,15 +31,15 @@ it("keeps every size on a tap in laptop mode", async () => {
   stack.defer(() => observer.disconnect());
   pointer("pointerdown", "touch");
   pointer("pointerup", "touch");
-  await vi.waitFor(() => expect(isTabletMode).toHaveBeenCalledTimes(2));
-  await isTabletMode.mock.results[1]!.value;
+  await vi.waitFor(() => expect(isInLaptopPosition).toHaveBeenCalledTimes(2));
+  await isInLaptopPosition.mock.results[1]!.value;
   await vi.waitFor(() => expect(roomy()).toBe(false));
   expect(changes).toEqual([]);
 });
 
 it("makes room for a finger while the laptop is folded, and not for a mouse", async () => {
   using stack = new DisposableStack();
-  start(stack, async () => true);
+  start(stack, async () => false);
   expect(roomy()).toBe(true);
   pointer("pointermove", "mouse");
   expect(roomy()).toBe(false);

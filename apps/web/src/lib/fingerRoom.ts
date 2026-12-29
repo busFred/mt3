@@ -15,6 +15,8 @@ export function trackFingerRoom(): () => void {
   const root = document.documentElement;
   const coarse = window.matchMedia("(pointer: coarse)");
   let tablet = coarse.matches;
+  /** It can fold, so from here on its position is known without the media query. */
+  let folds = false;
   let mouse = false;
   let fingerTimer: number | undefined;
   let settledTimer: number | undefined;
@@ -23,8 +25,9 @@ export function trackFingerRoom(): () => void {
     root.toggleAttribute(FINGER_ROOM_ATTRIBUTE, tablet && !mouse);
   };
   const check = async () => {
-    const known = await window.desktopBridge?.isTabletMode?.().catch(() => null);
-    tablet = known ?? coarse.matches;
+    const laptop = await window.desktopBridge?.isInLaptopPosition?.().catch(() => null);
+    if (laptop) folds = true;
+    tablet = !laptop && (coarse.matches || (folds && laptop === false));
     show();
   };
   const onPosition = () => {
