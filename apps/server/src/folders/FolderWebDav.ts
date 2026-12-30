@@ -442,9 +442,9 @@ const makeHandler = Effect.gen(function* () {
     const isMove = request.method === "MOVE";
     const { destination = "", overwrite, depth } = request.headers;
     const base = `${FOLDER_ROUTE_PREFIX}/${folder.token}/`;
-    const place = rawUrlPath(destination);
-    if (!place.startsWith(base)) return yield* outside;
-    const targets = entryNames(place.slice(base.length), platform);
+    const target = rawUrlPath(destination);
+    if (!target.startsWith(base)) return yield* outside;
+    const targets = entryNames(target.slice(base.length), platform);
     if (targets === null) return yield* refusal(400, "This name is not possible there");
     const newName = targets.at(-1);
     if (names.length === 0 || newName === undefined) {
@@ -483,17 +483,14 @@ const makeHandler = Effect.gen(function* () {
       yield* checkReplaceable(to);
       return { from: isMove ? from.path : from.real, to: to.path, replaced: to.stat };
     });
-    const finish = (expected: string | null, source: (from: string) => string) =>
-      commit(
-        folder,
-        Effect.gen(function* () {
-          const { from, to, replaced } = yield* check;
-          if (expected !== null && to !== expected) return yield* parentMissing;
-          yield* io(() => NodeFSP.rename(source(from), to));
-          return reply(replaced === null ? 201 : 204);
-        }),
-      );
-    if (isMove) return yield* finish(null, (from) => from);
+    if (isMove) {
+      const move = Effect.gen(function* () {
+        const { from, to, replaced } = yield* check;
+        yield* io(() => NodeFSP.rename(from, to));
+        return reply(replaced === null ? 201 : 204);
+      });
+      return yield* commit(folder, move);
+    }
     const { from, to, replaced } = yield* check;
     return yield* withPartial(
       path.dirname(to),
@@ -509,7 +506,14 @@ const makeHandler = Effect.gen(function* () {
           });
           if (replaced !== null) await NodeFSP.chmod(partial, modeOf(replaced));
         });
-        return yield* finish(to, () => partial);
+        const place = Effect.gen(function* () {
+          const now = yield* check;
+          if (now.to !== to) return yield* parentMissing;
+          if (stampOf(now.replaced) !== stampOf(replaced)) return yield* changedThere;
+          yield* io(() => NodeFSP.rename(partial, to));
+          return reply(replaced === null ? 201 : 204);
+        });
+        return yield* commit(folder, place);
       }),
       // An interrupted copy goes on in the system, so nothing may clean up before it is done.
     ).pipe(Effect.uninterruptible);
