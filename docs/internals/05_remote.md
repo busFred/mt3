@@ -143,6 +143,8 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
 - The lock beside it is an SQLite file, because the system frees that lock when its process dies.
 - A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left
   the repository and another one took the name.
+  One exception, left as it is: on Windows a link is removed and then replaced. A stop between the two
+  frees the name, and with two plugins that have it, the first in the repository gets it.
 - A click carries a digest of the version it is about and of the one it would bring, and is refused when
   either is different now. Only the app can know whether the repository is still linked, so it asks again
   before a click goes out.
