@@ -120,8 +120,7 @@ it("takes nothing for up to date that is not known to be", () => {
     machines: { ...memory.machines, desk: { checkedAt: 2, error: "It did not answer." } },
   };
   expect(rowsOf(failed, machines)[0]?.machines[0]?.copies).toBeNull();
-  const [claude] = rowsOf(failed, machines)[0]!.cells;
-  expect(claude).toMatchObject({ right: 1, total: 1, isAllRight: false });
+  expect(cells(failed)).toEqual(["1 of 2", "1 of 2", "0 of 0", "0 of 0"]);
   expect(progressOf(failed, desk!)).toBe("open");
   expect(errorOf(failed, desk!)).toBe("It did not answer.");
   expect(isSameOn(failed, desk!)).toBe(false);

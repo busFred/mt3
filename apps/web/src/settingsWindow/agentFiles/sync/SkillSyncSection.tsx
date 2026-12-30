@@ -371,10 +371,10 @@ function Count({ cell }: { readonly cell: SyncCell | undefined }) {
   const gt = useGT();
   if (cell?.isUnsupported) return <T>Not supported</T>;
   if (cell === undefined || cell.total === 0) return "–";
-  const { right, total, isAllRight } = cell;
+  const { right, total } = cell;
   return (
     <span className="flex items-center gap-1.5 whitespace-nowrap">
-      {isAllRight ? <DoneIcon className="size-3.5" /> : <Dot />}
+      {right === total ? <DoneIcon className="size-3.5" /> : <Dot />}
       {gt`${{ right }} of ${{ total }}`}
     </span>
   );

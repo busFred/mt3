@@ -105,9 +105,8 @@ const isRight = ({ state }: SkillSyncCopy) => state === "current";
 export interface SyncCell {
   readonly agent: SkillSyncAgent;
   readonly right: number;
+  /** With the machines that could not be asked, which may have the agent. */
   readonly total: number;
-  /** Whether every machine is known to have it right. */
-  readonly isAllRight: boolean;
   readonly isUnsupported: boolean;
 }
 export interface SyncRow {
@@ -137,6 +136,7 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
       machine,
       copies: answerOf(memory, machine)?.copies.filter(({ plugin }) => plugin === name) ?? null,
     }));
+    const unknown = found.filter(({ copies }) => copies === null).length;
     return {
       plugin: name,
       version,
@@ -147,8 +147,7 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
         return {
           agent,
           right: counted.filter(isRight).length,
-          total: counted.length,
-          isAllRight: counted.every(isRight) && found.every(({ copies }) => copies !== null),
+          total: counted.length === 0 ? 0 : counted.length + unknown,
           isUnsupported: shown.length > 0 && shown.every(({ state }) => state === "unsupported"),
         };
       }),
