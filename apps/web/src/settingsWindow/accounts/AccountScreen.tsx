@@ -18,6 +18,7 @@ import { AcpSessionManagementSection } from "~/components/settings/AcpSessionMan
 import { CodexManagedRuntimeFields } from "~/components/settings/CodexSetupSection";
 import { ProviderAccentColorPicker } from "~/components/settings/ProviderAccentColorPicker";
 import { ProviderSettingsForm } from "~/components/settings/ProviderSettingsForm";
+import { useProviderRefresh } from "~/components/settings/useProviderRefresh";
 import { providerClients } from "~/components/settings/providerDriverMeta";
 import { ensureLocalApi } from "~/localApi";
 import { normalizeProviderAccentColor } from "~/providerInstances";
@@ -213,6 +214,17 @@ function Models({ open: { account, environmentId } }: { readonly open: OpenAccou
   const { instanceId, driver } = account;
   const [scope, setScope] = useState<ModelListScope>(null);
   const lists = useModelLists(instanceId, driver);
+  const { isRefreshing, refresh } = useProviderRefresh();
+  const refreshLists = () =>
+    void refresh(
+      lists.machines
+        .filter(
+          (machine) =>
+            machine.connected && (scope ?? machine.environmentId) === machine.environmentId,
+        )
+        .map((machine) => machine.environmentId),
+      instanceId,
+    );
   const openModel = (at: ModelListScope, ...slug: ReadonlyArray<string>) =>
     openScreen("model", screenItem(environmentId, instanceId, at ?? "", ...slug));
   const deleteCustomModel = async (at: ModelListScope, slug: string) => {
@@ -230,6 +242,8 @@ function Models({ open: { account, environmentId } }: { readonly open: OpenAccou
         own={lists.own}
         scope={scope}
         onScopeChange={setScope}
+        isRefreshing={isRefreshing}
+        onRefresh={refreshLists}
         onSave={(at, edit) => void lists.save(at, edit)}
         onUseEverywhereList={(machine) => void lists.matchEverywhere(machine)}
         onEditCustomModel={openModel}

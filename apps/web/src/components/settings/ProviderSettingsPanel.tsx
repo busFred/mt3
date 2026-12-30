@@ -37,7 +37,7 @@ import {
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { providerAccountStatus } from "@t3tools/client-runtime/provider-sign-in";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   buildProviderInstanceOverridePatch,
@@ -74,7 +74,7 @@ import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { InfoIcon, PlusIcon } from "lucide-react";
-import { type ComponentProps, useContext, useRef, useState, type ReactNode } from "react";
+import { type ComponentProps, useRef, useState, type ReactNode } from "react";
 import { getMessages, plural, T, useGT, useMessages, Var } from "gt-react";
 
 import {
@@ -89,10 +89,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { cn } from "../../lib/utils";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import {
-  EMPTY_SERVER_PROVIDERS,
-  latestProviderCheckedAt,
   providerLastCheckedAtAtom,
-  providerManualRefreshStampAtom,
   providersIgnoringCheckedAtAtom,
   serverEnvironment,
 } from "../../state/server";
@@ -127,6 +124,7 @@ import { ProviderSetupSection, useProviderProgramActions } from "./ProviderSetup
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { providerClients } from "./providerDriverMeta";
+import { useProviderRefresh } from "./useProviderRefresh";
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import { durationToSeconds, PROVIDER_HEALTH_INTERVAL_STEP_SECONDS } from "./SettingsPanels.logic";
@@ -356,7 +354,6 @@ export function EnvironmentProviderSettings({
   const resolveNow = useMessages();
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const registry = useContext(RegistryContext);
   const settings = useEnvironmentSettings(environmentId);
   const managedPolicy = useManagedPolicy(environmentId);
   // A policy that allows no provider leaves nothing to add.
@@ -384,9 +381,7 @@ export function EnvironmentProviderSettings({
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.projectProviderInstanceOverrides === true,
   );
-  const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
-    reportFailure: false,
-  });
+  const { isRefreshing: isRefreshingProviders, refresh: refreshProviders } = useProviderRefresh();
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider, {
     reportFailure: false,
   });
@@ -397,14 +392,12 @@ export function EnvironmentProviderSettings({
   const acceptAcpRegistryUrlAuth = useAtomCommand(serverEnvironment.acceptAcpRegistryUrlAuth, {
     reportFailure: false,
   });
-  const [isRefreshingProviders, setIsRefreshingProviders] = useState(false);
   const [isAddInstanceDialogOpen, setIsAddInstanceDialogOpen] = useState(false);
   const [updatingProviderInstanceIds, setUpdatingProviderInstanceIds] = useState<
     ReadonlySet<ProviderInstanceId>
   >(() => new Set());
   const createdInstanceId = useRef<ProviderInstanceId | null>(null);
   const readOpenInstance = useStableCallback(() => openInstanceId);
-  const refreshingRef = useRef(false);
   const updatingInstanceIdsRef = useRef<Set<ProviderInstanceId>>(new Set());
 
   const acceptUrlAuthentication = useStableCallback(
@@ -444,42 +437,6 @@ export function EnvironmentProviderSettings({
     resolvedBackgroundActivity.providerHealthRefreshInterval,
   );
   const defaultProviderHealthRefreshIntervalSeconds = durationToSeconds(providerHealthPreset);
-
-  const refreshProviders = () => {
-    if (refreshingRef.current || !readEnvironmentScope(environmentId, AuthOrchestrationReadScope))
-      return;
-    refreshingRef.current = true;
-    setIsRefreshingProviders(true);
-    const refreshedEnvironmentId = environmentId;
-    void (async () => {
-      const result = await refreshServerProviders({
-        environmentId: refreshedEnvironmentId,
-        input: { refreshModels: true, reloadSecrets: true },
-      });
-      refreshingRef.current = false;
-      setIsRefreshingProviders(false);
-      if (result._tag === "Success") {
-        const serverCheckedAt = latestProviderCheckedAt(
-          registry.get(serverEnvironment.providersValueAtom(refreshedEnvironmentId)) ??
-            EMPTY_SERVER_PROVIDERS,
-        );
-        registry.set(providerManualRefreshStampAtom(refreshedEnvironmentId), {
-          refreshedAt: new Date().toISOString(),
-          serverCheckedAt,
-        });
-      } else if (!isAtomCommandInterrupted(result)) {
-        const error = squashAtomCommandFailure(result);
-        toastManager.add({
-          type: "error",
-          title: gt`Could not refresh providers`,
-          description:
-            error instanceof Error
-              ? (errorDisplayMessage(error, resolveNow) ?? error.message)
-              : gt`The environment did not answer.`,
-        });
-      }
-    })();
-  };
 
   const runProviderUpdate = useStableCallback(
     async (candidate: Pick<ServerProvider, "driver" | "instanceId">, targetVersion?: string) => {
@@ -738,7 +695,7 @@ export function EnvironmentProviderSettings({
                   variant="ghost-muted"
                   disabled={isRefreshingProviders || !canRefreshProviders}
                   aria-busy={isRefreshingProviders}
-                  onClick={refreshProviders}
+                  onClick={() => void refreshProviders([environmentId])}
                   aria-label={gt`Refresh provider status`}
                 >
                   <RefreshIcon refreshing={isRefreshingProviders} />

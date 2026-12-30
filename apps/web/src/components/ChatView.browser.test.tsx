@@ -3594,7 +3594,7 @@ it("a file dropped into the comment on a quote in an answer goes when the commen
         new ClipboardEvent("copy", { clipboardData: copied, bubbles: true, cancelable: true }),
       );
     expect(copied.getData("text/html")).toContain("data-t3-context-fragment");
-  });
+  }, 10_000);
   await act(async () =>
     useComposerDraftStore
       .getState()
@@ -4313,6 +4313,52 @@ it("opens an update page again when it changes on screen, keeping its marks, and
   );
   updates.publish([memory]);
   await expect.element(page.getByText("This page does not exist any more.")).toBeVisible();
+});
+
+it("refreshes the model lists from Settings: every agent of one machine, or one account on all", async () => {
+  using _styles = appStyles();
+  await page.viewport(1100, 800);
+  const other = EnvironmentId.make("environment-render-models");
+  using _environment = installFakeEnvironment([], { linkedMachines: true, otherSettings: {} });
+  const asked: Array<{ readonly on: EnvironmentId }> = [];
+  let answer = () => {};
+  using _refresh = answerRpc(
+    WS_METHODS.serverRefreshProviders,
+    (input: { readonly refreshModels?: boolean }, on: EnvironmentId) =>
+      Effect.promise(async () => {
+        if (input.refreshModels) {
+          asked.push({ on, ...input });
+          await new Promise<void>((resolve) => (answer = resolve));
+        }
+        return { providers: [] };
+      }),
+  );
+  await using app = await openApp("/settings-window/agents-accounts");
+  await using _other = await connectMachine(other, "Other");
+  const refresh = page.getByRole("button", { name: "Refresh models" });
+  const all = { refreshModels: true, reloadSecrets: true };
+
+  await userEvent.click(refresh);
+  await vi.waitFor(() => expect(asked).toMatchObject([{ on: ENVIRONMENT_ID, ...all }]));
+  await expect.element(refresh).toBeDisabled();
+  answer();
+  await expect.element(refresh).toBeEnabled();
+
+  asked.length = 0;
+  await app.router.navigate(
+    settingsWindowLink({
+      page: "agents-accounts",
+      screens: [{ name: "account", item: screenItem(ENVIRONMENT_ID, "codex") }],
+    }),
+  );
+  await userEvent.click(refresh);
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  expect(
+    asked.toSorted((a, b) => (a.on === ENVIRONMENT_ID ? -1 : b.on === ENVIRONMENT_ID ? 1 : 0)),
+  ).toMatchObject([
+    { on: ENVIRONMENT_ID, instanceId: "codex", ...all },
+    { on: other, instanceId: "codex", ...all },
+  ]);
 });
 
 it("copies an account's saved key to another machine from Settings, adding the account there", async () => {

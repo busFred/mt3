@@ -10,6 +10,7 @@ import * as Duration from "effect/Duration";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
+import { useProviderRefresh } from "~/components/settings/useProviderRefresh";
 import { durationToSeconds } from "~/components/settings/SettingsPanels.logic";
 import {
   useScopedSettings,
@@ -31,6 +32,7 @@ import { accountScreen, screenItem } from "./accountRef";
 import { AccountIcon, accountName } from "./AccountIcon";
 import type { AccountRow } from "./accountRows";
 import { modelsInPicker, readModelList } from "./modelLists";
+import { RefreshModelsButton } from "./RefreshModelsButton";
 import { useAccountsOnMachine } from "./useAccount";
 import { useAccountMachine } from "./useAccountMachine";
 import { accountConfig } from "./useAccountOnMachines";
@@ -62,17 +64,20 @@ export function AccountsPage() {
       <Section
         title={machines.length > 1 ? gt`Agents on` : gt`Agents`}
         action={
-          machines.length > 1 ? (
-            <SelectControl
-              label={gt`Machine`}
-              value={environmentId}
-              options={machines.map((option) => ({
-                value: option.environmentId,
-                label: option.label,
-              }))}
-              onChange={pick}
-            />
-          ) : undefined
+          <>
+            {machines.length > 1 ? (
+              <SelectControl
+                label={gt`Machine`}
+                value={environmentId}
+                options={machines.map((option) => ({
+                  value: option.environmentId,
+                  label: option.label,
+                }))}
+                onChange={pick}
+              />
+            ) : null}
+            <RefreshModels environmentId={environmentId} />
+          </>
         }
       >
         <AccountList environmentId={environmentId} />
@@ -83,6 +88,16 @@ export function AccountsPage() {
       />
       <StatusSection />
     </Page>
+  );
+}
+
+function RefreshModels({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const { isRefreshing, refresh } = useProviderRefresh();
+  return (
+    <RefreshModelsButton
+      isRefreshing={isRefreshing}
+      onClick={() => void refresh([environmentId])}
+    />
   );
 }
 
