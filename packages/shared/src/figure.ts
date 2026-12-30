@@ -10,7 +10,7 @@ const MAX_FIGURE_SERIES = 8;
 const MAX_CAPTION = 1000;
 const MAX_NAME = 80;
 const MAX_MEANING = 240;
-export const MAX_FIGURE_FILE_BYTES = 1024 * 1024;
+const MAX_FIGURE_FILE_BYTES = 1024 * 1024;
 const MAX_FIGURE_PANELS = 12;
 /** More cells than this are finer than the screen shows them. */
 const MAX_MAP_SIDE = 512;
