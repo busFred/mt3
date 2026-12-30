@@ -99,12 +99,11 @@ it("shows a link as its words and opens what it leads to", async () => {
 it("shows the Markdown of a link while the caret is in it, and undo knows nothing of that", async () => {
   await using box = await mountBox(`see ${WEB} ok`);
   await userEvent.click(box.getByText("the links start at"), { modifiers: ["Control"] });
-  expect(box.chips()).toEqual([]);
-  expect(box.source()).toEqual([]);
+  await expect.poll(() => [box.chips(), box.source()]).toEqual([[], []]);
   await userEvent.keyboard("A");
   expect(box.text()).toBe(`see [A the links start at](https://youtu.be/x?t=1) ok`);
   await userEvent.keyboard("{End}");
-  expect(box.chips()).toEqual(["A the links start at"]);
+  await expect.poll(box.chips).toEqual(["A the links start at"]);
   await userEvent.keyboard("{Control>}z{/Control}");
   expect(box.text()).toBe(`see ${WEB} ok`);
   await userEvent.keyboard("{Control>}a{/Control}");
@@ -168,7 +167,7 @@ it("draws a bare address as a link, and leaves code alone", async () => {
   await userEvent.click(box.getByRole("button", { name: /^Open/ }));
   expect(box.open.mock.lastCall).toEqual(["https://a.example/b_c?d=1"]);
   await userEvent.keyboard("or `https://no.example` ok");
-  expect(box.chips()).toHaveLength(1);
+  await expect.poll(box.chips).toHaveLength(1);
   expect(box.text()).toBe("https://a.example/b_c?d=1 or `https://no.example` ok");
 });
 
