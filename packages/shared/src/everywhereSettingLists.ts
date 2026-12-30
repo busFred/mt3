@@ -181,6 +181,7 @@ export const CLIENT_SETTING_TRAVEL = {
   chatColumnsWhenNarrow: "shared",
   chatColumnsButtonScope: "shared",
   updatePageClick: "shared",
+  unusedHalfShade: "shared",
   projectColorMode: "shared",
   workspacesShown: "shared",
   sessionShelvesPlace: "shared",

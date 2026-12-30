@@ -132,7 +132,7 @@ import { cn, newMessageId } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { projectScriptIdFromCommand, registerProjectScriptRunner } from "~/projectScripts";
 import { isInSideChatPane, type SideChatParentPanel, openSideThread } from "~/lib/sideChatPane";
-import { shownSideChat } from "~/pageColumn.logic";
+import { shownSideChat, unusedHalf } from "~/pageColumn.logic";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   lockSelectionDuringTimelineDrag,
@@ -320,6 +320,7 @@ import {
   selectCanvasMeasurements,
 } from "./chat/canvasStore";
 import { CHAT_PAGES_AREA_ATTRIBUTE, usePageDropTitle } from "./chat/threadContextDrag";
+import { UnusedHalfLayer } from "./chat/UnusedHalfLayer";
 import { PAGES_COVER, usePagesPlace } from "./chat/usePagesPlace";
 import { usePreviewSession } from "./preview/usePreviewSession";
 import {
@@ -1461,6 +1462,8 @@ export default function ChatView(props: ChatViewProps) {
     pagesPlace === null || pagesPlace === PAGES_COVER
       ? undefined
       : { width: `${100 / pagesPlace}%` };
+
+  const isUnusedHalf = pagesStyle !== undefined && unusedHalf(chatPages) === "chat";
 
   const latestRunSettled = isLatestRunSettled(activeLatestRun, activeRuntime);
   const activeThreadEnvironmentId = activeThread?.environmentId;
@@ -4617,6 +4620,7 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
+            {isUnusedHalf ? <UnusedHalfLayer className="-bottom-px" /> : null}
           </header>
         )}
 
@@ -5369,6 +5373,7 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </>
             )}
+            {isUnusedHalf ? <UnusedHalfLayer /> : null}
           </ThreadFindCanvas>
           {paneLayout && showsPages ? (
             <paneLayout.ChatPages

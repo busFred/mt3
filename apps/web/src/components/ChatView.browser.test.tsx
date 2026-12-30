@@ -4402,6 +4402,63 @@ it("starts a side chat as a tab next to the open update page, with a message box
   await expect.element(side).toHaveTextContent("for the side chat");
 });
 
+it("darkens the half that is not in use, only while a chat and its side chat are both there", async () => {
+  using _styles = appStyles();
+  await using app = await openSideChatBesidePage("side-dark");
+  const darkens = (parts: ReadonlyArray<string>) =>
+    vi.waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll("[data-unused-half]"), (layer) =>
+          !layer.checkVisibility()
+            ? "off"
+            : layer.closest("[data-chat-pages]")
+              ? "side chat"
+              : layer.closest("[data-chat-header]")
+                ? "title row"
+                : "chat",
+        ),
+      ).toEqual(parts),
+    );
+  const mainHalf = ["title row", "chat"];
+  const side = page.getByRole("textbox", { name: "Message Side chat" });
+  await expect.element(side).toBeVisible();
+  await darkens(mainHalf);
+
+  // One click on a button in the dark half does what the button does, and puts that half in use.
+  const updates = page.getByRole("button", { name: /^Updates/ }).last();
+  await userEvent.click(updates);
+  await expect.element(page.getByRole("dialog", { name: "Updates" })).toBeVisible();
+  await darkens(["side chat"]);
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(side);
+  await darkens(mainHalf);
+  (
+    page.getByRole("textbox", { name: "Message Thread side-dark" }).element() as HTMLElement
+  ).focus();
+  await darkens(["side chat"]);
+
+  await updateClientSettings({ unusedHalfShade: "off" });
+  await darkens(["off"]);
+  await updateClientSettings({ unusedHalfShade: "strong" });
+  await darkens(["side chat"]);
+
+  await userEvent.click(page.getByRole("tab", { name: "Memory" }));
+  await expect.element(page.getByText("It uses less.")).toBeVisible();
+  await darkens([]);
+  await userEvent.click(page.getByRole("tab", { name: "Side chat" }));
+  await darkens(mainHalf);
+  await page.viewport(900, 900);
+  await darkens([]);
+  await userEvent.click(updates);
+  await expect.element(side).not.toBeInTheDocument();
+  await darkens([]);
+  await page.viewport(1900, 900);
+  await darkens(["side chat"]);
+  await userEvent.click(page.getByRole("button", { name: "Open in new tab" }));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual([]));
+  await darkens([]);
+});
+
 it("takes a side chat out into a tab and back beside its chat, by button, menu, drag and key", async () => {
   using _styles = appStyles();
   await using app = await openSideChatBesidePage("side-out");
@@ -4519,6 +4576,28 @@ async function openChats(threads: ReadonlyArray<FakeThread>) {
     [Symbol.asyncDispose]: () => opened.disposeAsync(),
   };
 }
+
+it("darkens nothing in a group beside a chat with its side chat", async () => {
+  const [parent, other] = ["parent", "other"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  const side = { ...threadWithHistory("side", 1), sideChatOf: parent.id };
+  await using app = await openChats([parent, other, side]);
+  await page.viewport(3600, 900);
+  await app.show(side, "pinned");
+  const { openThreadToSide } = await import("~/chatPaneActions");
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, other.id);
+  act(() => void openThreadToSide({ kind: "server", threadRef }));
+  await userEvent.click(app.box(other));
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("/other"));
+  const groups = [...document.querySelectorAll("[data-chat-pane]")];
+  await vi.waitFor(() =>
+    expect(groups.map((group) => group.querySelectorAll("[data-unused-half]").length)).toEqual([
+      2, 0,
+    ]),
+  );
+});
 
 it("keeps a previewed chat for the work beside it, sent or only written", async () => {
   const [first, parent, other] = ["first", "parent", "other"].map((name) =>

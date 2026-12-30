@@ -76,6 +76,18 @@ export default function LookChat() {
             ]}
           />
         ) : null}
+        {hasTabs ? (
+          <SelectRow
+            id="unused-half-shade"
+            setting="unusedHalfShade"
+            options={[
+              { value: "off", label: gt`Off` },
+              { value: "light", label: gt({ context: "how dark" })`Light` },
+              { value: "medium", label: gt({ context: "how dark" })`Medium` },
+              { value: "strong", label: gt({ context: "how dark" })`Strong` },
+            ]}
+          />
+        ) : null}
       </Section>
       <Section id="chat-message-box">
         <SelectRow

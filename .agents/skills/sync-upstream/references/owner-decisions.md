@@ -2292,6 +2292,24 @@ vp test run apps/web/src/chatPaneLayout.logic.test.ts -t 'side chat beside its c
 grep -n 'isBesideChat={besideChat !== null}$' apps/web/src/components/ChatView.tsx | head -1
 ```
 
+<!-- list: Tabs and windows | Of a chat and the side chat beside it, the half you are not using is darker; a setting says how much -->
+
+**"i think if it is a side chat opened on the side, when i am looking at the side, the left should have a little bit of
+grey-ish mask to kind of suggest that the right is not just a continuous of the left hand side", "if it is showing an
+update tab on the righ tpanel, then it doen't grey thing sout", "this hsould be a configuratio in settings", "almost
+like a balck or gray overlay on top of it that kind of grey out th eentire left or right side, not an adjustment ot the
+backgournd color" and no blur, "as one might still want to reference thing on the other half" (2026-12-30).** A
+see-through black layer lies over the whole half that is not in use, text and buttons too, and lets every click
+through. The half in use is the chat the keys act on. Nothing is dark beside an update page, in a narrow chat, or once
+the side chat has a tab of its own. Strengths: 20, 32 and 45 %; a dark theme stops at 38 %, so that normal text keeps a contrast of
+4.5. Starts with Medium. `unusedHalf` says which half, `UnusedHalfLayer.tsx` how dark. Expect passing tests and three lines:
+
+```bash
+vp test run apps/web/src/pageColumn.logic.test.ts -t 'side chat next to a page'
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'darkens')
+grep -n '<UnusedHalfLayer' apps/web/src/components/ChatView.tsx apps/web/src/components/updatePage/ChatPages.tsx
+```
+
 <!-- list: Tabs and windows | The Updates list of a chat shows the sections of each page, and opens a page at the one you click -->
 
 **"you can have each entry showing the list of sections in each update" (2026-12-30).** In the "Updates" list at the

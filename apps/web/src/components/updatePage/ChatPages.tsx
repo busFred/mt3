@@ -35,6 +35,7 @@ import {
   type PageColumn,
   showColumnTab,
   sideChatTabId,
+  unusedHalf,
 } from "~/pageColumn.logic";
 import { useQuietThreadShell } from "~/state/entities";
 import { sessionUpdateRowsAtom } from "~/state/sessionUpdates";
@@ -43,6 +44,7 @@ import { paneWindowIdOf } from "~/threadPopoutStore";
 import { ChatTabStatusIcon } from "../ChatPaneHost";
 import { ChatPaneSlots } from "../ChatPaneTitleBar";
 import { startColumnPageDrag } from "../chat/threadContextDrag";
+import { UnusedHalfLayer } from "../chat/UnusedHalfLayer";
 import { needsYouSurfaceClassName } from "../sidebar/needsYouSurface";
 import { TabFrame, TabList, TabTitle } from "../TabFrame";
 import { ThreadRouteView } from "../ThreadRouteView";
@@ -210,7 +212,7 @@ export function ChatPages({
       style={style}
       className={cn(
         "flex min-h-0 min-w-0 flex-col bg-background outline-none",
-        isCover ? "absolute inset-0 z-30" : "shrink-0 border-s border-border",
+        isCover ? "absolute inset-0 z-30" : "relative shrink-0 border-s border-border",
       )}
     >
       <div
@@ -331,6 +333,7 @@ export function ChatPages({
           besideChat={isCover ? "covers" : "beside"}
         />
       )}
+      {!isCover && unusedHalf(column) === "side" ? <UnusedHalfLayer className="-start-px" /> : null}
     </div>
   );
 }
