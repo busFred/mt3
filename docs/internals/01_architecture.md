@@ -180,8 +180,8 @@ Agents keep pages about a session's topics for its owner
 ([`SessionUpdateService`](../../apps/server/src/sessionUpdates/SessionUpdateService.ts)), with
 `t3_update_write` and `t3_update_read`. Like drafts they are in no event and no projection.
 
-- What the owner does with a page stays the owner's: the order, what they opened, settling and deleting have
-  no tool, and their methods are refused to every session that is not an app's. A tool result lists pages by
+- What the owner does with a page stays the owner's: the order, what they opened, settling, archiving and
+  deleting have no tool, and their methods are refused to every session that is not an app's. A tool result lists pages by
   name, because any other order would tell agents the owner's.
 - A mark is a comparison of revisions, not a flag. An open page is read again with the `marksSince` of its
   first answer, so what was new when it was opened stays marked. "Mark unread" takes the last opening back.
@@ -192,6 +192,9 @@ Agents keep pages about a session's topics for its owner
 - Links are `t3-update://`, not `t3-thread://`: the phone apps read everything after the environment as a
   thread id.
 - Taking a section off a page also deletes its earlier versions.
+- An archived page is also a settled one, so an app that does not know the archive lists it under Settled, and
+  agents read `settled: true`. An older server opens a page without clearing `archived_at`; that is why the
+  time counts only when it is not before `settled_at`.
 
 ## Desktop process isolation
 

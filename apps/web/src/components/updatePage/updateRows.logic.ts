@@ -13,7 +13,9 @@ export function groupUpdateRows(rows: readonly SessionUpdateRow[], moved: MovedP
     moved !== null && moved.from === rows ? moved.open : rows.filter((row) => !row.isSettled);
   return {
     open,
-    settled: rows.filter((row) => row.isSettled),
+    settled: rows.filter((row) => row.isSettled && !row.isArchived),
+    /** Only the list of a chat's own pages has them. */
+    archived: rows.filter((row) => row.isArchived),
     /** How many the owner has not seen as they are. */
     unseen: open.filter((row) => row.mark !== null).length,
   };

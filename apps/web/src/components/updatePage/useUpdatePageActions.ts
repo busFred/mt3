@@ -12,9 +12,11 @@ import { getMessages, msg, useGT, type Msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { updatePageSurfaceId, useRightPanelStore } from "~/rightPanelStore";
+import { updatePageSurfaceId } from "~/pageColumn.logic";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { sessionUpdateEnvironment } from "~/state/sessionUpdates";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { loadedVscodeLayout } from "~/vscodeLayout";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 type Page = { readonly id: SessionUpdateId; readonly name: string };
@@ -40,17 +42,29 @@ async function reportFailure<A, E>(result: AtomCommandResult<A, E>, title: Msg |
   return false;
 }
 
-/** Puts an update page away as done, or takes it back. False when that failed. */
+/** Puts an update page away as done or in the archive, or takes it back. False when that failed. */
 export function useSettleUpdatePage() {
   const setSettled = useAtomCommand(sessionUpdateEnvironment.setSettled, { reportFailure: false });
   return async (
     { environmentId, threadId }: ScopedThreadRef,
     id: SessionUpdateId,
-    isSettled: boolean,
+    to: "open" | "settled" | "archived",
   ) =>
     reportFailure(
-      await setSettled({ environmentId, input: { threadId, id, isSettled } }),
-      isSettled ? msg("Could not settle the page") : msg("Could not open the page again"),
+      await setSettled({
+        environmentId,
+        input: {
+          threadId,
+          id,
+          isSettled: to !== "open",
+          ...(to === "archived" ? { isArchived: true } : {}),
+        },
+      }),
+      to === "open"
+        ? msg("Could not open the page again")
+        : to === "settled"
+          ? msg("Could not settle the page")
+          : msg("Could not archive the page"),
     );
 }
 
@@ -66,7 +80,8 @@ export function useUpdatePageActions({ environmentId, threadId }: ScopedThreadRe
   return {
     canChange,
     setSettled: ({ id }: Pick<Page, "id">, isSettled: boolean) =>
-      settle({ environmentId, threadId }, id, isSettled),
+      settle({ environmentId, threadId }, id, isSettled ? "settled" : "open"),
+    archive: ({ id }: Pick<Page, "id">) => settle({ environmentId, threadId }, id, "archived"),
     markUnread: async ({ id }: Pick<Page, "id">) =>
       reportFailure(
         await markUnread({ environmentId, input: { threadId, id } }),
@@ -106,6 +121,7 @@ export function useUpdatePageActions({ environmentId, threadId }: ScopedThreadRe
       if (removed) {
         const ref = { environmentId, threadId };
         useRightPanelStore.getState().closeSurface(ref, updatePageSurfaceId(id));
+        loadedVscodeLayout()?.closeUpdatePageInChats(ref, id);
       }
     },
   };

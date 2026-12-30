@@ -351,7 +351,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
     readsSteps ? sessionTaskStepsAtom(props.sessionKey) : noTaskStepsAtom,
   );
   const taskSteps = loadedSteps ?? NO_ITEMS;
-  const updateCount = useAtomValue(sessionUpdateRowsAtom(props.sessionKey), countRows);
+  const updateCount = useAtomValue(sessionUpdateRowsAtom(props.sessionKey), countListed);
   const nestedCount =
     updateCount +
     props.sectionThreadCount +
@@ -418,7 +418,8 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
   );
 }
 
-const countRows = (rows: readonly unknown[]) => rows.length;
+const countListed = (rows: readonly SessionUpdateRow[]) =>
+  rows.filter((row) => !row.isArchived).length;
 const progressOf = (steps: readonly SessionTaskStep[]): TodoProgress => ({
   done: steps.filter((step) => step.status === "completed").length,
   total: steps.length,

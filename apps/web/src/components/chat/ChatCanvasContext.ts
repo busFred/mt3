@@ -26,6 +26,8 @@ export const ChatCanvasContext = createContext<{
   detailsCardPlacement: ReturnType<typeof resolveThreadDetailsCardLayout>;
   /** Null before the canvas is measured and where the chat cannot split into columns. */
   columns?: ReturnType<typeof resolveChatCanvasModel>["columns"];
+  /** An update page has the last of the columns the chat asks for. */
+  isBesidePage?: boolean;
 } | null>(null);
 
 export const useChatCanvas = () => useContext(ChatCanvasContext);

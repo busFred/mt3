@@ -53,6 +53,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - The "New window" field is large and blue
 - A session's title bar has the same gray as the row above the message box
 - Closing the tab of a chat that waits only shrinks it to its icon
+- An update page stands in the last column of its chat, or in a tab or window of its own
 
 ## Workspaces
 

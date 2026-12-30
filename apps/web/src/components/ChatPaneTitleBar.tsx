@@ -8,6 +8,7 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { useClientSettings } from "../hooks/useSettings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "../lib/utils";
+import type { PageColumn } from "../pageColumn.logic";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -22,7 +23,12 @@ export const EMPTY_CHAT_PANE_ATOM = Atom.make(null);
 export const ChatPaneTabsSlot = createContext<HTMLElement | null>(null);
 
 /** Set for a chat shown in a group. The live chat takes shortcuts; only a focused one takes focus. */
-export const ChatPaneSlots = createContext<{ focused: boolean } | null>(null);
+export const ChatPaneSlots = createContext<{
+  focused: boolean;
+  visible: boolean;
+  /** The update pages its tab holds beside it. */
+  pages: PageColumn | null;
+} | null>(null);
 
 /**
  * The place of a group's tabs in the title bar: over the group. The groups end at the window's

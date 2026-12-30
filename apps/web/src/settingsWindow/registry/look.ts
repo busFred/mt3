@@ -360,6 +360,13 @@ export const LOOK_GROUP = {
               differs: "machine",
               keywords: [msg("chart graph plot bars lines report status page")],
             },
+            {
+              id: "update-page-click",
+              name: msg("Clicking an update page"),
+              help: msg("The page's own menu has both."),
+              differs: "computer",
+              keywords: [msg("updates report status page session column tab")],
+            },
           ],
         },
         {

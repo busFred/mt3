@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { DraftId } from "./composerDraftStore";
 import {
@@ -17,6 +18,7 @@ import {
   findPaneTabWindow,
   focusedChatPane,
   focusChatPane,
+  keepChatPages,
   keepPaneTabsUnique,
   lastFocusedChatTab,
   migrateV1ChatPaneLayout,
@@ -33,6 +35,7 @@ import {
   openSideChatTab,
   pinChatTab,
   placeToolTab,
+  readChatPages,
   reconcilePromotedChatPanes,
   rememberFocusedChat,
   rememberFocusedTools,
@@ -43,6 +46,7 @@ import {
   resizeChatPanes,
   rewriteChatThreadRef,
   savedPaneLayouts,
+  setChatPages,
   setWindowPaneLayout,
   shrinkPaneTab,
   splitChatPane,
@@ -53,6 +57,7 @@ import {
   type ToolTab,
 } from "./chatPaneLayout.logic";
 import { createMemoryStorage } from "./lib/storage";
+import { openColumnPage, type PageColumn } from "./pageColumn.logic";
 import type { ThreadRouteTarget } from "./threadRoutes";
 
 const server = (
@@ -597,6 +602,60 @@ describe("chat pane layout", () => {
     ]);
     const forgotten = closeWorkspaceWindows(closed, "w1", true);
     expect(show(openWorkspaceWindows(forgotten, "w1")).at(-1)).toEqual([[]]);
+  });
+
+  it("keeps a chat's pages with its tab in each space, over a restart, and drops them with it", () => {
+    const opened = openWorkspaceWindows(mainOnly, "w1");
+    const homeId = opened.windows[0]!.id;
+    const chats = setWindowPaneLayout(
+      opened,
+      homeId,
+      openChatTab(windowPaneLayout(opened, homeId), a, "pinned"),
+    );
+    const pages = (...names: string[]) =>
+      names.reduce<PageColumn | null>(
+        (column, name) => openColumnPage(column, { id: SessionUpdateId.make(name), name }),
+        null,
+      );
+    const held = (layouts: PaneLayouts, windowId: number) =>
+      readChatPages(layouts, windowId, a.threadRef)?.pages.map(({ id }) => id) ?? null;
+    const both = setChatPages(
+      setChatPages(chats, 0, a.threadRef, pages("one", "two")),
+      homeId,
+      a.threadRef,
+      pages("one"),
+    );
+    expect(keepChatPages(both)).toBe(both);
+    const reload = (layouts: PaneLayouts) =>
+      normalizePaneLayouts(JSON.parse(JSON.stringify(savedPaneLayouts(layouts))));
+    expect(readChatPages(reload(both), 0, a.threadRef)).toEqual(pages("one", "two"));
+
+    // A page with a tab of its own leaves the column of that space only.
+    const own = tool("update-page:one");
+    const moved = keepChatPages(
+      setWindowPaneLayout(both, 0, openChatTab(both.layout, own, "pinned")),
+    );
+    expect([held(moved, 0), held(moved, homeId)]).toEqual([["two"], ["one"]]);
+
+    // A window dragged out belongs to the same space, and a closed workspace keeps its pages.
+    const out = keepChatPages(openPaneWindow(both, a, null));
+    expect(held(out, out.windows.at(-1)!.id)).toEqual(["one", "two"]);
+    const closed = keepChatPages(closeWorkspaceWindows(both, "w1"));
+    const again = keepChatPages(openWorkspaceWindows(reload(closed), "w1"));
+    expect(held(again, again.windows[0]!.id)).toEqual(["one"]);
+
+    const without = keepChatPages(closePaneTabs(both, [a]));
+    expect(without.pageColumns).toEqual({});
+    const paneId = focusedChatPane(windowPaneLayout(opened, homeId))!.id;
+    const dragged = dropPaneTab(
+      setChatPages(opened, 0, a.threadRef, pages("two")),
+      a,
+      { paneId },
+      size,
+      0,
+    );
+    expect(held(keepChatPages(dragged), homeId)).toEqual(["two"]);
+    expect(held(keepChatPages(dragged), 0)).toBeNull();
   });
 
   it("leaves a waiting chat as a small tab until it is opened, also after a restart", () => {

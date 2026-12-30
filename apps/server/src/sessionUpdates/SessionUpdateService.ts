@@ -146,6 +146,7 @@ interface ListRow {
   readonly revision: number;
   readonly openedRevision: number;
   readonly settledAt: string | null;
+  readonly archived: number;
   readonly updatedAt: string;
 }
 
@@ -170,6 +171,7 @@ const toRow = (row: ListRow): SessionUpdateRow => ({
   name: row.name,
   mark: markSince(row.openedRevision, 1, row.revision),
   isSettled: row.settledAt !== null,
+  ...(row.archived === 1 ? { isArchived: true } : {}),
   updatedAt: row.updatedAt,
   revision: row.revision,
 });
@@ -313,7 +315,8 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<ThreadId>();
 
   const listColumns = sql`thread_id AS "threadId", update_id AS "id", name, revision,
-    opened_revision AS "openedRevision", settled_at AS "settledAt", updated_at AS "updatedAt"`;
+    opened_revision AS "openedRevision", settled_at AS "settledAt",
+    CASE WHEN archived_at >= settled_at THEN 1 ELSE 0 END AS "archived", updated_at AS "updatedAt"`;
   const pageColumns = sql`${listColumns}, title, sections_json AS "sectionsJson"`;
   const listOrder = sql`settled_at IS NOT NULL, settled_at DESC, position`;
 
@@ -463,14 +466,20 @@ const make = Effect.gen(function* () {
 
   const setSettled: SessionUpdateService["Service"]["setSettled"] = Effect.fn(
     "SessionUpdateService.setSettled",
-  )(({ threadId, id, isSettled }) =>
+  )(({ threadId, id, isSettled, isArchived }) =>
     changing(
       threadId,
       Effect.gen(function* () {
         const row = yield* pageOf(threadId, id);
-        if ((row.settledAt !== null) === isSettled) return { id };
-        const settledAt = isSettled ? DateTime.formatIso(yield* DateTime.now) : null;
-        yield* sql`UPDATE session_updates SET settled_at = ${settledAt} WHERE update_id = ${id}`;
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const settledAt = isSettled ? (row.settledAt ?? now) : null;
+        const archives = isSettled && (isArchived ?? row.archived === 1);
+        if (settledAt === row.settledAt && archives === (row.archived === 1)) return { id };
+        yield* sql`
+          UPDATE session_updates
+          SET settled_at = ${settledAt}, archived_at = ${archives ? now : null}
+          WHERE update_id = ${id}
+        `;
         return { id };
       }),
     ),
@@ -691,7 +700,7 @@ const make = Effect.gen(function* () {
           yield* sql`
             UPDATE session_updates
             SET title = ${title ?? row.title}, revision = ${revision}, settled_at = NULL,
-              updated_at = ${now}, sections_json = ${yield* encodeSections(after)}
+              archived_at = NULL, updated_at = ${now}, sections_json = ${yield* encodeSections(after)}
             WHERE update_id = ${row.id}
           `;
           return {

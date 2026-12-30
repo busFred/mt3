@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
@@ -8,36 +9,49 @@ import {
   canMoveToNewWindow,
   canOpenUpdatePageToSide,
   moveTabToNewWindow,
-  openUpdatePageTab,
+  openUpdatePage,
   readToolSurface,
   updatePageTab,
 } from "~/chatPaneActions";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { readLocalApi } from "~/localApi";
+import { archivesUpdatesAtom } from "~/state/sessionUpdates";
 import { paneWindowIdOf, threadPopoutsSupported } from "~/threadPopoutStore";
 import { useUpdatePageActions } from "./useUpdatePageActions";
 
-type UpdatePageMenuId = "side" | "window" | "settle" | "unread" | "copy" | "delete";
+type UpdatePageMenuId =
+  | "chat"
+  | "tab"
+  | "side"
+  | "window"
+  | "settle"
+  | "archive"
+  | "unread"
+  | "copy"
+  | "delete";
 
-/** The menu of an update page, for its row in the session list and for its tab. */
+/** The menu of an update page, for its row in a list and for its tab. */
 export function useUpdatePageMenu(threadRef: ScopedThreadRef) {
   const gt = useGT();
   const view = useOwnerWindow();
   const actions = useUpdatePageActions(threadRef);
-  /** A tab's own menu already offers the windows it can move to. */
-  const readMenu = (row: SessionUpdateRow, place: "list" | "tab") => {
+  const hasArchive = useAtomValue(archivesUpdatesAtom(threadRef.environmentId));
+  /** A tab leaves out where it is, and its own menu already offers the windows it can move to. */
+  const readMenu = (row: SessionUpdateRow, place: "list" | "tab" | "column") => {
     const tab = updatePageTab(threadRef, row.id);
     const windowId = paneWindowIdOf(view);
     const isOpen = readToolSurface(tab) !== null;
     const blocked = !actions.canChange;
     const items: ReadonlyArray<ContextMenuItem<UpdatePageMenuId>> = [
+      ...(place === "column" ? [] : [{ id: "chat" as const, label: gt`Open with session` }]),
+      ...(place === "tab" ? [] : [{ id: "tab" as const, label: gt`Open in new tab` }]),
       {
         id: "side",
         label: gt`Open to the side`,
         disabled: !canOpenUpdatePageToSide(tab, windowId),
       },
-      ...(place === "list" && threadPopoutsSupported
+      ...(place !== "tab" && threadPopoutsSupported
         ? [
             {
               id: "window" as const,
@@ -54,6 +68,15 @@ export function useUpdatePageMenu(threadRef: ScopedThreadRef) {
         separatorBefore: true,
         disabled: blocked,
       },
+      ...(row.isSettled && !row.isArchived && hasArchive
+        ? [
+            {
+              id: "archive" as const,
+              label: gt({ context: "verb, put the settled page in the archive" })`Archive`,
+              disabled: blocked,
+            },
+          ]
+        : []),
       {
         id: "unread",
         label: gt`Mark unread`,
@@ -70,15 +93,22 @@ export function useUpdatePageMenu(threadRef: ScopedThreadRef) {
     ];
     const run = (id: UpdatePageMenuId) => {
       switch (id) {
+        case "chat":
+        case "tab":
+          openUpdatePage(threadRef, row, "kept", windowId, id);
+          break;
         case "side":
-          openUpdatePageTab(threadRef, row, "side", windowId);
+          openUpdatePage(threadRef, row, "side", windowId);
           break;
         case "window":
-          if (!isOpen) openUpdatePageTab(threadRef, row, "kept", windowId);
+          if (!isOpen) openUpdatePage(threadRef, row, "kept", windowId, "tab");
           moveTabToNewWindow(tab);
           break;
         case "settle":
           void actions.setSettled(row, !row.isSettled);
+          break;
+        case "archive":
+          void actions.archive(row);
           break;
         case "unread":
           void actions.markUnread(row);

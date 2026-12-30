@@ -1,5 +1,6 @@
 import {
   CHAT_LINE_WIDTH_STEP,
+  MAX_CHAT_COLUMNS,
   MAX_CHAT_LINE_WIDTH,
   MIN_CHAT_LINE_WIDTH,
   type ChatColumnsButtonScope,
@@ -20,6 +21,7 @@ import {
   resetOwnChatColumns,
   setEveryChatColumns,
   setOwnChatColumns,
+  useChatColumnsRequest,
   useHasOwnChatColumns,
 } from "./chatColumnsStore";
 import { useComposerMenuProps } from "./composerEventScope";
@@ -54,6 +56,7 @@ export function ChatColumnsControl() {
     <ColumnsControl
       columns={canvas.columns}
       chatKey={chatKey}
+      isBesidePage={canvas.isBesidePage}
       popupProps={{ ...menuProps, side: "top" }}
     />
   );
@@ -64,16 +67,20 @@ export function ColumnsControl({
   columns,
   chatKey,
   page,
+  isBesidePage = false,
   popupProps,
 }: {
   readonly columns: ChatColumns & { readonly request: ChatColumnsRequest };
   readonly chatKey: string;
   /** An update page follows its session's chat, by key, and a file the settings. */
   readonly page?: { readonly follows: string | null };
+  /** An update page has the last of the chat's columns, which these numbers leave out. */
+  readonly isBesidePage?: boolean | undefined;
   readonly popupProps?: ComponentProps<typeof PopoverPopup>;
 }) {
   const gt = useGT();
   const hasOwn = useHasOwnChatColumns(chatKey);
+  const chosen = useChatColumnsRequest(chatKey, page?.follows).columns;
   const defaultScope = useClientSettings((settings) => settings.chatColumnsButtonScope);
   const [pickedScope, setPickedScope] = useState<ChatColumnsButtonScope | null>(null);
   // What a short chat does not fill yet still counts as chosen.
@@ -84,9 +91,11 @@ export function ColumnsControl({
   const scope = page ? "tab" : (pickedScope ?? defaultScope);
   const change = (next: { readonly columns?: number; readonly lineWidth?: number }) => {
     const choice = {
-      columns: request.columns,
-      lineWidth: request.lineWidth,
-      ...next,
+      columns:
+        next.columns === undefined
+          ? chosen
+          : Math.min(MAX_CHAT_COLUMNS, next.columns + (isBesidePage ? 1 : 0)),
+      lineWidth: next.lineWidth ?? request.lineWidth,
       fit: next.columns === undefined && request.fit,
     };
     if (scope === "tab") setOwnChatColumns(chatKey, choice, page?.follows);

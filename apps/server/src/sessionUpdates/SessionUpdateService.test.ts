@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -164,6 +165,47 @@ it.effect("keeps the owner's order and settling, and shows agents none of the or
       (yield* updates.open({ threadId, id: b }).pipe(Effect.flip)).reason,
       "missing",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a page in the archive until it is opened again, also by an older server", () =>
+  Effect.gen(function* () {
+    const updates = yield* SessionUpdateService.SessionUpdateService;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = yield* createThread("archive");
+    const { id } = yield* updates.write(threadId, page("Topic", { Answer: "1" }));
+    const state = Effect.map(rowsOf(threadId), ([row]) =>
+      row?.isArchived ? "archived" : row?.isSettled ? "settled" : "open",
+    );
+    const settle = (isSettled: boolean, isArchived?: boolean) =>
+      Effect.andThen(
+        updates.setSettled({
+          threadId,
+          id,
+          isSettled,
+          ...(isArchived === undefined ? {} : { isArchived }),
+        }),
+        TestClock.adjust("1 hour"),
+      );
+    yield* settle(true);
+    assert.strictEqual(yield* state, "settled");
+    yield* settle(true, true);
+    assert.strictEqual(yield* state, "archived");
+    // An app that knows no archive settles it as before.
+    yield* settle(true);
+    assert.strictEqual(yield* state, "archived");
+    assert.isTrue((yield* updates.read(threadId, "Topic")).isSettled);
+    yield* settle(false);
+    assert.strictEqual(yield* state, "open");
+
+    yield* settle(true, true);
+    assert.isTrue((yield* updates.write(threadId, page("Topic", { Answer: "2" }))).isReopened);
+    assert.strictEqual(yield* state, "open");
+
+    yield* settle(true, true);
+    yield* sql`UPDATE session_updates SET settled_at = NULL WHERE update_id = ${id}`;
+    yield* settle(true);
+    assert.strictEqual(yield* state, "settled");
   }).pipe(Effect.provide(layer)),
 );
 

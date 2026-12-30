@@ -3,6 +3,8 @@ import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/enviro
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
+import type { UpdatePageClick } from "@t3tools/contracts/settings";
 import { getMessages, msg } from "gt-react";
 import {
   activeChatTab,
@@ -44,11 +46,13 @@ import {
   paneTabWindows,
   pinChatTab,
   placeToolTab,
+  readChatPages,
   reconcilePromotedChatPanes,
   removeChatPane,
   removeChatTab,
   reopenPaneTab,
   resolvePromotedChatTarget,
+  setChatPages,
   setWindowPaneLayout,
   shrinkPaneTab,
   splitChatPane,
@@ -84,12 +88,17 @@ import {
   type ListTabKind,
 } from "./listTabs";
 import { isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
+import {
+  closeColumnPage,
+  openColumnPage,
+  type PageColumn,
+  updatePageSurfaceId,
+} from "./pageColumn.logic";
 import { readThreadPreviewState } from "./previewStateStore";
 import {
   type FileTabMode,
   type RightPanelSurface,
   selectThreadRightPanelState,
-  updatePageSurfaceId,
   useRightPanelStore,
 } from "./rightPanelStore";
 import { mSource as m } from "gt-react";
@@ -452,6 +461,11 @@ export function openListTab(
   return mainRouter ? showPaneTab(mainRouter, tab, { windowId }) : Promise.resolve();
 }
 
+interface OpenedPage {
+  readonly id: SessionUpdateId;
+  readonly name: string | undefined;
+}
+
 /** How a click opens an update page: as a preview, to stay, or in a group beside the one in use. */
 export type UpdatePageOpenMode = FileTabMode | "side";
 
@@ -471,10 +485,150 @@ function paneToTheSide(tab: ToolTab, windowId: number): number | null {
   return split.focusedPaneId;
 }
 
-/** Opens an update page in `windowId`, or shows it where the window's space has it. */
+/**
+ * Opens an update page where `place` or else the setting has it: beside its chat or in a tab of its
+ * own. To the side is always a tab.
+ */
+export function openUpdatePage(
+  threadRef: ScopedThreadRef,
+  page: OpenedPage,
+  mode: UpdatePageOpenMode,
+  windowId = paneWindowInUse(),
+  place: UpdatePageClick = getClientSettings().updatePageClick,
+) {
+  if (mode === "side" || place === "tab") openUpdatePageTab(threadRef, page, mode, windowId);
+  else openUpdatePageInChat(threadRef, page, { mode, windowId });
+}
+
+/** The window that has the chat of these pages open, for someone in the window `from`. */
+const chatPagesWindow = (threadRef: ScopedThreadRef, from: number) =>
+  findPaneTabWindow(currentPaneLayouts(), { kind: "server", threadRef }, from);
+
+/**
+ * Shows an update page in its chat's column, where the chat is or else in `windowId`. It leaves the
+ * tab it has in that space.
+ */
+export function openUpdatePageInChat(
+  threadRef: ScopedThreadRef,
+  page: OpenedPage,
+  {
+    mode = "kept",
+    windowId: from = paneWindowInUse(),
+    index,
+  }: { readonly mode?: FileTabMode; readonly windowId?: number; readonly index?: number } = {},
+) {
+  if (!mainRouter) return;
+  const chat: PaneTab = { kind: "server", threadRef };
+  const open = chatPagesWindow(threadRef, from);
+  const windowId = open ?? from;
+  if (open === undefined)
+    updateChatPaneLayout(
+      (layout) =>
+        openChatPaneTarget(reconciled(layout), chat, mode === "preview" ? "preview" : "pinned"),
+      windowId,
+    );
+  const own = updatePageTab(threadRef, page.id);
+  const surface = readToolSurface(own);
+  let hadTab = false;
+  updatePaneLayouts(() => {
+    const layouts = currentPaneLayouts();
+    const space = paneWindowSpace(layouts, windowId);
+    const windowIds = paneTabWindows(layouts, own).filter(
+      (id) => paneWindowSpace(layouts, id) === space,
+    );
+    hadTab = windowIds.length > 0;
+    return setChatPages(
+      closePaneTabIn(layouts, own, windowIds),
+      windowId,
+      threadRef,
+      openColumnPage(readChatPages(layouts, windowId, threadRef), page, {
+        preview: mode === "preview" && !hadTab,
+        ...(index === undefined ? {} : { index }),
+      }),
+    );
+  });
+  if (hadTab && surface !== null) {
+    useRightPanelStore.getState().closeSurface(threadRef, surface.id);
+    // It did not close, so nothing is there to open again.
+    if (surface.kind === "update-page")
+      useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef, surface });
+  }
+  void showPaneTab(mainRouter, chat, { windowId, takeFocus: windowId !== from });
+}
+
+/** Changes the pages beside a chat; null closes the column. */
+export function updateChatPages(
+  threadRef: ScopedThreadRef,
+  windowId: number,
+  update: (column: PageColumn) => PageColumn | null,
+) {
+  updatePaneLayouts((layouts) => {
+    const column = readChatPages(layouts, windowId, threadRef);
+    return column === null ? layouts : setChatPages(layouts, windowId, threadRef, update(column));
+  });
+}
+
+/** Closes an update page beside its chat in every window, as when it was deleted. */
+export function closeUpdatePageInChats(threadRef: ScopedThreadRef, pageId: string) {
+  for (const windowId of paneWindowIds(useChatPaneStore.getState()))
+    updateChatPages(threadRef, windowId, (column) => closeColumnPage(column, pageId));
+}
+
+/** The pages beside a chat, for the window that shows it. */
+export const chatPagesIn = (windowId: number, threadRef: ScopedThreadRef): PageColumn | null =>
+  readChatPages(useChatPaneStore.getState(), windowId, threadRef);
+
+/** Makes a page of a chat's column a tab of `paneId`, ready to be moved from there. */
+function takePageFromChat({ threadRef, surfaceId }: ToolTab, from: number, paneId: number) {
+  const page = chatPagesIn(from, threadRef)?.pages.find(
+    ({ id }) => updatePageSurfaceId(id) === surfaceId,
+  );
+  if (page === undefined) return false;
+  openInPane(paneId, threadRef, () =>
+    useRightPanelStore.getState().openUpdatePage(threadRef, page),
+  );
+  // It can be in another space, which leaves the column as it is.
+  updateChatPages(threadRef, from, (column) => closeColumnPage(column, page.id));
+  return true;
+}
+
+/** Puts a page of a chat's column where it was dropped, as a tab. */
+export function dropColumnPage(tab: ToolTab, from: number, drop: ChatPaneDrop) {
+  if (!hasRoomForDrop(tab, drop)) {
+    reportSplitUnavailable();
+    return;
+  }
+  if (takePageFromChat(tab, from, drop.paneId)) dropChatPaneTab(tab, drop);
+}
+
+/** Gives a page of a chat's column a window of its own. */
+export function moveColumnPageToNewWindow(
+  tab: ToolTab,
+  from: number,
+  at: { readonly x: number; readonly y: number } | null = null,
+) {
+  const paneId = paneIdInUse(from);
+  if (paneId !== null && takePageFromChat(tab, from, paneId)) moveTabToNewWindow(tab, at);
+}
+
+/** Puts a dragged page back beside its chat, before the page at `index`. */
+export function dropPageInChat(tab: ToolTab, windowId: number, index: number | undefined) {
+  const { threadRef } = tab;
+  const surface = readToolSurface(tab);
+  const page =
+    surface?.kind === "update-page"
+      ? { id: surface.pageId, name: surface.name }
+      : chatPagesIn(windowId, threadRef)?.pages.find(
+          ({ id }) => updatePageSurfaceId(id) === tab.surfaceId,
+        );
+  if (page)
+    openUpdatePageInChat(threadRef, page, { windowId, ...(index === undefined ? {} : { index }) });
+}
+
+/** Opens an update page in a tab in `windowId`, or shows the one the window's space has. */
 export function openUpdatePageTab(
   threadRef: ScopedThreadRef,
-  page: Parameters<ReturnType<typeof useRightPanelStore.getState>["openUpdatePage"]>[1],
+  page: OpenedPage,
   mode: UpdatePageOpenMode,
   windowId = paneWindowInUse(),
 ) {
@@ -527,10 +681,14 @@ export const updatePageInFront = (windowId: number, threadRef: ScopedThreadRef, 
   focusedChatPane(windowPaneLayout(useChatPaneStore.getState(), windowId))?.activeTabKey ===
   chatTabKey(updatePageTab(threadRef, pageId));
 
-/** The update page the group in use of a window shows, or null. */
+/** The update page the group in use of a window shows, also beside its chat, or null. */
 export function frontUpdatePage(windowId: number) {
   const active = focusedChatPane(windowPaneLayout(useChatPaneStore.getState(), windowId));
   const tab = active?.tabs.find((entry) => chatTabKey(entry) === active.activeTabKey);
+  if (tab?.kind === "server") {
+    const pages = chatPagesIn(windowId, tab.threadRef);
+    return pages && !pages.isBehind ? { threadRef: tab.threadRef, pageId: pages.shownId } : null;
+  }
   const surface = tab?.kind === "tool" ? readToolSurface(tab) : null;
   return tab?.kind === "tool" && surface?.kind === "update-page"
     ? { threadRef: tab.threadRef, pageId: surface.pageId }

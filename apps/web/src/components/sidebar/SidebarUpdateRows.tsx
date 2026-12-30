@@ -3,7 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
 import { type MouseEvent, useState, useSyncExternalStore } from "react";
 
-import { openUpdatePageTab, subscribeChatPanes, updatePageInFront } from "~/chatPaneActions";
+import { openUpdatePage, subscribeChatPanes, updatePageInFront } from "~/chatPaneActions";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
@@ -98,7 +98,7 @@ export function SidebarUpdateRow({
     event.preventDefault();
     if (isMobile) setOpenMobile(false);
     const keep = event.metaKey || event.ctrlKey || event.button === 1 || event.type === "dblclick";
-    openUpdatePageTab(threadRef, row, event.altKey ? "side" : keep ? "kept" : "preview", windowId);
+    openUpdatePage(threadRef, row, event.altKey ? "side" : keep ? "kept" : "preview", windowId);
   };
   return (
     <div {...(onMove ? { [ROW]: row.id } : {})} className="data-[pin-lifted]:opacity-35">

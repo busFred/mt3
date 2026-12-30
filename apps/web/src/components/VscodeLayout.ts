@@ -8,6 +8,8 @@ export {
   SidebarSessionControls,
   SidebarSessionFamily,
 } from "./sidebar/SidebarSessionChildren";
+export { ChatPages, PageDropSpot } from "./updatePage/ChatPages";
+export { ChatUpdatesButton } from "./updatePage/ChatUpdates";
 export { FrameBarHandle } from "./frameBar/FrameBarHandle";
 export { FrameBarProvider } from "./frameBar/FrameBarProvider";
 export { FrameBarRow } from "./frameBar/FrameBarRow";
@@ -42,7 +44,12 @@ export {
   openInPane,
   openListTab,
   openMachineTerminal,
-  openUpdatePageTab,
+  openUpdatePage,
+  openUpdatePageInChat,
+  closeUpdatePageInChats,
+  dropColumnPage,
+  dropPageInChat,
+  moveColumnPageToNewWindow,
   paneIdInUse,
   setTerminalBarOpen,
   showChatInSpace,

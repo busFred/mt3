@@ -37,7 +37,11 @@ import {
   type SessionDraftSaveInput,
   type SessionDraftSetTimeInput,
 } from "@t3tools/contracts/sessionDrafts";
-import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  type ClientSettings,
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+} from "@t3tools/contracts/settings";
 import type { SettingsSecretCopyInput } from "@t3tools/contracts/settingsSecretCopy";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import {
@@ -60,7 +64,11 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  updateClientSettings,
+} from "~/hooks/useSettings";
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -4127,8 +4135,13 @@ it("lists the servers, tasks and to-do list of a session on another machine that
 });
 
 /** The VS Code layout with one session whose pages are open in the session list. */
-async function openUpdates(name: string, rows: ReadonlyArray<ReturnType<typeof updateRow>>) {
+async function openUpdates(
+  name: string,
+  rows: ReadonlyArray<ReturnType<typeof updateRow>>,
+  settings: Partial<ClientSettings> = {},
+) {
   await page.viewport(1400, 900);
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
   await using stack = new AsyncDisposableStack();
   const thread = threadWithHistory(name, 1);
   stack.use(installFakeEnvironment([thread], { sessionUpdates: true }));
@@ -4137,10 +4150,11 @@ async function openUpdates(name: string, rows: ReadonlyArray<ReturnType<typeof u
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    ...settings,
   });
   const { router } = stack.use(await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`));
   await userEvent.click(page.getByRole("button", { name: /Show items/ }));
-  const heading = page.getByRole("button", { name: /^Updates/ });
+  const heading = page.getByRole("button", { name: /^Updates/ }).first();
   const list = () =>
     Array.from(
       document.querySelectorAll(`[data-sidebar-parent$=":group:updates"]`),
@@ -4188,10 +4202,60 @@ it("lists a session's update pages, settles one, opens it again and puts back a 
   expect(app.list()).toEqual(["Start time", "changedMemory"]);
 });
 
+it("puts a page in the last column of its chat, beside one column, and over a narrow chat", async () => {
+  using _styles = appStyles();
+  const memory = updateRow("Memory");
+  await using app = await openUpdates("updates-beside", [
+    memory,
+    updateRow("Old laptops", { isSettled: true }),
+  ]);
+  app.updates.pages.set(memory.id, { sections: [updateSection("Result", "It uses less.")] });
+  const chat = () => document.querySelector<HTMLElement>("[data-chat-canvas]")!;
+  const column = () => document.querySelector<HTMLElement>("[data-chat-pages]");
+  const columns = () =>
+    page
+      .getByRole("button", { name: /^Columns and line width|columns, .* fits? here/ })
+      .element()
+      .textContent?.split(" ")[0];
+  const text = page.getByText("It uses less.");
+  await userEvent.click(app.heading);
+  await userEvent.click(page.getByRole("button", { name: /Memory$/ }));
+  await expect.element(text).toBeVisible();
+  expect(Math.abs(chat().offsetWidth - column()!.offsetWidth)).toBeLessThan(2);
+  expect(columns()).toBe("1");
+  await userEvent.click(page.getByRole("button", { name: "Close the column" }));
+  await expect.element(text).not.toBeInTheDocument();
+
+  await page.viewport(2100, 900);
+  await updateClientSettings({ chatColumns: 3 });
+  await vi.waitFor(() => expect(columns()).toBe("3"));
+  const updates = page.getByRole("button", { name: /^Updates/ }).last();
+  await userEvent.click(updates);
+  const list = page.getByRole("dialog", { name: "Updates" });
+  await userEvent.click(list.getByRole("button", { name: /Memory$/ }));
+  await expect.element(text).toBeVisible();
+  await vi.waitFor(() => expect(columns()).toBe("2"));
+  expect(column()!.offsetWidth * 2).toBeCloseTo(chat().offsetWidth, -1);
+  expect(getClientSettings().chatColumns).toBe(3);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(list).not.toBeInTheDocument();
+
+  await page.viewport(900, 900);
+  await vi.waitFor(() => expect(column()?.offsetWidth).toBe(chat().offsetWidth));
+  expect(chat().inert).toBe(true);
+  await userEvent.click(updates);
+  await expect.element(text).not.toBeInTheDocument();
+  expect(chat().inert).toBe(false);
+  await userEvent.click(updates);
+  await expect.element(text).toBeVisible();
+});
+
 it("opens an update page again when it changes on screen, keeping its marks, and not in the background", async () => {
   const start = updateRow("Start time", { mark: "changed", revision: 3 });
   const memory = updateRow("Memory");
-  await using app = await openUpdates("updates-page", [start, memory]);
+  await using app = await openUpdates("updates-page", [start, memory], {
+    updatePageClick: "tab",
+  });
   const { updates } = app;
   const change = (revision: number, text: string) => {
     updates.pages.set(start.id, {

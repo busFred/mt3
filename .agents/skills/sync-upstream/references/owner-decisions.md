@@ -1943,7 +1943,7 @@ vp test run apps/server/src/auth/RpcAuthorization.test.ts -t 'update pages'
 
 **Update pages are read as tabs.** In the VS Code-like layout "Updates" is the first group under a session,
 with a square neutral "new" or "changed" on a page until it is opened, and nothing opens by itself. A page
-opens beside chats and files as a tab of its own kind, never as an HTML render: contents, marked sections,
+opens beside its chat or as a tab of its own kind, never as an HTML render: contents, marked sections,
 earlier versions, and Settle. Its links open it from answers, messages and pages; upstream's layout has no
 group, but a link opens the page in the side panel. Expect passing tests:
 
@@ -2151,6 +2151,28 @@ agent made. Expect three files and passing tests:
 grep -rlE '= usePageColumns\(' apps/web/src/components/updatePage apps/web/src/components/files
 vp test run apps/web/src/components/pageColumns/pageColumns.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/pageColumns/pageColumnsController.browser.test.ts)
+```
+
+<!-- list: Tabs and windows | An update page stands in the last column of its chat, or in a tab or window of its own -->
+
+**2026-12-29: "have some way of sharing one of its column to switch between update pages associated with that
+session"** (approved as pictures). In the VS Code-like layout a page opens at the right of its session's chat,
+in a column with a tab bar "just like session tab bar". The column takes the chat's last one; a chat with one
+column gets a second, and in a narrow chat the page covers it and "Updates" switches. The message box stays
+under the chat, so a question goes to the right session. "Updates" in the chat's title bar opens a small list
+that starts with the open pages, without a title. "Settled" and "Archive" are bars at its bottom like "Needs
+attention", but in the lighter gray of a project, and closed at first. **Archive** is new, for settled pages: only in
+that list, and "Open again" or an agent's change takes a page back; agents have no tool for it, as for settling.
+A page is in one place per window space. It leaves the column by the arrow, its menu or dragging, and comes back
+with "Back to its chat" or by dragging its tab onto the right half of its chat. **Settings > Look > Chat >
+Clicking an update page** is "Open with its chat" or "Open in new tab"; the page's menu always has both. Expect
+passing tests:
+
+```bash
+vp test run apps/web/src/pageColumn.logic.test.ts
+vp test run apps/web/src/chatPaneLayout.logic.test.ts -t "a chat's pages"
+vp test run apps/server/src/sessionUpdates/SessionUpdateService.test.ts -t 'archive'
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'last column of its chat')
 ```
 
 When the owner decides something new like this, add it here in the same commit.

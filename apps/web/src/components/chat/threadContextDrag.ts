@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -40,6 +41,8 @@ export function useThreadContextDrop(
 
 const DROP_TARGET_ATTRIBUTE = "data-thread-context-drop";
 const DROP_OVER_ATTRIBUTE = "data-thread-context-over";
+/** On the room of a chat and the pages beside it, with the chat's key. */
+export const CHAT_PAGES_AREA_ATTRIBUTE = "data-chat-pages-area";
 export const NEW_WINDOW_SPOT_ATTRIBUTE = "data-new-window-spot";
 
 export interface ThreadContextDragGhost {
@@ -47,12 +50,16 @@ export interface ThreadContextDragGhost {
   readonly y: number;
   readonly title: string;
   readonly count: number;
+  /** The dragged tab, or null for chats on their way to a message box. */
+  readonly tab: PaneTab | null;
   /** The window it is drawn in, which is the one under the pointer. */
   readonly view: Window;
   /** The spot that gives a dragged tab its own window; null when the tab cannot have one. */
   readonly newWindowSpot: "shown" | "over" | null;
   /** The window's terminal bar, or where it will be, while it can take the dragged terminal. */
   readonly terminalBar: TerminalBarSpot | null;
+  /** The chat, by key, that takes the dragged page back beside it. */
+  readonly pageDropKey: string | null;
 }
 
 interface TerminalBarSpot {
@@ -77,16 +84,26 @@ function setGhost(next: ThreadContextDragGhost | null) {
   for (const listener of listeners) listener();
 }
 
+const subscribeGhost = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
 export function useThreadContextDragGhost(): ThreadContextDragGhost | null {
   return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribeGhost,
     () => ghost,
     () => null,
   );
 }
+
+/** The name of the page that a drag would put beside this chat, or null. */
+export const usePageDropTitle = (threadKey: string, view: Window): string | null =>
+  useSyncExternalStore(
+    subscribeGhost,
+    () => (ghost?.view === view && ghost.pageDropKey === threadKey ? ghost.title : null),
+    () => null,
+  );
 
 type Point = { readonly x: number; readonly y: number };
 type DropMarker = { element: HTMLElement; attribute: string; value: string };
@@ -94,10 +111,12 @@ type DropTarget =
   | { marker: DropMarker; pane: ChatPaneDrop }
   | { marker: DropMarker; composer: HTMLElement }
   /** The window's terminal bar, whose spot marks itself. */
-  | { marker: null; terminalBar: number };
+  | { marker: null; terminalBar: number }
+  /** The pages beside a chat: a place between their tabs, or the column, which marks itself. */
+  | { marker: DropMarker | null; chatPages: { readonly index?: number } | "stays" };
 
-/** Where a drag starts: the tabs of a group, the session list, or a window's terminal bar. */
-type DragOrigin = "tabs" | "list" | "drawer";
+/** Where a drag starts: a group's or a chat's own tabs, the session list, or a terminal bar. */
+type DragOrigin = "tabs" | "column" | "list" | "drawer";
 
 let over: DropMarker | null = null;
 
@@ -221,6 +240,54 @@ function terminalBarFor(tab: PaneTab | null, point: WindowPoint): TerminalBarSpo
   return { left, top, width, height, over };
 }
 
+/** The tab of a bar that a drop goes before, or after for the last one. */
+function findTabPlace(bar: HTMLElement, x: number) {
+  const tabs = Array.from(bar.querySelectorAll<HTMLElement>("[data-chat-pane-tab]"));
+  const rtl = getComputedStyle(bar).direction === "rtl";
+  const index = tabs.findIndex((tab) => {
+    const { left, width } = tab.getBoundingClientRect();
+    return rtl ? x > left + width / 2 : x < left + width / 2;
+  });
+  const beside = index === -1 ? tabs.at(-1) : tabs[index];
+  if (!beside) return null;
+  return {
+    index: index === -1 ? tabs.length : index,
+    marker: {
+      element: beside,
+      attribute: "data-chat-pane-insert",
+      value: index === -1 ? "after" : "before",
+    },
+  };
+}
+
+/** A page goes back to its own chat: onto the pages beside it, or else over the chat's end half. */
+function findChatPagesTarget(
+  { x }: WindowPoint,
+  element: Element | undefined,
+  tab: PaneTab | null,
+  origin: DragOrigin,
+): DropTarget | null {
+  if (tab?.kind !== "tool" || !tab.surfaceId.startsWith("update-page:")) return null;
+  const area = element?.closest<HTMLElement>(`[${CHAT_PAGES_AREA_ATTRIBUTE}]`);
+  if (
+    area?.getAttribute(CHAT_PAGES_AREA_ATTRIBUTE) !== scopedThreadKey(tab.threadRef) ||
+    area.closest("[inert]")
+  )
+    return null;
+  const column = element?.closest<HTMLElement>("[data-chat-pages]");
+  if (column) {
+    const bar = element?.closest<HTMLElement>("[data-chat-pane-tab-bar]");
+    const place = bar ? findTabPlace(bar, x) : null;
+    if (place) return { marker: place.marker, chatPages: { index: place.index } };
+    return { marker: null, chatPages: origin === "column" ? "stays" : {} };
+  }
+  if (area.querySelector("[data-chat-pages]")) return null;
+  const { left, width } = area.getBoundingClientRect();
+  const isEnd =
+    getComputedStyle(area).direction === "rtl" ? x < left + width / 2 : x > left + width / 2;
+  return isEnd ? { marker: null, chatPages: {} } : null;
+}
+
 function findDropTarget(
   point: WindowPoint,
   /** What a group would open, when it takes the drag. */
@@ -233,6 +300,8 @@ function findDropTarget(
   const element = point.view.document
     .elementsFromPoint(point.x, point.y)
     .find((entry) => entry.closest("[data-preview-viewport]") === null);
+  const chatPages = findChatPagesTarget(point, element, tab, origin);
+  if (chatPages) return chatPages;
   const composer =
     origin === "list" ? element?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) : null;
   const composerDrop = composer
@@ -250,23 +319,8 @@ function findDropTarget(
   if (!pane || pane.closest("[inert]")) return composerDrop;
   const paneId = Number(pane.dataset.chatPane);
   if (tabBar) {
-    const tabs = Array.from(tabBar.querySelectorAll<HTMLElement>("[data-chat-pane-tab]"));
-    const rtl = getComputedStyle(tabBar).direction === "rtl";
-    const index = tabs.findIndex((tab) => {
-      const { left, width } = tab.getBoundingClientRect();
-      return rtl ? point.x > left + width / 2 : point.x < left + width / 2;
-    });
-    const beside = index === -1 ? tabs.at(-1) : tabs[index];
-    if (beside) {
-      return {
-        pane: { paneId, index: index === -1 ? tabs.length : index },
-        marker: {
-          element: beside,
-          attribute: "data-chat-pane-insert",
-          value: index === -1 ? "after" : "before",
-        },
-      };
-    }
+    const place = findTabPlace(tabBar, point.x);
+    if (place) return { pane: { paneId, index: place.index }, marker: place.marker };
     return {
       pane: { paneId },
       marker: { element: pane, attribute: "data-chat-pane-drop", value: "center" },
@@ -306,7 +360,22 @@ function moveDrag(
     "pane" in target &&
     loadedVscodeLayout()?.hasRoomForDrop(tab, target.pane) === false;
   setDropMarker(refused ? null : (target?.marker ?? null));
-  setGhost({ x: point.x, y: point.y, view: point.view, newWindowSpot, terminalBar, ...label });
+  const takesPage =
+    tab?.kind === "tool" &&
+    target !== null &&
+    "chatPages" in target &&
+    target.chatPages !== "stays" &&
+    target.chatPages.index === undefined;
+  setGhost({
+    x: point.x,
+    y: point.y,
+    tab,
+    view: point.view,
+    newWindowSpot,
+    terminalBar,
+    pageDropKey: takesPage ? scopedThreadKey(tab.threadRef) : null,
+    ...label,
+  });
 }
 
 export function moveThreadContextDrag(
@@ -363,10 +432,11 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
   const mainShown = source === window || window.desktopBridge?.isMainWindowShown?.() !== false;
   const from = paneWindowIdOf(source);
   const staysInMain = layout?.staysInMainWindow(target) === true;
-  // A terminal of a bar is no tab yet, which the layout would ask for.
+  // A terminal of a bar and a page beside its chat are no tabs yet, which the layout would ask for.
   const canHaveWindow =
-    (origin === "drawer" ? threadPopoutsSupported : layout?.canMoveToNewWindow(target) === true) &&
-    !staysInMain;
+    (origin === "drawer" || origin === "column"
+      ? threadPopoutsSupported
+      : layout?.canMoveToNewWindow(target) === true) && !staysInMain;
   const isShown = (view: Window) => (view === window ? mainShown : !view.document.hidden);
   const dropIn = (point: WindowPoint) => {
     if (origin === "list" && target.kind === "server")
@@ -375,15 +445,21 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
     if (drop && "pane" in drop) {
       if (origin === "drawer" && target.kind === "tool")
         layout?.dropDrawerTerminal(target, drop.pane);
+      else if (origin === "column" && target.kind === "tool")
+        layout?.dropColumnPage(target, from, drop.pane);
       else layout?.dropChatPaneTab(target, drop.pane, from);
     } else if (drop && "terminalBar" in drop && isTerminalTab(target))
       layout?.moveTerminalToBar(target, drop.terminalBar);
+    else if (drop && "chatPages" in drop && drop.chatPages !== "stays" && target.kind === "tool")
+      layout?.dropPageInChat(target, paneWindowIdOf(point.view), drop.chatPages.index);
     return true;
   };
   const moveToNewWindow = (at: Point) => {
     const place = layout?.windowPositionsKnown() === false ? null : at;
     if (origin === "drawer" && target.kind === "tool")
       layout?.moveDrawerTerminalToNewWindow(target, place);
+    else if (origin === "column" && target.kind === "tool")
+      layout?.moveColumnPageToNewWindow(target, from, place);
     else layout?.moveTabToNewWindow(target, place);
   };
   const dropOutside = (point: SensorPoint) =>
@@ -401,9 +477,11 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
         setGhost({
           x: point.x,
           y: point.y,
+          tab: target,
           view: source,
           newWindowSpot: spot,
           terminalBar: null,
+          pageDropKey: null,
           ...label,
         });
       }
@@ -464,6 +542,10 @@ export function startChatPaneTabDrag(event: PointerEvent, target: PaneTab, title
 
 export function startDrawerTerminalDrag(event: PointerEvent, target: ToolTab, title: string) {
   startTabDrag(event, target, title, "drawer");
+}
+
+export function startColumnPageDrag(event: PointerEvent, target: ToolTab, title: string) {
+  startTabDrag(event, target, title, "column");
 }
 
 export function startSidebarChatDrag(

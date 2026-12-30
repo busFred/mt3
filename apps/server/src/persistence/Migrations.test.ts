@@ -123,6 +123,7 @@ describe("runMigrations", () => {
       // With only the fork's step to run, the desktop still sees the started line finish.
       yield* sql`DROP TABLE auth_app_invites`;
       yield* sql`DROP TABLE session_drafts`;
+      yield* sql`ALTER TABLE session_updates DROP COLUMN archived_at`;
       const logged: Array<unknown> = [];
       const forkLogger = Logger.make(({ message }) => {
         logged.push(...(Array.isArray(message) ? message : [message]));
@@ -137,6 +138,11 @@ describe("runMigrations", () => {
         DATABASE_MIGRATIONS_STARTED_MESSAGE,
         DATABASE_MIGRATIONS_FINISHED_MESSAGE,
       ]);
+
+      assert.lengthOf(
+        yield* sql`SELECT name FROM pragma_table_info('session_updates') WHERE name = 'archived_at'`,
+        1,
+      );
 
       // query_only rejects BEGIN IMMEDIATE, which CLI startup would otherwise take on the live database.
       yield* sql`PRAGMA query_only = ON`;

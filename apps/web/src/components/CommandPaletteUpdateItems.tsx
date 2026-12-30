@@ -63,7 +63,8 @@ export function useCommandPaletteUpdateItems(
         : gt`Settle the update "${{ name }}"`,
       searchTerms: ["update", "page", "settle", "done", "open again", name],
       icon: <Icon className={ITEM_ICON_CLASS} />,
-      run: async () => void (await settle(front.threadRef, frontRow.id, !isSettled)),
+      run: async () =>
+        void (await settle(front.threadRef, frontRow.id, isSettled ? "open" : "settled")),
     });
   }
   if (threadRef && rows.length > 0) {
@@ -83,7 +84,11 @@ export function useCommandPaletteUpdateItems(
             value: `update-page:${row.id}`,
             title: row.name,
             ...(row.isSettled
-              ? { description: gt({ context: "state of an update page" })`Settled` }
+              ? {
+                  description: row.isArchived
+                    ? gt({ context: "state of an update page" })`Archived`
+                    : gt({ context: "state of an update page" })`Settled`,
+                }
               : {}),
             ...(row.mark ? { titleTrailingContent: <UpdateMark mark={row.mark} /> } : {}),
             searchTerms: ["update", "page", row.name],
