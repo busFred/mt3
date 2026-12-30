@@ -342,6 +342,7 @@ export const make = Effect.gen(function* () {
       unsentText: true,
       messagePins: true,
       sessionUpdates: true,
+      sessionUpdateArchive: true,
       queuedRunEditHold: true,
       queueSendTogether: true,
       conditionalFileWrites: true,
