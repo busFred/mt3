@@ -551,7 +551,7 @@ behind. The tests above cover it.
 <!-- list: Chat | A short formula in a sentence does not change the space between the lines -->
 
 **"an inline math symbol just mess up all the linespacing"** (2026-12-30). A formula in a sentence stands on the
-line like a word, without a box, padding or height of its own. Only one wider than 12 letters keeps upstream's
+line like a word, without a box, padding or height of its own. Its letters are as high as the text's. Only one wider than 12 letters keeps upstream's
 scrolling box. Expect one line, then a passing test:
 
 ```bash

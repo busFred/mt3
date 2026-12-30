@@ -2990,6 +2990,11 @@ code {
   font-size: 1.21em;
 }
 
+/* Beside words: letters as high as those of the text. */
+.chat-markdown [data-markdown-math="inline"] > svg {
+  font-size: 1.08em;
+}
+
 /* Formula cells keep their natural width and scroll with the table. */
 .chat-markdown :is(th, td):has([data-markdown-math]) {
   max-width: none;
