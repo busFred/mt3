@@ -4,6 +4,14 @@ Upstream brings these back. After the rebase, run each check from the repo root,
 and paste the output into the report. A renamed file or test means finding the new name and
 updating the check here, not skipping it.
 
+The comment above each entry is its line in the list of everything mt3 adds or changes,
+[mt3-changes.md](../../../../docs/user/mt3-changes.md): `<!-- list: Area | One plain sentence -->`, with ✓ before the
+sentence when `scripts/check-owner-lines.ts` tries it before a release. The owner, 2026-12-29: "shouldn't that be kept as a list of
+features that we have added or changed in general?" and "Only on GitHub". Write the line with the entry, then run
+`node scripts/mt3-changes.ts`. Never call the checked ones a list of their own.
+
+<!-- list: The program itself | ✓ It is called mt3, has its own icon and says that it is unofficial; an update keeps its taskbar pin -->
+
 **The app is called mt3 and has its own icon** (owner, 2026-12-28), so nobody takes it for T3 Tools' app.
 The source keeps upstream's "T3 Code": the web and desktop builds rename it in the texts they show
 (`scripts/lib/app-name.ts`), so a sync has nothing to merge there. A new upstream text that means
@@ -21,6 +29,8 @@ git grep -n '\[!CAUTION\]' -- README.md
 vp test run scripts/lib/app-name.test.ts
 ```
 
+<!-- list: Settings, usage and sound | One line per setting; the explanation shows when the mouse rests on it -->
+
 **Settings rows are one line:** name, control, and what the setting does in a hint that opens where
 the mouse comes to rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a
 touch screen shows one (`InfoTip`). Rows get higher only for a finger: the `finger` variant in `index.css`
@@ -37,6 +47,8 @@ thing to say are bullet points with tight lines. Expect the files:
 ```bash
 ls apps/web/src/components/HintRow.tsx apps/web/src/components/ui/info-tip.tsx apps/web/src/settingsWindow/ui/TickRow.tsx
 ```
+
+<!-- list: Machines and updates | One list of machines; only you decide which are yours -->
 
 **One machine list, driven by the owner's app:** no server decides who belongs to "My machines",
 and only the client that started a removal finishes it by itself. A machine is the owner's only
@@ -57,6 +69,8 @@ git grep -nE 'my-machines|myMachines|machineRemoval' -- apps/server/src packages
 vp test run apps/web/src/state/ownMachines.test.ts
 ```
 
+<!-- list: Machines and updates | Only you send skills to your machines -->
+
 **Sending skills to all machines:** only a person can press it, and the app that sent it finishes
 machines that were off; no machine makes another one run something. Codex's copies that nobody edited
 are replaced and don't show under "My own skills". Expect no line from the first command, the method
@@ -67,6 +81,8 @@ git grep -nE 'agentFiles(Send|CheckSend|UpdatePlugins)|SkillSend|PluginUpdate' -
 git grep -n 'PERSON_ONLY_METHODS' -- apps/server/src/auth/RpcAuthorization.ts
 vp test run apps/server/src/agentFiles apps/server/src/auth/RpcAuthorization.test.ts apps/web/src/settingsWindow/agentFiles/send/openSends.test.ts
 ```
+
+<!-- list: Machines and updates | One switch keeps your skills the same on every machine -->
 
 **"Yes, build it like this", 2026-12-26: the same skills everywhere.** One switch on the Skills page, off until
 the owner turns it on, gives the agents on every machine the pushed plugins of the linked repository. There is
@@ -83,6 +99,8 @@ git grep -n 'WS_METHODS.skillSync' -- apps/server/src/auth/RpcAuthorization.ts
 vp test run apps/server/src/agentFiles/SkillSync.test.ts apps/web/src/settingsWindow/agentFiles/sync
 ```
 
+<!-- list: The program itself | English only -->
+
 **English only:** no web or desktop catalogs, no catalog scripts, the line in `AGENTS.md`. Expect
 one line, from `AGENTS.md`:
 
@@ -91,6 +109,8 @@ git ls-files 'apps/web/src/i18n/translations' 'apps/desktop/src/i18n/translation
 git grep -nE 'i18n:(check|generate|translate)' -- '*package.json' .github scripts
 grep -n '^- English only' AGENTS.md
 ```
+
+<!-- list: Settings, usage and sound | Settings apply on all machines -->
 
 **Settings apply everywhere, with differences:** the type check fails until each new upstream setting
 is sorted in `everywhereSettingLists.ts`. A setting that decides what runs, what agents may do or
@@ -102,6 +122,8 @@ passing checks and tests:
 vp run check packages/shared/src/everywhereSettingLists.ts
 vp test run packages/shared/src/everywhereSettings.test.ts apps/web/src/settingsWindow/everywhere/appCopy.test.ts apps/server/src/keybindings.test.ts
 ```
+
+<!-- list: Settings, usage and sound | A value that differs between machines is set in one table -->
 
 **A value that differs between machines is set in one table** (`ValueTable.tsx`), never machine by machine and
 never with a "Same" to choose: a row per machine and a last one for new machines, a column per value, a round
@@ -116,6 +138,8 @@ git grep -nE '`Same`|differentForText|DifferenceControl' -- apps/web/src/setting
 vp test run apps/web/src/settingsWindow/everywhere/scopes.test.ts
 ```
 
+<!-- list: Queue, drafts and waiting | Settling a session pauses its repeating checks -->
+
 **Settling pauses repeating checks:** settling a thread (by a person, an agent or a merged or closed pull
 request) or archiving it holds back the interval and fixed-time tasks that wake it, and reopening it
 lets exactly those go on. The inactivity rule and a quiet run settle without pausing. Upstream lets
@@ -125,6 +149,8 @@ tasks wake every settled thread. Expect passing tests:
 vp test run apps/server/src/scheduledTasks/ScheduledTaskService.settling.test.ts apps/server/src/orchestration-v2/ThreadSettlementService.test.ts
 ```
 
+<!-- list: The program itself | Agents may add a check to their scheduled tasks -->
+
 **Agents may set a scheduled task's gate script:** upstream leaves `gateScript` out of `schedule_task`.
 Here it is in, behind the check in `saveAsAgent`; no other path may save one for an agent. A gate that
 cannot run lets a run start after three skips. If upstream adds the field itself, keep our check.
@@ -133,6 +159,8 @@ Expect passing tests:
 ```bash
 vp test run apps/server/src/mcp/OrchestratorMcpService.schedules.test.ts apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts
 ```
+
+<!-- list: Settings, usage and sound | ✓ Settings are a window of their own, and no setting gets lost -->
 
 **Settings are a window of their own, one set of pages:** the desktop app opens a separate window,
 a browser a separate tab, and upstream's `/settings/*` pages only lead there. The test fails for each
@@ -144,6 +172,8 @@ vp test run apps/web/src/settingsWindow/registry.test.ts apps/web/src/settingsWi
 grep -n 'beforeLoad: redirectSettingsEntry' apps/web/src/routes/_chat.settings.tsx
 ```
 
+<!-- list: Settings, usage and sound | Settings open at once -->
+
 **Settings open at once:** never the splash. The desktop app keeps the next settings window ready,
 hidden; it shows in no taskbar, talks to no other machine and never keeps the app running. Expect two
 lines:
@@ -151,6 +181,8 @@ lines:
 ```bash
 git grep -nE 'yield\* settingsWindow.prepare;|data-boot-window="settings"\]:not' -- apps/desktop/src apps/web/index.html
 ```
+
+<!-- list: Settings, usage and sound | Tokens and cost are one page -->
 
 **Usage → Tokens and Cost are one low page** (`UsageOverview.tsx`): a line of totals, a chart half as
 high, thin bars by type, and providers with their models in one table. Limits has the same width and place,
@@ -161,6 +193,8 @@ page in `UsagePage.tsx` go in there; no figure may get lost. Expect one line eac
 git grep -n '<UsageOverview$' -- apps/web/src/components/usage/UsagePage.tsx
 git grep -n '<WorkspacePageContainer width="table">' -- apps/web/src/components/usage/UsagePage.tsx
 ```
+
+<!-- list: Settings, usage and sound | Usage limits are one table, with a mark for the even pace -->
 
 **Usage limits are one table,** one line per account, also for Antigravity, whose two model families are
 groups of columns. Each provider has its own columns, evenly wide, and one bar alone is as long as one of
@@ -177,6 +211,8 @@ vp test run apps/web/src/limitsWindow/limitGroups.test.ts
 git grep -nE '<LimitsTable$|<LimitsTable |kind: "usage-limits"' -- apps/web/src
 ```
 
+<!-- list: Settings, usage and sound | Every account can have a name -->
+
 **The user can name every account,** also one that only a usage hub reports: **Rename…** on its line, or
 the pencil beside it. The name replaces the e-mail address in the table, the card over the usage icon and
 the chat's limits; the address stays in the hint. It is one `everywhere` entry per account
@@ -186,6 +222,8 @@ never by its place in a list. An account signed in on a machine is renamed there
 ```bash
 vp test run packages/shared/src/accountNames.test.ts
 ```
+
+<!-- list: The program itself | Messages name a setting, not its place -->
 
 **Messages name a setting, not its place:** upstream's texts say "Settings → Labs", which is wrong here
 and breaks when a place moves. Write "Turn on Thread groups in Settings". Settings search also finds
@@ -197,6 +235,8 @@ where a gate script is set:
 git grep -nE '(Settings|Labs) *(→|->|>) *[A-Z]' -- apps/{server,web,desktop}/src 'packages/*/src/**' |
   grep -vE '\.test\.|(System|Xcode) Settings|:[0-9]+: *(//|/?\*)|index\.css'
 ```
+
+<!-- list: The program itself | Only stable versions -->
 
 **Stable releases only:** no nightly choice in a settings page or menu. Expect `= false` once, the
 two places that read it, and two `value="nightly"` options, both in `SettingsPanels.tsx` behind it:
@@ -215,6 +255,8 @@ vp test run apps/desktop/src/settings/DesktopAppSettings.test.ts -t 'saved night
 vp test run apps/desktop/src/updates/DesktopRemoteUpdates.test.ts -t 'keeps a stable build on stable'
 ```
 
+<!-- list: The program itself | Versions are numbered after the T3 Code version they are made from -->
+
 **Versions:** `-rev.N` publishes as stable, and no fork version is above upstream's latest stable
 release. The version rules of the release live in `.github/scripts/release-version.cjs`. Expect one regex
 line, passing tests, and a fork version whose `X.Y.Z` is not above upstream's:
@@ -226,6 +268,8 @@ vp test run packages/shared/src/semver.test.ts packages/shared/src/cliRelease.te
 gh release view -R busFred/mt3 --json tagName -q .tagName
 gh release view -R pingdotgg/t3code --json tagName -q .tagName
 ```
+
+<!-- list: The program itself | Windows and Linux; nothing is sent about your use until you allow it -->
 
 **No macOS builds, AppImage-only Linux, telemetry off by default.** Upstream has the levels Off,
 Minimal and Full and starts at Minimal; here nothing is sent until the owner picks a level. Expect two
@@ -241,6 +285,8 @@ grep -nE '\*\.deb' .github/workflows/release.yml .github/workflows/release-deskt
 vp test run apps/server/src/telemetry/AnalyticsService.test.ts
 ```
 
+<!-- list: The program itself | Links, downloads and updates come from this repository -->
+
 **Links, downloads, updates and issue reports go to the fork.** Expect the fork in
 the download page, the release page, the boot error page (download only: no report link, as the fork has no GitHub issues) and `cliRelease.ts`.
 Upstream may remain only as the accepted old update feed, the "upstream released" notice and one
@@ -250,6 +296,8 @@ link to user docs. The triage agent (`apps/server/src/triage`) still works again
 git grep -nE 'busFred/mt3' -- apps/web/src packages/shared/src ':!*.test.*'
 git grep -nE 'pingdotgg/t3code|t3\.codes/download' -- apps/web/src apps/desktop/src packages/shared/src ':!*.test.*'
 ```
+
+<!-- list: Session list | Pin, snooze and settle are in the right-click menu -->
 
 **VS Code-like layout:** pin, snooze and settle only in the right-click menu of session rows; status
 only as a dot at the end of the row, right before the time; the arrow of a session's items on the left, before the title, as a strip over the whole height of the entry that never opens the session or starts a drag; the same step to the right for every level, project, session, heading, "Settled" below a heading, and row, with each line under its arrow (numbers in `sessionRowStart.ts`); no agent icon and no machine names in the list; tools as tabs, not a side panel;
@@ -268,6 +316,8 @@ vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/toolTabBridge
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat|gives a window its own tabs'
 ```
 
+<!-- list: Tabs and windows | Tabs are in the title bar; the search belongs to the window -->
+
 **Tabs are in the title bar in the VS Code-like layout,** in one row of 40 px over the whole window, with
 the session list below it: the sidebar button, tabs, "+", and at the right the group's menu, then the
 search, then the window's own buttons, nothing else. The search is the window's, not a group's, and
@@ -284,6 +334,8 @@ git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- ap
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```
 
+<!-- list: Tabs and windows | Settling a session closes its tab -->
+
 **Settling a session closes its tab** (`closeTabOnSettle`, on), snoozing keeps it (`closeTabOnSnooze`, off), and
 archiving always closes it, without opening a new session. Only the user's own action does this, never an automatic
 one or an agent's. Undo brings the tab back. Expect three lines:
@@ -291,6 +343,8 @@ one or an agent's. Undo brings the tab back. Expect three lines:
 ```bash
 git grep -n 'closeDoneSessionTab(router' -- apps/web/src/hooks/useThreadActions.ts
 ```
+
+<!-- list: Tabs and windows | Pull requests and issues are tabs -->
 
 **Pull requests and issues are tabs of the "+" menu in the VS Code-like layout,** R and I there, and never
 pages over the window. The palette, a link and their addresses open the same tab in the window that asked;
@@ -300,6 +354,8 @@ layouts keep the pages. Expect a passing test:
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests as one tab'
 ```
+
+<!-- list: Terminal | A terminal opens on any of your machines -->
 
 **A terminal opens on any of the owner's machines** from the "+" menu and the command palette, also without a
 chat: the chat's machine first, then the others with the folder each starts in, those not connected listed
@@ -312,6 +368,8 @@ there is no arrow. Expect passing tests:
 vp test run apps/web/src/components/terminal/terminalMachines.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
 ```
+
+<!-- list: Terminal | Each window has one terminal bar, which stays when you change tabs -->
 
 **Each window has one terminal bar in the VS Code-like layout**, below all its groups and beside the session list:
 the main window, each workspace, each window a tab was dragged into. It stays whatever tab is in front, also with
@@ -327,6 +385,8 @@ vp test run apps/web/src/terminalBar.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'terminals in its own bar'
 ```
 
+<!-- list: Terminal | Terminals are tabs, can be split, folded and pulled out -->
+
 **The terminal bar has a title row**: the fold arrow at the left, a tab per
 terminal, "+", and at the right the two splits; the terminal button hides it. The arrow or pulling the top edge down folds the bar
 to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
@@ -341,6 +401,8 @@ grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhos
 grep -n 'top-1/2 left-1/2' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
+<!-- list: Terminal | Pulling the terminals up makes the message box smaller, not the window -->
+
 **Pulling the terminals up shortens the message boxes** of all chats above them, down to one line of text and its
 rows, in the VS Code-like layout, and never pushes a group below its least height. It comes back while they are pulled down in the same drag, and keeps the size it has at the
 end; a double-click on its edge resets it. Expect one line:
@@ -348,6 +410,8 @@ end; a double-click on its edge resets it. Expect one line:
 ```bash
 grep -n 'box: composerRoom(chat)' apps/web/src/components/terminal/barRoom.ts
 ```
+
+<!-- list: Machines and updates | A folder of another machine opens in your file manager -->
 
 **"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
 desktop app only: Linux's own file manager, or WinSCP on Windows, which the entry asks for when it is not
@@ -360,6 +424,8 @@ vp test run apps/desktop/src/shell/RemoteFolder.test.ts apps/web/src/fileContext
 git grep -n 'sftp' -- apps/desktop/src/electron/ElectronShell.ts
 ```
 
+<!-- list: Machines and updates | "Set up this computer" does the setup by your click -->
+
 **"Set up this computer"** is a page of Settings → Machines: rows with a switch, a button or "Ready", and no
 dialogs but the question before a restart. It changes only the computer the app runs on, by a person's click;
 no server call, agent tool or CLI command may do it. "Needs WinSCP" and
@@ -369,6 +435,8 @@ the agents' browser lead there. It does not turn on an SSH server. Expect one li
 grep -n 'customFrontend !== null' apps/desktop/src/ipc/methods/computerSetup.ts
 git grep -lE 'changeComputerSetup|setup/ComputerSetup' -- apps/server packages/client-runtime
 ```
+
+<!-- list: Machines and updates | mt3 can start when you sign in -->
 
 **"Start T3 Code when I sign in"** is a row of that page, off at first, on Windows and Linux. The app then
 starts in the tray without any window, also not a splash, a workspace's or one that waits for the background
@@ -380,6 +448,8 @@ vp test run apps/desktop/src/setup/StartAtSignIn.test.ts
 vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'started at sign-in'
 ```
 
+<!-- list: Tabs and windows | Tabs have the colors of your VS Code theme -->
+
 **Tabs in the VS Code-like layout** take their colors from the imported VS Code theme, also in what the
 theme leaves to VS Code. The tab of a chat that waits for the owner has the color and edge of its row in
 the list, by the same rule, in every window; one scrolled out of sight leaves a mark at the strip's end.
@@ -390,6 +460,8 @@ vp test run packages/shared/src/vscodeThemeImport.test.ts apps/web/src/component
 git grep -n 'needsYouSurfaceClassName(.*"tab"' -- apps/web/src/components/ChatPaneHost.tsx
 ```
 
+<!-- list: Settings, usage and sound | Font and size are those of VS Code -->
+
 **VS Code's font and size in the VS Code-like layout:** Segoe UI, or the bundled Selawik on machines
 without it, at size 15, with 600 where Inter has 500. Whoever chose a font or size keeps it, also 16. The
 standard layout and the phones keep Inter and 16. Expect three lines and passing tests:
@@ -399,6 +471,8 @@ git grep -n 'Selawik, "Inter Variable"' -- apps/web/index.html apps/web/src/inde
 vp test run apps/web/src/appearanceFonts.test.ts apps/web/src/settingsWindow/everywhere/olderSizeChoices.browser.test.ts
 ```
 
+<!-- list: Chat | The chat has its own font and size -->
+
 **The chat has its own size and font**, also files and diffs, and the interface keeps its size. Upstream has
 one size for both. Messages, tool rows, question cards and the message box follow it. Expect at least four
 files, one with the message list:
@@ -406,6 +480,8 @@ files, one with the message list:
 ```bash
 git grep -lE '"([^"]* )?chat-text[ "]|`chat-text' -- apps/web/src/components
 ```
+
+<!-- list: Chat | Algorithms are drawn as in a paper -->
 
 **LaTeX algorithms are drawn as pseudocode** when `pseudocodeEnabled` is on, which is off until the owner
 says otherwise, in Latin Modern unless a font is picked. Agents are told only while it is on: off, their
@@ -416,6 +492,8 @@ gray box of code (`bare`). Expect passing tests:
 vp test run packages/shared/src/pseudocode.test.ts packages/shared/src/latexAlgorithms.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts
 ```
 
+<!-- list: Chat | The app draws plain figures from the numbers an agent gives -->
+
 **Agents hand over numbers and the app draws them.** A ` ```figure ` block is a plain paper figure (black on
 white, serif, patterns instead of colors), also in dark themes, while `figuresAndUpdatesEnabled` is on, which
 it is from the start. The phones show the block's text, so it must read as a table. A refused block shows its
@@ -425,6 +503,8 @@ agents' instructions stay as they are to the byte. Expect passing tests:
 ```bash
 vp test run packages/shared/src/figure.test.ts packages/shared/src/figureDrawing.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts apps/server/stories/FigureNotes.story.ts
 ```
+
+<!-- list: Chat | Figures can have parts (a), (b), (c) and heatmaps with colors you pick -->
 
 **"Yes, both", 2026-12-29: figures have subfigures and heatmaps.** Panels (a), (b), (c) stand in one figure,
 also of different kinds. A map starts in Blue, one with values below and above zero in Blue to red, and the
@@ -437,6 +517,8 @@ vp test run packages/shared/src/figurePanels.test.ts
 (cd apps/web && vp test run --project browser src/components/ChatMarkdown.browser.test.tsx -t 'reads a map from its file')
 ```
 
+<!-- list: Chat | Histograms, points, log axes, bands, goal lines, contour lines, boxes -->
+
 **"Histogram, Points, Log axes, bands, goal line, Contour lines on a map, Boxes with points", 2026-12-29.**
 Not wanted: 3D, two value axes, pie. A map is the only thing with a color scale. The app works out bins,
 boxes and contour lines from the given numbers and never smooths or invents any; the caption says what a box
@@ -445,6 +527,8 @@ and its ends mean. Expect a passing test:
 ```bash
 vp test run packages/shared/src/figureNumbers.test.ts
 ```
+
+<!-- list: Chat | Answers have even edges on both sides -->
 
 **Agents' answers have even edges on both sides.** `justifiedText` is on from the start. Off, the page has
 the same structure as without this feature, and the rules for dividing words are not loaded. On: only paragraphs and lists of agents'
@@ -457,8 +541,10 @@ git grep -n 'justifiedTree(entry.tree)' -- apps/web/src/components/ChatMarkdown.
 vp test run apps/web/src/components/chat/justifiedText
 ```
 
+<!-- list: Chat | Messages can be pinned and found again -->
+
 **Messages can be pinned.** The pin stands below every message of a person and every last answer, and in the
-right-click menu. The button in the chat's header lists the pins, and beside them the person's own messages
+right-click menu. The button in the chat's header, left of the project's icon (owner, 2026-12-29), lists the pins, and beside them the person's own messages
 and the last answer of each round, never what agents wrote to each other. Pins live on the session's server
 with the drafts, so every window has the same ones; an older server or a session that is not saved yet has
 none. A message on its way cannot be pinned, and a jump opens the folded turn. Not supported on purpose: a tool for agents, the phone apps, the extension. Expect two lines, then
@@ -469,12 +555,16 @@ git grep -n '<MessagePinsProvider\|<MessageListControl' -- apps/web/src/componen
 vp test run apps/server/src/sessionDrafts/SessionDraftService.test.ts
 ```
 
+<!-- list: Tabs and windows | Pages reach the window's right edge on Windows -->
+
 **Pages reach the window's right edge on Windows.** Upstream keeps 6 px free there for the scrollbar, beside
 an edge that resized the window. Since Electron 42 that edge lies outside the page. Expect no line:
 
 ```bash
 git grep -n 'right-resize-inset' -- apps/web/src
 ```
+
+<!-- list: Tabs and windows | ✓ Status colors are strong and solid, also behind an open window -->
 
 **Nothing behind an open window goes pale.** In the VS Code-like layout the layer behind dialogs darkens a
 little and does not whiten or blur, so status colors stay strong. Thin green icons and text (`text-success`)
@@ -491,6 +581,8 @@ git grep -n '"vscode"\] .text-success' -- apps/web/src/index.css
 git grep -n 'class~="bg-success/80"' -- apps/web/src/index.css
 ```
 
+<!-- list: Tabs and windows | ✓ No rounded corners in windows, menus and dialogs -->
+
 **No rounded corners in the VS Code-like layout,** in any window, menu or dialog. Only circles by meaning
 stay: status dots, switches and knobs, radio buttons, spinners, avatars. New upstream
 code with a radius of its own needs `--roundness` (docs/internals/10). Expect `--roundness: 0` once, and no
@@ -500,6 +592,8 @@ fixed radius beside the slider's thumbs:
 git grep -n -e '--roundness: 0;' -- apps/web/src/index.css
 git grep -nE 'rounded(-[a-z]+)?-\[[0-9.]+(rem|px|%)\]' -- 'apps/web/src/**/*.tsx' ':!*.test.tsx'
 ```
+
+<!-- list: Session list | One list, always in this order: Needs attention, Drafts, Pinned, Workspaces, Projects -->
 
 **One list, in this order, each part under a thin bar with its count:** **Needs attention** (sessions
 that wait for the owner), **Drafts**, **Pinned**, the section **Workspaces**, then the
@@ -519,11 +613,13 @@ grep -n '<WorkspacesDot />' apps/web/src/workspaces/WorkspaceList.tsx
 grep -nE 'topBar\("(drafts|pinned)"|^ +"needs-you",$' apps/web/src/components/Sidebar.tsx
 ```
 
+<!-- list: Session list | ✓ Waiting and pinned sessions, Workspaces and the Projects heading stay on top; only projects scroll -->
+
 **Only projects scroll.** Waiting sessions, drafts, pins, Workspaces and the Projects heading stay, in
 workspace windows too. They take all the height they need, however many there are (the owner rejected a limit
 of half the list on 2026-12-29: "nothing can scroll them"). Only a window too low for them and three rows of
 projects scrolls them, with the headings Workspaces and Projects always in sight. Arrow keys, Home and End go
-through both parts. **The line above Projects can be dragged** (2026-12-29; mouse, touch or arrow keys): the
+through both parts. **The line above Workspaces and Projects can be dragged** (2026-12-29; mouse, touch or arrow keys): the
 part above then scrolls in the height the owner gave it, kept per device; a double click or the full height
 ends that. Expect no other limit on the height, one line and a passing test:
 
@@ -533,6 +629,8 @@ grep -n '<TopHeightLine' apps/web/src/components/sidebar/SidebarListParts.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
 ```
 
+<!-- list: Chat | ✓ The chat is never empty or out of place; only the messages scroll -->
+
 **The chat itself never scrolls away.** Its title bar and message box stay, whatever stands in it; only the messages
 scroll. An overflow that is hidden in one direction scrolls in the other, so both boxes around the chat are clipped.
 The test above covers it. Expect two lines:
@@ -541,12 +639,16 @@ The test above covers it. Expect two lines:
 grep -n 'paneSlots ? "overflow-clip"' apps/web/src/components/ChatView.tsx
 ```
 
+<!-- list: Chat | The small browser window lies over the chat and can be moved -->
+
 **The small floating window (browser or device) lies over the chat.** The chat never moves or gets narrower for it,
 and it can be dragged anywhere by its title bar. Expect a passing test:
 
 ```bash
 vp test run apps/web/src/components/chat/chatCanvasLayout.test.ts -t 'floats like a window'
 ```
+
+<!-- list: Message box | The buttons of the message box never overlap, however narrow it is -->
 
 **"The composer gets that super messed up overlapping button AGAIN" (2026-12-29).** However narrow the message box is,
 its icons never overlap: first the figure of the context goes, then the words, then the row wraps. Expect a passing test:
@@ -555,12 +657,16 @@ its icons never overlap: first the figure of the context goes, then the words, t
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'icons of the message box never overlap'
 ```
 
+<!-- list: Chat | A tap with pen or finger does not open a menu -->
+
 **"I got the context menu in my way" (2026-12-29).** A tap of a pen or finger on marked text opens no menu; a long
 press does. Expect a passing test:
 
 ```bash
 cd apps/desktop && vp test run src/window/DesktopWindow.test.ts -t 'only where there is something for it'
 ```
+
+<!-- list: Session list | All lines in the list are equally thin and meet -->
 
 **"The vertical line thickness from project down and from the session down is different, that definitely looks odd"
 (2026-12-29).** All lines of the session list are one pixel, and the line under a heading reaches the line the heading
@@ -570,6 +676,8 @@ hangs on. Expect no match, then one line:
 ! grep -n 'border-s-2' apps/web/src/components/sidebar/SidebarSectionLine.tsx
 grep -n 'first:before:start-0' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
 ```
+
+<!-- list: Workspaces | A workspace's name stands above its list, not in the title bar -->
 
 **A workspace's name is no part of the title bar:** it stands above the list of its window with "⋯" for Edit
 and Delete, and in the hint of the button that opens a closed list. A suggested name has at most two
@@ -583,6 +691,8 @@ grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
 "Buttons that stop or delete need a second click and say so after the first" (owner, 2026-12-29, from the
 list of what must never break). **Deleting a workspace asks first,** though it deletes no session and can be undone.
 
+<!-- list: Workspaces | Every workspace has a color -->
+
 **A workspace has a color,** one of six dark ones, chosen where it is edited: a line along the top edge of
 its windows and the whole corner around the button for its list, up to the divider (the owner rejected a
 color on the button alone), nothing else in the window. A workspace nobody
@@ -595,6 +705,8 @@ vp test run packages/shared/src/workspaces.test.ts -t 'chosen color'
 grep -n 'data-workspace-line' apps/web/src/components/ChatPaneTitleBar.tsx
 ```
 
+<!-- list: Tabs and windows | All windows share one taskbar button -->
+
 **All windows share one taskbar button, on Windows and on Linux.** The owner tried a button for each
 workspace and found them scattered. Only the window's own picture differs: the T3 mark with the
 workspace's color and letters. Expect one line each from the last two, and nothing from the first:
@@ -605,11 +717,15 @@ grep -n 'window.setIcon(picture)' apps/desktop/src/window/workspaceTaskbar.ts
 grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
 ```
 
+<!-- list: Workspaces | A workspace's name has the gray of the headings -->
+
 **A workspace's name above the list of its window has the gray of the headings below it.** Expect one line:
 
 ```bash
 grep -n 'bg-sidebar-section sidebar-divider-ink' apps/web/src/workspaces/WorkspaceList.tsx
 ```
+
+<!-- list: Session list | The open session is VS Code's blue with white text -->
 
 **The open session's row is VS Code's blue with white text,** in every theme, and starts at the line it
 hangs on: the project's, or its section's inside another session, so the color shows the depth. An
@@ -620,6 +736,8 @@ grep -n 'sidebar-row-open: #3b61ba' apps/web/src/index.css
 grep -n 'SIDEBAR_ROW_OPEN_CLASS_NAME =' apps/web/src/components/sidebar/SidebarSectionLine.tsx
 grep -n '"pointer-events-none z-10 self-end border-b' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
 ```
+
+<!-- list: Session list | ✓ Headings are darker, and a strip at the left shows what belongs to what; every level is indented the same -->
 
 **The session list in levels** (2026-12-29, chosen from a picture, "darker lines"). The headings of the
 sections (Needs attention, Drafts, Pinned, Workspaces, Projects) are a darker gray with a dark line above
@@ -637,6 +755,8 @@ grep -n 'export const SIDEBAR_STRIPED_LIST_CLASS_NAME' apps/web/src/components/s
 grep -n 'sidebarHeadingClassName("project"' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
 ```
 
+<!-- list: Tabs and windows | A tab that waits for you stands first in its row -->
+
 **A tab that waits for the user stands first in its row** and goes back after the answer, in the order of
 the list. It is only shown there: the stored order never changes, so whatever counts places in the row
 (Ctrl+1 to 9, next tab, "Close to the right", a drop, the arrow's list) reads `readShownTabs` or
@@ -648,6 +768,8 @@ grep -n 'readShownTabs(pane)' apps/web/src/chatPaneActions.ts apps/web/src/compo
 grep -n 'storedTabIndex(pane.tabs' apps/web/src/chatPaneActions.ts
 grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 ```
+
+<!-- list: Session list | "Collapse all" closes all projects and sessions; each project has the same button for itself -->
 
 **"Collapse all"** stands left of the filter in the Projects heading: it closes all listed projects and
 every session's items, waiting and pinned ones too, in one write (`closeAll`), and the put-away lines
@@ -663,6 +785,8 @@ grep -rn 'keepUnderPointer(' apps/web/src/components/Sidebar.tsx apps/web/src/co
 grep -rn 'requestCollapseSessionList()' apps/web/src/components
 ```
 
+<!-- list: Session list | ✓ Whatever asks you is yellow everywhere; after 15 minutes without an answer it turns red -->
+
 **Everything that asks the owner is yellow,** also a question the agent does not wait for: the row, the tab,
 the dots of tab, project and workspace, the arrow's list and the mark at the row's end. Only the row's
 label and the order in the list still tell the two apart (`"beside"`). **After 15 minutes without an answer the
@@ -674,6 +798,8 @@ line from the first command and passing tests:
 grep -rnE '"beside".*(info|working)|needsYou.*info' apps/web/src/components --include=*.ts --include=*.tsx
 vp test run packages/contracts/src/threadTags.test.ts
 ```
+
+<!-- list: Session list | Waiting and pinned sessions show their whole title, up to two lines, with project and time below -->
 
 **Pinned and waiting sessions** show the title over the full width, up to two lines, and below it one
 line with the project's icon and name, the dot and the time. Arrow or state icon and title stand in the
@@ -688,6 +814,8 @@ grep -nE 'showPinnedRowDrag\(|moveThreadContextDragGhost\($' apps/web/src/compon
 grep -n 'Alt+ArrowUp Alt+ArrowDown' apps/web/src/components/sidebar/SidebarThreadRow.tsx
 grep -nE '"pin-(up|down)" as const' apps/web/src/components/threadActionMenu.logic.ts
 ```
+
+<!-- list: Session list | A session lists its scheduled tasks and the agent's own checklist -->
 
 **A session lists its own scheduled tasks** under "Scheduled tasks", and the agent's own checklist under
 "To-do", so nobody mixes them up. A task belongs to the session it sends into, or else to the one whose
@@ -705,6 +833,8 @@ grep -n 'module.ScheduledTaskEditorDialog' apps/web/src/components/scheduledTask
 grep -n 'last_thread_id = COALESCE\|AS last_thread_id\|last_thread_id TEXT' apps/server/src/scheduledTasks/ScheduledTaskService.ts apps/server/src/persistence/Migrations/ForkAuthLifetimes.ts
 ```
 
+<!-- list: Tabs and windows | All scheduled tasks are one tab -->
+
 **All scheduled tasks are one tab** of the VS Code-like layout, opened like Pull requests and Issues; the
 main window and each workspace have one. It lists the tasks of all connected machines by project, in the
 order of the session list, "No project" last, each project's next run first and paused ones last. The
@@ -716,6 +846,8 @@ page stays. A narrow tab drops the column Session, then When. Expect eight files
 git grep -l '"scheduled-task-list"' -- apps/web/src/rightPanelStore.ts apps/web/src/listTabs.ts apps/web/src/closedViewStore.ts apps/web/src/components/ReopenClosedViewShortcut.tsx apps/web/src/components/RightPanelTabs.tsx apps/web/src/components/toolTab
 ```
 
+<!-- list: Session list | No agent icons in the rows, so titles have the room -->
+
 **Titles get the room in the session list:** no agent icon in any row (hover card and screen readers
 name it), a time that takes room from the title's first line only, an icon with a hint instead of a
 state word, and a line from each section's arrow to its last row. Expect no line from the first command and three `RowState` icons from the second:
@@ -724,6 +856,8 @@ state word, and a line from each section's arrow to its last row. Expect no line
 git grep -nE 'SidebarAgentIcon' -- apps/web/src
 grep -nE 'icon=\{(tab.agent|server.terminal === null|PauseIcon)' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
 ```
+
+<!-- list: Tabs and windows | You choose what closing the main window does -->
 
 **Closing the main window** has one row, "Closing the main window": Keep running, Quit, agents keep
 working, Quit everything, or Ask, which is the default and shows our dialog. "Keep running" is
@@ -734,6 +868,8 @@ choice saved by a version before 0.1.18 moves over by itself. Expect one line an
 grep -n '"keep-running-in-tray"' apps/web/src/settingsWindow/droppedSettings.ts
 vp test run apps/desktop/src/window/DesktopTray.test.ts apps/desktop/src/backend/DesktopServiceDecision.test.ts apps/desktop/src/settings/DesktopAppSettings.test.ts
 ```
+
+<!-- list: Tabs and windows | The tray icon opens a small window with workspaces, waiting sessions and usage -->
 
 **The tray icon opens a small window,** on Windows and on Linux with X11: at most 8 workspaces as big
 squares (asking ones first, then those with finished sessions, the pinned ones, and the ones used
@@ -751,6 +887,8 @@ grep -n 'trayWindow/trayPage' apps/web/src/bootstrap.ts
 git grep -nE 'AppRoot|startAppServices|connection/' -- apps/web/src/trayWindow/trayPage.tsx apps/web/src/trayWindow/TrayWindow.tsx apps/web/src/trayWindow/useTrayView.ts
 ```
 
+<!-- list: Tabs and windows | After a restart all windows and the last tab are back -->
+
 **After a restart** every separate window is back, and the tab used last is in front, not a new
 thread. Expect `!== false` in the first line and one line from the second:
 
@@ -758,6 +896,8 @@ thread. Expect `!== false` in the first line and one line from the second:
 grep -n 'isQuitting: ' apps/desktop/src/preload.ts
 grep -n 'resumeShownTab' apps/web/src/routes/_chat.index.tsx
 ```
+
+<!-- list: Chat | Side chats can be settled or become a session -->
 
 **Side chats** (settle, turn into a session), **sections by label, question cards that don't block,
 "send later", Choose… for updates.** Expect passing tests, none skipped by a changed name:
@@ -769,6 +909,8 @@ vp test run apps/server/stories/QueueAndHolds.story.ts -t 'Messages held for lat
 vp test run apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx -t 'set aside'
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'answers the settings window'
 ```
+
+<!-- list: Session list | ✓ A session opens only with its arrow at the left, and stays as you left it after a restart -->
 
 **A session opens only by its arrow,** never because a chat inside is shown or a session moves in the
 list. Every session starts closed; what the user opened is kept on this computer over a restart, for
@@ -782,6 +924,8 @@ vp test run apps/web/src/components/Sidebar.browser.test.tsx -t 'only by its arr
 git grep -nE 'startsOpen|sectionReveal\b' -- apps/web/src
 ```
 
+<!-- list: Queue, drafts and waiting | Agents wake each other less often -->
+
 **Fewer wake-ups:** an idle thread gets its subagents' results, and other agents' ordinary messages,
 together in one turn, after 5 minutes at the latest. Only `urgent` starts it at once. Nothing held may
 get lost: not at a restart, a settle, a usage limit or behind a person's paused queue. Expect two
@@ -792,6 +936,8 @@ grep -A2 -E '^  (subagentResultHoldMinutes|laterMessageHoldMinutes|holdAgentMess
 vp test run apps/server/stories/HeldResults.story.ts apps/server/stories/JoinedWakes.story.ts
 ```
 
+<!-- list: Questions from agents | An agent never asks without a question card -->
+
 **No question without a card:** an agent whose reply asks the user something, with no card for it, is
 sent back once, in the write that ends the turn, so the thread is never announced as finished twice.
 Never for subagents, and never twice for one turn. Expect one `succeed(true)` and passing tests:
@@ -800,6 +946,8 @@ Never for subagents, and never twice for one turn. Expect one `succeed(true)` an
 grep 'remindUnaskedQuestions: Schema.Boolean' packages/contracts/src/settings.ts | grep -o 'succeed(true)'
 vp test run apps/server/stories/QuestionReminders.story.ts packages/shared/src/unaskedQuestion.test.ts
 ```
+
+<!-- list: Questions from agents | A card explains itself, also the next morning -->
 
 **A question card carries its own context,** so it makes sense the next morning without the chat: a
 part above the question that scrolls by itself, and a large view with the same half-typed answer. A
@@ -811,6 +959,8 @@ vp test run apps/server/stories/QueueAndHolds.story.ts -t 'keeps its context|wai
 vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's context"
 grep -n 'opens it the next morning and remembers nothing' apps/server/src/mcp/toolkits/message/tools.ts
 ```
+
+<!-- list: Questions from agents | A card is never closed by accident, and can still be answered later -->
 
 **A question is never closed by accident.** No X on a question card: "_" folds it to one
 row, a clear gap away from the red **Dismiss**, which asks first. Esc never dismisses. A question that closed without an answer
@@ -831,6 +981,8 @@ git grep -n '<DismissQuestionButton' -- apps/web/src/components/chat
 grep -n 'questionReopen: true' apps/server/src/environment/ServerEnvironment.ts
 ```
 
+<!-- list: Questions from agents | A card has its own title bar -->
+
 **A question card has a title bar of its own** in the VS Code-like layout: darker than the bars above it
 and the gray card below, "Question · " before the agent's heading, and **Dismiss** as large as the button beside it,
 with the same small margin at the right as the buttons of the bars above. Expect one line each:
@@ -840,6 +992,8 @@ grep -n '^:root\[data-layout-mode="vscode"\] \[data-question-title\]' apps/web/s
 grep -n 'data-question-title' apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
 ```
 
+<!-- list: Questions from agents | In a narrow window the buttons of a card are icons -->
+
 **A question card in a narrow group** keeps its heading on one line, cut with "…", its buttons beside it
 as icons (the red Dismiss too), and has no box inside the box. Expect one
 line:
@@ -847,6 +1001,8 @@ line:
 ```bash
 grep -n '<Trash2Icon' apps/web/src/components/chat/QuestionButtons.tsx
 ```
+
+<!-- list: Questions from agents | An answer can hold pictures, quotes and files -->
 
 **An answer can hold whatever a message can,** also in the large view of a question: that view shows
 the message box itself, moved there, never a plain text field of its own. Nobody has to leave that view
@@ -860,6 +1016,8 @@ grep -n 'onPasteOutside(event.clipboardData' apps/web/src/components/chat/Questi
 grep -n 'createPortal(composerSurface, answerSlot)' apps/web/src/components/chat/ChatComposer.tsx
 grep -n 'ref={onAnswerSlot}' apps/web/src/components/chat/QuestionCardDialog.tsx
 ```
+
+<!-- list: Questions from agents | ✓ What you typed in an answer is never taken away -->
 
 **Typed text in a question card is never taken away.** An option and own words are one answer, sent as
 the option, an empty line, then the words (`answerWithWords`), or as the last entry of a multi-select.
@@ -876,6 +1034,8 @@ vp test run packages/client-runtime/src/work-log/userInput.test.ts packages/prov
 git grep -n 'typed text was set aside\|togglePendingUserInputOptionSelection\|setPendingUserInputCustomAnswer' -- apps/web/src
 ```
 
+<!-- list: Questions from agents | Each option can have a note -->
+
 **Each option can have a note,** picked or not, in the card and in the large view, but not where only an exact
 value counts. Notes stay through picks, **Next**, folding the question and a restart, and go to the message
 box with the other words when the question is lost. They are sent inside the words, one line each before the
@@ -889,6 +1049,8 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t "pasted into an
 vp test run packages/shared/src/questionAnswers.test.ts apps/web/src/questionAnswers.test.ts apps/web/src/questionAttachments.test.ts
 git grep -lF 'Note on ${JSON' -- apps packages ':!*.test.*'
 ```
+
+<!-- list: Message box | Undo brings a picture and its label back together -->
 
 **Undo never leaves a picture's label without its picture.** The × on a picture goes through the text
 (`removeLabels`), so undo brings back both and redo takes both. A new picture's label stands at once and
@@ -904,6 +1066,8 @@ grep -n 'removeLabels(contextIds, pictureId)' apps/web/src/components/chat/ChatC
 grep -n 'matchPictures(pictures, pathTriggerQuery)' apps/web/src/components/chat/useComposerMenuItems.ts
 grep -n 'Name it here in the text' apps/web/src/components/chat/pictureMenu.ts
 ```
+
+<!-- list: Message box | The comment on a quote can hold pictures and files too -->
 
 **The comment on a quote is a small message box** (`CitationCommentField`): the tool row on top of it, the `@` list, and
 pasted pictures and files, which belong to the message, count in its numbers, come and go with undo and leave with a
@@ -922,6 +1086,8 @@ vp test run apps/web/src/components/ComposerPromptEditorTiptap.citationDraft.bro
 git grep -lF 'useNoteMentions({' -- apps/web/src/components/chat ':!*OptionNoteBox*'
 ```
 
+<!-- list: Questions from agents | The large view is in the app or a window of its own, and can be resized -->
+
 **The large question window opens inside the app or as a window of its own, as Settings says, and is resized** by its edges, corners and the line between
 text and answers, and moved by its top row. A double-click brings the standard size back. Each computer
 remembers it. It is never over the system's buttons, and fits itself into a smaller app window without
@@ -930,6 +1096,8 @@ losing the size. Expect passing tests:
 ```bash
 vp test run apps/web/src/components/chat/questionWindow.logic.test.ts apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
 ```
+
+<!-- list: Message box | ✓ Typed text is never lost, also when a question comes in -->
 
 **A question never takes the box away from a message being written.** With a draft or a file in the box, or
 just after typing, it comes in as a yellow band with a plain **Answer** button, and no timer or send opens it.
@@ -952,6 +1120,8 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'never takes th
 git grep -n 'activeUserInput(' -- apps/web/src
 ```
 
+<!-- list: Questions from agents | Each question of a card shows its own pictures -->
+
 **Each question of a card shows its own page.** `ask_user` refuses a card with several questions whose
 shared `context` is long or has pictures while no question has a part of its own. The large view names
 the questions as tabs, starts each page at the top, folds the shared part from the second question on
@@ -961,6 +1131,8 @@ and comes back to where each page was left. Expect passing tests and three lines
 vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's context"
 git grep -n 'What all questions are about\|<QuestionContextScroll$' -- apps/web/src/components/chat
 ```
+
+<!-- list: Machines and updates | Long lists use the height of the window -->
 
 **A floating list uses the height there is.** The palette starts near the top and grows downwards to the
 window's height less 5 % at each end; lists that hang on a button take the room beside it. A short list
@@ -972,6 +1144,8 @@ the message box (half the window), and lists inside a page or a form. Expect no 
 git grep -nE '(ComboboxList|AutocompleteList|CommandList|MenuPopup|SelectContent)[^>]*max-h-[0-9]|23rem|max-h-105' -- apps/web/src/components apps/web/src/workspaces ':!*ComposerCommandMenu.tsx'
 ```
 
+<!-- list: Tabs and windows | A tab or session dragged to the center opens in a new window -->
+
 **Dragging a tab, or a session from the list,** shows a "New window" spot in the center, also in a
 maximized window. It wins over the group below it, which still takes the tab around it. Both can go to any window. Expect five
 lines or more, then two uses of the shared `tabDrag` for sessions:
@@ -981,6 +1155,8 @@ grep -n 'isOverNewWindowSpot\|newWindowSpot' apps/web/src/components/chat/thread
 grep -c 'tabDrag(view' apps/web/src/components/chat/threadContextDrag.ts
 ```
 
+<!-- list: Tabs and windows | Only the top row of a window moves it -->
+
 **Only the top row of a window moves it** in the VS Code-like layout. The strip with the gear at the lower left
 is no drag region, or the desktop's own window menu opens there; a right-click on it opens the menu of the rows
 above. Expect one line:
@@ -988,6 +1164,8 @@ above. Expect one line:
 ```bash
 grep -n 'isElectron && !layout && "drag-region"' apps/web/src/components/sidebar/SidebarChrome.tsx
 ```
+
+<!-- list: Session list | A hint never covers the thing it explains -->
 
 **A hint never covers what it explains.** In the VS Code-like layout every hint in the session list, its bottom
 strip too, opens beside the list at the height of its row, at the other side when there is no room. A hint
@@ -997,10 +1175,14 @@ that only repeats text shown in full is not opened. Expect three lines:
 grep -n 'BESIDE_LIST' apps/web/src/components/ui/shared-tooltip.tsx
 ```
 
+<!-- list: Chat | A right-click opens a menu only where there is something for it -->
+
 **A right-click opens a menu only where there is something for it.** In the app's own windows: a text
 field (spelling, Cut, Copy, Paste, Select All), selected text (Copy), a link, an e-mail address or a
 picture. Pages in the built-in browser keep the full menu. Ctrl/Cmd+A outside a field, terminal or file
 never selects the text of the whole window.
+<!-- list: Chat | All right-click menus look like the rest of the app -->
+
 **In the VS Code-like layout the app draws every one of these menus itself** on Windows and Linux, in the look of
 its other menus: `menu-styles.ts` is the one place for both. The desktop app sends its menu for text, links and
 pictures to the page (`textMenu.ts`) and runs what was chosen there. The system's menu stays on macOS, in the
@@ -1012,7 +1194,11 @@ grep -n 'keepSelectAllInFields();' apps/web/src/appInit.tsx
 grep -n 'startTextMenu();' apps/web/src/appInit.tsx
 ```
 
+<!-- list: Tabs and windows | ✓ No tab disappears, also not in a small window -->
+
 **No tab disappears:** when a split half has no room, its tabs stay in the strip of the shown half.
+<!-- list: Settings, usage and sound | Lists and tabs never select text -->
+
 **Lists, tabs and headers never select text**, and full screen leaves no room for window buttons.
 Expect two uses, one rule and two lines:
 
@@ -1021,6 +1207,8 @@ grep -c '<OtherPaneTabs ' apps/web/src/components/ChatPaneHost.tsx
 grep -A5 '^\[data-app-sidebar\],' apps/web/src/index.css | grep -c 'user-select: none'
 grep -c 'data-window-fullscreen' apps/web/src/index.css
 ```
+
+<!-- list: Queue, drafts and waiting | What the agent waits for is a bar on the message box -->
 
 **What the agent waits for is a bar on the message box**, above the queued messages, in the VS Code-like
 layout. A click anywhere opens it; **Stop** is there only while it is open. Its list has the height limit of
@@ -1032,12 +1220,16 @@ vp test run apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx 
 grep -nE 'const workBar|<BackgroundWorkBar' apps/web/src/components/ChatView.tsx
 ```
 
+<!-- list: Queue, drafts and waiting | ✓ A queued message always shows Send now, Edit and Remove; nothing moves on hover -->
+
 **Queued messages** always show Send now, Edit and Remove as icons, also in the folded card: nothing
 appears or moves on hover, and shortcuts are only in the hints. Expect `0`:
 
 ```bash
 grep -cE 'group-hover/queued|<Kbd' apps/web/src/components/chat/QueuedRunsControl.tsx
 ```
+
+<!-- list: Queue, drafts and waiting | The queue is sorted by dragging a message at its grip -->
 
 **A queue row starts with its grip**, then the number, a person or a robot for who wrote it, and the text. Only the
 six dots drag, by mouse and touch, and the arrow keys on them move the row by one. There are no arrow buttons.
@@ -1048,6 +1240,8 @@ vp test run apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx -t '
 grep -cE 'ChevronUpIcon|queuedRunMoves' apps/web/src/components/chat/QueuedRunsControl.tsx
 grep -c 'QueuedAuthorIcon' apps/web/src/components/chat/QueuedRunsControl.tsx
 ```
+
+<!-- list: Queue, drafts and waiting | A queued message is not sent while you edit it -->
 
 **A queued message that is being edited is not sent** ("mine wait, agents' go on"): the person's own messages
 after it wait too, agents' go on, bundled as always. The hold is on the server and has no timer. It ends with
@@ -1063,6 +1257,8 @@ grep -n 'runsHeldByEdit(' apps/server/src/orchestration-v2/Orchestrator.ts packa
 grep -rn 'queuedRunEditHold: true\|\.queuedRunEditHold === true' apps/server/src apps/web/src | grep -c .
 ```
 
+<!-- list: Queue, drafts and waiting | One button sends the whole queue -->
+
 **One button sends the queue**: "Send all" at the top right of the queue, with an arrow for "Send mine" and
 "Send agents'" only when both kinds wait. The menu has these three plain lines and nothing else, no item
 deletes anything, nothing is called "clear", and the button does not stand above the first row's ✕. The chosen
@@ -1075,6 +1271,8 @@ vp test run apps/server/stories/QueueAndHolds.story.ts -t 'waiting messages as o
 grep -cE '(all|mine|agents): gt`Send ' apps/web/src/components/chat/SendQueueTogether.tsx
 grep -ciE 'clear|remove|MenuItemDetail' apps/web/src/components/chat/SendQueueTogether.tsx
 ```
+
+<!-- list: Queue, drafts and waiting | Drafts and timed messages belong to a session -->
 
 **Drafts and timed messages belong to a session** and stand in a bar above the message box, below the
 queue, in the VS Code-like layout. The arrow right of Send, Ctrl+S and the command palette save the
@@ -1094,6 +1292,8 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'before it is sent'
 grep -n '<SendOptions' apps/web/src/components/chat/ChatComposer.tsx
 ```
 
+<!-- list: Queue, drafts and waiting | What you typed and did not send is on your other computers too -->
+
 **What is typed and not sent follows the person to their other computers,** kept by the session's server
 (`session_unsent`). It never overwrites or brings back other text: only an empty box, or one unchanged
 since the last exchange, is filled. Otherwise one line above the box offers the other text, opens to show it,
@@ -1104,6 +1304,8 @@ new session before its first message. Expect passing tests:
 vp test run apps/web/src/components/chat/unsentSync.test.ts apps/web/src/components/chat/unsentText.test.ts packages/shared/src/unsentTexts.test.ts
 ```
 
+<!-- list: Message box | Alt+Enter sends and closes the tab -->
+
 **Send and close the tab** (`Alt+Enter`, VS Code-like layout) stands behind the arrow right of Send. It
 closes only the tab it was pressed in, once the message is sent or queued. Expect one line each:
 
@@ -1111,6 +1313,8 @@ closes only the tab it was pressed in, once the message is sent or queued. Expec
 grep -n 'composer.sendAndCloseTab' packages/shared/src/keybindings.ts
 grep -n 'windowAtSend,' apps/web/src/components/chat/useComposerSend.ts
 ```
+
+<!-- list: Session list | ✓ A hidden list slides out over the chat when the mouse rests on its strip -->
 
 **A hidden session list slides out** when the mouse rests on its strip, over the chat and without moving
 it, and goes away when the mouse leaves. Its pin, and the strip's button, switch between the two at once.
@@ -1122,11 +1326,15 @@ vp test run apps/web/src/lib/keepTabInView.browser.test.ts apps/web/src/tabFront
 grep -rln '<ListPeek' apps/web/src
 ```
 
+<!-- list: Machines and updates | The update command asks one question -->
+
 **`t3 update` asks one question** for the service and the desktop app together. Expect one line:
 
 ```bash
 grep -n 'Restart the service and update the desktop app' apps/server/src/cli/update.ts
 ```
+
+<!-- list: Machines and updates | The update window updates the apps of other machines too, without force -->
 
 **The update window updates the desktop apps of other machines too**, not only their servers, and
 never by force: no dialog, no password, no killed or started app there, and typed text survives.
@@ -1138,6 +1346,8 @@ vp test run apps/web/src/components/sidebar/updateEverything.logic.test.ts -t 'd
 grep -n 'await updateApp(app, true)' apps/web/src/components/sidebar/useUpdateEverything.ts
 grep -n 'yield\* saveWork.saveAll' apps/desktop/src/updates/unattendedInstall.ts
 ```
+
+<!-- list: Machines and updates | ✓ The update window: you tick machines and programs -->
 
 **The update window is a table of ticks:** machine by T3 Code and each agent program, one tick per cell, per
 machine, per column and for all. T3 Code starts unticked where threads run, never disabled, and so does a
@@ -1151,6 +1361,8 @@ vp test run apps/web/src/components/sidebar/updateEverything.logic.test.ts -t pl
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'leaves ticked'
 ```
 
+<!-- list: Session list | Every project has its own color -->
+
 **Project colors:** no two projects share a color until all 17 are used, and only the icon shows it
 unless the user picks the rows too. Without that, project rows have a plain gray band, because colored
 neighbors clash. Expect passing tests, `"icon" as const` as the default and one line for the band:
@@ -1160,6 +1372,8 @@ grep -n 'sessions && SIDEBAR_BAND_TINT_CLASS_NAME' apps/web/src/components/sideb
 grep -A2 'projectColorMode:' packages/contracts/src/settings.ts
 vp test run apps/web/src/projectIdentity.test.ts
 ```
+
+<!-- list: Chat | ✓ Columns: each tab has its own number, and they never get too narrow -->
 
 **Message columns** stay when a chat gets narrow, and the columns button changes only its own tab.
 A column has at least 40 characters (`LOWEST_CHAT_MIN_LINE_WIDTH`): below that a chat shows one column
@@ -1171,10 +1385,14 @@ grep -A2 -E 'chatColumns(WhenNarrow|ButtonScope): ' packages/contracts/src/setti
 vp test run apps/web/src/components/chat/canvasStore.test.ts
 ```
 
+<!-- list: Chat | A short chat uses only the columns it fills -->
+
 **A short chat shows only the columns it fills** (`chatColumnsFill`, on). One column alone is as wide as a
 chat with one; from two on they have the width of all, so nothing wraps anew as a column joins. A column
 joins once a quarter of it would be filled, and goes below a tenth. The height of the message box does not
 count: typing must not move the chat. Expect passing tests in the file above.
+
+<!-- list: Message box | Each tab has its own height of the box -->
 
 **The height of a message box belongs to its tab,** also when the terminals below take from it. An open
 question has a height of its own there, and the question window one for every question. On the page of a new
@@ -1186,6 +1404,8 @@ grep -n 'useFoldedCardRoom(' apps/web/src/components/chat/ChatComposer.tsx
 grep -n 'composer-lift' apps/web/src/components/ChatView.tsx
 ```
 
+<!-- list: Settings, usage and sound | Ctrl+Shift+N starts a session without a project -->
+
 **Ctrl+Shift+N starts a session without a project,** on this computer. Ctrl+N starts one in a project, and
 Ctrl+Alt+N one in the current project. Upstream has the last two keys the other way round. Saved shortcuts
 follow only while the person changed neither of the two. Expect passing tests:
@@ -1194,6 +1414,8 @@ follow only while the person changed neither of the two. Expect passing tests:
 vp test run apps/server/src/keybindings.test.ts -t 'Ctrl[+]Shift[+]N'
 ```
 
+<!-- list: Tabs and windows | Closing a pulled-out window asks what becomes of its tabs -->
+
 **Closing a window that was pulled out asks what becomes of its tabs:** close them, or move them back to the
 window they belong to (`pulledOutWindowClose`), in a dialog of the system with "Don't ask again". A workspace's
 own window keeps its tabs and never asks. Quitting never asks. Expect a passing test:
@@ -1201,6 +1423,8 @@ own window keeps its tabs and never asks. Quitting never asks. Expect a passing 
 ```bash
 vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'held pop-out'
 ```
+
+<!-- list: Chat | Texts meant only for the agent never show -->
 
 **Text for the agent never stands in the chat:** no `[T3 Code: …]` header, task or item id where a person
 reads. Messages sent together show each sender with its words. An answered question card, by an option or
@@ -1213,6 +1437,8 @@ git grep -l '@t3tools/shared/agentText' -- apps/web/src/session-logic.ts apps/se
 git grep -l '<AnsweredCardButton' -- apps/web/src/components/chat
 vp test run packages/shared/src/agentText.test.ts
 ```
+
+<!-- list: Chat | Pictures and pages are never cut between two columns -->
 
 **Nothing that can't be read in two parts is split between two columns:** pictures, pages, diagrams,
 videos and apps stand whole in the column with their larger part, at most about half a column high. The
@@ -1228,6 +1454,8 @@ vp test run apps/web/src/components/chat/timelineColumnLayout.test.ts
 vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t 'keeps a page whole'
 ```
 
+<!-- list: Chat | A picture shows larger when the mouse rests on it -->
+
 **A picture or diagram shows larger while the pointer rests on it** (0.7 s): in the chat, question cards,
 queued messages and the message box, small ones too: those grow above their real size, up to 3 times and
 480 px on the longer side. Only when that shows nothing larger does nothing open. It never fades or moves
@@ -1239,6 +1467,8 @@ git grep -nE '^const MAX_GROW(TH|N_PX) =' -- apps/web/src/components/media/hover
 git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/components/chat
 ```
 
+<!-- list: Chat | You can cite your own messages too -->
+
 **The user can cite their own messages,** as they can the agent's. A click on the quote goes back to the
 message, and the agent is told that a quote can be either's words. Expect two lines:
 
@@ -1246,6 +1476,8 @@ message, and the agent is told that a quote can be either's words. Expect two li
 git grep -n '<AssistantCitationSource$' -- apps/web/src/components/chat/TimelineUserMessageRow.tsx
 git grep -n 'readonly found: boolean' -- apps/web/src/components/chat/citationProcedure.ts
 ```
+
+<!-- list: Chat | The pictures of a sent message are small and in one row -->
 
 **The pictures of a sent message stand small and whole in one row, all of one size** (VS Code-like layout):
 frames of 106×80 px on white with the quiet border of the message box, never black, right-aligned, starting at picture 1; the row scrolls sideways when
@@ -1261,6 +1493,8 @@ git grep -n '<PictureLabel$' -- apps/web/src/components/contextChipParts.tsx
 git grep -n '<SentPictures$' -- apps/web/src/components/chat/TimelineUserMessageRow.tsx
 ```
 
+<!-- list: Message box | In a narrow window the names in the message box go first and the icons stay -->
+
 **The message box stays in order in a narrow group,** measured by its own width, not the window's.
 When there is no room, names go first and icons stay, then the context figure goes, then the rest moves
 to a second line. Attach (in the row of formatting buttons, at worst in its "…"), the microphone and Send, Submit or Stop are always there, and nothing overlaps.
@@ -1272,6 +1506,8 @@ grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.ts
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
 ```
 
+<!-- list: Terminal | Terminals are dark, like GNOME Terminal -->
+
 **Terminals start with GNOME Terminal's dark look and the Tango colors, whatever the theme is.**
 The owner changes them in Settings → Look → Terminal. Expect a match in both:
 
@@ -1279,6 +1515,8 @@ The owner changes them in Settings → Look → Terminal. Expect a match in both
 git grep -n 'foreground: "#d0cfcc", background: "#171421"' -- packages/contracts/src/settings.ts
 git grep -n 'look-terminal' -- apps/web/src/settingsWindow/pages/index.ts
 ```
+
+<!-- list: Session list | "Working" is a fixed row at the bottom -->
 
 **"Working" is a fixed row at the bottom of the list in the VS Code-like layout,** never a heading inside the projects,
 where it scrolled away. It stays with a count of 0, and closed it still lists the open session. The rows'
@@ -1288,6 +1526,8 @@ Expect one line:
 ```bash
 grep -n 'shelf="working"' apps/web/src/components/sidebar/SidebarSessionShelves.tsx
 ```
+
+<!-- list: Session list | The bar below the list has settings, usage, tasks, notifications and terminal -->
 
 **The bar below the session list in the VS Code-like layout** has a gear, the usage icon, a clock, a bell
 and, at its right end, the terminal. The clock opens the tab with all scheduled tasks and is pressed while
@@ -1299,8 +1539,9 @@ was connected and is offline for two minutes, or all of them at once in one noti
 its right, apart from its other button, and "Dismiss all" is at the top. Dismissed ones stay under
 "Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
 puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
-box can be closed in this layout. While an update runs, the bell is an arrow and says how far it is when pointed at;
-only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
+box can be closed in this layout. The bell stays a bell while an update runs (owner, 2026-12-29: "there is already update in the
+settings menu, so i would drop the update button there"); its list and the gear's menu say how far it is.
+Only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
 bar; its shells run on. Expect passing tests and one line each:
 
 ```bash
@@ -1314,6 +1555,8 @@ grep -n 'data-dismiss-notice=""' apps/web/src/components/frameBar/NoticeRow.tsx
 grep -n 'quietBanner(' apps/web/src/components/chat/useSystemComposerBanners.tsx
 ```
 
+<!-- list: Session list | With the list hidden, a small handle at the left edge has its buttons -->
+
 **With the session list hidden, a handle at the left edge of the window has those buttons.** It floats, so the
 tabs and the terminal's row keep the full width; it never covers that row, and the user drags it up and down
 along the edge (`data-frame-bar-track` in `index.css`). It unfolds when pointed at, focused or clicked, and its menus
@@ -1324,6 +1567,8 @@ window and workspaces have one each. Expect these two files:
 git grep -l '<layout.FrameBarHandle />\|<FrameBarHandle />' -- apps/web/src
 ```
 
+<!-- list: Machines and updates | Agent updates show in the bell, never as a bar -->
+
 **Agent updates** show on the update button, or in the bell of the VS Code-like layout, never as a bar over
 the footer. Expect no file from the first line, and passing tests:
 
@@ -1332,6 +1577,8 @@ git ls-files 'apps/web/src/components/sidebar/SidebarProviderUpdatePill*'
 vp test run apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.ts
 ```
 
+<!-- list: Settings, usage and sound | "Needs you" and "finished" have their own sounds -->
+
 **Notifications:** "needs you" and "finishes" each have their own alert, sound and volume. The bus bell
 rings for "needs you" unless the user chose otherwise. Expect both sounds and passing tests:
 
@@ -1339,6 +1586,8 @@ rings for "needs you" unless the user chose otherwise. Expect both sounds and pa
 git ls-files 'apps/web/src/assets/notification-*.mp3' | grep -cE 'bus-bell|meow'
 vp test run apps/web/src/notificationSettings.test.ts apps/web/src/lib/soundLevels.test.ts
 ```
+
+<!-- list: Settings, usage and sound | Shortcuts are those of VS Code, and your own come first -->
 
 **Shortcuts start from VS Code's keys**, and the user's own changes stay over any preset. New upstream
 defaults arrive by themselves; check that none takes a key of `VSCODE_KEYBINDINGS`. Expect `"vscode"`,
@@ -1349,6 +1598,8 @@ grep -A2 'keybindingPreset: KeybindingPreset' packages/contracts/src/settings.ts
 grep -n 'Keybindings.layerWithPresets' apps/server/src/server.ts
 vp test run packages/shared/src/keybindingPresets.test.ts apps/server/src/keybindings.test.ts
 ```
+
+<!-- list: Workspaces | A session can be open in the main window and in workspaces at once -->
 
 **Workspace windows:** a session can be open in the main window and in each workspace at once. In the
 VS Code-like layout the taskbar says `mt3` in the main window, also without any workspace, and
@@ -1362,10 +1613,14 @@ git grep -l 'findPaneTabWindow(' -- apps/web/src ':!*.test.*' ':!*.logic.ts'
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'in the main window and in a workspace'
 ```
 
+<!-- list: Workspaces | A workspace is a view of chosen projects and sessions; it owns none of them -->
+
 **Workspaces are only a view:** they own no threads and never copy one, and new threads of their
 projects show up by themselves. The main window keeps listing everything. Hiding a thread in a
 workspace does not settle or archive it. A project or session whose machine is away stays, in gray,
 and saving the dialog never removes it.
+
+<!-- list: Workspaces | Pins belong to the window they were made in -->
 
 **Pins belong to the window:** a pin in a workspace is stored with the workspace and shows only there; a
 pin in the main window is the session's own, which phones and agents see. A pin of either kind keeps a
@@ -1376,6 +1631,8 @@ vp test run packages/shared/src/workspaces.test.ts apps/web/src/workspaces/pins.
 grep -n '!pinnedInWorkspaces.has(thread.id)' apps/server/src/orchestration-v2/ThreadSettlementService.ts
 ```
 
+<!-- list: Workspaces | ✓ What you click in a window happens in that window -->
+
 **What a window asks for happens in that window:** a click on a tab, a row, a link, a helper, a task's last
 session, a new chat, a dropped file or a dialog there never brings the main window forward or changes its
 tab, also when both show the same chat. Only what belongs to the main window (Settings, Usage, browser
@@ -1385,6 +1642,8 @@ tabs) goes there. Expect a passing test and nothing from the second line:
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
 grep -n 'windowId = MAIN_PANE_WINDOW' apps/web/src/chatPaneActions.ts | grep -v 'function currentChatPaneLayout\|function chatPaneGridSize'
 ```
+
+<!-- list: Workspaces | ✓ A project is picked once for all machines -->
 
 **A project is picked once for all machines; any session can be added to a workspace.** The dialog has
 one row per project and no machine names, except for a project on a machine that is not connected.
@@ -1404,6 +1663,8 @@ vp test run apps/web/src/workspaces/members.test.ts apps/web/src/workspaces/proj
 grep -n 'threadKeysOfProjects(sessions' apps/web/src/workspaces/WorkspaceDialog.tsx
 ```
 
+<!-- list: Settings, usage and sound | A project is one row for all machines wherever you pick one -->
+
 **Where a person picks a project, it is one row for all machines,** and the machine is asked for next:
 "New thread in…", the palette's search, the project button of a new chat, and the project filters of
 issues and pull requests. No path and no machine name in the first list; two repositories of one name
@@ -1416,6 +1677,8 @@ tests and four lines:
 vp test run apps/web/src/workspaces/projectRows.test.ts
 git grep -nE '(onePerProject|filterChoices)\(' -- apps/web/src/components
 ```
+
+<!-- list: Settings, usage and sound | Issues and pull requests can be filtered by repository -->
 
 **Issues and pull requests can be filtered by repository:** Filters → Repositories has All (the default),
 My own, and single ones to tick, where the original of a fork carries the word "original". "My own" is a
@@ -1431,6 +1694,8 @@ vp test run apps/server/src/issue/IssueService.test.ts apps/server/src/pullReque
 git grep -n '<RepositoryFilterSubmenu' -- apps/web/src/components/issue apps/web/src/components/pullRequest
 ```
 
+<!-- list: Workspaces | Sessions without a project belong to a workspace only if you tick it -->
+
 **"No project" belongs to a workspace only when ticked.** The last row of the dialog's project list, off
 by default: ticked, every session without a project belongs to it, on every machine and also later ones.
 Not ticked, its band shows only while it holds a session or a draft, never as an empty 0; a session
@@ -1441,6 +1706,8 @@ passing tests and one line:
 vp test run apps/web/src/workspaces/members.test.ts -t 'without a project'
 grep -n 'key: "no-project//all"' apps/web/src/workspaces/members.ts
 ```
+
+<!-- list: Workspaces | Workspaces are the same on all your computers -->
 
 **Workspaces are the same on all the owner's computers**, and the newest change of each name, color,
 project or thread wins, so two edits at once both stay. Open tabs and window positions stay per computer.
@@ -1453,6 +1720,8 @@ git grep -nE 'closedWorkspaces|workspaceWindow' -- packages/contracts/src packag
 git grep -lE 'orkspaceEntry|@t3tools/shared/workspaces' -- apps/server/src
 ```
 
+<!-- list: Workspaces | "@" offers to add a project that is only on another machine -->
+
 **`@` in a workspace offers to add a project that is only on another machine:** adding it copies no file and
 lets no agent read the other machine, and the main window's `@` menu has no such rows.
 The path goes only where the `@` text still stands, never into another draft, and no chat opens.
@@ -1461,6 +1730,8 @@ Expect passing tests:
 ```bash
 vp test run apps/web/src/workspaces/mentionPlace.test.ts apps/web/src/workspaces/projectsElsewhere.logic.test.ts
 ```
+
+<!-- list: Message box | "@" finds files, sessions, projects and models, on any machine -->
 
 **The `@` menu has a row on top: All, Files, Sessions, Projects, Models, and at the right the machine** whose
 files it searches, those not connected in gray. Left and Right go through that row, Up and Down through the list.
@@ -1487,6 +1758,8 @@ look. Expect passing tests:
 vp test run packages/shared/src/vscodeThemeImport.test.ts -t 'message box|imported earlier'
 ```
 
+<!-- list: Message box | ✓ The message box has the page's color, with a gray row of formatting buttons on top -->
+
 **The message box has a row of formatting buttons** on top in the VS Code-like layout, with the attach
 button in it. In its bottom row, what describes the message (model, effort, mode, context usage) stands at
 the left, in line with the text; what acts on it (microphone, stop, send, previous, next) at the right.
@@ -1496,6 +1769,8 @@ tests:
 ```bash
 vp test run apps/web/src/components/chat/composerFormatFit.test.ts apps/web/src/components/chat/composerBlockFormat.test.ts apps/web/src/components/chat/ComposerFormatBar.browser.test.tsx
 ```
+
+<!-- list: Message box | Lists number themselves -->
 
 **Numbered lists number themselves, in an undo step of their own:** taking an item out, or its number off, closes
 the gap, a list that lost its first item starts where it did, and one undo gives only the old numbers back. A
@@ -1510,6 +1785,8 @@ vp test run apps/web/src/components/ComposerPromptEditorTiptap.input.browser.tes
 grep -nE '^\.composer-tiptap (ul|ol),$' apps/web/src/index.css
 ```
 
+<!-- list: Message box | Small pictures stand in the order of their numbers -->
+
 **The small pictures above the text stand in the order of their numbers,** the ones the text does not name last,
 also those of a queued message being edited. They fill their rows and scroll inside two and a half
 (`ComposerThumbnailRows`). A code block in the message box has the chat's button for line wrap, for that block
@@ -1520,12 +1797,16 @@ grep -n '<ComposerThumbnailRows>' apps/web/src/components/chat/ChatComposer.tsx
 grep -n 'Disable line wrap' apps/web/src/components/chat/ComposerCodeBlockNodeView.tsx
 ```
 
+<!-- list: Message box | Typing stays fast with many pictures -->
+
 **A key press never draws the whole message box anew.** The React Compiler skips a component in which a function
 reads one declared after it, and then every label and small picture is drawn on each key. Expect a passing test:
 
 ```bash
 vp test run apps/web/src/reactCompilerCoverage.test.ts
 ```
+
+<!-- list: Message box | A picture keeps the words it was put on, and can be replaced -->
 
 **A picture keeps the words it was put on:** marked words become the label of a pasted, dropped or
 attached picture (of the first, when there are several), before and after sending. A click on its number or
@@ -1547,6 +1828,8 @@ vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx ap
 vp test run packages/shared/src/composerContextReferences.test.ts -t 'words and number'
 ```
 
+<!-- list: Message box | The words of a label are edited in the text -->
+
 **The words of a label are edited in the text.** Labels of pictures and quotes look alike: the person's words in
 full, wrapping with the text, a quote's first words before them in small gray, whole on mouse rest, and a pencil
 at the end on mouse rest or while the caret is inside. A click or an arrow key goes into the words, a plain text
@@ -1558,6 +1841,8 @@ Expect passing tests:
 ```bash
 vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx -t 'where they stand|pasted lines|copied label'
 ```
+
+<!-- list: Message box | Tables can be written and pasted -->
 
 **The message box has tables:** a button after the lists, and pasted tables of web pages, spreadsheets and Markdown.
 Text with tabs alone is a table only when nothing in it looks like code (`LOOKS_LIKE_CODE`): in doubt it stays text,
@@ -1574,6 +1859,8 @@ vp test run apps/web/src/composer-rich-text-doc.test.ts -t 'table'
 vp test run packages/shared/src/composerContextReferences.test.ts -t 'pipe in a table cell'
 ```
 
+<!-- list: Message box | Send and stop are plain squares -->
+
 **Send and stop are plain squares** of 28 px in the VS Code-like layout: send has the text color with the
 box's color as its arrow, stop is quiet gray with a dark block and a thin border. While the agent works
 both are there, stop at the left; with nothing to send, send is faded gray. Queue, steer, resume, loading
@@ -1584,6 +1871,8 @@ keep upstream's round ones, in the same places. Expect a passing test:
 ```bash
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx -t 'VS Code-like layout'
 ```
+
+<!-- list: Message box | The agent is not stopped by accident -->
 
 **Nothing stops the agent by accident:** the button that sends has the right place in every layout, and
 Stop stands left of it, never where a pointer just sent. A second click of a double click and a held
@@ -1596,6 +1885,8 @@ box. Without that field Stop ends the helpers too, as the phone apps expect. Exp
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
 vp test run apps/server/stories/DelegatedTasks.story.ts -t 'alone'
 ```
+
+<!-- list: Message box | ✓ Stop and remove need a second click -->
 
 **Stop and remove need a second click** in the VS Code-like layout (setting `stopNeedsSecondClick`, on at
 first): Stop in the message box and in the waiting bar, ✕ of a queued message, of a draft and of a stashed prompt,
@@ -1612,6 +1903,8 @@ vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx
 grep -rlE 'useSecondClick\(|<Harm(InlineButton|Button|MenuItem)' apps/web/src/components
 ```
 
+<!-- list: Questions from agents | The phone shows what a question is about -->
+
 **The phone shows what a question card is about:** upstream's phone apps know no card `context`, so the
 server puts it above the question for them alone (`questionContextText.ts`, called in `ws.ts` for the
 "mobile" surface and in `http.ts` by user agent). If upstream's apps learn to show a context, remove it.
@@ -1620,6 +1913,8 @@ Expect a passing test:
 ```bash
 vp test run apps/server/src/orchestration-v2/questionContextText.test.ts
 ```
+
+<!-- list: Questions from agents | An answer can wait in the queue -->
 
 **An answer that can wait goes the way messages go:** with "queue" set, an answer to a card the agent
 does not wait for stands in the queue as "Question: answer" until the turn ends (`afterTurn` on
@@ -1631,6 +1926,8 @@ waits for is answered at once. Expect passing tests:
 vp test run apps/server/stories/QueueAndHolds.story.ts -t 'answer'
 vp test run apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx -t 'waiting answer'
 ```
+
+<!-- list: Chat | Links and files open in the browser you choose -->
 
 **Links and files open in any installed browser:** the menu of a web link and of an HTML, PDF, picture or
 video file has "Open in browser" with the integrated browser, the default one and every browser installed
@@ -1645,6 +1942,8 @@ git grep -nE '(list|openIn)InstalledBrowser' -- apps/server/src
 vp test run apps/desktop/src/shell/InstalledBrowsers.test.ts apps/web/src/components/chat/externalLinkContextMenu.test.ts
 ```
 
+<!-- list: Questions from agents | Agents keep update pages for you, one per topic -->
+
 **Agents keep update pages for the owner,** one per topic, under the session. Agents write only the sections
 that change, and never see the owner's order or what they opened. Only the owner settles, orders, marks and
 deletes; a change to a settled page opens it again as "changed". Side chats write to their parent's pages,
@@ -1657,6 +1956,8 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'update page'
 vp test run apps/server/src/auth/RpcAuthorization.test.ts -t 'update pages'
 ```
 
+<!-- list: Session list | A session lists its update pages -->
+
 **Update pages are read as tabs.** In the VS Code-like layout "Updates" is the first group under a session,
 with a square neutral "new" or "changed" on a page until it is opened, and nothing opens by itself. A page
 opens beside chats and files as a tab of its own kind, never as an HTML render: contents, marked sections,
@@ -1667,12 +1968,16 @@ group, but a link opens the page in the side panel. Expect passing tests:
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'update page')
 ```
 
+<!-- list: Tabs and windows | The "New window" field is large and blue -->
+
 **2026-12-29: the "New window" field is large and solid blue** with white text, darker with a white line
 under the pointer, and smaller in a small window. Expect one line:
 
 ```bash
 grep -n 'bg-new-window ' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
+
+<!-- list: Session list | The project's dot stands left of its "+" and never moves -->
 
 **2026-12-29: a project's dot stands left of its "+" and never moves,** level with the dots of its sessions, and no
 more on the icon. Pointed at, the row makes room for **Collapse sessions** left of the dot.
@@ -1682,6 +1987,8 @@ Expect one line:
 grep -n 'SidebarDot dot={rowDot}' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
 ```
 
+<!-- list: Tabs and windows | A session's title bar has the same gray as the row above the message box -->
+
 **2026-12-29: a session's title bar has the gray of the row of buttons above the message box**
 (`tool-row-ground`), so it is apart from the chat; its text and buttons take the ink made for that
 ground. Expect one line:
@@ -1689,6 +1996,8 @@ ground. Expect one line:
 ```bash
 grep -n 'vscodeLayout ? "tool-row-ground' apps/web/src/components/ChatView.tsx
 ```
+
+<!-- list: Queue, drafts and waiting | What only you can do is a yellow bar, "Your turn" -->
 
 **2026-12-29: what only the owner can do is a yellow bar on the message box,** "Your turn" with one sentence, on
 top of the other bars. A click opens the full text and since when it waits; **Show** opens the command that waits
@@ -1700,6 +2009,8 @@ Upstream's layout keeps its line, and the phone apps their own. Expect two passi
 vp test run apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx -t 'only the user can do'
 vp test run apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts -t 'the agent marks awaited'
 ```
+
+<!-- list: Chat | What only agents wrote to each other is one gray box -->
 
 **2026-12-29: turns only agents started are one gray box in the chat,** "Agents at work" with the number of
 messages, the last sentence and the time. It opens and closes in place. The owner's messages and their answers,
@@ -1713,6 +2024,8 @@ vp test run apps/web/src/components/chat/agentTurnFolds.test.ts
 vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t 'boxes turns only agents'
 ```
 
+<!-- list: Chat | Every message of the agent has its time -->
+
 **2026-12-29: the time is under every message of the assistant,** also the ones in the middle of a turn. There it
 is only the time, in the space the row has anyway, without the row of buttons. Only in the VS Code-like layout.
 Expect three lines:
@@ -1721,12 +2034,16 @@ Expect three lines:
 grep -n 'MidTurnMessageTime' apps/web/src/components/chat/TimelineAssistantRows.tsx
 ```
 
+<!-- list: Questions from agents | "_" at the right folds the card -->
+
 **2026-12-29: the open question card folds with a "\_"** as its large window does, left of the button that opens it
 large, with the question icon at the left and a gap before **Dismiss**. The folded card keeps its arrow. Expect one line:
 
 ```bash
 grep -n '<FoldQuestionButton minus' apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
 ```
+
+<!-- list: Chat | Beside a snapshot of an app, a message's other pictures are small too -->
 
 **2026-12-29: a sent message with an app or page snapshot shows its other pictures small,** as any message does. Only
 the snapshot keeps upstream's look, below them. Expect a passing test:
@@ -1735,12 +2052,16 @@ the snapshot keeps upstream's look, below them. Expect a passing test:
 vp test run apps/web/src/components/chat/sentPictures.logic.test.ts -t 'snapshot'
 ```
 
+<!-- list: Message box | The picture window replaces a picture from the clipboard with one click -->
+
 **2026-12-29: the picture window replaces a picture from the clipboard at once** and keeps the words. Without a
 picture in the clipboard it says so below the buttons. **Remove** stands apart from both. Expect one line:
 
 ```bash
 grep -n 'void replaceFromClipboard' apps/web/src/components/chat/ComposerPictureChip.tsx
 ```
+
+<!-- list: Tabs and windows | Closing the tab of a chat that waits only shrinks it to its icon -->
 
 **2026-12-29: closing the tab of a chat that waits for the owner only shrinks it** to its icon at the front of the
 row: with ×, a middle click, the shortcut and the ways to close several. A click opens it as a normal tab. It closes
@@ -1750,15 +2071,29 @@ by itself once nothing waits there, and **Close** in its menu closes it for good
 vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/tabFront.logic.test.ts -t 'small tab'
 ```
 
+<!-- list: Session list | Workspaces and Projects stand at the bottom and grow upwards -->
+
+**"glued to the bottom and get expanded from bottom up in contrary to the threads stuff that get glued from the
+top to down"** (2026-12-29). Waiting sessions, drafts and pins grow down from the top; Workspaces and Projects
+always stand at the bottom, with the free room between the two. The line that can be dragged is above
+Workspaces. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
+```
+
+<!-- list: Session list | Projects can be folded, so that the sessions have the room -->
+
 **2026-12-29: Projects can be folded** by the arrow of its heading, which shows how many there are. The
-order stays Workspaces, then Projects. Folded, Projects and the Workspaces above it (open or not) stand at the
-bottom of the list and the sessions have the room; without workspaces only Projects moves. The heading then
+order stays Workspaces, then Projects. Folded, the sessions have the room of the projects. The heading then
 shows the dot of the most urgent session inside. Opening a session inside opens Projects again. Kept per
 device. Expect a passing test:
 
 ```bash
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
 ```
+
+<!-- list: Session list | Snoozed, Settled and Archive stand inside each project; a setting puts them back at the bottom -->
 
 **2026-12-29: Snoozed, Settled and Archive stand inside each project** (chosen from a picture, "a line each"):
 at the end of an open project, each with an arrow, an icon, its name and its count, and only when not empty.
@@ -1774,4 +2109,66 @@ vp test run apps/web/src/components/sidebar/projectShelves.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
 ```
 
+<!-- list: Settings, usage and sound | A saved key can be copied to your other machines, after a red warning -->
+
+**2026-12-29: "Add server-to-server copy", "i would allow all and have a very obvious dangerous warning"**
+(asked in December, picked again on this day): a saved key of an account goes to the other machines with **Copy to
+machines**, under the key in the account's screen and under each secret in its Variables. The red warning asks
+first, and a key the other machine already has is replaced only after a second question. The button shows only
+while a connected machine that is linked with full access has the same agent account; one that runs there without
+saved settings gets them first. A text model's key has the button too, for machines with the same text model at
+the same address. The key goes from server to server, never through the app. Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t "saved key to another machine")
+```
+
+<!-- list: Session list | Servers and the to-do list stand under every session, on every connected machine -->
+
+**2026-12-29: "Servers" and "To-do" stand under every session**, on every connected machine, whichever chat is
+open, as "Scheduled tasks" already did (asked in December, picked again on this day). Speed: one server list per
+connected machine that has a session in the list, never one per session, and a machine answers only when its list
+changes. The row of a session says how many steps are done (`todoProgress`, left out without a list); the texts of
+the steps are read only when "To-do" is opened. An older server still shows its list after the session was open
+once. Expect passing tests:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'on another machine that was never opened')
+(cd apps/server && vp test run src/orchestration-v2/ProjectionStore.test.ts -t 'latest to-do list')
+```
+
+<!-- list: Settings, usage and sound | A changed account setting never stops running work; only chats that are still working wait with it -->
+
+**2026-12-29: "i guess a lot of settings don't need to stop the whole session; and perhaps quite a few can get away
+with reload skills or plugins..."** A changed account setting never cuts a running turn or its background work. Name,
+color, usage access and "Compact idle threads" apply at once; every other setting waits until the running work has
+ended, then the chat goes on in a new process. Chats without running work use the new process from their next
+message on, also when another chat still works in the old one. Removing or switching off an account, signing out, and a secret that
+changed in its vault still stop at once, and the chat then says "A setting of this account was changed". Upstream lets
+only the model list wait. Expect passing tests:
+
+````bash
+(cd apps/server && vp test run src/provider/ProviderInstanceRegistry.test.ts -t 'running work')
+(cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed|closes the running session')
+(cd apps/server && vp test run stories/ProviderSessions.story.ts -t 'changed account setting')
+```
+
+<!-- list: Chat | Update pages and rendered Markdown files can stand in several columns, like the chat -->
+
+**"we already have two-column view for chats, why not extend that to the result page or update page?"**
+(2026-12-29; approved as a picture). Update pages and rendered Markdown tabs, attached files too, have the
+chat's columns button at the top right, before Copy. It changes only that page. Without a choice of its own an update page follows its
+session's chat and a file the setting for all chats; "Reset" in the button's box goes back. Figures, tables,
+code and formulas stand whole in one column, and a heading never stands alone at a column's foot. A narrow tab
+has one column, and so has a page that fits on the screen without scrolling (`PAGE_SHARES`); a chat waits until
+more of the next column is filled. Not for the source view, other files or web pages an
+agent made. Expect three files and passing tests:
+
+```bash
+grep -rlE '= usePageColumns\(' apps/web/src/components/updatePage apps/web/src/components/files
+vp test run apps/web/src/components/pageColumns/pageColumns.logic.test.ts
+(cd apps/web && vp test run --project browser src/components/pageColumns/pageColumnsController.browser.test.ts)
+```
+
 When the owner decides something new like this, add it here in the same commit.
+````

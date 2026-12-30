@@ -142,25 +142,47 @@ async function replaceSecretCopies(
   );
 }
 
+/** Sends a key once more where its owner was missing and `addMissing` could add it. */
+async function resendWhereMissing(
+  sourceEnvironmentId: EnvironmentId,
+  outcomes: ReadonlyArray<SecretCopyOutcome>,
+  addMissing: (target: EnvironmentId) => Promise<boolean>,
+): Promise<ReadonlyArray<SecretCopyOutcome>> {
+  const resent = await Promise.all(
+    outcomes.map(async (outcome) =>
+      outcome.result.reason === "target_missing_slot" &&
+      (await addMissing(outcome.target.environmentId))
+        ? sendSecretCopies(sourceEnvironmentId, [outcome], false)
+        : [outcome],
+    ),
+  );
+  return resent.flat();
+}
+
 /** The whole action for a row that holds only saved keys: ask, send, report. */
 export async function copySavedSecrets(input: {
   readonly sourceEnvironmentId: EnvironmentId;
   readonly items: ReadonlyArray<SecretCopyItem>;
   readonly targets: ReadonlyArray<SecretCopyTarget>;
+  /** Adds the key's owner on a machine that lacks it; false when it could not. */
+  readonly addMissing?: (target: EnvironmentId) => Promise<boolean>;
 }) {
-  const { sourceEnvironmentId, items, targets } = input;
+  const { sourceEnvironmentId, items, targets, addMissing } = input;
   const confirmed = await confirmSecretCopy({
     targets: dialogTargets(targets),
     items: uniqueLabels(items.map(({ label }) => label)),
     replace: false,
   });
   if (!confirmed) return;
+  const outcomes = await sendSecretCopies(
+    sourceEnvironmentId,
+    targets.flatMap((target) => items.map((item) => ({ target, item }))),
+    false,
+  );
   showSecretCopyResult(
     sourceEnvironmentId,
-    await sendSecretCopies(
-      sourceEnvironmentId,
-      targets.flatMap((target) => items.map((item) => ({ target, item }))),
-      false,
-    ),
+    addMissing === undefined
+      ? outcomes
+      : await resendWhereMissing(sourceEnvironmentId, outcomes, addMissing),
   );
 }

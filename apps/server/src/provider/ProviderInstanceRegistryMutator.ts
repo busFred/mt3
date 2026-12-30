@@ -4,6 +4,7 @@ import type {
   ProviderInstanceId,
 } from "@t3tools/contracts/providerInstance";
 import type { SecretReference } from "@t3tools/contracts/secretReference";
+import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -21,6 +22,13 @@ export interface ProviderInstanceRegistryMutatorShape {
     reference: SecretReference,
     value: string,
   ) => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
+  /**
+   * Stops the running work of already replaced instances that use this sign-in and waits until
+   * their sessions closed. Such an instance is no longer listed by the registry.
+   */
+  readonly stopReplaced: (
+    binding: NonNullable<ProviderAuthController["credentialBinding"]>,
+  ) => Effect.Effect<void>;
 }
 
 export class ProviderInstanceRegistryMutator extends Context.Service<

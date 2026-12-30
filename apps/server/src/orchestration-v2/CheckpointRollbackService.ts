@@ -452,6 +452,7 @@ export const layer: Layer.Layer<
       const session = yield* sessions.open({
         threadId: input.threadId,
         providerSessionId: providerThread.providerSessionId,
+        holdWhileOpen: true,
         modelSelection,
         runtimePolicy: resolvedRuntimePolicy,
         expectedDriver,

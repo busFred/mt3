@@ -997,7 +997,6 @@ type SidebarThreadRowProps = {
   /** Set while the session has items to list. Separate props, as an object would be new each render. */
   SessionControls?: typeof SidebarSessionControls | undefined;
   sessionProviderEntries?: SidebarSessionControlsProps["providerEntries"] | undefined;
-  sessionServerEnvironmentId?: SidebarSessionControlsProps["serverEnvironmentId"] | undefined;
   // Set on the active row only; scrolls it into view when a reveal is owed.
   revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
   // Unlike isActive, never true for the ancestor standing in for an open
@@ -2134,7 +2133,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       sessionKey={threadKey}
       threads={props.sessionChildren ?? []}
       tasks={props.sessionTasks ?? []}
-      serverEnvironmentId={props.sessionServerEnvironmentId ?? null}
+      todoProgress={thread.source.todoProgress}
       tasksLoaded={props.sessionTasksLoaded === true}
       activeChildKey={props.sessionActiveChildKey ?? null}
       sectionThreadCount={props.sectionThreadCount ?? 0}

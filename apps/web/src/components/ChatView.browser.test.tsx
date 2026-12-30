@@ -19,6 +19,7 @@ import {
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -36,7 +37,8 @@ import {
   type SessionDraftSaveInput,
   type SessionDraftSetTimeInput,
 } from "@t3tools/contracts/sessionDrafts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { SettingsSecretCopyInput } from "@t3tools/contracts/settingsSecretCopy";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -96,6 +98,7 @@ import {
   type TerminalMetadataStreamEvent,
   type TerminalOpenInput,
 } from "@t3tools/contracts/terminal";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
 import { AppRoot } from "~/AppRoot";
 import "~/components/DiffPanel";
@@ -124,6 +127,8 @@ import { dismissChatOverlays } from "~/components/chat/threadOverlayRetention";
 import { useTerminalUiStateStore } from "~/terminalUiStateStore";
 import { createWorkspace, deleteWorkspace, editWorkspace } from "~/workspaces/data";
 import { openWorkspaceWindow } from "~/workspaces/windows";
+import { screenItem } from "~/settingsWindow/accounts/accountRef";
+import { settingsWindowLink } from "~/settingsWindow/link";
 import { everywhereLoadedAtom } from "~/settingsWindow/everywhere/everywhereStore";
 import {
   CLAUDE_PROVIDER,
@@ -2572,12 +2577,22 @@ it("shows one thread in the main window and in a workspace, each with its own li
     expect(stays.textContent).toMatch(/^(Tabs|Projects\d+)$/);
     expect(stays.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   }
-  // Many waiting and pinned sessions push the projects down to three rows and never scroll.
+  // Projects stand at the bottom, however few there are, and the gap is above them.
   const top = document.querySelector("[data-sidebar-list-top]")!;
+  const list = top.parentElement!;
+  const projects = list.lastElementChild!;
+  const heading = list.querySelector(":scope > ul:last-of-type")!;
+  expect(heading.textContent).toMatch(/^Projects/);
+  expect(projects.getBoundingClientRect().bottom).toBe(list.getBoundingClientRect().bottom);
+  const gap = () => heading.getBoundingClientRect().top - top.getBoundingClientRect().bottom;
+  expect(gap()).toBeGreaterThan(100);
+  // Many waiting and pinned sessions push the projects down to three rows and never scroll.
   const many = document.createElement("li");
-  many.style.height = `${top.parentElement!.lastElementChild!.clientHeight - 95}px`;
+  many.style.height = `${gap() + projects.clientHeight - 95}px`;
   top.firstElementChild!.append(many);
   expect(top.scrollHeight).toBe(top.clientHeight);
+  expect(gap()).toBeLessThan(10);
+  expect(projects.clientHeight).toBeGreaterThan(89);
   many.remove();
   // Whatever stands in a chat, its title bar and message box stay where they are.
   const chat = document.querySelector("[data-chat-column]")!;
@@ -4013,6 +4028,104 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   );
 });
 
+it("lists the servers, tasks and to-do list of a session on another machine that was never opened", async () => {
+  using _styles = appStyles();
+  await page.viewport(1400, 900);
+  const other = EnvironmentId.make("environment-render-items");
+  const open = threadWithHistory("items-open", 1);
+  const away: FakeThread = {
+    ...threadWithHistory("items-away", 1),
+    title: "Fix the login page",
+    todo: [
+      { id: "1", text: "Read the code", status: "completed" },
+      { id: "2", text: "Write the test", status: "completed" },
+      { id: "3", text: "Fix the form", status: "running" },
+    ],
+  };
+  using _environment = installFakeEnvironment([open, away], { otherSettings: {} });
+  const followed: EnvironmentId[] = [];
+  using _servers = answerRpc(WS_METHODS.subscribeDiscoveredLocalServers, (_input, on) => {
+    followed.push(on);
+    const server = {
+      host: "localhost",
+      port: 5173,
+      url: "http://localhost:5173",
+      processName: "vite",
+      pid: 42,
+      terminal: null,
+      agent: { threadId: away.id },
+    };
+    return Stream.concat(
+      Stream.succeed({
+        servers: on === other ? [server] : [],
+        scannedAt: "2026-03-17T19:12:28.000Z",
+      }),
+      Stream.never,
+    );
+  });
+  const task: Partial<ScheduledTask> = {
+    id: ScheduledTaskId.make("task-nightly"),
+    threadId: away.id,
+    title: "Run the slow tests",
+    enabled: true,
+    nextRunAt: null,
+  };
+  using _tasks = answerRpc(WS_METHODS.scheduledTasksSubscribe, (_input, on) =>
+    Stream.concat(
+      Stream.succeed({ tasks: on === other ? [task] : [], timeZone: "America/New_York" }),
+      Stream.never,
+    ),
+  );
+  using fetchSpy = vi.spyOn(globalThis, "fetch");
+  const loadsOfAway = () =>
+    fetchSpy.mock.calls.filter(([input]) =>
+      String(input instanceof Request ? input.url : input).includes(`/threads/${away.id}`),
+    ).length;
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await using _other = await connectMachine(other, "Other");
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${open.id}`);
+
+  const sessionKey = scopedThreadKey(scopeThreadRef(other, away.id));
+  const arrow = () =>
+    document.querySelector<HTMLElement>(`[data-sidebar-action-for="${sessionKey}"]`);
+  await vi.waitFor(() => expect(arrow()?.ariaLabel).toBe("Show items (5)"));
+  // The list ignores a press on a row that has just moved under the pointer.
+  await vi.waitFor(async () => {
+    if (arrow()?.ariaExpanded !== "true") await userEvent.click(arrow()!);
+    expect(arrow()?.ariaExpanded).toBe("true");
+  });
+  const rowsUnder = (parent: string) =>
+    Array.from(
+      document.querySelectorAll(`[data-sidebar-parent="${parent}"]`),
+      (row) => row.textContent,
+    );
+  await vi.waitFor(() =>
+    expect(rowsUnder(sessionKey)).toEqual(["Servers1", "To-do2/3", "Scheduled tasks1"]),
+  );
+  // One subscription per machine, and no chat is loaded for a list that is only counted.
+  expect(followed.toSorted()).toEqual([ENVIRONMENT_ID, other].toSorted());
+  expect(loadsOfAway()).toBe(0);
+
+  for (const group of ["servers", "automations", "tasks"]) {
+    await userEvent.click(
+      document.querySelector(`[data-sidebar-row="${sessionKey}:group:${group}"]`)!,
+    );
+  }
+  await vi.waitFor(() =>
+    expect(
+      ["servers", "automations", "tasks"].map((group) => rowsUnder(`${sessionKey}:group:${group}`)),
+    ).toEqual([
+      ["Agentvite · localhost:5173"],
+      ["Run the slow tests"],
+      ["CompletedRead the code", "CompletedWrite the test", "PendingFix the form"],
+    ]),
+  );
+});
+
 /** The VS Code layout with one session whose pages are open in the session list. */
 async function openUpdates(name: string, rows: ReadonlyArray<ReturnType<typeof updateRow>>) {
   await page.viewport(1400, 900);
@@ -4134,4 +4247,151 @@ it("opens an update page again when it changes on screen, keeping its marks, and
   );
   updates.publish([memory]);
   await expect.element(page.getByText("This page does not exist any more.")).toBeVisible();
+});
+
+it("copies an account's saved key to another machine from Settings, adding the account there", async () => {
+  using _styles = appStyles();
+  await page.viewport(1100, 800);
+  const other = EnvironmentId.make("environment-render-keys");
+  const account = (names: ReadonlyArray<string>) => ({
+    driver: "githubCopilot",
+    environment: names.map((name) => ({ name, value: "", sensitive: true, valueRedacted: true })),
+  });
+  using _environment = installFakeEnvironment([], {
+    linkedMachines: true,
+    providers: [{ ...CODEX_PROVIDER, instanceId: "githubCopilot", driver: "githubCopilot" }],
+    settings: {
+      providerInstances: { githubCopilot: account(["COPILOT_GITHUB_TOKEN", "PROXY_KEY"]) },
+    },
+    otherSettings: {},
+  });
+  using _links = answerRpc(WS_METHODS.peerLinksNames, () =>
+    Effect.succeed({ links: [{ environmentId: other, label: "Other", access: "full-access" }] }),
+  );
+  const sent: Array<SettingsSecretCopyInput & { readonly from: EnvironmentId }> = [];
+  let saved = false;
+  using _copy = answerRpc(
+    WS_METHODS.settingsSecretsCopyToLinked,
+    (input: SettingsSecretCopyInput, from: EnvironmentId) => {
+      sent.push({ ...input, from });
+      return Effect.succeed(
+        !saved
+          ? { outcome: "refused", reason: "target_missing_slot" }
+          : { outcome: input.replace ? "copied" : "exists" },
+      );
+    },
+  );
+  const added: unknown[] = [];
+  using _save = answerRpc(WS_METHODS.serverUpdateSettings, (input: unknown, on: EnvironmentId) => {
+    added.push({ on, input });
+    saved = true;
+    return Effect.succeed(DEFAULT_SERVER_SETTINGS);
+  });
+  const item = encodeURIComponent(screenItem(ENVIRONMENT_ID, "githubCopilot"));
+  await using app = await openApp(`/settings-window/agents-accounts?screen=account:${item}`);
+  const copyToken = page.getByRole("button", { name: "Copy GitHub token to your other machines" });
+  await expect.element(page.getByLabelText("GitHub token", { exact: true })).toBeVisible();
+  expect(copyToken.query()).toBeNull();
+  await using _other = await connectMachine(other, "Other");
+
+  await userEvent.click(copyToken);
+  const question = page.getByRole("alertdialog");
+  await expect
+    .element(question.getByText("Anyone with full access to those machines can use the key."))
+    .toBeVisible();
+  expect(sent).toEqual([]);
+  await userEvent.click(question.getByRole("button", { name: "Copy key" }));
+  const slot = {
+    kind: "providerEnvironment",
+    providerInstanceId: "githubCopilot",
+    driver: "githubCopilot",
+    name: "COPILOT_GITHUB_TOKEN",
+  };
+  const request = { from: ENVIRONMENT_ID, targetEnvironmentId: other, slot };
+  await vi.waitFor(() => expect(sent).toEqual([request, request]));
+  expect(added).toMatchObject([
+    {
+      on: other,
+      input: {
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: "githubCopilot",
+          instance: { driver: "githubCopilot" },
+        },
+      },
+    },
+  ]);
+
+  await userEvent.click(page.getByRole("button", { name: "Replace", exact: true }).first());
+  await expect.element(question.getByText("Replace the key on other machines?")).toBeVisible();
+  expect(sent).toHaveLength(2);
+  await userEvent.click(question.getByRole("button", { name: "Replace key" }));
+  await vi.waitFor(() => expect(sent.at(-1)).toEqual({ ...request, replace: true }));
+
+  await app.router.navigate(
+    settingsWindowLink({
+      page: "agents-accounts",
+      screens: [{ name: "variables", item: screenItem(ENVIRONMENT_ID, "githubCopilot") }],
+    }),
+  );
+  await userEvent.click(
+    page.getByRole("button", { name: "Copy PROXY_KEY to your other machines" }),
+  );
+  await expect.element(question.getByText(/saved key for PROXY_KEY/)).toBeVisible();
+  await userEvent.click(question.getByRole("button", { name: "Cancel" }));
+  expect(sent).toHaveLength(3);
+});
+
+it("copies a text model's saved key to another machine that has the same text model", async () => {
+  using _styles = appStyles();
+  await page.viewport(1100, 800);
+  const other = EnvironmentId.make("environment-render-keys");
+  const model = (baseUrl: string) => ({ kind: "openaiCompatible", label: "Titles", baseUrl });
+  const saved = { ...model("https://models.test/v1"), apiKey: "\u2022\u2022" };
+  using _environment = installFakeEnvironment([], {
+    linkedMachines: true,
+    settings: {
+      textGenerators: { titles: saved, elsewhere: { ...saved, label: "Elsewhere" } },
+    },
+    otherSettings: {
+      textGenerators: {
+        titles: model("https://models.test/v1/"),
+        elsewhere: model("https://another.test/v1"),
+      },
+    },
+  });
+  using _links = answerRpc(WS_METHODS.peerLinksNames, () =>
+    Effect.succeed({ links: [{ environmentId: other, label: "Other", access: "full-access" }] }),
+  );
+  const sent: SettingsSecretCopyInput[] = [];
+  using _copy = answerRpc(
+    WS_METHODS.settingsSecretsCopyToLinked,
+    (input: SettingsSecretCopyInput) => {
+      sent.push(input);
+      return Effect.succeed({ outcome: "copied" });
+    },
+  );
+  await using _other = await connectMachine(other, "Other");
+  const screen = (id: string) =>
+    settingsWindowLink({
+      page: "agents-accounts",
+      screens: [{ name: "text-model", item: screenItem(ENVIRONMENT_ID, id) }],
+    });
+  const item = encodeURIComponent(screenItem(ENVIRONMENT_ID, "titles"));
+  await using app = await openApp(`/settings-window/agents-accounts?screen=text-model:${item}`);
+
+  await userEvent.click(page.getByRole("button", { name: "Copy Titles to your other machines" }));
+  await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Copy key" }));
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      {
+        targetEnvironmentId: other,
+        slot: { kind: "textGenerator", textGeneratorId: "titles", field: "apiKey" },
+      },
+    ]),
+  );
+
+  await app.router.navigate(screen("elsewhere"));
+  await expect.element(page.getByRole("heading", { name: "Elsewhere" })).toBeVisible();
+  expect(page.getByRole("button", { name: /to your other machines/ }).query()).toBeNull();
 });

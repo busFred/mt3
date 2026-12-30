@@ -4506,6 +4506,14 @@ export default function ChatView(props: ChatViewProps) {
               originThreadId={originRef?.threadId}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               reserveControlSpace={!vscodeLayout || paneSlots === null}
+              leading={
+                vscodeLayout ? (
+                  <div
+                    ref={setHeaderMessageList}
+                    className="-ms-2.5 -me-1.5 flex shrink-0 empty:hidden [-webkit-app-region:no-drag]"
+                  />
+                ) : null
+              }
               trailing={
                 vscodeLayout ? (
                   <ChatHeaderActions
@@ -4513,7 +4521,6 @@ export default function ChatView(props: ChatViewProps) {
                     sharedThreadRef={isServerThread ? activeThreadRef : null}
                     linkedItems={headerLinkedItems}
                     linkedItemsRef={setHeaderLinkedItems}
-                    messageListRef={setHeaderMessageList}
                     changes={
                       showsHeaderChanges && gitCwd && activeThreadRef ? (
                         <ThreadHeaderChangesHost

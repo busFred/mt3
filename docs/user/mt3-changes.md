@@ -1,0 +1,202 @@
+# What mt3 adds to T3 Code and changes in it
+
+mt3 is an unofficial fork of T3 Code. Each line is one thing that is different here. Most of them belong to the VS Code-like layout.
+
+✓ A program tries this in the real app before each release.
+
+## Session list
+
+- Pin, snooze and settle are in the right-click menu
+- One list, always in this order: Needs attention, Drafts, Pinned, Workspaces, Projects
+- ✓ Waiting and pinned sessions, Workspaces and the Projects heading stay on top; only projects scroll
+- All lines in the list are equally thin and meet
+- The open session is VS Code's blue with white text
+- ✓ Headings are darker, and a strip at the left shows what belongs to what; every level is indented the same
+- "Collapse all" closes all projects and sessions; each project has the same button for itself
+- ✓ Whatever asks you is yellow everywhere; after 15 minutes without an answer it turns red
+- Waiting and pinned sessions show their whole title, up to two lines, with project and time below
+- A session lists its scheduled tasks and the agent's own checklist
+- No agent icons in the rows, so titles have the room
+- ✓ A session opens only with its arrow at the left, and stays as you left it after a restart
+- A hint never covers the thing it explains
+- ✓ A hidden list slides out over the chat when the mouse rests on its strip
+- Every project has its own color
+- "Working" is a fixed row at the bottom
+- The bar below the list has settings, usage, tasks, notifications and terminal
+- With the list hidden, a small handle at the left edge has its buttons
+- A session lists its update pages
+- The project's dot stands left of its "+" and never moves
+- Workspaces and Projects stand at the bottom and grow upwards
+- Projects can be folded, so that the sessions have the room
+- Snoozed, Settled and Archive stand inside each project; a setting puts them back at the bottom
+- Servers and the to-do list stand under every session, on every connected machine
+
+## Tabs and windows
+
+- Tabs are in the title bar; the search belongs to the window
+- Settling a session closes its tab
+- Pull requests and issues are tabs
+- Tabs have the colors of your VS Code theme
+- Pages reach the window's right edge on Windows
+- ✓ Status colors are strong and solid, also behind an open window
+- ✓ No rounded corners in windows, menus and dialogs
+- All windows share one taskbar button
+- A tab that waits for you stands first in its row
+- All scheduled tasks are one tab
+- You choose what closing the main window does
+- The tray icon opens a small window with workspaces, waiting sessions and usage
+- After a restart all windows and the last tab are back
+- A tab or session dragged to the center opens in a new window
+- Only the top row of a window moves it
+- ✓ No tab disappears, also not in a small window
+- Closing a pulled-out window asks what becomes of its tabs
+- The "New window" field is large and blue
+- A session's title bar has the same gray as the row above the message box
+- Closing the tab of a chat that waits only shrinks it to its icon
+
+## Workspaces
+
+- A workspace's name stands above its list, not in the title bar
+- Every workspace has a color
+- A workspace's name has the gray of the headings
+- A session can be open in the main window and in workspaces at once
+- A workspace is a view of chosen projects and sessions; it owns none of them
+- Pins belong to the window they were made in
+- ✓ What you click in a window happens in that window
+- ✓ A project is picked once for all machines
+- Sessions without a project belong to a workspace only if you tick it
+- Workspaces are the same on all your computers
+- "@" offers to add a project that is only on another machine
+
+## Chat
+
+- The chat has its own font and size
+- Algorithms are drawn as in a paper
+- The app draws plain figures from the numbers an agent gives
+- Figures can have parts (a), (b), (c) and heatmaps with colors you pick
+- Histograms, points, log axes, bands, goal lines, contour lines, boxes
+- Answers have even edges on both sides
+- Messages can be pinned and found again
+- ✓ The chat is never empty or out of place; only the messages scroll
+- The small browser window lies over the chat and can be moved
+- A tap with pen or finger does not open a menu
+- Side chats can be settled or become a session
+- A right-click opens a menu only where there is something for it
+- All right-click menus look like the rest of the app
+- ✓ Columns: each tab has its own number, and they never get too narrow
+- A short chat uses only the columns it fills
+- Texts meant only for the agent never show
+- Pictures and pages are never cut between two columns
+- A picture shows larger when the mouse rests on it
+- You can cite your own messages too
+- The pictures of a sent message are small and in one row
+- Links and files open in the browser you choose
+- What only agents wrote to each other is one gray box
+- Every message of the agent has its time
+- Beside a snapshot of an app, a message's other pictures are small too
+- Update pages and rendered Markdown files can stand in several columns, like the chat
+
+## Message box
+
+- The buttons of the message box never overlap, however narrow it is
+- Undo brings a picture and its label back together
+- The comment on a quote can hold pictures and files too
+- ✓ Typed text is never lost, also when a question comes in
+- Alt+Enter sends and closes the tab
+- Each tab has its own height of the box
+- In a narrow window the names in the message box go first and the icons stay
+- "@" finds files, sessions, projects and models, on any machine
+- ✓ The message box has the page's color, with a gray row of formatting buttons on top
+- Lists number themselves
+- Small pictures stand in the order of their numbers
+- Typing stays fast with many pictures
+- A picture keeps the words it was put on, and can be replaced
+- The words of a label are edited in the text
+- Tables can be written and pasted
+- Send and stop are plain squares
+- The agent is not stopped by accident
+- ✓ Stop and remove need a second click
+- The picture window replaces a picture from the clipboard with one click
+
+## Queue, drafts and waiting
+
+- Settling a session pauses its repeating checks
+- Agents wake each other less often
+- What the agent waits for is a bar on the message box
+- ✓ A queued message always shows Send now, Edit and Remove; nothing moves on hover
+- The queue is sorted by dragging a message at its grip
+- A queued message is not sent while you edit it
+- One button sends the whole queue
+- Drafts and timed messages belong to a session
+- What you typed and did not send is on your other computers too
+- What only you can do is a yellow bar, "Your turn"
+
+## Questions from agents
+
+- An agent never asks without a question card
+- A card explains itself, also the next morning
+- A card is never closed by accident, and can still be answered later
+- A card has its own title bar
+- In a narrow window the buttons of a card are icons
+- An answer can hold pictures, quotes and files
+- ✓ What you typed in an answer is never taken away
+- Each option can have a note
+- The large view is in the app or a window of its own, and can be resized
+- Each question of a card shows its own pictures
+- The phone shows what a question is about
+- An answer can wait in the queue
+- Agents keep update pages for you, one per topic
+- "_" at the right folds the card
+
+## Terminal
+
+- A terminal opens on any of your machines
+- Each window has one terminal bar, which stays when you change tabs
+- Terminals are tabs, can be split, folded and pulled out
+- Pulling the terminals up makes the message box smaller, not the window
+- Terminals are dark, like GNOME Terminal
+
+## Machines and updates
+
+- One list of machines; only you decide which are yours
+- Only you send skills to your machines
+- One switch keeps your skills the same on every machine
+- A folder of another machine opens in your file manager
+- "Set up this computer" does the setup by your click
+- mt3 can start when you sign in
+- Long lists use the height of the window
+- The update command asks one question
+- The update window updates the apps of other machines too, without force
+- ✓ The update window: you tick machines and programs
+- Agent updates show in the bell, never as a bar
+
+## Settings, usage and sound
+
+- One line per setting; the explanation shows when the mouse rests on it
+- Settings apply on all machines
+- A value that differs between machines is set in one table
+- ✓ Settings are a window of their own, and no setting gets lost
+- Settings open at once
+- Tokens and cost are one page
+- Usage limits are one table, with a mark for the even pace
+- Every account can have a name
+- Font and size are those of VS Code
+- Lists and tabs never select text
+- Ctrl+Shift+N starts a session without a project
+- "Needs you" and "finished" have their own sounds
+- Shortcuts are those of VS Code, and your own come first
+- A project is one row for all machines wherever you pick one
+- Issues and pull requests can be filtered by repository
+- A saved key can be copied to your other machines, after a red warning
+- A changed account setting never stops running work; only chats that are still working wait with it
+
+## The program itself
+
+- ✓ It is called mt3, has its own icon and says that it is unofficial; an update keeps its taskbar pin
+- English only
+- Agents may add a check to their scheduled tasks
+- Messages name a setting, not its place
+- Only stable versions
+- Versions are numbered after the T3 Code version they are made from
+- Windows and Linux; nothing is sent about your use until you allow it
+- Links, downloads and updates come from this repository

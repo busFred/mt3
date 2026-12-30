@@ -30,6 +30,7 @@ import { ButtonControl, SelectControl, ValueText } from "../ui/controls";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { accountName } from "./AccountIcon";
+import { CopyKeyButton } from "./CopyKeyButton";
 import { ReusedRows } from "./ReusedRows";
 import type { OpenAccount } from "./useAccount";
 import { accountConfig } from "./useAccountOnMachines";
@@ -128,6 +129,14 @@ function useSignInKey({ account, environmentId, readOnly, locks, save }: OpenAcc
           }
           readOnly={readOnly}
           secretSources={secretSources}
+          savedAction={
+            <CopyKeyButton
+              environmentId={environmentId}
+              account={account}
+              secret={{ kind: "providerEnvironment", name: key.name }}
+              label={key.label}
+            />
+          }
           environmentId={environmentId}
           onChange={(value) =>
             saveEnvironment(nextProviderEnvironmentWithFieldValue(instance.environment, key, value))

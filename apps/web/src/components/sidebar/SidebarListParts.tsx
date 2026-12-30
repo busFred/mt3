@@ -88,9 +88,9 @@ function TopHeightLine(props: {
 }
 
 /**
- * The list of the VS Code-like layout in parts with one keyboard order. Projects scroll; what stands
- * above takes the height it needs and scrolls only in a window too low for it and three rows of
- * projects, or while folded projects stand at the bottom. Rows come from the list through the slots.
+ * The list of the VS Code-like layout in parts with one keyboard order. Sessions grow down from the
+ * top, Workspaces and Projects up from the bottom. Projects scroll once the two meet, sessions only
+ * in a window too low for them and three rows of projects. Rows come from the list through the slots.
  */
 export function SidebarListParts(props: {
   readonly label: string;
@@ -98,11 +98,9 @@ export function SidebarListParts(props: {
   readonly before: ReactNode;
   /** The workspace whose window this is. */
   readonly heading: ReactNode;
-  readonly hasWorkspaces: boolean;
   readonly projectsFolded: boolean;
   readonly topRef: Ref<HTMLUListElement>;
-  /** Where the workspaces stand while the projects are folded. */
-  readonly bottomRef: Ref<HTMLUListElement>;
+  readonly workspacesRef: Ref<HTMLUListElement>;
   readonly tabsRef: Ref<HTMLUListElement>;
   readonly inert: boolean;
   readonly onEmptyClick: () => void;
@@ -125,7 +123,9 @@ export function SidebarListParts(props: {
       // The lower part keeps three rows, whatever the window's height.
       className={cn(
         "relative flex min-h-0 flex-1 flex-col overflow-clip",
-        projectsFolded ? "[&>:last-child]:hidden" : "[&>:last-child]:min-h-22.5",
+        projectsFolded
+          ? "[&>:last-child]:hidden"
+          : "[&>:last-child]:min-h-22.5 [&>:last-child]:flex-initial [&>:last-child]:shrink-9999",
       )}
     >
       <div className="shrink-0 empty:hidden">{props.before}</div>
@@ -134,37 +134,31 @@ export function SidebarListParts(props: {
         ref={topPartRef}
         data-slot="scroll-area-viewport"
         data-sidebar-list-top=""
-        className={cn(
-          "peer min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]",
-          projectsFolded ? "flex-1" : props.hasWorkspaces && "min-h-7.5",
-        )}
-        style={projectsFolded || topHeight === null ? undefined : { maxHeight: topHeight }}
+        className="peer min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]"
+        style={topHeight === null ? undefined : { maxHeight: topHeight }}
       >
         <ul
           ref={props.topRef}
           role="presentation"
           className={cn(
             "relative flex flex-col gap-px pb-px empty:hidden",
-            // The Workspaces heading covers an edge while rows are hidden behind it.
-            props.hasWorkspaces && !projectsFolded && "**:data-sidebar-row:scroll-my-7.5",
             props.inert && "**:pointer-events-none",
           )}
         />
       </div>
+      <div className="grow" />
+      <div className="relative z-20 shrink-0 peer-has-[>ul:empty]:hidden">
+        <TopHeightLine partRef={topPartRef} height={topHeight} onHeight={setTopHeight} />
+      </div>
+      {/* Over the part above, whose last line its own upper line covers. */}
       <ul
-        ref={props.bottomRef}
+        ref={props.workspacesRef}
         role="presentation"
         className={cn(
           "relative z-10 flex min-h-7.5 flex-col gap-px overflow-x-hidden overflow-y-auto overscroll-contain pb-px [scrollbar-width:none] empty:hidden",
           props.inert && "**:pointer-events-none",
         )}
       />
-      {projectsFolded ? null : (
-        <div className="relative z-20 shrink-0 peer-has-[>ul:empty]:hidden">
-          <TopHeightLine partRef={topPartRef} height={topHeight} onHeight={setTopHeight} />
-        </div>
-      )}
-      {/* Over the part above, whose last line its own upper line covers. */}
       <ul ref={props.tabsRef} role="presentation" className="relative z-10 shrink-0 pb-px" />
       {props.children}
     </div>

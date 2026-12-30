@@ -648,6 +648,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   background-color: var(--read-aloud-word);
 }
 
+/* A split between two columns cuts a block, and what is selected shows in both parts of it. */
+[data-page-columns-selection] ::highlight(t3-page-columns-selection) {
+  color: HighlightText;
+  background-color: Highlight;
+}
+
+/* The list keeps each row's paint to its own box, but the columns move the blocks out of it. */
+[data-page-columns].legend-list-content-container > * > * {
+  contain: layout style !important;
+}
+
 /* Formulas take the read-aloud tint whole; a text highlight through their SVG hides glyphs. */
 [data-read-aloud="block"] {
   background-color: var(--read-aloud-block);

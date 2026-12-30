@@ -35,6 +35,7 @@ import { AccountLimits } from "./AccountLimits";
 import { accountName } from "./AccountIcon";
 import { AccountSignIn } from "./AccountSignIn";
 import { screenItem } from "./accountRef";
+import { CopyKeyButton } from "./CopyKeyButton";
 import { ModelsInPicker } from "./ModelsInPicker";
 import { ReusedRows } from "./ReusedRows";
 import { type OpenAccount, useAccount } from "./useAccount";
@@ -190,6 +191,14 @@ function ConfigFields({
       environmentId={environmentId}
       managed={locks && { keys: locks.configKeys, reason: locks.reason }}
       adaptField={adaptField}
+      renderSavedAction={(field) => (
+        <CopyKeyButton
+          environmentId={environmentId}
+          account={account}
+          secret={{ kind: "providerConfig", field: field.key }}
+          label={field.label}
+        />
+      )}
       onChange={(config) => {
         const { config: _replaced, ...rest } = instance;
         void save(config === undefined ? rest : { ...rest, config });

@@ -9,6 +9,7 @@ import { useSecretSources } from "~/components/settings/SecretSourceInput";
 
 import { SubScreen } from "../ui/SubScreen";
 import { accountName } from "./AccountIcon";
+import { CopyKeyButton } from "./CopyKeyButton";
 import { ReusedRows } from "./ReusedRows";
 import { useAccount } from "./useAccount";
 
@@ -33,7 +34,7 @@ export function VariablesScreen({
       parentTitle={account ? accountName(account) : id}
       help={gt`Only this agent gets them. Secret values are stored apart and never shown again.`}
     >
-      {instance ? (
+      {account && instance ? (
         <div
           inert={readOnly || locks?.wholeEnvironment === true}
           className={readOnly || locks?.wholeEnvironment ? "opacity-60" : undefined}
@@ -46,6 +47,14 @@ export function VariablesScreen({
               environment={providerEnvironmentWithoutNames(instance.environment, placed)}
               environmentId={environmentId}
               secretSources={secretSources}
+              renderSavedAction={(name) => (
+                <CopyKeyButton
+                  environmentId={environmentId}
+                  account={account}
+                  secret={{ kind: "providerEnvironment", name }}
+                  label={name}
+                />
+              )}
               managed={locks && { names: locks.environmentNames, reason: locks.reason }}
               onChange={(variables) => {
                 const { environment: current = [], ...rest } = instance;

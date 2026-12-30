@@ -18,6 +18,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 
@@ -77,6 +78,7 @@ export const makeWithRelease = Effect.fn("ProviderAuthService.makeWithRelease")(
   release: ProviderSessionManager.ProviderSessionManagerV2Shape["release"],
 ) {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const credentialChanges = yield* Semaphore.make(1);
   const lastAttempts = new Map<
@@ -183,6 +185,7 @@ export const makeWithRelease = Effect.fn("ProviderAuthService.makeWithRelease")(
                     providerSessionId: session.id,
                     reason: "manual_shutdown",
                     detail: "Provider sign-in changed.",
+                    accountChanged: true,
                   }).pipe(Effect.tap(() => Effect.sync(() => released.add(session.id))));
                 }),
               { discard: true },
@@ -195,6 +198,8 @@ export const makeWithRelease = Effect.fn("ProviderAuthService.makeWithRelease")(
       { discard: true },
     );
     if (binding) {
+      // An account whose settings changed can still run on this sign-in in its old process.
+      yield* mutator.stopReplaced(binding);
       yield* Effect.forEach(
         (yield* registry.listInstances).filter(
           (instance) =>
