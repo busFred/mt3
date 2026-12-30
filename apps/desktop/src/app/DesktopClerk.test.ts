@@ -608,6 +608,52 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
     }),
 );
 
+it.effect.each(["startup", "open-url", "second-instance"] as const)(
+  "hands a settings link from %s to the renderer without loading the main window again",
+  (entry) => {
+    storageMock.mockReturnValue(storageAdapter);
+    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const link = `${entry === "startup" ? "t3code" : "t3code-dev"}://app/settings/connections`;
+    const received: string[] = [];
+    const loadURL = vi.fn(async (_url: string) => undefined);
+    const electronApp = {
+      on: (name: string, listener: (...args: unknown[]) => void) =>
+        Effect.sync(() => {
+          listeners.set(name, listener);
+        }),
+    } as unknown as ElectronApp.ElectronApp["Service"];
+    return Effect.gen(function* () {
+      const clerk = yield* DesktopClerk.DesktopClerk;
+      yield* clerk.configure();
+      if (entry === "open-url") listeners.get("open-url")!({ preventDefault: vi.fn() }, link);
+      if (entry === "second-instance") listeners.get("second-instance")!({}, ["t3", link]);
+      yield* Effect.yieldNow;
+      assert.deepEqual(received, [link]);
+      assert.equal(loadURL.mock.calls.length, 0);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
+      Effect.provideService(HostProcess.Arguments, entry === "startup" ? ["t3", link] : ["t3"]),
+      Effect.provideService(ElectronApp.ElectronApp, electronApp),
+      Effect.provideService(ElectronDialog.ElectronDialog, ignoreDialog),
+      Effect.provideService(ElectronWindow.ElectronWindow, {
+        currentMainOrFirst: Effect.succeedSome({ loadURL }),
+        reveal: () => Effect.void,
+      } as unknown as ElectronWindow.ElectronWindow["Service"]),
+      Effect.provide(DesktopState.layer),
+      Effect.provideService(DesktopWindow.DesktopWindow, ignoreWindow),
+      Effect.provideService(
+        DesktopWebLinks.DesktopWebLinks,
+        DesktopWebLinks.DesktopWebLinks.of({
+          receive: (url) => Effect.sync(() => void received.push(url)),
+          setRendererReady: () => Effect.void,
+        }),
+      ),
+    );
+  },
+);
+
 it.effect("hands web and app links to the renderer and leaves other links alone", () =>
   Effect.gen(function* () {
     storageMock.mockReturnValue(storageAdapter);

@@ -530,6 +530,10 @@ browser tab. It does not depend on the main window, which can reload, sleep or h
 
 - [`openSettings.ts`](../../apps/web/src/settingsWindow/openSettings.ts) wraps `router.navigate`, so
   every link to `/settings/...` still works and opens the window. Do not open it another way.
+- The app link `t3code://app/settings/<name>` takes the names of the former pages, listed in
+  [`oldLinks.ts`](../../apps/web/src/settingsWindow/oldLinks.ts). The VS Code extension sends
+  `connections`, so keep that name. Any page or program can send such a link: `readSettingsAppLink`
+  takes over the name only, and an unknown one opens settings at their start.
 - The page starts only what settings need. A service that must run once per app, such as alerts or
   drafts, goes into `startMainWindowServices` in `appInit.tsx`.
 - Two pages now hold copies of the same data. What one of them saves must reach the other: see

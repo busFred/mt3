@@ -19,7 +19,7 @@ import { m } from "../i18n/messages.ts";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink } from "@t3tools/shared/remote";
-import { readWorkspaceAppLink } from "@t3tools/shared/workspaces";
+import { readSettingsAppLink, readWorkspaceAppLink } from "@t3tools/shared/workspaces";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isExecutableFileWithNode } from "@t3tools/shared/shell";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
@@ -337,7 +337,8 @@ export const make = Effect.gen(function* () {
           !value ||
           (promptLinkAppPath(value) === null &&
             readPairingAppLink(value) === null &&
-            readWorkspaceAppLink(value) === null)
+            readWorkspaceAppLink(value) === null &&
+            readSettingsAppLink(value) === null)
         )
           return false;
         void runPromise(webLinks.receive(value));
@@ -352,9 +353,9 @@ export const make = Effect.gen(function* () {
       };
       handleOpenUrl = (url) =>
         startProviderAuthHandoff(url) ||
+        openAppLink(url) ||
         resumeProviderAuth(url) ||
-        openWebLink(url) ||
-        openAppLink(url);
+        openWebLink(url);
       for (const url of pendingOpenUrls.splice(0)) handleOpenUrl(url);
       handleOpenFile = (file) => {
         void runPromise(webLinks.receive(NodeURL.pathToFileURL(file).href));
@@ -387,7 +388,7 @@ export const make = Effect.gen(function* () {
         if (
           argv?.some(
             (value) =>
-              startProviderAuthHandoff(value) || resumeProviderAuth(value) || openAppLink(value),
+              startProviderAuthHandoff(value) || openAppLink(value) || resumeProviderAuth(value),
           )
         )
           return;

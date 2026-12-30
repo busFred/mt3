@@ -25,6 +25,8 @@ describe("settings registry", () => {
 
   it.each([
     ["/settings", { page: "look-theme" }],
+    ["/settings/connections", { page: "machines-list" }],
+    ["/settings/constructor", { page: "look-theme" }],
     [
       "/settings/voice#voice-raw-audio",
       { page: "voice-dictation", screens: [], setting: "voice-raw-audio" },

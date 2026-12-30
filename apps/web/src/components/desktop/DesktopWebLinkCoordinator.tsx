@@ -13,6 +13,7 @@ import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/
 import {
   isUsageLimitsAppLink,
   readSessionAppLink,
+  readSettingsAppLink,
   readWorkspaceAppLink,
 } from "@t3tools/shared/workspaces";
 import { useRouter } from "@tanstack/react-router";
@@ -43,6 +44,7 @@ import { allReachableShellsLiveAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { showUsageLimits } from "../usage/usagePagePreferences";
+import { openSettingsWindow } from "../../settingsWindow/openSettings";
 import { openTraySession } from "../../trayWindow/openTraySession";
 import { readTrayData } from "../../trayWindow/trayData";
 import { openWorkspaceWhenReady } from "../../workspaces/windows";
@@ -247,6 +249,11 @@ export function DesktopWebLinkCoordinator() {
     if (isUsageLimitsAppLink(url)) {
       showUsageLimits();
       await router.navigate({ to: "/usage" });
+      return;
+    }
+    const settingsPath = readSettingsAppLink(url);
+    if (settingsPath !== null) {
+      if (!openSettingsWindow(settingsPath)) await router.navigate({ href: settingsPath });
       return;
     }
     const appPath = promptLinkAppPath(url);

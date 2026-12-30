@@ -69,7 +69,10 @@ export function resolveOldSettingsLink(href: string): SettingsWindowTarget {
     };
   }
   const name = url.pathname.replace(/^\/settings\/?/, "").replace(/\/$/, "");
-  const page = PAGE_OF_OLD_ANCHOR[anchor] ?? PAGE_OF_OLD_PATH[name] ?? DEFAULT_SETTINGS_PAGE;
+  const page =
+    PAGE_OF_OLD_ANCHOR[anchor] ??
+    (Object.hasOwn(PAGE_OF_OLD_PATH, name) ? PAGE_OF_OLD_PATH[name] : undefined) ??
+    DEFAULT_SETTINGS_PAGE;
   const machine = url.searchParams.get("machine") ?? url.searchParams.get("environmentId");
   const instanceId = url.searchParams.get("instanceId");
   if (name === "providers" && machine !== null && instanceId !== null) {

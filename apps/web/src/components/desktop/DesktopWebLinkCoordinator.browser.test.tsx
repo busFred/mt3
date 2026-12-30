@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   openLink: vi.fn(async () => undefined),
   navigate: vi.fn(async (): Promise<void> => undefined),
   openScratchProject: vi.fn(async () => null),
+  openSettingsWindow: vi.fn(async (_path?: string) => undefined),
   confirm: vi.fn(async (_message: string) => true),
   connectPairing: vi.fn(async (_input: { pairingUrl: string }) => ({ _tag: "Success" })),
   localEnvironmentDisabled: false,
@@ -164,6 +165,7 @@ async function mount(...urls: string[]) {
   stack.use(
     stubGlobal("desktopBridge", {
       getClientSettings: async () => null,
+      openSettingsWindow: state.openSettingsWindow,
       webLinks: {
         onOpen: (listener: (url: string) => void) => {
           deliver = listener;
@@ -253,6 +255,23 @@ it("opens Usage on its Limits for the tray's Usage limits", async () => {
 
   await vi.waitFor(() => expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/usage" }));
   expect(readUsagePagePreferences().metric).toBe("limits");
+});
+
+it.each([
+  ["t3code://app/settings/connections", "/settings/connections"],
+  ["t3code://app/settings", "/settings"],
+  ["t3code://app/settings/connections?machine=x#restore-defaults", "/settings/connections"],
+  ["t3code://app/settings/..%2Fpair?token=x", "/settings"],
+])("opens %s in the settings window and leaves the chat where it is", async (link, from) => {
+  setup();
+  await using _coordinator = await mount(link);
+  await vi.waitFor(() =>
+    expect(state.openSettingsWindow).toHaveBeenCalledExactlyOnceWith(
+      `/settings-window/link?from=${encodeURIComponent(from)}`,
+    ),
+  );
+  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.openScratchProject).not.toHaveBeenCalled();
 });
 
 it("starts a webpage's browser thread on the backend of the thread on screen", async () => {

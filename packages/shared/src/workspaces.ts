@@ -130,6 +130,20 @@ export const usageLimitsAppLink = (scheme: string) => `${scheme}://usage/limits`
 export const isUsageLimitsAppLink = (value: string): boolean =>
   /^t3code(?:-[a-z]+)?:\/\/usage\/limits\/?$/i.test(value);
 
+/**
+ * The settings address an app link opens, such as `t3code://app/settings/connections`; null for any
+ * other link. Only a page's name is taken over. A sign-in that returns to an account is no such link.
+ */
+export function readSettingsAppLink(value: string): string | null {
+  const link = /^t3code(?:-[a-z]+)?:\/\/app\/settings(?:\/([^?#]*))?(?:\?([^#]*))?(?:#.*)?$/i.exec(
+    value,
+  );
+  if (link === null) return null;
+  const name = /^([a-z-]{1,64})\/?$/.exec(link[1] ?? "")?.[1];
+  if (name === "providers" && new URLSearchParams(link[2]).has("instanceId")) return null;
+  return name === undefined ? "/settings" : `/settings/${name}`;
+}
+
 /** How a workspace is told apart at a glance: its color, and two letters to put on it. */
 export function workspaceMark({
   id,
