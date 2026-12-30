@@ -118,7 +118,14 @@ function PageRow({
       </li>
       {isExpanded
         ? outline.map((section, index) => (
-            <li key={section.id} className={sidebarRowClassName(1)}>
+            <li
+              key={section.id}
+              // The last line ends the page, so it is as long as the line of a page.
+              className={cn(
+                sidebarRowClassName(1),
+                index === outline.length - 1 && "after:start-0",
+              )}
+            >
               <SidebarSectionLine />
               <button
                 type="button"

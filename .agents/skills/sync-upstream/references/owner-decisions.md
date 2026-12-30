@@ -2297,8 +2297,9 @@ grep -n 'isBesideChat={besideChat !== null}$' apps/web/src/components/ChatView.t
 **"you can have each entry showing the list of sections in each update" (2026-12-30).** In the "Updates" list at the
 top of an open chat, an arrow at the left of a page shows its sections, numbered. A click on one opens the page there.
 "have the "new" "updated" tag in btween the expand button and the title" (2026-12-30): the tag stands before the
-title, on sections too, except on a page that is new as a whole. The rows carry the headings, never the text. Expect
-a passing test:
+title, on sections too, except on a page that is new as a whole. The rows carry the headings, never the text.
+"the line should extend to the left" (2026-12-30): the line below the last section begins at the edge of the list.
+Expect a passing test:
 
 ```bash
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'lists the sections of a page')

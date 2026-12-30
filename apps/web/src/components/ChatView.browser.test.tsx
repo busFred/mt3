@@ -4676,6 +4676,11 @@ it("lists the sections of a page in its chat's list and opens the page at one of
   expect(rows()).toHaveLength(3);
   await userEvent.click(list.getByRole("button", { name: "Sections of Memory" }));
   expect(rows().slice(1, 4)).toEqual(["1.Question", "2.changedResult", "3.Not checked"]);
+  // Only the line that ends the page begins at the edge of the list.
+  const lineStarts = [...list.element().querySelectorAll("li")].map(
+    (row) => getComputedStyle(row, "::after").left,
+  );
+  expect(lineStarts.slice(0, 4)).toEqual(["0px", "12px", "12px", "0px"]);
 
   const topOf = (heading: string) => {
     const pages = document.querySelector("[data-chat-pages]")!;
