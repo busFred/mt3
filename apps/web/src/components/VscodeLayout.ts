@@ -8,7 +8,6 @@ export {
   SidebarSessionControls,
   SidebarSessionFamily,
 } from "./sidebar/SidebarSessionChildren";
-export { sessionScopeKey } from "./sidebar/sidebarSessionChildren.logic";
 export { FrameBarHandle } from "./frameBar/FrameBarHandle";
 export { FrameBarProvider } from "./frameBar/FrameBarProvider";
 export { FrameBarRow } from "./frameBar/FrameBarRow";

@@ -15,7 +15,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceEnvironmentVariable } from "@t3tools/contracts/providerInstance";
 import type { ProviderSignInKey } from "@t3tools/provider-core/client";
 import { LockIcon, LockOpenIcon, PlusIcon, XIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import type { SecretReference } from "@t3tools/contracts/secretReference";
 import { cn } from "../../lib/utils";
@@ -23,7 +23,11 @@ import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { type SecretSource, SecretSourceInput } from "./SecretSourceInput";
-import { ClearFieldButton, WIDE_SETTINGS_CONTROL_CLASSNAME } from "./ProviderSettingsForm";
+import {
+  ClearFieldButton,
+  UnderField,
+  WIDE_SETTINGS_CONTROL_CLASSNAME,
+} from "./ProviderSettingsForm";
 import { SaveMark, type SaveResult, useSaveFeedback } from "./SaveFeedback";
 import { SettingsRow } from "./settingsLayout";
 
@@ -42,6 +46,7 @@ export function ProviderSignInKeyRow({
   readOnly,
   secretSources,
   environmentId,
+  savedAction,
   onChange,
   onSecretChange,
   onClose,
@@ -53,6 +58,8 @@ export function ProviderSignInKeyRow({
   readonly readOnly: boolean;
   readonly secretSources: ReadonlyArray<SecretSource>;
   readonly environmentId: EnvironmentId | undefined;
+  /** Stands under the field while a key is saved. */
+  readonly savedAction?: ReactNode;
   readonly onChange: (value: string) => SaveResult;
   readonly onSecretChange: (secret: SecretReference | undefined) => SaveResult;
   /** Goes back to signing in, removing the key if one is set. */
@@ -74,7 +81,7 @@ export function ProviderSignInKeyRow({
         <div
           inert={readOnly}
           className={cn(
-            "flex items-start gap-2",
+            "flex flex-wrap items-start gap-2",
             WIDE_SETTINGS_CONTROL_CLASSNAME,
             readOnly && "opacity-50 select-none",
           )}
@@ -101,6 +108,7 @@ export function ProviderSignInKeyRow({
           ) : (
             <ClearFieldButton field={signInKey.label} onClick={() => save.track(onClose())} />
           )}
+          {variable?.valueRedacted === true ? <UnderField>{savedAction}</UnderField> : null}
         </div>
       }
     />
@@ -115,6 +123,7 @@ function EnvironmentVariableRow({
   managed,
   secretSources,
   environmentId,
+  renderSavedAction,
   onChange,
   onSecretChange,
   onRemove,
@@ -126,6 +135,7 @@ function EnvironmentVariableRow({
   readonly managed: ProviderEnvironmentSectionProps["managed"];
   readonly secretSources: ReadonlyArray<SecretSource>;
   readonly environmentId: EnvironmentId | undefined;
+  readonly renderSavedAction: ProviderEnvironmentSectionProps["renderSavedAction"];
   readonly onChange: (patch: Partial<Omit<EnvironmentDraftRow, "id">>) => void;
   readonly onSecretChange: (secret: SecretReference | undefined) => void;
   readonly onRemove: () => void;
@@ -263,6 +273,7 @@ function EnvironmentVariableRow({
           label={gt`Remove variable`}
         />
       </div>
+      {stored ? renderSavedAction?.(variable.name) : null}
       {hint === null ? null : (
         <p
           id={messageId}
@@ -288,6 +299,8 @@ interface ProviderEnvironmentSectionProps {
   readonly managed?: { readonly names: ReadonlySet<string>; readonly reason: string } | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly environmentId?: EnvironmentId | undefined;
+  /** What else can be done with the saved secret of that name. */
+  readonly renderSavedAction?: ((name: string) => ReactNode) | undefined;
 }
 
 export function ProviderEnvironmentSection(props: ProviderEnvironmentSectionProps) {
@@ -363,6 +376,7 @@ export function ProviderEnvironmentSection(props: ProviderEnvironmentSectionProp
                 managed={props.managed}
                 secretSources={props.secretSources ?? []}
                 environmentId={props.environmentId}
+                renderSavedAction={props.renderSavedAction}
                 onChange={(patch) =>
                   updateRow(variable.id, (row) => patchEnvironmentRow(row, patch))
                 }

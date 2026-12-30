@@ -29,6 +29,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Workspaces and Projects stand at the bottom and grow upwards
 - Projects can be folded, so that the sessions have the room
 - Snoozed, Settled and Archive stand inside each project; a setting puts them back at the bottom
+- Servers and the to-do list stand under every session, on every connected machine
 
 ## Tabs and windows
 
@@ -185,6 +186,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Shortcuts are those of VS Code, and your own come first
 - A project is one row for all machines wherever you pick one
 - Issues and pull requests can be filtered by repository
+- A saved key can be copied to your other machines, after a red warning
 - A changed account setting never stops running work; only chats that are still working wait with it
 
 ## The program itself
