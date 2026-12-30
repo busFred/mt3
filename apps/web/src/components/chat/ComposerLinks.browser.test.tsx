@@ -204,3 +204,21 @@ it("turns the marked words into a link when an address is pasted over them", asy
   await box.paste("https://z.example");
   expect(box.text()).toContain("it**, https://z.example");
 });
+
+it("puts no link into the words of a link", async () => {
+  await using box = await mountBox("see [the notes](https://a.example) ok");
+  let at = 0;
+  box.editor.state.doc.descendants((node, pos) => {
+    if (node.isText && node.text!.includes("notes")) at = pos + node.text!.indexOf("notes");
+  });
+  await act(() =>
+    box.editor
+      .chain()
+      .focus()
+      .setTextSelection({ from: at, to: at + 5 })
+      .run(),
+  );
+  await box.paste("https://z.example");
+  expect(box.text()).not.toContain("[notes]");
+  expect(box.text()).toContain("https://z.example");
+});

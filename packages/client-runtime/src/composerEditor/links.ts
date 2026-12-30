@@ -133,6 +133,7 @@ export function linkSelectedWords(tr: Transaction, address: string): Transaction
   const [link] = inlineMarkdownLinks(`[${words}](${target})`);
   if (words.includes("\n") || bareWebAddresses(words).length > 0 || link?.label !== words.trim())
     return null;
+  if (placedLinks(tr.doc).some((placed) => placed.from < to && placed.to > from)) return null;
   // Brackets inside emphasis that ends between them would break both.
   const first = tr.doc.resolve(from).nodeAfter?.marks ?? [];
   const last = tr.doc.resolve(to).nodeBefore?.marks ?? [];
