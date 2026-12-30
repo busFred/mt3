@@ -36,7 +36,8 @@ import {
   type SessionDraftSaveInput,
   type SessionDraftSetTimeInput,
 } from "@t3tools/contracts/sessionDrafts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { SettingsSecretCopyInput } from "@t3tools/contracts/settingsSecretCopy";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -124,6 +125,8 @@ import { dismissChatOverlays } from "~/components/chat/threadOverlayRetention";
 import { useTerminalUiStateStore } from "~/terminalUiStateStore";
 import { createWorkspace, deleteWorkspace, editWorkspace } from "~/workspaces/data";
 import { openWorkspaceWindow } from "~/workspaces/windows";
+import { screenItem } from "~/settingsWindow/accounts/accountRef";
+import { settingsWindowLink } from "~/settingsWindow/link";
 import { everywhereLoadedAtom } from "~/settingsWindow/everywhere/everywhereStore";
 import {
   CLAUDE_PROVIDER,
@@ -4134,4 +4137,97 @@ it("opens an update page again when it changes on screen, keeping its marks, and
   );
   updates.publish([memory]);
   await expect.element(page.getByText("This page does not exist any more.")).toBeVisible();
+});
+
+it("copies an account's saved key to another machine from Settings, adding the account there", async () => {
+  using _styles = appStyles();
+  await page.viewport(1100, 800);
+  const other = EnvironmentId.make("environment-render-keys");
+  const account = (names: ReadonlyArray<string>) => ({
+    driver: "githubCopilot",
+    environment: names.map((name) => ({ name, value: "", sensitive: true, valueRedacted: true })),
+  });
+  using _environment = installFakeEnvironment([], {
+    linkedMachines: true,
+    providers: [{ ...CODEX_PROVIDER, instanceId: "githubCopilot", driver: "githubCopilot" }],
+    settings: {
+      providerInstances: { githubCopilot: account(["COPILOT_GITHUB_TOKEN", "PROXY_KEY"]) },
+    },
+    otherSettings: {},
+  });
+  using _links = answerRpc(WS_METHODS.peerLinksNames, () =>
+    Effect.succeed({ links: [{ environmentId: other, label: "Other", access: "full-access" }] }),
+  );
+  const sent: Array<SettingsSecretCopyInput & { readonly from: EnvironmentId }> = [];
+  let saved = false;
+  using _copy = answerRpc(
+    WS_METHODS.settingsSecretsCopyToLinked,
+    (input: SettingsSecretCopyInput, from: EnvironmentId) => {
+      sent.push({ ...input, from });
+      return Effect.succeed(
+        !saved
+          ? { outcome: "refused", reason: "target_missing_slot" }
+          : { outcome: input.replace ? "copied" : "exists" },
+      );
+    },
+  );
+  const added: unknown[] = [];
+  using _save = answerRpc(WS_METHODS.serverUpdateSettings, (input: unknown, on: EnvironmentId) => {
+    added.push({ on, input });
+    saved = true;
+    return Effect.succeed(DEFAULT_SERVER_SETTINGS);
+  });
+  const item = encodeURIComponent(screenItem(ENVIRONMENT_ID, "githubCopilot"));
+  await using app = await openApp(`/settings-window/agents-accounts?screen=account:${item}`);
+  const copyToken = page.getByRole("button", { name: "Copy GitHub token to your other machines" });
+  await expect.element(page.getByLabelText("GitHub token", { exact: true })).toBeVisible();
+  expect(copyToken.query()).toBeNull();
+  await using _other = await connectMachine(other, "Other");
+
+  await userEvent.click(copyToken);
+  const question = page.getByRole("alertdialog");
+  await expect
+    .element(question.getByText("Anyone with full access to those machines can use the key."))
+    .toBeVisible();
+  expect(sent).toEqual([]);
+  await userEvent.click(question.getByRole("button", { name: "Copy key" }));
+  const slot = {
+    kind: "providerEnvironment",
+    providerInstanceId: "githubCopilot",
+    driver: "githubCopilot",
+    name: "COPILOT_GITHUB_TOKEN",
+  };
+  const request = { from: ENVIRONMENT_ID, targetEnvironmentId: other, slot };
+  await vi.waitFor(() => expect(sent).toEqual([request, request]));
+  expect(added).toMatchObject([
+    {
+      on: other,
+      input: {
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: "githubCopilot",
+          instance: { driver: "githubCopilot" },
+        },
+      },
+    },
+  ]);
+
+  await userEvent.click(page.getByRole("button", { name: "Replace", exact: true }).first());
+  await expect.element(question.getByText("Replace the key on other machines?")).toBeVisible();
+  expect(sent).toHaveLength(2);
+  await userEvent.click(question.getByRole("button", { name: "Replace key" }));
+  await vi.waitFor(() => expect(sent.at(-1)).toEqual({ ...request, replace: true }));
+
+  await app.router.navigate(
+    settingsWindowLink({
+      page: "agents-accounts",
+      screens: [{ name: "variables", item: screenItem(ENVIRONMENT_ID, "githubCopilot") }],
+    }),
+  );
+  await userEvent.click(
+    page.getByRole("button", { name: "Copy PROXY_KEY to your other machines" }),
+  );
+  await expect.element(question.getByText(/saved key for PROXY_KEY/)).toBeVisible();
+  await userEvent.click(question.getByRole("button", { name: "Cancel" }));
+  expect(sent).toHaveLength(3);
 });

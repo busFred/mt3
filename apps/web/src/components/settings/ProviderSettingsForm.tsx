@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type ArgumentRow, commandArgumentsEqual } from "@t3tools/client-runtime/argument-rows";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
@@ -33,6 +33,11 @@ import { SettingsRow } from "./settingsLayout";
 /** For a single control in a settings row: a path, address or key needs the room. */
 export const WIDE_SETTINGS_CONTROL_CLASSNAME =
   "w-full min-w-0 @min-[32rem]/settings-row:w-[min(24rem,50cqw)]";
+
+/** A line of its own under a wrapping field, away from the button that clears it. */
+export function UnderField({ children }: { readonly children: ReactNode }) {
+  return <div className="basis-full empty:hidden">{children}</div>;
+}
 
 /** Empties one field. */
 export function ClearFieldButton({
@@ -133,6 +138,8 @@ interface ProviderSettingsFormProps {
   readonly part?: "signIn" | "launch" | undefined;
   /** Rewords a field, or leaves it out with null. */
   readonly adaptField?: (field: ProviderSettingsFieldModel) => ProviderSettingsFieldModel | null;
+  /** Stands under a secret field while a key is saved. */
+  readonly renderSavedAction?: ((field: ProviderSettingsFieldModel) => ReactNode) | undefined;
 }
 
 function SecretSettingsControl({
@@ -141,6 +148,7 @@ function SecretSettingsControl({
   inputId,
   descriptionId,
   environmentId,
+  renderSavedAction,
   onChange,
 }: {
   readonly field: ProviderSettingsFieldModel;
@@ -148,6 +156,7 @@ function SecretSettingsControl({
   readonly inputId: string;
   readonly descriptionId: string | undefined;
   readonly environmentId: EnvironmentId;
+  readonly renderSavedAction: ProviderSettingsFormProps["renderSavedAction"];
   readonly onChange: ProviderSettingsFormProps["onChange"];
 }) {
   const sources = useSecretSources(environmentId);
@@ -158,7 +167,7 @@ function SecretSettingsControl({
   const reference = isSecretReference(saved) ? saved : undefined;
   const configured = reference !== undefined || (typeof saved === "string" && saved.length > 0);
   return (
-    <div className={`flex items-start gap-2 ${WIDE_SETTINGS_CONTROL_CLASSNAME}`}>
+    <div className={`flex flex-wrap items-start gap-2 ${WIDE_SETTINGS_CONTROL_CLASSNAME}`}>
       <SecretSourceInput
         id={inputId}
         aria-describedby={descriptionId}
@@ -179,6 +188,9 @@ function SecretSettingsControl({
           field={field.label}
           onClick={() => onChange(nextProviderConfigWithFieldValue(value, field, ""))}
         />
+      ) : null}
+      {reference === undefined && configured ? (
+        <UnderField>{renderSavedAction?.(field)}</UnderField>
       ) : null}
     </div>
   );
@@ -278,6 +290,7 @@ interface ProviderSettingsFieldRowProps {
   readonly onChange: ProviderSettingsFormProps["onChange"];
   readonly managedReason?: string | undefined;
   readonly environmentId: EnvironmentId | undefined;
+  readonly renderSavedAction: ProviderSettingsFormProps["renderSavedAction"];
 }
 
 function ProviderSettingsFieldRow({
@@ -287,6 +300,7 @@ function ProviderSettingsFieldRow({
   onChange,
   managedReason,
   environmentId,
+  renderSavedAction,
 }: ProviderSettingsFieldRowProps) {
   const inputId = `${idPrefix}-${field.key}`;
   const save = useSaveFeedback();
@@ -373,10 +387,11 @@ function ProviderSettingsFieldRow({
         inputId={inputId}
         descriptionId={descriptionId}
         environmentId={environmentId}
+        renderSavedAction={renderSavedAction}
         onChange={change}
       />
     ) : field.secret ? (
-      <div className={`flex items-center gap-2 ${WIDE_SETTINGS_CONTROL_CLASSNAME}`}>
+      <div className={`flex flex-wrap items-center gap-2 ${WIDE_SETTINGS_CONTROL_CLASSNAME}`}>
         <SecretInput
           id={inputId}
           aria-describedby={descriptionId}
@@ -392,6 +407,7 @@ function ProviderSettingsFieldRow({
             onClick={() => change(nextProviderConfigWithFieldValue(value, field, ""))}
           />
         ) : null}
+        {secretConfigured ? <UnderField>{renderSavedAction?.(field)}</UnderField> : null}
       </div>
     ) : (
       <ProviderSettingsTextInput
@@ -438,6 +454,7 @@ export function ProviderSettingsForm({
   environmentId,
   part,
   adaptField,
+  renderSavedAction,
 }: ProviderSettingsFormProps) {
   const resolve = useMessages();
   const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve)
@@ -463,6 +480,7 @@ export function ProviderSettingsForm({
           onChange={onChange}
           managedReason={managed?.keys.has(field.key) ? managed.reason : undefined}
           environmentId={environmentId}
+          renderSavedAction={renderSavedAction}
         />
       ))}
       {isLocalAcp ? (
