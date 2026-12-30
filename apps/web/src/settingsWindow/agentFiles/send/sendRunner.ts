@@ -25,6 +25,9 @@ import { environmentPresentations } from "~/state/presentation";
 
 import { everywhereMachinesAtom } from "../../everywhere/everywhereStore";
 import { exclusively } from "../../machines/machinesState";
+import { isOnNow } from "../sync/skillSync.logic";
+import { skillSyncStore, syncMachinesAtom } from "../sync/skillSyncStore";
+import { syncSkills } from "../sync/syncRunner";
 import {
   answeredSend,
   changedMachine,
@@ -200,10 +203,25 @@ export function finishSends(): Promise<void> {
       }
       const send = findSend(openSendsStore.read(), marketplace);
       if (send === undefined) continue;
+      const ready = waitingMachines(send)
+        .filter(({ environmentId }) => isOwnMachine(environmentId))
+        .filter(({ environmentId }) => reachNow(environmentId) === "ready");
+      const memory = skillSyncStore.read();
+      const isSynced = isOnNow(memory) && memory.wanted?.marketplace === marketplace;
+      const inSync = appAtomRegistry.get(syncMachinesAtom).ready.map(({ id }) => id);
+      const synced = isSynced
+        ? ready.filter(({ environmentId }) => inSync.includes(environmentId))
+        : [];
+      if (synced.length > 0) {
+        // It brings them everything, and its page says how that went.
+        await syncSkills({ asksNow: true });
+        for (const { environmentId } of synced) {
+          changeSend(marketplace, (now) => changedMachine(now, environmentId, { state: "done" }));
+        }
+      }
       await Promise.all(
-        waitingMachines(send)
-          .filter(({ environmentId }) => isOwnMachine(environmentId))
-          .filter(({ environmentId }) => reachNow(environmentId) === "ready")
+        ready
+          .filter((machine) => !synced.includes(machine))
           .map(({ environmentId }) => updateOn(send, environmentId)),
       );
     }

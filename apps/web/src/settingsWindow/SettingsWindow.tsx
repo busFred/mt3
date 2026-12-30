@@ -18,6 +18,7 @@ import { useSettingsWindowLocation } from "./location";
 import { MineNotice } from "./machines/MineNotice";
 import { resolveOldSettingsLink } from "./oldLinks";
 import { followLinks } from "./followLinks";
+import { SkillNeedsDot } from "./agentFiles/sync/SkillSyncSection";
 import { isSettingsWindowPage, onSettingsGo, settingsHaveOwnWindow } from "./openSettings";
 import { preloadSettingsPage, SETTINGS_PAGE_COMPONENTS } from "./pages";
 import { isSettingsPageId, SETTINGS_GROUPS, type SettingsPageId } from "./registry";
@@ -274,6 +275,9 @@ function SettingsNav({
                 <span className="w-3 shrink-0" />
               )}
               <span className="truncate">{m(group.name)}</span>
+              {!open && group.pages.some(({ id }) => id === "agents-skills") ? (
+                <SkillNeedsDot />
+              ) : null}
             </button>
             {single === undefined && open ? (
               <ul>
@@ -286,6 +290,7 @@ function SettingsNav({
                       onClick={() => onOpen(page.id)}
                     >
                       <span className="truncate">{m(page.name)}</span>
+                      {page.id === "agents-skills" ? <SkillNeedsDot /> : null}
                     </button>
                   </li>
                 ))}

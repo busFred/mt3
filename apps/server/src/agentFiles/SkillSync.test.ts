@@ -347,12 +347,16 @@ it.live("asks before it takes the place of what an agent already has", () =>
       yield* home.put("my/three/SKILL.md", "my own three\n");
       yield* home.fs.makeDirectory(home.at(".config/muse/skills"), { recursive: true });
       yield* home.fs.symlink(home.at("my/three"), home.at(".config/muse/skills/three"));
+      yield* home.fs.symlink(home.at("my/three"), home.at(".config/muse/skills/one"));
 
       const asked = yield* home.round;
       assert.deepStrictEqual(asks(asked.state), ["own beta claude", "own alpha codex"]);
       assert.strictEqual(yield* home.text(".agents/skills/alpha/SKILL.md"), "mine\n");
       assert.isNull(yield* home.linksTo(".claude/skills/beta"));
       assert.strictEqual(yield* home.linksTo(".config/muse/skills/three"), "my/three");
+      // The skill beside the user's own link gets its link all the same.
+      assert.include(states(asked.state, "alpha"), "muse own-link");
+      assert.isNotNull(yield* home.linksTo(".config/muse/skills/two"));
 
       const claude = yield* home.answer(asked, "own", "replace");
       assert.strictEqual(yield* home.linksTo(".claude/skills/beta"), `${CLONE}/plugins/beta`);

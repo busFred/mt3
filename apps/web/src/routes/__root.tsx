@@ -78,6 +78,7 @@ import { isSettingsWindowPath } from "../settingsWindow/link";
 import { openSettingsWindow } from "../settingsWindow/openSettings";
 import { LinkedEnvironmentAutoAdd } from "../components/LinkedEnvironmentAutoAdd";
 import { SendCoordinator } from "../settingsWindow/agentFiles/send/SendCoordinator";
+import { SkillSyncCoordinator } from "../settingsWindow/agentFiles/sync/SkillSyncCoordinator";
 import { MachinesCoordinator } from "../settingsWindow/machines/MachinesCoordinator";
 import { useHasBeenShown } from "../ownWindowPage";
 
@@ -224,6 +225,7 @@ function RootRouteBranch() {
           <>
             <MachinesCoordinator />
             <SendCoordinator />
+            <SkillSyncCoordinator />
           </>
         ) : null}
         <Outlet />
@@ -265,6 +267,7 @@ function RootRouteBranch() {
       <LinkedEnvironmentAutoAdd />
       <MachinesCoordinator />
       <SendCoordinator />
+      <SkillSyncCoordinator />
       {isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />

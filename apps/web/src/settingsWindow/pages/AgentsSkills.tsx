@@ -24,6 +24,7 @@ import {
 } from "../agentFiles/send/SendRow";
 import { SentScreen } from "../agentFiles/send/SentScreen";
 import { SkillScreen, type SkillScreenName } from "../agentFiles/SkillScreens";
+import { SkillSyncSection } from "../agentFiles/sync/SkillSyncSection";
 import { useAgentFileTabs } from "../agentFiles/useAgentFileTabs";
 import { useAgentFilesMachine, useCanWriteAgentFiles } from "../agentFiles/useAgentFilesMachine";
 import { useSettingsWindowLocation } from "../location";
@@ -46,6 +47,8 @@ export default function AgentsSkills() {
   }
   return (
     <Page id="agents-skills">
+      <SkillSyncSection />
+      <div className="h-4" />
       <MachineFiles>
         {(environmentId) => <Files key={environmentId} environmentId={environmentId} />}
       </MachineFiles>

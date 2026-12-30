@@ -232,7 +232,8 @@ const make = Effect.gen(function* () {
         const has = (...kinds: ReadonlyArray<Spot["has"]>) =>
           seen.spots.some((spot) => kinds.includes(spot.has));
         const state = (): SkillSyncCopyState => {
-          if (seen.installed.length > 0 || has("own folder", "own link")) return "own";
+          if (seen.installed.length > 0 || has("own folder")) return "own";
+          if (has("own link")) return "own-link";
           if (clone === null || has("nothing", "our link")) return "missing";
           if (clone.edits.has(plugin.name)) return "edited";
           return trees.get(plugin.name) === plugin.tree ? "current" : "behind";
@@ -371,10 +372,11 @@ const make = Effect.gen(function* () {
     const { places, real } = opened;
     let made = 0;
     for (const { spots, state } of yield* judge(opened, clone)) {
-      if (state !== "missing") continue;
+      if (state !== "missing" && state !== "own-link") continue;
       yield* attempt("A link could not be made.", async () => {
         for (const { has, to, path: at } of spots) {
-          if (has === "right link" || (await orNull(NodeFSP.stat(to))) === null) continue;
+          if (has !== "nothing" && has !== "our link") continue;
+          if ((await orNull(NodeFSP.stat(to))) === null) continue;
           await putLink(to, at);
           made += 1;
         }

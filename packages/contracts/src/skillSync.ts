@@ -73,6 +73,8 @@ export const SkillSyncCopyState = Schema.Literals([
   "edited",
   /** The agent has one that T3 Code did not link. */
   "own",
+  /** The user linked one of its skills themselves, and that link stays. */
+  "own-link",
   "unsupported",
   /** The agent's files could not be read. */
   "unknown",

@@ -333,6 +333,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-notice: var(--color-orange-700);
   --color-attention: var(--attention);
   --color-attention-edge: var(--attention-edge);
+  --color-attention-ground: color-mix(in srgb, var(--attention) 25%, var(--background));
   --color-attention-foreground: var(--attention-foreground);
   /* The field a dragged tab gets a window of its own on, as strong in every theme. */
   --color-new-window: #1d4ed8;

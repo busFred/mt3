@@ -64,6 +64,17 @@ export const AGENTS_GROUP = {
       name: msg("Skills"),
       sections: [
         {
+          id: "skills-same",
+          name: msg("Skills on all machines"),
+          settings: [
+            {
+              id: "skill-sync",
+              name: msg("Keep all my machines the same"),
+              keywords: [msg("plugins"), msg("sync"), msg("update")],
+            },
+          ],
+        },
+        {
           id: "skills-files",
           name: "",
           list: true,
