@@ -57,6 +57,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
+import { askWithSessions, workingSessions } from "../../settingsWindow/accounts/workingSessions";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readProviderAuthCallbackMode } from "./providerSignInRouting";
 
@@ -269,7 +270,11 @@ export function ProviderAuthenticationSection({
     const question = gt`Sign out of ${{ provider: name }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`;
     const note = providerSignOutNote(provider, environmentLabel);
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      note === null ? question : `${question} ${m(note)}`,
+      askWithSessions(
+        note === null ? question : `${question} ${m(note)}`,
+        workingSessions(environmentId, instanceId),
+        gt,
+      ),
     );
     if (confirmed && (await run("signOut", () => logout(target)))) {
       toastManager.add({ type: "success", title: gt`Signed out of ${{ provider: name }}` });
