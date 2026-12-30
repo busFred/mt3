@@ -25,9 +25,9 @@ import { environmentPresentations } from "~/state/presentation";
 
 import { everywhereMachinesAtom } from "../../everywhere/everywhereStore";
 import { exclusively } from "../../machines/machinesState";
-import { errorOf, ownOf, progressOf } from "../sync/skillSync.logic";
-import { skillSyncStore, syncMachinesAtom } from "../sync/skillSyncStore";
-import { isSyncedRepository, syncSkills } from "../sync/syncRunner";
+import { isOnNow } from "../sync/skillSync.logic";
+import { skillSyncStore } from "../sync/skillSyncStore";
+import { syncSkills } from "../sync/syncRunner";
 import {
   answeredSend,
   changedMachine,
@@ -38,7 +38,6 @@ import {
   openSendsStore,
   pushedSend,
   refusedSend,
-  type SendMachine,
   startedSend,
   unclearSend,
   waitingMachines,
@@ -125,6 +124,8 @@ export function startSend(input: {
       );
       if (result._tag === "Success") {
         changeSend(marketplace, (now) => pushedSend(now, result.value));
+        // What agents have through links is not installed, so no update below reaches it.
+        if (isOnNow(skillSyncStore.read())) void syncSkills();
       } else if (!isAtomCommandOutcomeUnknown(result) && !isAtomCommandInterrupted(result)) {
         const error = atomCommandFailureMessage(result, await getMessages());
         const cause = squashAtomCommandFailure(result);
@@ -191,32 +192,6 @@ async function updateOn(send: OpenSend, environmentId: EnvironmentId): Promise<v
   setUpdating(key, false);
 }
 
-/**
- * Machines whose agents have links get everything through these. Notes how that went on each, and
- * returns those where an agent has a plugin of its own, which is still to be updated.
- */
-async function syncOn(
-  marketplace: string,
-  machines: ReadonlyArray<SendMachine>,
-): Promise<ReadonlyArray<SendMachine>> {
-  await syncSkills({ asksNow: true });
-  const memory = skillSyncStore.read();
-  const m = await getMessages();
-  return machines.filter(({ environmentId, label }) => {
-    const machine = { id: environmentId, label };
-    const progress = progressOf(memory, machine);
-    const detail =
-      memory.error ??
-      errorOf(memory, machine) ??
-      (progress === "stopped" ? m(msg`Something there needs you. See the Skills page.`) : null);
-    if (detail === null && progress === "open") return false;
-    if (detail === null && ownOf(memory, [machine]).length > 0) return true;
-    const state = detail === null ? "done" : "failed";
-    changeSend(marketplace, (now) => changedMachine(now, environmentId, { state, detail }));
-    return false;
-  });
-}
-
 let nextPass: Promise<void> | null = null;
 
 /** Goes on with every open send as far as the connected machines allow. One pass waits at most. */
@@ -230,19 +205,12 @@ export function finishSends(): Promise<void> {
       }
       const send = findSend(openSendsStore.read(), marketplace);
       if (send === undefined) continue;
-      const ready = waitingMachines(send)
-        .filter(({ environmentId }) => isOwnMachine(environmentId))
-        .filter(({ environmentId }) => reachNow(environmentId) === "ready");
-      const isSynced =
-        ready.length > 0 &&
-        (await isSyncedRepository({ environmentId: send.source, folder: send.folder }));
-      const inSync = appAtomRegistry.get(syncMachinesAtom).ready.map(({ id }) => id);
-      const synced = isSynced
-        ? ready.filter(({ environmentId }) => inSync.includes(environmentId))
-        : [];
-      const others = ready.filter((machine) => !synced.includes(machine));
-      if (synced.length > 0) others.push(...(await syncOn(marketplace, synced)));
-      await Promise.all(others.map(({ environmentId }) => updateOn(send, environmentId)));
+      await Promise.all(
+        waitingMachines(send)
+          .filter(({ environmentId }) => isOwnMachine(environmentId))
+          .filter(({ environmentId }) => reachNow(environmentId) === "ready")
+          .map(({ environmentId }) => updateOn(send, environmentId)),
+      );
     }
   }, UPDATE_LOCK);
   return nextPass;

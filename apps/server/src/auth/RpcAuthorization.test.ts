@@ -1211,7 +1211,7 @@ it.effect(
       const digest = "0".repeat(64);
       const commit = "0".repeat(40);
       const wanted = { repository: digest, commit, plugins: [] };
-      const state = { about: "", needs: [], error: null, copies: [], asks: [] };
+      const state = { about: "", needs: [], error: null, copies: [], asks: [], keptAt: null };
       const handlers = group.toLayer({
         [WS_METHODS.agentFilesUnsent]: () =>
           handle("unsent", {
@@ -1239,7 +1239,7 @@ it.effect(
         [WS_METHODS.skillSyncSource]: () => handle("sync source", wanted),
         [WS_METHODS.skillSyncPack]: () => handle("sync pack", { plugins: [] }),
         [WS_METHODS.skillSyncState]: () => handle("sync state", state),
-        [WS_METHODS.skillSyncApply]: () => handle("sync apply", { state, keptAt: null }),
+        [WS_METHODS.skillSyncApply]: () => handle("sync apply", state),
       });
       const callAll = Effect.fn(function* (
         scopes: ReadonlyArray<AuthEnvironmentScope>,
@@ -1264,7 +1264,7 @@ it.effect(
         }).pipe(Effect.ignore);
         for (const call of [
           client[WS_METHODS.skillSyncSource]({ folder }),
-          client[WS_METHODS.skillSyncPack]({ folder, commit, trees: [] }),
+          client[WS_METHODS.skillSyncPack]({ folder, trees: [] }),
           client[WS_METHODS.skillSyncState](wanted),
           client[WS_METHODS.skillSyncApply]({ wanted }),
         ]) {

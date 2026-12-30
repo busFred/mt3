@@ -36,13 +36,6 @@ export const SkillSyncPlugin = Schema.Struct({
 });
 export type SkillSyncPlugin = typeof SkillSyncPlugin.Type;
 
-export const SkillSyncSourceInput = Schema.Struct({
-  folder: AgentFilePath,
-  /** Asks the remote even if it was asked a moment ago. */
-  asksNow: Schema.optionalKey(Schema.Boolean),
-});
-export type SkillSyncSourceInput = typeof SkillSyncSourceInput.Type;
-
 /** What every machine should have. */
 export const SkillSyncWanted = Schema.Struct({
   /** Tells one repository from another. */
@@ -55,7 +48,6 @@ export type SkillSyncWanted = typeof SkillSyncWanted.Type;
 const Trees = Schema.Array(GitId).check(Schema.isMaxLength(MAX_PLUGINS));
 export const SkillSyncPackInput = Schema.Struct({
   folder: AgentFilePath,
-  commit: GitId,
   /** Which plugins the other machine lacks. */
   trees: Trees,
 });
@@ -126,6 +118,8 @@ export const SkillSyncState = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   copies: Schema.Array(SkillSyncCopy),
   asks: Schema.Array(SkillSyncAsk),
+  /** Where a changed version is now that an answer just moved aside. */
+  keptAt: Schema.NullOr(Schema.String),
 });
 export type SkillSyncState = typeof SkillSyncState.Type;
 
@@ -137,13 +131,6 @@ export const SkillSyncApplyInput = Schema.Struct({
   question: Schema.optionalKey(Digest),
 });
 export type SkillSyncApplyInput = typeof SkillSyncApplyInput.Type;
-
-export const SkillSyncApplied = Schema.Struct({
-  state: SkillSyncState,
-  /** Where the changed version is now that an answer moved aside. */
-  keptAt: Schema.NullOr(Schema.String),
-});
-export type SkillSyncApplied = typeof SkillSyncApplied.Type;
 
 /** What a state is about. */
 export const syncAbout = ({ repository, commit }: Pick<SkillSyncWanted, "repository" | "commit">) =>

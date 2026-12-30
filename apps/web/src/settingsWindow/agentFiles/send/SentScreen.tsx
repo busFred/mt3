@@ -10,6 +10,8 @@ import { useSettingsWindowLocation } from "../../location";
 import { ButtonControl } from "../../ui/controls";
 import { ListRow } from "../../ui/ListRow";
 import { SubScreen } from "../../ui/SubScreen";
+import { isOnNow } from "../sync/skillSync.logic";
+import { skillSyncStore } from "../sync/skillSyncStore";
 import {
   findSend,
   isOpen,
@@ -217,9 +219,10 @@ function useReaches(send: OpenSend | undefined): Readonly<Record<string, SendRea
 /** What a machine got, or what it waits for. */
 function useMachineText() {
   const gt = useGT();
+  const shared = useAtomValue(skillSyncStore.atom);
   return (
     send: OpenSend,
-    { state, updated, detail }: SendMachine,
+    { environmentId, state, updated, detail }: SendMachine,
     reach: SendReach,
     isUpdating: boolean,
   ): string => {
@@ -244,7 +247,14 @@ function useMachineText() {
       }
       return `${gt`Claude updated. Codex's copy was not.`}${why}`;
     }
-    if (here.length === 0) return gt`Not installed here`;
+    if (here.length === 0) {
+      const { source, machines } = shared;
+      const isShared =
+        isOnNow(shared) && source?.environmentId === send.source && source.folder === send.folder;
+      return isShared && machines[environmentId] !== undefined
+        ? gt`Gets it through Skills on all machines`
+        : gt`Not installed here`;
+    }
     if (some("codex", "edited")) {
       return gt`Claude updated. Codex's copy was changed by hand, so it was left alone.`;
     }

@@ -122,10 +122,14 @@ export function skillVersions(agentsFolder: string) {
     await NodeFSP.symlink(target, next, "dir");
     await NodeFSP.rename(next, link);
   };
-  /** From here on it is looked at for a while, as one that is no longer in use. */
-  const leave = async (link: string, now: number) => {
-    const version = await versionAt(link);
-    if (version !== null) await orNull(NodeFSP.utimes(version.place, now / 1000, now / 1000));
+  /** A place in a folder that nothing has yet. */
+  const placeIn = async (folder: string, name: string) => {
+    await NodeFSP.mkdir(folder, { recursive: true });
+    let place = NodePath.join(folder, name);
+    for (let count = 2; await exists(place); count += 1) {
+      place = NodePath.join(folder, `${name}-${count}`);
+    }
+    return place;
   };
 
   return {
@@ -178,25 +182,19 @@ export function skillVersions(agentsFolder: string) {
       if (made === null || isChanged(made)) {
         throw refused(`The new version of ${plugin} did not arrive whole.`);
       }
-      let place = NodePath.join(folder, tree);
-      for (let count = 2; await exists(place); count += 1) {
-        place = NodePath.join(folder, `${tree}-${count}`);
-      }
-      await NodeFSP.mkdir(folder, { recursive: true });
+      const place = await placeIn(folder, tree);
       await NodeFSP.rename(making, place);
       await NodeFSP.rmdir(NodePath.dirname(making));
       return place;
     },
-    use: async (plugin: string, place: string, now: number) => {
+    /** Null takes the plugin away: agents skip links that lead nowhere, so theirs can stay. */
+    use: async (plugin: string, place: string | null, now: number) => {
       const link = livePlugin(plugin);
-      await leave(link, now);
-      await point(link, place);
-    },
-    /** Agents skip links that lead nowhere, so theirs can stay. */
-    drop: async (plugin: string, now: number) => {
-      const link = livePlugin(plugin);
-      await leave(link, now);
-      await orNull(NodeFSP.unlink(link));
+      const before = await versionAt(link);
+      // From here on it is looked at for a while, as one that is no longer in use.
+      if (before !== null) await orNull(NodeFSP.utimes(before.place, now / 1000, now / 1000));
+      if (place === null) await orNull(NodeFSP.unlink(link));
+      else await point(link, place);
     },
     /** A skill stays with the plugin that has its name, for as long as that one is in use with it. */
     placeSkills: async (
@@ -219,13 +217,8 @@ export function skillVersions(agentsFolder: string) {
     },
     /** Puts a changed version where nobody uses it, and says where. */
     keep: async ({ plugin, place }: SkillVersion, now: number) => {
-      const folder = NodePath.join(own, "kept");
       const name = `${plugin} ${TIME.format(now).replaceAll(":", "-")}`;
-      let kept = NodePath.join(folder, name);
-      for (let count = 2; await exists(kept); count += 1) {
-        kept = NodePath.join(folder, `${name} (${count})`);
-      }
-      await NodeFSP.mkdir(folder, { recursive: true });
+      const kept = await placeIn(NodePath.join(own, "kept"), name);
       await NodeFSP.rename(place, kept);
       return kept;
     },

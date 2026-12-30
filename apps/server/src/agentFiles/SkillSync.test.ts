@@ -167,12 +167,11 @@ const makeHome = Effect.fn(function* (accounts: ReadonlyArray<string>) {
     const sync = yield* SkillSync.SkillSync;
     const folder = at("repo");
     yield* Effect.ignore((yield* AgentFiles.AgentFiles).linkRepository({ folder }));
-    const wanted = yield* sync.source({ folder, asksNow: true });
+    const wanted = yield* sync.source({ folder });
     const first = yield* sync.apply({ wanted });
-    if (first.state.needs.length === 0) return { wanted, ...first };
-    const { commit } = wanted;
-    const pack = yield* sync.pack({ folder, commit, trees: first.state.needs });
-    return { wanted, ...(yield* sync.apply({ wanted, pack })) };
+    if (first.needs.length === 0) return { wanted, state: first };
+    const pack = yield* sync.pack({ folder, trees: first.needs });
+    return { wanted, state: yield* sync.apply({ wanted, pack }) };
   });
   /** What the button of a line does. */
   const answer = Effect.fn(function* (
@@ -183,8 +182,9 @@ const makeHome = Effect.fn(function* (accounts: ReadonlyArray<string>) {
     const question = state.asks.find((ask) => ask.kind === kind)?.question ?? "";
     const sync = yield* SkillSync.SkillSync;
     const trees = wanted.plugins.map(({ tree }) => tree);
-    const pack = yield* sync.pack({ folder: at("repo"), commit: wanted.commit, trees });
-    return yield* sync.apply({ wanted, question, pack: change(pack) });
+    const pack = yield* sync.pack({ folder: at("repo"), trees });
+    const after = yield* sync.apply({ wanted, question, pack: change(pack) });
+    return { state: after, keptAt: after.keptAt };
   });
   return {
     round,
@@ -316,9 +316,8 @@ it.live("every agent has the pushed version, and an update reaches it through th
       const folder = home.at("repo");
       yield* (yield* AgentFiles.AgentFiles).unlinkRepository({ folder });
       const sync = yield* SkillSync.SkillSync;
-      const { commit } = second.wanted;
       assert.isTrue(yield* isRefused(sync.source({ folder })));
-      assert.isTrue(yield* isRefused(sync.pack({ folder, commit, trees: [] })));
+      assert.isTrue(yield* isRefused(sync.pack({ folder, trees: [] })));
     }),
   ),
 );
@@ -361,7 +360,7 @@ it.live("a plugin the user changed stays as it is until they say so, and the oth
         const text = count > 0 ? `one of ${count}\n` : "one 1\n";
         assert.strictEqual(yield* home.text(LINKED_ONE), text, way);
         const kept = (replaced.keptAt ?? "").replace(home.at("./"), "");
-        assert.match(kept, /\/kept\/alpha \d{4}-\d\d-\d\d \d\d-\d\d-\d\d( \(\d+\))?$/, way);
+        assert.match(kept, /\/kept\/alpha \d{4}-\d\d-\d\d \d\d-\d\d-\d\d(-\d+)?$/, way);
         assert.deepStrictEqual(yield* home.allIn(kept), mine, way);
       }
     }),
@@ -474,6 +473,13 @@ it.live("leaves an agent alone that has a plugin or skill of that name already",
       assert.include(states(unread.state, "beta"), "claude unknown");
       assert.isNotNull(unread.state.error);
       assert.isNull(yield* home.linksTo(".claude/skills/beta"));
+
+      // Nor is not knowing what is in the version in use. The others go on.
+      yield* home.fs.chmod(home.at(".agents/skills/beta/skills/three/SKILL.md"), 0);
+      const lost = yield* home.round;
+      assert.include(states(lost.state, "beta"), "codex unknown");
+      assert.include(states(lost.state, "alpha"), "codex current");
+      assert.isNotNull(lost.state.error);
     }),
   ),
 );
@@ -521,7 +527,12 @@ it.live("a plugin that leaves the repository stays as it was until the user remo
       // Also the last one.
       yield* home.list();
       yield* home.push;
-      assert.deepStrictEqual(asks((yield* home.round).state), ["left alpha"]);
+      const last = yield* home.round;
+      assert.deepStrictEqual(asks(last.state), ["left alpha"]);
+      const removed = yield* home.answer(last, "left");
+      assert.deepStrictEqual(removed.state.asks, []);
+      assert.isNull(removed.keptAt);
+      assert.isFalse(yield* home.fs.exists(home.at(LINKED)));
     }),
   ),
 );
@@ -564,8 +575,7 @@ it.live("a stop at any step leaves whole versions, and the next round finishes",
         yield* home.push;
         const { wanted } = yield* home.round;
         const trees = wanted.plugins.map(({ tree }) => tree);
-        const { commit } = wanted;
-        return { text, wanted, pack: yield* sync.pack({ folder: home.at("repo"), commit, trees }) };
+        return { text, wanted, pack: yield* sync.pack({ folder: home.at("repo"), trees }) };
       });
       let [now, next] = [yield* pushed("text a\n"), yield* pushed("text b\n")];
       [now, next] = [next, now];
@@ -587,7 +597,7 @@ it.live("a stop at any step leaves whole versions, and the next round finishes",
         const muse = yield* home.text(".config/muse/skills/one/SKILL.md");
         for (const found of [one, muse]) assert.include([now.text, text], found, `step ${step}`);
 
-        const { state } = yield* sync.apply(input);
+        const state = yield* sync.apply(input);
         assert.deepStrictEqual(asks(state), [], `step ${step}`);
         assert.deepStrictEqual(states(state, "alpha"), allAre("current"), `step ${step}`);
         assert.strictEqual(yield* home.text(LINKED_ONE), text, `step ${step}`);

@@ -26,8 +26,8 @@ export function SkillSyncCoordinator() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- machines connect on their own, and the repository changes elsewhere
   useEffect(() => {
     if (takesPart === "") return;
-    void syncSkills({ olderThan: REST });
-    const timer = setInterval(() => void syncSkills({ olderThan: LOOK_EVERY }), MINUTE);
+    void syncSkills(REST);
+    const timer = setInterval(() => void syncSkills(LOOK_EVERY), MINUTE);
     return () => clearInterval(timer);
   }, [takesPart]);
   return null;

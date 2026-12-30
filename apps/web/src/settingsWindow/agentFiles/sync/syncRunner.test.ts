@@ -4,6 +4,7 @@ import { AgentFilesError, PluginName } from "@t3tools/contracts/agentFiles";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 
+import { toastManager } from "~/components/ui/toast";
 import { skillSyncEnvironment } from "~/state/skillSync";
 
 import { NOTHING_SYNCED, type SkillSyncMemory, type SyncNeed } from "./skillSync.logic";
@@ -40,13 +41,12 @@ const needOf = (kind: SyncNeed["kind"]): SyncNeed => ({
 });
 
 it("moves nothing for a click on a line that is over", async () => {
-  const state = { about: "", needs: [], error: null, copies: [], asks: [] };
+  const state = { about: "", needs: [], error: null, copies: [], asks: [], keptAt: "~/kept" };
   const { source: asksSource, pack: asksPack, apply: asksMachine } = skillSyncEnvironment;
   using source = vi.spyOn(asksSource, "run");
   using pack = vi.spyOn(asksPack, "run").mockReturnValue(Effect.succeed({ plugins: [] }));
-  using apply = vi
-    .spyOn(asksMachine, "run")
-    .mockReturnValue(Effect.succeed({ state, keptAt: "~/kept" }));
+  using apply = vi.spyOn(asksMachine, "run").mockReturnValue(Effect.succeed(state));
+  using tells = vi.spyOn(toastManager, "add");
   const click = async (
     kind: SyncNeed["kind"],
     memory: SkillSyncMemory,
@@ -55,25 +55,25 @@ it("moves nothing for a click on a line that is over", async () => {
     skillSyncStore.update(() => memory);
     source.mockReturnValue(now);
     apply.mockClear();
-    const kept = await answerNeed(needOf(kind));
-    return { kept, applied: apply.mock.calls.length };
+    tells.mockClear();
+    await answerNeed(needOf(kind));
+    return [apply.mock.calls.length, ...tells.mock.calls.map(([toast]) => toast.description)];
   };
   const pushed = Effect.succeed(wanted);
-  const nothing = { kept: [], applied: 0 };
+  const changed = [0, "This changed in the meantime. Look again."];
   for (const kind of ["changed", "changedOld", "left"] as const) {
-    expect(await click(kind, { ...on, onFor: null }, pushed)).toEqual(nothing);
+    expect(await click(kind, { ...on, onFor: null }, pushed)).toEqual(changed);
     const unlinked = Effect.fail(
       new AgentFilesError({
         failure: "operation_failed",
         message: "This repo is not linked here.",
       }),
     );
-    expect(await click(kind, on, unlinked)).toEqual(nothing);
+    expect(await click(kind, on, unlinked)).toEqual([0, "This repo is not linked here."]);
     const newer = Effect.succeed({ ...wanted, commit: "e".repeat(40) });
-    expect(await click(kind, on, newer)).toEqual(nothing);
-    const done = { kept: [{ machine: "desk", keptAt: "~/kept" }], applied: 1 };
-    expect(await click(kind, on, pushed)).toEqual(done);
+    expect(await click(kind, on, newer)).toEqual(changed);
+    expect(await click(kind, on, pushed)).toEqual([1, "desk: ~/kept"]);
   }
-  const input = { folder: "/repo", commit: wanted.commit, trees: [tree] };
+  const input = { folder: "/repo", trees: [tree] };
   expect(pack.mock.calls.map(([, call]) => call.input)).toEqual([input]);
 });

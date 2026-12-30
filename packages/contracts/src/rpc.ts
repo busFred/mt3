@@ -30,10 +30,8 @@ import {
 } from "./agentFiles.ts";
 import {
   SkillPack,
-  SkillSyncApplied,
   SkillSyncApplyInput,
   SkillSyncPackInput,
-  SkillSyncSourceInput,
   SkillSyncState,
   SkillSyncWanted,
 } from "./skillSync.ts";
@@ -1277,7 +1275,7 @@ const WsAgentFilesUpdatePluginsRpc = Rpc.make(WS_METHODS.agentFilesUpdatePlugins
 });
 
 const WsSkillSyncSourceRpc = Rpc.make(WS_METHODS.skillSyncSource, {
-  payload: SkillSyncSourceInput,
+  payload: SkillRepositoryInput,
   success: SkillSyncWanted,
   error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
 });
@@ -1296,7 +1294,7 @@ const WsSkillSyncStateRpc = Rpc.make(WS_METHODS.skillSyncState, {
 
 const WsSkillSyncApplyRpc = Rpc.make(WS_METHODS.skillSyncApply, {
   payload: SkillSyncApplyInput,
-  success: SkillSyncApplied,
+  success: SkillSyncState,
   error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
 });
 

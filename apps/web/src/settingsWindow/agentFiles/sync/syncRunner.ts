@@ -5,12 +5,7 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  type SkillPack,
-  type SkillSyncState,
-  type SkillSyncWanted,
-  syncAbout,
-} from "@t3tools/contracts/skillSync";
+import { type SkillPack, type SkillSyncState, syncAbout } from "@t3tools/contracts/skillSync";
 import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -62,24 +57,11 @@ const noteMachine = (
   }));
 
 type Source = NonNullable<SkillSyncMemory["source"]>;
-const readSource = ({ environmentId, folder }: Source, asksNow: boolean) =>
-  ask(skillSyncEnvironment.source, environmentId, { folder, asksNow });
+const readSource = ({ environmentId, folder }: Source) =>
+  ask(skillSyncEnvironment.source, environmentId, { folder });
 /** The files of plugins a machine lacks. */
-const readPack = (
-  { environmentId, folder }: Source,
-  commit: string,
-  trees: ReadonlyArray<string>,
-) => ask(skillSyncEnvironment.pack, environmentId, { folder, commit, trees });
-
-/** Whether the switch is on for this repository, wherever it is linked. */
-export async function isSyncedRepository(source: Source): Promise<boolean> {
-  const memory = skillSyncStore.read();
-  if (!isOnNow(memory) || !readyMachines().some(({ id }) => id === source.environmentId)) {
-    return false;
-  }
-  const answer = await readSource(source, false);
-  return "value" in answer && answer.value.repository === memory.onFor;
-}
+const readPack = ({ environmentId, folder }: Source, trees: ReadonlyArray<string>) =>
+  ask(skillSyncEnvironment.pack, environmentId, { folder, trees });
 
 /** The linked repositories of the user's machines, the one in use first. */
 async function linkedRepositories(machines: ReadonlyArray<SyncMachine>) {
@@ -96,17 +78,24 @@ async function linkedRepositories(machines: ReadonlyArray<SyncMachine>) {
 }
 
 /** Finds out what every machine should have. False when it is not known now, only from before. */
-async function lookAtSource(
-  machines: ReadonlyArray<SyncMachine>,
-  asksNow: boolean,
-): Promise<boolean> {
+async function lookAtSource(machines: ReadonlyArray<SyncMachine>): Promise<boolean> {
   const { source } = skillSyncStore.read();
   let error: string | null = null;
   const reads = async (one: Source) => {
-    const answer = await readSource(one, asksNow);
-    if ("value" in answer) noteSource(one, answer.value);
-    else error ??= answer.error;
-    return "value" in answer;
+    const answer = await readSource(one);
+    if (!("value" in answer)) {
+      error ??= answer.error;
+      return false;
+    }
+    const wanted = answer.value;
+    skillSyncStore.update((memory) => ({
+      // What was known of another repository says nothing about this one.
+      ...(memory.wanted?.repository === wanted.repository ? memory : NOTHING_SYNCED),
+      source: one,
+      wanted,
+      error: null,
+    }));
+    return true;
   };
   if (source !== null) {
     if (!machines.some(({ id }) => id === source.environmentId)) return false;
@@ -126,15 +115,6 @@ async function lookAtSource(
   );
   return false;
 }
-
-const noteSource = (source: Source, wanted: SkillSyncWanted) =>
-  skillSyncStore.update((memory) => ({
-    // What was known of another repository says nothing about this one.
-    ...(memory.wanted?.repository === wanted.repository ? memory : NOTHING_SYNCED),
-    source,
-    wanted,
-    error: null,
-  }));
 
 /** Tells once of what needs the user. */
 async function announce() {
@@ -166,13 +146,7 @@ async function announce() {
  * One round over the connected machines that were not asked for `olderThan` milliseconds. Asking the
  * repository goes with it.
  */
-export function syncSkills({
-  olderThan = 0,
-  asksNow = false,
-}: {
-  readonly olderThan?: number;
-  readonly asksNow?: boolean;
-} = {}): Promise<void> {
+export function syncSkills(olderThan = 0): Promise<void> {
   return exclusively(async () => {
     const all = readyMachines();
     const isDue = ({ id }: SyncMachine) =>
@@ -182,7 +156,7 @@ export function syncSkills({
     appAtomRegistry.set(isSyncingAtom, true);
     try {
       const before = skillSyncStore.read().wanted?.commit;
-      const isRead = await lookAtSource(all, asksNow);
+      const isRead = await lookAtSource(all);
       const memory = skillSyncStore.read();
       const { wanted, source } = memory;
       // What the others said was about the version before.
@@ -193,16 +167,15 @@ export function syncSkills({
         const packs = new Map<string, ReturnType<typeof readPack>>();
         const packFor = (trees: ReadonlyArray<string>) => {
           const key = trees.join();
-          const pack = packs.get(key) ?? readPack(source, wanted.commit, trees);
+          const pack = packs.get(key) ?? readPack(source, trees);
           packs.set(key, pack);
           return pack;
         };
         const update = async (id: EnvironmentId) => {
           const first = await ask(skillSyncEnvironment.apply, id, { wanted });
-          if (!("value" in first) || first.value.state.needs.length === 0) return first;
-          const { state } = first.value;
-          const pack = await packFor(state.needs);
-          if (!("value" in pack)) return { value: { ...state, error: pack.error } };
+          if (!("value" in first) || first.value.needs.length === 0) return first;
+          const pack = await packFor(first.value.needs);
+          if (!("value" in pack)) return { value: { ...first.value, error: pack.error } };
           return ask(skillSyncEnvironment.apply, id, { wanted, pack: pack.value });
         };
         await Promise.all(
@@ -211,12 +184,8 @@ export function syncSkills({
               ? await update(id)
               : await ask(skillSyncEnvironment.state, id, wanted);
             // A machine that went away meanwhile said nothing.
-            if ("error" in said) {
-              if (said.error !== null) noteMachine(id, { error: said.error });
-              return;
-            }
-            const state = "state" in said.value ? said.value.state : said.value;
-            noteMachine(id, { state });
+            if ("value" in said) noteMachine(id, { state: said.value });
+            else if (said.error !== null) noteMachine(id, { error: said.error });
           }),
         );
       }
@@ -233,21 +202,17 @@ export function setSkillSync(isOn: boolean): void {
     ...memory,
     onFor: isOn ? (memory.wanted?.repository ?? null) : null,
   }));
-  if (isOn) void syncSkills({ asksNow: true });
+  if (isOn) void syncSkills();
 }
 
 /**
  * Done now, once, on the machines of this line, unless the switch, the link or what was pushed is
- * different by now. Returns where the changed versions are.
+ * different by now. Tells where the changed versions are.
  */
-export async function answerNeed({
-  kind,
-  name,
-  asks,
-}: SyncNeed): Promise<ReadonlyArray<{ readonly machine: string; readonly keptAt: string }>> {
-  const kept: Array<{ readonly machine: string; readonly keptAt: string }> = [];
-  await exclusively(async () => {
+export const answerNeed = ({ kind, name, asks }: SyncNeed): Promise<void> =>
+  exclusively(async () => {
     const m = await getMessages();
+    const kept: Array<string> = [];
     const failures = new Set<string>();
     const settle = async () => {
       const memory = skillSyncStore.read();
@@ -255,38 +220,32 @@ export async function answerNeed({
       const changed = () => failures.add(m(msg`This changed in the meantime. Look again.`));
       if (!isOnNow(memory) || wanted === null || source === null) return changed();
       const isAway = m(msg`The computer with your repo is not connected.`);
-      const now = await readSource(source, false);
+      const now = await readSource(source);
       if (!("value" in now)) return failures.add(now.error ?? isAway);
       if (syncAbout(now.value) !== syncAbout(wanted)) return changed();
       let pack: SkillPack | undefined;
-      if (kind === "changed") {
-        const trees = wanted.plugins
-          .filter((plugin) => plugin.name === name)
-          .map((one) => one.tree);
-        const read = await readPack(source, wanted.commit, trees);
+      const plugin = wanted.plugins.find((one) => one.name === name);
+      if (kind === "changed" && plugin !== undefined) {
+        const read = await readPack(source, [plugin.tree]);
         if (!("value" in read)) return failures.add(read.error ?? isAway);
         pack = read.value;
       }
       for (const { machine, question } of asks) {
-        const result = await ask(skillSyncEnvironment.apply, machine.id, {
-          wanted,
-          question,
-          ...(pack === undefined ? {} : { pack }),
-        });
+        const input = { wanted, question, ...(pack === undefined ? {} : { pack }) };
+        const result = await ask(skillSyncEnvironment.apply, machine.id, input);
         if ("value" in result) {
-          const { state, keptAt } = result.value;
-          noteMachine(machine.id, { state });
-          if (keptAt !== null) kept.push({ machine: machine.label, keptAt });
+          noteMachine(machine.id, { state: result.value });
+          if (result.value.keptAt !== null) kept.push(`${machine.label}: ${result.value.keptAt}`);
         } else if (result.error !== null) failures.add(`${machine.label}: ${result.error}`);
       }
     };
     await settle();
-    if (failures.size === 0) return;
-    toastManager.add({
-      type: "error",
-      title: m(msg`That did not work`),
-      description: [...failures].join("\n"),
-    });
+    if (failures.size > 0) {
+      const description = [...failures].join("\n");
+      toastManager.add({ type: "error", title: m(msg`That did not work`), description });
+    }
+    if (kept.length > 0) {
+      const title = m(msg`What was there is moved, not deleted`);
+      toastManager.add({ type: "success", title, description: kept.join("\n") });
+    }
   }, LOCK);
-  return kept;
-}

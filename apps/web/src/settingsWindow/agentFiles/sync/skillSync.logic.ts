@@ -162,19 +162,19 @@ export const errorOf = (memory: SkillSyncMemory, machine: SyncMachine) => {
   return answerOf(memory, machine)?.error ?? null;
 };
 
-/** How far one machine is. `stopped` until the user says something, `open` while it goes on by itself. */
-export const progressOf = (memory: SkillSyncMemory, machine: SyncMachine) => {
-  const state = answerOf(memory, machine);
-  if (state === null || errorOf(memory, machine) !== null) return "open";
-  const isOpen = ({ state: copy }: SkillSyncCopy) =>
-    ["behind", "missing", "unknown"].includes(copy);
-  if (state.copies.some(isOpen)) return "open";
-  return state.asks.some(({ kind }) => kind === "changed") ? "stopped" : "done";
-};
+/** Whether T3 Code still has something to do there, which needs no word of the user. */
+export const isOpenOn = (memory: SkillSyncMemory, machine: SyncMachine) =>
+  errorOf(memory, machine) !== null ||
+  answerOf(memory, machine)?.copies.some(({ state }) =>
+    ["behind", "missing", "unknown"].includes(state),
+  ) !== false;
 
 /** Whether each agent that can have them has the wanted plugins there. */
-export const isSameOn = (memory: SkillSyncMemory, machine: SyncMachine) =>
-  progressOf(memory, machine) === "done" &&
-  answerOf(memory, machine)?.copies.every(
-    (copy) => copy.state === "current" || copy.state === "unsupported",
-  ) === true;
+export const isSameOn = (memory: SkillSyncMemory, machine: SyncMachine) => {
+  const { copies = [], asks = [] } = answerOf(memory, machine) ?? {};
+  return (
+    !isOpenOn(memory, machine) &&
+    copies.every((copy) => isRight(copy) || copy.state === "unsupported") &&
+    !asks.some(({ kind }) => kind === "changed")
+  );
+};

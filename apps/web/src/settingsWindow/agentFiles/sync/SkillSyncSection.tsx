@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
-import type { SkillSyncAgent, SkillSyncCopy } from "@t3tools/contracts/skillSync";
+import { SkillSyncAgent, type SkillSyncCopy } from "@t3tools/contracts/skillSync";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
@@ -8,7 +8,6 @@ import { Fragment, useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { DoneIcon } from "~/components/ui/done-icon";
 import { Spinner } from "~/components/ui/spinner";
-import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { useSettingsWindowLocation } from "../../location";
@@ -21,11 +20,12 @@ import {
   copyIn,
   errorOf,
   isOnNow,
+  isOpenOn,
   isSameOn,
   ownOf,
-  progressOf,
   rowsOf,
   type SyncCell,
+  type SyncMachine,
   type SyncNeed,
   type SyncRow,
 } from "./skillSync.logic";
@@ -53,7 +53,7 @@ export function SkillSyncSection() {
   const machineKey = ready.map(({ id }) => id).join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the machines' agents change on their own; while the switch is off, only this page asks
   useEffect(() => {
-    if (machineKey !== "") void syncSkills({ olderThan: LOOK_AGAIN_AFTER });
+    if (machineKey !== "") void syncSkills(LOOK_AGAIN_AFTER);
   }, [machineKey]);
   if (ready.length + outdated.length + windows.length === 0) return null;
 
@@ -64,13 +64,34 @@ export function SkillSyncSection() {
   const count = ready.length;
   const failures = ready.flatMap((machine) => {
     const failure = errorOf(memory, machine);
-    return failure === null ? [] : [{ label: machine.label, failure }];
+    return failure === null ? [] : [`${machine.label}: ${failure}`];
   });
+  const home = ready.find(({ id }) => id === source?.environmentId);
+  if (error !== null) failures.unshift(home === undefined ? error : `${home.label}: ${error}`);
   // Tried: from a link, only Claude runs what a plugin wants to run by itself.
   const withScripts = (wanted?.plugins ?? []).filter(({ hasScripts }) => hasScripts);
   const isWithoutScripts = rows.some(({ cells }) =>
     cells.some(({ agent, total }) => (agent === "codex" || agent === "muse") && total > 0),
   );
+  const labels = (machines: ReadonlyArray<SyncMachine>) =>
+    nameList(
+      machines.map(({ label }) => label),
+      m,
+    );
+  const notes = ownOf(memory, ready).map(
+    ({ agent, machine, plugins }) =>
+      gt`${{ agent: AGENT_NAMES[agent] }} on ${{ machine: machine.label }} already has its own ${{ plugins: nameList(plugins, m) }}. To use the shared version instead, remove yours there.`,
+  );
+  if (withScripts.length > 0 && isWithoutScripts) {
+    const plugins = withScripts.map(({ name }) => name);
+    notes.push(
+      gt`Only Claude runs the scripts of ${{ plugins: nameList(plugins, m) }}. The skills work in every agent.`,
+    );
+  }
+  if (windows.length > 0 && count > 0) {
+    notes.push(gt`Not on Windows yet: ${{ machines: labels(windows) }}`);
+  }
+  if (outdated.length > 0) notes.push(gt`Update T3 Code on ${{ machines: labels(outdated) }}`);
   const summary = () => {
     if (ready.length === 0) {
       return outdated.length === 0
@@ -84,11 +105,11 @@ export function SkillSyncSection() {
       return gt`Off. Turn it on and every machine gets the versions below, now and after each change you push.`;
     }
     if (isRunning) return gt`Updating…`;
-    if (!ready.some(({ id }) => id === source?.environmentId)) {
+    if (home === undefined) {
       return gt`The computer with your repo is not connected. Updates wait for it.`;
     }
     if (error !== null) return gt`Your repo can't be read now. Nothing is updated until it can.`;
-    if (ready.some((machine) => progressOf(memory, machine) === "open")) {
+    if (ready.some((machine) => isOpenOn(memory, machine))) {
       return gt`Not finished yet. T3 Code tries again by itself.`;
     }
     const same = ready.filter((machine) => isSameOn(memory, machine)).length;
@@ -120,63 +141,17 @@ export function SkillSyncSection() {
       {isSearching ? null : (
         <div data-plain-buttons="" className="text-sm">
           {needs.length > 0 ? <Needs needs={needs} /> : null}
-          {[
-            ...(error === null
-              ? []
-              : [
-                  {
-                    label: ready.find(({ id }) => id === source?.environmentId)?.label ?? "",
-                    failure: error,
-                  },
-                ]),
-            ...failures,
-          ].map(({ label, failure }) => (
-            <p
-              key={`${label} ${failure}`}
-              role="alert"
-              className="mt-2.5 text-destructive-foreground"
-            >
-              {label === "" ? failure : `${label}: ${failure}`}
+          {failures.map((failure) => (
+            <p key={failure} role="alert" className="mt-2.5 text-destructive-foreground">
+              {failure}
             </p>
           ))}
           {ready.length > 0 && rows.length > 0 ? <PluginTable rows={rows} /> : null}
-          {ownOf(memory, ready).map(({ agent, machine, plugins }) => (
-            <p key={`${agent} ${machine.id}`} className="mt-2.5">
-              {gt`${{ agent: AGENT_NAMES[agent] }} on ${{ machine: machine.label }} already has its own ${{
-                plugins: nameList(plugins, m),
-              }}. To use the shared version instead, remove yours there.`}
+          {notes.map((note) => (
+            <p key={note} className="mt-2.5">
+              {note}
             </p>
           ))}
-          {withScripts.length > 0 && isWithoutScripts ? (
-            <p className="mt-2.5">
-              {gt`Only Claude runs the scripts of ${{
-                plugins: nameList(
-                  withScripts.map(({ name }) => name),
-                  m,
-                ),
-              }}. The skills work in every agent.`}
-            </p>
-          ) : null}
-          {windows.length > 0 && ready.length > 0 ? (
-            <p className="mt-2.5">
-              {gt`Not on Windows yet: ${{
-                machines: nameList(
-                  windows.map(({ label }) => label),
-                  m,
-                ),
-              }}`}
-            </p>
-          ) : null}
-          {outdated.length > 0 ? (
-            <p className="mt-2.5">
-              {gt`Update T3 Code on ${{
-                machines: nameList(
-                  outdated.map(({ label }) => label),
-                  m,
-                ),
-              }}`}
-            </p>
-          ) : null}
           {checkedAt === null || ready.length === 0 ? null : (
             <div className="mt-2.5 flex items-center justify-between gap-3">
               <span className="text-muted-foreground" role="status">
@@ -190,7 +165,7 @@ export function SkillSyncSection() {
                 size="sm"
                 variant="outline"
                 disabled={isRunning}
-                onClick={() => void syncSkills({ asksNow: true })}
+                onClick={() => void syncSkills()}
               >
                 <T>Check now</T>
               </Button>
@@ -237,14 +212,8 @@ function Need({ need }: { readonly need: SyncNeed }) {
 
   const settle = async () => {
     setIsBusy(true);
-    const moved = await answerNeed(need);
+    await answerNeed(need);
     setIsBusy(false);
-    if (moved.length === 0) return;
-    toastManager.add({
-      type: "success",
-      title: gt`What was there is moved, not deleted`,
-      description: moved.map(({ machine, keptAt }) => `${machine}: ${keptAt}`).join("\n"),
-    });
   };
   return (
     <li className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-attention-edge py-1.5">
@@ -268,13 +237,13 @@ function Need({ need }: { readonly need: SyncNeed }) {
       <div className="ms-auto flex items-center gap-2">
         {isBusy ? <Spinner className="size-3.5" /> : null}
         <Button size="sm" variant="outline" disabled={isBusy} onClick={() => void settle()}>
-          {kind === "left" ? (
-            <T>Remove it</T>
-          ) : kind === "changed" ? (
-            <T>Use the new one</T>
-          ) : (
-            <T>Move it aside</T>
-          )}
+          {
+            {
+              changed: gt`Use the new one`,
+              changedOld: gt`Move it aside`,
+              left: gt`Remove it`,
+            }[kind]
+          }
         </Button>
       </div>
     </li>
@@ -283,13 +252,11 @@ function Need({ need }: { readonly need: SyncNeed }) {
 
 function PluginTable({ rows }: { readonly rows: ReadonlyArray<SyncRow> }) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const agents = (rows[0]?.cells ?? [])
-    .map(({ agent }) => agent)
-    .filter((agent) =>
-      rows.some(({ cells }) =>
-        cells.some((cell) => cell.agent === agent && (cell.total > 0 || cell.isUnsupported)),
-      ),
-    );
+  const agents = SkillSyncAgent.literals.filter((agent) =>
+    rows.some(({ cells }) =>
+      cells.some((cell) => cell.agent === agent && (cell.total > 0 || cell.isUnsupported)),
+    ),
+  );
   const toggle = (plugin: string) => {
     const next = new Set(opened);
     if (!next.delete(plugin)) next.add(plugin);

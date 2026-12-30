@@ -6,18 +6,17 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a link must fail where something is already, which Effect's FileSystem does not promise
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
-import { AgentFilesError } from "@t3tools/contracts/agentFiles";
+import { AgentFilesError, type SkillRepositoryInput } from "@t3tools/contracts/agentFiles";
 import {
   type SkillPack,
-  type SkillSyncApplied,
   type SkillSyncApplyInput,
   type SkillSyncAsk,
   type SkillSyncCopy,
   type SkillSyncCopyState,
   type SkillSyncPackInput,
   type SkillSyncPlugin,
-  type SkillSyncSourceInput,
   type SkillSyncState,
   type SkillSyncWanted,
   syncAbout,
@@ -25,11 +24,9 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -49,11 +46,8 @@ import {
   withMachineLock,
 } from "./skillVersions.ts";
 
-const ASKS_REMOTE_EVERY = Duration.toMillis(Duration.minutes(5));
-
 const failed = ({ message }: { readonly message: string }) =>
   new AgentFilesError({ failure: "operation_failed", message });
-const changedMeanwhile = refused("This changed in the meantime. Look again.");
 
 const isProblem = Schema.is(SkillSyncProblem);
 const problemOf = (cause: unknown) =>
@@ -70,30 +64,28 @@ interface Opened {
   readonly wanted: SkillSyncWanted;
   readonly folders: ReadonlyArray<SkillFolder>;
   readonly versions: SkillVersions;
-  readonly path: Path.Path;
   readonly now: number;
 }
-/** What is in use of a plugin. Where the look failed there is no version to go by. */
-type Looked = { readonly version: SkillVersion | null } | { readonly problem: string };
 
-const looked = (run: () => Promise<SkillVersion | null>): Promise<Looked> =>
-  run().then(
-    (version) => ({ version }),
-    (cause: unknown) => ({ problem: problemOf(cause).message }),
-  );
+/** What is in use of each plugin, null for nothing. One that could not be read is not in it. */
 const lookAll = async ({ wanted, versions }: Opened) => {
-  const names = new Set([
-    ...wanted.plugins.map(({ name }) => name),
-    ...(await versions.livePlugins()),
-  ]);
-  const found = new Map<string, Looked>();
-  for (const name of names) found.set(name, await looked(() => versions.inUse(name)));
-  return found;
+  const found = new Map<string, SkillVersion | null>();
+  const problems: Array<string> = [];
+  const wantedNames = wanted.plugins.map(({ name }) => name);
+  for (const name of new Set([...wantedNames, ...(await versions.livePlugins())])) {
+    try {
+      found.set(name, await versions.inUse(name));
+    } catch (cause) {
+      problems.push(problemOf(cause).message);
+    }
+  }
+  return { found, problems };
 };
+type Looked = Awaited<ReturnType<typeof lookAll>>;
 
 /** What one plugin is in a folder, and the links that are missing there. */
 const judgeOne = async (
-  { versions, path }: Opened,
+  { versions }: Opened,
   { folder, linksSkills, hasInstalled }: SkillFolder,
   plugin: SkillSyncPlugin,
   version: SkillVersion | null,
@@ -106,14 +98,9 @@ const judgeOne = async (
   // Beside a link to the plugin, a copy of one of its skills would show twice.
   const names = linksSkills ? plugin.skills : [plugin.name, ...plugin.skills];
   for (const name of names) {
-    const leads = await linkAt(path.join(folder, name));
-    if (
-      leads !== null &&
-      leads !== versions.liveSkill(name) &&
-      leads !== versions.livePlugin(name)
-    ) {
-      return none("own");
-    }
+    const leads = await linkAt(NodePath.join(folder, name));
+    const isOurs = leads === versions.liveSkill(name) || leads === versions.livePlugin(name);
+    if (leads !== null && !isOurs) return none("own");
   }
   for (const skill of linksSkills ? plugin.skills : []) {
     // Muse knows a skill by its name alone, so two plugins can't both have one of that name.
@@ -122,38 +109,31 @@ const judgeOne = async (
   if (version === null) return none("missing");
   const missing: Array<string> = [];
   for (const link of links) {
-    if ((await linkAt(path.join(folder, path.basename(link)))) === null) missing.push(link);
+    if ((await linkAt(NodePath.join(folder, NodePath.basename(link)))) === null) missing.push(link);
   }
-  const state =
-    missing.length > 0
-      ? "missing"
-      : isChanged(version)
-        ? "edited"
-        : version.tree === plugin.tree
-          ? "current"
-          : "behind";
-  return { state, links: missing };
+  if (missing.length > 0) return { state: "missing", links: missing };
+  if (isChanged(version)) return none("edited");
+  return none(version.tree === plugin.tree ? "current" : "behind");
 };
 
 /** What each account has of each plugin. */
-const judge = async (opened: Opened, found: ReadonlyMap<string, Looked>) => {
+const judge = async (opened: Opened, { found, problems: before }: Looked) => {
   const copies: Array<SkillSyncCopy> = [];
   const links: Array<{ readonly folder: string; readonly target: string }> = [];
-  const problems = new Set<string>();
+  const problems = [...before];
   for (const place of opened.folders) {
     for (const plugin of opened.wanted.plugins) {
       const isAble = (agent: SkillSyncCopy["agent"]) =>
         plugin.agents.includes(agent) && (agent === "muse") === place.linksSkills;
+      const version = found.get(plugin.name);
       let state: SkillSyncCopyState = "unknown";
-      if (place.agents.some(isAble)) {
+      if (version !== undefined && place.agents.some(isAble)) {
         try {
-          const now = found.get(plugin.name);
-          if (now === undefined || "problem" in now) throw refused(now?.problem ?? "");
-          const judged = await judgeOne(opened, place, plugin, now.version);
+          const judged = await judgeOne(opened, place, plugin, version);
           state = judged.state;
           for (const target of judged.links) links.push({ folder: place.folder, target });
         } catch (cause) {
-          problems.add(problemOf(cause).message);
+          problems.push(problemOf(cause).message);
         }
       }
       for (const agent of place.agents) {
@@ -164,23 +144,20 @@ const judge = async (opened: Opened, found: ReadonlyMap<string, Looked>) => {
   return { copies, links, problems };
 };
 
-interface Ask extends SkillSyncAsk {
-  readonly version: SkillVersion;
-}
-const asksOf = async ({ wanted, versions, now }: Opened, found: ReadonlyMap<string, Looked>) => {
-  const asks: Array<Ask> = [];
-  const ask = (kind: SkillSyncAsk["kind"], version: SkillVersion) => {
+const asksOf = async ({ wanted, versions, now }: Opened, { found }: Looked) => {
+  const asks: Array<{ readonly ask: SkillSyncAsk; readonly version: SkillVersion }> = [];
+  const add = (kind: SkillSyncAsk["kind"], version: SkillVersion) => {
     const { plugin: name, place, now: files } = version;
     const seen = JSON.stringify([wanted.repository, kind, name, place, files]);
     const question = NodeCrypto.createHash("sha256").update(seen).digest("hex");
-    asks.push({ kind, name, question, version });
+    asks.push({ ask: { kind, name, question }, version });
   };
-  for (const [name, one] of found) {
-    if ("problem" in one || one.version === null) continue;
-    if (!wanted.plugins.some((plugin) => plugin.name === name)) ask("left", one.version);
-    else if (isChanged(one.version)) ask("changed", one.version);
+  for (const [name, version] of found) {
+    if (version === null) continue;
+    if (!wanted.plugins.some((plugin) => plugin.name === name)) add("left", version);
+    else if (isChanged(version)) add("changed", version);
   }
-  for (const version of await versions.changedOld(now)) ask("changedOld", version);
+  for (const version of await versions.changedOld(now)) add("changedOld", version);
   return asks;
 };
 
@@ -190,11 +167,11 @@ const bring = ({ versions }: Opened, { name, tree }: SkillSyncPlugin, pack?: Ski
 
 /** Brings what needs no word of the user. One plugin that fails does not hold up the others. */
 const update = async (opened: Opened, pack: SkillPack | undefined) => {
-  const { wanted, versions, path, now } = opened;
+  const { wanted, versions, now } = opened;
   const needs = new Set<string>();
-  const problems = new Set<string>();
+  const problems: Array<string> = [];
   const tries = (run: () => Promise<unknown>) =>
-    run().catch((cause: unknown) => problems.add(problemOf(cause).message));
+    run().catch((cause: unknown) => problems.push(problemOf(cause).message));
   for (const plugin of wanted.plugins) {
     await tries(async () => {
       const version = await versions.inUse(plugin.name);
@@ -209,7 +186,7 @@ const update = async (opened: Opened, pack: SkillPack | undefined) => {
     for (const { folder, target } of (await judge(opened, await lookAll(opened))).links) {
       if ((await linkAt(target)) === null) continue;
       await NodeFSP.mkdir(folder, { recursive: true });
-      await NodeFSP.symlink(target, path.join(folder, path.basename(target)), "dir").catch(
+      await NodeFSP.symlink(target, NodePath.join(folder, NodePath.basename(target)), "dir").catch(
         (cause: NodeJS.ErrnoException) => {
           // Someone else was faster, so it is theirs.
           if (cause.code !== "EEXIST") throw cause;
@@ -224,16 +201,16 @@ const update = async (opened: Opened, pack: SkillPack | undefined) => {
 const settle = async (opened: Opened, input: SkillSyncApplyInput) => {
   const { wanted, versions, now } = opened;
   const asked = (await asksOf(opened, await lookAll(opened))).find(
-    ({ question }) => question === input.question,
+    ({ ask }) => ask.question === input.question,
   );
-  if (asked === undefined) throw changedMeanwhile;
-  const { kind, version } = asked;
-  if (kind === "changed") {
+  if (asked === undefined) throw refused("This changed in the meantime. Look again.");
+  const { ask, version } = asked;
+  if (ask.kind === "changed") {
     const plugin = wanted.plugins.find(({ name }) => name === version.plugin);
     const place = plugin === undefined ? null : await bring(opened, plugin, input.pack);
     if (place === null) throw refused("The new version did not arrive.");
     await versions.use(version.plugin, place, now);
-  } else if (kind === "left") await versions.drop(version.plugin, now);
+  } else if (ask.kind === "left") await versions.use(version.plugin, null, now);
   await versions.placeSkills(wanted.plugins);
   return isChanged(version) ? versions.keep(version, now) : null;
 };
@@ -241,9 +218,9 @@ const settle = async (opened: Opened, input: SkillSyncApplyInput) => {
 export class SkillSync extends Context.Service<
   SkillSync,
   {
-    /** What is pushed in a repository linked here. Asks its remote at most every few minutes. */
+    /** What is pushed in a repository linked here, after asking its remote. */
     readonly source: (
-      input: SkillSyncSourceInput,
+      input: SkillRepositoryInput,
     ) => Effect.Effect<SkillSyncWanted, AgentFilesError>;
     readonly pack: (input: SkillSyncPackInput) => Effect.Effect<SkillPack, AgentFilesError>;
     /** Only looks. */
@@ -252,9 +229,7 @@ export class SkillSync extends Context.Service<
      * Brings the wanted versions and makes missing links, after it did what the user said yes to.
      * Goes on when the caller leaves.
      */
-    readonly apply: (
-      input: SkillSyncApplyInput,
-    ) => Effect.Effect<SkillSyncApplied, AgentFilesError>;
+    readonly apply: (input: SkillSyncApplyInput) => Effect.Effect<SkillSyncState, AgentFilesError>;
   }
 >()("t3/agentFiles/SkillSync") {}
 
@@ -262,10 +237,8 @@ const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const agentFiles = yield* AgentFiles.AgentFiles;
   const skillSend = yield* SkillSend.SkillSend;
-  const path = yield* Path.Path;
   const serverScope = yield* Effect.scope;
   const oneAtATime = yield* Semaphore.make(1);
-  const sources = new Map<string, { readonly askedAt: number; readonly wanted: SkillSyncWanted }>();
 
   const open = Effect.fn("SkillSync.open")(function* (wanted: SkillSyncWanted) {
     if ((yield* HostProcess.Platform) === "win32") {
@@ -275,32 +248,29 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     return yield* attempt(async () => ({
       wanted,
-      path,
       now,
       folders: await skillFolders(homes),
-      versions: skillVersions(await realPlace(path.join(homes.home, ".agents"))),
+      versions: skillVersions(await realPlace(NodePath.join(homes.home, ".agents"))),
     }));
   });
 
   const report = Effect.fn("SkillSync.report")(function* (
     opened: Opened,
-    done: { readonly needs: ReadonlyArray<string>; readonly problems: ReadonlySet<string> },
+    { needs, problems }: Awaited<ReturnType<typeof update>>,
+    keptAt: string | null = null,
   ) {
     const home = yield* HostProcess.HomeDirectory;
     return yield* attempt(async (): Promise<SkillSyncState> => {
-      const found = await lookAll(opened);
-      const { copies, problems } = await judge(opened, found);
-      const [error = null] = [...done.problems, ...problems];
+      const looked = await lookAll(opened);
+      const judged = await judge(opened, looked);
+      const [error = null] = [...problems, ...judged.problems];
       return {
         about: syncAbout(opened.wanted),
-        needs: done.needs,
+        needs,
         error: error?.replaceAll(home, "~") ?? null,
-        copies,
-        asks: (await asksOf(opened, found)).map(({ kind, name, question }) => ({
-          kind,
-          name,
-          question,
-        })),
+        copies: judged.copies,
+        asks: (await asksOf(opened, looked)).map(({ ask }) => ask),
+        keptAt,
       };
     });
   });
@@ -315,43 +285,31 @@ const make = Effect.gen(function* () {
     );
 
   const mustBeLinked = Effect.fn("SkillSync.mustBeLinked")(function* (folder: string) {
-    if ((yield* agentFiles.linkedFolders).includes(folder)) return;
-    sources.delete(folder);
-    return yield* failed({ message: "This repo is not linked here." });
+    if (!(yield* agentFiles.linkedFolders).includes(folder)) {
+      return yield* failed({ message: "This repo is not linked here." });
+    }
   });
 
   return SkillSync.of({
-    source: Effect.fn("SkillSync.source")(function* ({ folder, asksNow = false }) {
+    source: Effect.fn("SkillSync.source")(function* ({ folder }) {
       yield* mustBeLinked(folder);
-      const now = yield* Clock.currentTimeMillis;
-      const known = sources.get(folder);
-      if (known !== undefined && !asksNow && now - known.askedAt < ASKS_REMOTE_EVERY) {
-        return known.wanted;
-      }
       const pushed = yield* skillSend.pushed(folder).pipe(Effect.mapError(failed));
-      const wanted = yield* readSkillSource(runner, folder, pushed).pipe(Effect.mapError(failed));
-      sources.set(folder, { askedAt: now, wanted });
-      return wanted;
+      return yield* readSkillSource(runner, folder, pushed).pipe(Effect.mapError(failed));
     }),
-    pack: Effect.fn("SkillSync.pack")(function* ({ folder, commit, trees }) {
+    pack: Effect.fn("SkillSync.pack")(function* ({ folder, trees }) {
       yield* mustBeLinked(folder);
-      const wanted = sources.get(folder)?.wanted;
-      const isOfIt = trees.every((tree) => wanted?.plugins.some((plugin) => plugin.tree === tree));
-      if (wanted?.commit !== commit || !isOfIt) return yield* failed(changedMeanwhile);
       return yield* packSkillSource(runner, folder, trees).pipe(Effect.mapError(failed));
     }),
     state: Effect.fn("SkillSync.state")(function* (wanted) {
-      return yield* report(yield* open(wanted), { needs: [], problems: new Set() });
+      return yield* report(yield* open(wanted), { needs: [], problems: [] });
     }, alone),
     apply: Effect.fn("SkillSync.apply")(function* (input) {
       const opened = yield* open(input.wanted);
       const run = Effect.gen(function* () {
-        const { keptAt, done } = yield* attempt(async () => {
-          await opened.versions.tidy();
-          const kept = input.question === undefined ? null : await settle(opened, input);
-          return { keptAt: kept, done: await update(opened, input.pack) };
-        });
-        return { state: yield* report(opened, done), keptAt };
+        yield* attempt(opened.versions.tidy);
+        const keptAt =
+          input.question === undefined ? null : yield* attempt(() => settle(opened, input));
+        return yield* report(opened, yield* attempt(() => update(opened, input.pack)), keptAt);
       });
       return yield* withMachineLock(opened.versions.own, run);
     }, alone),

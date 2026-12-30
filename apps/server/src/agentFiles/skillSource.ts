@@ -21,14 +21,12 @@ import {
 } from "./pluginManifests.ts";
 import { gitEnvironment, runCommand } from "./runCommand.ts";
 import type { Pushed } from "./SkillSend.ts";
-import { LEFT_BY_USE } from "./skillVersions.ts";
+import { LEFT_BY_USE, refused, type SkillSyncProblem } from "./skillVersions.ts";
 
 const isPluginName = Schema.is(PluginName);
 
-export class SkillSourceError extends Schema.TaggedError<SkillSourceError>()("SkillSourceError", {
-  message: Schema.String,
-}) {}
-const refused = (message: string) => new SkillSourceError({ message });
+/** What a repository can hold, by Git's number for it, and no other machine gets from it. */
+const NOT_A_FILE: Record<string, string> = { "120000": "a link", "160000": "a repo of its own" };
 
 type Runner = ProcessRunner.ProcessRunner["Service"];
 
@@ -63,7 +61,7 @@ export const readSkillSource = Effect.fn("readSkillSource")(function* (
   runner: Runner,
   folder: string,
   { commit, address }: Pushed,
-): Effect.fn.Return<SkillSyncWanted, SkillSourceError> {
+): Effect.fn.Return<SkillSyncWanted, SkillSyncProblem> {
   const git = yield* makeGit(runner, folder);
   const textAt = (file: string) =>
     Effect.map(git("cat-file", "blob", `${commit}:${file}`), ({ code, stdout }) =>
@@ -85,15 +83,9 @@ export const readSkillSource = Effect.fn("readSkillSource")(function* (
       return yield* refused(`The pushed version of this repo has no files for ${name}.`);
     }
     for (const { mode, path } of inside) {
-      const kind =
-        mode === "160000"
-          ? "a repo of its own"
-          : mode === "120000"
-            ? "a link"
-            : path.split("/").includes(LEFT_BY_USE)
-              ? "left there by Python"
-              : null;
-      if (kind !== null) {
+      const isLeft = path.split("/").includes(LEFT_BY_USE);
+      const kind = isLeft ? "left there by Python" : NOT_A_FILE[mode];
+      if (kind !== undefined) {
         return yield* refused(`${path} is ${kind}, which can't go to every machine.`);
       }
     }
@@ -115,11 +107,7 @@ export const readSkillSource = Effect.fn("readSkillSource")(function* (
       hasScripts: has("hooks/hooks.json") || namesHooks(own),
     });
   }
-  return {
-    repository: repositoryId(address),
-    commit,
-    plugins,
-  };
+  return { repository: repositoryId(address), commit, plugins };
 });
 
 /** All files of plugins, as they were pushed. */
@@ -127,45 +115,44 @@ export const packSkillSource = Effect.fn("packSkillSource")(function* (
   runner: Runner,
   folder: string,
   trees: ReadonlyArray<string>,
-): Effect.fn.Return<SkillPack, SkillSourceError> {
+): Effect.fn.Return<SkillPack, SkillSyncProblem> {
   const git = yield* makeGit(runner, folder);
   const env = yield* gitEnvironment();
-  const plugins: Array<SkillPack["plugins"][number]> = [];
-  let left = SKILL_PACK_MAX_BYTES;
-  for (const tree of trees) {
-    const listed = yield* listFiles(git, tree);
-    left -= listed.reduce((sum, { size }) => sum + size, 0);
-    if (left < 0) return yield* refused("The repo is too large to send to every machine.");
-    const chunks: Array<Uint8Array> = [];
-    // The runner keeps text only, and these are bytes.
-    const ended = yield* runner
-      .run({
-        command: "git",
-        args: ["cat-file", "--batch=%(objectsize)"],
-        cwd: folder,
-        env,
-        stdin: listed.map(({ id }) => `${id}\n`).join(""),
-        timeout: "2 minutes",
-        maxOutputBytes: 1024,
-        outputMode: "truncate",
-        onStdoutChunk: (chunk) => {
-          chunks.push(chunk);
-        },
-      })
-      .pipe(Effect.orElseSucceed(() => null));
-    if (ended === null || Number(ended.code) !== 0) {
-      return yield* refused("Git could not read the repo's files.");
-    }
-    const bytes = Buffer.concat(chunks);
-    let at = 0;
-    const files = listed.map(({ mode, path, size }): SkillFile => {
-      // Each file comes after a line with its size, and ends with a line break.
-      const start = at + `${size}\n`.length;
-      at = start + size + 1;
-      const data = bytes.subarray(start, start + size).toString("base64");
-      return { path, isProgram: mode === "100755", data };
-    });
-    plugins.push({ tree, files });
+  const listed = yield* Effect.forEach(trees, (tree) => listFiles(git, tree));
+  const all = listed.flat();
+  if (all.reduce((sum, { size }) => sum + size, 0) > SKILL_PACK_MAX_BYTES) {
+    return yield* refused("The repo is too large to send to every machine.");
   }
-  return { plugins };
+  const chunks: Array<Uint8Array> = [];
+  // The runner keeps text only, and these are bytes.
+  const ended = yield* runner
+    .run({
+      command: "git",
+      args: ["cat-file", "--batch=%(objectsize)"],
+      cwd: folder,
+      env,
+      stdin: all.map(({ id }) => `${id}\n`).join(""),
+      timeout: "2 minutes",
+      maxOutputBytes: 1024,
+      outputMode: "truncate",
+      onStdoutChunk: (chunk) => {
+        chunks.push(chunk);
+      },
+    })
+    .pipe(Effect.orElseSucceed(() => null));
+  if (ended === null || Number(ended.code) !== 0) {
+    return yield* refused("Git could not read the repo's files.");
+  }
+  const bytes = Buffer.concat(chunks);
+  let at = 0;
+  const read = ({ mode, path, size }: (typeof all)[number]): SkillFile => {
+    // Each file comes after a line with its size, and ends with a line break.
+    const start = at + `${size}\n`.length;
+    at = start + size + 1;
+    const data = bytes.subarray(start, start + size).toString("base64");
+    return { path, isProgram: mode === "100755", data };
+  };
+  return {
+    plugins: trees.map((tree, index) => ({ tree, files: (listed[index] ?? []).map(read) })),
+  };
 });

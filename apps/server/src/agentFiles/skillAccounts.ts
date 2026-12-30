@@ -22,11 +22,6 @@ export interface SkillFolder {
    */
   readonly hasInstalled: (plugin: string) => Promise<boolean>;
 }
-interface SkillAccount {
-  readonly agent: SkillSyncAgent;
-  readonly folder: string;
-  readonly hasInstalled: SkillFolder["hasInstalled"];
-}
 
 const decodeInstalls = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ plugins: Schema.Record(Schema.String, Schema.Unknown) })),
@@ -50,12 +45,12 @@ export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<Ski
     const found = await Promise.all(folders.map((folder) => orNull(NodeFSP.stat(folder))));
     return folders.filter((_, index) => found[index]?.isDirectory() === true);
   };
-  const accounts: Array<SkillAccount> = [];
-  const add = async (
-    agent: SkillSyncAgent,
-    folder: string,
-    hasInstalled: SkillAccount["hasInstalled"],
-  ) => accounts.push({ agent, folder: await realPlace(folder), hasInstalled });
+  type HasInstalled = SkillFolder["hasInstalled"];
+  const readers = new Map<string, Array<{ agent: SkillSyncAgent; hasInstalled: HasInstalled }>>();
+  const add = async (agent: SkillSyncAgent, place: string, hasInstalled: HasInstalled) => {
+    const folder = await realPlace(place);
+    readers.set(folder, [...(readers.get(folder) ?? []), { agent, hasInstalled }]);
+  };
 
   for (const home of await usedOf(homes.claudeHomes)) {
     await add("claude", NodePath.join(home, "skills"), async (plugin) => {
@@ -96,11 +91,11 @@ export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<Ski
   if ((await usedOf(homes.geminiHomes)).length > 0) {
     await add("antigravity", NodePath.join(homes.home, ".gemini"), async () => false);
   }
-  return [...Map.groupBy(accounts, ({ folder }) => folder)].map(([folder, readers]) => ({
+  return [...readers].map(([folder, all]) => ({
     folder,
-    agents: readers.map(({ agent }) => agent),
-    linksSkills: readers.every(({ agent }) => agent === "muse"),
+    agents: all.map(({ agent }) => agent),
+    linksSkills: all.every(({ agent }) => agent === "muse"),
     hasInstalled: async (plugin) =>
-      (await Promise.all(readers.map((reader) => reader.hasInstalled(plugin)))).includes(true),
+      (await Promise.all(all.map((one) => one.hasInstalled(plugin)))).includes(true),
   }));
 }

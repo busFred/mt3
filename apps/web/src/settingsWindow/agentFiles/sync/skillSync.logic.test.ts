@@ -6,11 +6,11 @@ import { expect, it } from "vite-plus/test";
 import {
   errorOf,
   isOnNow,
+  isOpenOn,
   isSameOn,
   needsOf,
   NOTHING_SYNCED,
   ownOf,
-  progressOf,
   rowsOf,
   type SkillSyncMemory,
 } from "./skillSync.logic";
@@ -63,6 +63,7 @@ const memoryOf = (
           error: null,
           copies,
           asks,
+          keptAt: null,
         },
       },
     ]),
@@ -112,7 +113,13 @@ it("takes nothing for up to date that is not known to be", () => {
     rowsOf(now, machines)[0]?.cells.map(({ right, total }) => `${right} of ${total}`);
   expect(cells(memory)).toEqual(["2 of 2", "1 of 2", "0 of 1", "0 of 0"]);
   expect(ownOf(memory, machines)).toEqual([{ agent: "codex", machine: desk, plugins: [alpha] }]);
-  expect(machines.map((machine) => progressOf(memory, machine))).toEqual(["open", "done"]);
+  expect(machines.map((machine) => isOpenOn(memory, machine))).toEqual([true, false]);
+
+  // It has everything it had before, but something could not be updated.
+  const { laptop: right } = memory.machines;
+  if (right === undefined || !("state" in right)) throw new Error("It said nothing.");
+  const troubled = { ...right, state: { ...right.state, error: "The disk is full." } };
+  expect(isOpenOn({ ...memory, machines: { laptop: troubled } }, laptop!)).toBe(true);
 
   // One that failed has nothing to show, whatever it said before.
   const failed: SkillSyncMemory = {
@@ -121,13 +128,13 @@ it("takes nothing for up to date that is not known to be", () => {
   };
   expect(rowsOf(failed, machines)[0]?.machines[0]?.copies).toBeNull();
   expect(cells(failed)).toEqual(["1 of 2", "1 of 2", "0 of 0", "0 of 0"]);
-  expect(progressOf(failed, desk!)).toBe("open");
+  expect(isOpenOn(failed, desk!)).toBe(true);
   expect(errorOf(failed, desk!)).toBe("It did not answer.");
   expect(isSameOn(failed, desk!)).toBe(false);
 
   const next = { ...memory, wanted: { ...memory.wanted!, commit: "d".repeat(40) } };
   expect(rowsOf(next, [desk!])[0]?.machines[0]?.copies).toBeNull();
-  expect(progressOf(next, laptop!)).toBe("open");
+  expect(isOpenOn(next, laptop!)).toBe(true);
 });
 
 it("waits for the user where a plugin was changed, once the others are done", () => {
@@ -137,10 +144,10 @@ it("waits for the user where a plugin was changed, once the others are done", ()
     desk: { copies: [edited], asks: ask("changed") },
     laptop: { copies: [copy("claude", "current")], asks: ask("left") },
   });
-  expect(machines.map((machine) => progressOf(memory, machine))).toEqual(["stopped", "done"]);
+  expect(machines.map((machine) => isOpenOn(memory, machine))).toEqual([false, false]);
   expect(machines.map((machine) => isSameOn(memory, machine))).toEqual([false, true]);
   const open = memoryOf({
     desk: { copies: [edited, copy("codex", "behind")], asks: ask("changed") },
   });
-  expect(progressOf(open, desk!)).toBe("open");
+  expect(isOpenOn(open, desk!)).toBe(true);
 });
