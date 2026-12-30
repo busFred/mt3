@@ -85,18 +85,23 @@ on Linux with Claude 2.1.358, Codex 0.180.0, Muse 1.5.5 and Antigravity 1.6.5:
 - Claude and Codex take a link to a whole plugin, Muse only one to each skill. Muse knows a skill by its
   name alone and lists only the first of two.
 - Only Claude runs a plugin's hooks from a link. Codex and Muse skip them without a word.
-- An installed plugin of the same name hides the link in Claude and shows twice in Codex and Muse. So it
-  is asked about before a link is made.
+- An installed plugin of the same name hides the link in Claude and shows twice in Codex and Muse. So
+  that agent gets no link, and "Send to agents" still updates the installed one.
 - Antigravity lists a plugin link only with its own `plugin.json`, and the private folder of T3 Code's
   sessions takes over no plugins. Links to single skills were not tried: that needs a sign-in.
 - A running Claude session keeps the text it loaded; a new one has the new text.
-- `git checkout` writes over ignored files without a word, hence `--no-overwrite-ignore`. The clone's
-  own hooks are off.
-- A plugin that leaves the repository is copied beside the clone first, and its links go there. Without
-  that, the update would take it from the agents before the user could answer.
-- A question is about one place, one version or removal, in one repository. An answer names it and is
-  done once, now; only "Keep" is remembered. What could not be read is "unknown", never up to date.
-- Two servers on one machine are kept apart only by Git's own lock.
+- The clone moves on only while it is exactly as T3 Code left it: our branch, our commit, no file
+  changed, staged, deleted or new. `git status` alone hides files marked "assume unchanged", so the files
+  are compared through an index of our own. Git writes over ignored files without a word, hence
+  `--no-overwrite-ignore`. The clone's own hooks are off.
+- What T3 Code made is in `~/.agents/.t3-code-skills/record.json`. It is written before a link is made or
+  the clone is moved, so that the next check can finish what a crash stopped. A link that is not in it,
+  or leads elsewhere now, is the user's.
+- The lock beside it is an SQLite file, because the system frees that lock when its process dies.
+- A plugin that leaves the repository is copied there first, and its links go to the copy. Without that,
+  the update would take it from the agents before the user could answer. The copy stays after "Remove it".
+- A click carries a digest of what the page showed, and is refused when anything of it is different now.
+- What could not be read is "unknown", never up to date.
 
 ## Hosted web is a client
 

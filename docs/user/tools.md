@@ -156,10 +156,12 @@ Muse on each of your computers: now, when a computer connects, after **Send to a
   to it. The other computers need no sign-in to Git.
 - **3 of 4** means that three of the four connected computers with that agent have the newest version.
   Click a plugin to see each computer.
-- What only you can decide waits in a yellow box: files you changed in that folder, a plugin or skill an
-  agent already has of its own, and a plugin that is no longer in your repo. Nothing of these changes
-  before you click. **Use the new one** and **Remove it** move the old files to a dated folder beside the
-  first one, whose name ends in `-kept`, and T3 Code says where.
+- If anything in that folder was changed, it gets no updates, and a yellow box says so. To keep your
+  version, do nothing. **Use the new one** moves the whole folder aside, with the date in its name, and
+  puts a new one in its place. T3 Code says where the old one is.
+- A plugin that is no longer in your repo stays until you click **Remove it**.
+- A plugin or skill that an agent already has of its own stays as it is, and a line under the table says
+  so. To use the shared version instead, remove yours in that agent and click **Check now**.
 - Only Claude runs scripts that a plugin starts by itself. The skills work in all three.
 - Antigravity and computers with Windows do not take part yet.
 - Linking another repo turns this off until you turn it on again.

@@ -70,10 +70,11 @@ vp test run apps/server/src/agentFiles apps/server/src/auth/RpcAuthorization.tes
 
 **"Yes, build it like this", 2026-12-26: the same skills everywhere.** One switch on the Skills page, off until
 the owner turns it on, gives the agents on every machine the pushed plugins of the linked repository. There is
-one clone per machine, and the agents get links into it: no install commands and no copies. A file the owner
-changed in it, or a skill that is not our link, waits for a click on the page; then it is moved aside, never
-deleted. Only a person turns the switch or answers. An agent that can't take part says "Not supported", and
-Windows is left out until links are tried there. Expect no line from the first command, five from the second,
+one clone per machine, and the agents get links into it: no install commands and no copies. The clone is only
+touched while it is exactly as T3 Code left it. Otherwise it gets no updates until the owner clicks "Use the new
+one", which moves the whole clone aside and deletes nothing. A plugin or skill that an agent has of its own is
+never touched. Only a person turns the switch or clicks. An agent that can't take part says "Not supported", and
+Windows is left out until links are tried there. Expect no line from the first command, four from the second,
 and passing tests:
 
 ```bash
