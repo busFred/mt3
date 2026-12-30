@@ -24,7 +24,7 @@ it("says on the page why a machine with Windows leaves an agent out", async () =
         version: "1.0.0",
         tree: "c".repeat(40),
         skills: [],
-        agents: ["claude", "muse"] as const,
+        agents: ["claude", "codex"] as const,
         hasScripts: false,
       },
     ],
@@ -45,9 +45,9 @@ it("says on the page why a machine with Windows leaves an agent out", async () =
           error: null,
           copies: [
             { agent: "claude", plugin: name, state: "current" },
-            { agent: "muse", plugin: name, state: "unsupported" },
+            { agent: "codex", plugin: name, state: "unsupported" },
           ],
-          notes: ["Muse does not get the skills on Windows yet."],
+          notes: ["A folder is on another computer."],
           asks: [],
           keptAt: null,
         },
@@ -62,9 +62,7 @@ it("says on the page why a machine with Windows leaves an agent out", async () =
       <SkillSyncSection />
     </RegistryContext.Provider>,
   );
-  await expect
-    .element(screen.getByText("laptop: Muse does not get the skills on Windows yet."))
-    .toBeVisible();
+  await expect.element(screen.getByText("laptop: A folder is on another computer.")).toBeVisible();
   await expect.element(screen.getByText("Everything is the same on 1 machine.")).toBeVisible();
   await expect.element(screen.getByText("Update T3 Code on old laptop")).toBeVisible();
 });

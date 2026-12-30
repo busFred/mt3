@@ -39,6 +39,7 @@ import * as SkillSend from "./SkillSend.ts";
 import { packSkillSource, readSkillSource } from "./skillSource.ts";
 import {
   isChanged,
+  isLink,
   linkAt,
   refused,
   SkillSyncProblem,
@@ -104,7 +105,7 @@ const withoutClashes = (
       if (other === undefined) skills.push({ skill, plugin: plugin.name });
       else {
         notes.push(
-          `Windows can't tell the skill ${skill} of ${plugin.name} from ${other.skill} of ${other.plugin}. An agent that takes single skills gets only the first.`,
+          `Windows can't tell the skill ${skill} of ${plugin.name} from ${other.skill} of ${other.plugin}. So Muse gets only one of these plugins. Rename a skill in the repo.`,
         );
       }
     }
@@ -157,7 +158,7 @@ const judgeOne = async (
       return none("unsupported");
     }
     // An update that was stopped switched the plugin, and not each of its skills yet.
-    isWhole &&= holder?.place === version?.place;
+    isWhole &&= versions.sameName(holder?.place ?? "", version?.place ?? "");
   }
   if (version === null) return none("missing");
   const missing: Array<string> = [];
@@ -316,8 +317,11 @@ const make = Effect.gen(function* () {
         );
       }
       const versions = skillVersions(agentsFolder, platform);
-      if (typeof (await linkAt(versions.own)) === "string") {
-        throw refused("~/.agents/.t3-code-skills is a link, so nothing is done there. Remove it.");
+      for (const place of [versions.own, versions.unfinished]) {
+        if (await isLink(place)) {
+          const shown = `~/.agents/${NodePath.relative(agentsFolder, place)}`;
+          throw refused(`${shown} is a link, so nothing is done there. Remove it.`);
+        }
       }
       const folders = await skillFolders(homes, platform);
       const { kept, clashing, faults, notes } = withoutClashes(wanted.plugins, versions);
@@ -397,7 +401,9 @@ const make = Effect.gen(function* () {
     apply: Effect.fn("SkillSync.apply")(function* (input) {
       const opened = yield* open(input.wanted);
       const run = Effect.gen(function* () {
-        const folders = opened.folders.map(({ folder }) => folder);
+        const folders = opened.folders.flatMap(({ folder, noLinks }) =>
+          noLinks === null ? [folder] : [],
+        );
         yield* attempt(() => opened.versions.tidy(folders));
         const keptAt =
           input.question === undefined ? null : yield* attempt(() => settle(opened, input));

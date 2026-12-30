@@ -51,6 +51,7 @@ export const linkAt = async (place: string): Promise<string | false | null> => {
   if (found === null) return null;
   return found.isSymbolicLink() ? NodeFSP.readlink(place) : false;
 };
+export const isLink = async (place: string) => typeof (await linkAt(place)) === "string";
 
 /**
  * What Git calls the files of a folder, `all` of them or without what is left there by use. Null for
@@ -131,6 +132,10 @@ const decodePrograms = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 
+/** Windows takes names and paths that differ only in capitals for one. */
+export const isSameName = (left: string, right: string, platform: NodeJS.Platform) =>
+  left === right || (platform === "win32" && left.toLowerCase() === right.toLowerCase());
+
 /** Where links for an agent's folder are made: on its drive, and where no agent looks for skills. */
 const makingFor = (folder: string) =>
   NodePath.join(NodePath.dirname(folder), ".t3-code-skill-links");
@@ -144,9 +149,7 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
   const isWindows = platform === "win32";
   // The only link to a folder that Windows lets everyone make.
   const linkKind = isWindows ? "junction" : "dir";
-  /** Windows takes names that differ only in capitals for one. */
-  const sameName = (left: string, right: string) =>
-    left === right || (isWindows && left.toLowerCase() === right.toLowerCase());
+  const sameName = (left: string, right: string) => isSameName(left, right, platform);
   const own = NodePath.join(agentsFolder, ".t3-code-skills");
   const versions = NodePath.join(own, "versions");
   const live = NodePath.join(own, "live");
@@ -191,6 +194,7 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
   const removeLink = (link: string) => change(() => NodeFSP.unlink(link), busyLink(link));
   /** Takes away the links a stopped `offer` made and did not place, and nothing else. */
   const tidyLinks = async (folder: string) => {
+    if (await isLink(folder)) return;
     for (const name of await namesIn(folder)) {
       if (!NEW_NAME.test(name)) continue;
       const place = NodePath.join(folder, name);
@@ -242,7 +246,7 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
    */
   const point = async (link: string, target: string) => {
     const before = await linkAt(link);
-    if (before === target) return;
+    if (typeof before === "string" && sameName(before, target)) return;
     const next = await makeLink(target, unfinished);
     await NodeFSP.mkdir(NodePath.dirname(link), { recursive: true });
     if (!isWindows) return NodeFSP.rename(next, link);
@@ -258,6 +262,15 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
       throw cause;
     }
   };
+  const isInUse = async (place: string) => {
+    for (const kind of ["plugins", "skills"]) {
+      for (const name of await namesIn(NodePath.join(live, kind))) {
+        const used = await versionAt(NodePath.join(live, kind, name));
+        if (used !== null && sameName(used.place, place)) return true;
+      }
+    }
+    return false;
+  };
   /** A place in a folder that nothing has yet. */
   const placeIn = async (folder: string, name: string) => {
     await NodeFSP.mkdir(folder, { recursive: true });
@@ -270,6 +283,7 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
 
   return {
     own,
+    unfinished,
     sameName,
     livePlugin,
     liveSkill,
@@ -289,7 +303,7 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
         const used = await versionAt(livePlugin(plugin));
         for (const name of await namesIn(NodePath.join(versions, plugin))) {
           const place = NodePath.join(versions, plugin, name);
-          if (place === used?.place) continue;
+          if (used !== null && sameName(place, used.place)) continue;
           const found = await orNull(NodeFSP.stat(place));
           if (found === null || now - found.mtimeMs > LOOKS_BACK) continue;
           const version = await look(plugin, place);
@@ -376,10 +390,12 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
     keep: async ({ plugin, place }: SkillVersion, now: number) => {
       const name = `${plugin} ${TIME.format(now).replaceAll(":", "-")}`;
       const kept = await placeIn(NodePath.join(own, "kept"), name);
-      await change(
-        () => NodeFSP.rename(place, kept),
-        `A program has a file of your changed ${plugin} open, so it was not moved. It is still in ${place}. Close your agents, then click again.`,
-      );
+      await change(async () => {
+        if (await isInUse(place)) {
+          throw refused(`${place} is in use, so it was not moved. Check again.`);
+        }
+        await NodeFSP.rename(place, kept);
+      }, `A program has a file of your changed ${plugin} open, so it was not moved. It is still in ${place}. Close your agents, then click again.`);
       return kept;
     },
     /**
@@ -398,6 +414,9 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
         return null;
       }
       const making = makingFor(folder);
+      if (await isLink(making)) {
+        return `${making} is a link that T3 Code did not make, so nothing was linked in ${folder}. Remove it and check again.`;
+      }
       try {
         await NodeFSP.mkdir(folder, { recursive: true });
         const made = await makeLink(target, making);
@@ -417,9 +436,8 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
       for (const name of await namesIn(unfinished)) {
         if (!NEW_NAME.test(name)) continue;
         const place = NodePath.join(unfinished, name);
-        const isLink = typeof (await linkAt(place)) === "string";
         // Never through a link into the version behind it.
-        const removal = isLink
+        const removal = (await isLink(place))
           ? NodeFSP.unlink(place)
           : NodeFSP.rm(place, { recursive: true, force: true });
         await removal.catch((cause: unknown) => {

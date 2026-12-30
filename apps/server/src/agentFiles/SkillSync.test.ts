@@ -791,10 +791,7 @@ const stopsAnywhere = (isWindows: boolean) =>
         });
       const [one, word] = [yield* read(LINKED_ONE), yield* read(`${LINKED}/word`)];
       assert.strictEqual(one, word, `step ${step}`);
-      // Which has the same links, but not for Muse.
-      const muse = yield* read(
-        isWindows ? `${OWN}/live/skills/one/SKILL.md` : ".config/muse/skills/one/SKILL.md",
-      );
+      const muse = yield* read(".config/muse/skills/one/SKILL.md");
       for (const found of [one, muse]) {
         if (found !== null) assert.include([now.text, text], found, `step ${step}`);
       }
@@ -856,7 +853,7 @@ const ON_WINDOWS = [
   "claude current",
   "claude current",
   "codex current",
-  "muse unsupported",
+  "muse current",
   "antigravity unsupported",
 ];
 
@@ -887,7 +884,11 @@ it.live(
         }
         assert.strictEqual(yield* home.text(".claude/skills/beta/SKILL.md"), "mine\n");
         assert.strictEqual(yield* home.linksTo(".agents/skills/beta"), "gone");
-        assert.isFalse(yield* home.fs.exists(home.at(".config/muse/skills")));
+        assert.strictEqual(
+          yield* home.linksTo(".config/muse/skills/one"),
+          `${OWN}/live/skills/one`,
+        );
+        assert.strictEqual(yield* home.text(".config/muse/skills/one/SKILL.md"), "one 2\n");
         // Only what is the user's own is called that.
         const { ownSkills } = yield* (yield* AgentFiles.AgentFiles).skills;
         assert.deepStrictEqual(
@@ -952,7 +953,7 @@ it.live("on Windows a stop while the first links are made leaves nothing in the 
       const { wanted } = yield* home.round;
       const trees = wanted.plugins.map(({ tree }) => tree);
       const pack = yield* sync.pack({ folder: home.at("repo"), commit: wanted.commit, trees });
-      const folders = [".claude", ".agents", "second"];
+      const folders = [".claude", ".agents", "second", ".config/muse"];
       for (let step = 1, isWhole = false; !isWhole; step += 1) {
         assert.isBelow(step, 60);
         for (const folder of [OWN, ...folders.map((name) => `${name}/skills`)]) {
@@ -1028,7 +1029,11 @@ it.live("on Windows names that differ only in capitals are one name", () =>
         "can't tell the skill ONE of beta from one of alpha",
       );
       assert.deepStrictEqual(states(first.state, "alpha"), ON_WINDOWS);
-      assert.deepStrictEqual(states(first.state, "beta"), ON_WINDOWS);
+      // Muse knows skills by their names alone, so it gets nothing of the second plugin.
+      const withoutMuse = ON_WINDOWS.with(3, "muse unsupported");
+      assert.deepStrictEqual(states(first.state, "beta"), withoutMuse);
+      const forMuse = yield* home.fs.readDirectory(home.at(".config/muse/skills"));
+      assert.deepStrictEqual(forMuse.sort(), ["one", "two"]);
       assert.include(states(first.state, "Alpha"), "claude missing");
       assert.strictEqual(yield* home.text(LINKED_ONE), "one 1\n");
       const versions = yield* home.fs.readDirectory(home.at(`${OWN}/versions`));
@@ -1040,9 +1045,96 @@ it.live("on Windows names that differ only in capitals are one name", () =>
       assert.isNull(renamed.state.error);
       assert.deepStrictEqual(asks(renamed.state), []);
       assert.deepStrictEqual(states(renamed.state, "Alpha"), ON_WINDOWS);
+      // The name is free now, and the link from before is still T3 Code's own.
+      assert.deepStrictEqual(states(renamed.state, "beta"), ON_WINDOWS);
       assert.strictEqual(yield* home.linksTo(LINKED), `${OWN}/live/plugins/alpha`);
       const { ownSkills } = yield* (yield* AgentFiles.AgentFiles).skills;
       assert.deepStrictEqual(ownSkills, []);
+
+      // Also when nothing but the capitals is new, which brings no new version.
+      for (const file of [
+        ".claude-plugin/plugin.json",
+        "skills/three/SKILL.md",
+        "skills/ONE/SKILL.md",
+      ]) {
+        yield* home.put(`repo/plugins/BETA/${file}`, yield* home.text(`repo/plugins/beta/${file}`));
+      }
+      yield* home.list("Alpha", "BETA");
+      yield* home.push;
+      const { state: same } = yield* home.round;
+      assert.deepStrictEqual(asks(same), []);
+      assert.deepStrictEqual(states(same, "BETA"), ON_WINDOWS);
+
+      // Its folder keeps the old capitals, and the version in it is the one in use.
+      const { tree } = renamed.wanted.plugins[0]!;
+      yield* home.put(`${OWN}/versions/alpha/${tree}/skills/four/SKILL.md`, "mine\n");
+      const edited = yield* home.round;
+      assert.deepStrictEqual(asks(edited.state), ["changed Alpha"]);
+      const { state, keptAt } = yield* home.answer(edited, "changed");
+      assert.deepStrictEqual(asks(state), []);
+      assert.deepStrictEqual(states(state, "Alpha"), ON_WINDOWS);
+      assert.strictEqual(yield* home.text(`${keptAt}/skills/four/SKILL.md`), "mine\n");
+
+      yield* home.put(
+        ".claude/plugins/installed_plugins.json",
+        JSON.stringify({ plugins: { "alpha@tools": [{ scope: "user" }] } }),
+      );
+      assert.include(states((yield* home.round).state, "Alpha"), "claude own");
+    }),
+  ),
+);
+
+it.live("never moves a version aside that came back into use", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      yield* home.round;
+      yield* home.put(LINKED_ONE, "mine\n");
+      const place = yield* home.fs.realPath(home.at(LINKED));
+      const live = home.at(`${OWN}/live/plugins/alpha`);
+      const answer = home.answer(yield* home.round, "changed");
+      const refusal = yield* Effect.flip(
+        beforeChanges(async (name, [made]) => {
+          if (name !== "mkdir" || made !== home.at(`${OWN}/kept`)) return;
+          await NodeFSP.unlink(live);
+          await NodeFSP.symlink(place, live);
+        }, answer),
+      );
+      assert.include(String(refusal), `${place} is in use`);
+      assert.strictEqual(yield* home.text(LINKED_ONE), "mine\n");
+    }),
+  ),
+);
+
+it.live("on Windows T3 Code's folder for links is left alone if it is a link itself", () =>
+  withWindowsHome(
+    Effect.fnUntraced(function* (home, { shared }) {
+      const links = ".t3-code-skill-links";
+      const empty = "t3-code-new-01234567-89ab-4cde-8f01-23456789abcd";
+      const lists = Effect.forEach(["elsewhere", `second/${links}`], (folder) =>
+        home.fs.readDirectory(home.at(folder)),
+      );
+      yield* home.fs.makeDirectory(home.at(`elsewhere/${empty}`), { recursive: true });
+      yield* home.link("elsewhere", `.claude/${links}`);
+      // Nothing is linked on another computer, so nothing is tidied up there.
+      yield* home.fs.makeDirectory(home.at(`second/${links}/${empty}`), { recursive: true });
+      yield* home.fs.makeDirectory(home.at("second/skills"));
+      shared.add(home.at("second"));
+      const { state } = yield* home.round;
+      const others = ["claude unsupported", ...ON_WINDOWS.slice(2)];
+      assert.deepStrictEqual(states(state, "alpha"), ["claude missing", ...others]);
+      assert.include(state.error ?? "", `~/.claude/${links} is a link that T3 Code did not make`);
+      assert.strictEqual(yield* home.linksTo(`.claude/${links}`), "elsewhere");
+      assert.deepStrictEqual(yield* lists, [[empty], [empty]]);
+
+      yield* home.fs.remove(home.at(`.claude/${links}`));
+      const linked = yield* home.round;
+      assert.deepStrictEqual(states(linked.state, "alpha"), ["claude current", ...others]);
+
+      yield* home.fs.remove(home.at(`${OWN}/unfinished`), { recursive: true });
+      yield* home.link("elsewhere", `${OWN}/unfinished`);
+      const refusal = yield* Effect.flip(home.round);
+      assert.include(String(refusal), "~/.agents/.t3-code-skills/unfinished is a link");
+      assert.deepStrictEqual(yield* lists, [[empty], [empty]]);
     }),
   ),
 );
@@ -1057,7 +1149,6 @@ it.live("on Windows a folder on another computer is left out, with the reason", 
       assert.deepStrictEqual(states(state, "alpha"), left);
       assert.isNull(state.error);
       assert.include(String(state.notes), "second/skills is on another computer");
-      assert.include(String(state.notes), "Muse does not get the skills on Windows yet");
 
       shared.add(home.at(".agents"));
       const refusal = yield* Effect.flip(home.round);

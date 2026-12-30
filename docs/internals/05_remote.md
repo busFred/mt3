@@ -122,21 +122,23 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
 - Node makes a junction in two steps, a folder first, and a stop in between leaves the folder. In an agent's
   folder that would pass for the user's own forever. So a junction is made in `unfinished`, or for an agent
   in `.t3-code-skill-links` beside its skills folder, which is on the same drive, and then renamed. What is
-  left there goes only if it has T3 Code's exact name and is an empty folder or a link into `live`.
+  left there goes only if it has T3 Code's exact name and is an empty folder or a link into `live`. If the
+  folder for links is a link itself, nothing is read, made or removed there.
 - Node's rename on Windows fails at a folder or link, but replaces a file. T3 Code looks for one right before.
 - Windows can't rename one link over another. So the old one goes first, and after a stop right then there
   is none until the next round. If the new one can't take its place, the old one is made again.
 - Windows takes names that differ only in capitals for one. Of two such plugins the later is refused, of two
-  such skills only the first gets a link in `live/skills`, and a plugin whose capitals changed keeps its links.
+  such skills only one gets a link in `live/skills`, so Muse gets only one of their plugins, and a plugin whose capitals changed keeps its links.
+  Its folder in `versions` keeps the old capitals, so names and paths are compared with `isSameName`.
 - Windows refuses to move a folder with an open file. T3 Code tries for two seconds and then says so; a
   changed version stays where it is, and its line comes back.
 - Files on Windows don't say that they are programs, but Git's name for a version counts that. So `programs`
   has a list for each version there. With a lost list, a version counts as changed.
 - Files with a name Windows can't have, or that differ only in capitals, are refused before any is written:
   `a:b` would become a hidden part of `a`.
-- Codex (its loader follows junctions, since Rust counts them as links) and Claude (Bun does too) find skills
-  behind one. Muse is closed and refuses some Windows links by its own messages, so it is left out until it
-  was tried: `MUSE_FOLLOWS_WINDOWS_LINKS` in [skillAccounts.ts](../../apps/server/src/agentFiles/skillAccounts.ts).
+- All three find skills behind a junction. Codex's loader follows links, and Rust counts a junction as one; so
+  does Bun, which Claude runs on. Muse 1.5.5 was tried in Windows Sandbox on 2026-12-30, also with a junction
+  that leads to another.
 - Two apps with different versions in mind switch back and forth until both have asked the repository.
 - The lock beside it is an SQLite file, because the system frees that lock when its process dies.
 - A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left

@@ -8,7 +8,7 @@ import { isNetworkPath } from "@t3tools/shared/path";
 import * as Schema from "effect/Schema";
 
 import type { AgentHomes } from "./AgentFiles.ts";
-import { orNull } from "./skillVersions.ts";
+import { isSameName, orNull } from "./skillVersions.ts";
 
 /** A folder agents load skills from, by its real path. Several accounts can read one. */
 export interface SkillFolder {
@@ -42,19 +42,6 @@ export async function realPlace(target: string): Promise<string> {
   return NodePath.join(await realPlace(parent), NodePath.basename(target));
 }
 
-// Whether Muse follows the links of Windows is not documented. Set this once it was tried there.
-const MUSE_FOLLOWS_WINDOWS_LINKS: boolean = false;
-
-const whyNoLinks = (folder: string, isForMuse: boolean, platform: NodeJS.Platform) => {
-  if (platform !== "win32") return null;
-  if (isNetworkPath(folder)) {
-    return `${folder} is on another computer. Windows can't make links there, so agents that use it don't get the skills.`;
-  }
-  return isForMuse && !MUSE_FOLLOWS_WINDOWS_LINKS
-    ? "Muse does not get the skills on Windows yet."
-    : null;
-};
-
 /** An agent without a home was never used here. */
 export async function skillFolders(
   homes: AgentHomes,
@@ -76,7 +63,7 @@ export async function skillFolders(
       const all = await installsIn(NodePath.join(home, "plugins", "installed_plugins.json"));
       return Object.entries(all).some(
         ([id, installs]) =>
-          id.slice(0, id.lastIndexOf("@")) === plugin &&
+          isSameName(id.slice(0, id.lastIndexOf("@")), plugin, platform) &&
           Array.isArray(installs) &&
           installs.some((install) => isForUser(install)),
       );
@@ -100,7 +87,7 @@ export async function skillFolders(
     await add("muse", NodePath.join(home, "skills"), async (plugin) => {
       for (const data of homes.museData) {
         const all = await installsIn(NodePath.join(data, "plugins", "installed.json"));
-        if (Object.hasOwn(all, plugin)) return true;
+        if (Object.keys(all).some((name) => isSameName(name, plugin, platform))) return true;
       }
       return false;
     });
@@ -111,12 +98,14 @@ export async function skillFolders(
     await add("antigravity", NodePath.join(homes.home, ".gemini"), async () => false);
   }
   return [...readers].map(([folder, all]) => {
-    const linksSkills = all.every(({ agent }) => agent === "muse");
     return {
       folder,
       agents: all.map(({ agent }) => agent),
-      linksSkills,
-      noLinks: whyNoLinks(folder, linksSkills, platform),
+      linksSkills: all.every(({ agent }) => agent === "muse"),
+      noLinks:
+        platform === "win32" && isNetworkPath(folder)
+          ? `${folder} is on another computer. Windows can't make links there, so agents that use it don't get the skills.`
+          : null,
       hasInstalled: async (plugin) =>
         (await Promise.all(all.map((one) => one.hasInstalled(plugin)))).includes(true),
     };
