@@ -53,7 +53,7 @@ export function MessageListControl({
         <PinIcon className="size-3.5" />
         {count > 0 ? <span className="tabular-nums">{count}</span> : null}
       </SharedTooltipTrigger>
-      <PopoverPopup align="end" padding="none" className="w-[min(35rem,calc(100vw-2rem))]">
+      <PopoverPopup align="start" padding="none" className="w-[min(35rem,calc(100vw-2rem))]">
         <MessageList {...props} onGoTo={(...to) => (setOpen(false), props.onGoTo(...to))} />
       </PopoverPopup>
     </Popover>,

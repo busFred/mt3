@@ -527,7 +527,7 @@ vp test run apps/web/src/components/chat/justifiedText
 <!-- list: Chat | Messages can be pinned and found again -->
 
 **Messages can be pinned.** The pin stands below every message of a person and every last answer, and in the
-right-click menu. The button in the chat's header lists the pins, and beside them the person's own messages
+right-click menu. The button in the chat's header, left of the project's icon (owner, 2026-12-29), lists the pins, and beside them the person's own messages
 and the last answer of each round, never what agents wrote to each other. Pins live on the session's server
 with the drafts, so every window has the same ones; an older server or a session that is not saved yet has
 none. A message on its way cannot be pinned, and a jump opens the folded turn. Not supported on purpose: a tool for agents, the phone apps, the extension. Expect two lines, then
@@ -1522,8 +1522,9 @@ was connected and is offline for two minutes, or all of them at once in one noti
 its right, apart from its other button, and "Dismiss all" is at the top. Dismissed ones stay under
 "Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
 puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
-box can be closed in this layout. While an update runs, the bell is an arrow and says how far it is when pointed at;
-only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
+box can be closed in this layout. The bell stays a bell while an update runs (owner, 2026-12-29: "there is already update in the
+settings menu, so i would drop the update button there"); its list and the gear's menu say how far it is.
+Only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
 bar; its shells run on. Expect passing tests and one line each:
 
 ```bash

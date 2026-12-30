@@ -374,8 +374,10 @@ describe("the bar below the session list of the VS Code-like layout", () => {
         })),
       );
     run(null);
-    await expect.element(screen.getByRole("button", { name: "0 of 1 updated" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /^Notices/ }));
+    await expect.element(page.getByText("0 of 1 updated")).toBeVisible();
     expect(screen.container.textContent).not.toContain("updated");
+    await userEvent.keyboard("{Escape}");
     run("failed");
     await userEvent.click(screen.getByRole("button", { name: /failed/i }));
     await expect.element(page.getByText("The server did not come back.")).toBeVisible();

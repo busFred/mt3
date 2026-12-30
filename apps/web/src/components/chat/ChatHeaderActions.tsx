@@ -17,7 +17,6 @@ export function ChatHeaderActions({
   sharedThreadRef,
   linkedItems,
   linkedItemsRef,
-  messageListRef,
   changes,
   scripts,
   openIn,
@@ -27,8 +26,6 @@ export function ChatHeaderActions({
   /** The element the branch selector puts the thread's linked items in, and its ref. */
   linkedItems: HTMLElement | null;
   linkedItemsRef: Ref<HTMLDivElement>;
-  /** Where the chat puts the button with its pinned messages. */
-  messageListRef: Ref<HTMLDivElement>;
   changes: ReactNode;
   scripts: ReactNode;
   /** Always in the ⋯ menu. */
@@ -41,7 +38,6 @@ export function ChatHeaderActions({
       content: <GuestShareIndicator threadRef={sharedThreadRef} />,
     });
   }
-  items.push({ id: "messages", slotRef: messageListRef });
   if (changes) {
     items.push({
       id: "changes",
