@@ -2130,7 +2130,7 @@ message on, also when another chat still works in the old one. Removing or switc
 changed in its vault still stop at once, and the chat then says "A setting of this account was changed". Upstream lets
 only the model list wait. Expect passing tests:
 
-````bash
+```bash
 (cd apps/server && vp test run src/provider/ProviderInstanceRegistry.test.ts -t 'running work')
 (cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed|closes the running session')
 (cd apps/server && vp test run stories/ProviderSessions.story.ts -t 'changed account setting')
@@ -2154,4 +2154,3 @@ vp test run apps/web/src/components/pageColumns/pageColumns.logic.test.ts
 ```
 
 When the owner decides something new like this, add it here in the same commit.
-````
