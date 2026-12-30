@@ -218,6 +218,11 @@ rights, so its shape is a security boundary:
   the other one. It is not moved at the start of the app, as that would ask for administrator rights.
 - **What cannot be read is `unknown`, never off**, and has no switch. A read-back after each change decides
   what the page shows, not the exit code.
+- **Windows' firewall takes seconds per question**, over 20 in all on a slow computer. A change therefore does
+  not read it first, and the script asks only about rules that can still change the answer. An empty result is
+  an error in PowerShell: only `CmdletizationQuery_NotFound…` means "no such rule".
+- **`t3 service stop` disables the service.** On Windows and macOS the row then says that it is set up and not in
+  use. On Linux it is off, and the switch enables the service again.
 - **Our firewall rule can be there and not count.** A blocking rule wins over it, and so does a policy that
   shuts the profile or ignores local rules. Only the active store shows those, so the state comes from there.
 - A script cannot keep an elevated PowerShell from taking .NET settings out of the user's own environment. That is

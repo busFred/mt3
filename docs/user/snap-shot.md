@@ -8,7 +8,7 @@ Available in the desktop app on **macOS**, **Windows**, and **Linux (Wayland)** 
 
 1. Enable **Settings → Voice and capture → Screen capture → Capture windows** and complete the platform permission and shortcut steps.
    - **macOS**: Requires Screen Recording (and Accessibility only if **Include the text too** is enabled).
-   - **Windows**: No extra permissions required.
+   - **Windows**: No extra permissions required. Needs Microsoft's [Visual C++ runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), which most computers have; T3 Code says so when it is missing.
    - **Linux (Wayland)**: Uses a compositor-specific helper/extension (see below).
 2. Switch to any window and press the shortcut (default on macOS/Windows: **both Shift keys together**). T3 Code attaches the capture to your active draft (or starts a new draft) and brings itself to the front.
 

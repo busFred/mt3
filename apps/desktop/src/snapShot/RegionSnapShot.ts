@@ -1,12 +1,30 @@
 // oxlint-disable effecttsgo/global-timers -- Child-process deadlines run outside Effect fibers.
 // oxlint-disable effecttsgo/node-builtin-import -- This desktop-only helper owns a Node child process.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 
+import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
 import type { ActiveWindow } from "./ActiveWindow.ts";
 
 const CAPTURE_TIMEOUT_MS = 15_000;
+
+export const VISUAL_CPP_MISSING_MESSAGE =
+  "Capturing windows needs Microsoft's Visual C++ runtime, which is missing on this computer.";
+
+/** The capture module is linked against `vcruntime140.dll`, which a new Windows does not have. */
+export class VisualCppMissingError extends Schema.TaggedError<VisualCppMissingError>()(
+  "VisualCppMissingError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return VISUAL_CPP_MISSING_MESSAGE;
+  }
+}
+
+const hasVisualCpp = () => NodeFS.existsSync(windowsSystem32Path(process.env, "vcruntime140.dll"));
 
 export type RegionSnapShotRequest = { readonly region: Electron.Rectangle };
 export type RegionSnapShotResult =
@@ -58,6 +76,7 @@ export type RegionSnapShotProcess = {
 export function startRegionSnapShotProcess(
   workerPath: string,
   fork: (workerPath: string) => RegionSnapShotChild = forkRegionSnapShotChild,
+  hasRuntime: () => boolean = hasVisualCpp,
 ): RegionSnapShotProcess {
   let child: RegionSnapShotChild;
   try {
@@ -86,8 +105,13 @@ export function startRegionSnapShotProcess(
       return;
     }
     const response = message as RegionSnapShotResult;
-    if (response.type === "error") finish(new Error(response.message));
-    else if (response.type === "result") {
+    if (response.type === "error") {
+      const cause = new Error(response.message);
+      // The module says the same when its file is not there, so the runtime is looked up too.
+      const lacksRuntime =
+        response.message.startsWith("Cannot find native binding") && !hasRuntime();
+      finish(lacksRuntime ? new VisualCppMissingError({ cause }) : cause);
+    } else if (response.type === "result") {
       finish(undefined, {
         width: response.width,
         height: response.height,

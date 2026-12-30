@@ -531,6 +531,15 @@ function Active({
                 type: "error",
                 title: m(msg("Snapshot failed")),
                 description: state.message ?? m(msg("Try the capture again.")),
+                ...(event.runtimeUrl === undefined
+                  ? {}
+                  : {
+                      actionProps: {
+                        children: m(msg("Get it from Microsoft")),
+                        onClick: () => void bridge.openExternal(event.runtimeUrl!),
+                      },
+                      actionVariant: "outline" as const,
+                    }),
               }),
             );
           });

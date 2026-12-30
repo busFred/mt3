@@ -54,6 +54,26 @@ it("rejects when the child exits before replying", async () => {
   await expect(capture).rejects.toThrow(/helper exited/);
 });
 
+it.each([
+  { message: "Cannot find native binding. npm has a bug", hasRuntime: false, says: /Visual C\+\+/ },
+  {
+    message: "Cannot find native binding. npm has a bug",
+    hasRuntime: true,
+    says: /native binding/,
+  },
+  { message: "Access denied", hasRuntime: false, says: /Access denied/ },
+])("names the missing runtime only where that is the cause: $says", async (row) => {
+  const fake = fakeChild();
+  const child = startRegionSnapShotProcess(
+    "worker.cjs",
+    () => fake.child,
+    () => row.hasRuntime,
+  );
+  const capture = child.capture(region);
+  fake.emit({ type: "error", message: row.message });
+  await expect(capture).rejects.toThrow(row.says);
+});
+
 it("does not rewarm a pool cooled while the capture was in flight", async () => {
   const fake = fakeChild();
   const start = vi.fn(() => startRegionSnapShotProcess("worker.cjs", () => fake.child));
