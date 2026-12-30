@@ -203,8 +203,8 @@ paragraph itself and writes them into the page React has drawn. That is safe onl
 
 ## Figures
 
-`packages/shared/src/figure.ts` reads a ` ```figure ` block and `figureDrawing.ts` draws it, both
-without app parts: other tools use them too.
+`packages/shared/src/figure.ts` reads a ` ```figure ` block and `figureDrawing.ts` with the other
+`figure*.ts` files there draws it, all without app parts: other tools use them too.
 
 - A figure is drawn anew for its width, never scaled. Everything the mouse can show has its place
   reserved, so the sheet keeps its height: a new line in the names needs its room in the still drawing.
@@ -215,6 +215,16 @@ without app parts: other tools use them too.
   its own and nothing can be wrapped around two of them.
 - The number counts every block, also a refused one, in the page (CSS counter) and in `figureProblems`.
   They must agree, or the agent mends the wrong figure.
+- Phones and older apps show the block's text, so it must read as a table or a short list. A new setting
+  must not take a line that a caption or a name of an older block can hold: old answers are read again.
+- A block names a file, the client reads it with `projects.readFile` on the session's machine, under the
+  access rules of the file viewer. Text that is not from a session of the user (a pull request, an issue)
+  gets no machine, so it cannot name a file of theirs. The server does not read files, so it counts such a
+  block as drawn; the agent hears of a bad file through "Ask to fix".
+- Everything a block or a file can hold has a limit, and so has what is drawn from it: a noisy map would
+  need megabytes of contour lines, so past a limit they are left out and the caption says so.
+- Bins, boxes and contour lines are worked out from the given numbers. Nothing is smoothed or guessed.
+- A map is one small image, not an element for each cell.
 
 ## Update pages
 

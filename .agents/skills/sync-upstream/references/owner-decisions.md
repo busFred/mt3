@@ -411,6 +411,26 @@ agents' instructions stay as they are to the byte. Expect passing tests:
 vp test run packages/shared/src/figure.test.ts packages/shared/src/figureDrawing.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts apps/server/stories/FigureNotes.story.ts
 ```
 
+**"Yes, both", 2026-12-29: figures have subfigures and heatmaps.** Panels (a), (b), (c) stand in one figure,
+also of different kinds. A map starts in Blue, one with values below and above zero in Blue to red, and the
+reader picks Blue, Viridis, Gray or Blue to red on the figure; copies keep it, and no other kind has that menu.
+A map's numbers come from a file the agent's script writes, never retyped. A file that is missing, too big or
+wrong gives a plain sentence instead of the drawing. Expect a passing test:
+
+```bash
+vp test run packages/shared/src/figurePanels.test.ts
+(cd apps/web && vp test run --project browser src/components/ChatMarkdown.browser.test.tsx -t 'reads a map from its file')
+```
+
+**"Histogram, Points, Log axes, bands, goal line, Contour lines on a map, Boxes with points", 2026-12-29.**
+Not wanted: 3D, two value axes, pie. A map is the only thing with a color scale. The app works out bins,
+boxes and contour lines from the given numbers and never smooths or invents any; the caption says what a box
+and its ends mean. Expect a passing test:
+
+```bash
+vp test run packages/shared/src/figureNumbers.test.ts
+```
+
 **Agents' answers have even edges on both sides.** `justifiedText` is on from the start. Off, the page has
 the same structure as without this feature, and the rules for dividing words are not loaded. On: only paragraphs and lists of agents'
 answers, US English division, no gap over twice a normal space, a short line rather than a wide gap, and
