@@ -4170,6 +4170,81 @@ async function openUpdates(
   };
 }
 
+it("drags a session into a group and out of it again", async () => {
+  using _styles = appStyles();
+  await page.viewport(1200, 900);
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
+  const shop = { id: "shop", name: "Shop launch" };
+  const [loose, cart, checkout] = ["loose", "cart", "checkout"].map((name) => ({
+    ...threadWithHistory(name, 1),
+    ...(name !== "loose" && { group: shop }),
+  }));
+  using _environment = installFakeEnvironment([loose!, cart!, checkout!], {
+    acceptCommands: true,
+    settings: { threadGroupsEnabled: true },
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${loose!.id}`);
+  const row = (thread: { readonly id: string }) =>
+    document.querySelector<HTMLElement>(
+      `[data-thread-item="${scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, ThreadId.make(thread.id)))}"]`,
+    )!;
+  const heading = () => document.querySelector<HTMLElement>('[data-sidebar-row$=":shop"]')!;
+  await vi.waitFor(() =>
+    expect(row(cart!).offsetHeight * heading().offsetHeight).toBeGreaterThan(0),
+  );
+  const centerOf = (element: Element) => {
+    const { left, top, height } = element.getBoundingClientRect();
+    return [left + 60, top + height / 2] as const;
+  };
+  const drag = (from: Element, to: readonly [number, number]) => {
+    const send = (on: EventTarget, type: string, [x, y]: readonly [number, number]) =>
+      on.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          button: type === "pointermove" ? -1 : 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: x,
+          clientY: y,
+        }),
+      );
+    const [x, y] = centerOf(from);
+    send(document.elementFromPoint(x, y)!, "pointerdown", [x, y]);
+    send(document, "pointermove", [x, y + 12]);
+    send(document, "pointermove", to);
+    return () => send(document, "pointerup", to);
+  };
+  const changes = () =>
+    dispatchedCommands().flatMap((command) =>
+      command.type === "thread.group.set" ? [[command.threadId, command.group]] : [],
+    );
+
+  const dropInGroup = drag(row(loose!), centerOf(row(cart!)));
+  await vi.waitFor(() => expect(heading().hasAttribute("data-thread-move-over")).toBe(true));
+  dropInGroup();
+  await vi.waitFor(() => expect(changes()).toEqual([[loose!.id, shop]]));
+  expect(heading().hasAttribute("data-thread-move-over")).toBe(false);
+
+  drag(row(cart!), centerOf(heading()))();
+  const projects = document.querySelector('[data-sidebar-row="projects"]')!;
+  const dropOutside = drag(row(cart!), centerOf(projects));
+  await expect.element(page.getByText("Take out of Shop launch")).toBeVisible();
+  dropOutside();
+  await vi.waitFor(() =>
+    expect(changes()).toEqual([
+      [loose!.id, shop],
+      [cart!.id, null],
+    ]),
+  );
+});
+
 it("lists a session's update pages, settles one, opens it again and puts back a refused move", async () => {
   await using app = await openUpdates("updates-list", [
     updateRow("Memory", { mark: "changed" }),

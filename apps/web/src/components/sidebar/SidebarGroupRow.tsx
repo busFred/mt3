@@ -133,6 +133,8 @@ export function SidebarGroupRow(props: {
           className={cn(
             SIDEBAR_ROW_CLASS_NAME,
             "block text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:z-1",
+            // A dragged session goes into the group.
+            "data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-2 data-thread-move-over:ring-inset data-thread-move-over:ring-primary",
           )}
         />
       }

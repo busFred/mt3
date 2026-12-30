@@ -1988,6 +1988,27 @@ describe("session groups in the VS Code-like layout", () => {
     ]);
   });
 
+  it("closes what is open in Pinned or in Groups, each with a button of its own", async () => {
+    using _setup = await groupList(sessions([]));
+    await using screen = await render(list);
+    const group = screen.getByRole("button", { name: /^Shop launch/ });
+    const collapse = screen.getByRole("button", { name: "Collapse all groups" });
+    await expect.element(group).toHaveAttribute("aria-expanded", "false");
+    expect(collapse.query()).toBeNull();
+    await group.click();
+    await expect.element(screen.getByText("Start page")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Collapse all pinned" }).query()).toBeNull();
+    await collapse.click();
+    await expect.element(group).toHaveAttribute("aria-expanded", "false");
+    await expect.element(collapse).not.toBeInTheDocument();
+
+    show(sessions(["Checkout"]));
+    await screen.rerender(<div>{list}</div>);
+    await group.click();
+    await screen.getByRole("button", { name: "Collapse all pinned" }).click();
+    await expect.element(group).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("pins and unpins a group as one, from its row and from a session in it", async () => {
     using _setup = await groupList(sessions([]));
     const pin = vi.fn().mockResolvedValue(AsyncResult.success(undefined));

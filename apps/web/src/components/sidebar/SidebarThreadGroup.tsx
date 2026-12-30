@@ -253,10 +253,13 @@ export function useSidebarOutlines(input: {
       [...outlines.values()].map((outline) => [outline.listGroupId, outline]),
     ),
     toggleGroup,
-    /** Closes the groups of Pinned and Active. */
-    closeGroups: () =>
+    /** Closes the groups of Pinned and Active, or only the ones of these sessions. */
+    closeGroups: (threadKeys?: readonly string[]) =>
       setStored((ids) => {
-        const closed = [...outlines.values()].flatMap(({ section, group }) =>
+        const chosen = threadKeys
+          ? threadKeys.flatMap((key) => outlines.get(key) ?? [])
+          : [...outlines.values()];
+        const closed = chosen.flatMap(({ section, group }) =>
           startsCollapsed(section) ? [] : [collapseKey(section, group.id)],
         );
         return [...new Set([...ids, ...closed])].slice(-MAX_COLLAPSED_GROUPS);

@@ -322,7 +322,11 @@ import { listNeedsYou, type NeedsYouEntry } from "./sidebar/needsYou.logic";
 import type { GroupRowDetails } from "./sidebar/SidebarGroupRow";
 import { openEntryOnly, sessionEntries, type SessionEntry } from "./sidebar/sessionEntries.logic";
 import { readGroupPin } from "../groupPins";
-import { type SidebarTopSection, SidebarTopSectionBar } from "./sidebar/SidebarTopSectionBar";
+import {
+  CollapseSectionButton,
+  type SidebarTopSection,
+  SidebarTopSectionBar,
+} from "./sidebar/SidebarTopSectionBar";
 import { useAnyLongWait } from "./sidebar/useLongWait";
 import { mostUrgentSidebarDot, SidebarDot } from "./sidebar/SidebarStatusDot";
 import { onCollapseSessionListRequested } from "./sidebar/collapseRequest";
@@ -1522,6 +1526,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
   const folderMoveRowRef = useRef<HTMLElement | null>(null);
+  const changeGroupRef = useRef<
+    (move: {
+      readonly threads: readonly EnvironmentThreadShell[];
+      readonly group: ThreadGroup | null;
+    }) => void
+  >(() => {});
   const movePinRef = useRef<(key: string, to: string | -1 | 1, preview?: boolean) => boolean>(
     () => false,
   );
@@ -2700,6 +2710,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const project = members.find((member) => !member.archivedAt && !member.isScratch);
     return project ? { row, thread, projectId: project.id } : null;
   };
+  /** The change of group that a release at `point` makes: into the group under it, or out of its own. */
+  const resolveGroupMove = (point: { x: number; y: number }) => {
+    const key = contextDragKeyRef.current;
+    const list = threadListRef.current;
+    if (!vscodeLayout || key === null || list === null || !threadByKeyRef.current.has(key))
+      return null;
+    const threads = contextDragThreads().flatMap((ref) => readThreadShell(ref) ?? []);
+    const groups = joinableGroups(threads);
+    if (groups === null) return null;
+    const rowOf = (threadKey: string) =>
+      list.querySelector(`[data-thread-item="${CSS.escape(threadKey)}"]`);
+    const isOver = (first: Element, last: Element) =>
+      point.y >= first.getBoundingClientRect().top && point.y < last.getBoundingClientRect().bottom;
+    for (const outline of groupOutlinesRef.current.values()) {
+      const heading = list.querySelector<HTMLElement>(
+        `[data-sidebar-row="${CSS.escape(outline.id)}"]`,
+      );
+      if (!heading) continue;
+      // One that waits for the user stands above its group, at the top of the list.
+      const last = outline.members
+        .map((member) => rowOf(threadShellKey(member)))
+        .findLast(
+          (row) =>
+            row !== null &&
+            heading.compareDocumentPosition(row) === Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+      if (!isOver(heading, last ?? heading)) continue;
+      const group = groups.find(({ id }) => id === outline.group.id);
+      return group ? { row: heading, threads, group } : null;
+    }
+    const own = rowOf(key);
+    const leaving = ungrouped(threads);
+    if (leaving.length === 0 || (own && isOver(own, own))) return null;
+    return { row: null, threads: leaving.map(({ thread }) => thread), group: null };
+  };
   // Shows the dragged pinned session between the others and returns the one whose place it takes.
   const movePinnedRowDrag = (point: SensorPoint) => {
     const key = contextDragKeyRef.current;
@@ -2743,11 +2788,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!contextDrag && scroll?.outside) flushSync(updateDragState);
     else updateDragState();
     const folderMove = contextDrag ? null : resolveFolderMove(point);
-    showFolderMoveTarget(folderMove?.row ?? null);
+    const groupMove = contextDrag || folderMove ? null : resolveGroupMove(point);
+    showFolderMoveTarget(folderMove?.row ?? groupMove?.row ?? null);
     if (!contextDrag) {
       if (scroll?.outside) {
         scroll.outside = false;
         scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
+      }
+      if (groupMove !== null) {
+        hidePinnedRowDrag();
+        const [first] = groupMove.threads;
+        moveThreadContextDragGhost(
+          point,
+          {
+            title:
+              groupMove.group === null
+                ? gt`Take out of ${{ group: first?.group?.name ?? "" }}`
+                : first?.title.trim() || gt`Thread`,
+            count: groupMove.threads.length,
+          },
+          null,
+          view,
+        );
+        return true;
       }
       if (folderMove === null) {
         endThreadContextDrag();
@@ -2795,6 +2858,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return true;
     }
     if (!pointerOutsideThreadList(point)) {
+      const groupMove = resolveGroupMove(point);
+      if (groupMove) {
+        changeGroupRef.current(groupMove);
+        return true;
+      }
       const over = movePinnedRowDrag(point);
       if (over === null) return false;
       movePinRef.current(contextDragKeyRef.current!, over);
@@ -3685,7 +3753,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the move to the drag callbacks above, which read refs only
   useLayoutEffect(() => {
     movePinRef.current = movePin;
-  }, [movePin]);
+    changeGroupRef.current = ({ threads: moved, group }) => {
+      if (checkThreadOperations(moved, undefined, messages))
+        void setThreadGroups(moved.map((thread) => ({ thread, group })));
+    };
+  }, [messages, movePin, setThreadGroups]);
   const performSnooze = async (
     threadRef: ScopedThreadRef,
     preset: Pick<SnoozePreset, "snoozedUntil">,
@@ -5139,6 +5211,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       count: number,
                       shownCount: number,
                       mark?: ReactNode,
+                      action?: ReactNode,
                     ) =>
                       vscodeLayout && count > 0 ? (
                         <SidebarTopSectionBar
@@ -5150,8 +5223,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onToggle={() => toggleTopSection(section)}
                           isDropTarget={section === "pinned" && dragTargetSection === "pinned"}
                           mark={topFolded.includes(section) ? mark : null}
+                          action={topFolded.includes(section) ? null : action}
                         />
                       ) : null;
+                    const collapseButton = (
+                      section: "pinned" | "groups",
+                      entries: readonly SessionEntry<EnvironmentThreadShell>[],
+                    ) => {
+                      const shown = entries.flatMap((entry) => entry.shown);
+                      return (
+                        <CollapseSectionButton
+                          section={section}
+                          sessionKeys={withSectionThreads(shown, placement.sectionsByOwner).map(
+                            threadShellKey,
+                          )}
+                          hasOpenGroup={shown.some(
+                            (thread) => outlines.get(threadShellKey(thread))?.collapsed === false,
+                          )}
+                          onCloseGroups={closeGroups}
+                        />
+                      );
+                    };
                     const items: ReactNode[] = [
                       topBar(
                         "needs-you",
@@ -5512,7 +5604,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       switch (item.marker) {
                         case "pinned-header":
                           items.push(
-                            topBar("pinned", pinnedEntries.all.length, pinnedEntries.shown.length),
+                            topBar(
+                              "pinned",
+                              pinnedEntries.all.length,
+                              pinnedEntries.shown.length,
+                              null,
+                              collapseButton("pinned", pinnedEntries.shown),
+                            ),
                             <SidebarDragBoundary
                               key="pinned-header"
                               marker="pinned-header"
@@ -5525,7 +5623,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         case "pinned-divider":
                           if (vscodeLayout) {
                             items.push(
-                              topBar("groups", groupEntries.all.length, groupEntries.shown.length),
+                              topBar(
+                                "groups",
+                                groupEntries.all.length,
+                                groupEntries.shown.length,
+                                null,
+                                collapseButton("groups", groupEntries.shown),
+                              ),
                             );
                             for (const row of groupRows) pushRow(row);
                             endTopPart();
