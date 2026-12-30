@@ -5,6 +5,8 @@ import type { SensorPoint } from "../Sidebar.pointer";
  * update pages of a session have a mark of their own, as their rows stand between pinned sessions.
  */
 const ROW = "data-pinned-row";
+/** On the sessions of a pinned group: the key of the group's row, among whose sessions they move. */
+const WITHIN = "data-pinned-in";
 const LIFTED = "data-pin-lifted";
 /** The lifted copy, which lies under the pointer. */
 export const PINNED_ROW_COPY = "data-pin-copy";
@@ -138,8 +140,9 @@ export function showPinnedRowDrag(
   canTake: (over: string) => boolean,
   mark = ROW,
 ): string | null {
-  const rows = [...(list?.querySelectorAll<HTMLElement>(`[${mark}]`) ?? [])];
-  const own = rows.find((row) => row.getAttribute(mark) === key);
+  const all = [...(list?.querySelectorAll<HTMLElement>(`[${mark}]`) ?? [])];
+  const own = all.find((row) => row.getAttribute(mark) === key);
+  const rows = all.filter((row) => row.getAttribute(WITHIN) === own?.getAttribute(WITHIN));
   if (!own) {
     hidePinnedRowDrag();
     return null;
@@ -151,7 +154,12 @@ export function showPinnedRowDrag(
   if (!lifted) return null;
   shownAgain = () => void showPinnedRowDrag(list, key, point, canTake, mark);
   const { copy, line, origin, grip } = lifted;
-  const boxes = rows.map((row) => row.getBoundingClientRect());
+  const boxes = rows.map((row) => {
+    const { top, bottom } = row.getBoundingClientRect();
+    // An open group ends below its last session.
+    const last = all.findLast((other) => other.getAttribute(WITHIN) === row.getAttribute(mark));
+    return { top, bottom: last?.getBoundingClientRect().bottom ?? bottom };
+  });
   const left = own.getBoundingClientRect().left - origin.left;
   copy.style.transform = `translate(${left + COPY_INSET_PX}px, ${point.y - grip - origin.top}px)`;
   const viewport = own.closest('[data-slot="scroll-area-viewport"]');

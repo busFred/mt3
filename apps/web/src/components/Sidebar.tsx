@@ -48,7 +48,6 @@ import {
   pinnedThreadsByGroup,
   threadGroupDestinations,
   threadGroupPinTargets,
-  adjacentGroupMembers,
 } from "@t3tools/client-runtime/state/thread-groups";
 import {
   filterSearchableThreads,
@@ -320,6 +319,9 @@ import {
 import { projectAccentColor } from "../projectIdentity";
 import { useProjectRowColors } from "../state/projectColors";
 import { listNeedsYou, type NeedsYouEntry } from "./sidebar/needsYou.logic";
+import type { GroupRowDetails } from "./sidebar/SidebarGroupRow";
+import { openEntryOnly, sessionEntries, type SessionEntry } from "./sidebar/sessionEntries.logic";
+import { readGroupPin } from "../groupPins";
 import { type SidebarTopSection, SidebarTopSectionBar } from "./sidebar/SidebarTopSectionBar";
 import { useAnyLongWait } from "./sidebar/useLongWait";
 import { mostUrgentSidebarDot, SidebarDot } from "./sidebar/SidebarStatusDot";
@@ -593,6 +595,7 @@ const NO_FOLDERS: readonly {
 const NO_SORTABLE_ITEMS: readonly SidebarListItem[] = [];
 const NO_DRAGGED_ORDER: readonly string[] = [];
 const NO_NEEDS_YOU: readonly NeedsYouEntry[] = [];
+const NO_ENTRIES: readonly SessionEntry<EnvironmentThreadShell>[] = [];
 function resolveDraggedSettledOrder(
   drag: { readonly activeKey: string; readonly occurredAt: string },
   threadByKey: ReadonlyMap<string, EnvironmentThreadShell>,
@@ -749,10 +752,22 @@ function useSidebarThreads(input: {
   const shownNeedsYou = topFolded.includes("needs-you")
     ? needsYou.filter(({ key }) => key === routeRowThreadKey)
     : needsYou;
-  const shownPinnedThreads =
-    vscodeLayout && topFolded.includes("pinned")
-      ? routeThreadOnly(pinnedThreads, routeRowThreadKey)
-      : pinnedThreads;
+  // The VS Code-like layout lists a group as one entry and its sessions only there.
+  const entriesOf = (list: readonly EnvironmentThreadShell[], section: SidebarTopSection) => {
+    const all = vscodeLayout ? sessionEntries(list, needsYouKeys) : NO_ENTRIES;
+    return {
+      all,
+      shown: topFolded.includes(section) ? openEntryOnly(all, routeRowThreadKey) : all,
+    };
+  };
+  const groupedThreads = vscodeLayout
+    ? bySessionActivity(partition.activeThreads.filter((thread) => thread.group))
+    : EMPTY_THREADS;
+  const pinnedEntries = entriesOf(partition.pinnedThreads, "pinned");
+  const groupEntries = entriesOf(groupedThreads, "groups");
+  const shownPinnedThreads = vscodeLayout
+    ? pinnedEntries.shown.flatMap(({ shown }) => shown)
+    : pinnedThreads;
   const activeThreads = inPlace(partition.activeThreads);
   const workingThreads = inPlace(partition.workingThreads);
   const heldThreads =
@@ -777,8 +792,10 @@ function useSidebarThreads(input: {
       ? null
       : groupSidebarThreadsByProject(
           folderGroups,
-          // All of them, so a project keeps its folder and count while its sessions wait on top.
-          partition.activeThreads,
+          // With the waiting ones, so a project keeps its folder and count meanwhile.
+          vscodeLayout
+            ? partition.activeThreads.filter((thread) => !thread.group)
+            : partition.activeThreads,
           (group) =>
             keepEmpty(group) ||
             (shelvesInProjects &&
@@ -796,7 +813,7 @@ function useSidebarThreads(input: {
           const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
           const sorted =
             vscodeLayout && !collapsed
-              ? adjacentGroupMembers(bySessionActivity(inPlace(folder.threads)))
+              ? bySessionActivity(inPlace(folder.threads))
               : inPlace(folder.threads);
           const tail = sorted.slice(previewCount);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
@@ -889,6 +906,7 @@ function useSidebarThreads(input: {
   const listedThreads = [
     ...shownNeedsYou.map(({ thread }) => thread),
     ...shownPinnedThreads,
+    ...groupEntries.shown.flatMap(({ shown }) => shown),
     ...(projectFolders === null
       ? activeThreads
       : projectsFolded
@@ -926,6 +944,9 @@ function useSidebarThreads(input: {
     needsYou,
     shownNeedsYou,
     shownPinnedThreads,
+    pinnedEntries,
+    groupEntries,
+    groupedThreads,
     topFolded,
     toggleTopSection: (section: SidebarTopSection) =>
       setSectionFolded(section, !topFolded.includes(section)),
@@ -997,7 +1018,8 @@ function useSidebarThreads(input: {
     visibleWorkingThreads,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
     threadByKey: new Map(
-      [...listedThreads, ...sectionThreads].map(
+      // With the waiting ones that a folded section hides: they move with their pinned group.
+      [...listedThreads, ...sectionThreads, ...needsYou.map(({ thread }) => thread)].map(
         (thread) => [threadShellKey(thread), thread] as const,
       ),
     ),
@@ -1015,6 +1037,7 @@ function useSidebarThreads(input: {
     sectionByThreadKey,
     // With the ones that wait at the top, which keep their place among the pins.
     pinnedKeys: partition.pinnedThreads.map(threadShellKey),
+    allPinnedThreads: partition.pinnedThreads,
     activeKeys: activeThreads.map(threadShellKey),
   };
 }
@@ -1840,6 +1863,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     needsYouRowKeys,
     pinnedThreads,
     shownPinnedThreads,
+    pinnedEntries,
+    groupEntries,
+    groupedThreads,
+    allPinnedThreads,
     topFolded,
     toggleTopSection,
     projectsFolded,
@@ -1931,38 +1958,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }, [routeRevealKey]);
 
   const setThreadGroups = useSetThreadGroups();
-  const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
-    useSidebarOutlines({
-      sections: [
-        ["pinned", pinnedThreads],
-        ["active", projectFolders === null ? activeThreads : []],
-        ...(vscodeLayout && projectFolders
-          ? projectFolders.map(
-              (folder) =>
-                ["active", folder.threads, sidebarFolderRowId(folder.group.projectKey)] as const,
-            )
-          : []),
-        ...(projectFolders ?? [])
-          .flatMap(({ group }) => projectShelves.shelvesOf(group))
-          .flatMap(({ shelf, threads: listed, rowId }) =>
-            shelf === "archive" ? [] : [[shelf, listed, rowId] as const],
-          ),
-        ["working", workingShelfExpanded ? visibleWorkingThreads : []],
-        ...(vscodeLayout
-          ? [
-              ...snoozedFolders.map((folder) => ["snoozed", folder.threads, folder.rowId] as const),
-              ...settledFolders.map((folder) => ["settled", folder.threads, folder.rowId] as const),
-            ]
-          : [
-              ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []] as const,
-              ["settled", settledShelfExpanded ? renderedSettledThreads : []] as const,
-            ]),
-      ],
-      routeKey: routeListedThreadKey,
-      threadKeys: allOrderedThreadKeys,
-      settledThreads,
-      loadedThreads: threads,
-    });
+  const {
+    outlines,
+    groupOutlines,
+    groupOutlinesByGroup,
+    toggleGroup,
+    closeGroups,
+    orderedThreadKeys,
+  } = useSidebarOutlines({
+    sections: [
+      ["pinned", vscodeLayout ? allPinnedThreads : pinnedThreads],
+      ["active", vscodeLayout ? groupedThreads : projectFolders === null ? activeThreads : []],
+      ...(projectFolders ?? [])
+        .flatMap(({ group }) => projectShelves.shelvesOf(group))
+        .flatMap(({ shelf, threads: listed, rowId }) =>
+          shelf === "archive" ? [] : [[shelf, listed, rowId] as const],
+        ),
+      ["working", workingShelfExpanded ? visibleWorkingThreads : []],
+      ...(vscodeLayout
+        ? [
+            ...snoozedFolders.map((folder) => ["snoozed", folder.threads, folder.rowId] as const),
+            ...settledFolders.map((folder) => ["settled", folder.threads, folder.rowId] as const),
+          ]
+        : [
+            ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []] as const,
+            ["settled", settledShelfExpanded ? renderedSettledThreads : []] as const,
+          ]),
+    ],
+    routeKey: routeListedThreadKey,
+    threadKeys: allOrderedThreadKeys,
+    waitingKeys: needsYouRowKeys,
+    settledThreads,
+    loadedThreads: threads,
+  });
   const pinnedByGroup = pinnedThreadsByGroup(threads);
   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
     threadGroupPinTargets(
@@ -2620,7 +2648,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // only: a render value here would stop the compiler from caching them.
   const groupDragThreads = (key: string) => {
     const folderOutline = groupOutlinesRef.current.get(key);
-    if (folderOutline?.folderRow !== undefined) return folderOutline.members;
+    if (folderOutline && (folderOutline.folderRow !== undefined || vscodeLayout))
+      return folderOutline.members;
     const groupId = outlineGroupId(key);
     const section = outlineSection(key);
     // A group can list in two sections. The heading carries the rows under it only.
@@ -2674,7 +2703,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Shows the dragged pinned session between the others and returns the one whose place it takes.
   const movePinnedRowDrag = (point: SensorPoint) => {
     const key = contextDragKeyRef.current;
-    if (key === null || contextDragThreads().length !== 1) return null;
+    if (key === null) return null;
+    if (groupDragThreads(key).length === 0 && contextDragThreads().length !== 1) return null;
     return showPinnedRowDrag(threadListRef.current, key, point, (over) =>
       movePinRef.current(key, over, true),
     );
@@ -2922,8 +2952,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const confirmation = requestThreadGroupUnpinConfirmation(outline.group.name);
       for (const ref of refs) attemptUnpin(ref, confirmation);
     } else {
-      // Each pin goes to the top of Pinned, so pin the last thread first.
-      for (const ref of refs.toReversed()) attemptPin(ref);
+      // One pin takes the group along in the VS Code-like layout. In the other, each goes to the
+      // top of Pinned, so the last thread is first.
+      for (const ref of vscodeLayout ? refs.slice(0, 1) : refs.toReversed()) attemptPin(ref);
     }
   });
 
@@ -3036,6 +3067,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const collapseSessionList = useStableCallback(() => {
     collapseProjectFolders();
+    closeGroups();
     closeSessions(
       workspaceId,
       withSectionThreads(visibleThreads, placement.sectionsByOwner).map(threadShellKey),
@@ -3076,42 +3108,62 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
       ),
   );
+  const threadRow = (thread: EnvironmentThreadShell, section: SidebarSection): SidebarListItem => {
+    const key = threadShellKey(thread);
+    const outline = outlines.get(key);
+    if (!outline) return { kind: "thread", key, section };
+    return {
+      kind: "thread",
+      key,
+      section,
+      group: outline.listGroupId,
+      // A collapsed group keeps the open thread's row, so the user can see where they are.
+      ...(outline.collapsed && key !== routeListedThreadKey ? { hidden: true } : {}),
+    };
+  };
+  const groupHeadingRow = (
+    member: EnvironmentThreadShell,
+    section: SidebarSection,
+  ): SidebarListItem[] => {
+    const outline = outlines.get(threadShellKey(member));
+    if (!outline) return [];
+    return [
+      {
+        kind: "group",
+        key: outline.id,
+        section,
+        group: outline.listGroupId,
+        ...(outline.collapsed ? { collapsed: true } : {}),
+      },
+    ];
+  };
   const rowsOf = (
     list: readonly EnvironmentThreadShell[],
     section: SidebarSection,
   ): SidebarListItem[] =>
-    list.flatMap((thread): SidebarListItem[] => {
-      const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-      const outline = outlines.get(key);
-      if (!outline) return [{ kind: "thread", key, section }];
-      const group = outline.listGroupId;
-      return [
-        ...(outline.members[0] === thread
-          ? [
-              {
-                kind: "group" as const,
-                key: outline.id,
-                section,
-                group,
-                ...(outline.collapsed ? { collapsed: true as const } : {}),
-              },
-            ]
-          : []),
-        {
-          kind: "thread",
-          key,
-          section,
-          group,
-          // A collapsed group keeps the open thread's row, so the user can see where they are.
-          ...(outline.collapsed && key !== routeListedThreadKey ? { hidden: true } : {}),
-        },
-      ];
-    });
-  const folderRows = vscodeLayout
-    ? projectsFolded
-      ? []
-      : projectFolders?.map((folder) => rowsOf(folder.threads, "active"))
-    : undefined;
+    list.flatMap((thread) => [
+      ...(outlines.get(threadShellKey(thread))?.members[0] === thread
+        ? groupHeadingRow(thread, section)
+        : []),
+      threadRow(thread, section),
+    ]);
+  // The group's row stands also while all its sessions wait at the top.
+  const entryRows = (
+    entries: readonly SessionEntry<EnvironmentThreadShell>[],
+    section: SidebarSection,
+  ) =>
+    entries.flatMap(({ threads: [first], shown }) => [
+      ...groupHeadingRow(first!, section),
+      ...shown.map((thread) => threadRow(thread, section)),
+    ]);
+  const groupRows = entryRows(groupEntries.shown, "active");
+  const projectGroupKeyByRef = new Map(
+    projectGroups.flatMap(({ projectKey, memberProjectRefs }) =>
+      memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, projectKey] as const,
+      ),
+    ),
+  );
   const projectRowColors = useProjectRowColors();
   const folderColorByRow = new Map(
     projectFolders?.flatMap(({ group }) => {
@@ -3143,10 +3195,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return [];
     }
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
-    const pinnedRows = rowsOf(shownPinnedThreads, "pinned");
+    const pinnedRows = vscodeLayout
+      ? entryRows(pinnedEntries.shown, "pinned")
+      : rowsOf(shownPinnedThreads, "pinned");
     items.push(...pinnedRows);
     items.push({ kind: "marker", marker: "pinned-divider" });
-    const activeRows = folderRows?.flat() ?? rowsOf(activeThreads, "active");
+    const activeRows = vscodeLayout
+      ? [
+          ...groupRows,
+          ...(projectsFolded ? [] : (projectFolders ?? [])).flatMap((folder) =>
+            rowsOf(folder.threads, "active"),
+          ),
+        ]
+      : rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
     if (vscodeLayout) return items;
@@ -3240,7 +3301,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     topFolded.join(","),
     needsYou.length > 0,
     allDraftIds.length > 0,
-    pinnedThreads.length > 0,
+    pinnedEntries.all.length > 0 || pinnedThreads.length > 0,
+    groupEntries.all.length > 0,
     topSlot !== null,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
@@ -3573,18 +3635,46 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   // `to` is the pinned session whose place it takes, or a step up or down the ones on screen.
   const movePin = useStableCallback((key: string, to: string | -1 | 1, preview = false) => {
-    const shown = pinnedThreads.map(threadShellKey);
-    if (optimisticDrop || !shown.includes(key)) return false;
-    const over = typeof to === "number" ? shown[shown.indexOf(key) + to] : to;
-    if (!over || !shown.includes(over)) return false;
-    // With the pins that wait at the top, so a new place counts from theirs too. The list knows
-    // the groups of the ones on screen only.
-    const items = pinnedThreads.some((thread) => outlines.has(threadShellKey(thread)))
-      ? sidebarListItems
-      : pinnedKeys.map((key) => ({ kind: "thread", key, section: "pinned" }) as const);
+    // A group is one of the pinned entries. A session of it moves among the sessions of its group.
+    const inGroup = pinnedEntries.all.find(
+      ({ group, shown }) => group && shown.some((thread) => threadShellKey(thread) === key),
+    );
+    const places = inGroup
+      ? inGroup.shown.map(threadShellKey)
+      : pinnedEntries.all.map(({ threads: [first] }) => {
+          const firstKey = threadShellKey(first!);
+          return outlines.get(firstKey)?.id ?? firstKey;
+        });
+    if (optimisticDrop || !places.includes(key)) return false;
+    const over = typeof to === "number" ? places[places.indexOf(key) + to] : to;
+    if (!over || !places.includes(over)) return false;
+    // With the pins that wait at the top, so a new place counts from theirs too.
+    const items = allPinnedThreads.flatMap((thread): SidebarListItem[] => {
+      const outline = outlines.get(threadShellKey(thread));
+      const row = {
+        section: "pinned",
+        ...(outline ? { group: outline.listGroupId } : {}),
+      } as const;
+      return [
+        ...(outline?.members[0] === thread
+          ? [
+              {
+                kind: "group" as const,
+                key: outline.id,
+                section: row.section,
+                group: outline.listGroupId,
+              },
+            ]
+          : []),
+        { kind: "thread", key: threadShellKey(thread), ...row },
+      ];
+    });
+    // Below a group is below its last session.
+    const last = groupOutlines.get(over)?.members.at(-1);
+    const isBelow = last !== undefined && places.indexOf(over) > places.indexOf(key);
     const planned = planDrop(
       key,
-      over,
+      isBelow ? threadShellKey(last) : over,
       items,
       deriveSidebarReorderKeys({ ...reorderKeysInput, enabled: true }),
     );
@@ -3735,9 +3825,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         },
         messages,
       );
-      const pinnedSelectedThreads = selectedThreads.filter(
-        (thread) => serverConfigs.has(thread.environmentId) && thread.pinnedAt != null,
-      );
+      const pinnedSelectedThreads = [
+        ...new Set(
+          selectedThreads.flatMap(
+            (thread) =>
+              readGroupPin(scopeThreadRef(thread.environmentId, thread.id), workspaceId)?.pinned ??
+              thread,
+          ),
+        ),
+      ].filter((thread) => serverConfigs.has(thread.environmentId) && thread.pinnedAt != null);
       const unpinMenuItem = buildBulkUnpinContextMenuItem(
         {
           pinnedCount: pinnedSelectedThreads.length,
@@ -4101,7 +4197,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 fromSearch
                   ? {}
                   : {
-                      ...(pinnedThreads.some((thread) => threadShellKey(thread) === threadKey)
+                      ...(sectionByThreadKey.get(threadKey) === "pinned" &&
+                      !needsYou.some(({ key }) => key === threadKey)
                         ? {
                             pinMoves: {
                               up: movePin(threadKey, -1, true),
@@ -4872,7 +4969,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       );
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
-                      const outline = outlines.get(threadKey);
+                      const listedIn = wait ? undefined : outlines.get(threadKey);
+                      // The rows of a group with a place of its own look like the pinned ones.
+                      const underGroup =
+                        vscodeLayout && listedIn !== undefined && listedIn.folderRow === undefined;
+                      const outline = underGroup ? undefined : listedIn;
                       const active = routeRowThreadKey === threadKey;
                       const rowVariant = outline
                         ? "outline"
@@ -4912,14 +5013,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
+                          underGroup={underGroup}
                           groupTint={
-                            groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
+                            groupTintEnabled ? groupIconColor(listedIn?.group.icon) : undefined
                           }
                           layout={rowLayout}
                           section={section}
                           projectColor={folderRow ? folderColorByRow.get(folderRow) : undefined}
                           navigationParent={
-                            outline?.id ??
+                            listedIn?.id ??
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
                               ? `shelf:${section}`
@@ -5149,6 +5251,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       );
                     };
                     if (vscodeLayout && sidebarListItems.length === 0) endTopPart();
+                    const groupRowProjects = (members: readonly EnvironmentThreadShell[]) => {
+                      const found = new Map<string, GroupRowDetails["projects"][number]>();
+                      for (const { environmentId, projectId } of members) {
+                        const ref = `${environmentId}:${projectId}` as const;
+                        const project = projectByKey.get(ref);
+                        const key = projectGroupKeyByRef.get(ref) ?? ref;
+                        if (!project || found.has(key)) continue;
+                        found.set(key, {
+                          key,
+                          name: projectDisplayNameByKey.get(ref) ?? project.title,
+                          project,
+                          iconFallbacks: projectIconFallbacksByKey.get(ref),
+                        });
+                      }
+                      return [...found.values()];
+                    };
                     const renderGroupRow = (
                       key: string,
                       inProject?: { color: ProjectIconColor | undefined; inShelf?: boolean },
@@ -5156,12 +5274,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const outline = groupOutlines.get(key);
                       if (!outline) return null;
                       const pinTargets = groupPinTargets(outline);
+                      const memberKeys = new Set(outline.members.map(threadShellKey));
                       return (
                         <SidebarThreadGroup
                           key={outline.id}
                           outline={outline}
                           sessionRow={vscodeLayout}
                           inProject={inProject}
+                          entry={
+                            vscodeLayout && outline.folderRow === undefined
+                              ? {
+                                  projects: groupRowProjects(outline.members),
+                                  waiting: needsYou.filter((wait) => memberKeys.has(wait.key)),
+                                  sectionDot: sectionDotOf(outline.members),
+                                  movePin: outline.section === "pinned" ? movePin : undefined,
+                                }
+                              : undefined
+                          }
                           tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                           canEdit={canOperateThreads(outline.members)}
                           canSettle={canOperateThreads(outline.members, true)}
@@ -5254,23 +5383,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )
                             : null,
                       );
+                    const pushRow = (item: SidebarListItem) => {
+                      if (item.kind === "group") items.push(renderGroupRow(item.key));
+                      else if (item.kind === "thread" && !item.hidden)
+                        items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                    };
                     for (const item of sidebarListItems) {
-                      if (item.kind === "group") {
-                        if (projectFolders === null || item.section !== "active") {
-                          items.push(renderGroupRow(item.key));
-                        }
-                        continue;
-                      }
-                      if (item.kind === "thread") {
-                        // Folders draw active rows in their own place below.
-                        if (projectFolders !== null && item.section === "active") continue;
-                        if (!item.hidden)
-                          items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                      if (item.kind !== "marker") {
+                        // The groups and folders draw active rows in their own place below.
+                        if (projectFolders === null || item.section !== "active") pushRow(item);
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
                         if (projectsFolded) continue;
-                        for (const [index, folder] of projectFolders.entries()) {
+                        for (const folder of projectFolders) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           const hasMoreRow = showMore || folder.canShowLess;
@@ -5306,28 +5432,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               }
                             />,
                           );
-                          const rows = folderRows?.[index];
                           const projectColor = folderColorByRow.get(folderRow);
-                          if (rows) {
-                            for (const row of rows) {
-                              if (row.kind === "group")
-                                items.push(renderGroupRow(row.key, { color: projectColor }));
-                              if (row.kind === "thread" && !row.hidden) {
-                                items.push(
-                                  renderThreadRow(
-                                    threadByKey.get(row.key)!,
-                                    "active",
-                                    folderRow,
-                                    undefined,
-                                    true,
-                                  ),
-                                );
-                              }
-                            }
-                          } else {
-                            for (const thread of folder.threads) {
-                              items.push(renderThreadRow(thread, "active", folderRow));
-                            }
+                          for (const thread of folder.threads) {
+                            items.push(
+                              renderThreadRow(
+                                thread,
+                                "active",
+                                folderRow,
+                                undefined,
+                                vscodeLayout || undefined,
+                              ),
+                            );
                           }
                           if (hasMoreRow) {
                             items.push(
@@ -5397,7 +5512,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       switch (item.marker) {
                         case "pinned-header":
                           items.push(
-                            topBar("pinned", pinnedThreads.length, shownPinnedThreads.length),
+                            topBar("pinned", pinnedEntries.all.length, pinnedEntries.shown.length),
                             <SidebarDragBoundary
                               key="pinned-header"
                               marker="pinned-header"
@@ -5408,7 +5523,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "pinned-divider":
-                          if (vscodeLayout) endTopPart();
+                          if (vscodeLayout) {
+                            items.push(
+                              topBar("groups", groupEntries.all.length, groupEntries.shown.length),
+                            );
+                            for (const row of groupRows) pushRow(row);
+                            endTopPart();
+                          }
                           items.push(
                             <SidebarDragBoundary
                               key="pinned-divider"

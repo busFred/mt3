@@ -6,9 +6,9 @@ import { cn } from "~/lib/utils";
 import { sidebarHeadingClassName } from "./SidebarSectionLine";
 
 /** The sections of the list that fold. The user's choice is kept by these names. */
-export type SidebarTopSection = "needs-you" | "drafts" | "pinned" | "projects";
+export type SidebarTopSection = "needs-you" | "drafts" | "pinned" | "groups" | "projects";
 
-/** The thin bar over the sessions that need the user, the drafts or the pinned sessions. */
+/** The thin bar over the sessions that need the user, the drafts, the pinned sessions or the groups. */
 export function SidebarTopSectionBar(props: {
   section: Exclude<SidebarTopSection, "projects">;
   count: number;
@@ -25,6 +25,7 @@ export function SidebarTopSectionBar(props: {
     "needs-you": gt`Needs attention`,
     drafts: gt`Drafts`,
     pinned: gt({ context: "sidebar section" })`Pinned`,
+    groups: gt({ context: "sidebar section" })`Groups`,
   }[props.section];
   return (
     <li className={sidebarHeadingClassName("section", props.hasRows)}>
