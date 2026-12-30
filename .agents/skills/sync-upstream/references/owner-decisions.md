@@ -542,6 +542,8 @@ git grep -n 'justifiedTree(entry.tree)' -- apps/web/src/components/ChatMarkdown.
 vp test run apps/web/src/components/chat/justifiedText
 ```
 
+<!-- list: Chat | The last line of a paragraph takes in a word that nearly fits -->
+
 **"decrease per-character width to fit in one line instaed of putting one vocab the next lien"** (2026-12-30). The
 last line of a paragraph moves closer together, by no more than any other line may, rather than leave one word
 behind. The tests above cover it.

@@ -81,6 +81,8 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Figures can have parts (a), (b), (c) and heatmaps with colors you pick
 - Histograms, points, log axes, bands, goal lines, contour lines, boxes
 - Answers have even edges on both sides
+- The last line of a paragraph takes in a word that nearly fits
+- A short formula in a sentence does not change the space between the lines
 - Messages can be pinned and found again
 - ✓ The chat is never empty or out of place; only the messages scroll
 - The small browser window lies over the chat and can be moved
