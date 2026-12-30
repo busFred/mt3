@@ -11,7 +11,6 @@ import { type CSSProperties, type ReactNode, use, useRef, useState } from "react
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { observeResize } from "~/lib/observeResize";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
@@ -21,12 +20,12 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDateTimeTimestamp, formatDayAwareTimestamp } from "~/timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { AssistantSelectionToolbar } from "../chat/AssistantSelectionToolbar";
-import { LINE_WIDTH_SAMPLE } from "../chat/chatColumns";
-import { useChatColumnsRequest } from "../chat/chatColumnsStore";
+import { pageColumnsKey } from "../chat/chatColumnsStore";
 import { useFiguresAndUpdatesEnabled } from "../chat/figuresAndUpdatesEnabled";
 import { CardCiteContext } from "../chat/figureContexts";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { usePseudocodeEnabled } from "../chat/pseudocodeEnabled";
+import { usePageColumns } from "../pageColumns/usePageColumns";
 import {
   DetachedComposerDraftContext,
   useAppendToComposer,
@@ -49,25 +48,11 @@ import { useUpdatePageActions } from "./useUpdatePageActions";
 
 /** Under the page's name and a section's heading. */
 const TEXT_HEADING_LEVEL = 2;
+/** Above a section after a jump to it. */
+const JUMP_MARGIN_PX = 16;
 
-/** The width of a chat line of the session, where the owner set one in characters. */
-function useLineWidth(threadKey: string) {
-  const { lineWidth } = useChatColumnsRequest(threadKey);
-  const [letter, setLetter] = useState(0);
-  const probe = (element: HTMLElement | null) => {
-    if (!element) return;
-    const measure = () =>
-      setLetter(element.getBoundingClientRect().width / LINE_WIDTH_SAMPLE.length);
-    measure();
-    return observeResize([element], measure);
-  };
-  return {
-    probe: lineWidth === null ? null : probe,
-    style: (lineWidth === null || letter === 0
-      ? {}
-      : { "--chat-content-max-width": `${Math.ceil(lineWidth * letter)}px` }) as CSSProperties,
-  };
-}
+const pageFlows = (content: HTMLElement) =>
+  content.querySelectorAll(":scope > [data-columns-flow]");
 
 /** Says in one sentence why there is no page to read. */
 function PageNotice({ children, action }: { children: ReactNode; action?: ReactNode }) {
@@ -114,8 +99,19 @@ export default function UpdatePage({
   const isChatHidden = use(DetachedComposerDraftContext) !== null;
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const now = Date.parse(`${useNowMinute(false)}:00Z`);
-  const line = useLineWidth(scopedThreadKey(threadRef));
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
+  const [content, setContent] = useState<HTMLElement | null>(null);
+  const threadKey = scopedThreadKey(threadRef);
+  const columns = usePageColumns({
+    pageKey: pageColumnsKey("update", `${threadKey}:${pageId}`),
+    follows: threadKey,
+    scroller: viewport,
+    content,
+    flows: pageFlows,
+    keepsPlace: true,
+    laneClassName: "chat-text w-(--chat-width-setting) text-sm",
+  });
+  const laneWidth = columns.lane?.width ?? columns.lineWidth;
   const sectionsRef = useRef<HTMLDivElement>(null);
   /** The earlier versions that stand in place of their sections. */
   const [earlier, setEarlier] = useState<Readonly<Record<string, SessionUpdateVersion | null>>>({});
@@ -130,7 +126,7 @@ export default function UpdatePage({
     const section = [...(sectionsRef.current?.children ?? [])].find(
       (element) => element.getAttribute("data-update-section") === id,
     );
-    section?.scrollIntoView({ block: "start" });
+    if (section) columns.controller.scrollToElement(section, JUMP_MARGIN_PX);
   };
   const showEarlier = (id: string, version: SessionUpdateVersion | null) => {
     setEarlier((shown) => ({ ...shown, [id]: version }));
@@ -208,6 +204,7 @@ export default function UpdatePage({
             </WorkspaceBreadcrumbText>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
+        {page && notice === null ? columns.control : null}
         {page && notice === null ? (
           <MessageCopyButton
             text={updatePageMarkdown(
@@ -256,15 +253,8 @@ export default function UpdatePage({
               return () => element.removeEventListener("scroll", save);
             }}
           >
-            {line.probe ? (
-              <span
-                ref={line.probe}
-                aria-hidden
-                className="chat-text pointer-events-none invisible absolute whitespace-pre text-sm"
-              >
-                {LINE_WIDTH_SAMPLE}
-              </span>
-            ) : null}
+            {columns.probe}
+            {columns.notes}
             <AssistantSelectionToolbar
               viewport={viewport}
               isWorking={false}
@@ -273,11 +263,18 @@ export default function UpdatePage({
               {...(canQuote ? { onCite: quote } : {})}
             />
             <div
-              className="px-4 pt-6 pb-16 select-text @2xl/update:px-8"
+              ref={setContent}
+              className="relative px-4 pt-6 pb-16 select-text @2xl/update:px-8"
               data-assistant-citation-viewport="true"
             >
               <article
-                style={line.style}
+                data-columns-flow
+                style={
+                  {
+                    ...(laneWidth === null ? {} : { "--chat-content-max-width": `${laneWidth}px` }),
+                    ...(columns.lane ? { marginInlineStart: columns.lane.start } : {}),
+                  } as CSSProperties
+                }
                 className="chat-content-lane chat-text flex flex-col text-sm outline-none"
                 tabIndex={-1}
                 data-assistant-citation-source={`update:${pageId}`}
@@ -343,7 +340,7 @@ export default function UpdatePage({
                     );
                   })}
                 </ol>
-                <div ref={sectionsRef} className="flex flex-col gap-6 pt-6">
+                <div ref={sectionsRef} data-columns-flow className="flex flex-col gap-6 pt-6">
                   {page.sections.map((section, index) => {
                     const version = earlier[section.id];
                     const mark = marksSections && !version ? section.mark : null;
@@ -352,14 +349,17 @@ export default function UpdatePage({
                       <section
                         key={section.id}
                         data-update-section={section.id}
+                        data-columns-flow
                         aria-label={heading}
-                        className={cn(
-                          "relative flex scroll-mt-4 flex-col gap-2",
-                          mark &&
-                            "before:absolute before:inset-y-0 before:-start-3 before:border-s-3 before:border-foreground",
-                        )}
+                        className="relative flex flex-col gap-2"
                       >
-                        <div className="flex items-center gap-3">
+                        {mark ? (
+                          <span
+                            data-columns-rule
+                            className="pointer-events-none absolute inset-y-0 -start-3 border-s-3 border-foreground"
+                          />
+                        ) : null}
+                        <div data-columns-heading className="flex items-center gap-3">
                           <h2
                             dir={textDirection(heading)}
                             className="min-w-0 flex-1 text-base font-semibold wrap-anywhere"
@@ -369,7 +369,10 @@ export default function UpdatePage({
                           {mark ? <UpdateMark mark={mark} /> : null}
                         </div>
                         {version ? (
-                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-dashed px-3 py-1">
+                          <div
+                            data-columns-heading
+                            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-dashed px-3 py-1"
+                          >
                             <span role="status">{gt`Earlier version, from ${{ time: time(version.writtenAt) }}`}</span>
                             <Button
                               size="xs"
