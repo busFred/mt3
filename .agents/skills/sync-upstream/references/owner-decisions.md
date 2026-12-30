@@ -2054,7 +2054,7 @@ by itself once nothing waits there, and **Close** in its menu closes it for good
 vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/tabFront.logic.test.ts -t 'small tab'
 ```
 
-<!-- list: Session list | Workspaces and Projects stand at the bottom and grow upwards; Projects can be folded -->
+<!-- list: Session list | Workspaces and Projects stand at the bottom and grow upwards -->
 
 **"glued to the bottom and get expanded from bottom up in contrary to the threads stuff that get glued from the
 top to down"** (2026-12-29). Waiting sessions, drafts and pins grow down from the top; Workspaces and Projects
@@ -2064,6 +2064,8 @@ Workspaces. Expect a passing test:
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
 ```
+
+<!-- list: Session list | Projects can be folded, so that the sessions have the room -->
 
 **2026-12-29: Projects can be folded** by the arrow of its heading, which shows how many there are. The
 order stays Workspaces, then Projects. Folded, the sessions have the room of the projects. The heading then

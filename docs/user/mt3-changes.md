@@ -26,7 +26,8 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - With the list hidden, a small handle at the left edge has its buttons
 - A session lists its update pages
 - The project's dot stands left of its "+" and never moves
-- Projects can be folded; Projects and Workspaces then go to the bottom
+- Workspaces and Projects stand at the bottom and grow upwards
+- Projects can be folded, so that the sessions have the room
 - Snoozed, Settled and Archive stand inside each project; a setting puts them back at the bottom
 
 ## Tabs and windows
