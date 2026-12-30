@@ -15,6 +15,7 @@ import { ColumnsControl } from "../chat/ChatColumnsControl";
 import {
   filledChatColumns,
   LINE_WIDTH_SAMPLE,
+  PAGE_SHARES,
   resolveChatColumns,
   spanWidth,
 } from "../chat/chatColumns";
@@ -140,7 +141,7 @@ export function usePageColumns({
         controller.height(),
         controller.step(),
         readFilledChatColumns(pageKey),
-        0,
+        PAGE_SHARES,
       );
       if (filled !== null) setFilledChatColumns(pageKey, filled);
     };

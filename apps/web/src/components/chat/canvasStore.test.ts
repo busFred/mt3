@@ -7,7 +7,7 @@ import {
   resolveChatCanvasModel,
   type ChatCanvasMeasurements,
 } from "./canvasStore";
-import { filledChatColumns, resolveChatColumns } from "./chatColumns";
+import { filledChatColumns, PAGE_SHARES, resolveChatColumns } from "./chatColumns";
 
 const threadRef = {
   environmentId: EnvironmentId.make("environment-1"),
@@ -269,4 +269,13 @@ it("adds a column once the content is higher than the ones before it, and is slo
   expect(filled(9200, 1)).toBe(10);
   // A chat that is not laid out yet keeps what it had.
   expect(filledChatColumns(5000, 0, 2)).toBe(2);
+});
+
+it("gives a page its next column as soon as it would scroll", () => {
+  const filled = (content: number, shown: number | null = null) =>
+    filledChatColumns(content, 1000, shown, PAGE_SHARES);
+  expect([1000, 1001, 2000, 2001].map((content) => filled(content))).toEqual([1, 2, 2, 3]);
+  // Its lines are shorter in two columns, which can make it a little lower.
+  expect(filled(900, 2)).toBe(2);
+  expect(filled(850, 2)).toBe(1);
 });

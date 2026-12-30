@@ -125,22 +125,29 @@ export function resolveChatColumns({
 
 /** What a message box and its margins cover of the last column, whatever is in it now. */
 const COVERED_PX = 140;
-/** A column joins once the content would fill this share of it, not for a single line. */
-const JOINS_AT = 0.25;
-/** It goes again below this share. Heights are only estimates while a chat opens. */
-const GOES_BELOW = 0.1;
+interface ColumnShares {
+  readonly covered: number;
+  /** A column joins once the content would fill this share of it. */
+  readonly joinsAt: number;
+  /** It goes again below this share, so that a new line width does not take it back at once. */
+  readonly goesBelow: number;
+}
+/** Not for a single line of a growing chat, whose heights are only estimates while it opens. */
+const CHAT_SHARES: ColumnShares = { covered: COVERED_PX, joinsAt: 0.25, goesBelow: 0.1 };
+/** A finished page takes its next column as soon as it would have to scroll. */
+export const PAGE_SHARES: ColumnShares = { covered: 0, joinsAt: 0, goesBelow: -0.15 };
 
 /** The columns that content of this height fills, or `shown` while it is close to that. */
 export function filledChatColumns(
   content: number,
   columnHeight: number,
   shown: number | null,
-  covered = COVERED_PX,
+  { covered, joinsAt, goesBelow }: ColumnShares = CHAT_SHARES,
 ) {
   if (columnHeight <= 0) return shown;
   const reaches = (count: number, share: number) =>
     content > Math.max(1, (count - 1 + share) * columnHeight - covered);
   let count = 1;
-  while (count < MAX_CHAT_COLUMNS && reaches(count + 1, JOINS_AT)) count += 1;
-  return shown !== null && count < shown && reaches(shown, GOES_BELOW) ? shown : count;
+  while (count < MAX_CHAT_COLUMNS && reaches(count + 1, joinsAt)) count += 1;
+  return shown !== null && count < shown && reaches(shown, goesBelow) ? shown : count;
 }
