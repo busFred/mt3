@@ -11,11 +11,13 @@ const NOT_EMPTY =
   "[data-sidebar-row],button,a,input,textarea,[role=button],[role=tab],[role=separator]";
 
 const TOP_HEIGHT_KEY = "t3code:sidebar:top-height";
-/** The most the upper part takes, in pixels; null for as much as it needs. */
+/** What the upper part keeps when the projects need the room, in pixels; null for all it needs. */
 const TopHeight = Schema.NullOr(Schema.Finite);
 /** Two rows. */
 const TOP_MIN_HEIGHT = 60;
 const KEY_STEP = 16;
+
+const topBasis = (height: number | null) => (height === null ? "" : `${height}px`);
 
 /** The line above the projects. Pulled up, it lets the part above scroll in less height. */
 function TopHeightLine(props: {
@@ -26,11 +28,17 @@ function TopHeightLine(props: {
   const gt = useGT();
   const { partRef } = props;
   const show = (height: number | null) => {
-    if (partRef.current) partRef.current.style.maxHeight = height === null ? "" : `${height}px`;
+    const part = partRef.current;
+    if (!part) return;
+    part.style.flexBasis = topBasis(height);
+    part.toggleAttribute("data-top-height", height !== null);
   };
   const commit = (height: number) => {
-    const whole = height >= (partRef.current?.scrollHeight ?? 0);
-    const next = whole ? null : Math.round(height);
+    show(height);
+    const part = partRef.current;
+    // Few projects leave it more than was asked for.
+    const shown = part?.offsetHeight ?? 0;
+    const next = shown >= (part?.scrollHeight ?? 0) ? null : shown;
     show(next);
     props.onHeight(next);
   };
@@ -134,8 +142,10 @@ export function SidebarListParts(props: {
         ref={topPartRef}
         data-slot="scroll-area-viewport"
         data-sidebar-list-top=""
-        className="peer min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]"
-        style={topHeight === null ? undefined : { maxHeight: topHeight }}
+        data-top-height={topHeight === null ? undefined : ""}
+        // With a height of its own it still takes the room that the projects leave, up to its rows.
+        className="peer min-h-0 data-top-height:max-h-max data-top-height:grow-9999 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none]"
+        style={{ flexBasis: topBasis(topHeight) }}
       >
         <ul
           ref={props.topRef}
