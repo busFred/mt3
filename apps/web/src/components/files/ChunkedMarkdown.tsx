@@ -5,11 +5,21 @@ import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/
 import { isMarkdownFileLinkLabel } from "@t3tools/shared/markdownLinks";
 import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
 import type { Nodes, Root } from "hast";
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  type CSSProperties,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { createPortal } from "react-dom";
 
 import { markdownFileChips, type MarkdownLinkBase } from "~/components/chat/markdownFileChips";
 import { renderedMarkdownFragmentId } from "~/components/chat/markdownFragments";
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
+import { pageColumnsKey } from "~/components/chat/chatColumnsStore";
+import { PageColumnsSlotContext, usePageColumns } from "~/components/pageColumns/usePageColumns";
 import { Spinner } from "~/components/ui/spinner";
 import { type MarkdownFileLinkMeta, normalizeMarkdownLinkHrefKey } from "~/markdown-links";
 import { serverEnvironment } from "~/state/server";
@@ -21,6 +31,14 @@ import { createPositionMemory, previewPositionKey } from "./previewPosition";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 
 const ESTIMATED_LINE_PX = 24;
+const DRAW_DISTANCE_PX = 800;
+/** `px-6` of a piece, on each side. */
+const LANE_PADDING_PX = 24;
+
+const LIST_CONTENT_SELECTOR = ":scope > .legend-list-content-container";
+
+const mountedPieces = (content: HTMLElement) =>
+  content.querySelectorAll("[data-markdown-find-row]");
 
 /**
  * The text ChatMarkdown shows for `tree`, as find reads it from the DOM. Blocks are joined by
@@ -249,6 +267,30 @@ export function ChunkedMarkdown(props: {
     props.cwd,
     props.relativePath,
   );
+  const columnsSlot = use(PageColumnsSlotContext);
+  const [content, setContent] = useState<HTMLElement | null>(null);
+  const scroller = content?.parentElement ?? null;
+  /** The file whose list has gone to the saved place. */
+  const placedKey = useRef<string | null>(null);
+  const columns = usePageColumns({
+    pageKey: pageColumnsKey("file", positionKey),
+    follows: null,
+    scroller,
+    content,
+    flows: mountedPieces,
+    keepsPlace: false,
+    laneClassName: "w-4xl px-6 text-sm",
+    sidePadding: LANE_PADDING_PX,
+    keepsLane: true,
+    onLaid: (controller) => {
+      const first = controller.firstShown("[data-markdown-find-row]");
+      if (!first || placedKey.current !== positionKey) return;
+      const index = Number(first.part.dataset.markdownFindRow);
+      savedPositions.set(positionKey, { index, viewOffset: first.offset });
+    },
+  });
+  const { lane } = columns;
+  const laneWidth = lane?.width ?? columns.lineWidth;
   const saved = savedPositions.get(positionKey);
   // The list applies its initial index once, so wait for the saved piece to stream in.
   const awaitingSaved = props.loading && saved !== undefined && saved.index >= pieces.length;
@@ -278,6 +320,19 @@ export function ChunkedMarkdown(props: {
     return shown;
   };
 
+  /** Runs `then` with a piece, which the list first has to scroll to if it is not mounted. */
+  const withRow = (index: number, then: (row: HTMLElement) => void) => {
+    const run = () => {
+      const row = containerRef.current?.querySelector<HTMLElement>(
+        `[data-markdown-find-row="${index}"]`,
+      );
+      if (row) then(row);
+      return row !== null && row !== undefined;
+    };
+    if (run()) return;
+    void listRef.current?.scrollToIndex({ index, viewPosition: 0, animated: false }).then(run);
+  };
+
   const handleFragmentClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (
       event.defaultPrevented ||
@@ -301,20 +356,10 @@ export function ChunkedMarkdown(props: {
     event.preventDefault();
     event.stopPropagation();
     const { index, id } = destination;
-    const findMounted = () => {
-      const row = containerRef.current?.querySelector<HTMLElement>(
-        `[data-markdown-find-row="${index}"]`,
-      );
-      return row ? findScopedFragmentTarget(row, id) : null;
-    };
-    const mounted = findMounted();
-    if (mounted) {
-      mounted.scrollIntoView({ block: "start" });
-      return;
-    }
-    void listRef.current
-      ?.scrollToIndex({ index, viewPosition: 0, animated: false })
-      .then(() => findMounted()?.scrollIntoView({ block: "start" }));
+    withRow(index, (row) => {
+      const found = findScopedFragmentTarget(row, id);
+      if (found) columns.controller.scrollToElement(found);
+    });
   };
 
   const list = (
@@ -329,7 +374,18 @@ export function ChunkedMarkdown(props: {
         ownerDocument.addEventListener("copy", copyWholeFile);
         return () => ownerDocument.removeEventListener("copy", copyWholeFile);
       }}
-      className="flex min-h-0 flex-1 flex-col"
+      className="relative flex min-h-0 flex-1 flex-col"
+      style={
+        {
+          "--file-lane":
+            laneWidth === null ? "var(--container-4xl)" : `${laneWidth + 2 * LANE_PADDING_PX}px`,
+          // Variables, because the list does not render its rows anew for another width.
+          ...(lane && {
+            "--file-lane-start": `${lane.start}px`,
+            "--file-lane-width": "var(--file-lane)",
+          }),
+        } as CSSProperties
+      }
       onClickCapture={handleFragmentClickCapture}
       onKeyDown={selectRenderedContentOnSelectAll}
     >
@@ -344,9 +400,21 @@ export function ChunkedMarkdown(props: {
             viewOffset: saved.viewOffset,
           },
         })}
+        onReady={() => {
+          const place = savedPositions.get(positionKey);
+          if (columns.count === 1 || !place) {
+            placedKey.current = positionKey;
+            return;
+          }
+          withRow(place.index, (row) => {
+            columns.controller.showFirst(row, place.viewOffset);
+            placedKey.current = positionKey;
+          });
+        }}
         onScroll={() => {
           const list = listRef.current?.getState();
-          if (!list) return;
+          // Where the list is says nothing about the first column.
+          if (!list || columns.count > 1) return;
           savedPositions.set(positionKey, {
             index: list.start,
             viewOffset: list.positionAtIndex(list.start) - list.scroll,
@@ -359,7 +427,8 @@ export function ChunkedMarkdown(props: {
         estimatedItemSize={
           ((countLineBreaks(text) + 1) / Math.max(pieces.length, 1)) * ESTIMATED_LINE_PX
         }
-        drawDistance={800}
+        // The later columns show what is below the first one's foot.
+        drawDistance={DRAW_DISTANCE_PX + (columns.count - 1) * (scroller?.clientHeight ?? 0)}
         recycleItems={false}
         // Keyboard scrolling only moves the focused element, and clicks keep Select All inside
         // the preview; F6 and opening the file (from the tree too) land here.
@@ -368,10 +437,14 @@ export function ChunkedMarkdown(props: {
         data-workspace-focus-default
         data-file-content-focus
         className="h-full scrollbar-gutter-both outline-none"
-        contentContainerClassName="py-5"
+        contentContainerClassName="relative py-5"
         ListFooterComponent={props.loading ? spinner : null}
         renderItem={({ item, index }) => (
-          <div className="pb-5" data-markdown-find-row={index}>
+          <div
+            className="ms-(--file-lane-start) w-(--file-lane-width) pb-5"
+            data-columns-flow
+            data-markdown-find-row={index}
+          >
             {item.plainText === undefined ? (
               <FileMarkdownPreview
                 piece={item}
@@ -382,13 +455,29 @@ export function ChunkedMarkdown(props: {
                 onTaskListChange={props.onTaskListChange}
               />
             ) : (
-              <pre className="mx-auto max-w-4xl overflow-x-auto px-6 font-mono text-xs whitespace-pre">
+              <pre className="mx-auto max-w-(--file-lane) overflow-x-auto px-6 font-mono text-xs whitespace-pre">
                 {item.plainText}
               </pre>
             )}
           </div>
         )}
       />
+      {columnsSlot === undefined ? null : (
+        // Only a tab has a place for the button, so only a tab splits into columns.
+        <div
+          key={positionKey}
+          ref={(node) => {
+            // The list makes its scrolled box itself, and a new one for another file.
+            const list = node?.previousElementSibling;
+            if (list) setContent(list.querySelector<HTMLElement>(LIST_CONTENT_SELECTOR));
+          }}
+          className="absolute"
+        >
+          {columns.probe}
+        </div>
+      )}
+      {columns.notes}
+      {columnsSlot ? createPortal(columns.control, columnsSlot) : null}
     </div>
   );
 
@@ -399,6 +488,7 @@ export function ChunkedMarkdown(props: {
       rowCount={pieces.length}
       rowText={findText}
       loading={props.loading === true}
+      onPaint={columns.controller.paintHighlights}
       showRow={(row) =>
         listRef.current?.scrollToIndex({ index: row, viewPosition: 0, animated: false })
       }

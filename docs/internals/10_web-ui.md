@@ -184,6 +184,23 @@ A picture that people can enlarge takes `hoverPreviewProps`
 ([`hoverPreview.ts`](../../apps/web/src/components/media/hoverPreview.ts)); a click on the larger one is
 passed on to that element, so it must be the one that opens the viewer.
 
+### Page columns
+
+Update pages and rendered Markdown tabs take the same splits
+([`pageColumns/`](../../apps/web/src/components/pageColumns)), but not the clones: their text stays one
+document in a narrow lane, and a `translate` moves each block to its column. Selection, focus, find and
+screen readers so meet one text. CSS columns would jump by a line instead of scrolling, and would need
+the whole of a virtualized file.
+
+- Only a block that a split cuts has a copy, which is inert and has no ids. The original stands in the
+  column of the pointer or the focus, so a link works in both parts. The copy shows the selection and
+  find's marks through CSS highlights.
+- What only holds blocks carries `data-columns-flow`, or it moves as one block. A heading that is no
+  `h1` to `h6` carries `data-columns-heading`, and a line beside other blocks `data-columns-rule`.
+- The scroll position is not where the first column begins. Jumps go through `scrollToElement` and saved
+  places through `firstShown` and `showFirst`; `scrollIntoView` misses by up to a figure's height.
+- The Markdown list does not render its rows anew for another width, so that comes from variables.
+
 ## Justified text
 
 [`justifiedText/`](../../apps/web/src/components/chat/justifiedText) decides the line breaks of a

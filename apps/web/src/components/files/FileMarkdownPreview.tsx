@@ -53,7 +53,7 @@ export function FileMarkdownPreview(props: {
         imageBaseDir={fileMarkdownBaseDir(props.cwd, props.relativePath)}
         threadRef={props.threadRef}
         workspaceMutationId={props.workspaceMutationId}
-        className="mx-auto max-w-4xl px-6"
+        className="mx-auto max-w-(--file-lane) px-6"
         onTaskListChange={
           onTaskListChange &&
           (({ markerOffset, checked }) =>
