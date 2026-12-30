@@ -101,6 +101,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Links and files open in the browser you choose
 - What only agents wrote to each other is one gray box
 - Every message of the agent has its time
+- While an agent works, its work is folded to the newest message and step, or to one line; times stand in one column at the right
 - Beside a snapshot of an app, a message's other pictures are small too
 - Update pages and rendered Markdown files can stand in several columns, like the chat
 - Selecting text goes on from one column of a chat into the next

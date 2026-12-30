@@ -217,6 +217,14 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+it("reads a choice for running turns that only a newer version knows as the default", () => {
+  expect(decodeClientSettings({ whileWorking: "two-lines", wordWrap: false })).toMatchObject({
+    whileWorking: "newest-message",
+    wordWrap: false,
+  });
+  expect(decodeClientSettings({ whileWorking: "one-line" }).whileWorking).toBe("one-line");
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],

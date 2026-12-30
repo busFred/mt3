@@ -530,6 +530,24 @@ export type EffortDisplay = typeof EffortDisplay.Type;
 export const ToolCallVisibility = Schema.Literals(["showAll", "hideSuccessful", "hideAll", "zen"]);
 export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 
+/** What the chat shows of a turn that still runs, in the layout with tabs. */
+export const WhileWorking = Schema.Literals(["newest-message", "one-line", "everything"]);
+export type WhileWorking = typeof WhileWorking.Type;
+const DEFAULT_WHILE_WORKING: WhileWorking = "newest-message";
+const isWhileWorking = Schema.is(WhileWorking);
+
+/** A choice only a newer version knows reads as the default, or no setting could be read. */
+const SavedWhileWorking = Schema.Unknown.pipe(
+  Schema.decodeTo(
+    WhileWorking,
+    SchemaTransformation.transform({
+      decode: (value): WhileWorking => (isWhileWorking(value) ? value : DEFAULT_WHILE_WORKING),
+      encode: (value) => value,
+    }),
+  ),
+  Schema.withDecodingDefault(Effect.succeed(DEFAULT_WHILE_WORKING)),
+);
+
 /** What the open thread reads to a screen reader: turn status, the agent's in-between messages too, or every step. */
 export const ScreenReaderAnnouncements = Schema.Literals(["status", "messages", "everything"]);
 export type ScreenReaderAnnouncements = typeof ScreenReaderAnnouncements.Type;
@@ -883,6 +901,7 @@ export const ClientSettingsFields = Schema.Struct({
   toolCallVisibility: ToolCallVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
   ),
+  whileWorking: SavedWhileWorking,
   openThreadsAtLastUserMessage: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

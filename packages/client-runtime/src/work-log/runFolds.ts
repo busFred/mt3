@@ -37,6 +37,17 @@ export function toggleRunFold(folds: RunFolds, runId: RunId): RunFolds {
     : expandRunFold(folds, runId);
 }
 
+/**
+ * Opens or closes a fold that counts as several, such as a running turn with a steer in it.
+ * One open part means the whole is open.
+ */
+export function toggleRunFolds(folds: RunFolds, runIds: ReadonlyArray<RunId>): RunFolds {
+  const change = runIds.some((runId) => folds.expandedRunIds.has(runId))
+    ? collapseRunFold
+    : expandRunFold;
+  return runIds.reduce(change, folds);
+}
+
 /** An interrupted run opens its fold, and the next run closes it again. Folds the reader opened stay. */
 export function runFoldsAfterLatestRunChange(
   folds: RunFolds,

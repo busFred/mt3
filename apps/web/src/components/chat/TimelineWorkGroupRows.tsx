@@ -34,12 +34,14 @@ import {
   shouldFollowWorkGroupAppend,
   workEntryIsVisibleInGroup,
   type MessagesTimelineRow,
+  type WorkingStepRow,
 } from "./MessagesTimeline.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
 import { textDirection, type TextDirection } from "~/textDirection";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   TimelineRowCtx,
   TimelineRowActivityCtx,
@@ -49,7 +51,14 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
-import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
+import {
+  TimelineRowTimestamp,
+  ActivityShimmerOverlay,
+  WorkColumnTime,
+  WorkTimeColumnCtx,
+} from "./TimelineRowParts";
+import { useAssistantMessageText } from "../../state/entities";
+import { useLayoutMode } from "../../hooks/useSettings";
 import {
   failedToolIconClassName,
   toolIconAcceptsTint,
@@ -365,16 +374,21 @@ export function WorkDisclosure({
   onToggle,
   agents,
   label,
+  step,
 }: {
   expanded: boolean;
   loading?: boolean;
   onToggle: () => void;
   agents: Extract<TimelineRow, { kind: "turn-fold" }>["agents"];
   label: ReactNode;
+  /** What runs now, in the same line. */
+  step?: ReactNode;
 }) {
   const gt = useGT();
+  const arrowFirst = useLayoutMode() === "vscode";
   const count = agents?.running ?? 0;
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
+  const arrow = <Chevron className="size-3.5 shrink-0" />;
   return (
     <button
       type="button"
@@ -384,7 +398,8 @@ export function WorkDisclosure({
       aria-busy={loading}
       className="flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
     >
-      <span>
+      {arrowFirst ? arrow : null}
+      <span className={cn(step && "shrink-0")}>
         {label}
         {!expanded && count > 0 ? (
           <>
@@ -394,13 +409,67 @@ export function WorkDisclosure({
           </>
         ) : null}
       </span>
-      <Chevron className="size-3.5 shrink-0" />
+      {arrowFirst ? null : arrow}
+      {step}
     </button>
   );
 }
 
+/** The newest step of a running turn as one line of plain text. */
+function WorkingStepLine({ step }: { step: WorkingStepRow }) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const m = useMessages();
+  const { liveAnswerPreview, providerStartingLabel } = use(TimelineRowActivityCtx);
+  const streamedText = useAssistantMessageText(
+    step.kind === "message" && step.message.streaming ? ctx.threadRef : null,
+    step.kind === "message" ? step.projectedItem?.item.id : undefined,
+  );
+  if (step.kind === "work-live") return <WorkingToolLine step={step} />;
+  return (
+    <StepText>
+      {step.kind === "message"
+        ? liveThoughtLine(streamedText ?? step.message.text, sliceThoughtPreviewSource)
+        : thinkingLabel(step.label, providerStartingLabel, liveAnswerPreview, gt`Thinking`, m)}
+    </StepText>
+  );
+}
+
+function WorkingToolLine({ step }: { step: Extract<WorkingStepRow, { kind: "work-live" }> }) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const m = useMessages();
+  const { entry, active } = step;
+  const threadTarget = useThreadReadTarget(
+    entry,
+    ctx.activeThreadEnvironmentId,
+    ctx.threadRef !== null,
+  );
+  if (entry.itemType === "reasoning") {
+    const line = liveThoughtLine(entry.detail ?? "", sliceThoughtPreviewSource);
+    return <StepText>{line || (active ? gt`Thinking` : gt`Thought`)}</StepText>;
+  }
+  const label = liveWorkEntryLabel(entry, ctx.workspaceRoot, active, m, ctx.windowsHost);
+  return <StepText>{threadReadLabel(label, entry, threadTarget, m)?.text ?? label}</StepText>;
+}
+
+const StepText = ({ children }: { children: string }) => (
+  <span className="ms-1 min-w-0 flex-1 truncate text-start" dir={textDirection(children)}>
+    {children}
+  </span>
+);
+
+const thinkingLabel = (
+  own: string | undefined,
+  providerStarting: string | null,
+  answerPreview: string | null,
+  fallback: string,
+  m: MessageResolver,
+) => (providerStarting === null ? null : m(providerStarting)) ?? own ?? answerPreview ?? fallback;
+
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { onToggleWorkGroup } = use(TimelineRowCtx);
+  const { onToggleWorkGroup, onToggleRunningWork, timestampFormat } = use(TimelineRowCtx);
+  const vscodeLayout = useLayoutMode() === "vscode";
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
@@ -416,16 +485,42 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   ) : (
     <T>Working...</T>
   );
-  const agents = row.agents;
+  const shimmeringLabel = (
+    <span
+      ref={shimmer ? observeVisibleAnimation : undefined}
+      className="relative shrink-0 overflow-hidden whitespace-nowrap"
+    >
+      {label}
+      {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
+    </span>
+  );
+  const { agents, step } = row;
+  const fold = isPreparingWorktree ? undefined : row.fold;
+  const stepTime = step?.kind === "work-live" ? step.entry.createdAt : step?.createdAt;
+  const time = stepTime ?? row.createdAt;
   return (
-    <div className="border-b border-border/60 pb-2 pt-1 select-none">
+    <div
+      className={cn("border-b border-border/60 pb-2 pt-1 select-none", vscodeLayout && "pe-0.5")}
+    >
       <div
         className={cn(
           "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums",
-          agents ? "min-h-6 items-center" : "h-6 items-baseline px-1",
+          agents || fold
+            ? "min-h-6 items-center"
+            : vscodeLayout
+              ? "min-h-6 items-center px-1"
+              : "h-6 items-baseline px-1",
         )}
       >
-        {agents ? (
+        {fold ? (
+          <WorkDisclosure
+            label={shimmeringLabel}
+            expanded={fold.expanded}
+            agents={agents}
+            onToggle={() => onToggleRunningWork(row.id, fold)}
+            step={step && !shimmer ? <WorkingStepLine step={step} /> : undefined}
+          />
+        ) : agents ? (
           <WorkDisclosure
             label={label}
             expanded={agents.expanded}
@@ -433,16 +528,18 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
             onToggle={() => onToggleWorkGroup(agents.groupId, row.id)}
           />
         ) : (
-          <span
-            ref={shimmer ? observeVisibleAnimation : undefined}
-            className="relative shrink-0 overflow-hidden whitespace-nowrap"
-          >
-            {label}
-            {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
-          </span>
+          shimmeringLabel
         )}
         {backgroundWorktreeSetup ? (
           <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
+        ) : null}
+        {vscodeLayout && time !== null ? (
+          <TimelineRowTimestamp
+            createdAt={time}
+            timestampFormat={timestampFormat}
+            className="ms-auto"
+            alwaysVisible
+          />
         ) : null}
       </div>
     </div>
@@ -517,11 +614,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const label =
-    (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-    row.label ??
-    liveAnswerPreview ??
-    gt`Thinking`;
+  const label = thinkingLabel(row.label, providerStartingLabel, liveAnswerPreview, gt`Thinking`, m);
   const activity = (
     <LiveActivityRow
       label={label}
@@ -692,6 +785,7 @@ export function LiveWorkEntryTimelineRow({
   row: Extract<TimelineRow, { kind: "work-live" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const inTimeColumn = use(WorkTimeColumnCtx);
   const serverIcon = useMcpServerIcon(row.entry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
@@ -719,7 +813,7 @@ export function LiveWorkEntryTimelineRow({
       ? sliceThoughtPreviewSource(row.entry.detail ?? label)
       : null;
 
-  return (
+  const line = (
     <button
       type="button"
       className={cn(
@@ -793,6 +887,15 @@ export function LiveWorkEntryTimelineRow({
         active={row.active}
       />
     </button>
+  );
+  if (!inTimeColumn) return line;
+  return (
+    <div className="flex items-start gap-1.5 pe-0.5">
+      <div className="min-w-0 flex-1">{line}</div>
+      <div className="flex shrink-0 pt-0.5">
+        <WorkColumnTime createdAt={row.entry.createdAt} timestampFormat={ctx.timestampFormat} />
+      </div>
+    </div>
   );
 }
 

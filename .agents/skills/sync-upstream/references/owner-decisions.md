@@ -2056,12 +2056,30 @@ vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t 'b
 
 <!-- list: Chat | Every message of the agent has its time -->
 
-**2026-12-29: the time is under every message of the assistant,** also the ones in the middle of a turn. There it
-is only the time, in the space the row has anyway, without the row of buttons. Only in the VS Code-like layout.
-Expect three lines:
+**2026-12-29: every message of the assistant has its time,** also the ones in the middle of a turn. In the open
+work of a turn it stands in the column at the right (2026-12-30, the next entry). Elsewhere, such as a text an
+agent sent on purpose, it stands under the message, in the space the row has anyway, without the row of buttons.
+Only in the VS Code-like layout. Expect three lines:
 
 ```bash
 grep -n 'MidTurnMessageTime' apps/web/src/components/chat/TimelineAssistantRows.tsx
+```
+
+<!-- list: Chat | While an agent works, its work is folded to the newest message and step, or to one line; times stand in one column at the right -->
+
+**"the part eventually that will get folded into worked should also be folded by default when it is still working;
+howeve,r i should still be abl eto expand it when needed... and time stamp inside working/worked area should look
+better" (2026-12-30).** "Working for" folds as "Worked for" does, by the same rules (`turnFoldKeepsEntry`), so
+questions, approvals, errors and what was made for the owner stay in view. What stays of the rest: "let this be
+configurable in settings; default to B", the newest message and the running step. **While an agent works** in
+Settings > Look > Chat also has one line, and everything as upstream shows it. A part the owner opened stays open
+when the turn ends, because both folds have the same key. Times: "A: column at the right", on the first line of
+each text; the date stands in the heading only. The last answer keeps its row of buttons. A turn the owner stopped
+shows all of its work until the next one starts, as upstream does. Only in the VS Code-like layout. Expect all to pass:
+
+```bash
+vp test run apps/web/src/components/chat/MessagesTimeline.logic.test.ts -t 'fold of a running turn'
+(cd apps/web && vp test run --project browser src/components/chat/MessagesTimeline.browser.test.tsx -t 'folds a running turn|puts all times')
 ```
 
 <!-- list: Questions from agents | "_" at the right folds the card -->

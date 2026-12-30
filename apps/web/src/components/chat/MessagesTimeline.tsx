@@ -29,7 +29,7 @@ import {
   expandRunFold,
   INITIAL_RUN_FOLDS,
   runFoldsAfterLatestRunChange,
-  toggleRunFold,
+  toggleRunFolds,
 } from "@t3tools/client-runtime/work-log/run-folds";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
@@ -129,7 +129,9 @@ import {
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
+  closedFoldRunId,
   type MessagesTimelineRow,
+  type RunningWorkFold,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
 import type { ThreadFindMatch } from "./threadFind";
@@ -149,7 +151,11 @@ import {
 } from "./timelineRowContext";
 import { threadLinkOrigins } from "./MarkdownThreadLink";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
-import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
+import {
+  TimelineRowTimestamp,
+  ActivityShimmerOverlay,
+  WorkTimeColumnCtx,
+} from "./TimelineRowParts";
 import {
   WorkGroupSection,
   WorkingTimelineRow,
@@ -670,9 +676,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   // Turn and attempt folds reveal later rows rather than growing their own row.
-  const onToggleTurnFold = (runId: RunId) => {
+  const onToggleTurnFold = (runId: RunId, joinedRunIds: ReadonlyArray<RunId> = []) => {
     preserveDisclosurePosition(`turn-fold:${runId}`);
-    setRunFolds((folds) => toggleRunFold(folds, runId));
+    setRunFolds((folds) => toggleRunFolds(folds, [runId, ...joinedRunIds]));
+  };
+  const onToggleRunningWork = (rowId: string, fold: RunningWorkFold) => {
+    // The next step must not pull what was just opened from under the pointer.
+    if (!fold.expanded) viewportRef.current?.navigate({ releasesFollow: true });
+    preserveDisclosurePosition(rowId, true);
+    setRunFolds((folds) => toggleRunFolds(folds, fold.runIds));
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
     preserveDisclosurePosition(anchorKey, true);
@@ -738,6 +750,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
+  const preferredWhileWorking = useClientSettings((settings) => settings.whileWorking);
+  const whileWorking = vscodeLayout ? preferredWhileWorking : undefined;
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -755,6 +769,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           runlessWorkActive,
           toolCallVisibility,
           revealedMessageId,
+          whileWorking,
         },
         m,
       )
@@ -801,6 +816,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           runlessWorkActive,
           toolCallVisibility,
           revealedMessageId,
+          whileWorking,
         },
         m,
       )
@@ -869,7 +885,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     worktreeSetup,
     toolCallVisibility,
     revealedMessageId,
+    whileWorking,
   });
+  // A steer or a restarted run adds a fold to the turn. It joins as open as the rest is.
+  const runningFold = isWorking
+    ? rawRows.findLast((row) => row.kind === "working")?.fold
+    : undefined;
+  if (
+    runningFold?.expanded &&
+    runningFold.runIds.some((id) => !paintedRunFolds.expandedRunIds.has(id))
+  ) {
+    setRunFolds(runningFold.runIds.reduce(expandRunFold, paintedRunFolds));
+  }
   const shownRows = vscodeLayout
     ? foldAgentTurns({
         rows: rawRows,
@@ -1270,7 +1297,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     historyControls?.gaps,
     rows,
     timelineRowHistoryEndOrdinal,
-    (row) => (row.kind === "turn-fold" && !row.expanded ? row.runId : undefined),
+    closedFoldRunId,
   );
   const historyAutoLoadSuppressed =
     restoringThreadPosition ||
@@ -1678,6 +1705,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         runlessWorkActive,
         toolCallVisibility,
         revealedMessageId,
+        whileWorking,
       };
       const runId = timelineTurnFoldRunIdsByEntryId(foldInput, m).get(entry.id);
       const openedFolds = runId ? expandRunFold(runFolds, runId) : runFolds;
@@ -1748,6 +1776,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     workflowOpening,
     onForkFromRun,
     onToggleTurnFold,
+    onToggleRunningWork,
     onToggleAttemptFold,
     onToggleAgentTurns,
     onToggleWorkGroup,
@@ -1957,6 +1986,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isWorking,
     runlessWorkActive,
     toolCallVisibility,
+    whileWorking,
     rows,
     contentInsetEndAdjustment,
   });
@@ -2506,16 +2536,18 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                 : "standalone"
           }
         >
-          {row.kind === "work" ? (
-            <WorkGroupSection
-              anchorKey={row.id}
-              groupedEntries={row.groupedEntries}
-              isExpandedToolGroup={row.isExpandedToolGroup}
-              displayLabel={row.displayLabel}
-            />
-          ) : null}
-          {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
-          {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+          <WorkTimeColumnCtx value={row.inWork === true}>
+            {row.kind === "work" ? (
+              <WorkGroupSection
+                anchorKey={row.id}
+                groupedEntries={row.groupedEntries}
+                isExpandedToolGroup={row.isExpandedToolGroup}
+                displayLabel={row.displayLabel}
+              />
+            ) : null}
+            {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
+            {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+          </WorkTimeColumnCtx>
           {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
         </WorkLogBlock>
       ) : null}
@@ -2700,8 +2732,9 @@ function WorkHistorySkeleton() {
 function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
   const ctx = use(TimelineRowCtx);
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
-    ctx.onToggleTurnFold(row.runId),
+    ctx.onToggleTurnFold(row.runId, row.joinedRunIds),
   );
+  const vscodeLayout = useLayoutMode() === "vscode";
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
@@ -2717,6 +2750,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           createdAt={row.createdAt}
           timestampFormat={ctx.timestampFormat}
           className="ms-auto"
+          alwaysVisible={vscodeLayout}
         />
       </div>
       {loading ? <WorkHistorySkeleton /> : null}

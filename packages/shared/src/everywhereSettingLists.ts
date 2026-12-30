@@ -255,6 +255,7 @@ export const CLIENT_SETTING_TRAVEL = {
   boringSidebarMultilineRows: "shared",
   threadPopoutWindowsEnabled: "shared",
   toolCallVisibility: "shared",
+  whileWorking: "shared",
   openThreadsAtLastUserMessage: "shared",
   screenReaderAnnouncements: "shared",
   screenReaderWindowTitle: "shared",

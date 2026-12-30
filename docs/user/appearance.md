@@ -127,6 +127,15 @@ On web and desktop, a wide chat can show its messages in columns, like a newspap
 
 Git-backed projects show branch and worktree controls below the composer before the first message. The VS Code-like layout keeps them visible after the thread starts.
 
+## While an agent works
+
+In the VS Code-like layout the chat shows only the newest message of a working agent and the step that runs now. The work before that is folded under **Working for**.
+
+- Click **Working for** to see all of it, and again to fold it. What you opened stays open when the agent is done and the line says **Worked for**.
+- Questions, approvals, errors, plans, and texts, pictures and pages an agent shows you on purpose always stay visible.
+- **Settings → Look → Chat → While an agent works** also has **One line**, which shows only the newest step beside **Working for**, and **Everything**.
+- In the opened part every line has its time at the right. The date stands in the heading; rest the mouse on a time for the full date.
+
 ## Pinned messages
 
 In the VS Code-like layout you can pin a message and go back to it with one click.

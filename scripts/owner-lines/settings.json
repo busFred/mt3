@@ -76,6 +76,7 @@
   "look-chat/screen-reader-window-title",
   "look-chat/tool-call-visibility",
   "look-chat/update-page-click",
+  "look-chat/while-working",
   "look-files/default-diff-file-state",
   "look-files/diff-layout",
   "look-files/hide-whitespace-changes",

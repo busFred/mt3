@@ -16,6 +16,7 @@ import type {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import * as DateTime from "effect/DateTime";
+import { mSource } from "gt-react";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
@@ -36,6 +37,7 @@ import {
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
   type MessagesTimelineRow,
+  timelineTurnFoldRunIdsByEntryId,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
@@ -4322,6 +4324,253 @@ describe("deferredTurn anchors under toolCallVisibility", () => {
         toolCallVisibility,
       });
       expect(legacyCollapsed.some((row) => row.kind === "turn-fold")).toBe(false);
+    },
+  );
+});
+
+describe("the fold of a running turn", () => {
+  const run = RunId.make("run");
+  const at = (second: number) => `2026-12-30T10:00:${String(second).padStart(2, "0")}.000Z`;
+  const chat = (
+    id: string,
+    second: number,
+    fields: Partial<Extract<TimelineEntry, { kind: "message" }>["message"]> = {},
+  ): TimelineEntry => ({
+    id,
+    kind: "message",
+    createdAt: at(second),
+    message: {
+      id: MessageId.make(id),
+      role: "assistant",
+      text: `Text of ${id}`,
+      runId: run,
+      createdAt: at(second),
+      updatedAt: at(second),
+      streaming: false,
+      ...fields,
+    },
+  });
+  const step = (id: string, second: number, fields: Partial<WorkLogEntry> = {}): TimelineEntry => ({
+    id,
+    kind: "work",
+    createdAt: at(second),
+    entry: {
+      id,
+      createdAt: at(second),
+      runId: run,
+      label: id,
+      tone: "tool",
+      itemType: "command_execution",
+      toolLifecycleStatus: "completed",
+      ...fields,
+    },
+  });
+  const entries: TimelineEntry[] = [
+    chat("prompt", 0, { role: "user", inputIntent: "turn_start" }),
+    chat("first", 1),
+    step("read", 2),
+    step("failure", 3, {
+      itemType: "error",
+      toolLifecycleStatus: "failed",
+      projectedItem: {
+        item: { type: "error", status: "failed", parentItemId: null, runId: run },
+      } as never,
+    }),
+    step("question", 4, { questionAnswer: { answers: {} } as never }),
+    { id: "sent", kind: "sent-message", createdAt: at(5), runId: run, text: "For you" } as never,
+    chat("steer", 6, { role: "user", inputIntent: "steer" }),
+    chat("second", 7),
+    step("test", 8, { toolLifecycleStatus: "inProgress" }),
+  ];
+  const beforeTest = entries.slice(0, -1);
+  const ended = [...beforeTest, step("test", 8), chat("answer", 9)];
+  type Options = Partial<Parameters<typeof deriveMessagesTimelineRows>[0]>;
+  const derive = (timelineEntries: ReadonlyArray<TimelineEntry>, options: Options = {}) =>
+    deriveMessagesTimelineRows({
+      timelineEntries,
+      latestRun: { runId: run, status: "running", startedAt: at(0), completedAt: null },
+      runningRunId: run,
+      isWorking: true,
+      activeTurnStartedAt: at(0),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      whileWorking: "newest-message",
+      ...options,
+    });
+  const done: Options = {
+    latestRun: { runId: run, status: "completed", startedAt: at(0), completedAt: at(9) },
+    runningRunId: null,
+    isWorking: false,
+  };
+  const ids = (rows: ReadonlyArray<MessagesTimelineRow>) => rows.map((row) => row.id);
+  const headingOf = (rows: ReadonlyArray<MessagesTimelineRow>) =>
+    rows.find((row) => row.kind === "working");
+  const openRuns = () => new Set(headingOf(derive(entries))?.fold?.runIds);
+  const heading = "working-indicator-row";
+  const live = "live-activity-row";
+  const kept = ["failure", "question", "sent", "steer"];
+
+  it("shows the newest message and the running step, and keeps what the finished turn keeps", () => {
+    expect(ids(derive(entries))).toEqual(["prompt", heading, ...kept, "second", live]);
+    const next = [...beforeTest, step("test", 8), chat("third", 9, { streaming: true })];
+    expect(ids(derive(next))).toEqual(["prompt", heading, ...kept, "third"]);
+    expect(ids(derive(ended, done)).filter((id) => !id.startsWith("turn-fold"))).toEqual([
+      "prompt",
+      ...kept,
+      "answer",
+    ]);
+  });
+
+  it("shows one line, or everything", () => {
+    const line = derive(entries, { whileWorking: "one-line" });
+    expect(ids(line)).toEqual(["prompt", heading, ...kept]);
+    expect(headingOf(line)?.step).toMatchObject({ kind: "work-live", entry: { id: "test" } });
+    const talking = [...beforeTest, chat("third", 9, { streaming: true })];
+    expect(headingOf(derive(talking, { whileWorking: "one-line" }))?.step).toMatchObject({
+      kind: "message",
+      id: "third",
+    });
+
+    const upstream = derive(entries, { whileWorking: undefined });
+    expect(ids(upstream)).toEqual(expect.arrayContaining(["first", "second"]));
+    expect(headingOf(upstream)?.fold).toBeUndefined();
+    expect(upstream.some((row) => row.inWork)).toBe(false);
+    expect(ids(derive(entries, { whileWorking: "everything" }))).toEqual(ids(upstream));
+  });
+
+  it("opens to all rows, and stays open when the turn ends", () => {
+    const expandedRunIds = openRuns();
+    // Search, links and pins open the fold with this key.
+    const foldKeys = timelineTurnFoldRunIdsByEntryId(
+      { timelineEntries: entries, isWorking: true, runningRunId: run, whileWorking: "one-line" },
+      mSource,
+    );
+    expect(expandedRunIds).toContain(foldKeys.get("first"));
+    expect(ids(derive(entries, { expandedRunIds }))).toEqual(
+      ids(derive(entries, { whileWorking: undefined })),
+    );
+    const finished = derive(ended, { ...done, expandedRunIds });
+    expect(finished.flatMap((row) => (row.kind === "turn-fold" ? [row.expanded] : []))).toEqual([
+      true,
+      true,
+    ]);
+    expect(ids(finished)).toEqual(expect.arrayContaining(["first", "second", "answer"]));
+  });
+
+  it("stays open when a helper's result turn joins the turn that started the helper", () => {
+    const wake = RunId.make("wake");
+    const helper = {
+      id: "helper",
+      kind: "event",
+      createdAt: at(2),
+      projectedItem: {
+        item: {
+          id: TurnItemId.make("helper"),
+          type: "subagent",
+          subagentId: "task",
+          status: "completed",
+          origin: "app_owned",
+          runId: run,
+        },
+      },
+    } as never;
+    const result = step("result", 5, {
+      runId: wake,
+      itemType: "notification",
+      projectedItem: {
+        item: {
+          type: "notification",
+          runId: wake,
+          outcome: "completed",
+          source: { kind: "delegated_task", taskIds: ["task"] },
+        },
+      } as never,
+    });
+    const turns = [
+      ...entries.slice(0, 3),
+      helper,
+      chat("waiting", 4),
+      result,
+      chat("reading", 6, { runId: wake }),
+      step("check", 7, { runId: wake }),
+      chat("all done", 8, { runId: wake }),
+    ];
+    const finished = derive(turns, {
+      ...done,
+      latestRun: { runId: wake, status: "completed", startedAt: at(5), completedAt: at(8) },
+      expandedRunIds: new Set([wake]),
+    });
+    expect(finished.filter((row) => row.kind === "turn-fold")).toMatchObject([
+      { runId: run, joinedRunIds: [wake], expanded: true },
+    ]);
+    expect(ids(finished)).toContain("reading");
+  });
+
+  it("puts the times of open work in the column, but not that of the answer", () => {
+    const inWork = (rows: ReadonlyArray<MessagesTimelineRow>) =>
+      ids(rows.filter((row) => row.inWork));
+    const expandedRunIds = openRuns();
+    expect(inWork(derive(entries))).toEqual(["second", live]);
+    expect(inWork(derive(entries, { expandedRunIds }))).toEqual([
+      "first",
+      "read",
+      "failure",
+      "question",
+      "sent",
+      "second",
+      live,
+    ]);
+    expect(inWork(derive(ended, done))).toEqual([]);
+    const finished = inWork(derive(ended, { ...done, expandedRunIds }));
+    expect(finished).toContain("first");
+    expect(finished).not.toContain("answer");
+  });
+
+  it("keeps the heading above work that a helper's report came into", () => {
+    const report = step("report", 5, {
+      itemType: "notification",
+      projectedItem: {
+        item: {
+          type: "notification",
+          runId: run,
+          outcome: "completed",
+          source: { kind: "delegated_task", taskIds: [NodeId.make("task")] },
+        },
+      } as never,
+    });
+    const rows = derive([...entries.slice(0, 3), report, ...entries.slice(-2)]);
+    expect(ids(rows)).toEqual(["prompt", heading, "report", "second", live]);
+  });
+
+  it.each(["newest-message", "one-line"] as const)(
+    "patches one row while only the text of the newest message grows (%s)",
+    (whileWorking) => {
+      const project = (
+        text: string,
+        previous?: ReturnType<typeof deriveMessagesTimelineRowsWithState>,
+      ) =>
+        deriveMessagesTimelineRowsWithState(
+          {
+            timelineEntries: [...beforeTest, chat("third", 9, { streaming: true, text })],
+            latestRun: null,
+            runningRunId: run,
+            isWorking: true,
+            turnDiffSummaries: [],
+            supportsConversationRollback: false,
+            whileWorking,
+          },
+          previous,
+        );
+      // The same entries but for the text, as the store hands them over.
+      const before = project("One");
+      const after = project("One two", before);
+      expect(after.rows.filter((row, index) => row !== before.rows[index])).toHaveLength(1);
+      const newest = after.rows.flatMap((row) =>
+        row.kind === "working" && row.step ? [row.step] : [row],
+      );
+      expect(newest.find((row) => row.id === "third")).toMatchObject({
+        message: { text: "One two" },
+      });
     },
   );
 });

@@ -1,9 +1,10 @@
 import { useMessages } from "gt-react";
 import { useLayoutEffect } from "react";
 import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import type { ToolCallVisibility, WhileWorking } from "@t3tools/contracts/settings";
 import type { TimelineEntry } from "../../session-logic";
 import {
+  closedFoldRunId,
   timelineTurnFoldRunIdsByEntryId,
   type MessagesTimelineRow,
   type TimelineLatestRun,
@@ -26,6 +27,7 @@ export function useThreadFindPositionReader({
   isWorking,
   runlessWorkActive,
   toolCallVisibility,
+  whileWorking,
   rows,
   contentInsetEndAdjustment,
 }: {
@@ -39,6 +41,7 @@ export function useThreadFindPositionReader({
   readonly isWorking: boolean;
   readonly runlessWorkActive: boolean;
   readonly toolCallVisibility: ToolCallVisibility;
+  readonly whileWorking: WhileWorking | undefined;
   readonly rows: MessagesTimelineRow[];
   readonly contentInsetEndAdjustment: number;
 }) {
@@ -59,6 +62,7 @@ export function useThreadFindPositionReader({
             isWorking,
             runlessWorkActive,
             toolCallVisibility,
+            whileWorking,
           },
           m,
         );
@@ -74,7 +78,13 @@ export function useThreadFindPositionReader({
           let folded: TimelineEntry | undefined;
           for (const row of rows.slice(Math.max(0, rowIndex))) {
             const closedAgentTurns = row.kind === "agent-turns" && !row.expanded;
-            if (row.kind !== "turn-fold" && row.kind !== "attempt-fold" && !closedAgentTurns) {
+            const closedRunningWork = row.kind === "working" && row.fold?.expanded === false;
+            if (
+              row.kind !== "turn-fold" &&
+              row.kind !== "attempt-fold" &&
+              !closedAgentTurns &&
+              !closedRunningWork
+            ) {
               const entry = entryById.get(row.id);
               if (entry && (entry.kind === "message" || entry.kind === "proposed-plan"))
                 return earlier(folded, entry).id;
@@ -82,7 +92,7 @@ export function useThreadFindPositionReader({
             }
             const entry = timelineEntries.find((entry) => {
               const runId =
-                row.kind === "turn-fold"
+                row.kind === "turn-fold" || row.kind === "working"
                   ? foldRunIds.get(entry.id)
                   : entry.kind === "message"
                     ? entry.message.runId
@@ -92,7 +102,7 @@ export function useThreadFindPositionReader({
               const inRow =
                 row.kind === "agent-turns"
                   ? row.runIds.some((each) => each === timelineEntryRunId(entry))
-                  : runId === row.runId;
+                  : runId === (row.kind === "working" ? closedFoldRunId(row) : row.runId);
               return (
                 inRow &&
                 (entry.kind === "proposed-plan" ||
@@ -123,5 +133,6 @@ export function useThreadFindPositionReader({
     timelineEntries,
     timelineViewportElement,
     toolCallVisibility,
+    whileWorking,
   ]);
 }

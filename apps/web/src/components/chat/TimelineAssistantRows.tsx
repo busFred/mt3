@@ -50,7 +50,7 @@ import {
   type TimelineRow,
   type TimelineRowSharedState,
 } from "./timelineRowContext";
-import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading, WorkColumnTime } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useTimelinePagePlace } from "./TimelineColumns";
 import { TimelineMovableSlot } from "./timelineMovables";
@@ -76,8 +76,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     figuresEnabled && !row.message.streaming && mayHoldFigure(text) ? { text, runId } : null;
 
   return (
-    <>
-      <div className="relative min-w-0 px-1 py-0.5">
+    <div className={cn(row.inWork && workMessageClassName)}>
+      <div className="relative min-w-0 flex-1 px-1 py-0.5">
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
           data-thread-find-text="true"
@@ -159,6 +159,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           </div>
         ) : null}
         {vscodeLayout &&
+        !row.inWork &&
         !row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         !row.message.streaming &&
@@ -175,7 +176,23 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           />
         ) : null}
       </div>
-    </>
+      {row.inWork ? (
+        <MessageColumnTime
+          at={row.message.streaming || emptyResponse ? null : row.message.updatedAt}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const workMessageClassName = "flex gap-2 pe-0.5";
+
+function MessageColumnTime({ at }: { readonly at: string | null }) {
+  const { timestampFormat } = use(TimelineRowCtx);
+  return (
+    <div className="flex shrink-0 items-start pt-0.5">
+      <WorkColumnTime createdAt={at} timestampFormat={timestampFormat} />
+    </div>
   );
 }
 
@@ -208,8 +225,8 @@ export function SentMessageTimelineRow({
   const ctx = use(TimelineRowCtx);
   const vscodeLayout = useLayoutMode() === "vscode";
 
-  return (
-    <div className="min-w-0 px-1 py-0.5">
+  const message = (
+    <div className="min-w-0 flex-1 px-1 py-0.5">
       <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
       {/* Sent messages have no message id; citations name their turn item instead. */}
       <AssistantCitationSource
@@ -232,7 +249,13 @@ export function SentMessageTimelineRow({
           onImageExpand={ctx.onImageExpand}
         />
       </AssistantCitationSource>
-      {vscodeLayout ? <MidTurnMessageTime at={row.createdAt} /> : null}
+      {vscodeLayout && !row.inWork ? <MidTurnMessageTime at={row.createdAt} /> : null}
+    </div>
+  );
+  return (
+    <div className={cn(row.inWork && workMessageClassName)}>
+      {message}
+      {row.inWork ? <MessageColumnTime at={row.createdAt} /> : null}
     </div>
   );
 }

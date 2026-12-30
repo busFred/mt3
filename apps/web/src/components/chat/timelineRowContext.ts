@@ -33,7 +33,11 @@ import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePre
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { AssistantCitationTarget } from "./AssistantCitationSource";
 import type { TimelineColumnsController } from "./timelineColumnsController";
-import type { MessagesTimelineRow, WorkGroupScrollAnchor } from "./MessagesTimeline.logic";
+import type {
+  MessagesTimelineRow,
+  RunningWorkFold,
+  WorkGroupScrollAnchor,
+} from "./MessagesTimeline.logic";
 import type { TurnItemDetailSource } from "../../state/queries";
 import type { HandoffTimelineRun } from "./V2LifecycleRow";
 import type { TimelineMovables } from "./timelineMovables";
@@ -119,7 +123,8 @@ export interface TimelineRowSharedState {
   onForkFromRun:
     | ((input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => Promise<void>)
     | undefined;
-  onToggleTurnFold: (runId: RunId) => void;
+  onToggleTurnFold: (runId: RunId, joinedRunIds?: ReadonlyArray<RunId>) => void;
+  onToggleRunningWork: (rowId: string, fold: RunningWorkFold) => void;
   onToggleAttemptFold: (attemptId: RunAttemptId) => void;
   onToggleAgentTurns: (row: AgentTurnsRow) => void;
   onFileOpen: (attachment: ChatFileAttachment) => void;

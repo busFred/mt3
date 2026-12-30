@@ -329,6 +329,17 @@ export const LOOK_GROUP = {
               differs: "computer",
             },
             {
+              id: "while-working",
+              name: msg("While an agent works"),
+              help: msg(
+                "What the chat shows of the work before it is done. A click on Working for opens all of it.",
+              ),
+              differs: "computer",
+              keywords: [
+                msg("fold collapse running steps progress worked newest message one line"),
+              ],
+            },
+            {
               id: "open-threads-at-last-user-message",
               name: msg("Open at your last message"),
               help: msg("Shows your last message on top instead of jumping to the end."),

@@ -973,6 +973,7 @@ const shareableClientSettings = Struct.pick(ClientSettingsFields.fields, [
   "timestampFormat",
   "toolCallVisibility",
   "usageLimitsShowUsed",
+  "whileWorking",
   "wordWrap",
 ]);
 const sharedClientValueChecks = new Map(

@@ -50,6 +50,17 @@ export default function LookChat() {
             { value: "zen", label: gt`Final answers only` },
           ]}
         />
+        {hasTabs ? (
+          <SelectRow
+            id="while-working"
+            setting="whileWorking"
+            options={[
+              { value: "newest-message", label: gt`Newest message` },
+              { value: "one-line", label: gt`One line` },
+              { value: "everything", label: gt`Everything` },
+            ]}
+          />
+        ) : null}
         <SwitchRow id="open-threads-at-last-user-message" setting="openThreadsAtLastUserMessage" />
         <SwitchRow id="justified-text" setting="justifiedText" />
         <SwitchRow id="math-rendering" setting="mathRenderingEnabled" />

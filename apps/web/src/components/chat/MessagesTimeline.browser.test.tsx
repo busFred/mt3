@@ -576,6 +576,125 @@ describe("MessagesTimeline work rows", () => {
     expect(screen.text()).toContain("Interim findings");
   });
 
+  it("folds a running turn to its newest message and step, and keeps open what the reader opened", async () => {
+    setup();
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
+    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    const runId = RunId.make("running");
+    const props = { ...baseProps(), activeTurnStartedAt: CREATED_AT };
+    const running = {
+      isWorking: true,
+      runningRunId: runId,
+      latestRun: { runId, status: "running" as const, startedAt: CREATED_AT, completedAt: null },
+    };
+    const reply = (name: string) =>
+      message(`${name} message`, { role: "assistant", runId }, `reply-${name}`);
+    const step = (name: string, toolLifecycleStatus: string) =>
+      work(`step-${name}`, {
+        runId,
+        label: `Step ${name}`,
+        tone: "tool",
+        itemType: "command_execution",
+        toolLifecycleStatus,
+      });
+    const entries = [
+      message("Earlier\n\n".repeat(60), {}, "earlier"),
+      message("Do it", { runId, inputIntent: "turn_start" }, "prompt"),
+      reply("First"),
+      step("one", "completed"),
+      reply("Second"),
+      step("two", "inProgress"),
+    ];
+    const timeline = (timelineEntries: Entry[], state: Partial<TimelineProps> = running) => (
+      <MessagesTimeline {...props} {...state} timelineEntries={timelineEntries} />
+    );
+    await using screen = await renderElement(timeline(entries));
+    const heading = page.getByRole("button", { name: /^Working for/ });
+    await expect.element(heading).toHaveAttribute("aria-expanded", "false");
+    await expect.element(page.getByText("Second message")).toBeVisible();
+    expect(screen.text()).not.toContain("First message");
+
+    const third = [...entries.slice(0, -1), step("two", "completed"), reply("Third")];
+    await screen.rerender(timeline(third));
+    await expect.element(page.getByText("Third message")).toBeVisible();
+    expect(screen.text()).not.toContain("Second message");
+
+    const top = () => heading.element().getBoundingClientRect().top;
+    const before = top();
+    await heading.click();
+    await expect.element(page.getByText("First message")).toBeVisible();
+    await vi.waitFor(() => expect(Math.abs(top() - before)).toBeLessThan(2));
+    const fourth = [...third, step("three", "completed"), reply("Fourth")];
+    await screen.rerender(timeline(fourth));
+    await expect.element(page.getByText("Fourth message")).toBeInTheDocument();
+    await expect.element(page.getByText("First message")).toBeVisible();
+    expect(Math.abs(top() - before)).toBeLessThan(2);
+
+    const done = {
+      isWorking: false,
+      runningRunId: null,
+      latestRun: {
+        runId,
+        status: "completed" as const,
+        startedAt: CREATED_AT,
+        completedAt: CREATED_AT,
+      },
+    };
+    await screen.rerender(timeline(fourth, done));
+    const worked = page.getByRole("button", { name: /^Worked for/ });
+    await expect.element(worked).toHaveAttribute("aria-expanded", "true");
+    await worked.click();
+    await expect.element(page.getByText("First message")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Fourth message")).toBeVisible();
+  });
+
+  it("puts all times of open work in one column, each at the first line of its text", async () => {
+    setup();
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
+    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    const runId = RunId.make("timed");
+    const step = (id: string) =>
+      work(id, { runId, label: `Ran ${id}`, tone: "tool", itemType: "command_execution" });
+    await using screen = await renderTimeline(
+      [
+        message("Do it", { runId, inputIntent: "turn_start" }, "prompt"),
+        message("A long line of words. ".repeat(30), { role: "assistant", runId }, "long"),
+        step("one"),
+        step("two"),
+        message("Short", { role: "assistant", runId }, "short"),
+        step("three"),
+        message("Done", { role: "assistant", runId }, "answer"),
+      ],
+      {
+        latestRun: { runId, status: "completed", startedAt: CREATED_AT, completedAt: CREATED_AT },
+        timestampFormat: { time: "24-hour", date: "locale" },
+      },
+    );
+    const row = (id: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-timeline-row-id="${id}"]`)!;
+    await click(screen.button(/^Worked for/));
+    await vi.waitFor(() => expect(row("work-toggle:one")).not.toBeNull());
+    await click(screen.button("Ran 2 commands"));
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll("[data-work-time]")).toHaveLength(6),
+    );
+    const times = [...screen.container.querySelectorAll<HTMLElement>("[data-work-time]")];
+    const heading = row(`turn-fold:${runId}`).querySelector<HTMLElement>(".tabular-nums.text-xs")!;
+    const right = heading.getBoundingClientRect().right;
+    for (const time of times) {
+      expect(time.textContent).toMatch(/^\d\d:\d\d$/);
+      expect(Math.abs(time.getBoundingClientRect().right - right)).toBeLessThan(1);
+    }
+    expect(heading.textContent).not.toMatch(/^\d\d:\d\d$/);
+    const long = row("entry-long");
+    const words = long.querySelector("p")!;
+    const time = long.querySelector("[data-work-time]")!.getBoundingClientRect();
+    expect(words.getBoundingClientRect().right).toBeLessThan(time.left);
+    expect(words.getBoundingClientRect().height).toBeGreaterThan(time.height * 2);
+    expect(Math.abs(words.getBoundingClientRect().top - time.top)).toBeLessThan(2);
+    expect(row("entry-answer").querySelector("[data-work-time]")).toBeNull();
+  });
+
   it("goes to a pinned message inside a folded turn", async () => {
     const runId = RunId.make("folded-run");
     const settled = { startedAt: CREATED_AT, completedAt: CREATED_AT };

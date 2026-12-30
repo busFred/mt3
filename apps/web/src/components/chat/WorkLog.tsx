@@ -9,7 +9,7 @@ import {
 } from "react";
 import { cn } from "../../lib/utils";
 
-const GroupedRows = createContext(false);
+export const GroupedRows = createContext(false);
 
 /** Groups may span virtualized timeline items. Each part owns its trailing space. */
 export function WorkLogBlock({
