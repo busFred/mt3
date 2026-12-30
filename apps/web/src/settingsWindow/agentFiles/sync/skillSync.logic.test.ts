@@ -4,6 +4,7 @@ import type { SkillSyncAsk, SkillSyncCopy } from "@t3tools/contracts/skillSync";
 import { expect, it } from "vite-plus/test";
 
 import {
+  errorOf,
   isOnNow,
   isSameOn,
   needsOf,
@@ -38,15 +39,12 @@ const memoryOf = (
   ...NOTHING_SYNCED,
   onFor: repository,
   wanted: {
-    marketplace: PluginName.make("tools"),
     repository,
-    address: "example.com/tools",
     commit,
     plugins: [
       {
         name: alpha,
         version: "1.1.0",
-        folder: "plugins/alpha",
         tree: commit,
         skills: [],
         agents: ["claude", "codex", "muse"],
@@ -59,11 +57,9 @@ const memoryOf = (
       id,
       {
         checkedAt: 1,
-        error: null,
         state: {
           about: `${repository} ${commit}`,
-          head: commit,
-          needsPack: false,
+          needs: [],
           error: null,
           copies,
           asks,
@@ -76,7 +72,7 @@ const memoryOf = (
 it("sends an answer only to the machines its line is about", () => {
   const asks: ReadonlyArray<SkillSyncAsk> = [
     { kind: "left", name: "gone", question: "left" },
-    { kind: "rewritten", name: "~/.agents/tools", question: "rewritten" },
+    { kind: "changedOld", name: "alpha", question: "old" },
     { kind: "changed", name: "alpha", question: "changed" },
   ];
   const memory = memoryOf({ desk: { copies: [], asks }, laptop: { copies: [], asks } });
@@ -87,7 +83,8 @@ it("sends an answer only to the machines its line is about", () => {
   expect(lines(memory)).toEqual([
     "changed desk",
     "changed laptop",
-    "rewritten desk laptop",
+    "changedOld desk",
+    "changedOld laptop",
     "left desk laptop",
   ]);
 
@@ -117,26 +114,34 @@ it("takes nothing for up to date that is not known to be", () => {
   expect(ownOf(memory, machines)).toEqual([{ agent: "codex", machine: desk, plugins: [alpha] }]);
   expect(machines.map((machine) => progressOf(memory, machine))).toEqual(["open", "done"]);
 
-  const said = memory.machines["laptop"]!;
-  const failed = {
+  // One that failed has nothing to show, whatever it said before.
+  const failed: SkillSyncMemory = {
     ...memory,
-    machines: { ...memory.machines, laptop: { ...said, error: "It did not answer." } },
+    machines: { ...memory.machines, desk: { checkedAt: 2, error: "It did not answer." } },
   };
-  expect(cells(failed)).toEqual(["1 of 2", "0 of 2", "0 of 1", "0 of 0"]);
-  expect(progressOf(failed, laptop!)).toBe("open");
+  expect(rowsOf(failed, machines)[0]?.machines[0]?.copies).toBeNull();
+  const [claude] = rowsOf(failed, machines)[0]!.cells;
+  expect(claude).toMatchObject({ right: 1, total: 1, isAllRight: false });
+  expect(progressOf(failed, desk!)).toBe("open");
+  expect(errorOf(failed, desk!)).toBe("It did not answer.");
+  expect(isSameOn(failed, desk!)).toBe(false);
 
   const next = { ...memory, wanted: { ...memory.wanted!, commit: "d".repeat(40) } };
   expect(rowsOf(next, [desk!])[0]?.machines[0]?.copies).toBeNull();
   expect(progressOf(next, laptop!)).toBe("open");
 });
 
-it("a changed clone waits for the user, a plugin that left does not", () => {
-  const copies = [copy("claude", "behind")];
+it("waits for the user where a plugin was changed, once the others are done", () => {
   const ask = (kind: SkillSyncAsk["kind"]) => [{ kind, name: "alpha", question: "q" }];
+  const edited = copy("claude", "edited");
   const memory = memoryOf({
-    desk: { copies, asks: ask("changed") },
+    desk: { copies: [edited], asks: ask("changed") },
     laptop: { copies: [copy("claude", "current")], asks: ask("left") },
   });
   expect(machines.map((machine) => progressOf(memory, machine))).toEqual(["stopped", "done"]);
   expect(machines.map((machine) => isSameOn(memory, machine))).toEqual([false, true]);
+  const open = memoryOf({
+    desk: { copies: [edited, copy("codex", "behind")], asks: ask("changed") },
+  });
+  expect(progressOf(open, desk!)).toBe("open");
 });

@@ -5,7 +5,12 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SkillPack, SkillSyncState, SkillSyncWanted } from "@t3tools/contracts/skillSync";
+import {
+  type SkillPack,
+  type SkillSyncState,
+  type SkillSyncWanted,
+  syncAbout,
+} from "@t3tools/contracts/skillSync";
 import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -49,20 +54,22 @@ async function ask<I, A, E>(
 
 const noteMachine = (
   id: EnvironmentId,
-  said: { readonly state?: SkillSyncState; readonly error: string | null },
+  said: { readonly state: SkillSyncState } | { readonly error: string },
 ): void =>
-  skillSyncStore.update((memory) => {
-    const { state = memory.machines[id]?.state ?? null, error } = said;
-    const next = { state, error, checkedAt: Date.now() };
-    return { ...memory, machines: { ...memory.machines, [id]: next } };
-  });
+  skillSyncStore.update((memory) => ({
+    ...memory,
+    machines: { ...memory.machines, [id]: { ...said, checkedAt: Date.now() } },
+  }));
 
 type Source = NonNullable<SkillSyncMemory["source"]>;
 const readSource = ({ environmentId, folder }: Source, asksNow: boolean) =>
   ask(skillSyncEnvironment.source, environmentId, { folder, asksNow });
-/** What brings `commit` to a machine that has `have`. */
-const readPack = ({ environmentId, folder }: Source, commit: string, have: string | null) =>
-  ask(skillSyncEnvironment.pack, environmentId, { folder, commit, have });
+/** The files of plugins a machine lacks. */
+const readPack = (
+  { environmentId, folder }: Source,
+  commit: string,
+  trees: ReadonlyArray<string>,
+) => ask(skillSyncEnvironment.pack, environmentId, { folder, commit, trees });
 
 /** Whether the switch is on for this repository, wherever it is linked. */
 export async function isSyncedRepository(source: Source): Promise<boolean> {
@@ -183,17 +190,19 @@ export function syncSkills({
       if (wanted !== null && source !== null) {
         // Never what was only known from before.
         const applies = isOnNow(memory) && isRead;
-        const packs = new Map<string | null, ReturnType<typeof readPack>>();
-        const packFor = (have: string | null) => {
-          const pack = packs.get(have) ?? readPack(source, wanted.commit, have);
-          packs.set(have, pack);
+        const packs = new Map<string, ReturnType<typeof readPack>>();
+        const packFor = (trees: ReadonlyArray<string>) => {
+          const key = trees.join();
+          const pack = packs.get(key) ?? readPack(source, wanted.commit, trees);
+          packs.set(key, pack);
           return pack;
         };
         const update = async (id: EnvironmentId) => {
           const first = await ask(skillSyncEnvironment.apply, id, { wanted });
-          if (!("value" in first) || !first.value.state.needsPack) return first;
-          const pack = await packFor(first.value.state.head);
-          if (!("value" in pack)) return pack;
+          if (!("value" in first) || first.value.state.needs.length === 0) return first;
+          const { state } = first.value;
+          const pack = await packFor(state.needs);
+          if (!("value" in pack)) return { value: { ...state, error: pack.error } };
           return ask(skillSyncEnvironment.apply, id, { wanted, pack: pack.value });
         };
         await Promise.all(
@@ -207,7 +216,7 @@ export function syncSkills({
               return;
             }
             const state = "state" in said.value ? said.value.state : said.value;
-            noteMachine(id, { state, error: null });
+            noteMachine(id, { state });
           }),
         );
       }
@@ -227,18 +236,37 @@ export function setSkillSync(isOn: boolean): void {
   if (isOn) void syncSkills({ asksNow: true });
 }
 
-/** Done now, once, on the machines of this line. Returns where the clones that were replaced are. */
+/**
+ * Done now, once, on the machines of this line, unless the switch, the link or what was pushed is
+ * different by now. Returns where the changed versions are.
+ */
 export async function answerNeed({
   kind,
+  name,
   asks,
 }: SyncNeed): Promise<ReadonlyArray<{ readonly machine: string; readonly keptAt: string }>> {
   const kept: Array<{ readonly machine: string; readonly keptAt: string }> = [];
   await exclusively(async () => {
-    const { wanted, source } = skillSyncStore.read();
-    if (wanted === null || source === null) return;
     const m = await getMessages();
     const failures = new Set<string>();
-    const settle = async (pack?: SkillPack) => {
+    const settle = async () => {
+      const memory = skillSyncStore.read();
+      const { wanted, source } = memory;
+      const changed = () => failures.add(m(msg`This changed in the meantime. Look again.`));
+      if (!isOnNow(memory) || wanted === null || source === null) return changed();
+      const isAway = m(msg`The computer with your repo is not connected.`);
+      const now = await readSource(source, false);
+      if (!("value" in now)) return failures.add(now.error ?? isAway);
+      if (syncAbout(now.value) !== syncAbout(wanted)) return changed();
+      let pack: SkillPack | undefined;
+      if (kind === "changed") {
+        const trees = wanted.plugins
+          .filter((plugin) => plugin.name === name)
+          .map((one) => one.tree);
+        const read = await readPack(source, wanted.commit, trees);
+        if (!("value" in read)) return failures.add(read.error ?? isAway);
+        pack = read.value;
+      }
       for (const { machine, question } of asks) {
         const result = await ask(skillSyncEnvironment.apply, machine.id, {
           wanted,
@@ -247,17 +275,12 @@ export async function answerNeed({
         });
         if ("value" in result) {
           const { state, keptAt } = result.value;
-          noteMachine(machine.id, { state, error: null });
+          noteMachine(machine.id, { state });
           if (keptAt !== null) kept.push({ machine: machine.label, keptAt });
         } else if (result.error !== null) failures.add(`${machine.label}: ${result.error}`);
       }
     };
-    if (kind === "left") await settle();
-    else {
-      const pack = await readPack(source, wanted.commit, null);
-      if ("value" in pack) await settle(pack.value);
-      else failures.add(pack.error ?? m(msg`The computer with your repo is not connected.`));
-    }
+    await settle();
     if (failures.size === 0) return;
     toastManager.add({
       type: "error",

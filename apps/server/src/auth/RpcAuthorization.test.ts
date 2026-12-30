@@ -1208,11 +1208,10 @@ it.effect(
           handled.push(name);
           return answer;
         });
-      const marketplace = PluginName.make("tools");
       const digest = "0".repeat(64);
       const commit = "0".repeat(40);
-      const wanted = { marketplace, repository: digest, address: "x", commit, plugins: [] };
-      const state = { about: "", head: null, needsPack: false, error: null, copies: [], asks: [] };
+      const wanted = { repository: digest, commit, plugins: [] };
+      const state = { about: "", needs: [], error: null, copies: [], asks: [] };
       const handlers = group.toLayer({
         [WS_METHODS.agentFilesUnsent]: () =>
           handle("unsent", {
@@ -1238,7 +1237,7 @@ it.effect(
           handle("send", { marketplace: PluginName.make("tools"), host: "GitHub", plugins: [] }),
         [WS_METHODS.agentFilesUpdatePlugins]: () => handle("update", { plugins: [], detail: null }),
         [WS_METHODS.skillSyncSource]: () => handle("sync source", wanted),
-        [WS_METHODS.skillSyncPack]: () => handle("sync pack", { data: "" }),
+        [WS_METHODS.skillSyncPack]: () => handle("sync pack", { plugins: [] }),
         [WS_METHODS.skillSyncState]: () => handle("sync state", state),
         [WS_METHODS.skillSyncApply]: () => handle("sync apply", { state, keptAt: null }),
       });
@@ -1265,7 +1264,7 @@ it.effect(
         }).pipe(Effect.ignore);
         for (const call of [
           client[WS_METHODS.skillSyncSource]({ folder }),
-          client[WS_METHODS.skillSyncPack]({ folder, commit, have: null }),
+          client[WS_METHODS.skillSyncPack]({ folder, commit, trees: [] }),
           client[WS_METHODS.skillSyncState](wanted),
           client[WS_METHODS.skillSyncApply]({ wanted }),
         ]) {

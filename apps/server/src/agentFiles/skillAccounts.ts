@@ -3,23 +3,29 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { SkillSyncAgent, SkillSyncPlugin } from "@t3tools/contracts/skillSync";
+import type { SkillSyncAgent } from "@t3tools/contracts/skillSync";
 import * as Schema from "effect/Schema";
 
 import type { AgentHomes } from "./AgentFiles.ts";
-import { orNull } from "./skillRecord.ts";
+import { orNull } from "./skillVersions.ts";
 
-export interface SkillAccount {
-  readonly agent: SkillSyncAgent;
-  /** Where links go, by its real path. */
+/** A folder agents load skills from, by its real path. Several accounts can read one. */
+export interface SkillFolder {
   readonly folder: string;
+  /** One for each account that reads it. */
+  readonly agents: ReadonlyArray<SkillSyncAgent>;
   /** Muse finds single skills there, the others whole plugins. */
   readonly linksSkills: boolean;
   /**
-   * Whether the agent installed a plugin of that name itself. Fails when its list can't be read: not
-   * knowing must not pass for "no".
+   * Whether one of these agents installed a plugin of that name itself. Fails when a list can't be
+   * read: not knowing must not pass for "no".
    */
   readonly hasInstalled: (plugin: string) => Promise<boolean>;
+}
+interface SkillAccount {
+  readonly agent: SkillSyncAgent;
+  readonly folder: string;
+  readonly hasInstalled: SkillFolder["hasInstalled"];
 }
 
 const decodeInstalls = Schema.decodeUnknownSync(
@@ -39,7 +45,7 @@ export async function realPlace(target: string): Promise<string> {
 }
 
 /** An agent without a home was never used here. */
-export async function skillAccounts(homes: AgentHomes): Promise<ReadonlyArray<SkillAccount>> {
+export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<SkillFolder>> {
   const usedOf = async (folders: ReadonlyArray<string>) => {
     const found = await Promise.all(folders.map((folder) => orNull(NodeFSP.stat(folder))));
     return folders.filter((_, index) => found[index]?.isDirectory() === true);
@@ -49,13 +55,7 @@ export async function skillAccounts(homes: AgentHomes): Promise<ReadonlyArray<Sk
     agent: SkillSyncAgent,
     folder: string,
     hasInstalled: SkillAccount["hasInstalled"],
-  ) =>
-    accounts.push({
-      agent,
-      folder: await realPlace(folder),
-      linksSkills: agent === "muse",
-      hasInstalled,
-    });
+  ) => accounts.push({ agent, folder: await realPlace(folder), hasInstalled });
 
   for (const home of await usedOf(homes.claudeHomes)) {
     await add("claude", NodePath.join(home, "skills"), async (plugin) => {
@@ -96,14 +96,11 @@ export async function skillAccounts(homes: AgentHomes): Promise<ReadonlyArray<Sk
   if ((await usedOf(homes.geminiHomes)).length > 0) {
     await add("antigravity", NodePath.join(homes.home, ".gemini"), async () => false);
   }
-  return accounts;
+  return [...Map.groupBy(accounts, ({ folder }) => folder)].map(([folder, readers]) => ({
+    folder,
+    agents: readers.map(({ agent }) => agent),
+    linksSkills: readers.every(({ agent }) => agent === "muse"),
+    hasInstalled: async (plugin) =>
+      (await Promise.all(readers.map((reader) => reader.hasInstalled(plugin)))).includes(true),
+  }));
 }
-
-/** What a plugin needs in an agent's folder: the name there, and the place in the repository. */
-export const linksOf = (account: SkillAccount, { name, folder, skills }: SkillSyncPlugin) =>
-  account.linksSkills
-    ? skills.map((skill) => ({
-        name: skill,
-        to: [folder, "skills", skill].filter(Boolean).join("/"),
-      }))
-    : [{ name, to: folder }];

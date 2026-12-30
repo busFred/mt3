@@ -99,13 +99,13 @@ export function withVersion(text: string, plugin: string | null, version: string
   return null;
 }
 
-/** Names a repository by its address: the same for SSH and HTTPS, with or without a user and `.git`. */
+/** Names a repository by its address: the same for SSH and HTTPS, with or without a sign-in and `.git`. */
 export const repositoryId = (address: string) =>
   NodeCrypto.createHash("sha256")
     .update(
       address
         .replace(/^[a-z][a-z\d+.-]*:\/\//i, "")
-        .replace(/^[^/@]*@/, "")
+        .replace(/^[^/@]*@|[?#].*$/g, "")
         .replace(/^([^/:]+):(?!\d+\/|\/)/, "$1/")
         .replace(/(?:\.git)?\/*$/, "")
         .toLowerCase(),

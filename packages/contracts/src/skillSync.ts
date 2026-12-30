@@ -1,17 +1,24 @@
 /**
- * Keeps the plugins of one linked repository the same for every agent on every machine. Each machine
- * has one clone of it, and its agents get links into that. The server with the linked repository
- * packs what was pushed, and the app carries that to the others. Machines never ask each other.
+ * Keeps the plugins of one linked repository the same for every agent on every machine. Each version
+ * of a plugin gets a folder of its own there, which agents reach through links. The server with the
+ * linked repository reads what was pushed, and the app carries that to the others. Machines never ask
+ * each other.
  */
 import * as Schema from "effect/Schema";
 
 import { AgentFilePath, PluginName } from "./agentFiles.ts";
 
 export const SKILL_PACK_MAX_BYTES = 20 * 1024 * 1024;
+const MAX_PLUGINS = 64;
 
 const Digest = Schema.String.check(Schema.isPattern(/^[\da-f]{64}$/));
 /** A commit or a folder of one, as Git names it. */
 const GitId = Schema.String.check(Schema.isPattern(/^(?:[\da-f]{40}|[\da-f]{64})$/));
+/** Below a folder, with `/` between names; never out of it. */
+const PathBelow = Schema.String.check(
+  Schema.isMaxLength(400),
+  Schema.isPattern(/^(?!\/)(?!(?:.*\/)?\.\.?(?:\/|$))[^\\\0]+$/),
+);
 
 export const SkillSyncAgent = Schema.Literals(["claude", "codex", "muse", "antigravity"]);
 export type SkillSyncAgent = typeof SkillSyncAgent.Type;
@@ -19,11 +26,7 @@ export type SkillSyncAgent = typeof SkillSyncAgent.Type;
 export const SkillSyncPlugin = Schema.Struct({
   name: PluginName,
   version: Schema.NullOr(Schema.String),
-  /** Below the repository, with `/` between names; empty for the repository itself. */
-  folder: Schema.String.check(
-    Schema.isMaxLength(400),
-    Schema.isPattern(/^(?!\/)(?!(?:.*\/)?\.\.?(?:\/|$))[^\\\0]*$/),
-  ),
+  /** Its files, as Git names them all together. */
   tree: GitId,
   skills: Schema.Array(PluginName).check(Schema.isMaxLength(500)),
   /** The agents that can load it from a link. */
@@ -42,27 +45,35 @@ export type SkillSyncSourceInput = typeof SkillSyncSourceInput.Type;
 
 /** What every machine should have. */
 export const SkillSyncWanted = Schema.Struct({
-  marketplace: PluginName,
-  /** Tells repositories with the same marketplace name apart. */
+  /** Tells one repository from another. */
   repository: Digest,
-  /** Where it is pushed, without a user name, a password or a query. */
-  address: Schema.NonEmptyString.check(Schema.isMaxLength(2_000)),
   commit: GitId,
-  plugins: Schema.Array(SkillSyncPlugin).check(Schema.isMaxLength(64)),
+  plugins: Schema.Array(SkillSyncPlugin).check(Schema.isMaxLength(MAX_PLUGINS)),
 });
 export type SkillSyncWanted = typeof SkillSyncWanted.Type;
 
+const Trees = Schema.Array(GitId).check(Schema.isMaxLength(MAX_PLUGINS));
 export const SkillSyncPackInput = Schema.Struct({
   folder: AgentFilePath,
   commit: GitId,
-  /** What the other machine has already. */
-  have: Schema.NullOr(GitId),
+  /** Which plugins the other machine lacks. */
+  trees: Trees,
 });
 export type SkillSyncPackInput = typeof SkillSyncPackInput.Type;
 
-/** Base64 of a Git pack. */
-export const SkillPack = Schema.Struct({
+export const SkillFile = Schema.Struct({
+  path: PathBelow,
+  isProgram: Schema.Boolean,
+  /** Base64. */
   data: Schema.String.check(Schema.isMaxLength(Math.ceil(SKILL_PACK_MAX_BYTES / 3) * 4)),
+});
+export type SkillFile = typeof SkillFile.Type;
+
+/** All files of each plugin that was asked for. */
+export const SkillPack = Schema.Struct({
+  plugins: Schema.Array(Schema.Struct({ tree: GitId, files: Schema.Array(SkillFile) })).check(
+    Schema.isMaxLength(MAX_PLUGINS),
+  ),
 });
 export type SkillPack = typeof SkillPack.Type;
 
@@ -70,7 +81,7 @@ export const SkillSyncCopyState = Schema.Literals([
   "current",
   "behind",
   "missing",
-  /** Changed in this machine's clone. */
+  /** Changed on this machine. */
   "edited",
   /** The agent has a plugin or skill of that name from somewhere else, so T3 Code does nothing. */
   "own",
@@ -93,26 +104,25 @@ export const SkillSyncAsk = Schema.Struct({
   /** Stands for what was seen. An answer is refused once anything of it is different. */
   question: Digest,
   kind: Schema.Literals([
-    /** This machine's clone is not as T3 Code left it. The answer moves all of it aside. */
+    /** The version in use was changed. The answer moves it aside and brings the new one. */
     "changed",
-    /** It is, but the wanted commit does not follow from its own. The answer is the same. */
-    "rewritten",
-    /** A plugin left the repository; agents here still have it. The answer removes the links. */
+    /** A version that is no longer in use was changed. The answer moves it aside. */
+    "changedOld",
+    /** The plugin left the repository; agents here still have it. The answer takes it from them. */
     "left",
   ]),
-  /** The plugin, or the folder of the clone. */
+  /** The plugin. */
   name: Schema.String,
 });
 export type SkillSyncAsk = typeof SkillSyncAsk.Type;
 
+/** A machine that can't look at all fails instead, so that nothing passes for known. */
 export const SkillSyncState = Schema.Struct({
   /** The repository and commit it was asked about; it says nothing about another one. */
   about: Schema.String,
-  /** The commit this machine's clone is at. */
-  head: Schema.NullOr(GitId),
-  /** Whether it could be updated if it were given what it lacks. */
-  needsPack: Schema.Boolean,
-  /** Why nothing can be updated here, in words for the user. */
+  /** The plugins whose files it lacks. */
+  needs: Trees,
+  /** Why something could not be read or updated here, in words for the user. */
   error: Schema.NullOr(Schema.String),
   copies: Schema.Array(SkillSyncCopy),
   asks: Schema.Array(SkillSyncAsk),
@@ -121,7 +131,7 @@ export type SkillSyncState = typeof SkillSyncState.Type;
 
 export const SkillSyncApplyInput = Schema.Struct({
   wanted: SkillSyncWanted,
-  /** What an earlier answer said it lacks. All of the repository, to replace a clone. */
+  /** What an earlier answer said it lacks. */
   pack: Schema.optionalKey(SkillPack),
   /** What the user said yes to. */
   question: Schema.optionalKey(Digest),
@@ -130,7 +140,7 @@ export type SkillSyncApplyInput = typeof SkillSyncApplyInput.Type;
 
 export const SkillSyncApplied = Schema.Struct({
   state: SkillSyncState,
-  /** Where the clone that was replaced is now. */
+  /** Where the changed version is now that an answer moved aside. */
   keptAt: Schema.NullOr(Schema.String),
 });
 export type SkillSyncApplied = typeof SkillSyncApplied.Type;

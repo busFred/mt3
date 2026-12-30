@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts/skillSync";
 import * as Schema from "effect/Schema";
 
+const checkedAt = Schema.Number;
 /** Kept on this device: what is wanted, and what each machine said when it was last asked. */
 export const SkillSyncMemory = Schema.Struct({
   /** The repository the user turned it on for; another one starts switched off. */
@@ -20,14 +21,13 @@ export const SkillSyncMemory = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   /** Null before the first look. */
   checkedAt: Schema.NullOr(Schema.Number),
+  /** One that did not answer says nothing about what it has. */
   machines: Schema.Record(
     Schema.String,
-    Schema.Struct({
-      checkedAt: Schema.Number,
-      /** Null when it never answered. */
-      state: Schema.NullOr(SkillSyncState),
-      error: Schema.NullOr(Schema.String),
-    }),
+    Schema.Union([
+      Schema.Struct({ checkedAt, state: SkillSyncState }),
+      Schema.Struct({ checkedAt, error: Schema.String }),
+    ]),
   ),
   /** What needs the user and was announced already. */
   told: Schema.Array(Schema.String),
@@ -56,7 +56,7 @@ export const isOnNow = ({ onFor, wanted }: Pick<SkillSyncMemory, "onFor" | "want
 export interface SyncNeed {
   readonly key: string;
   readonly kind: SkillSyncAsk["kind"];
-  /** The plugin, or the folder with all of them. */
+  /** The plugin. */
   readonly name: string;
   /** What each machine asks. An answer names it, so it reaches only what this line shows. */
   readonly asks: ReadonlyArray<{ readonly machine: SyncMachine; readonly question: string }>;
@@ -64,23 +64,12 @@ export interface SyncNeed {
 
 /** Null while a machine has not said how it is with the wanted version. */
 const answerOf = ({ machines, wanted }: SkillSyncMemory, { id }: SyncMachine) => {
-  const state = machines[id]?.state;
+  const said = machines[id];
+  const state = said !== undefined && "state" in said ? said.state : null;
   return wanted !== null && state?.about === syncAbout(wanted) ? state : null;
 };
-/** What each agent has there. Once a machine can't be asked, what it said before is not known. */
-const copiesOf = (
-  memory: SkillSyncMemory,
-  machine: SyncMachine,
-): ReadonlyArray<SkillSyncCopy> | null => {
-  const copies = answerOf(memory, machine)?.copies ?? null;
-  if (memory.machines[machine.id]?.error == null) return copies;
-  return (
-    copies?.map((copy) => (copy.state === "unsupported" ? copy : { ...copy, state: "unknown" })) ??
-    null
-  );
-};
 
-const KINDS: ReadonlyArray<SyncNeed["kind"]> = ["changed", "rewritten", "left"];
+const KINDS: ReadonlyArray<SyncNeed["kind"]> = ["changed", "changedOld", "left"];
 
 export function needsOf(
   memory: SkillSyncMemory,
@@ -89,10 +78,9 @@ export function needsOf(
   if (!isOnNow(memory)) return [];
   const needs = new Map<string, SyncNeed>();
   for (const machine of machines) {
-    if (memory.machines[machine.id]?.error != null) continue;
     for (const { question, kind, name } of answerOf(memory, machine)?.asks ?? []) {
       // What someone changed is another thing on each machine.
-      const key = kind === "changed" ? `${kind} ${machine.id}` : `${kind} ${name}`;
+      const key = kind === "left" ? `${kind} ${name}` : `${kind} ${name} ${machine.id}`;
       const asks = [...(needs.get(key)?.asks ?? []), { machine, question }];
       needs.set(key, { key, kind, name, asks });
     }
@@ -104,7 +92,7 @@ export function needsOf(
 export const ownOf = (memory: SkillSyncMemory, machines: ReadonlyArray<SyncMachine>) =>
   machines.flatMap((machine) =>
     SkillSyncAgent.literals.flatMap((agent) => {
-      const own = (copiesOf(memory, machine) ?? []).filter(
+      const own = (answerOf(memory, machine)?.copies ?? []).filter(
         (copy) => copy.agent === agent && copy.state === "own",
       );
       const plugins = [...new Set(own.map(({ plugin }) => plugin))];
@@ -118,6 +106,8 @@ export interface SyncCell {
   readonly agent: SkillSyncAgent;
   readonly right: number;
   readonly total: number;
+  /** Whether every machine is known to have it right. */
+  readonly isAllRight: boolean;
   readonly isUnsupported: boolean;
 }
 export interface SyncRow {
@@ -145,7 +135,7 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
   return (memory.wanted?.plugins ?? []).map(({ name, version }): SyncRow => {
     const found = machines.map((machine) => ({
       machine,
-      copies: copiesOf(memory, machine)?.filter(({ plugin }) => plugin === name) ?? null,
+      copies: answerOf(memory, machine)?.copies.filter(({ plugin }) => plugin === name) ?? null,
     }));
     return {
       plugin: name,
@@ -158,6 +148,7 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
           agent,
           right: counted.filter(isRight).length,
           total: counted.length,
+          isAllRight: counted.every(isRight) && found.every(({ copies }) => copies !== null),
           isUnsupported: shown.length > 0 && shown.every(({ state }) => state === "unsupported"),
         };
       }),
@@ -166,18 +157,20 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
 }
 
 /** Why a machine can't be updated now. */
-export const errorOf = (memory: SkillSyncMemory, machine: SyncMachine) =>
-  memory.machines[machine.id]?.error ?? answerOf(memory, machine)?.error ?? null;
+export const errorOf = (memory: SkillSyncMemory, machine: SyncMachine) => {
+  const said = memory.machines[machine.id];
+  if (said !== undefined && "error" in said) return said.error;
+  return answerOf(memory, machine)?.error ?? null;
+};
 
 /** How far one machine is. `stopped` until the user says something, `open` while it goes on by itself. */
 export const progressOf = (memory: SkillSyncMemory, machine: SyncMachine) => {
   const state = answerOf(memory, machine);
   if (state === null || errorOf(memory, machine) !== null) return "open";
-  // It holds up the whole machine.
-  if (state.asks.some(({ kind }) => kind !== "left")) return "stopped";
   const isOpen = ({ state: copy }: SkillSyncCopy) =>
     ["behind", "missing", "unknown"].includes(copy);
-  return state.copies.some(isOpen) ? "open" : "done";
+  if (state.copies.some(isOpen)) return "open";
+  return state.asks.some(({ kind }) => kind === "changed") ? "stopped" : "done";
 };
 
 /** Whether each agent that can have them has the wanted plugins there. */

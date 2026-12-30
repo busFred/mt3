@@ -228,7 +228,7 @@ function Need({ need }: { readonly need: SyncNeed }) {
   const m = useMessages();
   const [isBusy, setIsBusy] = useState(false);
   const { kind, name, asks } = need;
-  const names = asks.map(({ machine }) => machine.label);
+  const names = [...new Set(asks.map(({ machine }) => machine.label))];
   const where = (
     <b className="font-semibold">
       {names.length > 2 ? gt`${{ count: names.length }} machines` : nameList(names, m)}
@@ -254,10 +254,10 @@ function Need({ need }: { readonly need: SyncNeed }) {
             <Var>{name}</Var> was changed on <Var>{where}</Var>. It gets no updates until that is
             cleared up.
           </T>
-        ) : kind === "rewritten" ? (
+        ) : kind === "changedOld" ? (
           <T>
-            The history of your repository was rewritten. <Var>{name}</Var> on <Var>{where}</Var>{" "}
-            gets no updates until that is cleared up.
+            <Var>{name}</Var> was changed on <Var>{where}</Var>, in an older version that is no
+            longer in use.
           </T>
         ) : (
           <T>
@@ -268,7 +268,13 @@ function Need({ need }: { readonly need: SyncNeed }) {
       <div className="ms-auto flex items-center gap-2">
         {isBusy ? <Spinner className="size-3.5" /> : null}
         <Button size="sm" variant="outline" disabled={isBusy} onClick={() => void settle()}>
-          {kind === "left" ? <T>Remove it</T> : <T>Use the new one</T>}
+          {kind === "left" ? (
+            <T>Remove it</T>
+          ) : kind === "changed" ? (
+            <T>Use the new one</T>
+          ) : (
+            <T>Move it aside</T>
+          )}
         </Button>
       </div>
     </li>
@@ -365,10 +371,10 @@ function Count({ cell }: { readonly cell: SyncCell | undefined }) {
   const gt = useGT();
   if (cell?.isUnsupported) return <T>Not supported</T>;
   if (cell === undefined || cell.total === 0) return "–";
-  const { right, total } = cell;
+  const { right, total, isAllRight } = cell;
   return (
     <span className="flex items-center gap-1.5 whitespace-nowrap">
-      {right === total ? <DoneIcon className="size-3.5" /> : <Dot />}
+      {isAllRight ? <DoneIcon className="size-3.5" /> : <Dot />}
       {gt`${{ right }} of ${{ total }}`}
     </span>
   );

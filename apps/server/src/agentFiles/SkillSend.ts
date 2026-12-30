@@ -131,10 +131,6 @@ const pluginOf = (plugins: ReadonlyArray<ListedPlugin>, path: string) =>
     .filter(({ folder }) => isBelow(path, folder))
     .toSorted((left, right) => right.folder.length - left.folder.length)[0];
 
-/** Without a user name, a password or a query. The `git` that everyone signs in as by SSH stays. */
-const publicAddress = (address: string) =>
-  address.replace(/^([a-z][a-z\d+.-]*:\/\/)?(?!git@)[^/]*@/i, "$1").replace(/[?#].*$/, "");
-
 /** The host of a remote's address, for people. Never the address, which can hold a password. */
 function hostOf(address: string): string {
   const host = /^(?:[a-z][a-z\d+.-]*:\/\/)?(?:[^/@]*@)?(\[[^\]]+\]|[^/:]+)(?::|\/)/i
@@ -181,7 +177,7 @@ function explained(output: CommandOutput, host: string): string {
 
 export interface Pushed {
   readonly commit: string;
-  /** Where it is pushed, as `publicAddress` has it. */
+  /** Where it is pushed, which can hold a password: never to leave this machine. */
   readonly address: string;
 }
 
@@ -1287,7 +1283,7 @@ const make = Effect.gen(function* () {
       const now = yield* describe(folder, { ask: false, inside: null });
       if (now === null) return yield* nothing;
       const address = (yield* ask(folder, ["config", "--get", `remote.${now.remote}.url`])) ?? "";
-      return { commit: now.pushed, address: publicAddress(address) };
+      return { commit: now.pushed, address };
     }, oneAtATime.withPermits(1)),
   });
 });
