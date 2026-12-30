@@ -2217,4 +2217,26 @@ vp test run apps/web/src/groupPins.test.ts apps/web/src/components/sidebar/sessi
 grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sidebar/SidebarGroupRow.tsx
 ```
 
+<!-- list: Session list | Pinned and Groups each have a button that closes everything open in them -->
+
+**"woudl also need a button to collapse all pinned, groups messages" (2026-12-30).** The bars of Pinned and Groups
+have the icon of "Collapse all" at their end while a session or a group below is open. It closes only what stands in
+that section (`CollapseSectionButton`). Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'closes what is open in Pinned')
+```
+
+<!-- list: Session list | Drag a session into a group, or out of it -->
+
+**"i fi jsu twant to drag a session in and out of a group, that shoul dalso be doeable" (2026-12-30).** Dropped on a
+group's row or on one of its sessions, it joins that group. Dropped in the list outside its own group, it leaves it,
+and the label at the pointer says so before. No order inside a group in Groups: "ordering in groups don't make sense
+because they are not pinned". A pinned group keeps its order by drag, and another project's row still moves the
+session to that project. Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'drags a session into a group')
+```
+
 When the owner decides something new like this, add it here in the same commit.
