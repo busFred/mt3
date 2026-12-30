@@ -76,6 +76,8 @@ import {
   makeRegionSnapShotPool,
   type RegionSnapShotPool,
   type RegionSnapShotSource,
+  VISUAL_CPP_MISSING_MESSAGE,
+  VisualCppMissingError,
 } from "./RegionSnapShot.ts";
 import { type SnapShotAnimationDestination, SnapShotTransition } from "./SnapShotTransition.ts";
 import {
@@ -98,6 +100,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 
 const isCaptureSetupRequiredError = Schema.is(CaptureSetupRequiredError);
+const isVisualCppMissingError = Schema.is(VisualCppMissingError);
+const VISUAL_CPP_URL = "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist";
 
 const MAX_CAPTURE_WIDTH = 2_560;
 const MAX_CAPTURE_HEIGHT = 1_600;
@@ -135,6 +139,7 @@ const DesktopSnapShotOperation = Schema.Literals([
   "no-window-selected",
   "window-unavailable",
   "setup-required",
+  "runtime-missing",
   "capture",
 ]);
 
@@ -164,6 +169,8 @@ export class DesktopSnapShotError extends Schema.TaggedError<DesktopSnapShotErro
         return "The active window is not available for capture.";
       case "setup-required":
         return "Finish the SnapShots setup in Settings.";
+      case "runtime-missing":
+        return VISUAL_CPP_MISSING_MESSAGE;
       case "capture":
         return "Could not capture the active window.";
     }
@@ -185,7 +192,11 @@ const shortcutFailure = (cause: unknown) => new SnapShotShortcutError({ cause })
 
 function captureFailure(cause: unknown, captureId?: string): DesktopSnapShotError {
   if (isDesktopSnapShotError(cause)) return cause;
-  const operation = isCaptureSetupRequiredError(cause) ? "setup-required" : "capture";
+  const operation = isCaptureSetupRequiredError(cause)
+    ? "setup-required"
+    : isVisualCppMissingError(cause)
+      ? "runtime-missing"
+      : "capture";
   return new DesktopSnapShotError({ operation, captureId, cause });
 }
 
@@ -884,12 +895,14 @@ export const make = Effect.gen(function* () {
 
   const emit = (event: DesktopSnapShotEvent) =>
     desktopWindow.dispatchSnapShotEvent(event).pipe(Effect.ignoreCause);
-  const setFailure = (message: string, captureId?: string) =>
+  const setFailure = ({ message, captureId, operation }: DesktopSnapShotError) =>
     Ref.update(stateRef, (state) => ({ ...state, message })).pipe(
       Effect.andThen(
-        emit(
-          captureId ? { type: "failed", id: captureId as DesktopSnapShotId } : { type: "failed" },
-        ),
+        emit({
+          type: "failed",
+          ...(captureId ? { id: captureId as DesktopSnapShotId } : {}),
+          ...(operation === "runtime-missing" ? { runtimeUrl: VISUAL_CPP_URL } : {}),
+        }),
       ),
     );
   const setShortcutFailure = (shortcutMessage: string) =>
@@ -1033,7 +1046,7 @@ export const make = Effect.gen(function* () {
     const prepared = yield* prepareCapture(settings).pipe(
       Effect.tapError((error) =>
         (error.captureId ? discardCapture(error.captureId) : Effect.void).pipe(
-          Effect.andThen(setFailure(error.message, error.captureId)),
+          Effect.andThen(setFailure(error)),
         ),
       ),
       snapshotMutex.withPermitsIfAvailable(1),

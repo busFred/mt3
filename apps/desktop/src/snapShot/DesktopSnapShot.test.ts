@@ -424,6 +424,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopSnapShot from "./DesktopSnapShot.ts";
+import { VisualCppMissingError } from "./RegionSnapShot.ts";
 import * as SnapShotAccessibility from "./SnapShotAccessibility.ts";
 
 const accessibilityApp = {
@@ -1293,6 +1294,35 @@ it.effect("an unrelated client-setting change keeps the registered shortcut", ()
       );
     }),
   ).pipe(Effect.provide(layerTest("win32")));
+});
+
+it.effect("says which runtime is missing, and nothing of it for another failure", () => {
+  activeWindowMock.mockReset().mockResolvedValue({
+    platform: "windows",
+    id: 1,
+    title: "Editor",
+    owner: { name: "editor.exe", processId: 1, path: "" },
+    bounds: { x: 0, y: 0, width: 800, height: 600 },
+  });
+  regionCaptureMock
+    .mockReset()
+    .mockRejectedValueOnce(new VisualCppMissingError({ cause: "no binding" }))
+    .mockRejectedValueOnce(new Error("Cannot find native binding"));
+
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.configure(enabledSettings());
+      yield* Effect.flip(service.capture);
+      assert.include((yield* service.state).message, "Visual C++ runtime");
+      yield* Effect.flip(service.capture);
+      assert.equal((yield* service.state).message, "Could not capture the active window.");
+    }),
+  ).pipe(
+    Effect.provide(
+      layerTest("win32", { makeDirectory: () => Effect.void, remove: () => Effect.void }),
+    ),
+  );
 });
 
 it.effect("capture fails closed while snapshots are disabled", () => {
