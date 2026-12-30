@@ -578,7 +578,7 @@ export function openUpdatePageInChat(
   const open = chatPagesWindow(threadRef, from);
   const windowId = open ?? from;
   if (open === undefined) {
-    if (mode === "preview") updatePaneLayouts(keepWrittenSideChats);
+    if (mode === "preview") updatePaneLayouts(keepSideChatsInUse);
     updateChatPaneLayout(
       (layout) =>
         openChatPaneTarget(reconciled(layout), chat, mode === "preview" ? "preview" : "pinned"),
@@ -1328,14 +1328,15 @@ function isSideChatIcon(layouts: PaneLayouts, target: ThreadRouteTarget, from: n
   return parent !== null && getClientSettings().updatePageClick === "chat" && !isChatGone(parent);
 }
 
-/** Keeps the previewed side chats the user has begun to write in: a preview would replace them. */
-const keepWrittenSideChats = (layouts: PaneLayouts): PaneLayouts =>
+/** Keeps the previewed side chats that wait for the user, or hold what they wrote, from the next preview. */
+const keepSideChatsInUse = (layouts: PaneLayouts): PaneLayouts =>
   keepChatPages(
     columnSideChats(layouts).reduce((all, { chat, threadRef, windowId }) => {
       const column = readChatPages(all, windowId, chat.threadRef);
       const id = sideChatTabId(threadRef.threadId);
       return column?.previewId === id &&
-        composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(threadRef))
+        (isTabWaiting({ kind: "server", threadRef }) ||
+          composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(threadRef)))
         ? setChatPages(all, windowId, chat.threadRef, keepColumnPage(column, id))
         : all;
     }, layouts),
@@ -1351,7 +1352,7 @@ export function openChatIn(
   mode: "preview" | "pinned" | "route",
   from: number,
 ): PaneLayouts {
-  const layouts = mode === "preview" ? keepWrittenSideChats(before) : before;
+  const layouts = mode === "preview" ? keepSideChatsInUse(before) : before;
   const own = isSideChatIcon(layouts, target, from)
     ? undefined
     : findPaneTabWindow(layouts, target, from);

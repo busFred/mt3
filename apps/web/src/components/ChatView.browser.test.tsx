@@ -4561,6 +4561,15 @@ it("shrinks a side chat that waits to its icon when it is closed, and opens it b
     ...(name === "asking" && { asks: true as const }),
   })) as [FakeThread, FakeThread];
   await using app = await openChats([parent, asking, idle]);
+  // Another preview takes the place of one that only stands there, never of one that asks.
+  await app.show(asking, "preview");
+  await app.show(idle, "preview");
+  expect(app.columnTabs()).toEqual(["asking", "idle*"]);
+  await app.show(asking, "preview");
+  await userEvent.click(app.tab(asking), { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Close", exact: true }));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["idle*"]));
+
   await app.show(idle, "pinned");
   await app.show(asking, "pinned");
   expect(app.columnTabs()).toEqual(["idle", "asking*"]);
