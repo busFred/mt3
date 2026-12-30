@@ -1926,6 +1926,8 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
+  readonly todo_done: number | null;
+  readonly todo_total: number | null;
 };
 
 type ShellForkRow = {
@@ -2771,6 +2773,7 @@ export function threadShellFromProjection(
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
+    ...todoProgressForShell(projection),
     pendingBackgroundTasks: [...pendingBackgroundTasks],
     ...(runningSubagentCount > 0 || pendingBackgroundTasks.some((task) => task.kind === "subagent")
       ? { runningSubagentCount }
@@ -2809,6 +2812,35 @@ export function threadShellFromProjection(
     limitRecovery: projection.thread.limitRecovery ?? null,
     deletedAt: projection.thread.deletedAt,
   };
+}
+
+/** The list a client shows as the session's to-do list (findLatestTaskList), counted. */
+function todoProgressForShell({
+  runs,
+  plans,
+  turnItems,
+}: Pick<OrchestrationV2ThreadProjection, "runs" | "plans" | "turnItems">): Pick<
+  OrchestrationV2ThreadShell,
+  "todoProgress"
+> {
+  const lists = plans.filter((plan) => plan.kind === "todo_list" && plan.status !== "superseded");
+  if (lists.length === 0) return {};
+  const runOrdinals = new Map<RunId | null, number>(runs.map((run) => [run.id, run.ordinal]));
+  // Plan ids do not sort by age, so within a run the list written last is that of its last item.
+  const itemOrdinals = new Map<string, number>(
+    turnItems.flatMap((item) =>
+      item.type === "todo_list" ? [[item.planId, item.ordinal] as const] : [],
+    ),
+  );
+  const [latest] = lists.toSorted(
+    (left, right) =>
+      (runOrdinals.get(right.runId) ?? -1) - (runOrdinals.get(left.runId) ?? -1) ||
+      (itemOrdinals.get(right.id) ?? -1) - (itemOrdinals.get(left.id) ?? -1),
+  );
+  const steps = latest?.kind === "todo_list" ? latest.steps : [];
+  if (steps.length === 0) return {};
+  const done = steps.filter((step) => step.status === "completed").length;
+  return { todoProgress: { done, total: steps.length } };
 }
 
 function providerInstanceHistoryForShell(input: {
@@ -2962,6 +2994,7 @@ type ShellThreadState = {
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
+  readonly todoProgress: OrchestrationV2ThreadShell["todoProgress"] | null;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
@@ -3059,6 +3092,7 @@ function shellFromState(input: {
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
+    ...(input.state.todoProgress ? { todoProgress: input.state.todoProgress } : {}),
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagentCount > 0 ||
     (input.state.pendingBackgroundTasks?.some((task) => task.kind === "subagent") ?? false)
@@ -13383,6 +13417,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND link.type = 'link_request' AND link.status = 'waiting'
     ) THEN ${latestUserAuthoredMessageAt} END`;
 
+    // findLatestTaskList: the newest run's list. Plan ids do not sort by age, so rowid does.
+    const joinLatestTodoList = sql`
+      LEFT JOIN orchestration_v2_projection_plans todo ON todo.plan_id = (
+        SELECT list.plan_id
+        FROM orchestration_v2_projection_plans list
+          INDEXED BY orchestration_v2_projection_plans_thread_idx
+        LEFT JOIN orchestration_v2_projection_runs writer ON writer.run_id = list.run_id
+        WHERE list.thread_id = t.thread_id
+          AND list.kind = 'todo_list' AND list.status <> 'superseded'
+        ORDER BY COALESCE(writer.ordinal, -1) DESC, list.rowid DESC
+        LIMIT 1
+      )`;
+
     const selectShellThreadRows = (
       threadId?: ThreadId,
       {
@@ -13534,8 +13581,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE plan.thread_id = t.thread_id
                   AND plan.kind = 'proposed_plan'
                   AND plan.status = 'active'
-              ) AS has_actionable_proposed_plan
+              ) AS has_actionable_proposed_plan,
+              ${
+                awarenessOnly
+                  ? sql`NULL AS todo_total, NULL AS todo_done`
+                  : sql`json_array_length(todo.payload_json, '$.steps') AS todo_total,
+                    (
+                      SELECT COUNT(*) FROM json_each(todo.payload_json, '$.steps') step
+                      WHERE json_extract(step.value, '$.status') = 'completed'
+                    ) AS todo_done`
+              }
             FROM orchestration_v2_projection_threads t
+            ${awarenessOnly ? sql`` : joinLatestTodoList}
             LEFT JOIN orchestration_v2_projection_runs active ON active.run_id = (
               SELECT r.run_id
               FROM orchestration_v2_projection_runs r
@@ -14345,6 +14402,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
+          todoProgress: row.todo_total ? { done: row.todo_done ?? 0, total: row.todo_total } : null,
           pendingBackgroundTasks,
           runningSubagentCount,
           providerInstanceHistory: providerInstanceHistoryForShell({

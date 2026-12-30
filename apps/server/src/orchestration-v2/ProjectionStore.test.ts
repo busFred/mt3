@@ -2096,6 +2096,83 @@ it.effect("SQL queue readiness skips held runs without bypassing active work", (
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a session's row says how far its latest to-do list is", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("todo-progress");
+    const now = yield* DateTime.now;
+    const earlier = (yield* store.getThreadProjection(threadId)).runs[0]!;
+    const later = { ...earlier, id: RunId.make("run:todo-progress:later"), ordinal: 2 };
+    yield* store.apply(runEvent("todo-progress:later", "run.updated", later, now));
+    const progress = Effect.gen(function* () {
+      const sqlShell = (yield* store.getShellSnapshot()).threads.find((row) => row.id === threadId);
+      const memoryShell = ProjectionStore.threadShellFromProjection(
+        yield* store.getThreadProjection(threadId),
+      );
+      assert.deepEqual(sqlShell?.todoProgress, memoryShell.todoProgress);
+      return sqlShell?.todoProgress;
+    });
+    let written = 0;
+    const write = Effect.fnUntraced(function* (
+      name: string,
+      runId: RunId,
+      statuses: ReadonlyArray<"completed" | "running" | "pending">,
+      status: "active" | "superseded" = "active",
+    ) {
+      written += 1;
+      const nodeId = NodeId.make(`node:todo-progress:${name}`);
+      const plan = {
+        id: PlanId.make(`plan:todo-progress:${name}`),
+        steps: statuses.map((step, index) => ({ id: `${index}`, text: "Step", status: step })),
+      };
+      const event = { threadId, runId, nodeId, driver, occurredAt: now };
+      yield* store.apply({
+        ...event,
+        id: EventId.make(`event:todo-progress:plan:${written}`),
+        type: "plan.updated",
+        payload: { ...plan, threadId, runId, nodeId, status, kind: "todo_list" },
+      });
+      yield* store.apply({
+        ...event,
+        id: EventId.make(`event:todo-progress:item:${written}`),
+        type: "turn-item.updated",
+        payload: {
+          id: TurnItemId.make(`item:todo-progress:${name}`),
+          threadId,
+          runId,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1_000 + written,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "todo_list",
+          planId: plan.id,
+          steps: plan.steps,
+        },
+      });
+    });
+
+    assert.isUndefined(yield* progress);
+    yield* write("z-first", later.id, ["completed"]);
+    // Its id sorts before the first list's, and it is still the later one.
+    yield* write("a-second", later.id, ["completed", "running", "pending"]);
+    yield* write("z-earlier-run", earlier.id, ["pending"]);
+    assert.deepEqual(yield* progress, { done: 1, total: 3 });
+    yield* write("a-second", later.id, ["completed", "completed", "completed"]);
+    assert.deepEqual(yield* progress, { done: 3, total: 3 });
+    yield* write("a-second", later.id, []);
+    assert.isUndefined(yield* progress);
+    yield* write("a-second", later.id, ["pending"], "superseded");
+    assert.deepEqual(yield* progress, { done: 1, total: 1 });
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "SQL and memory shells count active subagents during a running turn without counting owed deliveries",
   () =>
