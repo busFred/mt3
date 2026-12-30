@@ -620,14 +620,23 @@ grep -nE 'topBar\("(drafts|pinned|groups)"|^ +"needs-you",$' apps/web/src/compon
 workspace windows too. They take all the height they need, however many there are (the owner rejected a limit
 of half the list on 2026-12-29: "nothing can scroll them"). Only a window too low for them and three rows of
 projects scrolls them, with the headings Workspaces and Projects always in sight. Arrow keys, Home and End go
-through both parts. **The line above Workspaces and Projects can be dragged** (2026-12-29; mouse, touch or arrow keys): the
-part above then scrolls in the height the owner gave it, kept per device; a double click or the full height
-ends that. Expect no other limit on the height, one line and a passing test:
+through both parts. Expect no limit on the height of the part above, and a passing test:
 
 ```bash
-! grep -n 'max-h-' apps/web/src/components/sidebar/SidebarListParts.tsx
-grep -n '<TopHeightLine' apps/web/src/components/sidebar/SidebarListParts.tsx
+! grep -n 'data-sidebar-list-top.*max-h-' apps/web/src/components/sidebar/SidebarListParts.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
+```
+
+<!-- list: Session list | The line above Projects makes them shorter or longer -->
+
+**"and why i can't make the projects section longer or shorter anymore?"** (2026-12-30). The line above Workspaces
+and Projects (mouse, touch or arrow keys) sets the height of the projects, kept per device. Down makes them shorter
+at the bottom, with the rest to scroll, also when there is room for all. Up makes them longer, over the sessions'
+room too, but never past the last project: an empty strip there once covered pinned sessions and groups. A double
+click ends it. Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/sidebar/SidebarListParts.browser.test.tsx)
 ```
 
 <!-- list: Chat | ✓ The chat is never empty or out of place; only the messages scroll -->

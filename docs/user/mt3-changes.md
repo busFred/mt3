@@ -9,6 +9,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Pin, snooze and settle are in the right-click menu
 - One list, always in this order: Needs attention, Drafts, Pinned, Groups, Workspaces, Projects
 - ✓ Waiting and pinned sessions, Workspaces and the Projects heading stay on top; only projects scroll
+- The line above Projects makes them shorter or longer
 - All lines in the list are equally thin and meet
 - The open session is VS Code's blue with white text
 - ✓ Headings are darker, and a strip at the left shows what belongs to what; every level is indented the same
