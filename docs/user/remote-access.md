@@ -84,15 +84,25 @@ T3 Code learns which machines stay online. A machine that is online less than 22
 
 ## Open a folder of another machine in a file window
 
-In the desktop app, **File manager** stands under the editors in **Open with** when the project is on another machine. It opens the folder over SSH on the computer you sit at, with the host, user and alias the editors use. For a file, it opens the folder the file is in. A browser and the macOS app do not have it.
+In the desktop app, **File manager** stands under the editors in **Open with** when the project is on another machine. It opens the folder on the computer you sit at: over SSH where the other machine answers, with the host, user and alias the editors use, and otherwise from T3 Code there. For a file, it opens the folder the file is in. A browser and the macOS app do not have it.
 
 - **Linux**: your usual file manager. It needs the package `gvfs-backends`, which most desktops have; KDE needs `kio-extras`.
-- **Windows**: [WinSCP](https://winscp.net/eng/download.php), as File Explorer cannot open SSH folders. Until it is installed, the entry says **Needs WinSCP** and opens [Set up this computer](#set-up-this-computer). WinSCP asks Pageant for your key; to use the keys of Windows' own SSH, choose the OpenSSH agent in its settings.
-- **The other machine** must take SSH connections, which Windows and many Linux systems do not at first. T3 Code tells you when a machine does not answer; [Turn on SSH on the other machine](#turn-on-ssh-on-the-other-machine) says what to do there.
+- **Windows**: [WinSCP](https://winscp.net/eng/download.php), as File Explorer cannot open such folders. Until it is installed, the entry says **Needs WinSCP** and opens [Set up this computer](#set-up-this-computer). WinSCP asks Pageant for your key; to use the keys of Windows' own SSH, choose the OpenSSH agent in its settings.
+
+### Without SSH on the other machine
+
+T3 Code there hands out the folder itself, so nothing has to be set up. It must be running and up to date, and your connection must be direct (your network, Tailscale), not through T3 Connect, and may use the terminal there. What differs from SSH:
+
+- **Deleting is final.** There is no trash.
+- **Changes made on the other machine** show after you open the folder again.
+- **Files are saved whole.** Adding to the end of a file fails, and an upload that is cut off starts over; the old file stays until the new one is complete.
+- **A folder never replaces another one.** Links that lead out of the folder are not shown, and on Windows no links are.
+- **Copying in a terminal** through the file window's own folder can say it is done before everything has arrived. Copy large files in the file window.
+- **The address is a key to that folder**, and it stays in lists of recent files. It ends with this device's sign-in there, so also when you remove the device in **Settings → Machines** on the other machine.
 
 ### Turn on SSH on the other machine
 
-SSH lets whoever holds an allowed key use that computer as you, so let in only keys, no passwords. Do it in this order, and keep a way to the computer's own screen until the end.
+You need this only for a machine you reach through T3 Connect, or to work without the limits above. SSH lets whoever holds an allowed key use that computer as you, so let in only keys, no passwords. Do it in this order, and keep a way to the computer's own screen until the end.
 
 1. **Turn on the server.**
    - Windows ([Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)), in PowerShell as administrator. This also opens port 22 in Windows' firewall:

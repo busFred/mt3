@@ -412,17 +412,21 @@ end; a double-click on its edge resets it. Expect one line:
 grep -n 'box: composerRoom(chat)' apps/web/src/components/terminal/barRoom.ts
 ```
 
-<!-- list: Machines and updates | A folder of another machine opens in your file manager -->
+<!-- list: Machines and updates | A folder of another machine opens in your file manager, also without SSH there -->
 
-**"Open with" opens a folder of another machine in a file window** on the computer the owner sits at, in the
-desktop app only: Linux's own file manager, or WinSCP on Windows, which the entry asks for when it is not
-there. A machine that does not answer over SSH gets one plain line, and Windows shares are never tried. The
-address comes from another machine: it is checked, and given to the program as an argument, never to a shell
-or to the link filter in `ElectronShell.ts`. Expect passing tests and no line:
+**"Open with" opens a folder of another machine in a file window** (owner, 2026-12-26: "for linux based, can one
+use ordinary file explorer to open a remote mahcine directly with whatever file explorer they use on linux?") on the
+computer the owner sits at, in the desktop app only: Linux's own file manager, or WinSCP on Windows, which the entry
+asks for when it is not there. It goes over SSH where the machine answers. Where it does not, the server there hands
+out the folder itself (WebDAV on its own port), over a direct connection and without a switch: the owner dropped
+the one that set up SSH ("Yes, without it; new way next"). One plain line says what is missing when neither works,
+and Windows shares are never tried. The address comes from another machine: it is checked, and given to the program
+as an argument, never to a shell or to the link filter in `ElectronShell.ts`. Expect passing tests, one line, then none:
 
 ```bash
-vp test run apps/desktop/src/shell/RemoteFolder.test.ts apps/web/src/fileContextMenu.test.ts
-git grep -n 'sftp' -- apps/desktop/src/electron/ElectronShell.ts
+vp test run apps/desktop/src/shell/RemoteFolder.test.ts apps/web/src/fileContextMenu.test.ts apps/server/src/folders
+git grep -n 'FolderWebDav.layer,' -- apps/server/src/server.ts
+git grep -nE 'sftp|dav:' -- apps/desktop/src/electron/ElectronShell.ts
 ```
 
 <!-- list: Machines and updates | "Set up this computer" does the setup by your click -->
