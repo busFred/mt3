@@ -6,11 +6,11 @@ import { type MachineCalls, runMachineRound } from "./machineRound";
 /** A machine that lacks the wanted commit, and what it was asked. */
 function machine() {
   const asked: Array<string> = [];
-  let isHeld = false;
+  let needsPack = true;
   const state = (): SkillSyncState => ({
     about: "",
     head: null,
-    isHeld,
+    needsPack,
     error: null,
     copies: [],
     asks: [],
@@ -22,8 +22,8 @@ function machine() {
     },
     apply: (pack) => {
       asked.push(pack === undefined ? "apply" : "apply with pack");
-      isHeld ||= pack !== undefined;
-      return Promise.resolve({ value: { state: state(), hasChanged: isHeld } });
+      needsPack &&= pack === undefined;
+      return Promise.resolve({ value: { state: state(), hasChanged: !needsPack } });
     },
   };
   return { asked, calls };

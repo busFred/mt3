@@ -1,5 +1,5 @@
 /** The homes of the agents that are switched on and installed here, and what each loads skills from. */
-// oxlint-disable effecttsgo/node-builtin-import -- links must be told from what they lead to, which Effect's FileSystem cannot do
+// oxlint-disable effecttsgo/node-builtin-import -- the agents' own lists are read in plain async code
 import * as NodeFSP from "node:fs/promises";
 
 import {
@@ -30,17 +30,12 @@ import {
 } from "../provider/Drivers/ClaudeHome.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
+import { orNull } from "./skillRecord.ts";
 
 const decodeClaude = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodex = Schema.decodeUnknownOption(CodexSettings);
 const decodeMuse = Schema.decodeUnknownOption(MuseSettings);
 const decodeAntigravity = Schema.decodeUnknownOption(AntigravitySettings);
-
-/** A plugin the agent installed itself. With a link beside it Codex and Muse show each skill twice. */
-export interface InstalledPlugin {
-  readonly folder: string;
-  readonly uninstall: ReadonlyArray<string>;
-}
 
 export interface SkillAccount {
   readonly agent: Exclude<SkillSyncAgent, "antigravity">;
@@ -49,37 +44,30 @@ export interface SkillAccount {
   readonly folder: string;
   /** Muse finds single skills there, the others whole plugins. */
   readonly linksSkills: boolean;
-  /** Fails when the agent's list can't be read: not knowing must not pass for "none". */
-  readonly installed: (plugin: string) => Promise<ReadonlyArray<InstalledPlugin>>;
-  readonly command: string;
-  readonly environment: NodeJS.ProcessEnv;
+  /**
+   * Whether the agent installed a plugin of that name itself. Fails when its list can't be read: not
+   * knowing must not pass for "no".
+   */
+  readonly hasInstalled: (plugin: string) => Promise<boolean>;
 }
 
 const decodeClaudeInstalls = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
-      plugins: Schema.Record(
-        Schema.String,
-        Schema.Array(Schema.Struct({ scope: Schema.String, installPath: Schema.String })),
-      ),
+      plugins: Schema.Record(Schema.String, Schema.Array(Schema.Struct({ scope: Schema.String }))),
     }),
   ),
 );
 const decodeMuseInstalls = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
-      plugins: Schema.Record(Schema.String, Schema.Struct({ cache_path: Schema.String })),
+      plugins: Schema.Record(Schema.String, Schema.Unknown),
     }),
   ),
 );
 
-const orWhenMissing = <A>(promise: Promise<A>, missing: A): Promise<A> =>
-  promise.catch((cause: NodeJS.ErrnoException) => {
-    if (cause.code === "ENOENT") return missing;
-    throw cause;
-  });
-const readList = (file: string) =>
-  orWhenMissing(NodeFSP.readFile(file, "utf8"), '{ "plugins": {} }');
+const readList = async (file: string) =>
+  (await orNull(NodeFSP.readFile(file, "utf8"))) ?? '{ "plugins": {} }';
 
 export const skillAccounts = Effect.fn("skillAccounts")(function* (settings: ServerSettings) {
   const path = yield* Path.Path;
@@ -92,11 +80,13 @@ export const skillAccounts = Effect.fn("skillAccounts")(function* (settings: Ser
   // Its sessions here see `~/.gemini/config/skills` and none of its plugins. Whether it follows a link
   // there needs a sign-in to try, so none is made.
   let hasAntigravity = false;
-  const add = Effect.fn("skillAccounts.add")(function* (account: SkillAccount) {
+  const add = Effect.fn("skillAccounts.add")(function* (
+    account: SkillAccount,
+    command: string,
+    env: NodeJS.ProcessEnv,
+  ) {
     const key = `${account.agent}\n${account.home}`;
-    if (found.has(key)) return;
-    if (!(yield* isCommandAvailable(account.command, { env: account.environment }))) return;
-    found.set(key, account);
+    if (!found.has(key) && (yield* isCommandAvailable(command, { env }))) found.set(key, account);
   });
 
   for (const instance of Object.values(deriveProviderInstanceConfigMap(settings))) {
@@ -113,28 +103,24 @@ export const skillAccounts = Effect.fn("skillAccounts")(function* (settings: Ser
         yield* mergeClaudeProcessEnvironment(claude, instance.environment, host),
       );
       const home = yield* resolveClaudeHomePath(claude, env);
-      yield* add({
-        agent: "claude",
-        home,
-        folder: path.join(home, "skills"),
-        linksSkills: false,
-        installed: async (plugin) => {
-          const list = await readList(path.join(home, "plugins", "installed_plugins.json"));
-          return Object.entries(decodeClaudeInstalls(list).plugins).flatMap(([id, installs]) => {
-            const install = installs.find(({ scope }) => scope === "user");
-            return install === undefined || id.slice(0, id.lastIndexOf("@")) !== plugin
-              ? []
-              : [
-                  {
-                    folder: install.installPath,
-                    uninstall: ["plugin", "uninstall", id, "--scope", "user", "--keep-data"],
-                  },
-                ];
-          });
+      yield* add(
+        {
+          agent: "claude",
+          home,
+          folder: path.join(home, "skills"),
+          linksSkills: false,
+          hasInstalled: async (plugin) => {
+            const list = await readList(path.join(home, "plugins", "installed_plugins.json"));
+            return Object.entries(decodeClaudeInstalls(list).plugins).some(
+              ([id, installs]) =>
+                id.slice(0, id.lastIndexOf("@")) === plugin &&
+                installs.some(({ scope }) => scope === "user"),
+            );
+          },
         },
-        command: yield* resolveClaudeSdkExecutablePath(binary(claude.binaryPath, "claude"), env),
-        environment: env,
-      });
+        yield* resolveClaudeSdkExecutablePath(binary(claude.binaryPath, "claude"), env),
+        env,
+      );
     } else if (instance.driver === "codex") {
       const codex = Option.getOrUndefined(decodeCodex(own));
       if (codex === undefined) continue;
@@ -151,29 +137,25 @@ export const skillAccounts = Effect.fn("skillAccounts")(function* (settings: Ser
           )
         : binary(codex.binaryPath, "codex");
       if (command === null) continue;
-      yield* add({
-        agent: "codex",
-        home,
-        // Every account reads this one.
-        folder: path.join(environment.HOME || userHome, ".agents", "skills"),
-        linksSkills: false,
-        installed: async (plugin) => {
-          const cache = path.join(home, "plugins", "cache");
-          const all: Array<InstalledPlugin> = [];
-          for (const marketplace of await orWhenMissing(NodeFSP.readdir(cache), [])) {
-            const folder = path.join(cache, marketplace, plugin);
-            const versions = await NodeFSP.readdir(folder).catch((cause) => {
-              if (cause.code === "ENOENT" || cause.code === "ENOTDIR") return [];
-              throw cause;
-            });
-            if (versions.length === 0) continue;
-            all.push({ folder, uninstall: ["plugin", "remove", `${plugin}@${marketplace}`] });
-          }
-          return all;
+      yield* add(
+        {
+          agent: "codex",
+          home,
+          // Every account reads this one.
+          folder: path.join(environment.HOME || userHome, ".agents", "skills"),
+          linksSkills: false,
+          hasInstalled: async (plugin) => {
+            const cache = path.join(home, "plugins", "cache");
+            for (const marketplace of (await orNull(NodeFSP.readdir(cache))) ?? []) {
+              const versions = await orNull(NodeFSP.readdir(path.join(cache, marketplace, plugin)));
+              if (versions !== null && versions.length > 0) return true;
+            }
+            return false;
+          },
         },
         command,
-        environment: { ...environment, CODEX_HOME: home },
-      });
+        environment,
+      );
     } else if (instance.driver === "muse") {
       const muse = Option.getOrUndefined(decodeMuse(own));
       if (muse === undefined) continue;
@@ -186,28 +168,22 @@ export const skillAccounts = Effect.fn("skillAccounts")(function* (settings: Ser
         environment.XDG_DATA_HOME?.trim() || path.join(base, ".local", "share"),
         "muse",
       );
-      yield* add({
-        agent: "muse",
-        home,
-        folder: path.join(home, "skills"),
-        linksSkills: true,
-        installed: async (plugin) => {
-          const { plugins } = decodeMuseInstalls(
-            await readList(path.join(data, "plugins", "installed.json")),
-          );
-          const install = Object.hasOwn(plugins, plugin) ? plugins[plugin] : undefined;
-          return install === undefined
-            ? []
-            : [
-                {
-                  folder: path.resolve(data, install.cache_path),
-                  uninstall: ["plugins", "remove", plugin],
-                },
-              ];
+      yield* add(
+        {
+          agent: "muse",
+          home,
+          folder: path.join(home, "skills"),
+          linksSkills: true,
+          hasInstalled: async (plugin) =>
+            Object.hasOwn(
+              decodeMuseInstalls(await readList(path.join(data, "plugins", "installed.json")))
+                .plugins,
+              plugin,
+            ),
         },
-        command: binary(muse.binaryPath, "muse"),
-        environment: { ...environment, MUSE_NO_AUTO_UPDATE: "1" },
-      });
+        binary(muse.binaryPath, "muse"),
+        environment,
+      );
     } else if (instance.driver === "antigravity") {
       const antigravity = Option.getOrUndefined(decodeAntigravity(own));
       if (antigravity === undefined) continue;

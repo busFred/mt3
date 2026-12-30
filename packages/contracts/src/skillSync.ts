@@ -45,7 +45,7 @@ export const SkillSyncWanted = Schema.Struct({
   marketplace: PluginName,
   /** Tells repositories with the same marketplace name apart. */
   repository: Digest,
-  /** Where it is pushed, without a sign-in. */
+  /** Where it is pushed, without a user name, a password or a query. */
   address: Schema.NonEmptyString.check(Schema.isMaxLength(2_000)),
   commit: GitId,
   plugins: Schema.Array(SkillSyncPlugin).check(Schema.isMaxLength(64)),
@@ -70,13 +70,12 @@ export const SkillSyncCopyState = Schema.Literals([
   "current",
   "behind",
   "missing",
+  /** Changed in this machine's clone. */
   "edited",
-  /** The agent has one that T3 Code did not link. */
+  /** The agent has a plugin or skill of that name from somewhere else, so T3 Code does nothing. */
   "own",
-  /** The user linked one of its skills themselves, and that link stays. */
-  "own-link",
   "unsupported",
-  /** The agent's files could not be read. */
+  /** It could not be read. */
   "unknown",
 ]);
 export type SkillSyncCopyState = typeof SkillSyncCopyState.Type;
@@ -89,22 +88,20 @@ export const SkillSyncCopy = Schema.Struct({
 });
 export type SkillSyncCopy = typeof SkillSyncCopy.Type;
 
-/** What only the user can settle. */
+/** What only the user can settle. Until then nothing of it is changed. */
 export const SkillSyncAsk = Schema.Struct({
-  /** Names the plugin, its version or removal, and the account. An answer reaches nothing else. */
+  /** Stands for what was seen. An answer is refused once anything of it is different. */
   question: Digest,
   kind: Schema.Literals([
-    /** Changed in this machine's clone. */
-    "edited",
-    /** An agent has it from somewhere else, so no link was made. */
-    "own",
-    /** No longer in the repository; agents here still have it. */
+    /** This machine's clone is not as T3 Code left it. The answer moves all of it aside. */
+    "changed",
+    /** It is, but the wanted commit does not follow from its own. The answer is the same. */
+    "rewritten",
+    /** A plugin left the repository; agents here still have it. The answer removes the links. */
     "left",
   ]),
-  plugin: Schema.String,
-  agent: Schema.optionalKey(SkillSyncAgent),
-  /** Set when the agent has several accounts here. */
-  account: Schema.optionalKey(Schema.String),
+  /** The plugin, or the folder of the clone. */
+  name: Schema.String,
 });
 export type SkillSyncAsk = typeof SkillSyncAsk.Type;
 
@@ -113,8 +110,8 @@ export const SkillSyncState = Schema.Struct({
   about: Schema.String,
   /** The commit this machine's clone is at. */
   head: Schema.NullOr(GitId),
-  /** Whether the wanted commit is here. Without it nothing can be updated. */
-  isHeld: Schema.Boolean,
+  /** Whether it could be updated if it were given what it lacks. */
+  needsPack: Schema.Boolean,
   /** Why nothing can be updated here, in words for the user. */
   error: Schema.NullOr(Schema.String),
   copies: Schema.Array(SkillSyncCopy),
@@ -124,7 +121,7 @@ export type SkillSyncState = typeof SkillSyncState.Type;
 
 export const SkillSyncApplyInput = Schema.Struct({
   wanted: SkillSyncWanted,
-  /** Needed when an earlier answer said that the commit is not here. */
+  /** Needed when an earlier answer said so. */
   pack: Schema.optionalKey(SkillPack),
 });
 export type SkillSyncApplyInput = typeof SkillSyncApplyInput.Type;
@@ -139,17 +136,14 @@ export type SkillSyncApplied = typeof SkillSyncApplied.Type;
 export const SkillSyncAnswerInput = Schema.Struct({
   wanted: SkillSyncWanted,
   question: Digest,
-  /**
-   * `keep` holds for this version or removal. `replace`: what is there, by the new version.
-   * `remove`: a plugin that left. The last two are done now, once, and move what was there aside.
-   */
-  answer: Schema.Literals(["keep", "replace", "remove"]),
+  /** The whole repository, when the clone is to be replaced. */
+  pack: Schema.optionalKey(SkillPack),
 });
 export type SkillSyncAnswerInput = typeof SkillSyncAnswerInput.Type;
 
 export const SkillSyncAnswered = Schema.Struct({
   state: SkillSyncState,
-  /** Where what was there is now. */
+  /** Where the clone that was replaced is now. */
   keptAt: Schema.NullOr(Schema.String),
 });
 export type SkillSyncAnswered = typeof SkillSyncAnswered.Type;

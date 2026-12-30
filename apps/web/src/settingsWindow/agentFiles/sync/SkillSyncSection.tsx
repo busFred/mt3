@@ -1,13 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
-import type {
-  SkillSyncAgent,
-  SkillSyncAnswerInput,
-  SkillSyncCopy,
-} from "@t3tools/contracts/skillSync";
+import type { SkillSyncAgent, SkillSyncCopy } from "@t3tools/contracts/skillSync";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { DoneIcon } from "~/components/ui/done-icon";
@@ -25,7 +21,8 @@ import {
   copyIn,
   errorOf,
   isOnNow,
-  isUnfinished,
+  ownOf,
+  progressOf,
   rowsOf,
   type SyncCell,
   type SyncNeed,
@@ -93,7 +90,9 @@ export function SkillSyncSection() {
       return gt`The computer with your repo is not connected. Updates wait for it.`;
     }
     if (error !== null) return gt`Your repo can't be read now. Nothing is updated until it can.`;
-    if (isUnfinished(memory, ready)) return gt`Not finished yet. T3 Code tries again by itself.`;
+    if (ready.some((machine) => progressOf(memory, machine) === "open")) {
+      return gt`Not finished yet. T3 Code tries again by itself.`;
+    }
     if (isAllRight) {
       return count === 1
         ? gt`Everything is the same on 1 machine.`
@@ -146,6 +145,13 @@ export function SkillSyncSection() {
             </p>
           ))}
           {ready.length > 0 && rows.length > 0 ? <PluginTable rows={rows} /> : null}
+          {ownOf(memory, ready).map(({ agent, machine, plugins }) => (
+            <p key={`${agent} ${machine.id}`} className="mt-2.5">
+              {gt`${{ agent: AGENT_NAMES[agent] }} on ${{ machine: machine.label }} already has its own ${{
+                plugins: nameList(plugins, m),
+              }}. To use the shared version instead, remove yours there.`}
+            </p>
+          ))}
           {withScripts.length > 0 && isWithoutScripts ? (
             <p className="mt-2.5">
               {gt`Only Claude runs the scripts of ${{
@@ -226,19 +232,17 @@ function Need({ need }: { readonly need: SyncNeed }) {
   const gt = useGT();
   const m = useMessages();
   const [isBusy, setIsBusy] = useState(false);
-  const { plugin, agent, account, asks } = need;
+  const { kind, name, asks } = need;
   const names = asks.map(({ machine }) => machine.label);
   const where = (
     <b className="font-semibold">
       {names.length > 2 ? gt`${{ count: names.length }} machines` : nameList(names, m)}
     </b>
   );
-  const agentName = agent === undefined ? "" : AGENT_NAMES[agent];
-  const placed = account === undefined ? agentName : `${agentName} (${account})`;
 
-  const settle = async (answer: SkillSyncAnswerInput["answer"]) => {
+  const settle = async () => {
     setIsBusy(true);
-    const moved = await answerNeed(need, answer);
+    const moved = await answerNeed(need);
     setIsBusy(false);
     if (moved.length === 0) return;
     toastManager.add({
@@ -247,44 +251,30 @@ function Need({ need }: { readonly need: SyncNeed }) {
       description: moved.map(({ machine, keptAt }) => `${machine}: ${keptAt}`).join("\n"),
     });
   };
-  const button = (label: ReactNode, answer: SkillSyncAnswerInput["answer"]) => (
-    <Button size="sm" variant="outline" disabled={isBusy} onClick={() => void settle(answer)}>
-      {label}
-    </Button>
-  );
-  const texts: Record<SyncNeed["kind"], ReactNode> = {
-    edited: (
-      <T>
-        You changed <Var>{plugin}</Var> yourself on <Var>{where}</Var>.
-      </T>
-    ),
-    own: (
-      <T>
-        <Var>{placed}</Var> on <Var>{where}</Var> already has its own <Var>{plugin}</Var>.
-      </T>
-    ),
-    left: (
-      <T>
-        <Var>{plugin}</Var> is no longer in your repository. It is still on <Var>{where}</Var>.
-      </T>
-    ),
-  };
   return (
     <li className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-attention-edge py-1.5">
-      <p className="min-w-0 flex-1 basis-60 [overflow-wrap:anywhere]">{texts[need.kind]}</p>
+      <p className="min-w-0 flex-1 basis-60 [overflow-wrap:anywhere]">
+        {kind === "changed" ? (
+          <T>
+            <Var>{name}</Var> was changed on <Var>{where}</Var>. It gets no updates until that is
+            cleared up.
+          </T>
+        ) : kind === "rewritten" ? (
+          <T>
+            The history of your repository was rewritten. <Var>{name}</Var> on <Var>{where}</Var>{" "}
+            gets no updates until that is cleared up.
+          </T>
+        ) : (
+          <T>
+            <Var>{name}</Var> is no longer in your repository. It is still on <Var>{where}</Var>.
+          </T>
+        )}
+      </p>
       <div className="ms-auto flex items-center gap-2">
         {isBusy ? <Spinner className="size-3.5" /> : null}
-        {need.kind === "left" ? (
-          <>
-            {button(<T>Keep it</T>, "keep")}
-            {button(<T>Remove it</T>, "remove")}
-          </>
-        ) : (
-          <>
-            {button(<T>Keep mine</T>, "keep")}
-            {button(<T>Use the new one</T>, "replace")}
-          </>
-        )}
+        <Button size="sm" variant="outline" disabled={isBusy} onClick={() => void settle()}>
+          {kind === "left" ? <T>Remove it</T> : <T>Use the new one</T>}
+        </Button>
       </div>
     </li>
   );
@@ -398,14 +388,16 @@ function CopyState({ copy }: { readonly copy: SkillSyncCopy | undefined }) {
     missing: gt`Not there yet`,
     edited: gt`Changed by you`,
     own: gt`Its own copy`,
-    "own-link": gt`Your own link`,
     unsupported: gt`Not supported`,
     unknown: gt`Not checked`,
   };
-  const hasNoMark = ["own-link", "unsupported", "unknown"].includes(copy.state);
   return (
     <span className="flex items-center gap-1.5">
-      {hasNoMark ? null : copy.state === "current" ? <DoneIcon className="size-3" /> : <Dot />}
+      {copy.state === "unsupported" ? null : copy.state === "current" ? (
+        <DoneIcon className="size-3" />
+      ) : (
+        <Dot />
+      )}
       {words[copy.state]}
     </span>
   );

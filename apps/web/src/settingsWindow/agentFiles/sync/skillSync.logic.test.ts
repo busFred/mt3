@@ -5,9 +5,10 @@ import { expect, it } from "vite-plus/test";
 
 import {
   isOnNow,
-  isUnfinished,
   needsOf,
   NOTHING_SYNCED,
+  ownOf,
+  progressOf,
   rowsOf,
   type SkillSyncMemory,
 } from "./skillSync.logic";
@@ -61,7 +62,7 @@ const memoryOf = (
         state: {
           about: `${repository} ${commit}`,
           head: commit,
-          isHeld: true,
+          needsPack: false,
           error: null,
           copies,
           asks,
@@ -73,43 +74,67 @@ const memoryOf = (
 
 it("sends an answer only to the machines its line is about", () => {
   const asks: ReadonlyArray<SkillSyncAsk> = [
-    { kind: "left", plugin: "gone", question: "left" },
-    { kind: "edited", plugin: "alpha", question: "edited" },
-    { kind: "own", plugin: "alpha", agent: "codex", question: "own" },
+    { kind: "left", name: "gone", question: "left" },
+    { kind: "rewritten", name: "~/.agents/tools", question: "rewritten" },
+    { kind: "changed", name: "alpha", question: "changed" },
   ];
   const memory = memoryOf({ desk: { copies: [], asks }, laptop: { copies: [], asks } });
-  expect(
-    needsOf(memory, machines).map((need) =>
-      [need.kind, ...need.asks.map(({ machine }) => machine.label)].join(" "),
-    ),
-  ).toEqual(["edited desk", "edited laptop", "own desk", "own laptop", "left desk laptop"]);
+  const lines = (now: SkillSyncMemory) =>
+    needsOf(now, machines).map(({ kind, asks: from }) =>
+      [kind, ...from.map(({ machine }) => machine.label)].join(" "),
+    );
+  expect(lines(memory)).toEqual([
+    "changed desk",
+    "changed laptop",
+    "rewritten desk laptop",
+    "left desk laptop",
+  ]);
 
   // Another repository starts switched off.
   const wanted = { ...memory.wanted!, repository: "c".repeat(64) };
   expect(isOnNow({ ...memory, wanted })).toBe(false);
-  expect(needsOf({ ...memory, wanted }, machines)).toEqual([]);
+  expect(lines({ ...memory, wanted })).toEqual([]);
 });
 
-it("counts only what is known about the wanted version", () => {
+it("takes nothing for up to date that is not known to be", () => {
   const memory = memoryOf({
     desk: {
       copies: [
         copy("claude", "current"),
-        copy("codex", "own-link"),
+        copy("codex", "own"),
         copy("muse", "unknown"),
+        copy("muse", "current"),
         copy("antigravity", "unsupported"),
       ],
     },
-    laptop: { copies: [copy("claude", "behind"), copy("codex", "current")] },
+    laptop: { copies: [copy("claude", "current"), copy("codex", "current")] },
     attic: { copies: [copy("claude", "current")] },
   });
-  expect(rowsOf(memory, machines)[0]?.cells).toEqual([
-    { agent: "claude", right: 1, total: 2, isUnsupported: false },
-    { agent: "codex", right: 1, total: 1, isUnsupported: false },
-    { agent: "muse", right: 0, total: 0, isUnsupported: false },
-    { agent: "antigravity", right: 0, total: 0, isUnsupported: true },
-  ]);
-  expect(isUnfinished(memory, [desk!])).toBe(true);
+  const cells = (now: SkillSyncMemory) =>
+    rowsOf(now, machines)[0]?.cells.map(({ right, total }) => `${right} of ${total}`);
+  expect(cells(memory)).toEqual(["2 of 2", "1 of 2", "0 of 1", "0 of 0"]);
+  expect(ownOf(memory, machines)).toEqual([{ agent: "codex", machine: desk, plugins: [alpha] }]);
+  expect(machines.map((machine) => progressOf(memory, machine))).toEqual(["open", "done"]);
+
+  const said = memory.machines["laptop"]!;
+  const failed = {
+    ...memory,
+    machines: { ...memory.machines, laptop: { ...said, error: "It did not answer." } },
+  };
+  expect(cells(failed)).toEqual(["1 of 2", "0 of 2", "0 of 1", "0 of 0"]);
+  expect(progressOf(failed, laptop!)).toBe("open");
+
   const next = { ...memory, wanted: { ...memory.wanted!, commit: "d".repeat(40) } };
   expect(rowsOf(next, [desk!])[0]?.machines[0]?.copies).toBeNull();
+  expect(progressOf(next, laptop!)).toBe("open");
+});
+
+it("a changed clone waits for the user, a plugin that left does not", () => {
+  const copies = [copy("claude", "behind")];
+  const ask = (kind: SkillSyncAsk["kind"]) => [{ kind, name: "alpha", question: "q" }];
+  const memory = memoryOf({
+    desk: { copies, asks: ask("changed") },
+    laptop: { copies: [copy("claude", "current")], asks: ask("left") },
+  });
+  expect(machines.map((machine) => progressOf(memory, machine))).toEqual(["stopped", "done"]);
 });

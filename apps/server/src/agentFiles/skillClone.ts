@@ -1,287 +1,294 @@
 /**
- * This machine's clone of the linked repository, which agents have links into. Git moves it to a new
- * commit and refuses when that would touch a changed file. Only an answer moves changed files, and
- * they are moved aside, never deleted.
+ * This machine's clone of the linked repository, which agents have links into. It is moved on only
+ * while it is exactly as T3 Code left it.
  */
-// oxlint-disable effecttsgo/node-builtin-import -- files are moved by renaming, and links must be told from what they lead to, which Effect's FileSystem cannot do
+// oxlint-disable effecttsgo/node-builtin-import -- a changed file is known by its time and size, which Effect's FileSystem does not say for links
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import type { SkillSyncWanted } from "@t3tools/contracts/skillSync";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
 import type * as ProcessRunner from "../processRunner.ts";
-import { MARKETPLACE_FILE, parseMarketplace, repositoryId } from "./pluginManifests.ts";
 import { type CommandOutput, gitEnvironment, runCommand, shownOutput } from "./runCommand.ts";
+import { attempt, orNull, refused, type SkillRecord } from "./skillRecord.ts";
 
-/** The commit T3 Code left it at. Moving on from there loses nothing, wherever the remote went. */
-const GIVEN = "refs/t3-code/given";
+const BRANCH = "refs/heads/main";
 /** What agents and systems leave in a folder by using it. */
 const LEFT_BY_USE = /(?:^|\/)(?:__pycache__|\.DS_Store|\.in_use)(?:\/|$)/;
+const LOCKS = ["index.lock", "HEAD.lock", `${BRANCH}.lock`];
+const MINUTE = 60_000;
 
-/** In the time of this machine, like `2026-01-31 09:05:00`. */
-const TIME = new Intl.DateTimeFormat("sv", { dateStyle: "short", timeStyle: "medium" });
-
-export class SkillCloneError extends Schema.TaggedError<SkillCloneError>()("SkillCloneError", {
-  message: Schema.String,
-}) {}
-const refused = (message: string) => new SkillCloneError({ message });
-
-export const orNull = <A>(promise: Promise<A>) =>
-  promise.catch((cause: NodeJS.ErrnoException) => {
-    if (cause.code === "ENOENT" || cause.code === "ENOTDIR") return null;
-    throw cause;
-  });
-export const attempt = <A>(message: string, run: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) =>
-      refused(cause instanceof Error ? `${message} ${cause.message.split(",")[0]}.` : message),
-  });
-
-export interface ClonePlugin {
-  readonly name: string;
-  readonly folder: string;
-}
+type Recorded = SkillRecord["clones"][string];
 
 export interface Clone {
-  readonly head: string;
-  /** The plugins of the commit it is at. */
-  readonly plugins: ReadonlyArray<ClonePlugin>;
-  /** The changed files of each plugin that has some, and under null those outside all plugins. */
-  readonly edits: ReadonlyMap<string | null, ReadonlyArray<string>>;
+  /** Null when it is no repository. */
+  readonly head: string | null;
+  readonly isAsLeft: boolean;
+  /** Files that are not as in its commit, or that the wanted commit would write over. */
+  readonly changed: ReadonlyArray<string>;
+  /** Another text once anything of this is different. */
+  readonly seen: string;
 }
 
-export interface ClonePlaces {
-  readonly clone: string;
-  /** Beside it: what was moved aside, and plugins that left the repository. */
-  readonly kept: string;
-}
+/** Git ends a repository inside this one with a slash. */
+const lines = (text: string) =>
+  text
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => line.replace(/\/$/, ""));
 
-const holds = ({ folder }: ClonePlugin, file: string) =>
-  folder === "" || file.startsWith(`${folder}/`);
+const withFoldersOf = (files: ReadonlyArray<string>) =>
+  new Set(
+    files.flatMap((file) => {
+      const names = file.split("/");
+      return names.map((_, index) => names.slice(0, index + 1).join("/"));
+    }),
+  );
+/** Those of `files` that are in the place of one of `others`, in a folder there, or the reverse. */
+const inTheWay = (files: ReadonlyArray<string>, others: ReadonlyArray<string>) => {
+  const places = new Set(others);
+  const folders = withFoldersOf(others);
+  return files.filter(
+    (file) => folders.has(file) || [...withFoldersOf([file])].some((part) => places.has(part)),
+  );
+};
 
-export const makeSkillClone = Effect.fn("makeSkillClone")(function* (
+export const makeSkillClones = Effect.fn("makeSkillClones")(function* (
   runner: ProcessRunner.ProcessRunner["Service"],
-  { clone, kept }: ClonePlaces,
-  wanted: SkillSyncWanted,
 ) {
-  const env = {
-    ...(yield* gitEnvironment([
-      // Nobody's scripts run because of an update, nor a watcher.
-      ["core.hooksPath", "/dev/null"],
-      ["core.fsmonitor", "false"],
-    ])),
-    GIT_LITERAL_PATHSPECS: "1",
-  };
+  const env = yield* gitEnvironment([
+    // Nobody's scripts run because of an update, nor a watcher.
+    ["core.hooksPath", "/dev/null"],
+    ["core.fsmonitor", "false"],
+    ["gc.auto", "0"],
+    ["maintenance.auto", "false"],
+  ]);
+  /** Of this folder only: Git never looks for a repository above it. */
   const gitIn =
-    (cwd: string) =>
+    (folder: string, index?: string) =>
     (args: ReadonlyArray<string>, stdin?: string): Effect.Effect<CommandOutput> =>
       runCommand(runner, {
         command: "git",
-        args,
-        cwd,
-        env,
+        args: ["--git-dir=.git", "--work-tree=.", ...args],
+        cwd: folder,
+        env: index === undefined ? env : { ...env, GIT_INDEX_FILE: index },
         timeout: "2 minutes",
         ...(stdin === undefined ? {} : { stdin }),
       });
-  const git = gitIn(clone);
   const must = Effect.fn("skillClone.must")(function* (running: Effect.Effect<CommandOutput>) {
     const output = yield* running;
     if (output.code === 0) return output.stdout;
     return yield* refused(shownOutput(output.stderr) || "Git took too long.");
   });
-  const inClone = (file: string) => NodePath.join(clone, ...file.split("/"));
-
-  /** Null when there is none yet. Fails when something else is in its place. */
-  const look = Effect.fn("skillClone.look")(function* () {
-    const real = yield* attempt("The skills folder can't be read.", () =>
-      orNull(NodeFSP.realpath(clone)),
+  const holds = (output: Effect.Effect<CommandOutput>) =>
+    Effect.flatMap(output, ({ code }) =>
+      code === null ? refused("Git could not be asked.") : Effect.succeed(code === 0),
     );
-    if (real === null) {
-      const isLink = yield* attempt("The skills folder can't be read.", () =>
-        orNull(NodeFSP.lstat(clone)),
+
+  const hasCommit = (folder: string, commit: string) =>
+    holds(gitIn(folder)(["cat-file", "-e", `${commit}^{commit}`]));
+  /** Whether nothing of `older` is lost by going on to `newer`. */
+  const leadsTo = (folder: string, older: string, newer: string) =>
+    holds(gitIn(folder)(["merge-base", "--is-ancestor", older, newer]));
+  const headOf = (folder: string) =>
+    Effect.map(gitIn(folder)(["rev-parse", "--quiet", "--verify", "HEAD^{commit}"]), (output) =>
+      output.code === 0 ? output.stdout.trim() : null,
+    );
+  const isOnBranch = (folder: string) =>
+    Effect.map(
+      gitIn(folder)(["symbolic-ref", "--quiet", "HEAD"]),
+      ({ stdout }) => stdout.trim() === BRANCH,
+    );
+  const stagedSince = (folder: string, commit: string) =>
+    Effect.map(
+      must(gitIn(folder)(["diff-index", "--cached", "--name-only", "-z", commit, "--"])),
+      lines,
+    );
+
+  /** Files that are not as in a commit. By a list of its own, since the clone's can hide some. */
+  const unlike = (folder: string, commit: string, { withIgnored = false } = {}) =>
+    Effect.acquireUseRelease(
+      attempt("No temporary folder could be made.", () =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-skills-")),
+      ),
+      Effect.fnUntraced(function* (temporary) {
+        const run = gitIn(folder, NodePath.join(temporary, "index"));
+        yield* must(run(["read-tree", commit]));
+        const modified = yield* must(run(["ls-files", "-z", "--modified"]));
+        const untracked = yield* must(
+          run(["ls-files", "-z", "--others", ...(withIgnored ? [] : ["--exclude-standard"])]),
+        );
+        return [
+          ...lines(modified),
+          ...lines(untracked).filter((file) => withIgnored || !LEFT_BY_USE.test(file)),
+        ];
+      }),
+      (temporary) => Effect.promise(() => NodeFSP.rm(temporary, { recursive: true, force: true })),
+    );
+
+  /** Null when nothing is there. Only looks. */
+  const look = Effect.fn("skillClone.look")(function* (
+    folder: string,
+    recorded: Recorded | undefined,
+    wanted: SkillSyncWanted,
+  ) {
+    const printOf = (files: ReadonlyArray<string>) =>
+      attempt("The skills folder can't be read.", () =>
+        Promise.all(
+          files.map(async (file) => {
+            const found = await orNull(NodeFSP.lstat(NodePath.join(folder, file)));
+            return `${file}\0${found?.ino} ${found?.size} ${found?.mtimeMs}`;
+          }),
+        ).then((prints) => prints.join("\n")),
       );
-      return isLink === null ? null : yield* refused(`${clone} is a link that leads nowhere.`);
+    const [top, inside] = yield* attempt("The skills folder can't be read.", async () => [
+      await orNull(NodeFSP.lstat(folder)),
+      await orNull(NodeFSP.lstat(NodePath.join(folder, ".git"))),
+    ]);
+    if (top === null) return null;
+    const head = top?.isDirectory() && inside?.isDirectory() ? yield* headOf(folder) : null;
+    if (head === null) {
+      const seen = yield* printOf([""]);
+      return { head, isAsLeft: false, changed: [], seen } satisfies Clone;
     }
-    const other = refused(
-      `${clone} is not a clone of the linked repo, so T3 Code leaves it alone. Move it away to go on.`,
-    );
-    const top = yield* git(["rev-parse", "--show-toplevel"]);
-    if (top.code === null) return yield* refused("Git could not be asked.");
-    if (top.code !== 0 || top.stdout.trimEnd() !== real) return yield* other;
-    const remotes = yield* git(["config", "--null", "--get-regexp", "^remote\\..*\\.url$"]);
-    const isOurs = remotes.stdout
-      .split("\0")
-      .some((line) => repositoryId(line.slice(line.indexOf("\n") + 1)) === wanted.repository);
-    if (!isOurs) return yield* other;
-
-    const head = (yield* must(git(["rev-parse", "--verify", "HEAD^{commit}"]))).trim();
-    const manifest = yield* git(["cat-file", "blob", `HEAD:${MARKETPLACE_FILE}`]);
-    const plugins = parseMarketplace(manifest.stdout)?.plugins ?? [];
-    const status = yield* must(
-      git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]),
-    );
-    const edits = new Map<string | null, Array<string>>();
-    for (const line of status.split("\0").filter(Boolean)) {
-      const file = line.slice(3);
-      if (line.startsWith("??") && LEFT_BY_USE.test(file)) continue;
-      const owner = plugins
-        .filter((plugin) => holds(plugin, file))
-        .toSorted((left, right) => right.folder.length - left.folder.length)[0];
-      const name = owner?.name ?? null;
-      edits.set(name, [...(edits.get(name) ?? []), file]);
+    const isOn = yield* isOnBranch(folder);
+    const changed = new Set([
+      ...(yield* unlike(folder, head)),
+      ...(yield* stagedSince(folder, head)),
+    ]);
+    if (head !== wanted.commit && (yield* hasCommit(folder, wanted.commit))) {
+      const added = yield* must(
+        gitIn(folder)([
+          "diff-tree",
+          "-r",
+          "-z",
+          "--name-only",
+          "--no-renames",
+          "--diff-filter=A",
+          head,
+          wanted.commit,
+        ]),
+      );
+      // An ignored file counts only here.
+      for (const file of inTheWay(yield* unlike(folder, head, { withIgnored: true }), lines(added)))
+        changed.add(file);
     }
-    return { head, plugins, edits } satisfies Clone;
+    return {
+      head,
+      isAsLeft:
+        isOn &&
+        changed.size === 0 &&
+        recorded?.repository === wanted.repository &&
+        // The user may have pushed from here, or fetched what was pushed.
+        (head === recorded.commit || head === wanted.commit),
+      changed: [...changed],
+      seen: `${head} ${isOn}\n${yield* printOf([...changed])}`,
+    } satisfies Clone;
   });
 
-  const hasCommit = Effect.map(
-    git(["cat-file", "-e", `${wanted.commit}^{commit}`]),
-    ({ code }) => code === 0,
-  );
-
-  /** The folder of each plugin at `HEAD`, as Git names it. */
-  const trees = Effect.fn("skillClone.trees")(function* () {
-    const names = wanted.plugins.map(({ folder }) => `HEAD:${folder}\n`).join("");
-    const output = yield* must(git(["cat-file", "--batch-check=%(objectname)"], names));
-    const lines = output.split("\n");
-    return new Map(wanted.plugins.map(({ name }, index) => [name, lines[index]]));
+  /** The folder of each plugin in its commit, as Git names it. */
+  const trees = Effect.fn("skillClone.trees")(function* (
+    folder: string,
+    { plugins }: SkillSyncWanted,
+  ) {
+    const names = plugins.map((plugin) => `HEAD:${plugin.folder}\n`).join("");
+    const output = yield* must(gitIn(folder)(["cat-file", "--batch-check=%(objectname)"], names));
+    const found = output.split("\n");
+    return new Map(plugins.map(({ name }, index) => [name, found[index]]));
   });
 
-  const putPack = Effect.fn("skillClone.putPack")(function* (folder: string, data: string) {
-    const run = gitIn(folder);
-    const packs = (yield* must(run(["rev-parse", "--git-path", "objects/pack"]))).trimEnd();
-    const file = NodePath.join(NodePath.resolve(folder, packs), `pack-${wanted.commit}.pack`);
+  const putPack = Effect.fn("skillClone.putPack")(function* (
+    folder: string,
+    commit: string,
+    data: string,
+  ) {
+    const file = NodePath.join(folder, ".git", "objects", "pack", `pack-${commit}.pack`);
     yield* attempt("The new version could not be saved.", async () => {
       await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
       await NodeFSP.writeFile(file, Buffer.from(data, "base64"));
     });
     // Git uses the pack only once this has read all of it.
-    const indexed = yield* run(["index-pack", file]);
-    if (indexed.code === 0) return;
+    yield* gitIn(folder)(["index-pack", file]);
+    if (yield* hasCommit(folder, commit)) return;
     yield* Effect.promise(() => NodeFSP.rm(file, { force: true }));
     return yield* refused("The new version did not arrive whole.");
   });
 
-  const checkOut = Effect.fn("skillClone.checkOut")(function* (folder: string) {
-    const run = gitIn(folder);
-    const branch = yield* run(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    const output = yield* run([
-      "checkout",
-      "--quiet",
-      // Git would otherwise write over a file it is told to ignore.
-      "--no-overwrite-ignore",
-      ...(branch.code === 0 ? ["-B", branch.stdout.trimEnd()] : ["--detach"]),
-      wanted.commit,
-      "--",
-    ]);
-    if (output.code !== 0) {
-      const inTheWay = [...output.stderr.matchAll(/^\t(.+)$/gm)].map(([, file]) => file);
-      return inTheWay.length > 0
-        ? `Your own files in ${clone} are in the way of the update: ${inTheWay.slice(0, 5).join(", ")}.`
-        : shownOutput(output.stderr) || "Git took too long.";
-    }
-    yield* must(run(["update-ref", GIVEN, wanted.commit]));
-    return null;
-  });
-
-  const create = Effect.fn("skillClone.create")(function* (data: string) {
-    const fresh = NodePath.join(kept, "new");
-    yield* attempt("The skills folder could not be made.", async () => {
-      await NodeFSP.rm(fresh, { recursive: true, force: true });
-      await NodeFSP.mkdir(fresh, { recursive: true });
-    });
-    const run = gitIn(fresh);
-    yield* must(run(["init", "--quiet", "--template=", "--initial-branch=main"]));
-    yield* must(run(["remote", "add", "--", "origin", wanted.address]));
-    yield* putPack(fresh, data);
-    const problem = yield* checkOut(fresh);
-    if (problem !== null) return yield* refused(problem);
-    // Last, so that a stop on the way leaves no half clone in its place.
-    yield* attempt("The skills folder could not be made.", () => NodeFSP.rename(fresh, clone));
-  });
-
-  /** A new folder for what is moved aside now, named by the time. */
-  const asideFolder = (nowMillis: number) =>
-    attempt("The folder for what is moved aside could not be made.", async () => {
-      await NodeFSP.mkdir(kept, { recursive: true });
-      const name = TIME.format(nowMillis).replaceAll(":", "-");
-      for (let count = 1; ; count += 1) {
-        const folder = NodePath.join(kept, count === 1 ? name : `${name} (${count})`);
-        try {
-          await NodeFSP.mkdir(folder);
-          return folder;
-        } catch (cause) {
-          if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
-        }
-      }
-    });
-
-  /** Moves changed files out and gives the clone those of its commit again. */
-  const moveOut = Effect.fn("skillClone.moveOut")(function* (
-    files: ReadonlyArray<string>,
-    aside: string,
+  /** A whole new one in a folder that is not there yet. */
+  const make = Effect.fn("skillClone.make")(function* (
+    folder: string,
+    { address, commit }: SkillSyncWanted,
+    data: string,
   ) {
-    const moved = yield* attempt("Your files could not be moved aside.", async () => {
-      const done: Array<string> = [];
-      try {
-        for (const file of files) {
-          if ((await orNull(NodeFSP.lstat(inClone(file)))) === null) continue;
-          const target = NodePath.join(aside, ...file.split("/"));
-          await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true });
-          await NodeFSP.rename(inClone(file), target);
-          done.push(file);
-        }
-      } catch (cause) {
-        for (const file of done) {
-          await NodeFSP.rename(NodePath.join(aside, ...file.split("/")), inClone(file));
-        }
-        throw cause;
-      }
-      return done;
-    });
-    yield* must(git(["reset", "--quiet", "--", ...files]));
-    const gone = yield* must(git(["ls-files", "-z", "--deleted", "--", ...files]));
-    // It writes only what is missing, so a file saved in this moment stays.
-    if (gone !== "") yield* must(git(["checkout-index", "-z", "--stdin"], gone));
-    return moved;
+    yield* attempt("The skills folder could not be made.", () => NodeFSP.mkdir(folder));
+    yield* must(
+      runCommand(runner, {
+        command: "git",
+        args: ["init", "--quiet", "--template=", "--initial-branch=main"],
+        cwd: folder,
+        env,
+      }),
+    );
+    const git = gitIn(folder);
+    yield* must(git(["remote", "add", "--", "origin", address]));
+    yield* putPack(folder, commit, data);
+    yield* must(git(["reset", "--quiet", "--hard", commit]));
   });
 
   /**
-   * Moves the clone to the wanted commit. `keeps` are plugins whose changed files stay as they are;
-   * any other changed file in the way makes Git refuse. Answers why it did not move.
+   * Git looks once more, and changes nothing when a file it has to write is not as it knows it.
+   * Answers why, or null. Fails when it was stopped on the way.
    */
-  const advance = Effect.fn("skillClone.advance")(function* (
-    { head, edits }: Clone,
-    keeps: ReadonlyArray<string>,
-    nowMillis: number,
-  ) {
-    const given = yield* git(["rev-parse", "--quiet", "--verify", GIVEN]);
-    const isBehind = yield* git(["merge-base", "--is-ancestor", head, wanted.commit]);
-    if (isBehind.code !== 0 && given.stdout.trim() !== head) {
-      return `${clone} has commits that were not pushed. Push them there, then check again.`;
-    }
-    const problem = yield* checkOut(clone);
-    const files = keeps.flatMap((name) => edits.get(name) ?? []);
-    if (problem === null || files.length === 0) return problem;
-
-    const aside = yield* asideFolder(nowMillis);
-    const moved = yield* moveOut(files, aside);
-    const again = yield* checkOut(clone);
-    yield* attempt(`Your changed files are in ${aside}.`, async () => {
-      for (const file of files) {
-        if (moved.includes(file)) {
-          await NodeFSP.mkdir(NodePath.dirname(inClone(file)), { recursive: true });
-          await NodeFSP.rename(NodePath.join(aside, ...file.split("/")), inClone(file));
-        } else await NodeFSP.rm(inClone(file), { force: true });
-      }
-      // Only empty folders are left in it.
-      await NodeFSP.rm(aside, { recursive: true });
-    });
-    return again;
+  const moveOn = Effect.fn("skillClone.moveOn")(function* (folder: string, commit: string) {
+    const output = yield* gitIn(folder)([
+      "merge",
+      "--quiet",
+      "--ff-only",
+      "--no-overwrite-ignore",
+      "--no-autostash",
+      "--no-verify-signatures",
+      commit,
+    ]);
+    if (output.code === null) return yield* refused("Git took too long.");
+    return output.code === 0 ? null : shownOutput(output.stderr) || "Git refused the update.";
   });
 
-  return { look, hasCommit, trees, putPack, create, asideFolder, moveOut, advance };
+  /**
+   * Finishes a move that was stopped, if every file is still as in one of the two commits. Answers
+   * whether it did.
+   */
+  const finish = Effect.fn("skillClone.finish")(function* (
+    folder: string,
+    from: string,
+    to: string,
+  ) {
+    const head = yield* headOf(folder);
+    if ((head !== from && head !== to) || !(yield* isOnBranch(folder))) return false;
+    if (!(yield* hasCommit(folder, to))) return false;
+    const isAllOurs =
+      inTheWay(yield* unlike(folder, from, { withIgnored: true }), yield* unlike(folder, to))
+        .length === 0;
+    if (!isAllOurs) return false;
+    const staged = yield* stagedSince(folder, from);
+    if (staged.length > 0 && (yield* stagedSince(folder, to)).length > 0) return false;
+    const now = yield* Clock.currentTimeMillis;
+    yield* attempt("Git is still busy with the skills.", async () => {
+      for (const name of LOCKS) {
+        const file = NodePath.join(folder, ".git", name);
+        const found = await orNull(NodeFSP.lstat(file));
+        if (found === null) continue;
+        // The Git of the stopped update may still run.
+        if (now - found.mtimeMs < MINUTE) throw new Error("Check again in a minute");
+        await NodeFSP.unlink(file);
+      }
+    });
+    yield* must(gitIn(folder)(["reset", "--quiet", "--hard", to]));
+    return true;
+  });
+
+  return { look, hasCommit, leadsTo, trees, putPack, make, moveOn, finish };
 });
-export type SkillClone = Effect.Success<ReturnType<typeof makeSkillClone>>;
+export type SkillClones = Effect.Success<ReturnType<typeof makeSkillClones>>;

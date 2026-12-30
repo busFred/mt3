@@ -1,13 +1,17 @@
+import * as NodeSqlite from "node:sqlite";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { SkillSyncAnswerInput, SkillSyncState } from "@t3tools/contracts/skillSync";
+import type { SkillSyncAsk, SkillSyncState } from "@t3tools/contracts/skillSync";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as HttpClient from "effect/http/HttpClient";
 
 import * as ServerConfig from "../config.ts";
@@ -40,17 +44,12 @@ const layerWorkspaceFiles = WorkspaceFileSystem.layer.pipe(
   ),
 );
 
-const ADDRESS = "https://example.com/me/tools.git";
+const ADDRESS = "https://me:secret@example.com/me/tools.git?token=hidden";
 const ONE = "plugins/alpha/skills/one/SKILL.md";
 const THREE = "plugins/beta/skills/three/SKILL.md";
 const CLONE = ".agents/tools";
-const KEPT = ".agents/tools-kept";
-const CLAUDE_LIST = ".claude/plugins/installed_plugins.json";
-/** Agents that are installed. This one also removes its plugins when it is told to. */
-const FAKE_AGENT = `#!/bin/sh
-[ "$2" = uninstall ] && echo '{"plugins":{}}' > "$HOME/${CLAUDE_LIST}" && rm -r "$HOME/.claude/plugins/cache"
-echo 1.6.5
-`;
+const CLONE_SHOWN = `~/${CLONE}`;
+const RECORD = ".agents/.t3-code-skills";
 
 /** A machine with a repository, its remote and four agents, whose own clone is made by the sync. */
 const makeHome = Effect.fn(function* () {
@@ -99,7 +98,7 @@ const makeHome = Effect.fn(function* () {
   );
 
   for (const command of ["claude", "codex", "muse", "agy"]) {
-    yield* put(`bin/${command}`, FAKE_AGENT);
+    yield* put(`bin/${command}`, "#!/bin/sh\necho 1.6.5\n");
     yield* fs.chmod(at(`bin/${command}`), 0o755);
   }
   for (const folder of ["t3", "repo"]) yield* fs.makeDirectory(at(folder));
@@ -170,18 +169,19 @@ const makeHome = Effect.fn(function* () {
     yield* (yield* AgentFiles.AgentFiles).linkRepository({ folder });
     const wanted = yield* sync.source({ folder, asksNow: true });
     const first = yield* sync.apply({ wanted });
-    if (first.state.isHeld) return { wanted, ...first };
+    if (!first.state.needsPack) return { wanted, ...first };
     const pack = yield* sync.pack({ folder, commit: wanted.commit, have: first.state.head });
     return { wanted, ...(yield* sync.apply({ wanted, pack })) };
   });
+  /** What the button of a line does. */
   const answer = Effect.fn(function* (
-    { wanted, state }: Effect.Success<typeof round>,
-    kind: string,
-    given: SkillSyncAnswerInput["answer"],
+    { wanted, state }: Pick<Effect.Success<typeof round>, "wanted" | "state">,
+    kind: SkillSyncAsk["kind"],
   ) {
     const question = state.asks.find((ask) => ask.kind === kind)?.question ?? "";
     const sync = yield* SkillSync.SkillSync;
-    return yield* sync.answer({ wanted, question, answer: given });
+    const pack = yield* sync.pack({ folder: at("repo"), commit: wanted.commit, have: null });
+    return yield* sync.answer({ wanted, question, pack });
   });
   return {
     round,
@@ -200,6 +200,22 @@ const makeHome = Effect.fn(function* () {
         Effect.map((target) => path.relative(home, target)),
         Effect.orElseSucceed(() => null),
       ),
+    link: Effect.fn(function* (target: string, file: string) {
+      yield* fs.makeDirectory(path.dirname(at(file)), { recursive: true });
+      yield* fs.symlink(at(target), at(file));
+    }),
+    /** Every file below a folder with its text, but for what Git only adds to. */
+    allIn: Effect.fn(function* (folder: string) {
+      const files: Record<string, string> = {};
+      for (const file of yield* fs.readDirectory(at(folder), { recursive: true })) {
+        if (file.startsWith(".git/objects")) continue;
+        const info = yield* fs.stat(path.join(at(folder), file));
+        if (info.type === "File") {
+          files[file] = yield* fs.readFileString(path.join(at(folder), file));
+        }
+      }
+      return files;
+    }),
   };
 });
 type Home = Effect.Success<ReturnType<typeof makeHome>>;
@@ -220,8 +236,7 @@ const allAre = (state: string) => [
   `muse ${state}`,
   "antigravity unsupported",
 ];
-const asks = ({ asks: open }: SkillSyncState) =>
-  open.map(({ kind, plugin, agent }) => [kind, plugin, agent].filter(Boolean).join(" "));
+const asks = ({ asks: open }: SkillSyncState) => open.map(({ kind, name }) => `${kind} ${name}`);
 
 it.live("links every agent to one clone, and an update reaches them through it", () =>
   withHome(
@@ -235,13 +250,17 @@ it.live("links every agent to one clone, and an update reaches them through it",
         yield* home.linksTo(".config/muse/skills/two"),
         `${CLONE}/plugins/alpha/skills/two`,
       );
-
+      // No sign-in leaves the machine it is on.
+      const address = "https://example.com/me/tools.git";
+      assert.strictEqual(first.wanted.address, address);
+      assert.strictEqual(yield* home.inClone("config", "remote.origin.url"), address);
       // They come with the repository, so they are no skills of the user's own.
-      assert.deepStrictEqual(
-        (yield* (yield* AgentFiles.AgentFiles).skills).ownSkills.map(({ name }) => name),
-        [],
-      );
+      const { ownSkills } = yield* (yield* AgentFiles.AgentFiles).skills;
+      assert.deepStrictEqual(ownSkills, []);
 
+      yield* home.put(`${CLONE}/.git/info/exclude`, "cache\n");
+      yield* home.put(`${CLONE}/plugins/alpha/cache`, "of a script\n");
+      yield* home.put(`${CLONE}/plugins/alpha/__pycache__/run.pyc`, "");
       yield* home.put(`repo/${ONE}`, "one 2\n");
       yield* home.fs.remove(home.at("repo/plugins/alpha/skills/two"), { recursive: true });
       yield* home.push;
@@ -249,155 +268,340 @@ it.live("links every agent to one clone, and an update reaches them through it",
       assert.isTrue(second.hasChanged);
       assert.deepStrictEqual(states(second.state, "alpha"), allAre("current"));
       assert.strictEqual(yield* home.text(".claude/skills/alpha/skills/one/SKILL.md"), "one 2\n");
+      assert.strictEqual(yield* home.text(`${CLONE}/plugins/alpha/cache`), "of a script\n");
       assert.isNull(yield* home.linksTo(".config/muse/skills/two"));
       assert.isFalse((yield* home.round).hasChanged);
 
-      // Someone wrote the remote's history anew.
+      const folder = home.at("repo");
+      yield* (yield* AgentFiles.AgentFiles).unlinkRepository({ folder });
+      const sync = yield* SkillSync.SkillSync;
+      const { commit } = second.wanted;
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(sync.source({ folder }))));
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(sync.pack({ folder, commit, have: null }))));
+    }),
+  ),
+);
+
+/** What a user can do in the clone, and what the line about it names. */
+const CHANGES: Record<
+  string,
+  ReadonlyArray<
+    readonly [
+      way: string,
+      name: string,
+      change: (home: Home) => Effect.Effect<unknown, PlatformError.PlatformError>,
+    ]
+  >
+> = {
+  "a file": [
+    ["edited", "alpha", ({ put }) => put(`${CLONE}/${ONE}`, "mine\n")],
+    ["edited outside a plugin", CLONE_SHOWN, ({ put }) => put(`${CLONE}/README.md`, "mine\n")],
+    ["deleted", "alpha", ({ fs, at }) => fs.remove(at(`${CLONE}/${ONE}`))],
+    ["new", "alpha", ({ put }) => put(`${CLONE}/plugins/alpha/notes.txt`, "mine\n")],
+  ],
+  "a file Git was told about": [
+    [
+      "staged, then edited again",
+      "alpha",
+      Effect.fnUntraced(function* ({ put, inClone }) {
+        yield* put(`${CLONE}/${ONE}`, "mine\n");
+        yield* inClone("add", ONE);
+        yield* put(`${CLONE}/${ONE}`, "newer\n");
+      }),
+    ],
+    [
+      "edited where Git does not look",
+      "alpha",
+      Effect.fnUntraced(function* ({ put, inClone }) {
+        yield* put(`${CLONE}/${ONE}`, "mine\n");
+        yield* inClone("update-index", "--assume-unchanged", ONE);
+      }),
+    ],
+    [
+      "ignored, with the name of a new one",
+      CLONE_SHOWN,
+      Effect.fnUntraced(function* ({ put }) {
+        yield* put(`${CLONE}/.git/info/exclude`, "added-*\n");
+        yield* put(`${CLONE}/added-2/file/mine.txt`, "mine\n");
+      }),
+    ],
+  ],
+  "the repository": [
+    ["another branch", CLONE_SHOWN, ({ inClone }) => inClone("switch", "--create", "my-review")],
+    [
+      "a commit",
+      CLONE_SHOWN,
+      Effect.fnUntraced(function* ({ put, inClone }) {
+        yield* put(`${CLONE}/${ONE}`, "mine\n");
+        yield* inClone("commit", "--quiet", "--all", "--message=mine");
+      }),
+    ],
+    [
+      "no repository",
+      CLONE_SHOWN,
+      ({ fs, at }) => fs.remove(at(`${CLONE}/.git`), { recursive: true }),
+    ],
+  ],
+};
+
+it.live.each(Object.entries(CHANGES))(
+  "changes nothing until the user says so in a clone where they changed %s",
+  ([, ways]) =>
+    withHome(
+      Effect.fnUntraced(function* (home) {
+        yield* home.round;
+        for (const [count, [way, name, change]] of ways.entries()) {
+          yield* change(home);
+          yield* home.put(`repo/${ONE}`, `one ${count}\n`);
+          yield* home.put(`repo/added-${count}/file`, "theirs\n");
+          yield* home.push;
+
+          const before = yield* home.allIn(CLONE);
+          const left = yield* home.round;
+          assert.deepStrictEqual(asks(left.state), [`changed ${name}`], way);
+          assert.isFalse(left.hasChanged, way);
+          assert.deepStrictEqual(yield* home.allIn(CLONE), before, way);
+
+          const replaced = yield* home.answer(left, "changed");
+          assert.deepStrictEqual(replaced.state.asks, [], way);
+          assert.deepStrictEqual(states(replaced.state, "alpha"), allAre("current"), way);
+          assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), `one ${count}\n`, way);
+          const aside = (replaced.keptAt ?? "").replace(home.at("./"), "");
+          assert.match(aside, /^\.agents\/tools \d{4}-\d\d-\d\d \d\d-\d\d-\d\d( \(\d+\))?$/, way);
+          assert.deepStrictEqual(yield* home.allIn(aside), before, way);
+        }
+      }),
+    ),
+);
+
+it.live("refuses an answer about something else than what is there now", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      yield* home.round;
+      yield* home.put(`${CLONE}/${ONE}`, "mine\n");
+      const asked = yield* home.round;
+      yield* home.put(`${CLONE}/plugins/alpha/new.md`, "later\n");
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(home.answer(asked, "changed"))));
+
+      const now = yield* home.round;
+      const sync = yield* SkillSync.SkillSync;
+      const question = now.state.asks[0]?.question ?? "";
+      for (const pack of [{}, { pack: { data: "bm8gcGFjaw==" } }]) {
+        const broken = yield* Effect.exit(sync.answer({ wanted: now.wanted, question, ...pack }));
+        assert.isTrue(Exit.isFailure(broken));
+      }
+      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
+      assert.strictEqual(yield* home.text(`${CLONE}/plugins/alpha/new.md`), "later\n");
+    }),
+  ),
+);
+
+it.live("never goes back to an older commit, and asks when the history was written anew", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      const old = yield* home.round;
+      yield* home.put(`repo/${ONE}`, "one 2\n");
+      yield* home.push;
+      yield* home.round;
+      const late = yield* (yield* SkillSync.SkillSync).apply({ wanted: old.wanted });
+      assert.isFalse(late.hasChanged);
+      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "one 2\n");
+
       yield* home.put(`repo/${ONE}`, "one 3\n");
       yield* home.inClone("--git-dir=../../repo/.git", "update-ref", "HEAD", "HEAD~1");
       yield* home.push;
-      assert.deepStrictEqual(states((yield* home.round).state, "alpha"), allAre("current"));
+      const rewritten = yield* home.round;
+      assert.deepStrictEqual(asks(rewritten.state), ["rewritten ~/.agents/tools"]);
+      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "one 2\n");
+      const { state } = yield* home.answer(rewritten, "rewritten");
+      assert.deepStrictEqual(states(state, "alpha"), allAre("current"));
       assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "one 3\n");
     }),
   ),
 );
 
-it.live("never writes over a changed file in the clone without a click", () =>
+it.live("leaves an agent alone that has a plugin or skill of that name already", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      yield* home.put(".agents/skills/one/SKILL.md", "a copy of one skill\n");
+      yield* home.put(
+        ".claude/plugins/installed_plugins.json",
+        JSON.stringify({ plugins: { "beta@tools": [{ scope: "user" }] } }),
+      );
+      // Links of the user's, also when they lead to where ours would.
+      yield* home.link(`${CLONE}/plugins/beta`, ".claude/skills/alpha");
+      yield* home.link(`${CLONE}/plugins/gone`, ".claude/skills/mine");
+      yield* home.link("my/three", ".config/muse/skills/three");
+      const agents = {
+        claude: ".claude/skills",
+        codex: ".agents/skills",
+        muse: ".config/muse/skills",
+      };
+      const list = (folder: string) =>
+        Effect.map(home.fs.readDirectory(home.at(folder)), (all) => all.sort());
+
+      const { state } = yield* home.round;
+      assert.deepStrictEqual(asks(state), []);
+      const others = ["antigravity unsupported"];
+      assert.deepStrictEqual(states(state, "alpha"), [
+        "claude own",
+        "codex own",
+        "muse current",
+        ...others,
+      ]);
+      assert.deepStrictEqual(states(state, "beta"), [
+        "claude own",
+        "codex current",
+        "muse own",
+        ...others,
+      ]);
+      assert.deepStrictEqual(yield* list(agents.claude), ["alpha", "mine"]);
+      assert.deepStrictEqual(yield* list(agents.codex), ["beta", "one"]);
+      assert.deepStrictEqual(yield* list(agents.muse), ["one", "three", "two"]);
+      assert.strictEqual(yield* home.linksTo(".claude/skills/alpha"), `${CLONE}/plugins/beta`);
+      assert.strictEqual(yield* home.linksTo(".config/muse/skills/three"), "my/three");
+
+      yield* home.fs.remove(home.at(".agents/skills/one"), { recursive: true });
+      assert.include(states((yield* home.round).state, "alpha"), "codex current");
+    }),
+  ),
+);
+
+it.live("a plugin that leaves the repository stays as it was until the user removes it", () =>
   withHome(
     Effect.fnUntraced(function* (home) {
       yield* home.round;
-      yield* home.put(`${CLONE}/${ONE}`, "mine\n");
-      yield* home.put(`${CLONE}/${THREE}`, "mine too\n");
-      yield* home.put(`repo/${ONE}`, "one 2\n");
+      yield* home.put(`${CLONE}/.git/info/exclude`, "notes.txt\n");
+      yield* home.put(`${CLONE}/plugins/beta/notes.txt`, "mine\n");
+      // Its files stay in the repository and go on changing.
+      yield* home.list("alpha");
       yield* home.put(`repo/${THREE}`, "three 2\n");
       yield* home.push;
-
-      const blocked = yield* home.round;
-      assert.deepStrictEqual(asks(blocked.state), ["edited alpha", "edited beta"]);
-      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
-      assert.strictEqual(yield* home.text(`${CLONE}/${THREE}`), "mine too\n");
-
-      const { state } = yield* home.answer(blocked, "edited", "keep");
-      assert.deepStrictEqual(asks(state), ["edited beta"]);
-      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
-
-      const replaced = yield* home.answer({ ...blocked, state }, "edited", "replace");
-      assert.deepStrictEqual(asks(replaced.state), []);
-      assert.strictEqual(yield* home.text(`${CLONE}/${THREE}`), "three 2\n");
-      assert.strictEqual(yield* home.text(`${replaced.keptAt}/${THREE}`), "mine too\n");
-      // The rest moved on around the file that was kept.
-      assert.strictEqual(replaced.state.head, blocked.wanted.commit);
-      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
-      assert.deepStrictEqual(states(replaced.state, "alpha"), allAre("edited"));
-
-      yield* home.put(`repo/${ONE}`, "one 3\n");
-      yield* home.push;
-      const again = yield* home.round;
-      assert.deepStrictEqual(asks(again.state), ["edited alpha"]);
-      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
-    }),
-  ),
-);
-
-it.live("leaves a clone alone that has a file, a commit or a folder of the user's in the way", () =>
-  withHome(
-    Effect.fnUntraced(function* (home) {
-      const { state } = yield* home.round;
-      // Git writes over files it is told to ignore, unless it is asked not to.
-      yield* home.put(`${CLONE}/.git/info/exclude`, "notes.txt\n");
-      yield* home.put(`${CLONE}/notes.txt`, "mine\n");
-      yield* home.put("repo/notes.txt", "theirs\n");
-      yield* home.push;
-      const ignored = yield* home.round;
-      assert.include(ignored.state.error ?? "", "notes.txt");
-      assert.strictEqual(ignored.state.head, state.head);
-      assert.strictEqual(yield* home.text(`${CLONE}/notes.txt`), "mine\n");
-
-      yield* home.fs.remove(home.at(`${CLONE}/notes.txt`));
-      yield* home.put(`${CLONE}/${ONE}`, "mine\n");
-      yield* home.inClone("commit", "--quiet", "--all", "--message=mine");
-      const committed = yield* home.round;
-      assert.include(committed.state.error ?? "", "not pushed");
-      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
-
-      yield* home.fs.remove(home.at(CLONE), { recursive: true });
-      yield* home.put(`${CLONE}/diary.txt`, "mine\n");
-      const other = yield* home.round;
-      assert.include(other.state.error ?? "", "leaves it alone");
-      assert.strictEqual(yield* home.text(`${CLONE}/diary.txt`), "mine\n");
-    }),
-  ),
-);
-
-it.live("asks before it takes the place of what an agent already has", () =>
-  withHome(
-    Effect.fnUntraced(function* (home) {
-      yield* home.put(".agents/skills/alpha/SKILL.md", "mine\n");
-      yield* home.put(".claude/plugins/cache/tools/beta/SKILL.md", "installed\n");
-      yield* home.put(
-        CLAUDE_LIST,
-        JSON.stringify({
-          plugins: {
-            "beta@tools": [
-              { scope: "user", installPath: home.at(".claude/plugins/cache/tools/beta") },
-            ],
-          },
-        }),
-      );
-      yield* home.put("my/three/SKILL.md", "my own three\n");
-      yield* home.fs.makeDirectory(home.at(".config/muse/skills"), { recursive: true });
-      yield* home.fs.symlink(home.at("my/three"), home.at(".config/muse/skills/three"));
-      yield* home.fs.symlink(home.at("my/three"), home.at(".config/muse/skills/one"));
-
-      const asked = yield* home.round;
-      assert.deepStrictEqual(asks(asked.state), ["own beta claude", "own alpha codex"]);
-      assert.strictEqual(yield* home.text(".agents/skills/alpha/SKILL.md"), "mine\n");
-      assert.isNull(yield* home.linksTo(".claude/skills/beta"));
-      assert.strictEqual(yield* home.linksTo(".config/muse/skills/three"), "my/three");
-      // The skill beside the user's own link gets its link all the same.
-      assert.include(states(asked.state, "alpha"), "muse own-link");
-      assert.isNotNull(yield* home.linksTo(".config/muse/skills/two"));
-
-      const claude = yield* home.answer(asked, "own", "replace");
-      assert.strictEqual(yield* home.linksTo(".claude/skills/beta"), `${CLONE}/plugins/beta`);
-      assert.strictEqual(
-        yield* home.text(`${claude.keptAt}/claude/installed-1/beta/SKILL.md`),
-        "installed\n",
-      );
-      const codex = yield* home.answer({ ...asked, state: claude.state }, "own", "replace");
-      assert.deepStrictEqual(codex.state.asks, []);
-      assert.strictEqual(yield* home.linksTo(".agents/skills/alpha"), `${CLONE}/plugins/alpha`);
-      assert.strictEqual(yield* home.text(`${codex.keptAt}/codex/alpha/SKILL.md`), "mine\n");
-      assert.strictEqual(yield* home.linksTo(".config/muse/skills/three"), "my/three");
-      assert.isTrue(
-        (yield* Effect.exit(home.answer(asked, "own", "replace")))._tag === "Failure",
-        "an answer is done once",
-      );
-    }),
-  ),
-);
-
-it.live("a plugin that leaves the repository stays with the agents until the user removes it", () =>
-  withHome(
-    Effect.fnUntraced(function* (home) {
       yield* home.round;
-      yield* home.list("alpha");
       yield* home.fs.remove(home.at("repo/plugins/beta"), { recursive: true });
       yield* home.push;
       const left = yield* home.round;
       assert.deepStrictEqual(asks(left.state), ["left beta"]);
-      for (const file of [
-        ".claude/skills/beta/skills/three/SKILL.md",
-        ".config/muse/skills/three/SKILL.md",
-      ]) {
-        assert.strictEqual(yield* home.text(file), "three 1\n");
+      assert.strictEqual(yield* home.text(".claude/skills/beta/notes.txt"), "mine\n");
+      for (const file of [".claude/skills/beta/skills/three", ".config/muse/skills/three"]) {
+        assert.strictEqual(yield* home.text(`${file}/SKILL.md`), "three 1\n");
       }
-      const removed = yield* home.answer(left, "left", "remove");
+
+      yield* home.fs.remove(home.at(".claude/skills/beta"));
+      yield* home.link("my/skill", ".claude/skills/beta");
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(home.answer(left, "left"))));
+      const removed = yield* home.answer(yield* home.round, "left");
       assert.deepStrictEqual(removed.state.asks, []);
-      assert.isNull(yield* home.linksTo(".claude/skills/beta"));
+      assert.strictEqual(yield* home.linksTo(".claude/skills/beta"), "my/skill");
+      assert.isNull(yield* home.linksTo(".agents/skills/beta"));
       assert.isNull(yield* home.linksTo(".config/muse/skills/three"));
-      assert.strictEqual(yield* home.text(`${removed.keptAt}/beta/${THREE}`), "three 1\n");
-      assert.include(removed.keptAt ?? "", KEPT);
+      assert.strictEqual(yield* home.text(`${CLONE}/plugins/beta/notes.txt`), "mine\n");
+    }),
+  ),
+);
+
+it.live("agents that share a folder get their links once", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      yield* home.fs.makeDirectory(home.at(".agents/skills"), { recursive: true });
+      yield* home.link(".agents/skills", ".claude/skills");
+      yield* home.link(".agents/skills", ".config/muse/skills");
+      const { state } = yield* home.round;
+      assert.deepStrictEqual(states(state, "beta"), [
+        "claude current",
+        "codex current",
+        "muse unsupported",
+        "antigravity unsupported",
+      ]);
+      assert.deepStrictEqual((yield* home.fs.readDirectory(home.at(".agents/skills"))).sort(), [
+        "alpha",
+        "beta",
+      ]);
+      yield* home.list("alpha");
+      yield* home.push;
+      const { state: after } = yield* home.answer(yield* home.round, "left");
+      assert.deepStrictEqual(after.asks, []);
+      assert.isNull(yield* home.linksTo(".agents/skills/beta"));
+    }),
+  ),
+);
+
+it.live("after a stop on the way there is the old clone or the new one", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      const { fs, at } = home;
+      const file = `${RECORD}/record.json`;
+      const fresh = at(`${RECORD}/new-00000000-0000-4000-8000-000000000000`);
+      /** As if the update to what is pushed was stopped. */
+      const stopped = Effect.fn(function* (more: { readonly fresh?: string }) {
+        const { commit, repository } = yield* (yield* SkillSync.SkillSync).source({
+          folder: at("repo"),
+          asksNow: true,
+        });
+        const record = JSON.parse(yield* home.text(file));
+        record.clones[at(CLONE)].next = { repository, commit, ...more };
+        yield* home.put(file, JSON.stringify(record));
+      });
+      const pushed = Effect.fn(function* (text: string) {
+        yield* home.put(`repo/${ONE}`, text);
+        yield* home.put(`repo/${THREE}`, text);
+        yield* home.push;
+      });
+      const isNew = Effect.fn(function* (text: string) {
+        const { state } = yield* home.round;
+        assert.deepStrictEqual(asks(state), []);
+        assert.deepStrictEqual(states(state, "alpha"), allAre("current"));
+        assert.strictEqual(yield* home.text(`.claude/skills/alpha/skills/one/SKILL.md`), text);
+        assert.deepStrictEqual((yield* fs.readDirectory(at(RECORD))).sort(), [
+          "lock",
+          "record.json",
+        ]);
+      });
+      yield* home.round;
+
+      // Git had written one of two files.
+      yield* pushed("text 2\n");
+      yield* home.inClone("fetch", "--quiet", at("repo"), "HEAD");
+      yield* stopped({});
+      yield* home.put(`${CLONE}/${ONE}`, "text 2\n");
+      yield* home.put(`${CLONE}/.git/index.lock`, "");
+      yield* fs.utimes(at(`${CLONE}/.git/index.lock`), 1, 1);
+      yield* isNew("text 2\n");
+
+      // The old one was moved aside, and the new one not yet in its place.
+      yield* pushed("text 3\n");
+      yield* stopped({ fresh });
+      yield* fs.rename(at(CLONE), at(`${CLONE} before`));
+      yield* fs.copy(at("repo"), fresh);
+      yield* isNew("text 3\n");
+      // Neither was moved yet.
+      yield* pushed("text 4\n");
+      yield* stopped({ fresh });
+      yield* fs.makeDirectory(fresh);
+      yield* isNew("text 4\n");
+
+      // What the user changed meanwhile is not taken for a part of the update.
+      yield* pushed("text 5\n");
+      yield* home.inClone("fetch", "--quiet", at("repo"), "HEAD");
+      yield* stopped({});
+      yield* home.put(`${CLONE}/${ONE}`, "mine\n");
+      const { state } = yield* home.round;
+      assert.deepStrictEqual(asks(state), ["changed alpha"]);
+      assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
+    }),
+  ),
+);
+
+it.live("changes nothing while another T3 Code changes the skills here", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      yield* home.fs.makeDirectory(home.at(RECORD), { recursive: true });
+      const lock = new NodeSqlite.DatabaseSync(home.at(`${RECORD}/lock`));
+      lock.exec("BEGIN EXCLUSIVE");
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(home.round)));
+      assert.isFalse(yield* home.fs.exists(home.at(".claude/skills")));
+      lock.close();
+      assert.isTrue((yield* home.round).hasChanged);
     }),
   ),
 );

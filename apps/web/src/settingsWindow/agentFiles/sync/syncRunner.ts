@@ -5,12 +5,7 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type {
-  SkillPack,
-  SkillSyncAnswerInput,
-  SkillSyncState,
-  SkillSyncWanted,
-} from "@t3tools/contracts/skillSync";
+import type { SkillPack, SkillSyncState, SkillSyncWanted } from "@t3tools/contracts/skillSync";
 import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -68,6 +63,27 @@ const readSource = ({ environmentId, folder }: Source, asksNow: boolean) =>
       QUIET,
     ),
   );
+
+/** What brings `commit` to a machine that has `have`. */
+const readPack = ({ environmentId, folder }: Source, commit: string, have: string | null) =>
+  ask(
+    runAtomCommand(
+      appAtomRegistry,
+      skillSyncEnvironment.pack,
+      { environmentId, input: { folder, commit, have } },
+      QUIET,
+    ),
+  );
+
+/** Whether the switch is on for this repository, wherever it is linked. */
+export async function isSyncedRepository(source: Source): Promise<boolean> {
+  const memory = skillSyncStore.read();
+  if (!isOnNow(memory) || !readyMachines().some(({ id }) => id === source.environmentId)) {
+    return false;
+  }
+  const answer = await readSource(source, false);
+  return "value" in answer && answer.value.repository === memory.onFor;
+}
 
 /** The linked repositories of the user's machines, the one in use first. */
 async function linkedRepositories(machines: ReadonlyArray<SyncMachine>) {
@@ -223,20 +239,8 @@ export function syncSkills({
       let updated = 0;
       if (wanted !== null && source !== null) {
         const packs = new Map<string | null, Promise<Answered<SkillPack>>>();
-        const readPack = (have: string | null) => {
-          const pack =
-            packs.get(have) ??
-            ask(
-              runAtomCommand(
-                appAtomRegistry,
-                skillSyncEnvironment.pack,
-                {
-                  environmentId: source.environmentId,
-                  input: { folder: source.folder, commit: wanted.commit, have },
-                },
-                QUIET,
-              ),
-            );
+        const packFor = (have: string | null) => {
+          const pack = packs.get(have) ?? readPack(source, wanted.commit, have);
           packs.set(have, pack);
           return pack;
         };
@@ -246,7 +250,7 @@ export function syncSkills({
               calls: callsOf(id, wanted),
               // Never what was only known from before.
               applies: isOnNow(memory) && isRead,
-              readPack,
+              readPack: packFor,
             });
             // A machine that went away meanwhile said nothing.
             if (said.state !== undefined || said.error !== null) noteMachine(id, said);
@@ -271,34 +275,42 @@ export function setSkillSync(isOn: boolean): void {
   if (isOn) void syncSkills({ asksNow: true });
 }
 
-/** Done now, once, on the machines of this line. Returns where the copies of what changed are. */
-export async function answerNeed(
-  { asks }: SyncNeed,
-  answer: SkillSyncAnswerInput["answer"],
-): Promise<ReadonlyArray<{ readonly machine: string; readonly keptAt: string }>> {
+/** Done now, once, on the machines of this line. Returns where the clones that were replaced are. */
+export async function answerNeed({
+  kind,
+  asks,
+}: SyncNeed): Promise<ReadonlyArray<{ readonly machine: string; readonly keptAt: string }>> {
   const kept: Array<{ readonly machine: string; readonly keptAt: string }> = [];
   await exclusively(async () => {
-    const { wanted } = skillSyncStore.read();
-    if (wanted === null) return;
+    const { wanted, source } = skillSyncStore.read();
+    if (wanted === null || source === null) return;
+    const m = await getMessages();
     const failures = new Set<string>();
-    // One after the other: two can be about the same machine.
-    for (const { machine, question } of asks) {
-      const result = await ask(
-        runAtomCommand(
-          appAtomRegistry,
-          skillSyncEnvironment.answer,
-          { environmentId: machine.id, input: { wanted, question, answer } },
-          QUIET,
-        ),
-      );
-      if ("value" in result) {
-        const { state, keptAt } = result.value;
-        noteMachine(machine.id, { state, error: null });
-        if (keptAt !== null) kept.push({ machine: machine.label, keptAt });
-      } else if (result.error !== null) failures.add(`${machine.label}: ${result.error}`);
+    const settle = async (pack?: SkillPack) => {
+      for (const { machine, question } of asks) {
+        const input = { wanted, question, ...(pack === undefined ? {} : { pack }) };
+        const result = await ask(
+          runAtomCommand(
+            appAtomRegistry,
+            skillSyncEnvironment.answer,
+            { environmentId: machine.id, input },
+            QUIET,
+          ),
+        );
+        if ("value" in result) {
+          const { state, keptAt } = result.value;
+          noteMachine(machine.id, { state, error: null });
+          if (keptAt !== null) kept.push({ machine: machine.label, keptAt });
+        } else if (result.error !== null) failures.add(`${machine.label}: ${result.error}`);
+      }
+    };
+    if (kind === "left") await settle();
+    else {
+      const pack = await readPack(source, wanted.commit, null);
+      if ("value" in pack) await settle(pack.value);
+      else failures.add(pack.error ?? m(msg`The computer with your repo is not connected.`));
     }
     if (failures.size === 0) return;
-    const m = await getMessages();
     toastManager.add({
       type: "error",
       title: m(msg`That did not work`),

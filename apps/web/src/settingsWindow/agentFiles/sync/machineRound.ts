@@ -30,7 +30,7 @@ export async function runMachineRound(input: {
       : { error: looked.error, hasChanged: false };
   }
   let applied = await calls.apply();
-  if ("value" in applied && !applied.value.state.isHeld && applied.value.state.error === null) {
+  if ("value" in applied && applied.value.state.needsPack) {
     const pack = await readPack(applied.value.state.head);
     applied = "value" in pack ? await calls.apply(pack.value) : pack;
   }

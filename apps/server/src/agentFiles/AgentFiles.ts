@@ -58,6 +58,7 @@ import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import { addedInstructions as buildAddedInstructions } from "./addedInstructions.ts";
 import { digestOrNull } from "./codexCopies.ts";
 import * as SkillEdits from "./SkillEdits.ts";
+import { isOurLink, readRecord, recordFolder } from "./skillRecord.ts";
 
 const MAX_FOLDER_ENTRIES = 1_500;
 const MAX_FOLDER_DEPTH = 10;
@@ -641,13 +642,6 @@ const make = Effect.gen(function* () {
     }
     return copies;
   };
-  /** Whether it is in a clone like `~/.agents/<repository>`, which `SkillSync` links agents to. */
-  const isInSharedClone = async (home: string, real: string) => {
-    const agents = await orNull(NodeFSP.realpath(path.join(home, ".agents")));
-    if (agents === null || !isWithinRoot(path, real, agents)) return false;
-    const [top = ""] = path.relative(agents, real).split(path.sep);
-    return isFile(path.join(agents, top, ".claude-plugin", "marketplace.json"));
-  };
   const tilde = (home: string, target: string) =>
     isWithinRoot(path, target, home) ? path.join("~", path.relative(home, target)) : target;
 
@@ -676,6 +670,19 @@ const make = Effect.gen(function* () {
           ),
         });
       }
+      const agentsFolder = await orNull(NodeFSP.realpath(path.join(found.home, ".agents")));
+      const shared =
+        agentsFolder === null
+          ? null
+          : await readRecord(recordFolder(agentsFolder)).catch(() => null);
+      /** Whether it is a link to the skills that are the same on all machines. */
+      const isShared = async (target: string) =>
+        shared !== null &&
+        isOurLink(
+          shared,
+          path.join(await NodeFSP.realpath(path.dirname(target)), path.basename(target)),
+          await NodeFSP.readlink(target),
+        );
       const ownFolders: Array<{
         readonly name: string;
         readonly path: string;
@@ -694,7 +701,7 @@ const make = Effect.gen(function* () {
           const isLink = entry.isSymbolicLink();
           const real = await orNull(NodeFSP.realpath(target));
           if (real === null ? !isLink : !(await isFolder(real))) continue;
-          if (isLink && real !== null && (await isInSharedClone(found.home, real))) continue;
+          if (isLink && (await isShared(target))) continue;
           ownFolders.push({ name, path: target, real, isLink, agents });
         }
       }

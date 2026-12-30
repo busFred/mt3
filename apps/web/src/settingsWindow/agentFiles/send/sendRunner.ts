@@ -25,9 +25,9 @@ import { environmentPresentations } from "~/state/presentation";
 
 import { everywhereMachinesAtom } from "../../everywhere/everywhereStore";
 import { exclusively } from "../../machines/machinesState";
-import { isOnNow } from "../sync/skillSync.logic";
+import { errorOf, progressOf } from "../sync/skillSync.logic";
 import { skillSyncStore, syncMachinesAtom } from "../sync/skillSyncStore";
-import { syncSkills } from "../sync/syncRunner";
+import { isSyncedRepository, syncSkills } from "../sync/syncRunner";
 import {
   answeredSend,
   changedMachine,
@@ -38,6 +38,7 @@ import {
   openSendsStore,
   pushedSend,
   refusedSend,
+  type SendMachine,
   startedSend,
   unclearSend,
   waitingMachines,
@@ -190,6 +191,27 @@ async function updateOn(send: OpenSend, environmentId: EnvironmentId): Promise<v
   setUpdating(key, false);
 }
 
+/** Machines whose agents have links get everything through these. Notes how that went on each. */
+async function syncOn(
+  marketplace: string,
+  machines: ReadonlyArray<Pick<SendMachine, "environmentId" | "label">>,
+): Promise<void> {
+  await syncSkills({ asksNow: true });
+  const memory = skillSyncStore.read();
+  const m = await getMessages();
+  for (const { environmentId, label } of machines) {
+    const machine = { id: environmentId, label };
+    const progress = progressOf(memory, machine);
+    const detail =
+      memory.error ??
+      errorOf(memory, machine) ??
+      (progress === "stopped" ? m(msg`Something there needs you. See the Skills page.`) : null);
+    if (detail === null && progress === "open") continue;
+    const state = detail === null ? "done" : "failed";
+    changeSend(marketplace, (now) => changedMachine(now, environmentId, { state, detail }));
+  }
+}
+
 let nextPass: Promise<void> | null = null;
 
 /** Goes on with every open send as far as the connected machines allow. One pass waits at most. */
@@ -206,19 +228,14 @@ export function finishSends(): Promise<void> {
       const ready = waitingMachines(send)
         .filter(({ environmentId }) => isOwnMachine(environmentId))
         .filter(({ environmentId }) => reachNow(environmentId) === "ready");
-      const memory = skillSyncStore.read();
-      const isSynced = isOnNow(memory) && memory.wanted?.marketplace === marketplace;
+      const isSynced =
+        ready.length > 0 &&
+        (await isSyncedRepository({ environmentId: send.source, folder: send.folder }));
       const inSync = appAtomRegistry.get(syncMachinesAtom).ready.map(({ id }) => id);
       const synced = isSynced
         ? ready.filter(({ environmentId }) => inSync.includes(environmentId))
         : [];
-      if (synced.length > 0) {
-        // It brings them everything, and its page says how that went.
-        await syncSkills({ asksNow: true });
-        for (const { environmentId } of synced) {
-          changeSend(marketplace, (now) => changedMachine(now, environmentId, { state: "done" }));
-        }
-      }
+      if (synced.length > 0) await syncOn(marketplace, synced);
       await Promise.all(
         ready
           .filter((machine) => !synced.includes(machine))
