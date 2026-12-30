@@ -3,12 +3,13 @@ import { useGT } from "gt-react";
 import { type MouseEvent, type ReactNode, use } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { useLayoutMode } from "../../hooks/useSettings";
 import { SideThreadsOpenContext } from "../../hooks/useSideThreadTrigger";
 import { readLocalApi } from "../../localApi";
 import { useOpenUpdatePage } from "../updatePage/useOpenUpdatePage";
 import { useUpdatePageActions } from "../updatePage/useUpdatePageActions";
 
-/** A link to an update page: a click opens its tab, Ctrl or the middle button to the side. */
+/** A link to an update page: a click opens the page, Ctrl or the middle button to the side. */
 export function MarkdownUpdateLink({
   link,
   label,
@@ -22,6 +23,7 @@ export function MarkdownUpdateLink({
 }) {
   const gt = useGT();
   const canOpen = use(SideThreadsOpenContext);
+  const hasTabs = useLayoutMode() === "vscode";
   const openPage = useOpenUpdatePage();
   const { copyLink } = useUpdatePageActions(link);
   const open = (mode: "preview" | "side") => openPage(link, link.pageId, mode);
@@ -33,7 +35,17 @@ export function MarkdownUpdateLink({
     event.stopPropagation();
     const clicked = await api.contextMenu.show(
       [
-        { id: "open", label: gt({ context: "verb, open the linked page" })`Open` },
+        ...(hasTabs
+          ? [
+              { id: "chat" as const, label: gt`Open with session` },
+              { id: "tab" as const, label: gt`Open in new tab` },
+            ]
+          : [
+              {
+                id: "open" as const,
+                label: gt({ context: "verb, open the linked page" })`Open`,
+              },
+            ]),
         { id: "side", label: gt`Open to the side` },
         { id: "copy", label: gt`Copy link`, separatorBefore: true },
       ] as const,
@@ -41,6 +53,7 @@ export function MarkdownUpdateLink({
       contextMenuSourceOf(event),
     );
     if (clicked === "copy") void copyLink({ id: link.pageId, name: label });
+    else if (clicked === "chat" || clicked === "tab") openPage(link, link.pageId, "kept", clicked);
     else if (clicked) open(clicked === "side" ? "side" : "preview");
   };
   return (

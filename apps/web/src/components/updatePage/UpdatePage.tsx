@@ -6,18 +6,20 @@ import { formatUpdateLink } from "@t3tools/shared/updateLinks";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, PanelRightCloseIcon } from "lucide-react";
 import { type CSSProperties, type ReactNode, use, useRef, useState } from "react";
 
-import { useClientSettings } from "~/hooks/useSettings";
+import { useClientSettings, useLayoutMode } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
 import { textDirection } from "~/textDirection";
+import { paneWindowIdOf } from "~/threadPopoutStore";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDateTimeTimestamp, formatDayAwareTimestamp } from "~/timestampFormat";
+import { useVscodeLayout } from "~/vscodeLayout";
 import ChatMarkdown from "../ChatMarkdown";
 import { AssistantSelectionToolbar } from "../chat/AssistantSelectionToolbar";
 import { pageColumnsKey } from "../chat/chatColumnsStore";
@@ -73,6 +75,7 @@ export default function UpdatePage({
   name,
   cwd,
   visible,
+  besideChat = null,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly pageId: SessionUpdateId;
@@ -81,6 +84,8 @@ export default function UpdatePage({
   /** The session's folder, where files its text names are. */
   readonly cwd: string | undefined;
   readonly visible: boolean;
+  /** Set in its chat's column, which has its name and buttons and can cover the chat. */
+  readonly besideChat?: "beside" | "covers" | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -102,6 +107,7 @@ export default function UpdatePage({
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const [content, setContent] = useState<HTMLElement | null>(null);
   const threadKey = scopedThreadKey(threadRef);
+  const layout = useVscodeLayout(useLayoutMode() === "vscode");
   const columns = usePageColumns({
     pageKey: pageColumnsKey("update", `${threadKey}:${pageId}`),
     follows: threadKey,
@@ -110,6 +116,7 @@ export default function UpdatePage({
     flows: pageFlows,
     keepsPlace: true,
     laneClassName: "chat-text w-(--chat-width-setting) text-sm",
+    isSingle: besideChat !== null,
   });
   const laneWidth = columns.lane?.width ?? columns.lineWidth;
   const sectionsRef = useRef<HTMLDivElement>(null);
@@ -169,7 +176,7 @@ export default function UpdatePage({
     const link = formatUpdateLink({ ...threadRef, pageId }, pageName);
     const added = appendToComposer(updatePageQuote(link, text, comment), { focus: true }) ?? false;
     if (!added) toastManager.add({ type: "error", title: gt`Unable to add to chat` });
-    else if (isChatHidden)
+    else if (isChatHidden || besideChat === "covers")
       toastManager.add({ type: "success", title: gt`Added to this chat's draft` });
     return added;
   };
@@ -182,59 +189,88 @@ export default function UpdatePage({
 
   return (
     <div className="@container/update relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <header className="flex h-10 shrink-0 items-center gap-1.5 ps-3 pe-3">
-        <WorkspaceBreadcrumb ariaLabel={gt`Place of the page`} density="compact" className="flex-1">
-          <WorkspaceBreadcrumbItem className="min-w-0 shrink">
-            <Link
-              to="/$environmentId/$threadId"
-              params={buildThreadRouteParams(threadRef)}
-              className="min-w-0 rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              <WorkspaceBreadcrumbText dir={textDirection(sessionTitle)}>
-                {sessionTitle}
+      {besideChat ? null : (
+        <header className="flex h-10 shrink-0 items-center gap-1.5 ps-3 pe-3">
+          <WorkspaceBreadcrumb
+            ariaLabel={gt`Place of the page`}
+            density="compact"
+            className="flex-1"
+          >
+            <WorkspaceBreadcrumbItem className="min-w-0 shrink">
+              <Link
+                to="/$environmentId/$threadId"
+                params={buildThreadRouteParams(threadRef)}
+                className="min-w-0 rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <WorkspaceBreadcrumbText dir={textDirection(sessionTitle)}>
+                  {sessionTitle}
+                </WorkspaceBreadcrumbText>
+              </Link>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator>
+              <ChevronRightIcon className="size-3.5" />
+            </WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbItem current className="shrink-0">
+              <WorkspaceBreadcrumbText dir={textDirection(pageName)}>
+                {pageName || gt({ context: "name of an update page not read yet" })`Update`}
               </WorkspaceBreadcrumbText>
-            </Link>
-          </WorkspaceBreadcrumbItem>
-          <WorkspaceBreadcrumbSeparator>
-            <ChevronRightIcon className="size-3.5" />
-          </WorkspaceBreadcrumbSeparator>
-          <WorkspaceBreadcrumbItem current className="shrink-0">
-            <WorkspaceBreadcrumbText dir={textDirection(pageName)}>
-              {pageName || gt({ context: "name of an update page not read yet" })`Update`}
-            </WorkspaceBreadcrumbText>
-          </WorkspaceBreadcrumbItem>
-        </WorkspaceBreadcrumb>
-        {page && notice === null ? columns.control : null}
-        {page && notice === null ? (
-          <MessageCopyButton
-            text={updatePageMarkdown(
-              {
-                title: page.title,
-                sections: page.sections.map((section) => {
-                  const version = earlier[section.id];
-                  return version
-                    ? {
-                        heading: version.heading,
-                        text: `*${gt`Earlier version, from ${{ time: time(version.writtenAt) }}`}*\n\n${version.text}`,
-                      }
-                    : section;
-                }),
-              },
-              asOf,
-            )}
-            label={gt`Copy page as Markdown`}
-            size="icon-xs"
-            variant="ghost"
-          />
-        ) : null}
-        {row && canChange ? (
-          <Button variant="outline" size="sm" onClick={() => void setSettled(row, !row.isSettled)}>
-            {isSettled
-              ? gt({ context: "verb, take the page out of the settled ones" })`Open again`
-              : gt({ context: "verb, put the page away as done" })`Settle`}
-          </Button>
-        ) : null}
-      </header>
+            </WorkspaceBreadcrumbItem>
+          </WorkspaceBreadcrumb>
+          {layout ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={gt`Back to its chat`}
+              onClick={() =>
+                layout.openUpdatePageInChat(
+                  threadRef,
+                  { id: pageId, name: pageName },
+                  { windowId: paneWindowIdOf(view) },
+                )
+              }
+            >
+              <PanelRightCloseIcon />
+              <span className="@max-md/update:hidden">
+                <T>Back to its chat</T>
+              </span>
+            </Button>
+          ) : null}
+          {page && notice === null ? columns.control : null}
+          {page && notice === null ? (
+            <MessageCopyButton
+              text={updatePageMarkdown(
+                {
+                  title: page.title,
+                  sections: page.sections.map((section) => {
+                    const version = earlier[section.id];
+                    return version
+                      ? {
+                          heading: version.heading,
+                          text: `*${gt`Earlier version, from ${{ time: time(version.writtenAt) }}`}*\n\n${version.text}`,
+                        }
+                      : section;
+                  }),
+                },
+                asOf,
+              )}
+              label={gt`Copy page as Markdown`}
+              size="icon-xs"
+              variant="ghost"
+            />
+          ) : null}
+          {row && canChange ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void setSettled(row, !row.isSettled)}
+            >
+              {isSettled
+                ? gt({ context: "verb, take the page out of the settled ones" })`Open again`
+                : gt({ context: "verb, put the page away as done" })`Settle`}
+            </Button>
+          ) : null}
+        </header>
+      )}
       {notice ??
         (page ? (
           <ScrollArea

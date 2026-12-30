@@ -249,6 +249,14 @@ paragraph itself and writes them into the page React has drawn. That is safe onl
 - Opening a page clears its mark on the server, so only a visible tab may do it. A page that changes in
   the background is opened when the reader comes back.
 - What was read and how far is kept outside React: only the front tab of a pane is mounted.
+- In the VS Code-like layout a page is in one place of a space: a tab of its own, or the column at the right
+  of its chat. The columns are `pageColumns` in the pane layout, by space and chat, not tabs of a group:
+  `keepChatPages` drops a page there once it has a tab, and the column once its chat has none. Open pages
+  through `openUpdatePage` in `chatPaneActions.ts`, which also follows the setting for the click.
+- The column takes the place of the chat's last column, and the chat's chosen number stays as it is. Code that
+  writes that number while a page is beside the chat adds the column back (`isBesidePage`).
+- In a chat too narrow for two columns, only one of the two is there: the page is not mounted behind the chat,
+  and the chat stays mounted but inert below the page, because its message box holds a draft.
 - A new link scheme of the app must pass three places, and is dropped without a word by the first two:
   the protocols in `packages/shared/src/markdownHast.ts`, `markdownUrlTransform.ts`, and the link in
   `ChatMarkdown.tsx`.

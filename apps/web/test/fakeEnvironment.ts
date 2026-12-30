@@ -658,7 +658,7 @@ export function installFakeEnvironment(
         ...(options?.everywhereSettings ? { everywhereSettings: true } : {}),
         ...(options?.agentFiles ? { agentFiles: true } : {}),
         ...(options?.sessionDrafts ? { sessionDrafts: true } : {}),
-        ...(options?.sessionUpdates ? { sessionUpdates: true } : {}),
+        ...(options?.sessionUpdates ? { sessionUpdates: true, sessionUpdateArchive: true } : {}),
       },
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,

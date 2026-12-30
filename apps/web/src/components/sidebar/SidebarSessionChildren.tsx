@@ -355,7 +355,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
       : noTaskStepsAtom,
   );
   const taskSteps = loadedSteps ?? NO_ITEMS;
-  const updateCount = useAtomValue(sessionUpdateRowsAtom(props.sessionKey), countRows);
+  const updateCount = useAtomValue(sessionUpdateRowsAtom(props.sessionKey), countListed);
   const nestedCount =
     updateCount +
     props.sectionThreadCount +
@@ -424,7 +424,8 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
   );
 }
 
-const countRows = (rows: readonly unknown[]) => rows.length;
+const countListed = (rows: readonly SessionUpdateRow[]) =>
+  rows.filter((row) => !row.isArchived).length;
 const countTasks = (steps: readonly unknown[] | null) => steps?.length ?? null;
 
 const PAGE_SIZE = 50;

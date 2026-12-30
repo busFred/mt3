@@ -67,6 +67,7 @@ import {
   splitEmptyPane,
   takesSavedLayout,
   windowThread,
+  updateChatPages,
 } from "../chatPaneActions";
 import {
   activeChatTab,
@@ -92,6 +93,7 @@ import {
   resizeChatPanes,
   resolvePromotedChatTarget,
   showsSingleChatPane,
+  readChatPages,
   windowPaneLayout,
   type ChatPane,
   type ChatPaneLayout,
@@ -116,6 +118,7 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { hasNoThread, isListTabs, listLinkOf } from "../listTabs";
+import { closeColumnPage } from "../pageColumn.logic";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
@@ -993,6 +996,11 @@ function PaneGroup({
   const router = useRouter();
   const active = activeChatTab(pane);
   const visible = !background && (!singleGroup || focused);
+  const pages = useChatPaneStore((state) =>
+    target?.kind === "server"
+      ? readChatPages(state, paneWindowId(pane.id), target.threadRef)
+      : null,
+  );
   const paletteComposer = useComposerHandleContext();
   const localComposer = useRef<ComposerHandleRef["current"]>(null);
   const focus = (pointerTarget?: HTMLElement) => {
@@ -1207,7 +1215,7 @@ function PaneGroup({
           </BrowserSurfacePlaceContext>
         ) : target ? (
           <ComposerHandleContext value={live ? (paletteComposer ?? localComposer) : localComposer}>
-            <ChatPaneSlots value={{ focused }}>
+            <ChatPaneSlots value={{ focused, visible, pages }}>
               <ThreadRouteView
                 target={target}
                 background={background}
@@ -1745,6 +1753,8 @@ function PaneGrid({
         if (isLayerOpen(view)) return false;
         // The key that asked for a terminal's close must not answer the question.
         if (isTerminalCloseConfirmPending(view)) return true;
+        if (focusedTab?.kind === "server" && closeFocusedPage(view, windowId, focusedTab.threadRef))
+          return true;
         if (focusedTab) closePaneTabByUser(router, focusedPane, focusedTab);
         else if (panes.length > 1) void closeChatPane(router, focusedPane);
         return true;
@@ -1962,6 +1972,17 @@ type PaneCommand =
   | "toggleTool"
   | "toggleDiff"
   | "togglePreview";
+
+/** Closes the page beside a chat that has the keyboard, whose next tab then has it. */
+function closeFocusedPage(view: Window, windowId: number, threadRef: ScopedThreadRef) {
+  const pages = view.document.activeElement?.closest("[data-chat-pages]");
+  if (!pages) return false;
+  updateChatPages(threadRef, windowId, (column) => closeColumnPage(column, column.shownId));
+  view.requestAnimationFrame(() =>
+    pages.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+  );
+  return true;
+}
 
 const isLayerOpen = (view: Window) =>
   isRightPanelShortcutBlockedByContextMenu("rightPanel.close") ||

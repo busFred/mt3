@@ -6,6 +6,7 @@ import {
   barAfter,
   closedWorkspaceTabs,
   EMPTY_CHAT_PANE_LAYOUT,
+  keepChatPages,
   keepPaneTabsUnique,
   MAIN_PANE_WINDOW,
   migrateV1ChatPaneLayout,
@@ -97,7 +98,7 @@ const nameBars = (layouts: PaneLayouts) => namePaneWindowBars(layouts, randomUUI
 
 export function updatePaneLayouts(update: (layouts: PaneLayouts) => PaneLayouts) {
   const layouts = useChatPaneStore.getState();
-  const next = nameBars(keepPaneTabsUnique(update(layouts), layouts));
+  const next = nameBars(keepChatPages(keepPaneTabsUnique(update(layouts), layouts)));
   if (next === layouts) return;
   useChatPaneStore.setState(
     rememberFocusedTools(

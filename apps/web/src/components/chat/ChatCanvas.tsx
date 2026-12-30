@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSPropert
 import { useStore } from "zustand";
 import { ChatCanvasContext, ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { CHAT_COLUMN_GAP, filledChatColumns, LINE_WIDTH_SAMPLE } from "./chatColumns";
+import { cn } from "../../lib/utils";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   readFilledChatColumns,
@@ -74,6 +75,8 @@ export function ChatCanvas({
   detailsCardTopInset = 0,
   rightPanelOpen,
   columnsEnabled = true,
+  isBesidePage = false,
+  isCovered = false,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className" | "style" | "ref"> & {
@@ -90,6 +93,10 @@ export function ChatCanvas({
   detailsCardTopInset?: number;
   /** Off while the composer is centered in an empty chat. */
   columnsEnabled?: boolean;
+  /** An update page has the last of the columns the chat asks for. */
+  isBesidePage?: boolean;
+  /** An update page is in front of the whole chat, which keeps its size and place. */
+  isCovered?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -97,13 +104,14 @@ export function ChatCanvas({
   const detailsCardWidthProbeRef = useRef<HTMLDivElement | null>(null);
   const lineWidthProbeRef = useRef<HTMLSpanElement | null>(null);
   const {
-    columns: requestedColumns,
+    columns: chosenColumns,
     fit: fitColumns,
     lineWidth,
     minLineWidth,
     whenNarrow,
     filled,
   } = useChatColumnsRequest(chatKey);
+  const requestedColumns = isBesidePage ? Math.max(1, chosenColumns - 1) : chosenColumns;
   const [timelineElement, registerTimeline] = useState<HTMLElement | null>(null);
   const measurements = useStore(store, (state) => selectCanvasMeasurements(state, rightPanelOpen));
   const detailsCardMeasurement = useStore(store, (state) => state.detailsCardMeasurement);
@@ -263,6 +271,7 @@ export function ChatCanvas({
     preferredDetailsCard: model.preferredDetailsCard,
     detailsCardPlacement: model.detailsCardPlacement,
     columns: model.columns,
+    isBesidePage,
   };
   const { layout } = context;
   const frame = layout.overlapsChat ? layout.frame : null;
@@ -301,7 +310,8 @@ export function ChatCanvas({
           (measurements.width > 0 && measurements.width < NARROW_CHAT_WIDTH) || undefined
         }
         data-chat-columns={(model.columns?.count ?? 1) > 1 || undefined}
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        inert={isCovered}
+        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", isCovered && "invisible")}
         style={
           {
             "--chat-timeline-gutter": `${measurements.timelineGutter}px`,

@@ -331,3 +331,21 @@ export function formatUpcomingTimestamp(
   if (dayDiff === 1) return resolve(msg`tomorrow at ${{ time }}`);
   return `${formatNumericDate(date, targetDay.year === today.year, timeZone)} ${time}`;
 }
+
+/** A past time in a narrow list: the time of today, a day of this week, or else the date. */
+export function formatTimeOrDay(
+  isoDate: string,
+  timestampFormat: TimestampFormat,
+  nowMs: number,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  const today = calendarDay(new Date(nowMs), undefined);
+  const day = calendarDay(date, undefined);
+  const daysAgo = today.index - day.index;
+  return daysAgo <= 0
+    ? formatTime(date, timestampFormat)
+    : daysAgo < 7
+      ? WEEKDAY_FORMAT.format(wallClockAsUtc(date))
+      : formatNumericDate(date, day.year === today.year, undefined);
+}

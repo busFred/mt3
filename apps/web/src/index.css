@@ -4120,6 +4120,10 @@ code {
     background-color: transparent;
   }
 
+  [data-chat-pages] [data-chat-pane-tab-bar] {
+    background-color: var(--tab-strip-ground);
+  }
+
   [data-chat-pane-tab] {
     border-inline-end-color: var(--workbench-tab-border, transparent);
   }
@@ -4184,6 +4188,13 @@ code {
 
 [data-chat-pane-title-bar] [data-chat-pane-tab-bar] {
   --tab-strip-ground: var(--workbench-title-bar-background, var(--app-chrome-background));
+}
+
+/* The pages beside a chat have the look of the session tabs, wherever their group stands. */
+[data-chat-pages] [data-chat-pane-tab-bar] {
+  --tab-strip-ground: var(--workbench-title-bar-background, var(--app-chrome-background));
+
+  background-color: var(--tab-strip-ground);
 }
 
 /* It hides the tabs that scroll below it, also in a theme with a see-through color for it. */

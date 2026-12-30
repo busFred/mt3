@@ -11,6 +11,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { updatePageSurfaceId } from "./pageColumn.logic";
 import { createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -147,9 +148,6 @@ export type UpdatePageSurface = {
   name: string;
   tabMode?: "preview";
 };
-
-export const updatePageSurfaceId = (pageId: string): UpdatePageSurface["id"] =>
-  `update-page:${pageId}`;
 
 const isSessionUpdateId = Schema.is(SessionUpdateId);
 
