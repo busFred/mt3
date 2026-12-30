@@ -73,5 +73,20 @@
   ${IfNot} ${isUpdated}
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
+
+    # The app registers itself for t3code:// links; another copy may have done so since.
+    Push $0
+    Push $1
+    Push $2
+    StrCpy $1 `"$INSTDIR\${PRODUCT_FILENAME}.exe"`
+    StrLen $2 $1
+    ReadRegStr $0 HKCU "Software\Classes\t3code\shell\open\command" ""
+    StrCpy $0 $0 $2
+    ${If} $0 == $1
+      DeleteRegKey HKCU "Software\Classes\t3code"
+    ${EndIf}
+    Pop $2
+    Pop $1
+    Pop $0
   ${EndIf}
 !macroend
