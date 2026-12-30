@@ -39,6 +39,7 @@ import { readLocalApi } from "~/localApi";
 import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+import { rangesInColumns } from "./timelineColumnSelection";
 
 type Quote = { citation: AssistantCitation; sourceAnchor: AssistantCitationSourceAnchor };
 
@@ -72,6 +73,29 @@ function captureQuote(viewport: HTMLElement, threadRef: ScopedThreadRef): Quote 
       ...captured.selector,
     },
   };
+}
+
+/** Whether a line of the selected text is in sight. */
+function isRangeVisible(range: Range, viewport: HTMLElement, viewportRect: DOMRect): boolean {
+  if (!isSelectionRectVisible(range.getBoundingClientRect(), [viewportRect])) return false;
+  // A selection can cross blocks with different clipping ancestors.
+  const common = range.commonAncestorContainer;
+  const walker = viewport.ownerDocument.createTreeWalker(common, NodeFilter.SHOW_TEXT);
+  let node = common.nodeType === Node.TEXT_NODE ? common : walker.nextNode();
+  for (; node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) continue;
+    if (node.parentElement && getComputedStyle(node.parentElement).userSelect === "none") continue;
+    const fragment = viewport.ownerDocument.createRange();
+    fragment.selectNodeContents(node);
+    if (node === range.startContainer) fragment.setStart(node, range.startOffset);
+    if (node === range.endContainer) fragment.setEnd(node, range.endOffset);
+    if (!fragment.toString().trim()) continue;
+    const lines = Array.from(fragment.getClientRects());
+    if (!lines.some((line) => isSelectionRectVisible(line, [viewportRect]))) continue;
+    const clips = [viewportRect, ...selectionClipRects(node.parentElement, viewport)];
+    if (lines.some((line) => isSelectionRectVisible(line, clips))) return true;
+  }
+  return false;
 }
 
 export function AssistantSelectionToolbar({
@@ -154,19 +178,21 @@ export function AssistantSelectionToolbar({
     const quote = live ? captureQuote(viewport, threadRef) : null;
     if (live) remembered.current = quote?.citation ?? null;
     const citation = remembered.current;
-    const source =
+    const clicked =
       keyboard && quote
         ? quote.sourceAnchor.source
         : target?.closest<HTMLElement>("[data-assistant-citation-source]");
     if (
       !citation ||
-      !source ||
-      !viewport.contains(source) ||
-      source.dataset.assistantCitationSource !== citation.messageId ||
-      source.dataset.assistantCitationThread !== citation.threadId ||
-      source.dataset.assistantCitationEnvironment !== citation.environmentId
+      !clicked ||
+      !viewport.contains(clicked) ||
+      clicked.dataset.assistantCitationSource !== citation.messageId ||
+      clicked.dataset.assistantCitationThread !== citation.threadId ||
+      clicked.dataset.assistantCitationEnvironment !== citation.environmentId
     )
       return;
+    // A message that runs over into the next column is there twice, and one of them is selected.
+    const source = quote?.sourceAnchor.source ?? clicked;
     const range = quote?.sourceAnchor.range ?? resolveAssistantCitationRange(source, citation);
     const api = readLocalApi();
     // Beside the bar, the menu offers reading only through the bar.
@@ -302,36 +328,12 @@ export function AssistantSelectionToolbar({
         return;
       }
       const captured = quote.sourceAnchor;
-      const rect = captured.range.getBoundingClientRect();
       const viewportRect = viewport.getBoundingClientRect();
-      if (!isSelectionRectVisible(rect, [viewportRect])) {
-        clear();
-        return;
-      }
-      // A selection can cross blocks with different clipping ancestors.
-      const common = captured.range.commonAncestorContainer;
-      const walker = view.document.createTreeWalker(common, NodeFilter.SHOW_TEXT);
-      let node = common.nodeType === Node.TEXT_NODE ? common : walker.nextNode();
-      let visible = false;
-      for (; node && !visible; node = walker.nextNode()) {
-        if (!captured.range.intersectsNode(node)) continue;
-        if (node.parentElement && getComputedStyle(node.parentElement).userSelect === "none")
-          continue;
-        const fragment = view.document.createRange();
-        fragment.selectNodeContents(node);
-        if (node === captured.range.startContainer) {
-          fragment.setStart(node, captured.range.startOffset);
-        }
-        if (node === captured.range.endContainer) {
-          fragment.setEnd(node, captured.range.endOffset);
-        }
-        if (!fragment.toString().trim()) continue;
-        const lines = Array.from(fragment.getClientRects());
-        if (!lines.some((line) => isSelectionRectVisible(line, [viewportRect]))) continue;
-        const clips = [viewportRect, ...selectionClipRects(node.parentElement, viewport)];
-        visible = lines.some((line) => isSelectionRectVisible(line, clips));
-      }
-      if (!visible) {
+      // What is selected over several columns can be in sight only in the columns before the list.
+      const shown = [captured.range, ...rangesInColumns(viewport, captured.range)].find((range) =>
+        isRangeVisible(range, viewport, viewportRect),
+      );
+      if (!shown) {
         clear();
         return;
       }
@@ -340,9 +342,12 @@ export function AssistantSelectionToolbar({
         ...quote,
         placement: {
           bounds: viewportRect,
-          selection: rect,
+          selection: shown.getBoundingClientRect(),
           // The message's own edge, so selections without a release point share one column.
-          anchorLeft: captured.source.getBoundingClientRect().left,
+          anchorLeft: (
+            shown.startContainer.parentElement?.closest("[data-assistant-citation-source]") ??
+            captured.source
+          ).getBoundingClientRect().left,
           release,
         },
       });

@@ -184,6 +184,17 @@ A row that crosses a seam is mounted twice, which puts these rules on row compon
   ([`timelineMovables.tsx`](../../apps/web/src/components/chat/timelineMovables.tsx)) with `moveBefore`,
   the only way to move a frame without starting it again. Firefox and Safari may lack it.
 
+In the page, the list stands before the columns that show what comes earlier, so the browser's own selection from
+one column to another would hold all that was not passed.
+[`timelineColumnSelection.ts`](../../apps/web/src/components/chat/timelineColumnSelection.ts) puts such a selection
+into the list's own rows and paints the columns' copies with a CSS highlight:
+
+- The rows it needs are mounted first, and until then the selection stays as it was.
+- Chromium extends its own selection before each frame while the button is down, even if the pointer rests, so
+  ours is set again in each frame of such a drag. A drag that stays in its column is the browser's alone.
+- A selection can then lie in rows above the list's viewport. Code that asks where it is on the screen also looks
+  at `rangesInColumns`.
+
 A picture that people can enlarge takes `hoverPreviewProps`
 ([`hoverPreview.ts`](../../apps/web/src/components/media/hoverPreview.ts)); a click on the larger one is
 passed on to that element, so it must be the one that opens the viewer.

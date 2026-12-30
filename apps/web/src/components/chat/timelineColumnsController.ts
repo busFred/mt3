@@ -496,6 +496,8 @@ export function createTimelineColumns(onScrollBack: () => void) {
     return measured;
   };
 
+  /** What each column hides at its top and foot, because another column shows it. */
+  const hiddenIn = new Map<number, { readonly top: number; readonly foot: number }>();
   let clippedRow: HTMLElement | null = null;
   /** On what holds only the notes: on a parent of the rows, each step would restyle them all. */
   const setGaps = (column: number, top: number, foot: number) => {
@@ -803,11 +805,13 @@ export function createTimelineColumns(onScrollBack: () => void) {
       const topEdge = top > 0 && seams[index + 1]?.block?.before ? BLOCK_EDGE_PX : 0;
       const footEdge = seams[index]?.block?.before === false ? BLOCK_EDGE_PX : 0;
       column.style.clipPath = `inset(${top + topEdge}px 0 ${foot + footEdge}px 0)`;
+      hiddenIn.set(index, { top: top + topEdge, foot: foot + footEdge });
       setGaps(index, top, Math.max(0, -rest));
     }
     const [listSeam] = seams;
     const hidden = Math.max(0, listSeam!.start - listTop);
     setGaps(LIST_COLUMN, hidden, 0);
+    hiddenIn.set(LIST_COLUMN, { top: hidden, foot: 0 });
     clipSeamRow(
       hidden > 0 ? (list?.getState().elementAtIndex(listSeam!.row) ?? null) : null,
       listSeam!.startInRow + (listSeam!.block?.before ? BLOCK_EDGE_PX : 0),
@@ -955,6 +959,18 @@ export function createTimelineColumns(onScrollBack: () => void) {
         frame = null;
         if (list === nextList) list = scrollNode = null;
       };
+    },
+    /** Where a column shows its rows in the window, without what it hides; null for no such column. */
+    shownIn: (column: number) => {
+      const lane = root?.querySelector(
+        column === LIST_COLUMN
+          ? `[data-timeline-notes="${LIST_COLUMN}"] .chat-content-lane`
+          : `[data-timeline-column="${column}"]`,
+      );
+      if (!lane) return null;
+      const { left, right, top, bottom } = lane.getBoundingClientRect();
+      const hidden = hiddenIn.get(column);
+      return { left, right, top: top + (hidden?.top ?? 0), bottom: bottom - (hidden?.foot ?? 0) };
     },
     /** Whether the thread's start is in sight, where scrolling up stops. */
     isAtStart: () => scrollNode !== null && scrollNode.scrollTop <= startScroll + 1,

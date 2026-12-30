@@ -2200,6 +2200,17 @@ vp test run apps/web/src/components/pageColumns/pageColumns.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/pageColumns/pageColumnsController.browser.test.ts)
 ```
 
+<!-- list: Chat | Selecting text goes on from one column of a chat into the next -->
+
+**"one thing i just realized, when i am in two-column mode, i highlight text from left column and continue selcting
+those on the right."** (2026-12-30). A drag from one column of a chat into another selects what stands between, in
+reading order and in both directions, and copy, quote and the right-click menu take all of it. Before, it selected
+the opposite: all that the pointer did not pass. Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/chat/MessagesTimeline.browser.test.tsx -t 'goes on with a selection')
+```
+
 <!-- list: Tabs and windows | An update page stands in the last column of its chat, or in a tab or window of its own -->
 
 **2026-12-29: "have some way of sharing one of its column to switch between update pages associated with that

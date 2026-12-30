@@ -654,6 +654,26 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   background-color: Highlight;
 }
 
+/* What is selected in the timeline's list shows in the columns before it too. */
+[data-timeline-columns-selection] ::highlight(t3-timeline-columns-selection) {
+  color: HighlightText;
+  background-color: Highlight;
+}
+
+/* A selection leaves this text alone, and a text highlight through a formula's SVG hides glyphs. */
+[data-timeline-columns-selection]
+  :is(
+    .select-none,
+    button,
+    svg,
+    .select-none *,
+    button *,
+    svg *
+  )::highlight(t3-timeline-columns-selection) {
+  color: currentColor;
+  background-color: transparent;
+}
+
 /* The list keeps each row's paint to its own box, but the columns move the blocks out of it. */
 [data-page-columns].legend-list-content-container > * > * {
   contain: layout style !important;

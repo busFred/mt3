@@ -191,7 +191,8 @@ import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from 
 import { useClientSettings, useLayoutMode } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
 import { isChatMountedElsewhere } from "../toolTab/threadToolHost";
-import { createTimelineColumns } from "./timelineColumnsController";
+import { createTimelineColumns, type TimelineColumnsController } from "./timelineColumnsController";
+import { followColumnSelection } from "./timelineColumnSelection";
 import { TimelineColumns } from "./TimelineColumns";
 import {
   createTimelineRowStateStore,
@@ -1087,7 +1088,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const onAppFullscreenChange = (rowId: string, fullscreen: boolean) => {
     setFullscreenAppRowId((current) => (fullscreen ? rowId : current === rowId ? null : current));
   };
-  const selectedRowIds = useSelectedTimelineRowIds(timelineViewportElement);
+  const selectedRowIds = useSelectedTimelineRowIds(timelineViewportElement, timelineColumns);
   const alwaysRenderIndices = [
     ...(restoringAlwaysRender?.indices ?? []),
     ...timelineRowSpanIndices(rows, selectedRowIds),
@@ -2379,7 +2380,10 @@ function isMessageRow(row: MessagesTimelineRow) {
 
 // LegendList recycles a row's container once it leaves the draw buffer, which
 // moves a native selection's ends onto other rows. Pin the selected rows.
-function useSelectedTimelineRowIds(viewport: HTMLElement | null) {
+function useSelectedTimelineRowIds(
+  viewport: HTMLElement | null,
+  columns: TimelineColumnsController,
+) {
   const [rowIds, setRowIds] = useState<ReadonlyArray<string>>([]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange to track which timeline rows a native selection covers
   useEffect(() => {
@@ -2399,16 +2403,19 @@ function useSelectedTimelineRowIds(viewport: HTMLElement | null) {
           if (rowId && range.intersectsNode(row)) next.push(rowId);
         }
       }
+      next.push(...columnSelection.wantedRows());
       setRowIds((current) =>
         current.length === next.length && current.every((id, i) => id === next[i]) ? current : next,
       );
     };
+    const columnSelection = followColumnSelection(viewport, columns, update);
     viewportDocument.addEventListener("selectionchange", update);
     return () => {
+      columnSelection.dispose();
       viewportDocument.removeEventListener("selectionchange", update);
       setRowIds([]);
     };
-  }, [viewport]);
+  }, [viewport, columns]);
   return rowIds;
 }
 

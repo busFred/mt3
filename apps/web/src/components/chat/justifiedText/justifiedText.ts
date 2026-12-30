@@ -315,7 +315,8 @@ function keepSelection(doc: Document, containers: readonly HTMLElement[], change
   selection.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
 }
 
-function textPlace({ container, offset }: TextPoint, isStart: boolean) {
+/** The text node at an offset into a container's text; between two nodes, the later one for a start. */
+export function textPlace({ container, offset }: TextPoint, isStart: boolean) {
   const walker = container.ownerDocument.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   let left = offset;
   let last: Node = container;

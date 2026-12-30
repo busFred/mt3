@@ -35,7 +35,10 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { observeResize } from "~/lib/observeResize";
-import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  captureAssistantTextSelection,
+  findAssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
 import { wordsHast } from "~/markdown/wordsHast";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { AudioPreview } from "../files/AudioPreview";
@@ -3550,5 +3553,186 @@ it.for(["another session", "work that folds away"])(
       expect(shown(scroller.firstElementChild!.querySelectorAll(ROWS))).not.toEqual([]);
       expect(shown(scroller.querySelectorAll(`[data-timeline-column] ${ROWS}`))).not.toEqual([]);
     });
+  },
+);
+
+it.for([true, false])(
+  "goes on with a selection from one column into the next, with even text %s",
+  async (justifiedText) => {
+    await page.viewport(900, 700);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      layoutMode: "vscode",
+      justifiedText,
+    });
+    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    const paragraphs = (name: string, count: number) =>
+      Array.from({ length: count }, (_, paragraph) =>
+        Array.from({ length: 50 }, (_, word) => `${name}${paragraph + 10}x${word + 10}`).join(" "),
+      ).join("\n\n");
+    const long = paragraphs("long", 24);
+    const props = baseProps();
+    await using _screen = await renderElement(
+      <div
+        data-chat-canvas
+        className="flex h-[600px] w-[850px] flex-col [--chat-lane-gutter:1rem] [--chat-lane-inset-start:420px]"
+      >
+        <ChatCanvasTimelineContext
+          value={{
+            previewEndInset: null,
+            registerTimeline: () => {},
+            splits: true,
+            reportContent: () => {},
+            leadingColumns: 1,
+            columnWidth: 396,
+            columnStride: 420,
+          }}
+        >
+          <MessagesTimeline
+            {...props}
+            timelineEntries={[
+              message(paragraphs("first", 2), { role: "assistant" }, "first"),
+              message(long, { role: "assistant" }, "long"),
+              message(paragraphs("last", 1), { role: "assistant" }, "last"),
+            ]}
+          />
+        </ChatCanvasTimelineContext>
+      </div>,
+    );
+    const scroller = await vi.waitFor(() => {
+      const node = props.listRef.current!.getScrollableNode() as HTMLElement;
+      const column = node.querySelector("[data-timeline-column]");
+      expect(column?.textContent).toContain("long");
+      expect(column?.querySelector("[data-justified]") !== null).toBe(justifiedText);
+      return node;
+    });
+
+    interface Word {
+      readonly word: string;
+      readonly box: DOMRect;
+    }
+    /** The first word that a column shows below `y`. */
+    const wordBelow = (column: "left" | "right", y: number): Word => {
+      const rows = [...scroller.querySelectorAll<HTMLElement>("[data-message-role]")].filter(
+        (row) => (row.closest("[data-timeline-columns]") !== null) === (column === "left"),
+      );
+      for (const row of rows) {
+        const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        for (let node = texts.nextNode() as Text | null; node; node = texts.nextNode() as Text) {
+          for (const { 0: word, index } of node.data.matchAll(/[a-z]+\d+x\d+/g)) {
+            const range = document.createRange();
+            range.setStart(node, index);
+            range.setEnd(node, index + word.length);
+            const box = range.getBoundingClientRect();
+            if (box.top > y) return { word, box };
+          }
+        }
+      }
+      throw new Error(`No word below ${y}`);
+    };
+    const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) => {
+      const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      return cdp().send("Input.dispatchMouseEvent", {
+        type,
+        x: frame.left + x,
+        y: frame.top + y,
+        button: "left",
+        buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: 1,
+      });
+    };
+    type Point = readonly [x: number, y: number];
+    const drag = async ([start, ...way]: readonly [Point, ...Point[]]) => {
+      getSelection()!.removeAllRanges();
+      await mouse("mousePressed", ...start);
+      let [fromX, fromY] = start;
+      for (const [x, y] of way) {
+        for (const part of [0.25, 0.5, 0.75, 1])
+          await mouse("mouseMoved", fromX + (x - fromX) * part, fromY + (y - fromY) * part);
+        [fromX, fromY] = [x, y];
+      }
+      await mouse("mouseReleased", fromX, fromY);
+    };
+    const plain = (text: string) => text.replaceAll(/\s+/g, " ").trim();
+    let copied = "";
+    const readCopy = (event: ClipboardEvent) => {
+      copied = event.clipboardData!.getData("text/plain");
+    };
+    document.addEventListener("copy", readCopy);
+    onTestFinished(() => document.removeEventListener("copy", readCopy));
+    /** What the columns before the list paint as selected. */
+    const painted = () =>
+      plain(
+        [...(CSS.highlights.get("t3-timeline-columns-selection") ?? [])]
+          .map((part) => {
+            const range = document.createRange();
+            range.setStart(part.startContainer, part.startOffset);
+            range.setEnd(part.endContainer, part.endOffset);
+            return range.toString();
+          })
+          .join(" "),
+      );
+    const expectSelected = async (text: string) => {
+      await vi.waitFor(() => expect(plain(getSelection()!.toString())).toBe(plain(text)));
+      await userEvent.keyboard("{ControlOrMeta>}c{/ControlOrMeta}");
+      expect(plain(copied)).toBe(plain(text));
+      const quote = captureAssistantTextSelection(scroller, getSelection());
+      expect(plain(quote?.selector.text ?? "")).toBe(plain(text));
+    };
+
+    const left = wordBelow("left", 300);
+    const right = wordBelow("right", 150);
+    const middleOf = ({ box }: Word) => box.top + box.height / 2;
+    const start: Point = [left.box.left + 1, middleOf(left)];
+    const end: Point = [right.box.right - 1, middleOf(right)];
+    const between = long.slice(
+      long.indexOf(left.word),
+      long.indexOf(right.word) + right.word.length,
+    );
+    const foot = scroller.getBoundingClientRect().bottom - 4;
+    const gap = scroller.querySelector("[data-timeline-column]")!.getBoundingClientRect().right + 8;
+
+    await drag([start, end]);
+    await expectSelected(between);
+    await vi.waitFor(() => expect(painted()).toBe(plain(between)));
+    await drag([end, start]);
+    await expectSelected(between);
+    // Below the last line of the left column, through the gap, and up again.
+    await drag([start, [start[0], foot], [gap, foot], end]);
+    await expectSelected(between);
+
+    // From one message to another, to the empty end of the right column.
+    await drag([start, [end[0], foot]]);
+    await vi.waitFor(() => {
+      const text = plain(getSelection()!.toString());
+      expect(text.startsWith(`${left.word} `)).toBe(true);
+      expect(text).toContain(plain(paragraphs("last", 1)));
+      expect(text).not.toContain("first");
+    });
+
+    // A press between the columns begins in the nearer one.
+    await drag([[gap, start[1]], [start[0], start[1] + 60], end]);
+    await vi.waitFor(() => {
+      const text = plain(getSelection()!.toString());
+      expect(text.endsWith(` ${right.word}`)).toBe(true);
+      expect(plain(between)).toContain(text);
+      expect(text.length).toBeGreaterThan(between.length / 2);
+    });
+    // The chat stood still under the pointer all the time.
+    for (const [column, y, before] of [
+      ["left", 300, left],
+      ["right", 150, right],
+    ] as const) {
+      const now = wordBelow(column, y);
+      expect(now.word).toBe(before.word);
+      expect(Math.abs(now.box.top - before.box.top)).toBeLessThan(1);
+    }
+
+    // It stays while the thread scrolls, which moves its text to the other column.
+    await drag([start, end]);
+    await expectSelected(between);
+    scroller.scrollTop -= 400;
+    await vi.waitFor(() => expect(wordBelow("right", 0).word).not.toBe(right.word));
+    await expectSelected(between);
   },
 );
