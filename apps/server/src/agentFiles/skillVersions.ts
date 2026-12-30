@@ -14,6 +14,9 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+/** Names of what is being made: ours, and nobody else's. */
+const newName = () => `t3-code-new-${NodeCrypto.randomUUID()}`;
+const NEW_NAME = /^t3-code-new-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 const LEFT_BY_DESKTOPS = [".DS_Store", "Thumbs.db", "desktop.ini"];
 /** What Python writes beside the scripts it runs, and what Mac and Windows write in folders that are opened. */
 export const isLeftByUse = (name: string, isFolder: boolean) =>
@@ -95,7 +98,7 @@ export function skillVersions(agentsFolder: string) {
   const live = NodePath.join(own, "live");
   const livePlugin = (plugin: string) => NodePath.join(live, "plugins", plugin);
   const liveSkill = (skill: string) => NodePath.join(live, "skills", skill);
-  /** Has only what is being made, and is emptied after a stop. */
+  /** Has what is being made. After a stop that goes, and only that. */
   const unfinished = NodePath.join(own, "unfinished");
 
   /** The version a live link leads into. */
@@ -113,8 +116,11 @@ export function skillVersions(agentsFolder: string) {
     if (!(await exists(place))) return null;
     // A second folder of the same files has a number after it.
     const [tree = ""] = NodePath.basename(place).split("-");
-    const now = await treeOf(place, tree.length === 40 ? "sha1" : "sha256", all);
-    return { plugin, place, tree, now: now?.toString("hex") ?? "" };
+    const nameOf = async (whole: boolean) =>
+      (await treeOf(place, tree.length === 40 ? "sha1" : "sha256", whole))?.toString("hex") ?? "";
+    const whole = await nameOf(true);
+    // The repository can have such files too. Then they are part of the version.
+    return { plugin, place, tree, now: all || whole === tree ? whole : await nameOf(false) };
   };
   /** Whether the version of a plugin that is in use has that skill. */
   const placeOfSkill = async (plugin: string, skill: string) => {
@@ -126,7 +132,7 @@ export function skillVersions(agentsFolder: string) {
   /** In one step, so that a link always leads to a whole version. */
   const point = async (link: string, target: string) => {
     if ((await linkAt(link)) === target) return;
-    const next = NodePath.join(unfinished, NodeCrypto.randomUUID());
+    const next = NodePath.join(unfinished, newName());
     await NodeFSP.mkdir(unfinished, { recursive: true });
     await NodeFSP.mkdir(NodePath.dirname(link), { recursive: true });
     await NodeFSP.symlink(target, next, "dir");
@@ -177,7 +183,7 @@ export function skillVersions(agentsFolder: string) {
         if (version !== null && !isChanged(version)) return version.place;
       }
       if (files === undefined) return null;
-      const making = NodePath.join(unfinished, NodeCrypto.randomUUID(), tree);
+      const making = NodePath.join(unfinished, newName(), tree);
       await NodeFSP.mkdir(making, { recursive: true });
       for (const { path, isProgram, data } of files) {
         const place = NodePath.join(making, ...path.split("/"));
@@ -233,7 +239,12 @@ export function skillVersions(agentsFolder: string) {
       return kept;
     },
     /** What a stopped update was making. */
-    tidy: () => NodeFSP.rm(unfinished, { recursive: true, force: true }),
+    tidy: async () => {
+      for (const name of await namesIn(unfinished)) {
+        if (!NEW_NAME.test(name)) continue;
+        await NodeFSP.rm(NodePath.join(unfinished, name), { recursive: true, force: true });
+      }
+    },
   };
 }
 export type SkillVersions = ReturnType<typeof skillVersions>;

@@ -75,9 +75,17 @@ const readPack = (
   { commit }: SkillSyncWanted,
   trees: ReadonlyArray<string>,
 ) => ask(skillSyncEnvironment.pack, environmentId, { folder, commit, trees });
-/** Changes a machine. Nothing does once the switch is off, also when that is in the middle. */
-const apply = async (id: EnvironmentId, input: SkillSyncApplyInput) =>
-  isOnNow(skillSyncStore.read()) ? ask(skillSyncEnvironment.apply, id, input) : { error: null };
+/**
+ * Changes a machine. Nothing does once the switch is off, or the repository unlinked or its machine
+ * gone, also when that is in the middle.
+ */
+const apply = async (source: Source, id: EnvironmentId, input: SkillSyncApplyInput) => {
+  // Asked for no files, it only says whether it still offers that commit.
+  const isOffered = "value" in (await readPack(source, input.wanted, []));
+  return isOffered && isOnNow(skillSyncStore.read())
+    ? ask(skillSyncEnvironment.apply, id, input)
+    : { error: null };
+};
 
 /** The linked repositories of the user's machines, and why some could not be asked. */
 async function linkedRepositories(machines: ReadonlyArray<SyncMachine>) {
@@ -198,7 +206,7 @@ export function syncSkills(olderThan = 0): Promise<void> {
           return pack;
         };
         const update = async (id: EnvironmentId) => {
-          const first = await apply(id, { wanted });
+          const first = await apply(source, id, { wanted });
           if (!("value" in first)) return first;
           const { needs } = first.value;
           // Whatever a machine asks for, it gets only what every machine should have.
@@ -206,7 +214,7 @@ export function syncSkills(olderThan = 0): Promise<void> {
           if (trees.length === 0 || !isOnNow(skillSyncStore.read())) return first;
           const pack = await packFor(trees);
           if (!("value" in pack)) return { value: { ...first.value, error: pack.error } };
-          const second = await apply(id, { wanted, pack: pack.value });
+          const second = await apply(source, id, { wanted, pack: pack.value });
           return "value" in second || second.error !== null ? second : first;
         };
         await Promise.all(
@@ -263,7 +271,7 @@ export const answerNeed = ({ kind, name, asks }: SyncNeed): Promise<void> =>
       }
       for (const { machine, question } of asks) {
         const input = { wanted, question, ...(pack === undefined ? {} : { pack }) };
-        const result = await apply(machine.id, input);
+        const result = await apply(source, machine.id, input);
         if ("value" in result) {
           noteMachine(machine.id, { state: result.value });
           if (result.value.keptAt !== null) kept.push(`${machine.label}: ${result.value.keptAt}`);

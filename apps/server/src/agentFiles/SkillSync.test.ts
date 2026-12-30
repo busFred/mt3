@@ -317,6 +317,7 @@ it.live("every agent has the pushed version, and an update reaches it through th
       }
       // Nor is what the user put beside it something to tidy up.
       yield* home.put(`${OWN}/new-notes/mine.txt`, "mine\n");
+      yield* home.put(`${OWN}/unfinished/t3-code-new-notes/mine.txt`, "mine\n");
       yield* home.put(`repo/${ONE}`, "one 2\n");
       yield* home.fs.remove(home.at("repo/plugins/alpha/skills/two"), { recursive: true });
       yield* home.push;
@@ -324,7 +325,9 @@ it.live("every agent has the pushed version, and an update reaches it through th
       assert.deepStrictEqual(states(second.state, "alpha"), allAre("current"));
       assert.deepStrictEqual(second.state.asks, []);
       assert.isNull(second.state.error);
-      assert.strictEqual(yield* home.text(`${OWN}/new-notes/mine.txt`), "mine\n");
+      for (const folder of ["new-notes", "unfinished/t3-code-new-notes"]) {
+        assert.strictEqual(yield* home.text(`${OWN}/${folder}/mine.txt`), "mine\n");
+      }
       assert.strictEqual(yield* home.text(LINKED_ONE), "one 2\n");
       assert.strictEqual(yield* home.text(".config/muse/skills/one/SKILL.md"), "one 2\n");
       for (const [link, target] of Object.entries(links)) {
@@ -398,6 +401,42 @@ it.live("a plugin the user changed stays as it is until they say so, and the oth
         assert.match(kept, /\/kept\/alpha \d{4}-\d\d-\d\d \d\d-\d\d-\d\d(-\d+)?$/, way);
         assert.deepStrictEqual(yield* home.allIn(kept), mine, way);
       }
+    }),
+  ),
+);
+
+it.live("a file that Mac or Windows wrote is part of the version if the repository has it", () =>
+  withHome(
+    Effect.fnUntraced(function* (home) {
+      const names = [".DS_Store", "Thumbs.db", "desktop.ini"];
+      for (const name of names) yield* home.put(`repo/plugins/alpha/skills/${name}`, "pushed\n");
+      yield* home.push;
+      const first = yield* home.round;
+      assert.deepStrictEqual(states(first.state, "alpha"), allAre("current"));
+      assert.deepStrictEqual(asks(first.state), []);
+      for (const name of names) {
+        const file = `${LINKED}/skills/${name}`;
+        assert.strictEqual(yield* home.text(file), "pushed\n");
+        yield* home.put(file, "mine\n");
+        assert.deepStrictEqual(asks((yield* home.round).state), ["changed alpha"], name);
+        yield* home.put(file, "pushed\n");
+      }
+      assert.deepStrictEqual(asks((yield* home.round).state), []);
+
+      // One that comes changed is no version.
+      yield* home.put(LINKED_ONE, "mine\n");
+      const spoil = ({ plugins }: SkillPack) => ({
+        plugins: plugins.map(({ tree, files }) => ({
+          tree,
+          files: files.map((file) =>
+            file.path.endsWith("desktop.ini") ? { ...file, data: "bm8=" } : file,
+          ),
+        })),
+      });
+      const asked = yield* home.round;
+      assert.isTrue(yield* isRefused(home.answer(asked, "changed", spoil)));
+      const { state } = yield* home.answer(asked, "changed");
+      assert.deepStrictEqual(states(state, "alpha"), allAre("current"));
     }),
   ),
 );

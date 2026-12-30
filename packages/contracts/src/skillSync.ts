@@ -56,7 +56,7 @@ const Trees = Schema.Array(GitId).check(Schema.isMaxLength(MAX_PLUGINS));
 export const SkillSyncPackInput = Schema.Struct({
   folder: AgentFilePath,
   commit: GitId,
-  /** Which plugins the other machine lacks. */
+  /** Which plugins the other machine lacks. With none it only asks whether they are still offered. */
   trees: Trees,
 });
 export type SkillSyncPackInput = typeof SkillSyncPackInput.Type;

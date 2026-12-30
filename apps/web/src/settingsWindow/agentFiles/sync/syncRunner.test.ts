@@ -85,6 +85,15 @@ const needOf = (kind: SyncNeed["kind"]): SyncNeed => ({
   asks: [{ machine: desk, question: "d".repeat(64) }],
 });
 
+/** Has something happen while files arrive. Asking for none only asks whether they are offered. */
+const whileFilesArrive = (meanwhile: Effect.Effect<void>) => {
+  asked.pack.mockImplementation((_, { input }) =>
+    Effect.as(input.trees.length === 0 ? Effect.void : meanwhile, { plugins: [] }),
+  );
+};
+const filesAsked = () =>
+  asked.pack.mock.calls.flatMap(([, { input }]) => (input.trees.length === 0 ? [] : [input]));
+
 /** What went to each machine that changes it, with the plugins that came along. */
 const changes = () =>
   asked.apply.mock.calls.map(([, { environmentId, input }]) =>
@@ -119,7 +128,7 @@ it("moves nothing for a click on a line that is over", async () => {
     expect(await click(kind, pushed)).toEqual([1, "desk: ~/kept"]);
   }
   const input = { folder: "/repo", commit: wanted.commit, trees: [tree] };
-  expect(asked.pack.mock.calls.map(([, call]) => call.input)).toEqual([input]);
+  expect(filesAsked()).toEqual([input]);
 });
 
 it("shows a line as it is now after a click that was refused", async () => {
@@ -136,11 +145,11 @@ it("sends a machine only what every machine should have", async () => {
   skillSyncStore.update(() => on);
   asked.apply.mockReturnValue(Effect.succeed({ ...state, needs: ["f".repeat(40), tree] }));
   await syncSkills();
-  expect(asked.pack.mock.calls.map(([, { input }]) => input.trees)).toEqual([[tree]]);
+  expect(filesAsked().map(({ trees }) => trees)).toEqual([[tree]]);
   asked.pack.mockClear();
   asked.apply.mockReturnValue(Effect.succeed({ ...state, needs: ["f".repeat(40)] }));
   await syncSkills();
-  expect(asked.pack).not.toHaveBeenCalled();
+  expect(filesAsked()).toEqual([]);
 });
 
 it("sends nothing after the switch is off or the machine is gone", async () => {
@@ -155,9 +164,8 @@ it("sends nothing after the switch is off or the machine is gone", async () => {
     asked.apply.mockClear();
     asked.apply.mockReturnValue(needing);
     asked.source.mockReturnValue(Effect.succeed(wanted));
-    asked.pack.mockReturnValue(Effect.succeed({ plugins: [] }));
+    whileFilesArrive(at === "pack" ? meanwhile : Effect.void);
     if (at === "source") asked.source.mockReturnValue(Effect.as(meanwhile, wanted));
-    else asked.pack.mockReturnValue(Effect.as(meanwhile, { plugins: [] }));
     await syncSkills();
     return changes();
   };
@@ -165,18 +173,34 @@ it("sends nothing after the switch is off or the machine is gone", async () => {
   expect(await round(off, "pack")).toEqual(["desk", "laptop"]);
   expect(await round(gone, "source")).toEqual(["desk", "desk with files"]);
   expect(await round(gone, "pack")).toEqual(["desk", "laptop", "desk with files"]);
+  // Nor when that is the machine with the repository, or the repository is unlinked there.
+  const sourceGone = Effect.sync(() => connect(laptop));
+  const unlinked = Effect.sync(() => {
+    asked.pack.mockReturnValue(failing("This repo is not linked here."));
+  });
+  for (const over of [sourceGone, unlinked]) {
+    expect(await round(over, "source")).toEqual([]);
+    expect(await round(over, "pack")).toEqual(["desk", "laptop"]);
+  }
 
   skillSyncStore.update(() => on);
   asked.pack.mockClear();
   asked.apply.mockReturnValue(Effect.as(off, { ...state, needs: [tree] }));
   await syncSkills();
-  expect(asked.pack).not.toHaveBeenCalled();
+  expect(filesAsked()).toEqual([]);
 
-  skillSyncStore.update(() => on);
-  asked.apply.mockClear();
-  asked.pack.mockReturnValue(Effect.as(off, { plugins: [] }));
-  await answerNeed(needOf("changed"));
-  expect(changes()).toEqual([]);
+  // Asked just now, so nothing asks them again after the click.
+  const now = { checkedAt: Number.MAX_SAFE_INTEGER, state };
+  for (const over of [off, sourceGone, unlinked]) {
+    connect(desk, laptop);
+    skillSyncStore.update(() => ({ ...on, machines: { desk: now, laptop: now } }));
+    asked.source.mockReturnValue(Effect.succeed(wanted));
+    asked.apply.mockClear();
+    whileFilesArrive(over);
+    const { asks, ...need } = needOf("changed");
+    await answerNeed({ ...need, asks: asks.map((one) => ({ ...one, machine: laptop })) });
+    expect(changes()).toEqual([]);
+  }
 });
 
 it("tells when the repository or the list of them could not be asked", async () => {

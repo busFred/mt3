@@ -88,7 +88,7 @@ and only while the switch is on. An agent's link leads to `live`, and that to a 
 - `live/plugins/<plugin>` and `live/skills/<skill>` are the only things an update changes, each by a rename.
   So a stop at any step leaves links to whole versions, and the next round finishes.
 - `kept` has changed versions the user moved aside with a click.
-- `unfinished` has what is being made, and is the only thing that is ever emptied.
+- `unfinished` has what is being made. Only what has the exact name T3 Code gives there is ever deleted.
 
 In an agent's folder T3 Code only creates links that are missing, with a call that fails if something is
 there. It replaces and removes nothing, so a link that leads nowhere stays when a plugin is removed; all
@@ -108,7 +108,8 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
   are looked at too; the time a version was left is the time of its folder.
 - Python writes `__pycache__` beside a plugin's scripts, and Mac and Windows write `.DS_Store`, `Thumbs.db`
   and `desktop.ini` into folders that are opened. Only those are no change by the user. In files that arrive
-  they are not overlooked, and a repository that holds one is refused.
+  they are not overlooked. A repository with `__pycache__` is refused; the others go along as any file, and a
+  change of one is then a change.
 - Two apps with different versions in mind switch back and forth until both have asked the repository.
 - The lock beside it is an SQLite file, because the system frees that lock when its process dies.
 - A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left
@@ -119,7 +120,8 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
 - What could not be read is "unknown", never up to date. While the repository can't be read, nothing is up
   to date, since nobody knows the newest version.
 - The machine with the repository hands out only plugins of the commit it offered last, and the app passes on
-  only those, whatever a machine asks for. The switch and the list of machines are read again before each send.
+  only those, whatever a machine asks for. The switch, the list of machines and whether the
+  repository is still linked are read again before each send.
 
 ## Hosted web is a client
 

@@ -83,9 +83,9 @@ export const readSkillSource = Effect.fn("readSkillSource")(function* (
       return yield* refused(`The pushed version of this repo has no files for ${name}.`);
     }
     for (const { mode, path } of inside) {
-      const names = path.split("/");
-      const isLeft = names.some((one, index) => isLeftByUse(one, index < names.length - 1));
-      const kind = isLeft ? "left there by a program" : NOT_A_FILE[mode];
+      const folders = path.split("/").slice(0, -1);
+      const isLeft = folders.some((name) => isLeftByUse(name, true));
+      const kind = isLeft ? "left there by Python" : NOT_A_FILE[mode];
       if (kind !== undefined) {
         return yield* refused(`${path} is ${kind}, which can't go to every machine.`);
       }
