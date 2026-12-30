@@ -27,6 +27,23 @@ export const FilesystemGetMetadataResult = Schema.Struct({
 });
 export type FilesystemGetMetadataResult = typeof FilesystemGetMetadataResult.Type;
 
+export const FilesystemCreateFolderAddressInput = Schema.Struct({
+  /** Absolute. For a file, the address is of the folder it is in. */
+  path: NonBlankString.check(Schema.isMaxLength(FILESYSTEM_METADATA_PATH_MAX_LENGTH)),
+});
+export type FilesystemCreateFolderAddressInput = typeof FilesystemCreateFolderAddressInput.Type;
+
+/** WebDAV below the server's own address. It is a key to the folder: never log or save it. */
+export const FilesystemCreateFolderAddressResult = Schema.Struct({
+  relativeUrl: TrimmedNonEmptyString,
+});
+export type FilesystemCreateFolderAddressResult = typeof FilesystemCreateFolderAddressResult.Type;
+
+export class FilesystemFolderAddressError extends Schema.TaggedError<FilesystemFolderAddressError>()(
+  "FilesystemFolderAddressError",
+  { message: TrimmedNonEmptyString },
+) {}
+
 export const FilesystemBrowseInput = Schema.Struct({
   partialPath: TrimmedNonEmptyString.check(Schema.isMaxLength(FILESYSTEM_BROWSE_PATH_MAX_LENGTH)),
   cwd: Schema.optional(NonBlankString.check(Schema.isMaxLength(FILESYSTEM_BROWSE_PATH_MAX_LENGTH))),

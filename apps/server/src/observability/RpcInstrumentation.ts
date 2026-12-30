@@ -269,6 +269,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadsMoveToNewWorktree]: "orchestration",
   [WS_METHODS.shellOpenInEditor]: "workspace",
   [WS_METHODS.filesystemBrowse]: "workspace",
+  [WS_METHODS.filesystemCreateFolderAddress]: "workspace",
   [WS_METHODS.workspaceListFolders]: "workspace",
   [WS_METHODS.workspaceScanFolders]: "workspace",
   [WS_METHODS.workspaceTaskFolder]: "workspace",

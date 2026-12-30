@@ -1,0 +1,557 @@
+// oxlint-disable effecttsgo/node-builtin-import -- exclusive creates, syncs and link-aware stats are missing from Effect's FileSystem
+import * as NodeCrypto from "node:crypto";
+import type * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Effect from "effect/Effect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import { openMediaFile, streamMediaFile } from "../assets/MediaFile.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import { isDirectRouteRequest } from "../auth/utils.ts";
+import * as ServerConfig from "../config.ts";
+import { assetByteRange, downloadContentDisposition } from "../http.ts";
+import { matchesIfNoneMatch } from "../httpConditional.ts";
+import { allowLongUpload } from "../httpResponseErrorGuard.ts";
+import * as ServerActivation from "../serverActivation.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import * as FolderAddress from "./FolderAddress.ts";
+import {
+  entryNames,
+  FOLDER_ROUTE_PREFIX,
+  holdsServerFiles,
+  isEntryName,
+  isServedPath,
+  partialFileName,
+  rawUrlPath,
+} from "./folderPaths.ts";
+
+const METHODS = "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY";
+const LISTING_CONCURRENCY = 16;
+
+/** File managers show the reason to the person, so it never has an address or a path in it. */
+class FolderRefusal extends Schema.TaggedError<FolderRefusal>()("FolderRefusal", {
+  status: Schema.Number,
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+const isFolderRefusal = Schema.is(FolderRefusal);
+const refusal = (status: number, reason: string) => new FolderRefusal({ status, reason });
+
+const outside = refusal(403, "Not part of the opened folder");
+const notFound = refusal(404, "Not found");
+const parentMissing = refusal(409, "The folder for it is not there");
+const alreadyThere = refusal(409, "Something with this name is already there");
+const inUse = refusal(423, "The file is protected, or open in another program there");
+const cutOff = refusal(400, "The upload was cut off");
+const ended = refusal(403, "This address no longer works");
+
+/** @public Windows says "not permitted" when another program holds the file. */
+export function refusalOfFileError(cause: unknown, platform: NodeJS.Platform): FolderRefusal {
+  if (isFolderRefusal(cause)) return cause;
+  const code =
+    typeof cause === "object" && cause !== null && "code" in cause ? String(cause.code) : "";
+  switch (code) {
+    case "ENOENT":
+    case "ENOTDIR":
+      return notFound;
+    case "EBUSY":
+    case "ETXTBSY":
+      return inUse;
+    case "EPERM":
+    case "EACCES":
+      return platform === "win32" ? inUse : refusal(403, "No permission for this there");
+    case "ENOSPC":
+    case "EDQUOT":
+    case "EFBIG":
+      return refusal(507, "No space left there");
+    case "EEXIST":
+    case "ENOTEMPTY":
+    case "EISDIR":
+      return alreadyThere;
+    case "EXDEV":
+      return refusal(409, "Cannot move this to another disk. Copy it instead");
+    case "EINVAL":
+    case "ENAMETOOLONG":
+      return refusal(400, "This name is not possible there");
+    case "ECONNRESET":
+    case "ERR_STREAM_PREMATURE_CLOSE":
+      return cutOff;
+    default:
+      return refusal(500, "The other computer could not do this");
+  }
+}
+
+interface Entry {
+  /** Where the name itself is; for a link, the link. */
+  readonly path: string;
+  /** What it leads to. Checked to be in the folder. */
+  readonly real: string;
+  readonly isLink: boolean;
+  readonly stat: NodeFS.BigIntStats | null;
+}
+interface Target {
+  readonly request: HttpServerRequest.HttpServerRequest;
+  readonly folder: FolderAddress.OpenedFolder;
+  readonly names: ReadonlyArray<string>;
+}
+
+const etagOf = (stat: NodeFS.BigIntStats) => `"${stat.ino}-${stat.size}-${stat.mtimeNs}"`;
+const modeOf = (stat: NodeFS.BigIntStats) => Number(stat.mode & 0o7777n);
+
+const PRIVATE_HEADERS = {
+  "cache-control": "private, no-store, no-transform",
+  // A file is a download, never a page on this server's own origin.
+  "content-security-policy": "default-src 'none'; sandbox",
+  "cross-origin-resource-policy": "same-origin",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
+const reply = (status: number, headers: Record<string, string> = {}, statusText?: string) =>
+  HttpServerResponse.empty({ status, statusText, headers: { ...PRIVATE_HEADERS, ...headers } });
+
+const describe = (token: string, { stat }: Entry, names: ReadonlyArray<string>) => {
+  if (stat === null || !(stat.isDirectory() || stat.isFile())) return "";
+  const isFolder = stat.isDirectory();
+  const place = names.map((name) => `${encodeURIComponent(name)}/`).join("");
+  const href = `${FOLDER_ROUTE_PREFIX}/${token}/${isFolder ? place : place.slice(0, -1)}`;
+  const kind = isFolder
+    ? "<D:resourcetype><D:collection/></D:resourcetype>"
+    : `<D:resourcetype/><D:getcontentlength>${stat.size}</D:getcontentlength><D:getetag>${etagOf(stat)}</D:getetag>`;
+  return `<D:response><D:href>${href}</D:href><D:propstat><D:prop>${kind}<D:getlastmodified>${stat.mtime.toUTCString()}</D:getlastmodified><D:creationdate>${stat.birthtime.toISOString()}</D:creationdate></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+};
+
+const checkConditions = Effect.fnUntraced(function* (
+  { headers, method }: HttpServerRequest.HttpServerRequest,
+  { stat }: Entry,
+) {
+  const changed = refusal(412, "The file changed on the other computer");
+  // Only locks use this one, and there are none here.
+  if (headers.if !== undefined) return yield* changed;
+  const etag = stat === null ? undefined : stat.isFile() ? etagOf(stat) : '""';
+  if (headers["if-match"] !== undefined && !matchesIfNoneMatch(headers["if-match"], etag)) {
+    return yield* changed;
+  }
+  if (method !== "GET" && method !== "HEAD" && matchesIfNoneMatch(headers["if-none-match"], etag))
+    return yield* refusal(412, alreadyThere.reason);
+});
+
+const makeHandler = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  const platform = yield* HostProcess.Platform;
+  const addresses = yield* FolderAddress.FolderAddress;
+  const sessions = yield* SessionStore.SessionStore;
+  const changes = yield* KeyedLock.make<string>();
+  const notesDir = path.join(config.stateDir, "folder-uploads");
+
+  const io = <A>(run: () => Promise<A>) =>
+    Effect.tryPromise({ try: run, catch: (cause) => refusalOfFileError(cause, platform) });
+  const lstat = (file: string) => io(() => NodeFSP.lstat(file, { bigint: true }));
+
+  // Each partial file is noted before it exists, so the next start removes those and no others.
+  const removePartial = async (id: string, partial: string) => {
+    await NodeFSP.rm(partial, { recursive: true, force: true });
+    await NodeFSP.rm(path.join(notesDir, id), { force: true });
+  };
+  const removeLeftovers = Effect.promise(async () => {
+    for (const id of await NodeFSP.readdir(notesDir).catch(() => [])) {
+      const partial = await NodeFSP.readFile(path.join(notesDir, id), "utf8").catch(() => "");
+      if (path.basename(partial) !== partialFileName(id)) continue;
+      // A folder that is away, such as an unplugged disk, keeps its note for the next start.
+      if (await NodeFSP.stat(path.dirname(partial)).catch(() => null))
+        await removePartial(id, partial).catch(() => undefined);
+    }
+  });
+  const withPartial = <A, E, R>(
+    parent: string,
+    use: (partial: string) => Effect.Effect<A, E, R>,
+  ) => {
+    const id = NodeCrypto.randomUUID();
+    const partial = path.join(parent, partialFileName(id));
+    return Effect.acquireUseRelease(
+      io(async () => {
+        await NodeFSP.mkdir(notesDir, { recursive: true });
+        await NodeFSP.writeFile(path.join(notesDir, id), partial);
+      }),
+      () => use(partial),
+      () => Effect.promise(() => removePartial(id, partial).catch(() => undefined)),
+    );
+  };
+
+  /** One name in a folder that was itself found this way. */
+  const step = Effect.fnUntraced(function* (
+    folder: FolderAddress.OpenedFolder,
+    parent: string,
+    name: string,
+  ) {
+    const at = path.join(parent, name);
+    const found = yield* lstat(at).pipe(
+      Effect.catchIf(
+        (error) => error.status === 404,
+        () => Effect.succeed(null),
+      ),
+    );
+    if (found === null) {
+      if (!isServedPath(path, at, folder)) return yield* outside;
+      return { path: at, real: at, isLink: false, stat: null } satisfies Entry;
+    }
+    const isLink = found.isSymbolicLink();
+    // Following a link can make Windows sign in to another computer with the user's password.
+    if (isLink && platform === "win32") return yield* outside;
+    const real = yield* io(() => NodeFSP.realpath(at)).pipe(Effect.mapError(() => outside));
+    if (!isServedPath(path, real, folder)) return yield* outside;
+    const stat = isLink ? yield* lstat(real) : found;
+    return { path: isLink ? at : real, real, isLink, stat } satisfies Entry;
+  });
+
+  const locate = Effect.fnUntraced(function* (
+    folder: FolderAddress.OpenedFolder,
+    names: ReadonlyArray<string>,
+    missing: FolderRefusal,
+  ) {
+    const { root } = folder;
+    let entry: Entry = { path: root, real: root, isLink: false, stat: yield* lstat(root) };
+    for (const name of names) {
+      if (!entry.stat?.isDirectory()) return yield* missing;
+      entry = yield* step(folder, entry.real, name);
+    }
+    return entry;
+  });
+
+  /** A rename would also replace a file that its owner made read-only. */
+  const checkReplaceable = Effect.fnUntraced(function* ({ stat, real }: Entry) {
+    if (stat === null) return;
+    if (!stat.isFile()) return yield* alreadyThere;
+    yield* io(() => NodeFSP.access(real, NodeFSP.constants.W_OK));
+  });
+
+  /** Fails as soon as the sign-in behind the address ends, also in the middle of a long transfer. */
+  const untilEnded = ({ sessionId }: FolderAddress.OpenedFolder) =>
+    sessions.awaitInvalidation(sessionId).pipe(Effect.ignore, Effect.andThen(Effect.fail(ended)));
+
+  /** The last step of a change. Much can have changed since it began, the sign-in included. */
+  const commit = <A, E, R>(
+    { token, root }: FolderAddress.OpenedFolder,
+    change: Effect.Effect<A, E, R>,
+  ) =>
+    addresses.open(token).pipe(
+      Effect.mapError(() => ended),
+      Effect.andThen(change),
+      (step) => changes.withLock(root, step),
+      Effect.uninterruptible,
+    );
+
+  const list = Effect.fnUntraced(function* ({ request, folder, names }: Target) {
+    const { depth } = request.headers;
+    if (depth !== "0" && depth !== "1") return yield* refusal(403, "Ask for one folder at a time");
+    const entry = yield* locate(folder, names, notFound);
+    if (entry.stat === null) return yield* notFound;
+    const found =
+      depth === "1" && entry.stat.isDirectory() ? yield* io(() => NodeFSP.readdir(entry.real)) : [];
+    const inside = yield* Effect.forEach(
+      found.filter((name) => name.isWellFormed() && isEntryName(name, platform)),
+      (name) =>
+        step(folder, entry.real, name).pipe(
+          Effect.map((child) => describe(folder.token, child, [...names, name])),
+          // Gone in the meantime, unreadable, or not part of the folder.
+          Effect.orElseSucceed(() => ""),
+        ),
+      { concurrency: LISTING_CONCURRENCY },
+    );
+    const entries = describe(folder.token, entry, names) + inside.join("");
+    return HttpServerResponse.text(
+      `<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">${entries}</D:multistatus>`,
+      { status: 207, contentType: "application/xml; charset=utf-8", headers: PRIVATE_HEADERS },
+    );
+  });
+
+  const read = Effect.fnUntraced(function* ({ request, folder, names }: Target) {
+    const entry = yield* locate(folder, names, notFound);
+    if (entry.stat === null) return yield* notFound;
+    if (!entry.stat.isFile()) return yield* refusal(405, "Not a file");
+    const file = yield* openMediaFile(entry.real).pipe(
+      Effect.mapError(({ cause }) => refusalOfFileError(cause, platform)),
+    );
+    if (file === null) return yield* refusal(409, "The file is just being replaced");
+    yield* checkConditions(request, { ...entry, stat: file.info });
+    const { size, mtime } = file.info;
+    const etag = etagOf(file.info);
+    const headers = {
+      ...PRIVATE_HEADERS,
+      etag,
+      "accept-ranges": "bytes",
+      "last-modified": mtime.toUTCString(),
+      "content-type": "application/octet-stream",
+      "content-disposition": downloadContentDisposition(names.at(-1)),
+    };
+    if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) return reply(304, headers);
+    const { range: asked, "if-range": ifRange = etag } = request.headers;
+    const range =
+      request.method === "GET" && asked !== undefined && ifRange === etag
+        ? assetByteRange(asked, size)
+        : null;
+    if (range?._tag === "Unsatisfiable") {
+      return reply(416, { "content-range": `bytes */${size}` });
+    }
+    const length = range?.bytesToRead ?? size;
+    const body = streamMediaFile(file, range?.offset ?? 0n, length);
+    const options = {
+      status: range === null ? 200 : 206,
+      headers: {
+        ...headers,
+        "content-length": String(length),
+        ...(range === null ? {} : { "content-range": range.contentRange }),
+      },
+    };
+    return request.method === "HEAD" || body === null
+      ? HttpServerResponse.empty(options)
+      : HttpServerResponse.stream(body.pipe(Stream.interruptWhen(untilEnded(folder))), options);
+  });
+
+  /** Writes the request's body to a new file, with the rights of the one it will replace. */
+  const receive = Effect.fnUntraced(function* (
+    { request, folder }: Target,
+    partial: string,
+    replaced: NodeFS.BigIntStats | null,
+  ) {
+    const incoming = NodeHttpServerRequest.toIncomingMessage(request);
+    const announced = request.headers["content-length"];
+    let written: Promise<void> = Promise.resolve();
+    const writeBody = async (handle: NodeFSP.FileHandle) => {
+      let size = 0;
+      async function* chunks(): AsyncGenerator<Buffer> {
+        // Left open when the disk is full, so that the answer still arrives.
+        for await (const chunk of incoming.iterator({ destroyOnReturn: false })) {
+          size += chunk.length;
+          yield chunk;
+        }
+      }
+      await NodeFSP.writeFile(handle, chunks());
+      if (!incoming.complete || (announced !== undefined && Number(announced) !== size)) {
+        throw cutOff;
+      }
+    };
+    yield* Effect.acquireUseRelease(
+      io(() => NodeFSP.open(partial, "wx", replaced === null ? 0o666 : 0o600)),
+      (handle) =>
+        Effect.gen(function* () {
+          allowLongUpload(incoming);
+          const body = Effect.tryPromise({
+            try: (signal) => {
+              signal.addEventListener("abort", () => incoming.destroy());
+              written = writeBody(handle);
+              return written;
+            },
+            catch: (cause) => refusalOfFileError(cause, platform),
+          });
+          yield* Effect.raceFirst(body, untilEnded(folder));
+          yield* io(async () => {
+            if (replaced !== null) {
+              // Only root may give a file away. The mode comes last, as this can drop bits of it.
+              await handle.chown(Number(replaced.uid), Number(replaced.gid)).catch(() => undefined);
+              await handle.chmod(modeOf(replaced));
+            }
+            await handle.sync();
+          });
+        }),
+      // The writer has to be done with the file before it is closed and removed.
+      (handle) => Effect.promise(() => written.catch(() => undefined).then(() => handle.close())),
+    );
+  });
+
+  const write = Effect.fnUntraced(function* (target: Target) {
+    const { request, folder, names } = target;
+    // Taken for the whole file, a part would destroy the rest.
+    if (request.headers["content-range"] !== undefined) {
+      return yield* refusal(400, "Only whole files can be saved");
+    }
+    const check = Effect.gen(function* () {
+      const entry = yield* locate(folder, names, parentMissing);
+      yield* checkConditions(request, entry);
+      yield* checkReplaceable(entry);
+      return entry;
+    });
+    const { real, stat } = yield* check;
+    return yield* withPartial(
+      path.dirname(real),
+      Effect.fnUntraced(function* (partial) {
+        yield* receive(target, partial, stat);
+        return yield* commit(
+          folder,
+          Effect.gen(function* () {
+            const now = yield* check;
+            if (now.real !== real) return yield* parentMissing;
+            yield* io(() => NodeFSP.rename(partial, real));
+            return reply(now.stat === null ? 201 : 204, { etag: etagOf(yield* lstat(real)) });
+          }),
+        );
+      }),
+    );
+  });
+
+  const makeFolder = Effect.fnUntraced(function* ({ request, folder, names }: Target) {
+    const { "content-length": length = "0", "transfer-encoding": encoding } = request.headers;
+    if (length !== "0" || encoding !== undefined) {
+      return yield* refusal(415, "A new folder takes no content");
+    }
+    const entry = yield* locate(folder, names, parentMissing);
+    if (entry.stat !== null) return yield* refusal(405, alreadyThere.reason);
+    yield* io(() => NodeFSP.mkdir(entry.path));
+    return reply(201);
+  });
+
+  const remove = Effect.fnUntraced(function* ({ request, folder, names }: Target) {
+    if (names.length === 0) return yield* refusal(403, "The opened folder itself stays");
+    const entry = yield* locate(folder, names, notFound);
+    if (entry.stat === null) return yield* notFound;
+    if (holdsServerFiles(path, entry.real, folder.internal)) return yield* outside;
+    yield* checkConditions(request, entry);
+    // Takes away a link, never what it leads to.
+    yield* io(() => NodeFSP.rm(entry.path, { recursive: true }));
+    return reply(204);
+  });
+
+  const transfer = Effect.fnUntraced(function* ({ request, folder, names }: Target) {
+    const isMove = request.method === "MOVE";
+    const { destination = "", overwrite, depth } = request.headers;
+    const base = `${FOLDER_ROUTE_PREFIX}/${folder.token}/`;
+    const place = rawUrlPath(destination);
+    if (!place.startsWith(base)) return yield* outside;
+    const targets = entryNames(place.slice(base.length), platform);
+    if (targets === null) return yield* refusal(400, "This name is not possible there");
+    const newName = targets.at(-1);
+    if (names.length === 0 || newName === undefined) {
+      return yield* refusal(403, "The opened folder itself stays");
+    }
+    const check = Effect.gen(function* () {
+      const from = yield* locate(folder, names, notFound);
+      if (from.stat === null) return yield* notFound;
+      const isFolder = from.stat.isDirectory();
+      if (!isFolder && !from.stat.isFile()) return yield* outside;
+      if (holdsServerFiles(path, from.real, folder.internal)) return yield* outside;
+      if (isFolder && !isMove && depth === "0") {
+        return yield* refusal(403, "A folder is copied with all that is in it");
+      }
+      yield* checkConditions(request, from);
+      const to = yield* locate(folder, targets, parentMissing);
+      const oldName = path.basename(from.path);
+      // Where letter case does not count, the new name already finds the file.
+      if (
+        isMove &&
+        !from.isLink &&
+        to.path === from.path &&
+        newName !== oldName &&
+        newName.toLowerCase() === oldName.toLowerCase()
+      ) {
+        return { from: from.path, to: path.join(path.dirname(from.path), newName), replaced: null };
+      }
+      if (to.real === from.real || isWithinRoot(path, to.path, from.real)) {
+        return yield* refusal(403, "It cannot go onto or into itself");
+      }
+      if (to.stat !== null && overwrite?.toUpperCase() === "F") {
+        return yield* refusal(412, alreadyThere.reason);
+      }
+      // Replacing a folder would delete what only the old one has.
+      if (to.stat !== null && isFolder) return yield* alreadyThere;
+      yield* checkReplaceable(to);
+      return { from: isMove ? from.path : from.real, to: to.path, replaced: to.stat };
+    });
+    const finish = (expected: string | null, source: (from: string) => string) =>
+      commit(
+        folder,
+        Effect.gen(function* () {
+          const { from, to, replaced } = yield* check;
+          if (expected !== null && to !== expected) return yield* parentMissing;
+          yield* io(() => NodeFSP.rename(source(from), to));
+          return reply(replaced === null ? 201 : 204);
+        }),
+      );
+    if (isMove) return yield* finish(null, (from) => from);
+    const { from, to, replaced } = yield* check;
+    return yield* withPartial(
+      path.dirname(to),
+      Effect.fnUntraced(function* (partial) {
+        yield* io(async () => {
+          await NodeFSP.cp(from, partial, {
+            recursive: true,
+            errorOnExist: true,
+            force: false,
+            // Resolved links would get another meaning. The copies are checked like all others.
+            verbatimSymlinks: true,
+            filter: (source) => isEntryName(path.basename(source), "linux"),
+          });
+          if (replaced !== null) await NodeFSP.chmod(partial, modeOf(replaced));
+        });
+        return yield* finish(to, () => partial);
+      }),
+      // An interrupted copy goes on in the system, so nothing may clean up before it is done.
+    ).pipe(Effect.uninterruptible);
+  });
+
+  yield* ServerActivation.forkParked(removeLeftovers);
+
+  const answer = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
+    if (!isDirectRouteRequest(request)) {
+      return yield* refusal(403, "Folders open over a direct connection only");
+    }
+    // File managers send no origin, so this is a web page that got hold of an address.
+    if (request.headers.origin !== undefined) return yield* outside;
+    const place = rawUrlPath(request.url).slice(FOLDER_ROUTE_PREFIX.length + 1);
+    const [token = "", ...rest] = place.split("/");
+    const folder = yield* addresses
+      .open(token)
+      .pipe(Effect.mapError(({ reason }) => (reason === "ended" ? ended : notFound)));
+    if (request.method === "OPTIONS") {
+      return reply(200, { dav: "1", allow: METHODS, "ms-author-via": "DAV" });
+    }
+    const names = entryNames(rest.join("/"), platform);
+    if (names === null) return yield* refusal(400, "This name is not possible there");
+    const target = { request, folder, names };
+    switch (request.method as string) {
+      case "PROPFIND":
+        return yield* list(target);
+      case "GET":
+      case "HEAD":
+        return yield* read(target);
+      case "PUT":
+        return yield* write(target);
+      case "MKCOL":
+        return yield* makeFolder(target);
+      case "DELETE":
+        return yield* remove(target);
+      case "MOVE":
+      case "COPY":
+        return yield* transfer(target);
+      default:
+        return reply(405, { allow: METHODS });
+    }
+  });
+
+  return HttpServerRequest.HttpServerRequest.pipe(
+    Effect.flatMap(answer),
+    Effect.catchTags({
+      FolderRefusal: ({ status, reason }) => Effect.succeed(reply(status, {}, reason)),
+    }),
+    // The address is a key, and it stands in the URL and in `Destination`.
+    Effect.withTracerEnabled(false),
+  );
+});
+
+export const layer = Layer.unwrap(
+  Effect.map(makeHandler, (handler) =>
+    HttpRouter.add("*", `${FOLDER_ROUTE_PREFIX}/*`, handler, { redactedParams: ["*"] }),
+  ),
+);

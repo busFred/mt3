@@ -78,6 +78,7 @@ import {
   failEnvironmentAuthInvalid,
   failEnvironmentInternal,
 } from "./auth/http.ts";
+import { FOLDER_ROUTE_PREFIX, rawUrlPath } from "./folders/folderPaths.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import {
   browserApiCorsAllowedHeaders,
@@ -172,7 +173,7 @@ export function assetResponseHeaders(
   };
 }
 
-function assetByteRange(header: string, size: bigint) {
+export function assetByteRange(header: string, size: bigint) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
   if (!match || (!match[1] && !match[2])) return null;
   const first = match[1] ? BigInt(match[1]) : null;
@@ -668,6 +669,8 @@ export const layerBrowserApiCors = Layer.unwrap(
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
           const path = request.url.split("?", 1)[0];
           if (path === MCP_HTTP_PATH || path?.startsWith(`${MCP_HTTP_PATH}/up/`)) return httpEffect;
+          // The CORS answer to OPTIONS lacks the WebDAV headers that Linux's file managers look for.
+          if (isFolderRequest(request)) return httpEffect;
           if (!withDevCors) return withWildcardCors;
           if (request.headers.origin !== undefined) return withDevCors;
           if (request.method === "OPTIONS") {
@@ -824,15 +827,28 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
   ),
 );
 
+const isFolderRequest = ({ url }: HttpServerRequest.HttpServerRequest) =>
+  rawUrlPath(url).startsWith(`${FOLDER_ROUTE_PREFIX}/`);
+
 const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([OTLP_TRACES_PROXY_PATH]);
 
 // HttpRouter.serve builds routes privately; provide the server-wide TracerDisabledWhen to the served layer.
 const layerUntracedRequests = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) => {
+  // A span of a failed request keeps its headers, and `Destination` holds the key too.
+  if (isFolderRequest(request)) return true;
   const queryIndex = request.url.indexOf("?");
   return UNTRACED_REQUEST_PATHS.has(
     queryIndex === -1 ? request.url : request.url.slice(0, queryIndex),
   );
 });
+
+/** The route redacts its URL, but one with a broken escape matches no route and would be logged whole. */
+export const withoutFolderRequestLogs = <E, R>(
+  httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) =>
+  Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+    isFolderRequest(request) ? HttpMiddleware.withLoggerDisabled(httpEffect) : httpEffect,
+  );
 
 // Signed URLs carry their bearer token in the path; spans and request logs record it as REDACTED.
 const SIGNED_URL_ROUTE_OPTIONS = { redactedParams: ["*"] };

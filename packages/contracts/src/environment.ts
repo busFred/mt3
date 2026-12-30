@@ -237,6 +237,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   conditionalFileWrites: Schema.optionalKey(Schema.Boolean),
   /** `projects.writeHostFile` saves files outside a workspace. */
   hostFileWrites: Schema.optionalKey(Schema.Boolean),
+  /** `filesystem.createFolderAddress` hands a folder out as WebDAV. A fork capability. */
+  folderAddresses: Schema.optionalKey(Schema.Boolean),
   /** Server answers `projects.findPdfSource`. A fork capability. */
   pdfSourceSearch: Schema.optionalKey(Schema.Boolean),
   /** Keeps drafts on a session (`sessionDrafts.*`) and sends them at their time. */
