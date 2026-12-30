@@ -2096,6 +2096,7 @@ only the model list wait. Expect passing tests:
 (cd apps/server && vp test run src/provider/ProviderInstanceRegistry.test.ts -t 'running work')
 (cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed|closes the running session')
 (cd apps/server && vp test run stories/ProviderSessions.story.ts -t 'changed account setting')
+```
 
 <!-- list: Chat | Update pages and rendered Markdown files can stand in several columns, like the chat -->
 
