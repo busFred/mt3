@@ -263,8 +263,9 @@ export const findBaselineSourceOrdinal = Effect.fn("findBaselineSourceOrdinal")(
   return undefined;
 });
 
-const CUT_TURN_SETTLED = "cut-turn-settled";
-const RETRY_ADMISSION = "retry-admission";
+const CUT_TURN_SETTLED = "cut-turn-settled" as const;
+const RETRY_ADMISSION = "retry-admission" as const;
+const SESSION_MOVED = "session-moved" as const;
 
 /**
  * The latest cancelled or interrupted turn when no adapter said whether it kept the request. Later
@@ -1660,6 +1661,37 @@ export const layer: Layer.Layer<
         providerTurns = providerTurns.map((turn) => repairedTurns.get(turn.id) ?? turn);
       }
       if (admissionValid && !(yield* admissionValid)) return RETRY_ADMISSION;
+      const sessionForTurn = yield* providerSessions.sessionForTurn({
+        threadId,
+        providerSessionId,
+        providerThread,
+      });
+      if (sessionForTurn !== providerSessionId) {
+        // Stored before the new process opens, so a Stop or a retry finds the session it uses.
+        const occurredAt = yield* DateTime.now;
+        const moved = yield* eventSink.writeIfRunCurrent({
+          threadId,
+          runId: run.id,
+          activeAttemptId: attempt.id,
+          expectedStatus: "starting",
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: providerThread.driver,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt,
+              payload: {
+                ...providerThread,
+                providerSessionId: sessionForTurn,
+                updatedAt: occurredAt,
+              },
+            },
+          ],
+        });
+        return moved.committed ? SESSION_MOVED : undefined;
+      }
       const sourceOrdinalWithinScope = yield* findBaselineSourceOrdinal(
         projection.runs,
         run,
@@ -4088,7 +4120,12 @@ export const layer: Layer.Layer<
             const shared = project ? yield* sharedCheckoutRoots(project, policyPaths) : undefined;
             // Settling a turn a restart cut off, or moving to a compacted session, changes what a
             // start reads, so it starts again; each can happen once.
-            const startAttempt = start(input, captureStartingRun, admissionValid, shared?.paths);
+            const startAttempt = Effect.gen(function* () {
+              const attempt = start(input, captureStartingRun, admissionValid, shared?.paths);
+              let started = yield* attempt;
+              while (started === SESSION_MOVED) started = yield* attempt;
+              return started;
+            });
             const startSettled = startAttempt.pipe(
               Effect.filterOrElse(
                 (started) => started !== CUT_TURN_SETTLED,
