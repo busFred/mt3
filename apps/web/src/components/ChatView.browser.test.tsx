@@ -4218,6 +4218,8 @@ it("puts a page in the last column of its chat, beside one column, and over a na
       .element()
       .textContent?.split(" ")[0];
   const text = page.getByText("It uses less.");
+  // Which columns fit depends on the letters' width, so leave room for any font.
+  await page.viewport(1900, 900);
   await userEvent.click(app.heading);
   await userEvent.click(page.getByRole("button", { name: /Memory$/ }));
   await expect.element(text).toBeVisible();
@@ -4226,7 +4228,7 @@ it("puts a page in the last column of its chat, beside one column, and over a na
   await userEvent.click(page.getByRole("button", { name: "Close the column" }));
   await expect.element(text).not.toBeInTheDocument();
 
-  await page.viewport(2100, 900);
+  await page.viewport(2800, 900);
   await updateClientSettings({ chatColumns: 3 });
   await vi.waitFor(() => expect(columns()).toBe("3"));
   const updates = page.getByRole("button", { name: /^Updates/ }).last();
