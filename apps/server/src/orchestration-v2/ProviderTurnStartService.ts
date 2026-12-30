@@ -1688,6 +1688,19 @@ export const layer: Layer.Layer<
                 updatedAt: occurredAt,
               },
             },
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-session.detached",
+              threadId,
+              driver: providerThread.driver,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt,
+              payload: {
+                providerSessionId,
+                detachedAt: occurredAt,
+                reason: "Moved to a session with the new account settings.",
+              },
+            },
           ],
         });
         return moved.committed ? SESSION_MOVED : undefined;

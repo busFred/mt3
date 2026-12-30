@@ -45,9 +45,13 @@ describe("Spec: Provider Sessions", () => {
       Story.call(Provider.openSession, { threadId: idle }),
       Story.succeed(Provider.openSession),
       Story.turnStarts(idle, "next"),
-      Story.projection(idle, ({ providerThreads }) => {
+      Story.projection(idle, ({ providerThreads, providerSessions }) => {
         newSession = providerThreads[0]?.providerSessionId;
         assert.notEqual(newSession, oldSession);
+        assert.deepEqual(
+          providerSessions.map(({ id }) => id),
+          [newSession],
+        );
       }),
       Story.runs(busy, ["running"]),
 
