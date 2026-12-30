@@ -4510,7 +4510,7 @@ export default function ChatView(props: ChatViewProps) {
                 vscodeLayout ? (
                   <div
                     ref={setHeaderMessageList}
-                    className="flex shrink-0 empty:hidden [-webkit-app-region:no-drag]"
+                    className="-ms-2.5 -me-1.5 flex shrink-0 empty:hidden [-webkit-app-region:no-drag]"
                   />
                 ) : null
               }
