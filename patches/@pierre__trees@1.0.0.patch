@@ -60,3 +60,19 @@ index b986a3c8568d68901f134d391d532fdb2a7b209e..f91b7438bf5291e0471907416a271f0a
  		const firstIsLarger = firstHalfMessage.length >= secondHalfMessage.length;
  		const firstCanBeSimple = priority === "equal" && !firstIsLarger;
  		const secondCanBeSimple = priority === "equal" && firstIsLarger;
+diff --git a/dist/render/FileTreeView.js b/dist/render/FileTreeView.js
+index b4c7ee49372580c729bce56f8b16f12f7ffbf14c..71374daa787e1114dd141b7380d0e96fe635a8bf 100644
+--- a/dist/render/FileTreeView.js
++++ b/dist/render/FileTreeView.js
+@@ -207,9 +207,10 @@ function isSpaceSelectionKey(event) {
+ function isSearchOpenSeedKey(event) {
+ 	return event.key.length === 1 && /^[\p{L}\p{N}]$/u.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey;
+ }
++// A line break in a folder's name would end the string, and the rest of the name would count as rules.
+ function getFileTreeGuideStyleText(focusedParentPath) {
+ 	if (focusedParentPath == null) return "";
+-	return `[data-item-section="spacing-item"][data-ancestor-path="${focusedParentPath.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"")}"] { opacity: 1; }`;
++	return `[data-item-section="spacing-item"][data-ancestor-path="${focusedParentPath.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"").replace(/[\n\r\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"] { opacity: 1; }`;
+ }
+ function isContextMenuOpenKey(event) {
+ 	return event.shiftKey && event.key === "F10" || event.key === "ContextMenu";
