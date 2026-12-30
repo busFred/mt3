@@ -27,9 +27,19 @@ Runs: 3
 Full: reads every file
 Parts: reads only what is on screen
 \`\`\`
-Kind is lines, bars, points, histogram, boxes, map or work. Axis ends with its unit in brackets, or (count). Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. In a histogram or boxes a column is a method and a row a run, numbered in the first column; give every run, the app works out the rest. A map is a grid, the top row first, that your script writes to a file: \`File: /abs/grid.csv\`, up to 512 by 512, never retyped. File can replace any other table too. Settings, only where they help:
-- lines, points: \`Log: x and y\`; lines: \`Ranges: band\`; not for histogram or map: \`Goal: 0.01\`
-- map: \`Rows: Pixel row, 32 to 0\`, \`Columns: Pixel column\`, \`Contours: 0.2, 0.5\`, \`Mark Test 1: 10 21, 23 11\` (column row), \`Colors: blue\` (viridis, gray, blue to red); readers can change them, so the caption names no color
+Kind is lines, bars, points, histogram, boxes, map or work. Axis says what the values are, never the first column, and ends with the unit in brackets, or (count) or (no unit). A spread stands in the value's cell as above, not in columns of its own. Work has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis. Points: the first column is x, each other one the y of a method. In a histogram or boxes a column is a method and a row a run, numbered in the first column; give every run, the app works out the rest and draws the runs beside the boxes. A histogram has one method; compare two as panels. File can replace any table. A map is a grid, the top row first, that your script writes to a file, up to 512 by 512, never retyped:
+\`\`\`figure
+Share after one hour; crosses: the tests.
+
+File: /abs/grid.csv
+Kind: map
+Axis: Share (no unit)
+Rows: Pixel row, 32 to 0
+Columns: Pixel column
+Contours: 0.2, 0.5
+Mark Test 1: 10 21, 23 11
+\`\`\`
+A mark has its column, then its row. Only where they help: \`Log: x and y\` for lines and points, \`Ranges: band\` for lines, \`Goal: 0.01\` not for a histogram or map, \`Colors: blue\` (viridis, gray, blue to red) for a map; readers can change them, so the caption names no color.
 Several plots in one figure: caption and shared settings, then \`(a) Title\` with its own table or File and settings, \`(b) Title\` and so on. A figure replaces the chart through \`html_preview\`, unless the user asks for that one or a figure cannot draw it. In a main session, \`t3_update_write\`, if you have it, keeps a page on a topic the user will come back to.
 </figures>`;
 

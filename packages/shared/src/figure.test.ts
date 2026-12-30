@@ -94,6 +94,16 @@ describe("readFigure", () => {
     ]);
   });
 
+  it("splits numbers at one space only where the head says how many there are", () => {
+    const table = "Run  Old  New\n9    5.1  4.6\n10   5.11 4.68\n11   7.2 -";
+    expect(valuesOf(`Time. Lower is better.\n\n${table}\n\nAxis: Time (s)`)).toEqual([
+      ["5.1", "5.11", "7.2"],
+      ["4.6", "4.68", "-"],
+    ]);
+    const long = "Run  Old  New\n9    5.1  4.6\n10   1 000";
+    expect(readFigure(`Time. Lower is better.\n\n${long}\n\nAxis: Time (s)`).kind).toBe("refused");
+  });
+
   it("splits at one space before a state, where a line has too few columns", () => {
     const table =
       "Work        State      Done  Since\nAll done    done       -     -\nPhone test needs you  -     -";

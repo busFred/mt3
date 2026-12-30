@@ -30,6 +30,14 @@ describe("the grid of a map", () => {
     expect(figure.kind === "map" && [...figure.values]).toEqual([0, 0.5, 1, 0.25, NaN, 0.75]);
   });
 
+  it("is a map also when only its own settings say so", () => {
+    const figure = readFigure(
+      "Level.\n\nFile: /w/a.csv\nAxis: Level (share)\nMark Test: 1 1",
+      files({ "/w/a.csv": { text: GRID } }),
+    );
+    expect(figure.kind).toBe("map");
+  });
+
   it.each([
     ["with names", "true,Cat,Dog\nCat,1,2\nDog,3,4"],
     ["counted by a table library", ",0,1\n0,1,2\n1,3,4"],

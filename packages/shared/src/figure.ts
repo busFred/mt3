@@ -223,6 +223,18 @@ function splitCells(line: string): string[] {
  */
 const splitTight = (cells: string[]): string[] =>
   cells.flatMap((cell, index) => cell.split(index === 0 ? BEFORE_STATE : BEFORE_VALUE));
+/**
+ * Numbers with one space between them, "5.11 4.68", where the head says that they are two. The first
+ * column stays whole, as "Model 3" is a name, and "1 000" can be one number.
+ */
+function splitNumbers(cells: string[], count: number): string[] {
+  const all = cells.flatMap((cell, index) => {
+    const parts = cell.split(" ");
+    const isNumbers = parts.every((part) => readValue(part) !== null || isMissing(part));
+    return index > 0 && isNumbers && !/\d \d{3}(?!\S)/.test(cell) ? parts : [cell];
+  });
+  return all.length === count ? all : cells;
+}
 const BEFORE_VALUE = /(?<=\d\)) (?=~?\d|-(?:\d|\s|$))/;
 const BEFORE_STATE = new RegExp(` (?=(?:${FIGURE_WORK_STATES.join("|")})$)`, "i");
 
@@ -232,6 +244,7 @@ const LATER_SETTING = /^\s*(file|log|ranges|goal|rows|columns|contours|colors)\s
 const MARK = /^\s*mark\s+(\S[^:]*?)\s*:\s*(.*)$/i;
 const FILE = /^\s*file\s*:\s*(.*)$/i;
 const KIND = /^\s*kind\s*:\s*(.*)$/i;
+const ONLY_MAP = /^\s*(?:(?:rows|columns|contours|colors)|mark\s+\S[^:]*?)\s*:/i;
 const NEW_KIND = /^\s*kind\s*:\s*(?:points|histogram|boxes|map)\s*$/i;
 /** A line that says what a name means, also with the texts lined up behind the names. */
 const isNamed = (line: string, isNew = false) =>
@@ -275,7 +288,8 @@ function findTable(lines: ReadonlyArray<string>, isNew = false): TableLines | nu
         break;
       if (rows.length === 0) names = new Set(cells.map(key));
       const isShort = rows.length > 0 && cells.length < rows[0]!.length;
-      rows.push(isShort ? splitTight(cells) : cells);
+      const tight = isShort ? splitTight(cells) : cells;
+      rows.push(isShort ? splitNumbers(tight, rows[0]!.length) : tight);
     }
     if (rows.length === 0) continue;
     const head = rows[0]!;
@@ -615,7 +629,10 @@ function readPart(
     inBlock === null ? [lines] : [lines.slice(0, inBlock.first), lines.slice(inBlock.last)];
   const wanted = key(
     lines.map((line) => KIND.exec(line)?.[1]).findLast((found) => found !== undefined) ??
-      panel?.shared.settings.get("kind") ??
+      // No other kind uses these words, so a map that does not name its kind is still one.
+      (path !== undefined && lines.some((line) => ONLY_MAP.test(line))
+        ? "map"
+        : panel?.shared.settings.get("kind")) ??
       "",
   );
   const isMap = wanted === "map";
@@ -639,11 +656,7 @@ function readPart(
   if (caption === "" && panel === null) return refuse(NO_CAPTION);
 
   const states = head.findIndex((name) => key(name) === "state");
-  const kind = key(
-    words.settings.get("kind") ??
-      panel?.shared.settings.get("kind") ??
-      (states > 0 ? "work" : "lines"),
-  ) as Kind;
+  const kind = (wanted || (states > 0 ? "work" : "lines")) as Kind;
   if (!KINDS.includes(kind))
     return refuse(
       `Kind is ${quoted(kind)}; it can be ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}.`,
@@ -803,12 +816,12 @@ function readAxis(
   const axis = bounded("Axis", settings.get("axis") ?? "", MAX_NAME);
   if (axis === "")
     return refuse(
-      'The line "Axis:" is missing: what the values are, as in "Axis: Time (seconds)".',
+      'The line "Axis:" is missing: what the values are, as in "Axis: Time (seconds)"; a map needs it too.',
     );
   const bracket = /[([]([^()[\]]+)[)\]]\s*$/.exec(axis)?.[1]?.trim();
   if (bracket === undefined && unit === "" && !COUNT.test(axis))
     return refuse(
-      `Axis has no unit: write it in brackets, as in "${axis.slice(0, 40)} (seconds)", or "(count)".`,
+      `Axis has no unit: write it in brackets, as in "${axis.slice(0, 40)} (seconds)", or "(no unit)".`,
     );
   if (bracket !== undefined && unit !== "" && !saysUnit(bracket, unit))
     return refuse(
