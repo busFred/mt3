@@ -393,12 +393,16 @@ function drawHistogram(
         }),
       );
   const at = xAt(middle);
-  const text = `Middle value ${withMinus(plain(middle))}`;
-  const textWidth = measure(text, font);
-  const isRight = at + 6 + textWidth < box.left + box.width - 3;
+  const sides = [`Middle value ${withMinus(plain(middle))}`, `Middle ${withMinus(plain(middle))}`]
+    .map((text) => ({ text, width: measure(text, font) }))
+    .flatMap(({ text, width: wide }) => [
+      { text, left: at + 6, isFree: at + 6 + wide < box.left + box.width - 3 },
+      { text, left: at - 6 - wide, isFree: at - 6 - wide > box.left + 3 },
+    ]);
+  const named = sides.find((side) => side.isFree);
   elements.push(
     path(`M${round(at)} ${round(bottom)}V${box.top}`, { "stroke-dasharray": "5 3" }),
-    label(text, isRight ? at + 6 : Math.max(box.left + 3, at - 6 - textWidth), box.top + 14),
+    ...(named === undefined ? [] : [label(named.text, named.left, box.top + 14)]),
   );
   const height = finish(steps);
   const area: FigureArea = {
@@ -437,7 +441,7 @@ function drawHistogram(
     names: [],
     areas: [area],
     notes: [
-      `Each bar: ${withUnit(plain(step), figure.unit)} wide. Dashed line: the middle value.`,
+      `Each bar: ${withUnit(plain(step), figure.unit)} wide. Dashed line: the middle value${named === undefined ? `, ${withUnit(plain(middle), figure.unit)}` : ""}.`,
       ...(values.some((value) => value.isEstimate)
         ? ["Some values are estimates; the table marks them with ~."]
         : []),
@@ -554,6 +558,7 @@ function drawBoxes(
           "fill-opacity": 0.07,
         }),
         at: [x, box.top + 6],
+        clear: slot / 2 + 2,
         title: series[index]!.name,
         lines:
           found === null

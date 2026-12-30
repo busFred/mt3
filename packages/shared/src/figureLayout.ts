@@ -38,6 +38,8 @@ export interface FigureReading {
   /** Drawn over the place that is read. */
   readonly mark: FigureElement;
   readonly at: readonly [x: number, y: number];
+  /** How far to the side the box with the values stays away from there. */
+  readonly clear?: number;
   readonly title: string;
   readonly lines: ReadonlyArray<string>;
 }
@@ -82,7 +84,8 @@ export function drawReading(
     );
   const height = 8 + (title.length + lines.length) * LINE;
   const [x, y] = reading.at;
-  const left = x + 12 + width <= drawing.width ? x + 12 : Math.max(1, x - 12 - width);
+  const clear = reading.clear ?? 12;
+  const left = x + clear + width <= drawing.width ? x + clear : Math.max(1, x - clear - width);
   const top = Math.max(1, Math.min(drawing.height - height - 1, y + 10));
   return element(
     "g",
@@ -383,7 +386,7 @@ function drawAlikeMaps(
   const left = rowTitle + rowNamesWidth(first.rows, width * 0.25, measure) + 6;
   const room = width - left - barWidth;
   const count = figure.panels.length;
-  const across = columnsFor(count, Math.floor((room + gap) / (96 + gap)));
+  const across = columnsFor(count, Math.min(4, Math.floor((room + gap) / (96 + gap))));
   const aspect = mapAspect(first);
   const mapWidth = Math.min(
     (room - gap * (across - 1)) / across,
