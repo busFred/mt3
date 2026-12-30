@@ -21,7 +21,7 @@ import { isTimelineScrollTarget } from "./timelineScrollTarget";
  */
 
 /** What stays in one column: it can't be read in two parts. Icons and emoji are below the height. */
-const WHOLE_SELECTOR = "[data-timeline-whole],img,video,iframe,canvas,object,embed";
+export const WHOLE_SELECTOR = "[data-timeline-whole],img,video,iframe,canvas,object,embed";
 const MIN_WHOLE_PX = 32;
 /** Without a scroll for this long, the list rests. */
 const REST_MS = 140;
@@ -33,7 +33,7 @@ const DRAW_DISTANCE_PX = 250;
 const REDRAW_DISTANCE_PX = 60;
 const ESTIMATED_ROW_HEIGHT_PX = 90;
 /** How far around a seam a row's lines are measured, so scrolling measures again only this often. */
-const LINES_REACH_PX = 400;
+export const LINES_REACH_PX = 400;
 /** How much more of a page another column must show before the page moves there and reloads. */
 const PAGE_MOVE_RATIO = 1.5;
 const BLOCK_EDGE_PX = 1;
@@ -174,7 +174,15 @@ const sameRanges = (a: ReadonlyArray<TimelineColumnRange>, b: ReadonlyArray<Time
 const NO_BOXES: RowBoxes = { lines: [], blocks: [] };
 
 /** The lines between `from` and `to`. Reads past the rest, so a long reply costs no more. */
-function measureLines(row: Element, from: number, to: number): RowBoxes {
+export function measureLines(
+  row: Element,
+  from: number,
+  to: number,
+  { selector, maxHeight }: { readonly selector: string; readonly maxHeight: number } = {
+    selector: WHOLE_SELECTOR,
+    maxHeight: Infinity,
+  },
+): RowBoxes {
   const range = row.ownerDocument.createRange();
   const rowTop = row.getBoundingClientRect().top;
   const lines = new Map<string, Span>();
@@ -187,7 +195,12 @@ function measureLines(row: Element, from: number, to: number): RowBoxes {
         const [top, bottom] = [box.top - rowTop, box.bottom - rowTop];
         // A box without a height can still hold text that shows.
         if (box.height > 0 && (bottom < start || top > end)) continue;
-        if (!inScroller && box.height >= MIN_WHOLE_PX && element.matches(WHOLE_SELECTOR)) {
+        if (
+          !inScroller &&
+          box.height >= MIN_WHOLE_PX &&
+          box.height <= maxHeight &&
+          element.matches(selector)
+        ) {
           blocks.push([top, bottom]);
           continue;
         }
@@ -225,7 +238,7 @@ export interface MovedBlock {
   readonly name: string;
 }
 
-function describeBlock(element: Element | undefined): Pick<MovedBlock, "kind" | "name"> {
+export function describeBlock(element: Element | undefined): Pick<MovedBlock, "kind" | "name"> {
   const marked = element?.closest<HTMLElement>("[data-timeline-whole]")?.dataset.timelineWhole;
   const row = element?.closest<HTMLElement>("[data-timeline-row-id]")?.dataset.timelineRowKind;
   // A page may still be on its way from the other copy of its row.

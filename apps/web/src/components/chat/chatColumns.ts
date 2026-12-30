@@ -41,8 +41,8 @@ export interface ChatColumns {
 const columnWidth = (chars: number, charWidth: number) => Math.ceil(chars * charWidth);
 
 /** The room `count` columns take, gaps included. */
-export const spanWidth = (count: number, width: number) =>
-  count * width + (count - 1) * CHAT_COLUMN_GAP;
+export const spanWidth = (count: number, width: number, gap = CHAT_COLUMN_GAP) =>
+  count * width + (count - 1) * gap;
 
 /** A line of the chat, to measure how wide its letters are. */
 export const LINE_WIDTH_SAMPLE =
@@ -64,20 +64,20 @@ export function resolveChatColumns({
   available,
   charWidth,
   presetWidth,
+  gap = CHAT_COLUMN_GAP,
 }: {
   readonly request: ChatColumnsRequest;
   readonly available: number;
   readonly charWidth: number;
   readonly presetWidth: number;
+  readonly gap?: number;
 }): ChatColumns {
   const fitting = (chars: number) =>
     Math.max(
       1,
       Math.min(
         MAX_CHAT_COLUMNS,
-        Math.floor(
-          (available + CHAT_COLUMN_GAP) / (columnWidth(chars, charWidth) + CHAT_COLUMN_GAP),
-        ),
+        Math.floor((available + gap) / (columnWidth(chars, charWidth) + gap)),
       ),
     );
   const lineWidth = requestedLineWidth(request, charWidth, presetWidth);
@@ -93,7 +93,7 @@ export function resolveChatColumns({
       : Math.min(request.columns, maxCount);
   const widestLine = (columns: number) => {
     let chars = MAX_CHAT_LINE_WIDTH;
-    while (chars > shortest && spanWidth(columns, columnWidth(chars, charWidth)) > available)
+    while (chars > shortest && spanWidth(columns, columnWidth(chars, charWidth), gap) > available)
       chars -= CHAT_LINE_WIDTH_STEP;
     return chars;
   };
@@ -131,10 +131,15 @@ const JOINS_AT = 0.25;
 const GOES_BELOW = 0.1;
 
 /** The columns that content of this height fills, or `shown` while it is close to that. */
-export function filledChatColumns(content: number, columnHeight: number, shown: number | null) {
+export function filledChatColumns(
+  content: number,
+  columnHeight: number,
+  shown: number | null,
+  covered = COVERED_PX,
+) {
   if (columnHeight <= 0) return shown;
   const reaches = (count: number, share: number) =>
-    content > Math.max(1, (count - 1 + share) * columnHeight - COVERED_PX);
+    content > Math.max(1, (count - 1 + share) * columnHeight - covered);
   let count = 1;
   while (count < MAX_CHAT_COLUMNS && reaches(count + 1, JOINS_AT)) count += 1;
   return shown !== null && count < shown && reaches(shown, GOES_BELOW) ? shown : count;

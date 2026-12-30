@@ -6,14 +6,16 @@ import {
 } from "@t3tools/contracts/settings";
 import { part, plural, T, useGT } from "gt-react";
 import { Columns2Icon, MinusIcon, PlusIcon } from "lucide-react";
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type ComponentProps, type CSSProperties, type ReactNode, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useChatCanvas } from "./ChatCanvasContext";
+import type { ChatColumns, ChatColumnsRequest } from "./chatColumns";
 import {
   resetOwnChatColumns,
   setEveryChatColumns,
@@ -44,21 +46,42 @@ function StepButton(props: {
 
 /** Splits chats into columns and sets their line width, beside the numbers this pane shows. */
 export function ChatColumnsControl() {
-  const gt = useGT();
   const canvas = useChatCanvas();
-  const columns = canvas?.columns ?? null;
+  const menuProps = useComposerMenuProps();
   const chatKey = canvas?.chatKey ?? "";
+  if (!canvas?.columns || chatKey === "") return null;
+  return (
+    <ColumnsControl
+      columns={canvas.columns}
+      chatKey={chatKey}
+      popupProps={{ ...menuProps, side: "top" }}
+    />
+  );
+}
+
+/** The button with the numbers and its popover, for a chat, or for one `page` with its own. */
+export function ColumnsControl({
+  columns,
+  chatKey,
+  page,
+  popupProps,
+}: {
+  readonly columns: ChatColumns & { readonly request: ChatColumnsRequest };
+  readonly chatKey: string;
+  /** An update page follows its session's chat, by key, and a file the settings. */
+  readonly page?: { readonly follows: string | null };
+  readonly popupProps?: ComponentProps<typeof PopoverPopup>;
+}) {
+  const gt = useGT();
   const hasOwn = useHasOwnChatColumns(chatKey);
   const defaultScope = useClientSettings((settings) => settings.chatColumnsButtonScope);
   const [pickedScope, setPickedScope] = useState<ChatColumnsButtonScope | null>(null);
-  const menuProps = useComposerMenuProps();
-  if (!columns || chatKey === "") return null;
   // What a short chat does not fill yet still counts as chosen.
   const { fullCount: count, count: shown, maxCount, chars, maxChars, request } = columns;
   // A pane with room for one narrow column, such as a phone's, leaves nothing to choose.
   if (maxCount === 1 && maxChars <= MIN_CHAT_LINE_WIDTH && !(request.columns > 1)) return null;
 
-  const scope = pickedScope ?? defaultScope;
+  const scope = page ? "tab" : (pickedScope ?? defaultScope);
   const change = (next: { readonly columns?: number; readonly lineWidth?: number }) => {
     const choice = {
       columns: request.columns,
@@ -66,7 +89,7 @@ export function ChatColumnsControl() {
       ...next,
       fit: next.columns === undefined && request.fit,
     };
-    if (scope === "tab") setOwnChatColumns(chatKey, choice);
+    if (scope === "tab") setOwnChatColumns(chatKey, choice, page?.follows);
     else setEveryChatColumns(choice);
   };
   const setCount = (next: number) => change({ columns: next });
@@ -88,7 +111,10 @@ export function ChatColumnsControl() {
     : label;
 
   return (
-    <div className="ms-auto flex shrink-0 items-center" data-composer-context-control>
+    <div
+      className={cn("flex shrink-0 items-center", !page && "ms-auto")}
+      data-composer-context-control={page ? undefined : true}
+    >
       <Popover onOpenChange={(open) => open && setPickedScope(null)}>
         <SharedTooltipTrigger
           render={
@@ -110,7 +136,7 @@ export function ChatColumnsControl() {
             {count} × {chars}
           </span>
         </SharedTooltipTrigger>
-        <PopoverPopup {...menuProps} side="top" align="end" width="lg" padding="compact">
+        <PopoverPopup {...popupProps} align="end" width="lg" padding="compact">
           <div className="flex flex-col gap-2 text-sm">
             <div className="flex items-center justify-between gap-2">
               <T>Columns</T>
@@ -172,7 +198,9 @@ export function ChatColumnsControl() {
             </div>
             {shown < count ? (
               <p role="status" className="text-xs text-muted-foreground">
-                {gt`This chat is still short: ${{ shown }} of ${{ count }} for now.`}
+                {page
+                  ? gt`This page is still short: ${{ shown }} of ${{ count }} for now.`
+                  : gt`This chat is still short: ${{ shown }} of ${{ count }} for now.`}
               </p>
             ) : null}
             {missing ? (
@@ -180,24 +208,34 @@ export function ChatColumnsControl() {
                 {gt`Too narrow for ${{ count: request.columns }} columns.`}
               </p>
             ) : null}
-            <ToggleGroup
-              aria-label={gt`What this changes`}
-              className="w-full *:flex-1"
-              value={[scope]}
-              onValueChange={([next]) => {
-                if (next === "tab" || next === "every") setPickedScope(next);
-              }}
-            >
-              <Toggle value="tab">
-                <T>Only this tab</T>
-              </Toggle>
-              <Toggle value="every">
-                <T>Every chat</T>
-              </Toggle>
-            </ToggleGroup>
+            {page ? null : (
+              <ToggleGroup
+                aria-label={gt`What this changes`}
+                className="w-full *:flex-1"
+                value={[scope]}
+                onValueChange={([next]) => {
+                  if (next === "tab" || next === "every") setPickedScope(next);
+                }}
+              >
+                <Toggle value="tab">
+                  <T>Only this tab</T>
+                </Toggle>
+                <Toggle value="every">
+                  <T>Every chat</T>
+                </Toggle>
+              </ToggleGroup>
+            )}
             {hasOwn ? (
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <T>This tab differs from your settings.</T>
+                {page ? (
+                  page.follows === null ? (
+                    <T>This file differs from your settings.</T>
+                  ) : (
+                    <T>This page differs from its session's chat.</T>
+                  )
+                ) : (
+                  <T>This tab differs from your settings.</T>
+                )}
                 <Button
                   type="button"
                   size="xs"

@@ -50,12 +50,12 @@ const TimelineColumnRow = memo(function TimelineColumnRow({
 });
 
 /** At the edge of the gap a block left: what stood there, and a way to bring it back. */
-function MovedBlockNote({
-  controller,
+export function MovedBlockNote({
   block,
+  onBringBack,
 }: {
-  readonly controller: TimelineColumnsController;
   readonly block: MovedBlock;
+  readonly onBringBack: (block: MovedBlock) => void;
 }) {
   const gt = useGT();
   const { name, kind, edge } = block;
@@ -80,7 +80,7 @@ function MovedBlockNote({
         size="xs"
         variant="ghost-muted"
         className="pointer-events-auto max-w-full"
-        onClick={() => controller.bringBack(block)}
+        onClick={() => onBringBack(block)}
       >
         {edge === "top" ? <ArrowLeftIcon /> : <ArrowRightIcon />}
         <span className="truncate">
@@ -132,7 +132,9 @@ export function TimelineColumns({
   const moved = useSyncExternalStore(controller.subscribe, controller.moved);
   const noteAt = (column: number, edge: MovedBlock["edge"]) => {
     const block = moved.find((entry) => entry.column === column && entry.edge === edge);
-    return block ? <MovedBlockNote key={edge} controller={controller} block={block} /> : null;
+    return block ? (
+      <MovedBlockNote key={edge} block={block} onBringBack={controller.bringBack} />
+    ) : null;
   };
   return createPortal(
     <div

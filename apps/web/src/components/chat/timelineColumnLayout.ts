@@ -166,13 +166,15 @@ export function layOutColumns(
     readonly wasBefore: (row: number, top: number) => boolean | null;
     /** Whether it is the end block. The list then scrolls past its place without a stop. */
     readonly isEndBlock?: (row: number, top: number) => boolean;
+    /** Of a column: how high a block may be and still stand in one piece. */
+    readonly maxBlockShare?: number;
   },
 ): ColumnsLayout & {
   /** How far the list must scroll on for the strip to begin at the top of the first column. */
   readonly missing: number;
 } {
   const { boxesAt, columnHeight, stripTop, room } = input;
-  const maxBlock = columnHeight * MAX_BLOCK_SHARE + 1;
+  const maxBlock = columnHeight * (input.maxBlockShare ?? MAX_BLOCK_SHARE) + 1;
   const maxGap = columnHeight * MAX_GAP_SHARE;
 
   const layOutFrom = (origin: number): ColumnsLayout => {
