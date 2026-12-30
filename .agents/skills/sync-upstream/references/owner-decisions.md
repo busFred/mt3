@@ -2266,12 +2266,17 @@ are those of a page: the arrow, "Open in new tab" and "Back to its chat" in its 
 tab of its own is shown there and not moved. A narrow chat shows one of the two, and "Updates" switches, or "Side
 chats" while the session has no page. Closing the tab does not end the side chat. Settling closes it if the setting
 closes tabs, and one that becomes a session gets a tab of its own. The setting for pages counts for side chats too:
-"Opening an update or side chat". Subagents open as before. Expect passing tests:
+"Opening an update or side chat". Subagents open as before. **"these in the side
+chat opened within a session doens't need to show twice... instead you could have a tag in front of the section title
+noting it is a side chat", "but should still show it if later it get popped out as its own tab" (2026-12-30):** beside
+its chat, its title row has the tag "Side chat" and its title, without the project; changes and machine stand in its "…"
+menu, the changes in the row if it works in another folder. As a tab of its own it has them all. Expect passing tests and one line:
 
 ```bash
 vp test run apps/web/src/pageColumn.logic.test.ts -t 'side chat'
 vp test run apps/web/src/chatPaneLayout.logic.test.ts -t 'side chat beside its chat'
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'side chat as a tab next to|takes a side chat out')
+grep -n 'isBesideChat={besideChat !== null}$' apps/web/src/components/ChatView.tsx | head -1
 ```
 
 <!-- list: Tabs and windows | The Updates list of a chat shows the sections of each page, and opens a page at the one you click -->

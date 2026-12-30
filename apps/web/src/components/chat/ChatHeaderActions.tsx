@@ -21,6 +21,8 @@ export function ChatHeaderActions({
   changes,
   scripts,
   openIn,
+  isBesideChat,
+  isInSameFolder,
 }: {
   environmentId: EnvironmentId;
   sharedThreadRef: ScopedThreadRef | null;
@@ -33,6 +35,9 @@ export function ChatHeaderActions({
   scripts: ReactNode;
   /** Always in the ⋯ menu. */
   openIn: ReactNode;
+  /** A side chat beside its chat, whose own row shows the machine, and the changes of its folder. */
+  isBesideChat: boolean;
+  isInSameFolder: boolean;
 }) {
   const items: ToolbarItem[] = [];
   if (updates) items.push({ id: "updates", content: updates });
@@ -47,6 +52,7 @@ export function ChatHeaderActions({
       id: "changes",
       content: <ThreadHeaderVisible>{changes}</ThreadHeaderVisible>,
       menu: changes,
+      menuOnly: isBesideChat && isInSameFolder,
     });
   }
   items.push({
@@ -58,6 +64,7 @@ export function ChatHeaderActions({
     id: "machine-load",
     content: <ThreadHeaderMachineLoad environmentId={environmentId} />,
     menu: <ThreadDetailsMachineLoad environmentId={environmentId} display="menu" />,
+    menuOnly: isBesideChat,
   });
   if (scripts) {
     items.push({ id: "scripts", content: scripts });

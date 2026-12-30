@@ -52,6 +52,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { HeaderThreadMenuContext } from "./ThreadMenuRows";
+import { Badge } from "../ui/badge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -60,6 +61,8 @@ interface ChatHeaderProps {
   /** Before the project: the button with the pinned messages. */
   leading?: React.ReactNode;
   reserveControlSpace?: boolean;
+  /** A side chat beside its chat, which already names the project and itself. */
+  isBesideChat?: boolean;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
@@ -107,6 +110,7 @@ export const ChatHeader = memo(function ChatHeader({
   trailing,
   leading,
   reserveControlSpace = true,
+  isBesideChat = false,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -357,7 +361,14 @@ export const ChatHeader = memo(function ChatHeader({
         density={trailing ? "compact" : "default"}
         className={cn("flex-1 overflow-clip [overflow-clip-margin:2px]", trailing && "min-w-52")}
       >
-        {activeProject ? (
+        {isBesideChat ? (
+          <WorkspaceBreadcrumbItem>
+            <Badge variant="outline">
+              <T>Side chat</T>
+            </Badge>
+          </WorkspaceBreadcrumbItem>
+        ) : null}
+        {activeProject && !isBesideChat ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               {onNewThreadInProject === undefined ? (
@@ -397,7 +408,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {originTitle !== null ? (
+        {originTitle !== null && !isBesideChat ? (
           <>
             <WorkspaceBreadcrumbItem>
               <SharedTooltipTrigger

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { workspaceMark } from "@t3tools/shared/workspaces";
 import { useGT } from "gt-react";
 import * as Atom from "effect/reactivity/Atom";
@@ -29,6 +30,8 @@ export const ChatPaneSlots = createContext<{
   visible: boolean;
   /** The update pages and side chats its tab holds beside it. */
   pages: PageColumn | null;
+  /** For a side chat beside its chat: that chat, whose title row already tells the project. */
+  besideChat?: ScopedThreadRef;
   /** How the side chat beside it takes part in the group, as `focused` does for the chat. */
   sideChat: {
     readonly focused: boolean;

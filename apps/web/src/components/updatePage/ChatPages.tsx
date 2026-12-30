@@ -144,7 +144,13 @@ function SideChatView({
     >
       <ComposerHandleContext value={live ? (composer ?? ownComposer) : ownComposer}>
         <ChatPaneSlots
-          value={{ focused, visible: slots?.visible === true, pages: null, sideChat: null }}
+          value={{
+            focused,
+            visible: slots?.visible === true,
+            pages: null,
+            besideChat: chatRef,
+            sideChat: null,
+          }}
         >
           <ThreadRouteView
             target={{ kind: "server", threadRef }}

@@ -699,6 +699,9 @@ export default function ChatView(props: ChatViewProps) {
     parentPanel?.hostRef ?? null,
     selectShellWorktreePath,
   );
+  // A side chat beside its chat leaves out what that chat's title row shows already.
+  const besideChat = paneSlots?.besideChat ?? null;
+  const besideWorktreePath = useQuietThreadShellSelector(besideChat, selectShellWorktreePath);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
@@ -4526,6 +4529,7 @@ export default function ChatView(props: ChatViewProps) {
               originThreadId={originRef?.threadId}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               reserveControlSpace={!vscodeLayout || paneSlots === null}
+              isBesideChat={besideChat !== null}
               leading={
                 vscodeLayout ? (
                   <div
@@ -4547,6 +4551,8 @@ export default function ChatView(props: ChatViewProps) {
                       ) : null
                     }
                     environmentId={detailsEnvironmentId}
+                    isBesideChat={besideChat !== null}
+                    isInSameFolder={(activeThread?.worktreePath ?? null) === besideWorktreePath}
                     sharedThreadRef={isServerThread ? activeThreadRef : null}
                     linkedItems={headerLinkedItems}
                     linkedItemsRef={setHeaderLinkedItems}
