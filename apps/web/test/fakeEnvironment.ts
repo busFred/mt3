@@ -5,6 +5,8 @@ import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
   EnvironmentId,
   MessageId,
+  NodeId,
+  PlanId,
   ProjectId,
   RunId,
   ThreadId,
@@ -22,6 +24,7 @@ import {
   OrchestrationV2DispatchCommandError,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
+  type OrchestrationV2PlanStep,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
@@ -268,6 +271,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** The agent's to-do list, counted on the thread's row. */
+  readonly todo?: ReadonlyArray<OrchestrationV2PlanStep>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -314,6 +319,14 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
+    ...(thread.todo === undefined
+      ? {}
+      : {
+          todoProgress: {
+            done: thread.todo.filter((step) => step.status === "completed").length,
+            total: thread.todo.length,
+          },
+        }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
     ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
@@ -393,7 +406,19 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
-    plans: [],
+    plans: thread.todo
+      ? [
+          {
+            id: PlanId.make(`${thread.id}-todo`),
+            threadId: thread.id,
+            runId: thread.runs.at(-1)?.id ?? null,
+            nodeId: NodeId.make(`${thread.id}-todo`),
+            status: "active",
+            kind: "todo_list",
+            steps: [...thread.todo],
+          },
+        ]
+      : [],
     turnItems: [...thread.items],
     checkpointScopes: [],
     checkpoints: [],

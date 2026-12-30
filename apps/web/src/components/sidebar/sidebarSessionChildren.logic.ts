@@ -36,6 +36,7 @@ export function deriveSidebarSessionChildren(
   delegatedUnderParent: ReadonlySet<string>,
 ) {
   const listed = new Set<string>();
+  const sessionEnvironmentIds = new Set<EnvironmentId>();
   const parentByChild = new Map<string, string>();
   const lineageByEnvironment = new Map<EnvironmentId, OrchestrationV2ThreadShell[]>();
   const children = new Map<string, EnvironmentThreadShell>();
@@ -46,6 +47,7 @@ export function deriveSidebarSessionChildren(
     if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     const key = scopedThreadKey(ref);
+    sessionEnvironmentIds.add(thread.environmentId);
     if (!isShownUnderParent(ref, thread.lineage, delegatedUnderParent)) {
       listed.add(key);
       continue;
@@ -112,7 +114,7 @@ export function deriveSidebarSessionChildren(
         a.environmentId.localeCompare(b.environmentId),
     );
   }
-  return { childrenBySession, sessionByChild };
+  return { childrenBySession, sessionByChild, sessionEnvironmentIds };
 }
 
 /**
@@ -217,15 +219,6 @@ export const sameSessionServer = (a: SessionServer, b: SessionServer) =>
   a.server.processName === b.server.processName &&
   a.server.terminal?.threadId === b.server.terminal?.threadId &&
   a.server.agent?.threadId === b.server.agent?.threadId;
-
-/** A family key of two parts; neither environment ids nor thread keys hold a NUL. */
-export const sessionScopeKey = (first: string | null, second: string | null) =>
-  `${first ?? ""}\u0000${second ?? ""}`;
-
-export const parseSessionScopeKey = (key: string) => {
-  const [first = "", second = ""] = key.split("\u0000");
-  return [first || null, second || null] as const;
-};
 
 export const sameSessionTaskStep = (a: SessionTaskStep, b: SessionTaskStep) =>
   a.id === b.id && a.text === b.text && a.status === b.status;

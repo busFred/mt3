@@ -19,6 +19,7 @@ import {
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -97,6 +98,7 @@ import {
   type TerminalMetadataStreamEvent,
   type TerminalOpenInput,
 } from "@t3tools/contracts/terminal";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
 import { AppRoot } from "~/AppRoot";
 import "~/components/DiffPanel";
@@ -4013,6 +4015,104 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   expect(calls).toEqual([["time", 5, null], "open", ["remove", 6]]);
   expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
     box()?.images.map(({ id }) => id),
+  );
+});
+
+it("lists the servers, tasks and to-do list of a session on another machine that was never opened", async () => {
+  using _styles = appStyles();
+  await page.viewport(1400, 900);
+  const other = EnvironmentId.make("environment-render-items");
+  const open = threadWithHistory("items-open", 1);
+  const away: FakeThread = {
+    ...threadWithHistory("items-away", 1),
+    title: "Fix the login page",
+    todo: [
+      { id: "1", text: "Read the code", status: "completed" },
+      { id: "2", text: "Write the test", status: "completed" },
+      { id: "3", text: "Fix the form", status: "running" },
+    ],
+  };
+  using _environment = installFakeEnvironment([open, away], { otherSettings: {} });
+  const followed: EnvironmentId[] = [];
+  using _servers = answerRpc(WS_METHODS.subscribeDiscoveredLocalServers, (_input, on) => {
+    followed.push(on);
+    const server = {
+      host: "localhost",
+      port: 5173,
+      url: "http://localhost:5173",
+      processName: "vite",
+      pid: 42,
+      terminal: null,
+      agent: { threadId: away.id },
+    };
+    return Stream.concat(
+      Stream.succeed({
+        servers: on === other ? [server] : [],
+        scannedAt: "2026-03-17T19:12:28.000Z",
+      }),
+      Stream.never,
+    );
+  });
+  const task: Partial<ScheduledTask> = {
+    id: ScheduledTaskId.make("task-nightly"),
+    threadId: away.id,
+    title: "Run the slow tests",
+    enabled: true,
+    nextRunAt: null,
+  };
+  using _tasks = answerRpc(WS_METHODS.scheduledTasksSubscribe, (_input, on) =>
+    Stream.concat(
+      Stream.succeed({ tasks: on === other ? [task] : [], timeZone: "America/New_York" }),
+      Stream.never,
+    ),
+  );
+  using fetchSpy = vi.spyOn(globalThis, "fetch");
+  const loadsOfAway = () =>
+    fetchSpy.mock.calls.filter(([input]) =>
+      String(input instanceof Request ? input.url : input).includes(`/threads/${away.id}`),
+    ).length;
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await using _other = await connectMachine(other, "Other");
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${open.id}`);
+
+  const sessionKey = scopedThreadKey(scopeThreadRef(other, away.id));
+  const arrow = () =>
+    document.querySelector<HTMLElement>(`[data-sidebar-action-for="${sessionKey}"]`);
+  await vi.waitFor(() => expect(arrow()?.ariaLabel).toBe("Show items (5)"));
+  // The list ignores a press on a row that has just moved under the pointer.
+  await vi.waitFor(async () => {
+    if (arrow()?.ariaExpanded !== "true") await userEvent.click(arrow()!);
+    expect(arrow()?.ariaExpanded).toBe("true");
+  });
+  const rowsUnder = (parent: string) =>
+    Array.from(
+      document.querySelectorAll(`[data-sidebar-parent="${parent}"]`),
+      (row) => row.textContent,
+    );
+  await vi.waitFor(() =>
+    expect(rowsUnder(sessionKey)).toEqual(["Servers1", "To-do2/3", "Scheduled tasks1"]),
+  );
+  // One subscription per machine, and no chat is loaded for a list that is only counted.
+  expect(followed.toSorted()).toEqual([ENVIRONMENT_ID, other].toSorted());
+  expect(loadsOfAway()).toBe(0);
+
+  for (const group of ["servers", "automations", "tasks"]) {
+    await userEvent.click(
+      document.querySelector(`[data-sidebar-row="${sessionKey}:group:${group}"]`)!,
+    );
+  }
+  await vi.waitFor(() =>
+    expect(
+      ["servers", "automations", "tasks"].map((group) => rowsUnder(`${sessionKey}:group:${group}`)),
+    ).toEqual([
+      ["Agentvite · localhost:5173"],
+      ["Run the slow tests"],
+      ["CompletedRead the code", "CompletedWrite the test", "PendingFix the form"],
+    ]),
   );
 });
 

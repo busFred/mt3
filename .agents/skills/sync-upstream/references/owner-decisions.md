@@ -1770,4 +1770,16 @@ saved settings gets them first. The key goes from server to server, never throug
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t "copies an account's saved key")
 ```
 
+**2026-12-29: "Servers" and "To-do" stand under every session**, on every connected machine, whichever chat is
+open, as "Scheduled tasks" already did (asked in December, picked again on this day). Speed: one server list per
+connected machine that has a session in the list, never one per session, and a machine answers only when its list
+changes. The row of a session says how many steps are done (`todoProgress`, left out without a list); the texts of
+the steps are read only when "To-do" is opened. An older server still shows its list after the session was open
+once. Expect passing tests:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'on another machine that was never opened')
+(cd apps/server && vp test run src/orchestration-v2/ProjectionStore.test.ts -t 'latest to-do list')
+```
+
 When the owner decides something new like this, add it here in the same commit.
