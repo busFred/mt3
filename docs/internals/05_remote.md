@@ -74,6 +74,30 @@ another run something: a wanted version in the shared settings could be written 
 request names a marketplace and plugins, never an address or a path, so a hostile machine can at most
 make others fetch what they already have from where they already get it.
 
+## The same skills on every machine
+
+[Skill sync](../../apps/web/src/settingsWindow/agentFiles/sync) goes further. The app carries a Git pack
+from the machine with the linked repository to the others, so those need no sign-in to Git. Each has one
+clone in `~/.agents/<marketplace>`, and agents get links into it. That machine is trusted with all the
+others, which is why only the user's own machines take part, and only while the switch is on. Traps, tried
+on Linux with Claude 2.1.358, Codex 0.180.0, Muse 1.5.5 and Antigravity 1.6.5:
+
+- Claude and Codex take a link to a whole plugin, Muse only one to each skill. Muse knows a skill by its
+  name alone and lists only the first of two.
+- Only Claude runs a plugin's hooks from a link. Codex and Muse skip them without a word.
+- An installed plugin of the same name hides the link in Claude and shows twice in Codex and Muse. So it
+  is asked about before a link is made.
+- Antigravity lists a plugin link only with its own `plugin.json`, and the private folder of T3 Code's
+  sessions takes over no plugins. Links to single skills were not tried: that needs a sign-in.
+- A running Claude session keeps the text it loaded; a new one has the new text.
+- `git checkout` writes over ignored files without a word, hence `--no-overwrite-ignore`. The clone's
+  own hooks are off.
+- A plugin that leaves the repository is copied beside the clone first, and its links go there. Without
+  that, the update would take it from the agents before the user could answer.
+- A question is about one place, one version or removal, in one repository. An answer names it and is
+  done once, now; only "Keep" is remembered. What could not be read is "unknown", never up to date.
+- Two servers on one machine are kept apart only by Git's own lock.
+
 ## Hosted web is a client
 
 The hosted web app stores its connection catalog in the browser and connects directly to each

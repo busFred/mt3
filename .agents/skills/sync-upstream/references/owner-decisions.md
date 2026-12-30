@@ -68,6 +68,20 @@ git grep -n 'PERSON_ONLY_METHODS' -- apps/server/src/auth/RpcAuthorization.ts
 vp test run apps/server/src/agentFiles apps/server/src/auth/RpcAuthorization.test.ts apps/web/src/settingsWindow/agentFiles/send/openSends.test.ts
 ```
 
+**"Yes, build it like this", 2026-12-26: the same skills everywhere.** One switch on the Skills page, off until
+the owner turns it on, gives the agents on every machine the pushed plugins of the linked repository. There is
+one clone per machine, and the agents get links into it: no install commands and no copies. A file the owner
+changed in it, or a skill that is not our link, waits for a click on the page; then it is moved aside, never
+deleted. Only a person turns the switch or answers. An agent that can't take part says "Not supported", and
+Windows is left out until links are tried there. Expect no line from the first command, five from the second,
+and passing tests:
+
+```bash
+git grep -nE 'skillSync|SkillSync' -- apps/server/src/mcp apps/server/src/cli apps/server/src/peer
+git grep -n 'WS_METHODS.skillSync' -- apps/server/src/auth/RpcAuthorization.ts
+vp test run apps/server/src/agentFiles/SkillSync.test.ts apps/web/src/settingsWindow/agentFiles/sync
+```
+
 **English only:** no web or desktop catalogs, no catalog scripts, the line in `AGENTS.md`. Expect
 one line, from `AGENTS.md`:
 

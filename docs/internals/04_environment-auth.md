@@ -106,7 +106,9 @@ model.
   the sessions of apps (`APP_SESSION_SUBJECTS`), so links, outside clients and `t3` commands get
   none, whatever rights they hold, and `t3 auth session issue` gives out no such subject. This can't
   stop an agent with a free shell: it can run Git itself or sign in with a pairing code. Never add an
-  MCP tool, a scheduled task or a CLI command for them. A send runs the user's own Git with their
+  MCP tool, a scheduled task or a CLI command for them. `skillSync.*` is held to the same, all with
+  `terminal:operate`: what it brings runs in the agents, and an answer can move the user's files.
+  A send runs the user's own Git with their
   hooks, signing and sign-in, but without T3 Code's and agents' variables and with prompts off; what
   Git says is cleaned of passwords before it is shown. An administrator's limits on accounts hold:
   only accounts that are switched on are updated. Traps:

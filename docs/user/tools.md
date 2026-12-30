@@ -144,6 +144,27 @@ name. One with only `"enabled"` switches an environment server off or on for the
 `disabledSkills`, `true` hides a skill in the project and `false` brings back one the environment
 hides.
 
+## Keep skills the same on every computer
+
+**Settings → Agents / Providers → Skills** shows which computer and agent has which version of the plugins
+in your linked repo. Turn on **Keep all my machines the same**, and T3 Code gives them to Claude, Codex and
+Muse on each of your computers: now, when a computer connects, after **Send to agents**, and within about
+20 minutes of a push from elsewhere while the app is open.
+
+- What counts is what you pushed. Edits you did not send stay where they are.
+- Each computer gets one folder, `~/.agents/` and the name of your plugin collection. The agents get links
+  to it. The other computers need no sign-in to Git.
+- **3 of 4** means that three of the four connected computers with that agent have the newest version.
+  Click a plugin to see each computer.
+- What only you can decide waits in a yellow box: files you changed in that folder, a plugin or skill an
+  agent already has of its own, and a plugin that is no longer in your repo. Nothing of these changes
+  before you click. **Use the new one** and **Remove it** move the old files to a dated folder beside the
+  first one, whose name ends in `-kept`, and T3 Code says where.
+- Only Claude runs scripts that a plugin starts by itself. The skills work in all three.
+- Antigravity and computers with Windows do not take part yet.
+- Linking another repo turns this off until you turn it on again.
+- Turning it off stops the updates and removes nothing.
+
 ## Send edited skills to every computer
 
 If you keep your skills in a plugin repository of your own, link it once with **Link repo** in
