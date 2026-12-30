@@ -23,7 +23,7 @@ it("keeps what the user opened over a restart, each window for itself", () => {
   expect(restarted.read(null, "two")).toBeUndefined();
 });
 
-it("closes many sessions with one write, and keeps their groups and every other session", () => {
+it("closes and opens many sessions with one write, and keeps their groups and every other session", () => {
   const saved = new Map<string, string>();
   const setItem = vi.fn((key: string, value: string) => void saved.set(key, value));
   vi.stubGlobal("window", {
@@ -48,6 +48,12 @@ it("closes many sessions with one write, and keeps their groups and every other 
     groups: { "side-chats": true },
   });
   expect(restarted.read("many", "elsewhere")?.open).toBe(true);
+  restarted.openAll("many", keys);
+  expect(setItem).toHaveBeenCalledTimes(2);
+  expect(restarted.read("many", "session-7")).toMatchObject({
+    open: true,
+    groups: { "side-chats": true },
+  });
 });
 
 it("keeps what another browser tab saved meanwhile", () => {

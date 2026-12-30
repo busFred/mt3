@@ -1,13 +1,11 @@
 import { useGT } from "gt-react";
-import { ChevronDownIcon, CopyMinusIcon } from "lucide-react";
+import { ChevronDownIcon, CopyMinusIcon, CopyPlusIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useWorkspaceWindow } from "../../workspaces/windows";
 import { keepUnderPointer } from "./keepUnderPointer";
-import { closeSessions, useSomeSessionOpen } from "./openSessions";
 import { sidebarHeadingClassName, sidebarProjectGroundClassName } from "./SidebarSectionLine";
 
 /** The sections of the list that fold. The user's choice is kept by these names. */
@@ -86,40 +84,46 @@ export function SidebarTopSectionBar({
   return <SectionBar {...props} label={label} rowKey={`top:${section}`} />;
 }
 
-/** Closes the sessions and groups of one section. It is there while one of them is open. */
-export function CollapseSectionButton(props: {
+/** Opens and closes everything in one section. Both are always there, so neither jumps away. */
+export function SectionFoldButtons(props: {
   readonly section: "pinned" | "groups";
-  readonly sessionKeys: readonly string[];
-  readonly hasOpenGroup: boolean;
-  readonly onCloseGroups: (sessionKeys: readonly string[]) => void;
+  readonly onExpandAll: () => void;
+  readonly onCollapseAll: () => void;
 }) {
   const gt = useGT();
-  const workspaceWindow = useWorkspaceWindow();
-  const isSessionOpen = useSomeSessionOpen(props.sessionKeys);
-  if (!isSessionOpen && !props.hasOpenGroup) return null;
-  const label = props.section === "pinned" ? gt`Collapse all pinned` : gt`Collapse all groups`;
-  return (
+  const isPinned = props.section === "pinned";
+  const button = (label: string, icon: ReactNode, onClick: () => void) => (
     <SharedTooltipTrigger
       render={
         <Button
           data-sidebar-action-for={`top:${props.section}`}
           size="icon-micro"
           variant="ghost-muted"
-          className="me-1 self-center"
           aria-label={label}
           onClick={(event) => {
             const bar = event.currentTarget.closest("li");
             keepUnderPointer(event, bar?.parentElement ?? null, bar);
-            // The button goes with the last open row, and the focus with it.
-            bar?.querySelector<HTMLElement>("[data-sidebar-row]")?.focus();
-            closeSessions(workspaceWindow, props.sessionKeys);
-            props.onCloseGroups(props.sessionKeys);
+            onClick();
           }}
         />
       }
       label={label}
     >
-      <CopyMinusIcon aria-hidden />
+      {icon}
     </SharedTooltipTrigger>
+  );
+  return (
+    <span className="me-1 flex shrink-0 items-center gap-0.5">
+      {button(
+        isPinned ? gt`Expand all pinned` : gt`Expand all groups`,
+        <CopyPlusIcon aria-hidden />,
+        props.onExpandAll,
+      )}
+      {button(
+        isPinned ? gt`Collapse all pinned` : gt`Collapse all groups`,
+        <CopyMinusIcon aria-hidden />,
+        props.onCollapseAll,
+      )}
+    </span>
   );
 }

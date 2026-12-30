@@ -1988,25 +1988,31 @@ describe("session groups in the VS Code-like layout", () => {
     ]);
   });
 
-  it("closes what is open in Pinned or in Groups, each with a button of its own", async () => {
+  it("opens and closes everything in Pinned or in Groups, with two buttons that stay", async () => {
     using _setup = await groupList(sessions([]));
     await using screen = await render(list);
     const group = screen.getByRole("button", { name: /^Shop launch/ });
-    const collapse = screen.getByRole("button", { name: "Collapse all groups" });
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
     await expect.element(group).toHaveAttribute("aria-expanded", "false");
-    expect(collapse.query()).toBeNull();
-    await group.click();
+    await button("Expand all groups").click();
+    await expect.element(group).toHaveAttribute("aria-expanded", "true");
     await expect.element(screen.getByText("Start page")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Collapse all pinned" }).query()).toBeNull();
-    await collapse.click();
+    await button("Collapse all pinned").click();
+    await expect.element(group).toHaveAttribute("aria-expanded", "true");
+    await button("Collapse all groups").click();
     await expect.element(group).toHaveAttribute("aria-expanded", "false");
-    await expect.element(collapse).not.toBeInTheDocument();
+    await expect.element(button("Collapse all groups")).toBeVisible();
 
-    show(sessions(["Checkout"]));
-    await screen.rerender(<div>{list}</div>);
-    await group.click();
-    await screen.getByRole("button", { name: "Collapse all pinned" }).click();
+    await button("Expand all").click();
+    await expect.element(group).toHaveAttribute("aria-expanded", "true");
+    await button("Collapse all").click();
     await expect.element(group).toHaveAttribute("aria-expanded", "false");
+
+    // A folded section opens too.
+    await screen.getByRole("button", { name: /^Groups/ }).click();
+    await expect.element(group).not.toBeInTheDocument();
+    await button("Expand all groups").click();
+    await expect.element(group).toHaveAttribute("aria-expanded", "true");
   });
 
   it("pins and unpins a group as one, from its row and from a session in it", async () => {

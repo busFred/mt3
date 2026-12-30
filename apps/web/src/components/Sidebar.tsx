@@ -323,15 +323,15 @@ import type { GroupRowDetails } from "./sidebar/SidebarGroupRow";
 import { openEntryOnly, sessionEntries, type SessionEntry } from "./sidebar/sessionEntries.logic";
 import { readGroupPin } from "../groupPins";
 import {
-  CollapseSectionButton,
+  SectionFoldButtons,
   type SidebarTopSection,
   SidebarTopSectionBar,
 } from "./sidebar/SidebarTopSectionBar";
 import { useAnyLongWait } from "./sidebar/useLongWait";
 import { mostUrgentSidebarDot, SidebarDot } from "./sidebar/SidebarStatusDot";
-import { onCollapseSessionListRequested } from "./sidebar/collapseRequest";
+import { onSessionListFoldRequested } from "./sidebar/collapseRequest";
 import { keepUnderPointer } from "./sidebar/keepUnderPointer";
-import { closeSessions } from "./sidebar/openSessions";
+import { closeSessions, openSessionRows } from "./sidebar/openSessions";
 import { createNeedsYouFlash } from "./sidebar/needsYouFlash";
 import { useVscodeLayout } from "../vscodeLayout";
 import { registerListedInSection } from "./sidebar/listedInSection";
@@ -1004,12 +1004,13 @@ function useSidebarThreads(input: {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
-    collapseProjectFolders: () => {
+    /** Closing them puts the lines of what was put away back too; opening leaves those closed. */
+    setProjectFoldersExpanded: (expanded: boolean) => {
       setProjectExpanded(
         projectFolders?.flatMap(({ group }) => sidebarFolderExpansionKeys(group)) ?? [],
-        false,
+        expanded,
       );
-      projectShelves.closeAll();
+      if (!expanded) projectShelves.closeAll();
     },
     toggleProjectFolderShowAll: (projectKey: string) =>
       setShowAllFolderKeys((current) => {
@@ -1912,7 +1913,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     archiveScope,
     shelvesInProjects,
     toggleProjectFolder,
-    collapseProjectFolders,
+    setProjectFoldersExpanded,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
     visibleSnoozedThreads,
@@ -1974,6 +1975,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     groupOutlinesByGroup,
     toggleGroup,
     closeGroups,
+    openGroups,
     orderedThreadKeys,
   } = useSidebarOutlines({
     sections: [
@@ -3133,18 +3135,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
-  const collapseSessionList = useStableCallback(() => {
-    collapseProjectFolders();
+  /** Whether there is anything to see below a session. */
+  const hasItems = (thread: EnvironmentThreadShell) => {
+    const threadKey = threadShellKey(thread);
+    return (
+      thread.source.todoProgress !== undefined ||
+      placement.sectionsByOwner.has(threadKey) ||
+      !!sessionChildren?.childrenBySession.get(threadKey)?.length ||
+      !!sessionTasks?.get(threadKey)?.length ||
+      sessionItemKeys?.has(threadKey) === true
+    );
+  };
+  const openWithItems = (listed: readonly EnvironmentThreadShell[]) =>
+    openSessionRows(workspaceId, listed.filter(hasItems).map(threadShellKey));
+  const foldSessionList = useStableCallback((open: boolean) => {
+    setProjectFoldersExpanded(open);
+    if (open) {
+      openGroups();
+      openWithItems(visibleThreads);
+      if (topFolded.includes("projects")) toggleTopSection("projects");
+      return;
+    }
     closeGroups();
     closeSessions(
       workspaceId,
       withSectionThreads(visibleThreads, placement.sectionsByOwner).map(threadShellKey),
     );
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the command palette asks this list to close what is open
+  const foldAt = (event: ReactMouseEvent, open: boolean) => {
+    keepUnderPointer(event, sidebarContentRef.current, event.currentTarget.closest("li"));
+    foldSessionList(open);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the command palette asks this list to open or close everything
   useEffect(
-    () => (vscodeLayout ? onCollapseSessionListRequested(collapseSessionList) : undefined),
-    [collapseSessionList, vscodeLayout],
+    () => (vscodeLayout ? onSessionListFoldRequested(foldSessionList) : undefined),
+    [foldSessionList, vscodeLayout],
   );
   const listsWorkspaces =
     useListsWorkspaces() && vscodeLayout && workspaceId === null && workspacesOffered && !isMobile;
@@ -5018,16 +5043,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       dragState === null || isContextDrag
                         ? undefined
                         : groupOutlines.get(dragState.activeKey);
-                    const hasItems = (thread: EnvironmentThreadShell) => {
-                      const threadKey = threadShellKey(thread);
-                      return (
-                        thread.source.todoProgress !== undefined ||
-                        placement.sectionsByOwner.has(threadKey) ||
-                        !!sessionChildren?.childrenBySession.get(threadKey)?.length ||
-                        !!sessionTasks?.get(threadKey)?.length ||
-                        sessionItemKeys?.has(threadKey) === true
-                      );
-                    };
                     const renderThreadRow = (
                       thread: EnvironmentThreadShell,
                       section: SidebarSection,
@@ -5223,24 +5238,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onToggle={() => toggleTopSection(section)}
                           isDropTarget={section === "pinned" && dragTargetSection === "pinned"}
                           mark={topFolded.includes(section) ? mark : null}
-                          action={topFolded.includes(section) ? null : action}
+                          action={action}
                         />
                       ) : null;
-                    const collapseButton = (
+                    const foldButtons = (
                       section: "pinned" | "groups",
                       entries: readonly SessionEntry<EnvironmentThreadShell>[],
                     ) => {
                       const shown = entries.flatMap((entry) => entry.shown);
                       return (
-                        <CollapseSectionButton
+                        <SectionFoldButtons
                           section={section}
-                          sessionKeys={withSectionThreads(shown, placement.sectionsByOwner).map(
-                            threadShellKey,
-                          )}
-                          hasOpenGroup={shown.some(
-                            (thread) => outlines.get(threadShellKey(thread))?.collapsed === false,
-                          )}
-                          onCloseGroups={closeGroups}
+                          onExpandAll={() => {
+                            openGroups(shown.map(threadShellKey));
+                            openWithItems(shown);
+                            if (topFolded.includes(section)) toggleTopSection(section);
+                          }}
+                          onCollapseAll={() => {
+                            const keys = withSectionThreads(shown, placement.sectionsByOwner).map(
+                              threadShellKey,
+                            );
+                            closeSessions(workspaceId, keys);
+                            closeGroups(keys);
+                          }}
                         />
                       );
                     };
@@ -5310,14 +5330,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ) : null
                         }
                         onAddProject={openAddProjectCommandPalette}
-                        onCollapseAll={(event) => {
-                          keepUnderPointer(
-                            event,
-                            sidebarContentRef.current,
-                            event.currentTarget.closest("li"),
-                          );
-                          collapseSessionList();
-                        }}
+                        onExpandAll={(event) => foldAt(event, true)}
+                        onCollapseAll={(event) => foldAt(event, false)}
                       />
                     );
                     const belowHeading = emptyState ? (
@@ -5609,7 +5623,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               pinnedEntries.all.length,
                               pinnedEntries.shown.length,
                               null,
-                              collapseButton("pinned", pinnedEntries.shown),
+                              foldButtons("pinned", pinnedEntries.all),
                             ),
                             <SidebarDragBoundary
                               key="pinned-header"
@@ -5628,7 +5642,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 groupEntries.all.length,
                                 groupEntries.shown.length,
                                 null,
-                                collapseButton("groups", groupEntries.shown),
+                                foldButtons("groups", groupEntries.all),
                               ),
                             );
                             for (const row of groupRows) pushRow(row);

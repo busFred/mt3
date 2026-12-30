@@ -103,6 +103,16 @@ export function createOpenSessions() {
       }
       if (closed.size > 0) write(window, closed);
     },
+    /** Opens all of these in one write, with what was open inside each. */
+    openAll: (window: string | null, sessionKeys: Iterable<string>) => {
+      const opened = new Map<string, Choice>();
+      for (const sessionKey of sessionKeys) {
+        const choice = read(window, sessionKey);
+        if (!choice?.open)
+          opened.set(sessionKey, { open: true, groups: choice?.groups ?? NO_GROUPS });
+      }
+      if (opened.size > 0) write(window, opened);
+    },
     useSomeOpen: (window: string | null, sessionKeys: readonly string[]) =>
       useChoices((all) => {
         const choices = choicesIn(all, window);
@@ -140,6 +150,7 @@ export const useSomeSessionOpen = (sessionKeys: readonly string[]): boolean =>
   openSessions.useSomeOpen(useWorkspaceWindow(), sessionKeys);
 
 export const closeSessions = openSessions.closeAll;
+export const openSessionRows = openSessions.openAll;
 
 /** What the user opened and closed of a session in this window's list, and how to change it. */
 export function useSessionChoice(sessionKey: string) {

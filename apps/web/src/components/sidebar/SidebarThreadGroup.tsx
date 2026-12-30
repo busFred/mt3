@@ -264,6 +264,18 @@ export function useSidebarOutlines(input: {
         );
         return [...new Set([...ids, ...closed])].slice(-MAX_COLLAPSED_GROUPS);
       }),
+    /** Opens the groups of Pinned and Active, or only the ones of these sessions. */
+    openGroups: (threadKeys?: readonly string[]) => {
+      const chosen = threadKeys
+        ? threadKeys.flatMap((key) => outlines.get(key) ?? [])
+        : [...outlines.values()];
+      const opened = new Set(
+        chosen.flatMap(({ section, group }) =>
+          startsCollapsed(section) ? [] : [collapseKey(section, group.id)],
+        ),
+      );
+      setStored((ids) => ids.filter((id) => !opened.has(id)));
+    },
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
       (key) => key === routeKey || waitingKeys.has(key) || !outlines.get(key)?.collapsed,

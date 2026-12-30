@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, CopyMinusIcon, FolderPlusIcon } from "lucide-react";
+import { ChevronDownIcon, CopyMinusIcon, CopyPlusIcon, FolderPlusIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { sidebarHeadingClassName } from "./SidebarSectionLine";
@@ -18,6 +18,7 @@ export function SidebarProjectsHeading(props: {
   /** Beside the count, as while the rows are folded away. */
   mark: ReactNode;
   onAddProject: () => void;
+  onExpandAll: (event: MouseEvent) => void;
   onCollapseAll: (event: MouseEvent) => void;
 }) {
   const gt = useGT();
@@ -53,6 +54,9 @@ export function SidebarProjectsHeading(props: {
         </button>
       </h2>
       <div className="flex shrink-0 items-center pe-1">
+        <SidebarHeaderIconButton label={gt`Expand all`} onClick={props.onExpandAll}>
+          <CopyPlusIcon />
+        </SidebarHeaderIconButton>
         <SidebarHeaderIconButton label={gt`Collapse all`} onClick={props.onCollapseAll}>
           <CopyMinusIcon />
         </SidebarHeaderIconButton>

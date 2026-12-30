@@ -2266,14 +2266,17 @@ vp test run apps/web/src/groupPins.test.ts apps/web/src/components/sidebar/sessi
 grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sidebar/SidebarGroupRow.tsx
 ```
 
-<!-- list: Session list | Pinned and Groups each have a button that closes everything open in them -->
+<!-- list: Session list | Pinned, Groups and Projects each have "Expand all" and "Collapse all", which are always there -->
 
-**"woudl also need a button to collapse all pinned, groups messages" (2026-12-30).** The bars of Pinned and Groups
-have the icon of "Collapse all" at their end while a session or a group below is open. It closes only what stands in
-that section (`CollapseSectionButton`). Expect a passing test:
+**"collapse all and expand all should be always there, not just collapse all and then hide itself when all section
+collapsed" (2026-12-30).** The bars of Pinned and Groups and the Projects heading have both buttons at their end, also
+while everything is closed or the section is folded. In Pinned and Groups they act on what stands in that section
+(`SectionFoldButtons`), in Projects on the whole list. "Expand all" opens the folded section, its projects and groups,
+and every session with something below it. Helpers' own rows and the lines of what was put away stay closed. The
+command palette has both for the whole list. Expect a passing test:
 
 ```bash
-(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'closes what is open in Pinned')
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'opens and closes everything in Pinned')
 ```
 
 <!-- list: Session list | Drag a session into a group, or out of it -->

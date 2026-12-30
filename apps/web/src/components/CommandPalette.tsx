@@ -70,6 +70,7 @@ import {
   FileSearchIcon,
   FolderGit2Icon,
   CopyMinusIcon,
+  CopyPlusIcon,
   FolderIcon,
   FolderPlusIcon,
   MessageSquareDashedIcon,
@@ -160,7 +161,7 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings, useLayoutMode } from "../hooks/useSettings";
-import { requestCollapseSessionList } from "./sidebar/collapseRequest";
+import { requestCollapseSessionList, requestExpandSessionList } from "./sidebar/collapseRequest";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
@@ -2267,6 +2268,16 @@ function OpenCommandPaletteDialog(props: {
       icon: <CopyMinusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         requestCollapseSessionList();
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:expand-session-list",
+      title: gt`Expand all in the session list`,
+      searchTerms: ["expand all", "open projects", "unfold", "sessions", "sidebar"],
+      icon: <CopyPlusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        requestExpandSessionList();
       },
     });
     actionItems.push({

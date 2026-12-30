@@ -1,14 +1,20 @@
-let collapse: (() => void) | null = null;
+let fold: ((open: boolean) => void) | null = null;
 
 /** Closes the session list's projects and sessions from elsewhere. False while no list is there. */
 export function requestCollapseSessionList(): boolean {
-  collapse?.();
-  return collapse !== null;
+  fold?.(false);
+  return fold !== null;
 }
 
-export function onCollapseSessionListRequested(next: () => void): () => void {
-  collapse = next;
+/** Opens them again. */
+export function requestExpandSessionList(): boolean {
+  fold?.(true);
+  return fold !== null;
+}
+
+export function onSessionListFoldRequested(next: (open: boolean) => void): () => void {
+  fold = next;
   return () => {
-    if (collapse === next) collapse = null;
+    if (fold === next) fold = null;
   };
 }
