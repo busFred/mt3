@@ -114,8 +114,8 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
 - A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left
   the repository and another one took the name.
 - A click carries a digest of the version it is about and of the one it would bring, and is refused when
-  either is different now. Only the
-  app can know whether the repository is still linked, so it asks again before a click goes out.
+  either is different now. Only the app can know whether the repository is still linked, so it asks again
+  before a click goes out.
 - What could not be read is "unknown", never up to date. While the repository can't be read, nothing is up
   to date, since nobody knows the newest version.
 - The machine with the repository hands out only plugins of the commit it offered last, and the app passes on
