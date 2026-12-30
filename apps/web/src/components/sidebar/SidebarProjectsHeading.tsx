@@ -18,8 +18,9 @@ export function SidebarProjectsHeading(props: {
   /** Beside the count, as while the rows are folded away. */
   mark: ReactNode;
   onAddProject: () => void;
-  onExpandAll: (event: MouseEvent) => void;
-  onCollapseAll: (event: MouseEvent) => void;
+  /** Whether a project below is open. */
+  hasOpenProject: boolean;
+  onFoldAll: (event: MouseEvent, open: boolean) => void;
 }) {
   const gt = useGT();
   const empty = props.count === 0;
@@ -54,11 +55,11 @@ export function SidebarProjectsHeading(props: {
         </button>
       </h2>
       <div className="flex shrink-0 items-center pe-1">
-        <SidebarHeaderIconButton label={gt`Expand all`} onClick={props.onExpandAll}>
-          <CopyPlusIcon />
-        </SidebarHeaderIconButton>
-        <SidebarHeaderIconButton label={gt`Collapse all`} onClick={props.onCollapseAll}>
-          <CopyMinusIcon />
+        <SidebarHeaderIconButton
+          label={props.hasOpenProject ? gt`Collapse all` : gt`Expand all`}
+          onClick={(event) => props.onFoldAll(event, !props.hasOpenProject)}
+        >
+          {props.hasOpenProject ? <CopyMinusIcon /> : <CopyPlusIcon />}
         </SidebarHeaderIconButton>
         {props.projectScope}
         <SidebarHeaderIconButton label={gt`Add project`} onClick={props.onAddProject}>

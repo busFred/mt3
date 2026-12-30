@@ -1988,29 +1988,49 @@ describe("session groups in the VS Code-like layout", () => {
     ]);
   });
 
-  it("opens and closes everything in Pinned or in Groups, with two buttons that stay", async () => {
-    using _setup = await groupList(sessions([]));
+  it("has one button per section, which closes everything while something is open and opens it else", async () => {
+    using _setup = await groupList(
+      sessions([]).map((thread) =>
+        thread.id === "First figure"
+          ? { ...thread, source: { ...thread.source, todoProgress: { done: 1, total: 2 } } }
+          : thread,
+      ),
+    );
     await using screen = await render(list);
-    const group = screen.getByRole("button", { name: /^Shop launch/ });
+    const row = (name: RegExp) => screen.getByRole("button", { name });
+    const group = row(/^Shop launch/);
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    await expect.element(group).toHaveAttribute("aria-expanded", "false");
+    const isOnly = async (shown: string, other: string) => {
+      await expect.element(button(shown)).toBeVisible();
+      await expect.element(button(other)).not.toBeInTheDocument();
+    };
+    await isOnly("Expand all groups", "Collapse all groups");
     await button("Expand all groups").click();
     await expect.element(group).toHaveAttribute("aria-expanded", "true");
-    await expect.element(screen.getByText("Start page")).toBeVisible();
+    await isOnly("Collapse all groups", "Expand all groups");
+
+    // Each button goes by its own section.
+    await isOnly("Expand all pinned", "Collapse all pinned");
+    await button("Expand all pinned").click();
+    await isOnly("Collapse all pinned", "Expand all pinned");
     await button("Collapse all pinned").click();
+    await isOnly("Expand all pinned", "Collapse all pinned");
     await expect.element(group).toHaveAttribute("aria-expanded", "true");
-    await button("Collapse all groups").click();
-    await expect.element(group).toHaveAttribute("aria-expanded", "false");
-    await expect.element(button("Collapse all groups")).toBeVisible();
 
-    await button("Expand all").click();
-    await expect.element(group).toHaveAttribute("aria-expanded", "true");
+    // Closed by hand, it opens again.
+    await group.click();
+    await isOnly("Expand all groups", "Collapse all groups");
+
+    await isOnly("Collapse all", "Expand all");
     await button("Collapse all").click();
-    await expect.element(group).toHaveAttribute("aria-expanded", "false");
+    await isOnly("Expand all", "Collapse all");
+    await button("Expand all").click();
+    await isOnly("Collapse all", "Expand all");
+    await expect.element(group).toHaveAttribute("aria-expanded", "true");
 
-    // A folded section opens too.
-    await screen.getByRole("button", { name: /^Groups/ }).click();
-    await expect.element(group).not.toBeInTheDocument();
+    // A folded section shows nothing open, and opens too.
+    await row(/^Groups/).click();
+    await isOnly("Expand all groups", "Collapse all groups");
     await button("Expand all groups").click();
     await expect.element(group).toHaveAttribute("aria-expanded", "true");
   });

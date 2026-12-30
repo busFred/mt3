@@ -32,7 +32,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Snoozed, Settled and Archive stand inside each project; a setting puts them back at the bottom
 - Servers and the to-do list stand under every session, on every connected machine
 - A session group has a session's two lines with a stack icon on a project's gray, stands in a section "Groups" below "Pinned", and is pinned as one
-- Pinned, Groups and Projects each have "Expand all" and "Collapse all", which are always there
+- Pinned, Groups and Projects each have one button that closes everything, or opens everything when all is closed
 - Drag a session into a group, or out of it
 
 ## Tabs and windows

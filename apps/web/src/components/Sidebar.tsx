@@ -323,7 +323,7 @@ import type { GroupRowDetails } from "./sidebar/SidebarGroupRow";
 import { openEntryOnly, sessionEntries, type SessionEntry } from "./sidebar/sessionEntries.logic";
 import { readGroupPin } from "../groupPins";
 import {
-  SectionFoldButtons,
+  SectionFoldButton,
   type SidebarTopSection,
   SidebarTopSectionBar,
 } from "./sidebar/SidebarTopSectionBar";
@@ -5241,25 +5241,40 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           action={action}
                         />
                       ) : null;
-                    const foldButtons = (
+                    const foldButton = (
                       section: "pinned" | "groups",
                       entries: readonly SessionEntry<EnvironmentThreadShell>[],
                     ) => {
                       const shown = entries.flatMap((entry) => entry.shown);
+                      const groups = entries.filter(({ group }) => group);
+                      const groupKeys = groups.flatMap(({ threads }) =>
+                        threads.map(threadShellKey),
+                      );
                       return (
-                        <SectionFoldButtons
+                        <SectionFoldButton
                           section={section}
-                          onExpandAll={() => {
-                            openGroups(shown.map(threadShellKey));
-                            openWithItems(shown);
-                            if (topFolded.includes(section)) toggleTopSection(section);
-                          }}
-                          onCollapseAll={() => {
-                            const keys = withSectionThreads(shown, placement.sectionsByOwner).map(
-                              threadShellKey,
+                          folded={topFolded.includes(section)}
+                          hasOpenGroup={groupKeys.some(
+                            (key) => outlines.get(key)?.collapsed === false,
+                          )}
+                          sessionKeys={entries
+                            .flatMap((entry) => (entry.group ? [] : entry.shown))
+                            .filter(hasItems)
+                            .map(threadShellKey)}
+                          onFold={(open) => {
+                            if (open) {
+                              openGroups(groupKeys);
+                              openWithItems(shown);
+                              if (topFolded.includes(section)) toggleTopSection(section);
+                              return;
+                            }
+                            closeGroups(groupKeys);
+                            closeSessions(
+                              workspaceId,
+                              withSectionThreads(shown, placement.sectionsByOwner).map(
+                                threadShellKey,
+                              ),
                             );
-                            closeSessions(workspaceId, keys);
-                            closeGroups(keys);
                           }}
                         />
                       );
@@ -5330,8 +5345,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ) : null
                         }
                         onAddProject={openAddProjectCommandPalette}
-                        onExpandAll={(event) => foldAt(event, true)}
-                        onCollapseAll={(event) => foldAt(event, false)}
+                        hasOpenProject={
+                          !projectsFolded && !!projectFolders?.some((folder) => !folder.collapsed)
+                        }
+                        onFoldAll={foldAt}
                       />
                     );
                     const belowHeading = emptyState ? (
@@ -5623,7 +5640,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               pinnedEntries.all.length,
                               pinnedEntries.shown.length,
                               null,
-                              foldButtons("pinned", pinnedEntries.all),
+                              foldButton("pinned", pinnedEntries.all),
                             ),
                             <SidebarDragBoundary
                               key="pinned-header"
@@ -5642,7 +5659,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 groupEntries.all.length,
                                 groupEntries.shown.length,
                                 null,
-                                foldButtons("groups", groupEntries.all),
+                                foldButton("groups", groupEntries.all),
                               ),
                             );
                             for (const row of groupRows) pushRow(row);

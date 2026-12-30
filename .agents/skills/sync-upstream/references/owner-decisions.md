@@ -2329,20 +2329,20 @@ grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sideb
 grep -n '<SidebarGroupGround color' apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 ```
 
-<!-- list: Session list | Pinned, Groups and Projects each have "Expand all" and "Collapse all", which are always there -->
+<!-- list: Session list | Pinned, Groups and Projects each have one button that closes everything, or opens everything when all is closed -->
 
-**"collapse all and expand all should be always there, not just collapse all and then hide itself when all section
-collapsed" (2026-12-30).** The bars of Pinned and Groups and the Projects heading have both buttons at their end, also
-while everything is closed or the section is folded. In Pinned and Groups they act on what stands in that section
-(`SectionFoldButtons`), in Projects on the whole list. "Expand all" opens the folded section, its projects and groups,
-and every session with something below it. Helpers' own rows and the lines of what was put away stay closed.
-"Collapse all" in Projects closes all listed projects, every session's items, waiting and pinned ones too, the session
-groups and the put-away lines inside the projects, in one write; Workspaces and the rows at the bottom stay. The
-clicked button stays under the mouse. The command palette has both for the whole list, without a shortcut. Expect a
-passing test and two lines:
+**"one button, tht when one is expanded, it switches to collapse all, and shows expand all if all are collapsed"
+(2026-12-30), "same for projects".** It stands at the end of the bars of Pinned and Groups (`SectionFoldButton`) and of
+the Projects heading, and is always there, also while the section is folded: a folded one counts as closed. Each goes by
+what is open in its own section; in Projects that is a project. In Pinned and Groups it acts on that section, in
+Projects on the whole list. "Expand all" opens the folded section, its projects and groups, and every session with
+something below it. Helpers' own rows and the lines of what was put away stay closed. "Collapse all" in Projects closes
+all listed projects, every session's items, waiting and pinned ones too, the session groups and the put-away lines
+inside the projects, in one write; Workspaces and the rows at the bottom stay. The button stays under the mouse. The
+command palette has both for the whole list, without a shortcut. Expect a passing test and two lines:
 
 ```bash
-(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'opens and closes everything in Pinned')
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'has one button per section')
 grep -rn 'requestCollapseSessionList()' apps/web/src/components
 ```
 

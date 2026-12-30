@@ -6,6 +6,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { keepUnderPointer } from "./keepUnderPointer";
+import { useSomeSessionOpen } from "./openSessions";
 import { sidebarHeadingClassName, sidebarProjectGroundClassName } from "./SidebarSectionLine";
 
 /** The sections of the list that fold. The user's choice is kept by these names. */
@@ -84,46 +85,46 @@ export function SidebarTopSectionBar({
   return <SectionBar {...props} label={label} rowKey={`top:${section}`} />;
 }
 
-/** Opens and closes everything in one section. Both are always there, so neither jumps away. */
-export function SectionFoldButtons(props: {
+/** Closes everything in one section while something in it is open, and opens everything otherwise. */
+export function SectionFoldButton(props: {
   readonly section: "pinned" | "groups";
-  readonly onExpandAll: () => void;
-  readonly onCollapseAll: () => void;
+  /** Whether its rows are folded away, which leaves nothing open to see. */
+  readonly folded: boolean;
+  readonly hasOpenGroup: boolean;
+  /** Its sessions outside a group that have something below them. */
+  readonly sessionKeys: readonly string[];
+  readonly onFold: (open: boolean) => void;
 }) {
   const gt = useGT();
+  const hasOpenSession = useSomeSessionOpen(props.sessionKeys);
+  const closes = !props.folded && (props.hasOpenGroup || hasOpenSession);
   const isPinned = props.section === "pinned";
-  const button = (label: string, icon: ReactNode, onClick: () => void) => (
+  const label = closes
+    ? isPinned
+      ? gt`Collapse all pinned`
+      : gt`Collapse all groups`
+    : isPinned
+      ? gt`Expand all pinned`
+      : gt`Expand all groups`;
+  return (
     <SharedTooltipTrigger
       render={
         <Button
           data-sidebar-action-for={`top:${props.section}`}
           size="icon-micro"
           variant="ghost-muted"
+          className="me-1 self-center"
           aria-label={label}
           onClick={(event) => {
             const bar = event.currentTarget.closest("li");
             keepUnderPointer(event, bar?.parentElement ?? null, bar);
-            onClick();
+            props.onFold(!closes);
           }}
         />
       }
       label={label}
     >
-      {icon}
+      {closes ? <CopyMinusIcon aria-hidden /> : <CopyPlusIcon aria-hidden />}
     </SharedTooltipTrigger>
-  );
-  return (
-    <span className="me-1 flex shrink-0 items-center gap-0.5">
-      {button(
-        isPinned ? gt`Expand all pinned` : gt`Expand all groups`,
-        <CopyPlusIcon aria-hidden />,
-        props.onExpandAll,
-      )}
-      {button(
-        isPinned ? gt`Collapse all pinned` : gt`Collapse all groups`,
-        <CopyMinusIcon aria-hidden />,
-        props.onCollapseAll,
-      )}
-    </span>
   );
 }
