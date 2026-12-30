@@ -1742,13 +1742,15 @@ vp test run apps/web/src/components/sidebar/projectShelves.logic.test.ts
 **2026-12-29: "i guess a lot of settings don't need to stop the whole session; and perhaps quite a few can get away
 with reload skills or plugins..."** A changed account setting never cuts a running turn or its background work. Name,
 color, usage access and "Compact idle threads" apply at once; every other setting waits until the running work has
-ended, then the chat goes on in a new process. Removing or switching off an account, signing out, and a secret that
+ended, then the chat goes on in a new process. Chats without running work use the new process from their next
+message on, also when another chat still works in the old one. Removing or switching off an account, signing out, and a secret that
 changed in its vault still stop at once, and the chat then says "A setting of this account was changed". Upstream lets
 only the model list wait. Expect passing tests:
 
 ```bash
 (cd apps/server && vp test run src/provider/ProviderInstanceRegistry.test.ts -t 'running work')
-(cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed')
+(cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed|closes the running session')
+(cd apps/server && vp test run stories/ProviderSessions.story.ts -t 'changed account setting')
 ```
 
 When the owner decides something new like this, add it here in the same commit.
