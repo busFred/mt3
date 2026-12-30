@@ -20,6 +20,7 @@ import type {
 import type { QuestionItem } from "@t3tools/client-runtime/work-log/user-input";
 import {
   answeredCardOfMessage,
+  answerTextToShow,
   answeredCardWithQuestions,
   answerMessageId,
   carriedMessages,
@@ -621,7 +622,7 @@ function readableUserMessage(
         }
       : carried !== null
         ? { carried, text: carriedMessagesText(carried) }
-        : {};
+        : { text: answerTextToShow({ id: item.messageId, text: item.text }) };
   readableMessages.set(item, { card, readable });
   return readable;
 }

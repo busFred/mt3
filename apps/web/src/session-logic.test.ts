@@ -1059,20 +1059,21 @@ describe("native provider presentation in the v2 timeline", () => {
       type: "user_message",
       messageId: MessageId.make(`async-answer:${requestId}`),
       inputIntent: "turn_start",
-      text: "Blue\n\n> Which color?\n>\n> Options: Red · Blue\n>\n> Asked in item turn-item:question",
+      text: "Blue\n\n> Which color?\n>\n> Options: Blue\n>\n> Asked in item turn-item:question",
       createdBy: "user",
       creationSource: "web",
       attachments: [],
     };
     const card: OrchestrationV2TurnItem = {
       ...base,
+      id: TurnItemId.make("turn-item:question"),
       type: "user_input_request",
       requestId,
       questions: [
         {
           id: "color",
           header: "Color",
-          question: "Which color do you want?",
+          question: "Which color?",
           options: [{ label: "Blue", description: "" }],
         },
       ],
@@ -1089,7 +1090,7 @@ describe("native provider presentation in the v2 timeline", () => {
       questions: [{ question: "Which color?", words: "" }],
     });
     expect(messageOf([card, answer])?.answeredCard?.questions[0]).toMatchObject({
-      question: "Which color do you want?",
+      header: "Color",
       options: [{ label: "Blue", picked: true }],
     });
   });

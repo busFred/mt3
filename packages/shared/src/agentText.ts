@@ -1,10 +1,15 @@
-import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { RuntimeRequestId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2TurnItem,
+  OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts/orchestrationV2";
 import type { UserInputAttachmentAnswerPayload } from "@t3tools/contracts/providerPolicy";
 import type * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 import { composerContextProviderTextForDisplay } from "./composerContextReferences.ts";
 import {
   questionAnswerEntries,
+  readableAnswer,
   readQuestionAnswer,
   splitOptionNotes,
   wordsWithOptionNotes,
@@ -20,6 +25,7 @@ const ANSWER_MESSAGE_PREFIX = "async-answer:";
 const UNTIL_ANSWERED = "\n\nUntil you answer: ";
 const OPTIONS = "Options: ";
 const OPTION_SEPARATOR = " · ";
+const ASKED_IN_ITEM = /\n>\n> Asked in item (\S+)$/;
 
 export interface AnsweredOption {
   readonly label: string;
@@ -72,6 +78,70 @@ export const isAnswerMessageId = (messageId: string): boolean =>
 /** The id of the message that carries a card's answer to the agent. */
 export const answerMessageId = (card: Pick<QuestionCard, "questionAnswer">): string | undefined =>
   card.questionAnswer && `${ANSWER_MESSAGE_PREFIX}${card.questionAnswer.requestId}`;
+
+export const isMessageQuestionAnswer = Schema.is(
+  Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
+);
+
+/** Nothing was picked in a question that allows that. */
+export const isNoneSelectedAnswer = (
+  { multiSelect, required }: OrchestrationV2UserInputQuestion,
+  answer: unknown,
+): boolean =>
+  multiSelect === true && required !== true && Array.isArray(answer) && answer.length === 0;
+
+/** Each question stands alone, because the thread may have been compacted since the agent asked. */
+function messageQuestionReply(
+  question: OrchestrationV2UserInputQuestion,
+  answer: string | undefined,
+): string {
+  const asked = [
+    question.question,
+    ...(question.options.length === 0
+      ? []
+      : [`${OPTIONS}${question.options.map(({ label }) => label).join(OPTION_SEPARATOR)}`]),
+  ].join("\n\n");
+  const quoted = asked
+    .split("\n")
+    .map((line) => (line === "" ? ">" : `> ${line}`))
+    .join("\n");
+  return answer === undefined ? quoted : `${answer}\n\n${quoted}`;
+}
+
+/** The message that brings a card's answer to the agent; empty when nothing is answered. */
+export function answerMessageText(
+  { id, questions }: Pick<QuestionCard, "id" | "questions">,
+  {
+    answers,
+    attachmentsByQuestionId,
+  }: Pick<UserInputAttachmentAnswerPayload, "answers" | "attachmentsByQuestionId">,
+): string {
+  const replies = questions.flatMap((question) => {
+    const answer = answers[question.id];
+    if (isNoneSelectedAnswer(question, answer))
+      return [messageQuestionReply(question, "None selected")];
+    if (isMessageQuestionAnswer(answer))
+      return [messageQuestionReply(question, readableAnswer(question.options, answer).trim())];
+    return attachmentsByQuestionId[question.id]?.length
+      ? [messageQuestionReply(question, undefined)]
+      : [];
+  });
+  return replies.length === 0 ? "" : `${replies.join("\n\n")}\n>\n> Asked in item ${id}`;
+}
+
+/** The record of an answer that the agent got while its turn waited for it. */
+export const liveAnswerText = (
+  questions: QuestionCard["questions"],
+  answers: UserInputAttachmentAnswerPayload["answers"],
+): string =>
+  questions
+    .flatMap((question) => {
+      const answer = answers[question.id];
+      return isMessageQuestionAnswer(answer)
+        ? [`${question.question}\n${readableAnswer(question.options, answer).trim()}`]
+        : [];
+    })
+    .join("\n\n");
 
 function splitAssumption(text: string): Pick<AnsweredQuestion, "question" | "assumption"> {
   const at = text.lastIndexOf(UNTIL_ANSWERED);
@@ -127,12 +197,12 @@ export function answeredCard(card: QuestionCard): AnsweredCard | null {
 }
 
 /**
- * Reads what the server's `messageQuestionReply` wrote, for a card that is not loaded. Null for
+ * Reads what `answerMessageText` wrote, for a card that is not loaded or no longer says it. Null for
  * any other text, such as several questions of which one has no options: the user's own quote
  * would look the same.
  */
 function answeredCardFromText(messageId: string, text: string): AnsweredCard | null {
-  const end = /\n>\n> Asked in item (\S+)$/.exec(text);
+  const end = ASKED_IN_ITEM.exec(text);
   if (end === null) return null;
   const lines = text.slice(0, end.index).split("\n");
   const questions: Array<AnsweredQuestion> = [];
@@ -180,19 +250,35 @@ function answeredCardFromText(messageId: string, text: string): AnsweredCard | n
   };
 }
 
+/** Whether the message still says what the card holds: its text can be changed while it waits. */
+function saysAnswerOf({ id, questions, questionAnswer }: QuestionCard, text: string): boolean {
+  if (questionAnswer === undefined) return false;
+  const sent = composerContextProviderTextForDisplay(text.replace(OVERTAKEN_HEAD, ""));
+  return [
+    answerMessageText({ id, questions }, questionAnswer),
+    liveAnswerText(questions, questionAnswer.answers),
+  ].some((written) => composerContextProviderTextForDisplay(written) === sent);
+}
+
 /**
- * The card that a message answers. `card` is the thread's own item when it is loaded; without it
- * the message's text is read. Null when the message carries no card's answer.
+ * The card that a message answers. `card` is the thread's own item when it is loaded; without it,
+ * or when the message was changed since, its text is read. Null when the text is no card's answer.
  */
 export function answeredCardOfMessage(
   message: { readonly id: string; readonly text: string },
   card?: QuestionCard | undefined,
 ): AnsweredCard | null {
   if (!isAnswerMessageId(message.id)) return null;
-  return card !== undefined && answerMessageId(card) === message.id
+  return card !== undefined &&
+    answerMessageId(card) === message.id &&
+    saysAnswerOf(card, message.text)
     ? answeredCard(card)
     : answeredCardFromText(message.id, message.text);
 }
+
+/** The text of an answer that shows as it is, without the item's id, which only the agent needs. */
+export const answerTextToShow = (message: { readonly id: string; readonly text: string }): string =>
+  isAnswerMessageId(message.id) ? message.text.replace(ASKED_IN_ITEM, "") : message.text;
 
 /** What the user answered to one question: the picked labels, then the notes and words below. */
 export const answeredQuestionText = ({
@@ -381,5 +467,5 @@ export function readableMessageText(message: {
   const card = answeredCardOfMessage(message);
   if (card !== null) return answeredCardText(card);
   const messages = carriedMessages(message);
-  return messages === null ? message.text : carriedMessagesText(messages);
+  return messages === null ? answerTextToShow(message) : carriedMessagesText(messages);
 }

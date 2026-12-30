@@ -33,7 +33,9 @@ import {
 import type { QuestionItem } from "@t3tools/client-runtime/work-log/user-input";
 import {
   type AnsweredCard,
+  answeredCard,
   answeredCardOfMessage,
+  answerTextToShow,
   answeredQuestionText,
   answerMessageId,
   isAnswerMessageId,
@@ -265,37 +267,41 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
-      key: run.id,
-      message,
-      runId: run.id,
-      messageId: run.userMessageId,
-      startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
-      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
-      editHold: run.id === props.settlingHoldRunId ? null : queued[serverIndex]!.editHold,
-      serverIndex,
-      text,
-      answered: answeredCardOfMessage(
-        { id: run.userMessageId, text },
-        projection?.turnItems.find(
-          (item): item is QuestionItem =>
-            item.type === "user_input_request" && answerMessageId(item) === run.userMessageId,
-        ),
-      ),
-      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-      editable: context?.guest === undefined,
-      attachments,
-      fileCount: attachments.filter((attachment) => !isImageAttachment(attachment)).length,
-      thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
-        const previewUrl = queuedImageUrlById.get(attachment.id);
-        return {
-          ...attachment,
-          type: "image",
-          ...(previewUrl ? { previewUrl } : {}),
-        };
-      }),
-      pending: false,
-    })),
+    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => {
+      const card = projection?.turnItems.find(
+        (item): item is QuestionItem =>
+          item.type === "user_input_request" && answerMessageId(item) === run.userMessageId,
+      );
+      const sent = { id: run.userMessageId, text };
+      const says = answeredCardOfMessage(sent, card);
+      return {
+        key: run.id,
+        message,
+        runId: run.id,
+        messageId: run.userMessageId,
+        startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
+        stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+        editHold: run.id === props.settlingHoldRunId ? null : queued[serverIndex]!.editHold,
+        serverIndex,
+        text,
+        shownText: says === null ? answerTextToShow(sent) : queuedAnswerText(says),
+        // The question opens and comes back also when an agent has put other words in its answer.
+        answered: says ?? (card === undefined ? null : answeredCard(card)),
+        // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
+        editable: context?.guest === undefined,
+        attachments,
+        fileCount: attachments.filter((attachment) => !isImageAttachment(attachment)).length,
+        thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
+          const previewUrl = queuedImageUrlById.get(attachment.id);
+          return {
+            ...attachment,
+            type: "image",
+            ...(previewUrl ? { previewUrl } : {}),
+          };
+        }),
+        pending: false,
+      };
+    }),
     ...optimisticQueued.map((message) => ({
       key: message.id,
       message: undefined,
@@ -306,6 +312,7 @@ export function QueuedRunsControl({
       editHold: null,
       serverIndex: null,
       text: message.text,
+      shownText: message.text,
       answered: null,
       editable: true,
       attachments: [] as ReadonlyArray<ContractChatAttachment>,
@@ -478,10 +485,7 @@ export function QueuedRunsControl({
       ? ""
       : trimMessageText(
           composerFileLinksToPlainText(
-            replaceComposerContextReferences(
-              item.answered === null ? item.text : queuedAnswerText(item.answered),
-              (reference) => reference.label,
-            ),
+            replaceComposerContextReferences(item.shownText, (reference) => reference.label),
           ),
         );
 

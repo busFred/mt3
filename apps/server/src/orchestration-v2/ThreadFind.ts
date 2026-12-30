@@ -26,6 +26,7 @@ import {
   type AnsweredQuestion,
   answeredCard,
   answeredCardOfMessage,
+  answerTextToShow,
   answeredCardWithQuestions,
   answeredQuestionText,
   answerMessageId,
@@ -154,7 +155,10 @@ function readableParts(
           { plain: title ?? "" },
           { markdown: result ?? "" },
         ]) ?? [{ markdown: text }],
-    ) ?? null
+    ) ??
+    (isAnswerMessageId(item.messageId)
+      ? [{ markdown: answerTextToShow({ id: item.messageId, text: item.text }) }]
+      : null)
   );
 }
 

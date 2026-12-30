@@ -386,6 +386,48 @@ it("shows a waiting answer with its question, to open or take back but not to ed
   expect(state.commandCalls).toBe(1);
 });
 
+it("shows the new words of a waiting answer that an agent changed", async () => {
+  setupQueue("Wait for me");
+  const workflow = state.workflow as { queuedRuns: Array<{ run: object }> };
+  Object.assign(workflow.queuedRuns[0]!.run, { userMessageId: "async-answer:ask" });
+  const registry = AtomRegistry.make();
+  await using stack = new AsyncDisposableStack();
+  stack.defer(() => registry.dispose());
+  const turnItems = [
+    {
+      id: "turn-item:ask",
+      type: "user_input_request",
+      questions: [
+        { id: "0", header: "Color", question: "Which color?", options: [{ label: "Blue" }] },
+      ],
+      questionAnswer: {
+        requestId: "ask",
+        answers: { "0": "Blue" },
+        attachmentsByQuestionId: {},
+      },
+    },
+  ];
+  registry.set(
+    state.threadState,
+    AsyncResult.success<EnvironmentThreadState>({
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      data: Option.some({ ...makeThreadProjectionFixture(), turnItems: turnItems as never }),
+    }),
+  );
+  const onOpenAnswer = vi.fn();
+  const screen = stack.use(
+    await renderUi(
+      <RegistryContext value={registry}>
+        <QueuedRunsControl {...baseProps} onOpenAnswer={onOpenAnswer} />
+      </RegistryContext>,
+    ),
+  );
+  await expect.element(screen.getByText("Wait for me")).toBeVisible();
+  expect(screen.getByText(/Blue/).query()).toBeNull();
+  await screen.getByRole("button", { name: "Open the answered question" }).click();
+  expect(onOpenAnswer.mock.calls[0]?.[0]).toMatchObject({ requestId: "ask" });
+});
+
 it("opens the list when the edit shortcut picks the latest message", async () => {
   setupQueue("First follow up", "Second follow up");
   const ref = createRef<QueuedRunsControlHandle>();

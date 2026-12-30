@@ -1,5 +1,12 @@
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
-import { answeredRequestId, readableMessageText } from "@t3tools/shared/agentText";
+import {
+  answeredRequestId,
+  answerMessageText,
+  isMessageQuestionAnswer,
+  isNoneSelectedAnswer,
+  liveAnswerText,
+  readableMessageText,
+} from "@t3tools/shared/agentText";
 import {
   type GuestShareId,
   type ProjectId,
@@ -13,7 +20,6 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
@@ -80,7 +86,6 @@ import {
   isBlockingRuntimeRequest,
   isRunBeingEdited,
   isRunHeldForLater,
-  type OrchestrationV2UserInputQuestion,
 } from "@t3tools/contracts/orchestrationV2";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -122,7 +127,6 @@ import {
   citationCommentAuthorOf,
   expandAssistantCitationsForProvider,
 } from "@t3tools/shared/assistantCitations";
-import { readableAnswer } from "@t3tools/shared/questionAnswers";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -347,30 +351,6 @@ const answersForProvider = (answers: ProviderUserInputAnswers): ProviderUserInpu
     Object.entries(answers).map(([questionId, answer]) => [questionId, readable(answer)]),
   );
 };
-
-const isMessageQuestionAnswer = Schema.is(
-  Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
-);
-
-/**
- * One question of an answer that arrives as a message. It stands alone, because the thread may have
- * been compacted since the agent asked.
- */
-function messageQuestionReply(
-  question: OrchestrationV2UserInputQuestion,
-  answer: string | undefined,
-): string {
-  const options = question.options.map(({ label }) => label);
-  const asked = [
-    question.question,
-    ...(options.length === 0 ? [] : [`Options: ${options.join(" · ")}`]),
-  ].join("\n\n");
-  const quoted = asked
-    .split("\n")
-    .map((line) => (line === "" ? ">" : `> ${line}`))
-    .join("\n");
-  return answer === undefined ? quoted : `${answer}\n\n${quoted}`;
-}
 
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
   "OrchestratorDispatchError",
@@ -15252,7 +15232,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? ("cancelled" as const)
           : ("completed" as const);
       let answerModel: ModelSelection | undefined;
-      const replies: string[] = [];
+      let replyText = "";
       if (
         runtimeRequest.responseCapability.type === "message" &&
         resolvedNodeStatus !== "cancelled"
@@ -15300,42 +15280,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "Answer each question before sending.",
           });
         }
-        for (const question of approvalTurnItem.questions) {
-          const answer = answers?.[question.id];
-          if (
-            question.multiSelect === true &&
-            question.required !== true &&
-            Array.isArray(answer) &&
-            answer.length === 0
-          ) {
-            replies.push(messageQuestionReply(question, "None selected"));
-            continue;
-          }
-          const answered = isMessageQuestionAnswer(answer);
-          // Clients send "" for a skipped optional question or an attachment-only answer.
-          if (!answered && !command.attachmentsByQuestionId?.[question.id]?.length) {
-            if (question.required === false) continue;
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: "Answer each question before sending.",
-            });
-          }
-          replies.push(
-            messageQuestionReply(
-              question,
-              answered ? readableAnswer(question.options, answer).trim() : undefined,
-            ),
-          );
+        const unanswered = approvalTurnItem.questions.some(
+          (question) =>
+            question.required !== false &&
+            !isMessageQuestionAnswer(answers?.[question.id]) &&
+            !command.attachmentsByQuestionId?.[question.id]?.length &&
+            !isNoneSelectedAnswer(question, answers?.[question.id]),
+        );
+        if (unanswered) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Answer each question before sending.",
+          });
         }
-        if (replies.length === 0) {
+        replyText = answerMessageText(approvalTurnItem, {
+          answers: answers ?? {},
+          attachmentsByQuestionId: command.attachmentsByQuestionId ?? {},
+        });
+        if (replyText === "") {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
             cause: "Enter an answer before sending.",
           });
         }
-        replies[replies.length - 1] += `\n>\n> Asked in item ${approvalTurnItem.id}`;
       }
 
       if (
@@ -15343,11 +15312,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         approvalTurnItem?.type === "user_input_request" &&
         resolvedNodeStatus === "completed"
       ) {
-        for (const question of approvalTurnItem.questions) {
-          const answer = answers?.[question.id];
-          if (!isMessageQuestionAnswer(answer)) continue;
-          replies.push(`${question.question}\n${readableAnswer(question.options, answer).trim()}`);
-        }
+        replyText = liveAnswerText(approvalTurnItem.questions, answers ?? {});
       }
 
       const now = yield* DateTime.now;
@@ -15375,11 +15340,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               creationSource: "server" as const,
             }
           : runtimeRequest.responseCapability.type === "live" &&
-              replies.length > 0 &&
+              replyText !== "" &&
               command.createdBy !== undefined
             ? {
                 messageId: MessageId.make(`async-answer:${command.requestId}`),
-                text: replies.join("\n\n"),
+                text: replyText,
                 createdBy: command.createdBy,
                 creationSource: command.creationSource ?? "server",
               }
@@ -15573,7 +15538,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           threadId: command.threadId,
           messageId: MessageId.make(`async-answer:${command.requestId}`),
-          text: replies.join("\n\n"),
+          text: replyText,
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
           createdBy: command.createdBy ?? ("user" as const),
           creationSource: command.creationSource ?? ("server" as const),

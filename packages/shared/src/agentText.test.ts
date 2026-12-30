@@ -4,6 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   answeredCardOfMessage,
   answeredCardText,
+  answerMessageText,
+  answerTextToShow,
   carriedMessages,
   carriedMessagesText,
 } from "./agentText.ts";
@@ -20,6 +22,7 @@ type Card = Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>;
 const card = (answers: Record<string, unknown>) =>
   ({
     type: "user_input_request",
+    id: "turn-item:ask-user:1",
     questions: [
       {
         id: "0",
@@ -40,6 +43,8 @@ const card = (answers: Record<string, unknown>) =>
     ],
     questionAnswer: { requestId: "ask-user:1", answers, attachmentsByQuestionId: {} },
   }) as unknown as Card;
+
+const written = (asked: Card) => ({ id, text: answerMessageText(asked, asked.questionAnswer!) });
 
 describe("answeredCardOfMessage", () => {
   it.each([
@@ -67,10 +72,8 @@ describe("answeredCardOfMessage", () => {
   });
 
   it("takes several questions from the card, whatever the labels hold", () => {
-    const read = answeredCardOfMessage(
-      { id, text: "for the agent" },
-      card({ "0": ["Red, dark", "b", "and gray"], "1": "tonight" }),
-    )!;
+    const asked = card({ "0": ["Red, dark", "b", "and gray"], "1": "tonight" });
+    const read = answeredCardOfMessage(written(asked), asked)!;
     expect(read.questions).toMatchObject([
       {
         header: "Parts",
@@ -100,18 +103,38 @@ describe("answeredCardOfMessage", () => {
     expect(`${answeredCardText(read)}\n\n${QUOTE}${FOOT}`).toBe(text);
   });
 
+  it("shows what is sent once the text of a waiting answer was changed", () => {
+    const asked = card({ "0": ["b"], "1": "tonight" });
+    const { text } = written(asked);
+    expect(answeredCardOfMessage({ id, text }, asked)?.questions[0]?.header).toBe("Parts");
+    expect(
+      answeredCardOfMessage({ id, text: text.replace("Blue", "Red, dark") }, asked)?.questions,
+    ).toMatchObject([
+      { options: [{ picked: true }, { picked: false }], words: "" },
+      { question: "When?", words: "tonight" },
+    ]);
+    expect(answeredCardOfMessage({ id, text: "Neither, wait for me" }, asked)).toBeNull();
+  });
+
+  it("leaves the item's id out of a text that it cannot read", () => {
+    const asked = card({ "0": ["b"], "1": "tonight" });
+    const { text } = written({ ...asked, questions: [...asked.questions].reverse() });
+    expect(answeredCardOfMessage({ id, text })).toBeNull();
+    expect(text).toContain("Asked in item");
+    expect(answerTextToShow({ id, text })).toBe(text.slice(0, text.indexOf("\n>\n> Asked in")));
+    expect(answerTextToShow({ id: "message:1", text })).toBe(text);
+  });
+
   it("shows a picture in the words by its name alone, and typed words as typed", () => {
     const asked = card({ "1": 'like a.png (attached image 2: "a.png") (attached image: "b.png")' });
-    const read = answeredCardOfMessage(
-      { id, text: "" },
-      {
-        ...asked,
-        questionAnswer: {
-          ...asked.questionAnswer!,
-          attachmentsByQuestionId: { "1": [{ name: "a.png" } as never] },
-        },
+    const withPicture = {
+      ...asked,
+      questionAnswer: {
+        ...asked.questionAnswer!,
+        attachmentsByQuestionId: { "1": [{ name: "a.png" } as never] },
       },
-    )!;
+    };
+    const read = answeredCardOfMessage(written(withPicture), withPicture)!;
     expect(read.questions[0]?.words).toBe('like a.png (attached image: "b.png")');
   });
 
