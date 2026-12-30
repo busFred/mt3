@@ -1765,7 +1765,8 @@ function PaneGrid({
   const sideChats = columnSideChats(layouts).filter((entry) => entry.windowId === windowId);
   const isSideChatLive = (pane: ChatPane) =>
     sideChats.some(
-      ({ chat, threadRef }) =>
+      ({ chat, threadRef, isShown }) =>
+        isShown &&
         chatTabKey(chat) === pane.activeTabKey &&
         liveKeys.has(chatTabKey({ kind: "server", threadRef })),
     );

@@ -184,7 +184,8 @@ export function useColumnPageMenu(
     const own = row && readMenu(row, "column");
     return own ? menuEntriesOf(own.items, own.run) : [];
   };
-  const close = (ids: ReadonlyArray<string>) => closeColumnTabs(threadRef, windowId, ids);
+  const close = (ids: ReadonlyArray<string>, forGood = false) =>
+    closeColumnTabs(threadRef, windowId, ids, forGood);
   return async (event: ReactMouseEvent, pageId: string) => {
     event.preventDefault();
     event.stopPropagation();
@@ -202,7 +203,7 @@ export function useColumnPageMenu(
           ]
         : []),
       ...all.filter((entry) => entry.destructive !== true),
-      { label: gt`Close`, separatorBefore: all.length > 0, run: () => close([pageId]) },
+      { label: gt`Close`, separatorBefore: all.length > 0, run: () => close([pageId], true) },
       { label: gt`Close others`, disabled: others.length === 0, run: () => close(others) },
       { label: gt`Close to the right`, disabled: after.length === 0, run: () => close(after) },
       ...all.filter((entry) => entry.destructive === true),

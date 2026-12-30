@@ -8,11 +8,14 @@ import {
   closeColumnPage,
   columnTabId,
   isPageTab,
+  joinColumns,
   openColumnPage,
   type PageColumn,
   readPageColumn,
+  savedPageColumn,
   setColumnBehind,
   showColumnTab,
+  shownSideChat,
   sideChatInUse,
   sideChatTabId,
   updatePageSurfaceId,
@@ -512,6 +515,8 @@ export interface ClosedPaneTab {
     readonly direction: ChatPaneDirection;
     readonly share: number;
   } | null;
+  /** What stood beside a chat, which goes with its tab. */
+  readonly column?: PageColumn | null;
 }
 
 function paneNeighbor(node: ChatPaneNode | null, id: number): ClosedPaneTab["beside"] {
@@ -1255,6 +1260,7 @@ export function columnSideChats(layouts: PaneLayouts) {
                 windowId,
                 chat,
                 threadRef: { ...chat.threadRef, threadId: tab.sideChat },
+                isShown: shownSideChat(column) === tab.sideChat,
                 isInUse: sideChatInUse(column) === tab.sideChat,
               },
             ],
@@ -1365,26 +1371,39 @@ export function putChatInFront(
     : setChatPages(layouts, windowId, threadRef, setColumnBehind(column, true));
 }
 
-/** Makes a side chat beside its chat a tab of that chat's group, shown when it was in use. */
-export function takeSideChatOut(layouts: PaneLayouts, tab: PaneTab, from: number): PaneLayouts {
+/**
+ * Makes a side chat beside its chat a tab of that chat's group, shown when it was in use. A `small`
+ * one is left there only as an icon.
+ */
+export function takeSideChatOut(
+  layouts: PaneLayouts,
+  tab: PaneTab,
+  from: number,
+  { small = false }: { readonly small?: boolean } = {},
+): PaneLayouts {
   const place = findSideChatColumn(layouts, tab, from);
   if (!place) return layouts;
   const { chat, windowId, isInUse } = place;
   const layout = windowPaneLayout(layouts, windowId);
   const pane = findChatPane(layout, chat)!;
-  const isShown = isInUse && pane.activeTabKey === chatTabKey(chat);
+  const isShown = !small && isInUse && pane.activeTabKey === chatTabKey(chat);
+  const opened = openPaneTab(layout, tab, {
+    paneId: pane.id,
+    reveal: isShown ? "activate" : "none",
+  });
   return keepChatPages(
     setWindowPaneLayout(
       layouts,
       windowId,
-      openPaneTab(layout, tab, { paneId: pane.id, reveal: isShown ? "activate" : "none" }),
+      small ? shrinkPaneTab(opened, pane.id, chatTabKey(tab)) : opened,
     ),
   );
 }
 
 /**
  * Drops the tabs beside chats that have no tab any more, and those that have a tab of their own: a
- * page or side chat is in one place of a space.
+ * page or side chat is in one place of a space. A chat with a tab beside it that is no preview is
+ * none either, as the next preview would take both away.
  */
 export function keepChatPages(layouts: PaneLayouts): PaneLayouts {
   const columns = Object.entries(layouts.pageColumns ?? {});
@@ -1416,9 +1435,25 @@ export function keepChatPages(layouts: PaneLayouts): PaneLayouts {
     }
     return next === null ? [] : [[key, next] as const];
   });
+  const held = new Set(
+    kept.flatMap(([key, { pages, previewId }]) =>
+      pages.some((tab) => columnTabId(tab) !== previewId) ? [key] : [],
+    ),
+  );
+  const pinned = paneWindowIds(layouts).reduce((all, windowId) => {
+    const space = paneWindowSpace(all, windowId) ?? undefined;
+    const layout = windowPaneLayout(all, windowId);
+    return setWindowPaneLayout(
+      all,
+      windowId,
+      paneTabs(layout)
+        .filter((tab) => held.has(spaceTab(space, chatTabKey(tab))))
+        .reduce(pinChatTab, layout),
+    );
+  }, layouts);
   return kept.length === columns.length && kept.every(([, next], at) => next === columns[at]![1])
-    ? layouts
-    : { ...layouts, pageColumns: Object.fromEntries(kept) };
+    ? pinned
+    : { ...pinned, pageColumns: Object.fromEntries(kept) };
 }
 
 /** Moves a tab into a group, or beside one, of any window. Unchanged when there is no room. */
@@ -1447,9 +1482,14 @@ export function dropPaneTab(
     tab.kind === "server" && from !== undefined
       ? readChatPages(layouts, from, tab.threadRef)
       : null;
-  return tab.kind !== "server" || pages === null || readChatPages(moved, windowId, tab.threadRef)
+  return tab.kind !== "server" || pages === null
     ? moved
-    : setChatPages(moved, windowId, tab.threadRef, pages);
+    : setChatPages(
+        moved,
+        windowId,
+        tab.threadRef,
+        joinColumns(readChatPages(moved, windowId, tab.threadRef), pages),
+      );
 }
 
 const nextPaneWindowId = (layouts: PaneLayouts) => Math.max(...paneWindowIds(layouts)) + 1;
@@ -1685,7 +1725,13 @@ export function savedPaneLayouts({
     ...(inWorkspace.length > 0 ? { workspaceWindows: inWorkspace } : {}),
     ...(closed.length > 0 ? { closedWorkspaces: Object.fromEntries(closed) } : {}),
     ...(smallTabs.length > 0 ? { smallTabs } : {}),
-    ...(Object.keys(pageColumns).length > 0 ? { pageColumns } : {}),
+    ...(Object.keys(pageColumns).length > 0
+      ? {
+          pageColumns: Object.fromEntries(
+            Object.entries(pageColumns).map(([key, column]) => [key, savedPageColumn(column)]),
+          ),
+        }
+      : {}),
   };
 }
 

@@ -275,6 +275,10 @@ paragraph itself and writes them into the page React has drawn. That is safe onl
   group's open tab: ask `paneTabInUse`, and `findTabPlace` for where a chat is. `isBehind` says which of the two
   is in use, also when both have room, and the URL names that one. The column is drawn inside the chat's own
   element, so `contains` on a chat's root also finds the side chat (`data-column-chat`).
+- A preview must not take work away: `keepChatPages` turns a previewed chat into a normal tab once something
+  beside it is no preview. A key belongs to a side chat only while it is the shown tab (`isShown`).
+- Versions before side chats drop a column they cannot read, so `savedPageColumn` writes its pages where they
+  read and the whole column in `withSideChats`.
 - The column takes the place of the chat's last column, and the chat's chosen number stays as it is. Code that
   writes that number while a page is beside the chat adds the column back (`isBesidePage`).
 - In a chat too narrow for two columns, only one of the two is there: the page is not mounted behind the chat,

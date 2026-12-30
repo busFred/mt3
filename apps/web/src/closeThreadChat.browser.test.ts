@@ -9,10 +9,13 @@ import {
   openChatTab,
   openWorkspaceWindows,
   paneTabWindows,
+  readChatPages,
+  setChatPages,
   setWindowPaneLayout,
   windowPaneLayout,
 } from "./chatPaneLayout.logic";
 import { updatePaneLayouts, useChatPaneStore } from "./chatPaneStore";
+import { openColumnPage } from "./pageColumn.logic";
 
 const chat = (name: string) => ({
   environmentId: EnvironmentId.make("here"),
@@ -37,6 +40,8 @@ it("puts a done session's tab back in every window it was closed in", async () =
           openChatTab(windowPaneLayout(layouts, windowId), tab(name), "pinned"),
         ),
       );
+  const pages = openColumnPage(null, { sideChat: ThreadId.make("side") });
+  updatePaneLayouts((layouts) => setChatPages(layouts, 0, chat("done"), pages));
   const windowsOf = (name: string) => paneTabWindows(useChatPaneStore.getState(), tab(name));
   expect(windowsOf("done")).toEqual([0, workspace]);
 
@@ -45,6 +50,7 @@ it("puts a done session's tab back in every window it was closed in", async () =
   await reopen?.();
   expect(windowsOf("done")).toEqual([0, workspace]);
   expect(windowsOf("other")).toEqual([0, workspace]);
+  expect(readChatPages(useChatPaneStore.getState(), 0, chat("done"))).toEqual(pages);
 });
 
 it("does not put a done session's tab into a workspace that got the closed one's window id", async () => {

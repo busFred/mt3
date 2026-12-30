@@ -4421,10 +4421,15 @@ it("takes a side chat out into a tab and back beside its chat, by button, menu, 
     await userEvent.click(page.getByRole("menuitem", { name: item }));
   };
   await isBeside();
+  const box = page.getByRole("textbox", { name: "Message Side chat", exact: true });
+  await userEvent.click(box);
+  await insertText("half a question");
   await userEvent.click(page.getByRole("button", { name: "Open in new tab" }));
   await isOut();
+  await expect.element(box).toHaveTextContent("half a question");
   await choose("Back to its chat");
   await isBeside();
+  await expect.element(box).toHaveTextContent("half a question");
   await choose("Open in new tab");
   await isOut();
 
@@ -4473,6 +4478,172 @@ it("takes a side chat out into a tab and back beside its chat, by button, menu, 
   expect(dispatchedCommands()).toContainEqual(
     expect.objectContaining({ type: "thread.settle", threadId: sideId }),
   );
+});
+
+/** The VS Code layout on the first of these threads, with a way to preview and open the others. */
+async function openChats(threads: ReadonlyArray<FakeThread>) {
+  await page.viewport(1900, 900);
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
+  await using stack = new AsyncDisposableStack();
+  stack.use(appStyles());
+  stack.use(installFakeEnvironment(threads, { acceptCommands: true }));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const { router } = stack.use(await openEditorWindow(`/${ENVIRONMENT_ID}/${threads[0]!.id}`));
+  await expect.element(page.getByText(`Answer 0 for ${threads[0]!.id}.`)).toBeVisible();
+  const { layout } = await loadVscodeLayout();
+  const tabsIn = (list: string) =>
+    Array.from(
+      document.querySelectorAll(`[role="tablist"][aria-label="${list}"] [role="tab"]`),
+      (tab) =>
+        `${tab.querySelector(".truncate")?.textContent?.replace("Thread ", "")}${tab.ariaSelected === "true" ? "*" : ""}`,
+    );
+  const opened = stack.move();
+  return {
+    router,
+    show: async (thread: FakeThread, mode: "preview" | "pinned") => {
+      const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+      await layout.openThreadInChatPane(router, { kind: "server", threadRef }, mode, 0);
+      await vi.waitFor(() =>
+        expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`),
+      );
+    },
+    box: (thread: FakeThread) =>
+      page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true }),
+    tab: (thread: FakeThread) => page.getByRole("tab", { name: new RegExp(thread.title) }),
+    columnTabs: () => tabsIn("Open updates and side chats"),
+    groupTabs: () => tabsIn("Open tabs"),
+    [Symbol.asyncDispose]: () => opened.disposeAsync(),
+  };
+}
+
+it("keeps a previewed chat for the work beside it, sent or only written", async () => {
+  const [first, parent, other] = ["first", "parent", "other"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread, FakeThread];
+  const side = { ...threadWithHistory("side", 1), sideChatOf: parent.id };
+  await using app = await openChats([first, parent, other, side]);
+  await app.show(parent, "preview");
+  await app.show(side, "preview");
+  await app.show(other, "preview");
+  expect(app.groupTabs()).toEqual(["first", "other*"]);
+
+  await app.show(side, "preview");
+  await userEvent.click(app.box(side));
+  await insertText("half a question");
+  await vi.waitFor(() =>
+    expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, side.id))).toBe(
+      "half a question",
+    ),
+  );
+  await app.show(other, "preview");
+  await app.show(first, "preview");
+  expect(app.groupTabs()).toEqual(["first*", "parent", "other"]);
+  await userEvent.click(app.tab(parent));
+  await expect.element(app.box(side)).toHaveTextContent("half a question");
+  expect(app.columnTabs()).toEqual(["side*"]);
+
+  // What stands beside a chat goes with its tab, and comes back with it.
+  await userEvent.click(page.getByRole("button", { name: "Close Thread parent" }));
+  await vi.waitFor(() => expect(app.groupTabs()).not.toContain("parent*"));
+  await userEvent.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["side*"]));
+});
+
+it("shrinks a side chat that waits to its icon when it is closed, and opens it beside its chat", async () => {
+  const parent = threadWithHistory("parent", 1);
+  const [asking, idle] = ["asking", "idle"].map((name) => ({
+    ...threadWithHistory(name, 1),
+    sideChatOf: parent.id,
+    ...(name === "asking" && { asks: true as const }),
+  })) as [FakeThread, FakeThread];
+  await using app = await openChats([parent, asking, idle]);
+  await app.show(idle, "pinned");
+  await app.show(asking, "pinned");
+  expect(app.columnTabs()).toEqual(["idle", "asking*"]);
+  const isIcon = (column: string[]) =>
+    vi.waitFor(() => {
+      expect(app.columnTabs()).toEqual(column);
+      expect(app.groupTabs().toSorted()).toEqual(["asking", "parent*"]);
+      const tab = document.querySelector("[data-chat-pane-title-bar] [data-needs-you].w-8");
+      expect(tab?.textContent).toContain("asking");
+    });
+  await userEvent.click(app.box(asking));
+  await userEvent.keyboard("{Control>}w{/Control}");
+  await isIcon(["idle*"]);
+  await userEvent.click(app.tab(asking));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["idle", "asking*"]));
+  expect(app.groupTabs()).toEqual(["parent*"]);
+
+  await userEvent.click(page.getByRole("button", { name: "Close the column" }));
+  await isIcon([]);
+  await userEvent.click(app.tab(asking));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["asking*"]));
+  await userEvent.click(app.tab(asking), { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Close", exact: true }));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual([]));
+  expect(app.groupTabs()).toEqual(["parent*"]);
+
+  // It does not go with its chat either, closed for good or settled.
+  const isAlone = () => vi.waitFor(() => expect(app.groupTabs()).toEqual(["asking"]));
+  await app.show(asking, "pinned");
+  await userEvent.click(app.tab(parent), { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Close", exact: true }));
+  await isAlone();
+  await userEvent.click(app.tab(asking));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["asking*"]));
+  const { closeThreadChat } = await import("~/chatPaneActions");
+  await closeThreadChat(app.router, scopeThreadRef(ENVIRONMENT_ID, parent.id));
+  await isAlone();
+});
+
+it("gives a key to the chat with the focus, never to a side chat that only stands beside it", async () => {
+  const parent = threadWithHistory("parent", 1);
+  const [hidden, shown] = ["hidden", "shown"].map((name) => ({
+    ...threadWithHistory(name, 1),
+    sideChatOf: parent.id,
+  })) as [FakeThread, FakeThread];
+  await using app = await openChats([parent, hidden, shown]);
+  await app.show(hidden, "pinned");
+  await app.show(shown, "pinned");
+  expect(app.columnTabs()).toEqual(["hidden", "shown*"]);
+  const settle = () => userEvent.keyboard("{Control>}{Shift>}s{/Shift}{/Control}");
+  const settled = () =>
+    dispatchedCommands().flatMap((command) =>
+      command.type === "thread.settle" ? [command.threadId] : [],
+    );
+
+  // A tool of the one that is not on screen has the focus.
+  act(() => useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, hidden.id), "diff"));
+  await vi.waitFor(() => expect(document.querySelectorAll("[data-chat-pane]")).toHaveLength(2));
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("/hidden"));
+  await settle();
+  expect(settled()).toEqual([]);
+  await userEvent.keyboard("{Control>}w{/Control}");
+  await vi.waitFor(() => expect(document.querySelectorAll("[data-chat-pane]")).toHaveLength(1));
+
+  // The chat's own header is part of the chat.
+  await userEvent.click(app.box(shown));
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("/shown"));
+  const focusHeader = async () => {
+    document.querySelector<HTMLElement>("[data-chat-header] button")!.focus();
+    await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("/parent"));
+  };
+  await focusHeader();
+  // From its tab the close key acts on the side chat, and so do the others.
+  const shownTab = document.querySelector<HTMLElement>(
+    '[data-chat-pages] [role="tab"][aria-selected="true"]',
+  )!;
+  await userEvent.keyboard("{Shift}");
+  shownTab.focus();
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("/shown"));
+  expect(document.activeElement).toBe(shownTab);
+  await focusHeader();
+  await settle();
+  await vi.waitFor(() => expect(settled()).toEqual([parent.id]));
 });
 
 it("lists the sections of a page in its chat's list and opens the page at one of them", async () => {

@@ -9,7 +9,6 @@ export const updatePageSurfaceId = (pageId: string) => `update-page:${pageId}` a
 const PageTab = Schema.Struct({ id: SessionUpdateId, name: Schema.String });
 type PageTab = typeof PageTab.Type;
 
-/** A side chat of the chat. An older version cannot read a column that holds one, and drops it. */
 const SideChatTab = Schema.Struct({ sideChat: ThreadId });
 type ColumnTab = PageTab | typeof SideChatTab.Type;
 
@@ -36,9 +35,30 @@ const PageColumn = Schema.Struct({
 export type PageColumn = typeof PageColumn.Type;
 
 const decodeColumn = Schema.decodeUnknownOption(PageColumn);
+const decodeWithSideChats = Schema.decodeUnknownOption(
+  Schema.Struct({ withSideChats: Schema.Unknown }),
+);
+
+/**
+ * A column as it is stored. Versions before side chats drop a column that holds one, so its pages
+ * stand alone where those versions read, with the whole column in a field they pass over.
+ */
+export function savedPageColumn(column: PageColumn) {
+  const pages = column.pages.reduce<PageColumn | null>(
+    (left, tab) =>
+      left === null || isPageTab(tab) ? left : closeColumnPage(left, columnTabId(tab)),
+    column,
+  );
+  return pages === null || pages === column ? column : { ...pages, withSideChats: column };
+}
 
 /** A saved column, or null for one that cannot be read. */
 export function readPageColumn(saved: unknown): PageColumn | null {
+  const whole = Option.getOrNull(decodeWithSideChats(saved));
+  return (whole && readColumn(whole.withSideChats)) ?? readColumn(saved);
+}
+
+function readColumn(saved: unknown): PageColumn | null {
   const column = Option.getOrNull(decodeColumn(saved));
   if (column === null) return null;
   const ids = new Set(column.pages.map(columnTabId));
@@ -95,6 +115,14 @@ export const showColumnTab = (
 
 export const keepColumnPage = (column: PageColumn, id: string): PageColumn =>
   column.previewId === id ? { ...column, previewId: null } : column;
+
+/** The column of a chat that comes where it has one already, whose shown tab stays in front. */
+export function joinColumns(column: PageColumn | null, joining: PageColumn): PageColumn {
+  if (column === null) return joining;
+  const ids = new Set(column.pages.map(columnTabId));
+  const added = joining.pages.filter((tab) => !ids.has(columnTabId(tab)));
+  return added.length === 0 ? column : { ...column, pages: [...column.pages, ...added] };
+}
 
 /** Null once its last tab is gone, which closes the column. */
 export function closeColumnPage(column: PageColumn, id: string): PageColumn | null {

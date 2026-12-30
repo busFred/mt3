@@ -2265,18 +2265,20 @@ layout a side chat is a tab in the last column of its chat, whichever way it is 
 chat there, with its own message box; keys and menus act on the chat that has the keyboard. The ways out and back
 are those of a page: the arrow, "Open in new tab" and "Back to its chat" in its menu, and dragging. One that has a
 tab of its own is shown there and not moved. A narrow chat shows one of the two, and "Updates" switches, or "Side
-chats" while the session has no page. Closing the tab does not end the side chat. Settling closes it if the setting
-closes tabs, and one that becomes a session gets a tab of its own. The setting for pages counts for side chats too:
-"Opening an update or side chat". Subagents open as before. **"these in the side
-chat opened within a session doens't need to show twice... instead you could have a tag in front of the section title
-noting it is a side chat", "but should still show it if later it get popped out as its own tab" (2026-12-30):** beside
+chats" while the session has no page. Closing the tab does not end the side chat. One that waits for the user
+shrinks to its icon in the row of its chat, as every waiting tab does, also when its chat closes; a click opens it
+beside its chat again. Work beside a previewed chat, sent or only written, keeps that chat's tab. Settling closes
+the side chat's tab if the setting closes tabs, and one that becomes a session gets a tab of its own. The setting for
+pages counts for side chats too: "Opening an update or side chat". Subagents open as before. **"these in
+the side chat opened within a session doens't need to show twice... instead you could have a tag in front of the
+section title noting it is a side chat", "but should still show it if later it get popped out as its own tab" (2026-12-30):** beside
 its chat, its title row has the tag "Side chat" and its title, without the project; changes and machine stand in its "…"
 menu, the changes in the row if it works in another folder. As a tab of its own it has them all. Expect passing tests and one line:
 
 ```bash
 vp test run apps/web/src/pageColumn.logic.test.ts -t 'side chat'
 vp test run apps/web/src/chatPaneLayout.logic.test.ts -t 'side chat beside its chat'
-(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'side chat as a tab next to|takes a side chat out')
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'side chat as a tab next to|takes a side chat out|previewed chat for the work|side chat that waits|key to the chat with the focus')
 grep -n 'isBesideChat={besideChat !== null}$' apps/web/src/components/ChatView.tsx | head -1
 ```
 

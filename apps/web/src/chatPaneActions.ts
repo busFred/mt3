@@ -31,6 +31,7 @@ import {
   isChatTab,
   isOnlyOpenTab,
   isSmallTab,
+  keepChatPages,
   keepLastChatPane,
   keepWindowPane,
   lastFocusedChatTab,
@@ -81,7 +82,11 @@ import { placeInDrawer, startDefaultTerminal } from "./components/terminal/drawe
 import { newTerminalId } from "./components/terminal/openTerminals";
 import { toastManager } from "./components/ui/toast";
 import { isTabWaiting } from "./components/WaitingTabs";
-import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
+import {
+  composerDraftHasUserContent,
+  type DraftId,
+  useComposerDraftStore,
+} from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
 import { getClientSettings } from "./hooks/useSettings";
 import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
@@ -367,9 +372,11 @@ export function showPaneTab(
     takeFocus?: boolean;
   },
 ) {
-  const windowId = findTabPlace(currentPaneLayouts(), tab, requested) ?? requested;
   updatePaneLayouts(() => {
     const layouts = currentPaneLayouts();
+    if (isChatTab(tab) && isSideChatIcon(layouts, tab, requested))
+      return openChatIn(layouts, tab, "route", requested);
+    const windowId = findTabPlace(layouts, tab, requested) ?? requested;
     if (findPaneTabWindow(layouts, tab, requested) === undefined) {
       const beside = showSideChatBeside(layouts, tab, requested);
       if (beside) return beside;
@@ -381,6 +388,7 @@ export function showPaneTab(
       openPaneTab(layout, tab, { paneId: layout.focusedPaneId, mode: "route" }),
     );
   });
+  const windowId = findTabPlace(currentPaneLayouts(), tab, requested) ?? requested;
   const router = mainRouter ?? anyRouter;
   const navigated =
     windowId !== MAIN_PANE_WINDOW
@@ -569,12 +577,14 @@ export function openUpdatePageInChat(
   const chat: PaneTab = { kind: "server", threadRef };
   const open = chatPagesWindow(threadRef, from);
   const windowId = open ?? from;
-  if (open === undefined)
+  if (open === undefined) {
+    if (mode === "preview") updatePaneLayouts(keepWrittenSideChats);
     updateChatPaneLayout(
       (layout) =>
         openChatPaneTarget(reconciled(layout), chat, mode === "preview" ? "preview" : "pinned"),
       windowId,
     );
+  }
   const own = updatePageTab(threadRef, page.id);
   const surface = readToolSurface(own);
   let hadTab = false;
@@ -605,16 +615,23 @@ export function openUpdatePageInChat(
 }
 
 /** Changes the tabs beside a chat; null closes the column. */
-export function updateChatPages(
+export const updateChatPages = (
   threadRef: ScopedThreadRef,
   windowId: number,
   update: (column: PageColumn) => PageColumn | null,
-) {
-  const before = sideChatInUse(chatPagesIn(windowId, threadRef));
-  updatePaneLayouts((layouts) => {
+) =>
+  updateBesideChat(threadRef, windowId, (layouts) => {
     const column = readChatPages(layouts, windowId, threadRef);
     return column === null ? layouts : setChatPages(layouts, windowId, threadRef, update(column));
   });
+
+function updateBesideChat(
+  threadRef: ScopedThreadRef,
+  windowId: number,
+  update: (layouts: PaneLayouts) => PaneLayouts,
+) {
+  const before = sideChatInUse(chatPagesIn(windowId, threadRef));
+  updatePaneLayouts(update);
   // The URL names the chat in use, also when that is the one beside the group's own.
   const after = sideChatInUse(chatPagesIn(windowId, threadRef));
   if (before !== after && windowId === MAIN_PANE_WINDOW && mainRouter)
@@ -642,23 +659,52 @@ export const chatInUseProps = (threadRef: ScopedThreadRef, view: Window) => {
   };
 };
 
-/** Closes tabs beside a chat as the user does. A side chat goes on, and can be reopened. */
+/**
+ * Closes tabs beside a chat as the user does. A side chat goes on, and can be reopened. One that
+ * waits for the user is left as an icon in the chat's group, unless its menu closes it `forGood`.
+ */
 export function closeColumnTabs(
   threadRef: ScopedThreadRef,
   windowId: number,
   ids: ReadonlyArray<string>,
+  forGood = false,
 ) {
+  const waiting: ThreadRouteTarget[] = [];
   for (const tab of chatPagesIn(windowId, threadRef)?.pages ?? []) {
     if (isPageTab(tab) || !ids.includes(columnTabId(tab))) continue;
     const sideChatRef = { ...threadRef, threadId: tab.sideChat };
+    const target: ThreadRouteTarget = { kind: "server", threadRef: sideChatRef };
+    if (!forGood && isTabWaiting(target)) {
+      waiting.push(target);
+      continue;
+    }
     // A place from an earlier tab of its own would win over the one it closes from now.
-    closedPlaces.delete(chatTabKey({ kind: "server", threadRef: sideChatRef }));
+    closedPlaces.delete(chatTabKey(target));
     useClosedViewStore.getState().remember({ kind: "chat", threadRef: sideChatRef });
   }
-  updateChatPages(threadRef, windowId, (column) =>
-    ids.reduce<PageColumn | null>((left, id) => left && closeColumnPage(left, id), column),
-  );
+  updateBesideChat(threadRef, windowId, (layouts) => {
+    const left = waiting.reduce(
+      (all, target) => takeSideChatOut(all, target, windowId, { small: true }),
+      layouts,
+    );
+    const column = ids.reduce<PageColumn | null>(
+      (now, id) => now && closeColumnPage(now, id),
+      readChatPages(left, windowId, threadRef),
+    );
+    return setChatPages(left, windowId, threadRef, column);
+  });
 }
+
+/** Leaves the side chats that wait for the user as icons in the group of their chat, which closes. */
+const leaveWaitingSideChats = (target: PaneTab, windowId: number) =>
+  updatePaneLayouts((layouts) =>
+    columnSideChats(layouts).reduce((all, { chat, threadRef, windowId: at }) => {
+      const sideChat: ThreadRouteTarget = { kind: "server", threadRef };
+      return at === windowId && chatTabKey(chat) === chatTabKey(target) && isTabWaiting(sideChat)
+        ? takeSideChatOut(all, sideChat, windowId, { small: true })
+        : all;
+    }, layouts),
+  );
 
 /** Closes an update page beside its chat in every window, as when it was deleted. */
 export function closeUpdatePageInChats(threadRef: ScopedThreadRef, pageId: string) {
@@ -1057,8 +1103,23 @@ function rememberClosedChat(closed: ClosedPaneTab | null) {
   if (!closed || !isChatTab(closed.tab)) return;
   const threadRef = paneTabThreadRef(closed.tab);
   if (!threadRef) return;
-  rememberClosedTab(closed);
+  // The chat still has its tab in the store here, and with it what stands beside it.
+  rememberClosedTab({ ...closed, column: chatPagesIn(paneWindowId(closed.paneId), threadRef) });
   useClosedViewStore.getState().remember({ kind: "chat", threadRef });
+}
+
+/** Puts a closed tab back in its window, with what stood beside it. */
+function reopenTabIn(layouts: PaneLayouts, place: ClosedPaneTab): PaneLayouts {
+  const { tab, column } = place;
+  const windowId = paneWindowId(place.paneId);
+  const opened = setWindowPaneLayout(
+    layouts,
+    windowId,
+    reopenPaneTab(windowPaneLayout(layouts, windowId), place, chatPaneGridSize(windowId)),
+  );
+  return tab.kind === "server" && column && !readChatPages(opened, windowId, tab.threadRef)
+    ? setChatPages(opened, windowId, tab.threadRef, column)
+    : opened;
 }
 
 /**
@@ -1102,15 +1163,7 @@ export function restoreClosedTab(
     updatePaneLayouts(() => {
       const own = findPaneTabWindow(layouts, tab, windowId);
       const others = own === undefined ? layouts : closePaneTabIn(layouts, tab, [own]);
-      return setWindowPaneLayout(
-        others,
-        windowId,
-        reopenPaneTab(
-          windowPaneLayout(others, windowId),
-          { ...place, tab },
-          chatPaneGridSize(windowId),
-        ),
-      );
+      return reopenTabIn(others, { ...place, tab });
     });
   }
   if (windowId === MAIN_PANE_WINDOW) return paneTabLocation(tab)?.state ?? {};
@@ -1265,17 +1318,43 @@ export async function openSideChatInPane(
   if (!started && askedSideChat === mine) askedSideChat = null;
 }
 
+/** Whether a side chat only waits as an icon, which opens beside its chat again. */
+function isSideChatIcon(layouts: PaneLayouts, target: ThreadRouteTarget, from: number) {
+  const windowId = findPaneTabWindow(layouts, target, from);
+  const pane =
+    windowId === undefined ? undefined : findChatPane(windowPaneLayout(layouts, windowId), target);
+  if (!pane || !isSmallTab(pane, chatTabKey(target))) return false;
+  const parent = sideChatParent(target);
+  return parent !== null && getClientSettings().updatePageClick === "chat" && !isChatGone(parent);
+}
+
+/** Keeps the previewed side chats the user has begun to write in: a preview would replace them. */
+const keepWrittenSideChats = (layouts: PaneLayouts): PaneLayouts =>
+  keepChatPages(
+    columnSideChats(layouts).reduce((all, { chat, threadRef, windowId }) => {
+      const column = readChatPages(all, windowId, chat.threadRef);
+      const id = sideChatTabId(threadRef.threadId);
+      return column?.previewId === id &&
+        composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(threadRef))
+        ? setChatPages(all, windowId, chat.threadRef, keepColumnPage(column, id))
+        : all;
+    }, layouts),
+  );
+
 /**
  * Opens a chat for the window `from`, or puts it in front where its space has it. A side chat
  * stands beside its chat, unless the setting asks for a tab.
  */
 export function openChatIn(
-  layouts: PaneLayouts,
+  before: PaneLayouts,
   target: ThreadRouteTarget,
   mode: "preview" | "pinned" | "route",
   from: number,
 ): PaneLayouts {
-  const own = findPaneTabWindow(layouts, target, from);
+  const layouts = mode === "preview" ? keepWrittenSideChats(before) : before;
+  const own = isSideChatIcon(layouts, target, from)
+    ? undefined
+    : findPaneTabWindow(layouts, target, from);
   const beside = own === undefined ? findSideChatColumn(layouts, target, from) : undefined;
   // Until its thread has loaded, a saved place says whose side chat it is.
   const parent =
@@ -1836,6 +1915,7 @@ function closeHiddenChats(paneId: number, tabs: ReadonlyArray<PaneTab>, done = f
       );
       continue;
     }
+    leaveWaitingSideChats(resolvedChatTarget(tab), windowId);
     const { layout, closed } = closePaneTab(
       currentChatPaneLayout(windowId),
       paneId,
@@ -2005,6 +2085,7 @@ async function closeChatTab(
   const windowId = paneWindowId(pane.id);
   const isMain = windowId === MAIN_PANE_WINDOW;
   const key = chatTabKey(resolvedChatTarget(target));
+  if (byUser) leaveWaitingSideChats(resolvedChatTarget(target), windowId);
   const layout = currentChatPaneLayout(windowId);
   const owner = findChatPane(layout, resolvedChatTarget(target));
   if (owner?.id !== pane.id) return;
@@ -2100,11 +2181,7 @@ async function reopenThreadChat(
     const windowId = paneWindowId(place.paneId);
     updatePaneLayouts((layouts) =>
       findPaneTabWindow(layouts, place.tab, windowId) === undefined
-        ? setWindowPaneLayout(
-            layouts,
-            windowId,
-            reopenPaneTab(windowPaneLayout(layouts, windowId), place, chatPaneGridSize(windowId)),
-          )
+        ? reopenTabIn(layouts, place)
         : layouts,
     );
   }

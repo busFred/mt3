@@ -662,6 +662,11 @@ describe("chat pane layout", () => {
     );
     expect(held(keepChatPages(dragged), homeId)).toEqual(["two"]);
     expect(held(keepChatPages(dragged), 0)).toBeNull();
+    // Where the chat has pages already, those it comes with join them.
+    expect(held(keepChatPages(dropPaneTab(both, a, { paneId }, size, 0)), homeId)).toEqual([
+      "one",
+      "two",
+    ]);
   });
 
   it("keeps a side chat beside its chat or in a tab, once in each space, also over a restart", () => {
@@ -693,6 +698,23 @@ describe("chat pane layout", () => {
     const pulledOut = keepChatPages(openPaneWindow(beside, b, null));
     expect(findTabPlace(pulledOut, b, 0)).toBe(pulledOut.windows[0]!.id);
     expect(columnSideChats(pulledOut)).toEqual([]);
+
+    // A window that shows the chat only as a preview keeps it for what is kept beside it.
+    const previewed: PaneLayouts = {
+      layout: openChatTab(openChatTab(EMPTY_CHAT_PANE_LAYOUT, c, "pinned"), a, "preview"),
+      windows: [],
+    };
+    const previewOf = (layouts: PaneLayouts) =>
+      focusedChatPane(keepChatPages(layouts).layout)?.previewTabKey;
+    const preview = { preview: true };
+    expect(previewOf(previewed)).toBe(chatTabKey(a));
+    const one = { id: SessionUpdateId.make("one"), name: "One" };
+    for (const tab of [one, { sideChat: side }]) {
+      const looked = openColumnPage(null, tab, preview);
+      expect(previewOf(setChatPages(previewed, 0, a.threadRef, looked))).toBe(chatTabKey(a));
+      const kept = openColumnPage(null, tab);
+      expect(previewOf(setChatPages(previewed, 0, a.threadRef, kept))).toBeNull();
+    }
 
     // A workspace has a place of its own for it, and opens the chat to show it there.
     const opened = openWorkspaceWindows(beside, "w1");

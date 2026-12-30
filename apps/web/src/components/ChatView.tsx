@@ -1453,6 +1453,10 @@ export default function ChatView(props: ChatViewProps) {
     chatPages !== null &&
     pagesPlace !== null &&
     !(pagesPlace === PAGES_COVER && chatPages.isBehind);
+  const chatInUseProps =
+    paneLayout && shownSideChat(chatPages) !== null
+      ? paneLayout.chatInUseProps(routeThreadRef, view)
+      : null;
   const pagesStyle =
     pagesPlace === null || pagesPlace === PAGES_COVER
       ? undefined
@@ -4485,6 +4489,8 @@ export default function ChatView(props: ChatViewProps) {
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
+            // Over the chat, the side chat is what the header's button shows and hides.
+            {...(pagesPlace === PAGES_COVER ? null : chatInUseProps)}
             className={cn(
               "relative [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               paneSlots
@@ -4639,9 +4645,7 @@ export default function ChatView(props: ChatViewProps) {
             isBesidePage={pagesStyle !== undefined}
             isCovered={showsPages && pagesPlace === PAGES_COVER}
             data-chat-workspace-drop-target="true"
-            {...(paneLayout && shownSideChat(chatPages) !== null
-              ? paneLayout.chatInUseProps(routeThreadRef, view)
-              : {})}
+            {...chatInUseProps}
             onDragEnter={workspaceFileDropHandlers.onDragEnter}
             onDragOver={workspaceFileDropHandlers.onDragOver}
             onDragLeave={workspaceFileDropHandlers.onDragLeave}

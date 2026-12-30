@@ -9,6 +9,7 @@ import {
   openColumnPage,
   type PageColumn,
   readPageColumn,
+  savedPageColumn,
   setColumnBehind,
   showColumnTab,
   shownSideChat,
@@ -66,6 +67,18 @@ it("opens a side chat next to a page, and says which of the chat and the side ch
     null,
   ]);
   expect(show(closeColumnPage(y, "side-chat:y"))).toBe("a*");
+});
+
+it("saves the pages of a column with side chats as a version without them reads them", () => {
+  const pages = openColumnPage(openColumnPage(null, page("a")), page("b"));
+  expect(savedPageColumn(pages)).toBe(pages);
+  const column = openColumnPage(pages, sideChat("x"), { index: 1, preview: true });
+  const saved = JSON.parse(JSON.stringify(savedPageColumn(column)));
+  expect(readPageColumn(saved)).toEqual(column);
+  // That version passes over a field it does not know, and reads the same as without one.
+  const { withSideChats: _new, ...known } = saved;
+  expect(known).toEqual({ ...pages, shownId: "b" });
+  expect(readPageColumn(known)).toEqual(known);
 });
 
 it("leaves out a saved column it cannot read", () => {

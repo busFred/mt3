@@ -215,6 +215,13 @@ export function ChatPages({
     >
       <div
         data-chat-pane-tab-bar=""
+        // The close key acts on the shown tab from here, so the side chat's other keys do too.
+        onFocusCapture={({ target, currentTarget }) => {
+          if (!shown.sideChatRef || column.isBehind !== true || !target.matches(":focus-visible"))
+            return;
+          preserveFocusOnPanePointer(currentTarget.closest<HTMLElement>("[data-chat-pages]")!);
+          putColumnBehind(threadRef, windowId, false);
+        }}
         className="flex h-8 shrink-0 items-center gap-0.5 border-b border-border px-1.5"
       >
         <div
