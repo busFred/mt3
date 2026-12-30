@@ -199,6 +199,7 @@ the whole of a virtualized file.
   `h1` to `h6` carries `data-columns-heading`, and a line beside other blocks `data-columns-rule`.
 - The scroll position is not where the first column begins. Jumps go through `scrollToElement` and saved
   places through `firstShown` and `showFirst`; `scrollIntoView` misses by up to a figure's height.
+- A link to a heading first sends `REVEAL_EVENT` from its target, so the columns can scroll to it.
 - The Markdown list does not render its rows anew for another width, so that comes from variables.
 
 ## Justified text

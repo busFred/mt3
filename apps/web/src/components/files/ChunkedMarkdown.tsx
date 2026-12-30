@@ -5,14 +5,7 @@ import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/
 import { isMarkdownFileLinkLabel } from "@t3tools/shared/markdownLinks";
 import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
 import type { Nodes, Root } from "hast";
-import {
-  type CSSProperties,
-  use,
-  useEffect,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import { use, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { markdownFileChips, type MarkdownLinkBase } from "~/components/chat/markdownFileChips";
@@ -22,8 +15,10 @@ import { pageColumnsKey } from "~/components/chat/chatColumnsStore";
 import { PageColumnsSlotContext, usePageColumns } from "~/components/pageColumns/usePageColumns";
 import { Spinner } from "~/components/ui/spinner";
 import { type MarkdownFileLinkMeta, normalizeMarkdownLinkHrefKey } from "~/markdown-links";
+import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
+import { FILE_FLOW_CLASS, FILE_LANE, fileLaneStyle } from "./fileColumns";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { countLineBreaks } from "./fullFileText";
 import { findMarkdownFragment, type MarkdownPiece } from "./markdownPieces";
@@ -32,8 +27,6 @@ import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 
 const ESTIMATED_LINE_PX = 24;
 const DRAW_DISTANCE_PX = 800;
-/** `px-6` of a piece, on each side. */
-const LANE_PADDING_PX = 24;
 
 const LIST_CONTENT_SELECTOR = ":scope > .legend-list-content-container";
 
@@ -279,9 +272,7 @@ export function ChunkedMarkdown(props: {
     content,
     flows: mountedPieces,
     keepsPlace: false,
-    laneClassName: "w-4xl px-6 text-sm",
-    sidePadding: LANE_PADDING_PX,
-    keepsLane: true,
+    ...FILE_LANE,
     onLaid: (controller) => {
       const first = controller.firstShown("[data-markdown-find-row]");
       if (!first || placedKey.current !== positionKey) return;
@@ -289,8 +280,6 @@ export function ChunkedMarkdown(props: {
       savedPositions.set(positionKey, { index, viewOffset: first.offset });
     },
   });
-  const { lane } = columns;
-  const laneWidth = lane?.width ?? columns.lineWidth;
   const saved = savedPositions.get(positionKey);
   // The list applies its initial index once, so wait for the saved piece to stream in.
   const awaitingSaved = props.loading && saved !== undefined && saved.index >= pieces.length;
@@ -375,17 +364,7 @@ export function ChunkedMarkdown(props: {
         return () => ownerDocument.removeEventListener("copy", copyWholeFile);
       }}
       className="relative flex min-h-0 flex-1 flex-col"
-      style={
-        {
-          "--file-lane":
-            laneWidth === null ? "var(--container-4xl)" : `${laneWidth + 2 * LANE_PADDING_PX}px`,
-          // Variables, because the list does not render its rows anew for another width.
-          ...(lane && {
-            "--file-lane-start": `${lane.start}px`,
-            "--file-lane-width": "var(--file-lane)",
-          }),
-        } as CSSProperties
-      }
+      style={fileLaneStyle(columns)}
       onClickCapture={handleFragmentClickCapture}
       onKeyDown={selectRenderedContentOnSelectAll}
     >
@@ -441,7 +420,7 @@ export function ChunkedMarkdown(props: {
         ListFooterComponent={props.loading ? spinner : null}
         renderItem={({ item, index }) => (
           <div
-            className="ms-(--file-lane-start) w-(--file-lane-width) pb-5"
+            className={cn("pb-5", FILE_FLOW_CLASS)}
             data-columns-flow
             data-markdown-find-row={index}
           >

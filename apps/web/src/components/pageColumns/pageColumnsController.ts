@@ -1,4 +1,5 @@
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
+import { REVEAL_EVENT } from "../chat/markdownFragments";
 import { type RowBoxes, SEAM_OVERLAP_PX } from "../chat/timelineColumnLayout";
 import {
   describeBlock,
@@ -568,6 +569,12 @@ export function createPageColumns() {
     setSide(columns.findIndex(({ from, to }) => y >= from && y <= to));
   };
 
+  const reveal = (event: Event) => {
+    if (!geometry || !isElementOfAnyWindow(event.target)) return;
+    event.preventDefault();
+    scrollToPlace(topOf(event.target));
+  };
+
   const followScroll = () => {
     if (geometry) lay();
     // The place to go on from should the page be split.
@@ -671,6 +678,7 @@ export function createPageColumns() {
       scroller.addEventListener("pointermove", followPointer, { passive: true });
       scroller.addEventListener("pointerdown", followPointer, { passive: true });
       content.addEventListener("focusin", followFocus);
+      content.addEventListener(REVEAL_EVENT, reveal);
       doc.addEventListener("selectionchange", paintHighlights);
       applyGeometry();
       return () => {
@@ -682,6 +690,7 @@ export function createPageColumns() {
         scroller.removeEventListener("pointermove", followPointer);
         scroller.removeEventListener("pointerdown", followPointer);
         content.removeEventListener("focusin", followFocus);
+        content.removeEventListener(REVEAL_EVENT, reveal);
         doc.removeEventListener("selectionchange", paintHighlights);
       };
     },
