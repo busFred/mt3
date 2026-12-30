@@ -9,6 +9,7 @@ import { appImageSandbox, appImageSandboxCommand } from "@t3tools/shared/linuxAp
 import { BrowserHostCheck } from "@t3tools/shared/linuxBrowserHost";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import * as Config from "effect/Config";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -53,7 +54,7 @@ const programEnvironment = Effect.map(HostProcess.Environment, (environment) => 
 
 /** Runs a program and gives what it printed; null for one that is missing, slow or fails. */
 const outputOf = Effect.fn("ComputerSetup.outputOf")(
-  function* (command: string, args: ReadonlyArray<string>) {
+  function* (command: string, args: ReadonlyArray<string>, _limit?: Duration.Input) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const handle = yield* spawner.spawn(
       ChildProcess.make(command, args, {
@@ -70,7 +71,7 @@ const outputOf = Effect.fn("ComputerSetup.outputOf")(
     return code === 0 ? stdout.trim() : null;
   },
   Effect.scoped,
-  Effect.timeout("30 seconds"),
+  (effect, _command, _args, limit = "30 seconds") => Effect.timeout(effect, limit),
   Effect.catchCause(() => Effect.succeed(null)),
 );
 
@@ -159,12 +160,19 @@ const readService = Effect.gen(function* () {
 
 type ServiceState = Effect.Success<typeof readService>;
 
-const serviceRow = (state: ServiceState): DesktopComputerSetup["service"] => {
+const serviceRow = (
+  state: ServiceState,
+  system: DesktopComputerSetup["system"],
+): DesktopComputerSetup["service"] => {
   switch (state) {
     case "elsewhere":
       return null;
     case "unknown":
       return "unknown";
+    case "idle":
+      // Elsewhere `t3 service stop` is what does this: it is still set up, and not in use. On Linux
+      // the switch turns such a service on again.
+      return system !== "linux";
     default:
       return state === "ready";
   }
@@ -260,7 +268,7 @@ const readLinux = Effect.fn("ComputerSetup.readLinux")(function* () {
     release: fs.readFileString("/etc/os-release").pipe(Effect.orElseSucceed(() => "")),
   };
   const found = yield* Effect.all(read, { concurrency: "unbounded" });
-  const service = found.hasSystemd ? serviceRow(found.service) : null;
+  const service = found.hasSystemd ? serviceRow(found.service, "linux") : null;
   return {
     system: "linux",
     systemName: /^NAME="?([^"\n]{1,60})"?$/m.exec(found.release)?.[1] ?? "Linux",
@@ -294,6 +302,9 @@ const WindowsState = Schema.fromJsonString(
 );
 const decodeWindowsState = Schema.decodeEffect(WindowsState);
 
+/** Windows took over 20 seconds for it on a slow computer, so this leaves room. */
+const FIREWALL_READ_LIMIT = "2 minutes";
+
 /** The programs other devices can reach. One that T3 Code did not start is not ours to open up. */
 const networkPrograms = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -307,21 +318,25 @@ const networkPrograms = Effect.gen(function* () {
 
 const isSameProgram = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 
-const readWindows = Effect.fn("ComputerSetup.readWindows")(function* () {
+const readWindows = Effect.fn("ComputerSetup.readWindows")(function* (readsFirewall: boolean) {
   const running = yield* readRunning;
   const found = yield* readService;
-  const service = serviceRow(found);
+  const service = serviceRow(found, "windows");
   const programs = yield* networkPrograms;
-  const state = yield* outputOf(
-    windowsPowerShellPath(yield* HostProcess.Environment),
-    windowsStateArguments({
-      program: programs[running.server],
-      port: running.port,
-    }),
-  ).pipe(
-    Effect.flatMap((json) => decodeWindowsState(json ?? "")),
-    Effect.orElseSucceed(() => ({ systemName: "", firewall: "unknown" as const, madeFor: "" })),
-  );
+  const unread = { systemName: "", firewall: "unknown" as const, madeFor: "" };
+  const state = readsFirewall
+    ? yield* outputOf(
+        windowsPowerShellPath(yield* HostProcess.Environment),
+        windowsStateArguments({
+          program: programs[running.server],
+          port: running.port,
+        }),
+        FIREWALL_READ_LIMIT,
+      ).pipe(
+        Effect.flatMap((json) => decodeWindowsState(json ?? "")),
+        Effect.orElseSucceed(() => unread),
+      )
+    : unread;
   return {
     system: "windows",
     systemName: state.systemName.replace(/^Microsoft /, "").slice(0, 60) || "Windows",
@@ -348,16 +363,16 @@ const readWindows = Effect.fn("ComputerSetup.readWindows")(function* () {
   } satisfies DesktopComputerSetup;
 });
 
-/** What is there now, read back from the system each time. */
-export const readComputerSetup = Effect.fn("ComputerSetup.read")(function* () {
+/** What is there now, read back from the system each time. Without the firewall, that is `unknown`. */
+export const readComputerSetup = Effect.fn("ComputerSetup.read")(function* (readsFirewall = true) {
   switch (yield* HostProcess.Platform) {
     case "win32":
-      return yield* readWindows();
+      return yield* readWindows(readsFirewall);
     case "linux":
       return yield* readLinux();
     default: {
       const found = yield* readService;
-      const service = serviceRow(found);
+      const service = serviceRow(found, "mac");
       return {
         system: "mac",
         systemName: "macOS",
@@ -523,7 +538,7 @@ const run = Effect.fn("ComputerSetup.run")(function* (
       return outcome;
     }
     case "firewall":
-      if (before.system !== "windows" || before.firewall === "unknown") return "failed";
+      if (before.system !== "windows") return "failed";
       if (change.on && before.server === "other") return "failed";
       return yield* runWithUac({
         on: change.on,
@@ -567,7 +582,9 @@ const oneAtATime = Semaphore.makeUnsafe(1);
 export const changeComputerSetup = Effect.fn("ComputerSetup.change")(function* (
   change: DesktopComputerSetupChange,
 ) {
-  const before = yield* readComputerSetup();
+  // Windows is slow to say what its firewall does, and no step needs that first: the page has read
+  // it and shows no switch where it did not work.
+  const before = yield* readComputerSetup(false);
   const outcome: Outcome = yield* run(change, before).pipe(
     Effect.tapError((cause) => Effect.logWarning("Computer setup failed.", { cause })),
     Effect.orElseSucceed(() => "failed" as const),

@@ -94,43 +94,64 @@ exit 0`;
 /** Reads what is there, without administrator rights. Prints one line of JSON. */
 const STATE = `${PRELUDE}$firewall = 'unknown'
 $made = ''
+# Windows calls it an error when no rule fits. Any other error means that it could not be read.
+function Find-Rule([hashtable]$by) {
+  try { Get-NetFirewallRule @by -ErrorAction Stop } catch { if ("$($_.FullyQualifiedErrorId)" -notlike 'CmdletizationQuery_NotFound*') { throw } }
+}
 function Read-All([string]$kind) { $all = @{}; & "Get-NetFirewall\${kind}Filter" -PolicyStore $store -ErrorAction Stop | ForEach-Object { $all[$_.InstanceID] = $_ }; $all }
 # Without administrator rights, Windows gives ports and addresses only rule by rule.
 function Read-For([string]$kind, $rules) { $all = @{}; if ($rules.Count -gt 0) { $rules | & "Get-NetFirewall\${kind}Filter" -ErrorAction Stop | ForEach-Object { $all[$_.InstanceID] = $_ } }; $all }
-# Whether a rule is about T3 Code's port, for all of the home network.
-function Test-Reaches($rule) {
+function Test-Port($rule) {
   $id = $rule.InstanceID
-  # Tailscale's rule lets everything in, but only on its own address; a rule for WSL, on its own network card.
-  if ("$($rule.Action)" -eq 'Allow' -and ($rule.Owner -or "$($addresses[$id].LocalAddress)" -ne 'Any' -or "$($cards[$id].InterfaceAlias)" -ne 'Any')) { return $false }
   if ("$($ports[$id].Protocol)" -notin @('Any', 'TCP', '6')) { return $false }
-  if (-not (@($addresses[$id].RemoteAddress) | Where-Object { "$_" -in @('Any', 'LocalSubnet', 'LocalSubnet4') })) { return $false }
   foreach ($port in @($ports[$id].LocalPort)) {
     $first, $last = "$port" -split '-'
     if ("$port" -eq 'Any' -or ("$port" -match '^[0-9]+(-[0-9]+)?$' -and [int]$first -le $in.port -and [int]$(if ($last) { $last } else { $first }) -ge $in.port)) { return $true }
   }
   $false
 }
+# Whether a rule is for all of the home network. Tailscale's rule lets everything in, but only on its
+# own address; a rule for WSL, on its own network card.
+function Test-Network($rule) {
+  $address = $addresses[$rule.InstanceID]
+  if ("$($rule.Action)" -eq 'Allow' -and "$($address.LocalAddress)" -ne 'Any') { return $false }
+  @($address.RemoteAddress | Where-Object { "$_" -in @('Any', 'LocalSubnet', 'LocalSubnet4') }).Count -gt 0
+}
 try {
-  $own = Get-NetFirewallRule -PolicyStore PersistentStore -Direction Inbound -ErrorAction Stop | Where-Object { $_.Name -eq '${FIREWALL_RULE}' -and "$($_.Enabled)" -eq 'True' }
+  # By its name: a list of all rules takes seconds.
+  $own = Find-Rule @{ Name = '${FIREWALL_RULE}'; PolicyStore = 'PersistentStore' } | Where-Object { "$($_.Direction)" -eq 'Inbound' -and "$($_.Enabled)" -eq 'True' }
   if ($own) { $made = "$(($own | Get-NetFirewallApplicationFilter -ErrorAction Stop).Program)" }
   if ($own -and $made -ne $in.program) { $firewall = 'moved' } else {
   # This store has the policy of an organization in it. Where none is set, the computer's own rules are all.
   $store = 'ActiveStore'
-  try { $rules = @(Get-NetFirewallRule -PolicyStore $store -Direction Inbound -Enabled True -ErrorAction Stop) } catch {
+  $wanted = @{ PolicyStore = $store; Direction = 'Inbound'; Enabled = 'True' }
+  # Next to our own rule, only one that blocks can change the answer.
+  if ($own) { $wanted.Action = 'Block' }
+  try { $rules = @(Find-Rule $wanted) } catch {
     if ((Test-Path -LiteralPath 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall') -or (Test-Path -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\Mdm')) { throw }
     $store = 'PersistentStore'
-    $rules = @(Get-NetFirewallRule -PolicyStore $store -Direction Inbound -Enabled True -ErrorAction Stop)
+    $wanted.PolicyStore = $store
+    $rules = @(Find-Rule $wanted)
   }
   $zone = Get-NetFirewallProfile -Name Private -PolicyStore $store -ErrorAction Stop
-  $programs = Read-All 'Application'; $services = Read-All 'Service'
-  # A Store app's rule says "Any" program and names its app only beside it.
+  # Each step asks Windows only about the rules that the step before left over, as every question is slow.
   $near = @($rules | Where-Object {
-    $program = $programs[$_.InstanceID]
-    "$($_.Profile)" -match 'Any|Private' -and $_.Name -ne '${FIREWALL_RULE}' -and -not $_.PackageFamilyName -and -not $program.Package -and
-    [Environment]::ExpandEnvironmentVariables("$($program.Program)") -in @('Any', $in.program) -and "$($services[$_.InstanceID].Service)" -in @('', 'Any')
+    "$($_.Profile)" -match 'Any|Private' -and $_.Name -ne '${FIREWALL_RULE}' -and -not $_.PackageFamilyName -and -not ("$($_.Action)" -eq 'Allow' -and $_.Owner)
   })
-  $ports = Read-For 'Port' $near; $addresses = Read-For 'Address' $near; $cards = Read-For 'Interface' $near
-  $about = @($near | Where-Object { Test-Reaches $_ })
+  if ($near.Count -gt 0) {
+    $programs = Read-All 'Application'; $services = Read-All 'Service'
+    # A Store app's rule says "Any" program and names its app only beside it.
+    $near = @($near | Where-Object {
+      $program = $programs[$_.InstanceID]
+      -not $program.Package -and [Environment]::ExpandEnvironmentVariables("$($program.Program)") -in @('Any', $in.program) -and "$($services[$_.InstanceID].Service)" -in @('', 'Any')
+    })
+  }
+  $ports = Read-For 'Port' $near
+  $near = @($near | Where-Object { Test-Port $_ })
+  $addresses = Read-For 'Address' $near
+  $near = @($near | Where-Object { Test-Network $_ })
+  $cards = Read-For 'Interface' @($near | Where-Object { "$($_.Action)" -eq 'Allow' })
+  $about = @($near | Where-Object { "$($_.Action)" -ne 'Allow' -or "$($cards[$_.InstanceID].InterfaceAlias)" -eq 'Any' })
   $isShut = "$($zone.AllowInboundRules)" -eq 'False' -or @($about | Where-Object { "$($_.Action)" -eq 'Block' }).Count -gt 0
   $isOff = "$($zone.Enabled)" -eq 'False'
   if ($own) {

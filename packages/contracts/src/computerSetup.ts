@@ -25,7 +25,7 @@ export const DesktopComputerSetupSchema = Schema.Struct({
   background: RowState,
   /** What the page added; the rest was there before. */
   added: Schema.Array(ComputerSetupPartSchema),
-  /** Whether the background service is there and starts by itself. */
+  /** Whether the background service is there, on Linux also whether it starts by itself. */
   service: RowState,
   /** The server the app uses now: its own, the background service, or another one of this user. */
   server: Schema.Literals(["app", "service", "other"]),

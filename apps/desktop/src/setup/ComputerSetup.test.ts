@@ -418,6 +418,16 @@ describe("the server that runs now", () => {
     }),
   );
 
+  it.effect("does not use a service that `t3 service stop` turned off, and it stays set up", () =>
+    Effect.gen(function* () {
+      const problems = ["service-disabled", "service-stopped"];
+      const stopped = yield* change({ ...windows, problems }, rule);
+      assert.deepInclude(stopped.setup, { background: true, service: true, server: "app" });
+      const absent = yield* change({ ...windows, service: false }, rule);
+      assert.deepInclude(absent.setup, { background: false, service: false });
+    }),
+  );
+
   it.effect("tells whose rule is there after a change, and can take it away", () =>
     Effect.gen(function* () {
       const moved = (madeFor: string, after: string, on: boolean) =>
@@ -509,12 +519,12 @@ describe("Windows' firewall", () => {
     }),
   );
 
-  it.effect("asks for no rights while the state cannot be read", () =>
+  it.effect("does not call a change failed because the state could not be read before it", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* firewall([null, null]), {
-        outcome: "failed",
-        now: "unknown",
-        asks: 0,
+      assert.deepStrictEqual(yield* firewall([null, "on"]), {
+        outcome: "done",
+        now: "on",
+        asks: 1,
       });
     }),
   );
