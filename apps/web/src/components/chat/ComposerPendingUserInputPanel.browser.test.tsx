@@ -468,6 +468,35 @@ describe("the large window and notes", () => {
     field.remove();
   });
 
+  it("keeps the tabs of its questions in one row, with Dismiss above when both have no room", async () => {
+    await page.viewport(1200, 800);
+    const ask = (headers: ReadonlyArray<string>): PendingUserInput => ({
+      ...asked,
+      dismissible: true,
+      questions: headers.map((header) => ({ ...asked.questions[0]!, id: header, header })),
+    });
+    const show = (headers: ReadonlyArray<string>) =>
+      panel(vi.fn(), {}, prompt.requestId, vi.fn(), ask(headers));
+    const rows = () => {
+      const card = document.querySelector('[data-slot="dialog-popup"]')!;
+      const boxOf = (button: Element) => button.getBoundingClientRect();
+      const tabs = [...card.querySelectorAll("[data-question-tabs] button")].map(boxOf);
+      const dismiss = boxOf(card.querySelector("[data-pending-user-input-dismiss]")!);
+      return {
+        rowsOfTabs: new Set(tabs.map(({ top }) => top)).size,
+        isDismissAbove: dismiss.bottom <= tabs[0]!.top,
+      };
+    };
+    await using view = await render(
+      show(["First version", "Page", "Which commands now", "Longer trials"]),
+    );
+    await page.getByRole("button", { name: "Open the question large" }).click();
+    await expect.poll(rows).toEqual({ rowsOfTabs: 1, isDismissAbove: true });
+    await view.rerender(show(["Page", "Trials"]));
+    await expect.poll(rows).toEqual({ rowsOfTabs: 1, isDismissAbove: false });
+    await page.getByRole("button", { name: "Back to the card" }).click();
+  });
+
   it("is resized by its edges, corner and middle line, and remembers it", async () => {
     await page.viewport(1200, 800);
     localStorage.removeItem("t3code:question-window:v1");

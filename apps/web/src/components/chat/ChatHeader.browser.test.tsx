@@ -136,6 +136,8 @@ it("keeps the title readable in a narrow group and everything else in one menu",
             linkedItems={null}
             linkedItemsRef={null}
             updates={null}
+            isBesideChat={false}
+            isInSameFolder={false}
             changes={
               <FileSurfaceAction label="Changes" onPress={openChanges}>
                 <FileDiffIcon />

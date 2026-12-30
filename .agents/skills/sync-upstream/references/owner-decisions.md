@@ -1156,6 +1156,16 @@ vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's contex
 git grep -n 'What all questions are about\|<QuestionContextScroll$' -- apps/web/src/components/chat
 ```
 
+<!-- list: Questions from agents | The tabs of a card's questions stay in one row, with Dismiss above them when both have no room -->
+
+**"when possible, make the tabs of question together and shift dismiss up one row above if it is interfering.."
+(2026-12-30).** In the large view the tabs of a card's questions take a second row only when they alone are wider
+than their part of the window. Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx -t 'keeps the tabs of its questions')
+```
+
 <!-- list: Machines and updates | Long lists use the height of the window -->
 
 **A floating list uses the height there is.** The palette starts near the top and grows downwards to the

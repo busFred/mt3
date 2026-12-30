@@ -263,7 +263,8 @@ export function QuestionCardDialog({
               </div>
             </ScrollArea>
             {prompt.questions.length > 1 || (!frozen && onDismiss) ? (
-              <div className="flex shrink-0 items-end gap-4 py-2 ps-1 pe-3">
+              // Without room for both in one row, Dismiss goes above and the tabs stay together.
+              <div className="flex shrink-0 flex-wrap-reverse items-center gap-x-4 gap-y-1 py-2 ps-1 pe-3">
                 <QuestionTabs
                   prompt={prompt}
                   questionIndex={questionIndex}

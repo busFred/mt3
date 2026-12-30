@@ -154,6 +154,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Each option can have a note
 - The large view is in the app or a window of its own, and can be resized
 - Each question of a card shows its own pictures
+- The tabs of a card's questions stay in one row, with Dismiss above them when both have no room
 - The phone shows what a question is about
 - An answer can wait in the queue
 - Agents keep update pages for you, one per topic
