@@ -386,6 +386,17 @@ it("shows a waiting answer with its question, to open or take back but not to ed
   expect(state.commandCalls).toBe(1);
 });
 
+it("offers no edit for a waiting answer whose question is not known", async () => {
+  setupQueue("Wait for me");
+  Object.assign((state.workflow as { queuedRuns: Array<{ run: object }> }).queuedRuns[0]!.run, {
+    userMessageId: "async-answer:ask",
+  });
+  await using screen = await renderQueue();
+  await expect.element(screen.getByText("Wait for me")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Edit queued message" }).query()).toBeNull();
+  await expect.element(screen.getByRole("button", { name: "Remove queued message" })).toBeVisible();
+});
+
 it("shows the new words of a waiting answer that an agent changed", async () => {
   setupQueue("Wait for me");
   const workflow = state.workflow as { queuedRuns: Array<{ run: object }> };

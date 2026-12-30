@@ -3,7 +3,14 @@ import { EXTENSION_TO_FILE_FORMAT } from "@pierre/diffs";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { T, useGT, useMessages, plural, part } from "gt-react";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentType,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { Button } from "~/components/ui/button";
@@ -75,6 +82,8 @@ function NotebookImage(props: {
     />
   );
 }
+
+export type NotebookPreviewComponent = ComponentType<Parameters<typeof NotebookPreview>[0]>;
 
 export default function NotebookPreview(props: {
   readonly notebook: Extract<OfficeWorkerResult, { type: "notebook" }>;

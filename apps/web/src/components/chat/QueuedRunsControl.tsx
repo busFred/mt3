@@ -594,7 +594,11 @@ export function QueuedRunsControl({
   const messageButtons = (item: QueueItem) => (
     <>
       {sendNowButton(item)}
-      {item.answered === null ? editButton(item) : openAnswerButton(item.answered)}
+      {item.answered !== null
+        ? openAnswerButton(item.answered)
+        : item.messageId !== null && isAnswerMessageId(item.messageId)
+          ? null
+          : editButton(item)}
       {item.answered === null ? (
         <RemoveQueuedButton
           key={item.key}
