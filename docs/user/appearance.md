@@ -129,9 +129,10 @@ Git-backed projects show branch and worktree controls below the composer before 
 
 ## While an agent works
 
-In the VS Code-like layout the chat shows only the newest message of a working agent and the step that runs now. The work before that is folded under **Working for**.
+In the VS Code-like layout the chat shows only the newest message of a working agent and the step that runs now, also when it started before that message. The other work is folded under **Working for**.
 
 - Click **Working for** to see all of it, and again to fold it. What you opened stays open when the agent is done and the line says **Worked for**.
+- When several steps run at once, the line shows the newest and how many more run. Click it to see them.
 - Questions, approvals, errors, plans, and texts, pictures and pages an agent shows you on purpose always stay visible.
 - **Settings → Look → Chat → While an agent works** also has **One line**, which shows only the newest step beside **Working for**, and **Everything**.
 - In the opened part every line has its time at the right. The date stands in the heading; rest the mouse on a time for the full date.

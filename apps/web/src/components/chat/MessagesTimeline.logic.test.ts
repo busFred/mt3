@@ -4438,6 +4438,39 @@ describe("the fold of a running turn", () => {
     expect(ids(derive(entries, { whileWorking: "everything" }))).toEqual(ids(upstream));
   });
 
+  it("names what still runs, not a step that is done, below the newest message", () => {
+    const running = { toolLifecycleStatus: "inProgress" } as const;
+    const read = { itemType: "dynamic_tool", toolData: { toolName: "Read" } } as const;
+    const liveOf = (steps: TimelineEntry[], whileWorking: "newest-message" | "one-line") => {
+      const rows = derive([entries[0]!, ...steps], { whileWorking });
+      const row = headingOf(rows)?.step ?? rows.at(-1);
+      return row?.kind === "work-live"
+        ? { runs: row.entry.id, more: row.moreRunning ?? 0, rows: ids(rows) }
+        : row?.id;
+    };
+    const build = step("build", 1, running);
+    const talk = chat("talk", 2);
+    const quick = step("quick", 3);
+    const cases: ReadonlyArray<[TimelineEntry[], string, number]> = [
+      [[build, talk, quick], "build", 0],
+      [[build, talk], "build", 0],
+      [[build, talk, step("failed", 3, { toolLifecycleStatus: "failed" })], "build", 0],
+      [[build, talk, step("serve", 3, running), quick], "serve", 1],
+      [[build, step("lint", 1, running), talk, step("serve", 3, running)], "serve", 2],
+      [[build, talk, step("thought", 3, { ...running, itemType: "reasoning" })], "build", 0],
+      [[build, talk, step("look", 3, { ...running, ...read })], "build", 0],
+      [[talk, step("older", 3), quick], "quick", 0],
+    ];
+    for (const [steps, runs, more] of cases) {
+      expect(liveOf(steps, "newest-message")).toEqual({
+        runs,
+        more,
+        rows: ["prompt", heading, "talk", live],
+      });
+      expect(liveOf(steps, "one-line")).toEqual({ runs, more, rows: ["prompt", heading] });
+    }
+  });
+
   it("opens to all rows, and stays open when the turn ends", () => {
     const expandedRunIds = openRuns();
     // Search, links and pins open the fold with this key.

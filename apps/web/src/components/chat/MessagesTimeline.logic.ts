@@ -645,6 +645,8 @@ type MessagesTimelineRowContent =
       expanded: boolean;
       active: boolean;
       thought?: WorkLogEntry;
+      /** Steps of a folded turn that run beside `entry`. */
+      moreRunning?: number;
     }
   | {
       kind: "working";
@@ -1462,6 +1464,19 @@ function separateSubagentWakeRunIds(
 ): ReadonlySet<RunId> {
   if (latestRun === null || latestRun.status === "completed") return unfoldedRunIds;
   return new Set(unfoldedRunIds).add(latestRun.runId);
+}
+
+const isLookupOrUpdate = (entry: WorkLogEntry) =>
+  ["read", "file-search", "code-search", "update"].includes(toolGroupAction(entry));
+
+/**
+ * What runs behind a closed fold, the newest last. As for `latestRunningWork`, a lookup beside
+ * another running step only waits for it. Thinking is no step: the row shows it on its own line.
+ */
+function runningFoldSteps(entries: ReadonlyArray<WorkLogEntry>): ReadonlyArray<WorkLogEntry> {
+  const steps = entries.filter((entry) => entry.itemType !== "reasoning");
+  const busy = steps.filter((entry) => !isLookupOrUpdate(entry));
+  return busy.length > 0 ? busy : steps;
 }
 
 const steerFoldRunId = (runId: RunId, steer: TimelineEntry) =>
@@ -2457,6 +2472,23 @@ export function deriveMessagesTimelineRows(
   const latestVisibleToolEntry = visibleActiveToolEntries.findLast(
     (entry) => entry.entry.itemType !== "notification",
   );
+  // A step can go on while messages, cards and steps that are done stand below it.
+  const runningSteps = runningFoldSteps(
+    closedRunningFold === null
+      ? []
+      : timelineEntries.flatMap((entry) =>
+          entry.kind === "work" &&
+          closedRunningFold.hiddenEntryIds.has(entry.id) &&
+          entry.entry.itemType !== "todo_list" &&
+          !isPendingApproval(entry.entry) &&
+          !isHiddenDeferredTurnAnchor(entry.entry) &&
+          workEntryIsVisibleInGroup(entry.entry, true) &&
+          workEntryIsInActiveRun(entry.entry)
+            ? [entry.entry]
+            : [],
+        ),
+  );
+  const newestRunningStep = runningSteps.at(-1);
   const latestRunningToolEntry = latestRunningWork(visibleActiveToolEntries, ({ entry }) =>
     workEntryIsActiveTurnActivity(entry) ? entry : null,
   );
@@ -2466,6 +2498,7 @@ export function deriveMessagesTimelineRows(
       workEntryIndicatesToolSuccess(latestVisibleToolEntry.entry) &&
       !input.pendingApprovalRequestIds?.size);
   const latestToolFailed =
+    newestRunningStep === undefined &&
     latestRunningToolEntry === undefined &&
     latestVisibleToolEntry !== undefined &&
     latestVisibleToolEntry.entry.toolLifecycleStatus !== "declined" &&
@@ -2475,42 +2508,47 @@ export function deriveMessagesTimelineRows(
     (entry) => entry.entry.itemType === "reasoning" && (entry.entry.detail?.trim() ?? "") !== "",
   );
   const activeWorkPlacementEntryId = latestVisibleToolEntry?.id;
-  const activeWorkRow =
-    activeWorkAnchor && latestVisibleToolEntry && !latestToolFailed
+  const tailWork = visibleActiveToolEntries.map((entry) => entry.entry);
+  const runningAboveTail = runningSteps.filter((entry) => !tailWork.includes(entry));
+  const activeWorkRow: Extract<MessagesTimelineRow, { kind: "work-live" }> | null =
+    newestRunningStep !== undefined
       ? (() => {
-          const groupId = workGroupId(activeWorkAnchor.id);
+          const anchor = runningAboveTail[0] ?? activeWorkAnchor?.entry ?? newestRunningStep;
+          const groupId = workGroupId(anchor.id);
           return {
             kind: "work-live" as const,
-            id: latestToolKeepsActivityLive
-              ? LIVE_ACTIVITY_ROW_ID
-              : `work-live:${activeWorkAnchor.id}`,
-            createdAt: activeWorkAnchor.createdAt,
-            entry: (latestRunningToolEntry ?? latestVisibleToolEntry).entry,
-            groupedEntries: visibleActiveToolEntries.map((entry) => entry.entry),
+            id: LIVE_ACTIVITY_ROW_ID,
+            createdAt: anchor.createdAt,
+            entry: newestRunningStep,
+            groupedEntries: [...runningAboveTail, ...tailWork],
             groupId,
             expanded: input.expandedWorkGroupIds?.has(groupId) ?? false,
-            active: latestToolKeepsActivityLive,
+            active: true,
             ...(latestThoughtEntry ? { thought: latestThoughtEntry.entry } : {}),
+            ...(runningSteps.length > 1 ? { moreRunning: runningSteps.length - 1 } : {}),
           };
         })()
-      : null;
+      : activeWorkAnchor && latestVisibleToolEntry && !latestToolFailed
+        ? (() => {
+            const groupId = workGroupId(activeWorkAnchor.id);
+            return {
+              kind: "work-live" as const,
+              id: latestToolKeepsActivityLive
+                ? LIVE_ACTIVITY_ROW_ID
+                : `work-live:${activeWorkAnchor.id}`,
+              createdAt: activeWorkAnchor.createdAt,
+              entry: (latestRunningToolEntry ?? latestVisibleToolEntry).entry,
+              groupedEntries: tailWork,
+              groupId,
+              expanded: input.expandedWorkGroupIds?.has(groupId) ?? false,
+              active: latestToolKeepsActivityLive,
+              ...(latestThoughtEntry ? { thought: latestThoughtEntry.entry } : {}),
+            };
+          })()
+        : null;
   const activeWorkEntryIds = new Set(
     activeWorkRow !== null || latestToolFailed ? activeToolEntries.map((entry) => entry.id) : [],
   );
-  // A step can go on while a card or a message stands below it.
-  const earlierRunningEntry =
-    closedRunningFold !== null && activeWorkRow === null && !latestToolFailed
-      ? timelineEntries.findLast(
-          (entry): entry is Extract<TimelineEntry, { kind: "work" }> =>
-            entry.kind === "work" &&
-            collapsedEntryIds.has(entry.id) &&
-            closedRunningFold.hiddenEntryIds.has(entry.id) &&
-            !isHiddenDeferredTurnAnchor(entry.entry) &&
-            workEntryIsVisibleInGroup(entry.entry, true) &&
-            workEntryIsInActiveRun(entry.entry),
-        )
-      : undefined;
-  if (earlierRunningEntry && !showsOneLine) collapsedEntryIds.delete(earlierRunningEntry.id);
   // A bare `/compact` turn is the compaction itself: one compaction row stands in for its prompt
   // and working indicator, from the moment the turn starts. Likewise an answered "compact before
   // continuing?" question folds into the compaction it asked for.
@@ -2606,31 +2644,20 @@ export function deriveMessagesTimelineRows(
   const lineStep: WorkingStepRow | undefined = !showsOneLine
     ? undefined
     : (activeWorkRow ??
-      (earlierRunningEntry
+      (closedRunningFold?.newestMessage
         ? {
-            kind: "work-live",
-            id: `work-live:${earlierRunningEntry.id}`,
-            createdAt: earlierRunningEntry.createdAt,
-            entry: earlierRunningEntry.entry,
-            groupedEntries: [earlierRunningEntry.entry],
-            groupId: workGroupId(earlierRunningEntry.id),
-            expanded: false,
-            active: true,
+            kind: "message",
+            id: closedRunningFold.newestMessage.id,
+            createdAt: closedRunningFold.newestMessage.createdAt,
+            message: closedRunningFold.newestMessage.message,
+            ...(closedRunningFold.newestMessage.projectedItem === undefined
+              ? {}
+              : { projectedItem: closedRunningFold.newestMessage.projectedItem }),
+            showAssistantMeta: false,
+            showAssistantCopyButton: false,
+            assistantCopyStreaming: true,
           }
-        : closedRunningFold?.newestMessage
-          ? {
-              kind: "message",
-              id: closedRunningFold.newestMessage.id,
-              createdAt: closedRunningFold.newestMessage.createdAt,
-              message: closedRunningFold.newestMessage.message,
-              ...(closedRunningFold.newestMessage.projectedItem === undefined
-                ? {}
-                : { projectedItem: closedRunningFold.newestMessage.projectedItem }),
-              showAssistantMeta: false,
-              showAssistantCopyButton: false,
-              assistantCopyStreaming: true,
-            }
-          : undefined));
+        : undefined));
   const appendWorkingRow = () => {
     if (workingRowSuppressed) return;
     nextRows.push({
@@ -3226,6 +3253,9 @@ export function deriveMessagesTimelineRows(
       );
     }
   }
+
+  // Nothing below the newest message holds the place of what still runs above it.
+  if (activeWorkPlacementEntryId === undefined && !workingRowSuppressed) appendActiveWorkRows();
 
   const latestTimelineEntry = timelineEntries.at(-1);
   const replyIsStreaming =
@@ -3880,6 +3910,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.groupId === bw.groupId &&
         a.expanded === bw.expanded &&
         a.active === bw.active &&
+        a.moreRunning === bw.moreRunning &&
         Equal.equals(a.entry, bw.entry) &&
         sameWorkEntries(a.groupedEntries, bw.groupedEntries)
       );

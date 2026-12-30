@@ -450,14 +450,28 @@ function WorkingToolLine({ step }: { step: Extract<WorkingStepRow, { kind: "work
     return <StepText>{line || (active ? gt`Thinking` : gt`Thought`)}</StepText>;
   }
   const label = liveWorkEntryLabel(entry, ctx.workspaceRoot, active, m, ctx.windowsHost);
-  return <StepText>{threadReadLabel(label, entry, threadTarget, m)?.text ?? label}</StepText>;
+  return (
+    <>
+      <StepText>{threadReadLabel(label, entry, threadTarget, m)?.text ?? label}</StepText>
+      <MoreRunning count={step.moreRunning} />
+    </>
+  );
 }
 
 const StepText = ({ children }: { children: string }) => (
-  <span className="ms-1 min-w-0 flex-1 truncate text-start" dir={textDirection(children)}>
+  <span className="ms-1 min-w-0 truncate text-start" dir={textDirection(children)}>
     {children}
   </span>
 );
+
+function MoreRunning({ count }: { count: number | undefined }) {
+  const gt = useGT();
+  return count === undefined ? null : (
+    <span className="shrink-0 whitespace-nowrap text-muted-foreground text-sm leading-relaxed">
+      · {gt`${{ count }} more running`}
+    </span>
+  );
+}
 
 const thinkingLabel = (
   own: string | undefined,
@@ -854,38 +868,41 @@ export function LiveWorkEntryTimelineRow({
           wrapLabel
         />
       ) : null}
-      <LiveActivityRow
-        label={
-          thoughtIsStatus ? (
-            row.active ? (
-              gt`Thinking`
+      <span className="flex max-w-full min-w-0 items-center gap-1.5">
+        <LiveActivityRow
+          label={
+            thoughtIsStatus ? (
+              row.active ? (
+                gt`Thinking`
+              ) : (
+                gt`Thought`
+              )
+            ) : thoughtPreview !== null ? (
+              <ChatMarkdown
+                inline
+                text={thoughtPreview}
+                cwd={ctx.markdownCwd}
+                parseRawHtml={false}
+                extensions={
+                  row.active
+                    ? thoughtPreviewMarkdown(gt`Thinking`)
+                    : thoughtPreviewMarkdown(gt`Thought`)
+                }
+              />
+            ) : threadLabel ? (
+              <ThreadReadLabel label={threadLabel} linked={false} />
             ) : (
-              gt`Thought`
+              label
             )
-          ) : thoughtPreview !== null ? (
-            <ChatMarkdown
-              inline
-              text={thoughtPreview}
-              cwd={ctx.markdownCwd}
-              parseRawHtml={false}
-              extensions={
-                row.active
-                  ? thoughtPreviewMarkdown(gt`Thinking`)
-                  : thoughtPreviewMarkdown(gt`Thought`)
-              }
-            />
-          ) : threadLabel ? (
-            <ThreadReadLabel label={threadLabel} linked={false} />
-          ) : (
-            label
-          )
-        }
-        dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
-        iconName={workEntryIconName(row.entry)}
-        toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
-        failed={failed}
-        active={row.active}
-      />
+          }
+          dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
+          iconName={workEntryIconName(row.entry)}
+          toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
+          failed={failed}
+          active={row.active}
+        />
+        <MoreRunning count={row.moreRunning} />
+      </span>
     </button>
   );
   if (!inTimeColumn) return line;

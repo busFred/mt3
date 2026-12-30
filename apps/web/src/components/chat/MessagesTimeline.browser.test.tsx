@@ -657,7 +657,7 @@ describe("MessagesTimeline work rows", () => {
       message("Earlier\n\n".repeat(60), { role: "assistant" }, "earlier"),
       message("Do it", { runId, inputIntent: "turn_start" }, "prompt"),
       reply("First"),
-      step("one", "completed"),
+      step("one", "inProgress"),
       message(
         `Second message\n\n${"More.\n\n".repeat(12)}`,
         { role: "assistant", runId },
@@ -678,11 +678,16 @@ describe("MessagesTimeline work rows", () => {
     await expect.element(heading).toHaveAttribute("aria-expanded", "false");
     await expect.element(page.getByText("Second message")).toBeVisible();
     expect(screen.text()).not.toContain("First message");
+    expect(screen.text()).toContain("1 more running");
 
     const third = [...entries.slice(0, -1), step("two", "completed"), reply("Third")];
     await screen.rerender(timeline(third));
     await expect.element(page.getByText("Third message")).toBeVisible();
     expect(screen.text()).not.toContain("Second message");
+    const above = page.getByText("Third message").element();
+    const still = page.getByText("Step one").first().element();
+    expect(above.compareDocumentPosition(still)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.text()).not.toContain("more running");
     const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
     await vi.waitFor(() =>
       expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2),
@@ -693,7 +698,10 @@ describe("MessagesTimeline work rows", () => {
     await heading.click();
     await expect.element(page.getByText("First message")).toBeVisible();
     await vi.waitFor(() => expect(Math.abs(top() - before)).toBeLessThan(2));
-    const fourth = [...third, step("three", "completed"), reply("Fourth")];
+    const settled = third.map((entry) =>
+      entry.id === "step-one" ? step("one", "completed") : entry,
+    );
+    const fourth = [...settled, step("three", "completed"), reply("Fourth")];
     await screen.rerender(timeline(fourth));
     await expect.element(page.getByText("Fourth message")).toBeInTheDocument();
     await expect.element(page.getByText("First message")).toBeVisible();

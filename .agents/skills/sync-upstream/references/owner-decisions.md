@@ -2075,7 +2075,8 @@ grep -n 'MidTurnMessageTime' apps/web/src/components/chat/TimelineAssistantRows.
 howeve,r i should still be abl eto expand it when needed... and time stamp inside working/worked area should look
 better" (2026-12-30).** "Working for" folds as "Worked for" does, by the same rules (`turnFoldKeepsEntry`), so
 questions, approvals, errors and what was made for the owner stay in view. What stays of the rest: "let this be
-configurable in settings; default to B", the newest message and the running step. **While an agent works** in
+configurable in settings; default to B", the newest message and below it what still runs: the newest running step, with
+the number of others. A step that is done shows only when nothing runs. **While an agent works** in
 Settings > Look > Chat also has one line, and everything as upstream shows it. A part the owner opened stays open
 when the turn ends, because both folds have the same key. Times: "A: column at the right", on the first line of
 each text; the date stands in the heading only. The last answer keeps its row of buttons. A turn the owner stopped
