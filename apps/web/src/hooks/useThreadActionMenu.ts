@@ -83,7 +83,7 @@ import {
   workspaceMenuItems,
   workspacesOffered,
 } from "../workspaces/threadMenu";
-import { readWorkspace } from "../workspaces/data";
+import { readGroupPin, readPinned } from "../groupPins";
 import { useWorkspaceWindow } from "../workspaces/windows";
 
 function failureToast(title: string, error: unknown, m: M) {
@@ -221,10 +221,8 @@ export function useThreadActionMenu(input: {
       canRename: onStartRename !== undefined,
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
-      isPinned:
-        (windowWorkspaceId === null
-          ? thread.pinnedAt
-          : readWorkspace(windowWorkspaceId)?.pins.get(scopedThreadKey(threadRef))) != null,
+      isPinned: readPinned(threadRef, windowWorkspaceId),
+      pinsGroup: readGroupPin(threadRef, windowWorkspaceId) !== null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       ...(shared ? { longWait: threadLongWaitOf(thread.source.tags) } : {}),

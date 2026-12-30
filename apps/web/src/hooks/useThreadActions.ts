@@ -10,7 +10,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -87,6 +91,7 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import { readGroupPin } from "../groupPins";
 import { editWorkspace, forgetWorkspaceThread, readWorkspace } from "../workspaces/data";
 import { isCopiedPin } from "../workspaces/pins";
 import { checkRoom } from "../workspaces/threadMenu";
@@ -174,6 +179,12 @@ function topOfPinnedRunOrderKey(): string | undefined {
     if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
   }
   return pinOrderKeyBetween(null, firstKey) ?? undefined;
+}
+
+function topOfWorkspacePins(id: WorkspaceId): string | null {
+  const pins = readWorkspace(id)?.pins ?? new Map();
+  const orderKeys = [...pins.values()].flatMap((pin) => pin?.orderKey ?? []).sort();
+  return pinOrderKeyBetween(null, orderKeys[0] ?? null);
 }
 
 export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<ThreadAutoSettleOptOutUnsupportedError>()(
@@ -376,6 +387,11 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
         ),
       );
 }
+
+const groupOperationFailure = (members: ReadonlyArray<EnvironmentThreadShell>, m: M) =>
+  members
+    .map((member) => threadOperationFailure(scopeThreadRef(member.environmentId, member.id), m))
+    .find((failure) => failure !== null) ?? null;
 
 export function useThreadActions() {
   const m = useMessages();
@@ -1046,14 +1062,10 @@ export function useThreadActions() {
     ThreadUndo.invalidate("pin", threadKey);
     ThreadUndo.invalidate("settle", threadKey);
     ThreadUndo.invalidate("snooze", threadKey);
-    const orderKeys = [...pins.values()].flatMap((pin) => pin?.orderKey ?? []).sort();
     editWorkspace(id, {
       kind: "pinThread",
       threadKey,
-      orderKey:
-        opts.orderKey === undefined
-          ? pinOrderKeyBetween(null, orderKeys[0] ?? null)
-          : opts.orderKey,
+      orderKey: opts.orderKey === undefined ? topOfWorkspacePins(id) : opts.orderKey,
     });
     // As the server does for the main window's pin.
     const thread = readThreadShell(target);
@@ -1084,12 +1096,46 @@ export function useThreadActions() {
     return AsyncResult.success(undefined);
   };
 
+  const pinHere = (target: ScopedThreadRef, opts: { orderKey?: string } = {}) =>
+    workspaceId === null ? sendPin(target, opts) : pinInWorkspace(workspaceId, target, opts);
+
+  /** With an order key, for one place in the list. Without, at the top, a whole group at once. */
   const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
-    const result = await (workspaceId === null
-      ? sendPin(target, opts)
-      : pinInWorkspace(workspaceId, target, opts));
+    const groupPin = opts.orderKey === undefined ? readGroupPin(target, workspaceId) : null;
+    if (groupPin) return pinGroup(groupPin.listed.filter(({ pinnedAt }) => pinnedAt == null));
+    const result = await pinHere(target, opts);
     if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
     return result;
+  };
+
+  const pinGroup = async (members: ReadonlyArray<EnvironmentThreadShell>) => {
+    if (members.length === 0) return AsyncResult.success(undefined);
+    const permissionFailure = groupOperationFailure(members, m);
+    if (permissionFailure) return permissionFailure;
+    const targets = members.map((member) => scopeThreadRef(member.environmentId, member.id));
+    if (workspaceId !== null && !checkRoom(targets.length, m))
+      return AsyncResult.failure(Cause.interrupt());
+    let orderKey: string | null =
+      (workspaceId === null ? topOfPinnedRunOrderKey() : topOfWorkspacePins(workspaceId)) ?? null;
+    const pins = [];
+    // From the last to the first, each above the one before.
+    for (const target of targets.toReversed()) {
+      pins.push(pinHere(target, orderKey === null ? {} : { orderKey }));
+      orderKey = orderKey === null ? null : pinOrderKeyBetween(null, orderKey);
+    }
+    const results = await Promise.all(pins);
+    const failure = results.find((result) => result._tag === "Failure");
+    if (failure) return failure;
+    const count = targets.length;
+    announce(
+      m(
+        msg`${plural(
+          { count },
+          { one: part`Pinned ${{ count }} thread`, other: part`Pinned ${{ count }} threads` },
+        )}`,
+      ),
+    );
+    return AsyncResult.success(undefined);
   };
 
   const unpinThread = async (target: ScopedThreadRef) => {
@@ -1207,10 +1253,23 @@ export function useThreadActions() {
       ].join("\n"),
     );
 
+  /** Asks, and unpins a whole group at once. With `confirmation`, only this thread. */
   const confirmAndUnpinThread = async (
     target: ScopedThreadRef,
     confirmation?: ReturnType<typeof requestUnpinConfirmation>,
-  ) => {
+  ): Promise<AtomCommandResult<unknown, unknown>> => {
+    const groupPin = confirmation ? null : readGroupPin(target, workspaceId);
+    if (groupPin) {
+      const permissionFailure = groupOperationFailure(groupPin.pinned, m);
+      if (permissionFailure) return permissionFailure;
+      const asked = requestThreadGroupUnpinConfirmation(groupPin.group.name);
+      const results = await Promise.all(
+        groupPin.pinned.map((member) =>
+          confirmAndUnpinThread(scopeThreadRef(member.environmentId, member.id), asked),
+        ),
+      );
+      return results.find((result) => result._tag === "Failure") ?? AsyncResult.success(undefined);
+    }
     const permissionFailure = threadOperationFailure(target, m);
     if (permissionFailure) return permissionFailure;
     const title = resolveThreadTarget(target)?.thread.title;

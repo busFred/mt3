@@ -1,20 +1,12 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, CopyMinusIcon, FolderPlusIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { useUiStateStore } from "../../uiStateStore";
-import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { sidebarHeadingClassName } from "./SidebarSectionLine";
-import {
-  mostUrgentSidebarDot,
-  resolveSidebarStatusDot,
-  SidebarDot,
-  type SidebarStatusDot,
-} from "./SidebarStatusDot";
+import { SidebarDot, type SidebarStatusDot } from "./SidebarStatusDot";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+import { useSessionsDot } from "./useSessionsDot";
 
 /** Above the project folders in the VS Code-like layout. The filter narrows the whole list. */
 export function SidebarProjectsHeading(props: {
@@ -78,19 +70,6 @@ export function FoldedProjectsDot(props: {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly sectionDot: SidebarStatusDot | null;
 }) {
-  const lastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const dot = mostUrgentSidebarDot([
-    props.sectionDot,
-    ...props.threads.map((thread) => {
-      const lastVisitedAt = resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        lastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
-      );
-      return resolveSidebarStatusDot(
-        { ...thread, lastVisitedAt },
-        hasUnseenCompletion({ ...thread, lastVisitedAt }),
-      );
-    }),
-  ]);
+  const dot = useSessionsDot(props.threads, props.sectionDot);
   return dot === null ? null : <SidebarDot dot={dot} />;
 }

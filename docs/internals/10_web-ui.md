@@ -98,6 +98,10 @@ and the Projects heading in their place with portals, so drag, focus and context
 - What a project put away is counted from the server's own counts, not from loaded rows: older settled
   threads and the archive are not in the list's data. The bottom shelves then hold the projects without
   a folder, so a count never goes missing ([`projectShelves.ts`](../../apps/web/src/components/sidebar/projectShelves.ts)).
+- A session of a group stands only below the group's row, and a group is pinned when one of its listed
+  sessions is. Nothing stores that. Ask `readPinned` or `readGroupPin`
+  ([`groupPins.ts`](../../apps/web/src/groupPins.ts)) instead of reading `pinnedAt`, which answers for one
+  session and not for a workspace's own pins.
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
 ## Text for the agent

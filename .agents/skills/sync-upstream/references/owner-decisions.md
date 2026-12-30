@@ -576,24 +576,24 @@ git grep -n -e '--roundness: 0;' -- apps/web/src/index.css
 git grep -nE 'rounded(-[a-z]+)?-\[[0-9.]+(rem|px|%)\]' -- 'apps/web/src/**/*.tsx' ':!*.test.tsx'
 ```
 
-<!-- list: Session list | One list, always in this order: Needs attention, Drafts, Pinned, Workspaces, Projects -->
+<!-- list: Session list | One list, always in this order: Needs attention, Drafts, Pinned, Groups, Workspaces, Projects -->
 
 **One list, in this order, each part under a thin bar with its count:** **Needs attention** (sessions
-that wait for the owner), **Drafts**, **Pinned**, the section **Workspaces**, then the
+that wait for the owner), **Drafts**, **Pinned**, **Groups**, the section **Workspaces**, then the
 heading **Projects** with its buttons, a band like the one of Workspaces. A click on a bar folds its part, remembered per device; folded, it still
 lists the open session and shows a dot while something waits. An empty part has no bar. Workspaces open and close
 like a project, remembered per device; closed, the dot of the most urgent one stands beside the word. The
 section is not there where there are no workspaces to offer (a workspace's own window, a browser). Each
 waiting session is moved to the top, also a pinned one or one in a closed project, listed only there: in
 yellow, later red, no state word, one flash when it arrives. It keeps its place among the pins and returns to it. Expect a passing test, the rows
-and the flash, the section and the heading, the dot, and the three bars from the last line:
+and the flash, the section and the heading, the dot, and the four bars from the last line:
 
 ```bash
 vp test run apps/web/src/components/sidebar/needsYou.logic.test.ts
 grep -nE '\.\.\.shownNeedsYou\.map\(\(\{ key, thread, kind|flashNeedsYou\(' apps/web/src/components/Sidebar.tsx
 grep -nE '<(SidebarProjectsHeading|WorkspaceSection)$' apps/web/src/components/Sidebar.tsx
 grep -n '<WorkspacesDot />' apps/web/src/workspaces/WorkspaceList.tsx
-grep -nE 'topBar\("(drafts|pinned)"|^ +"needs-you",$' apps/web/src/components/Sidebar.tsx
+grep -nE 'topBar\("(drafts|pinned|groups)"|^ +"needs-you",$' apps/web/src/components/Sidebar.tsx
 ```
 
 <!-- list: Session list | ✓ Waiting and pinned sessions, Workspaces and the Projects heading stay on top; only projects scroll -->
@@ -723,7 +723,7 @@ grep -n '"pointer-events-none z-10 self-end border-b' apps/web/src/components/si
 <!-- list: Session list | ✓ Headings are darker, and a strip at the left shows what belongs to what; every level is indented the same -->
 
 **The session list in levels** (2026-12-29, chosen from a picture, "darker lines"). The headings of the
-sections (Needs attention, Drafts, Pinned, Workspaces, Projects) are a darker gray with a dark line above
+sections (Needs attention, Drafts, Pinned, Groups, Workspaces, Projects) are a darker gray with a dark line above
 and below. The gray runs down as a strip at the left beside all rows of the section, like a turned L, with
 a dark line at its edge. A project does the same in a lighter gray, or in its own color. Every level is
 equally wide. Lines between sessions stay light. **No horizontal line may run into a strip:** each ends at
@@ -755,8 +755,8 @@ grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 <!-- list: Session list | "Collapse all" closes all projects and sessions; each project has the same button for itself -->
 
 **"Collapse all"** stands left of the filter in the Projects heading: it closes all listed projects and
-every session's items, waiting and pinned ones too, in one write (`closeAll`), and the put-away lines
-inside the projects. Workspaces and the rows at the bottom stay. A project's band has the same button left of **＋** only while one of its sessions is open and
+every session's items, waiting and pinned ones too, in one write (`closeAll`), the session groups, and the
+put-away lines inside the projects. Workspaces and the rows at the bottom stay. A project's band has the same button left of **＋** only while one of its sessions is open and
 the pointer or the keyboard is on it, for touch only in its menu as "Collapse sessions". What is closed is
 closed as by hand, with the groups inside kept, and the clicked button stays under the mouse. The command
 palette has it without a shortcut. Expect a passing test and
@@ -2173,6 +2173,27 @@ vp test run apps/web/src/pageColumn.logic.test.ts
 vp test run apps/web/src/chatPaneLayout.logic.test.ts -t "a chat's pages"
 vp test run apps/server/src/sessionUpdates/SessionUpdateService.test.ts -t 'archive'
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'last column of its chat')
+```
+
+<!-- list: Session list | A session group looks like a session with a stack icon, stands in a section "Groups" below "Pinned", and is pinned as one -->
+
+**"i think they should more or less look like a session in terms of their look in a list; but i guess in addition
+to pinned, there should be a session group section below pinned; when a session group is pinned, a group becomes a
+joint entry when it come to something being pinned or unpinned together until they were ungrouped"** (2026-12-29;
+approved as pictures, icon "A: stack"). Only in the VS Code-like layout; the classic one and the phone stay as they
+are. The row has a session's two lines: arrow, stack (or the group's own icon), bold name; below, the icons of
+its projects, "3 sessions", and at the right the most urgent dot and the last activity. No "…" button: right-click or hold.
+A grouped session is listed "only in the group because it may be grouping conversations from more than one
+project": not in its project, not single in Pinned, not in a project's count. A waiting one still goes up to Needs
+attention, and its group keeps place and count. A group is pinned when one of its listed sessions is, by the pins of
+this window; that is worked out, never written to repair a mixed state. Every pin and unpin of one of them, by menu,
+key, title bar or command palette, acts on all, with one question before an unpin. Upstream lists groups
+inside each section and pins each session alone. Expect passing tests and one line:
+
+```bash
+vp test run apps/web/src/groupPins.test.ts apps/web/src/components/sidebar/sessionEntries.logic.test.ts
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'session groups in the VS Code-like layout')
+grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sidebar/SidebarGroupRow.tsx
 ```
 
 When the owner decides something new like this, add it here in the same commit.

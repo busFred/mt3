@@ -126,6 +126,8 @@ export interface ThreadActionMenuState {
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
   readonly isPinned: boolean;
+  /** Its thread group is pinned and unpinned as one. */
+  readonly pinsGroup?: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   /** Its own limit before it turns red, null for the one in the settings. Missing where no row turns red. */
@@ -458,6 +460,7 @@ function statusItems(
   state: Pick<
     ThreadActionMenuState,
     | "isPinned"
+    | "pinsGroup"
     | "isSnoozed"
     | "canSnoozeNow"
     | "snoozePresets"
@@ -475,9 +478,20 @@ function statusItems(
           state.isPinned
             ? {
                 id: "unpin" as const,
-                label: resolve(msg({ context: "verb, unpin the thread" })`Unpin`),
+                label: resolve(
+                  state.pinsGroup
+                    ? msg("Unpin group")
+                    : msg({ context: "verb, unpin the thread" })`Unpin`,
+                ),
               }
-            : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
+            : {
+                id: "pin" as const,
+                label: resolve(
+                  state.pinsGroup
+                    ? msg("Pin group")
+                    : msg({ context: "verb, pin the thread" })`Pin`,
+                ),
+              },
           ...(state.isPinned && state.pinMoves
             ? [
                 {
@@ -863,8 +877,16 @@ export function buildThreadActionMenuItems(
     ...(state.supports.pinning
       ? [
           state.isPinned
-            ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
-            : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+            ? {
+                id: "unpin" as const,
+                label: resolve(state.pinsGroup ? msg("Unpin group") : msg("Unpin thread")),
+                icon: "pin-off",
+              }
+            : {
+                id: "pin" as const,
+                label: resolve(state.pinsGroup ? msg("Pin group") : msg("Pin thread")),
+                icon: "pin",
+              },
         ]
       : []),
     ...(state.supports.settlement

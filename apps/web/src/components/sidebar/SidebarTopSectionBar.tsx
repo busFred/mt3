@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils";
 import { sidebarHeadingClassName, sidebarProjectGroundClassName } from "./SidebarSectionLine";
 
 /** The sections of the list that fold. The user's choice is kept by these names. */
-export type SidebarTopSection = "needs-you" | "drafts" | "pinned" | "projects";
+export type SidebarTopSection = "needs-you" | "drafts" | "pinned" | "groups" | "projects";
 
 /** The thin bar over the rows of a section, which folds them. */
 export function SectionBar(props: {
@@ -60,7 +60,7 @@ export function SectionBar(props: {
   );
 }
 
-/** The bar over the sessions that need the user, the drafts or the pinned sessions. */
+/** The bar over the sessions that need the user, the drafts, the pinned sessions or the groups. */
 export function SidebarTopSectionBar({
   section,
   ...props
@@ -72,6 +72,7 @@ export function SidebarTopSectionBar({
     "needs-you": gt`Needs attention`,
     drafts: gt`Drafts`,
     pinned: gt({ context: "sidebar section" })`Pinned`,
+    groups: gt({ context: "sidebar section" })`Groups`,
   }[section];
   return <SectionBar {...props} label={label} rowKey={`top:${section}`} />;
 }
