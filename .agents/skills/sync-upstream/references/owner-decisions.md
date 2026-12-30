@@ -31,21 +31,23 @@ vp test run scripts/lib/app-name.test.ts
 
 <!-- list: Settings, usage and sound | One line per setting; the explanation shows when the mouse rests on it -->
 
-**Settings rows are one line:** name, control, and what the setting does in a hint that opens where
-the mouse comes to rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a
-touch screen shows one (`InfoTip`). Rows get higher only for a finger: the `finger` variant in `index.css`
-goes back as soon as a mouse moves (owner, 2026-12-29: larger in tablet mode, as before in laptop mode).
-In laptop mode a tap changes no size (owner, 2026-12-29): the desktop app asks Windows for the position,
-because `pointer: coarse` can stay true in a page that was open while the laptop was folded.
-The main window does the same by a larger `--spacing`; heights written in plain rem do not follow it. Only what is true right now, such as a problem or an address, stays visible
-(`Row` has `status` for that and `help` for the rest). Rows stand at the left in a column of 35 rem, so a
-wide window does not pull a name and its control apart; only the pages in `FILL_PAGES` use the width.
-Rows are indented a little under their heading.
-Lists with ticks have the tick at the left and Select all beside the heading. Hint boxes with more than one
-thing to say are bullet points with tight lines. Expect the files:
+**Settings rows are one line:** name, control, and what the setting does in a hint that opens where the mouse comes to
+rest on the row (`HintRow`), like classic Windows hints. There is no info icon to aim at; only a touch screen shows
+one (`InfoTip`). Rows get higher only for a finger: the `finger` variant in `index.css` goes back as soon as a mouse
+moves (owner, 2026-12-29: larger in tablet mode, as before in laptop mode). In laptop mode a tap changes no size
+(owner, 2026-12-29): the desktop app asks Windows for the position, because `pointer: coarse` can stay true in a page
+that was open while the laptop was folded. The main window grows by one fifth in tablet mode, except its text
+(`--spacing: 0.3rem` instead of `0.25rem`); heights written in plain rem do not follow it. Only what is true right
+now, such as a problem or an address, stays visible (`Row` has `status` for that and `help` for the rest). The window
+opens 840 px wide (`SETTINGS_WINDOW_SIZE`). Rows stand at the left in a column of 35 rem, so a wider window does not
+pull a name and its control apart; only the pages in `FILL_PAGES` use the width. Rows are indented a little under
+their heading. Lists with ticks have the tick at the left and Select all beside the heading. Hint boxes with more than
+one thing to say are bullet points with tight lines. Expect the files, then one line each:
 
 ```bash
 ls apps/web/src/components/HintRow.tsx apps/web/src/components/ui/info-tip.tsx apps/web/src/settingsWindow/ui/TickRow.tsx
+grep -n 'SETTINGS_WINDOW_SIZE = { width: 840' apps/desktop/src/window/SettingsWindow.ts
+grep -n -e '--spacing: 0.3rem;' apps/web/src/index.css
 ```
 
 <!-- list: Machines and updates | One list of machines; only you decide which are yours -->
@@ -288,10 +290,10 @@ vp test run apps/server/src/telemetry/AnalyticsService.test.ts
 
 <!-- list: The program itself | Links, downloads and updates come from this repository -->
 
-**Links, downloads, updates and issue reports go to the fork.** Expect the fork in
-the download page, the release page, the boot error page (download only: no report link, as the fork has no GitHub issues) and `cliRelease.ts`.
-Upstream may remain only as the accepted old update feed, the "upstream released" notice and one
-link to user docs. The triage agent (`apps/server/src/triage`) still works against upstream.
+**Links, downloads and updates go to the fork,** and nothing offers to report an issue, as the fork has no GitHub
+issues. Expect the fork in the download page, the release page, the boot error page (download only) and
+`cliRelease.ts`. Upstream may remain only as the accepted old update feed, the "upstream released" notice and one link
+to user docs. The triage agent (`apps/server/src/triage`) still works against upstream.
 
 ```bash
 git grep -nE 'busFred/mt3' -- apps/web/src packages/shared/src ':!*.test.*'
@@ -388,18 +390,16 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'terminals in i
 
 <!-- list: Terminal | Terminals are tabs, can be split, folded and pulled out -->
 
-**The terminal bar has a title row**: the fold arrow at the left, a tab per
-terminal, "+", and at the right the two splits; the terminal button hides it. The arrow or pulling the top edge down folds the bar
-to that row while the shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes
-back by dragging or "Move to the terminal bar". Only while a terminal is dragged, one "Terminal bar" area marks the
-bar over its full width, or a strip at the bottom edge while it is hidden; every window's bar takes it. "New window"
-stands in the middle of the window while any tab is dragged. No bin button
-stands there: a tab's own X ends its terminal, after asking. Expect a passing test and one line each:
+**The terminal bar has a title row**: the fold arrow at the left, a tab per terminal, "+", and at the right the two
+splits; the terminal button hides it. The arrow or pulling the top edge down folds the bar to that row while the
+shells run on. A tab dragged out becomes a tab of a group or a window, by menu too, and comes back by dragging or
+"Move to the terminal bar". Only while a terminal is dragged, one "Terminal bar" area marks the bar over its full
+width, or a strip at the bottom edge while it is hidden; every window's bar takes it. No bin button stands there: a
+tab's own X ends its terminal, after asking. Expect a passing test and one line each:
 
 ```bash
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'folds the terminal bar'
 grep -n '<T>Terminal bar</T>' apps/web/src/components/chat/ThreadContextDragGhost.tsx
-grep -n 'top-1/2 left-1/2' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
 <!-- list: Terminal | Pulling the terminals up makes the message box smaller, not the window -->
@@ -507,15 +507,17 @@ vp test run packages/shared/src/figure.test.ts packages/shared/src/figureDrawing
 
 <!-- list: Chat | Figures can have parts (a), (b), (c) and heatmaps with colors you pick -->
 
-**"Yes, both", 2026-12-29: figures have subfigures and heatmaps.** Panels (a), (b), (c) stand in one figure,
-also of different kinds. A map starts in Blue, one with values below and above zero in Blue to red, and the
-reader picks Blue, Viridis, Gray or Blue to red on the figure; copies keep it, and no other kind has that menu.
-A map's numbers come from a file the agent's script writes, never retyped. A file that is missing, too big or
-wrong gives a plain sentence instead of the drawing. Expect a passing test:
+**"Yes, both", 2026-12-29: figures have subfigures and heatmaps.** Panels (a), (b), (c) stand in one figure, also of
+different kinds. A map starts in Blue, one with values below and above zero in Blue to red, and the reader picks Blue,
+Viridis, Gray or Blue to red on the figure; copies keep it, and no other kind has that menu. The agent can name the
+colors a map starts with (`Colors: gray`); the reader's choice still wins (decision noted 2026-12-30). A map's numbers
+come from a file the agent's script writes, never retyped. A file that is missing, too big or wrong gives a plain
+sentence instead of the drawing. Expect passing tests and one line:
 
 ```bash
 vp test run packages/shared/src/figurePanels.test.ts
 (cd apps/web && vp test run --project browser src/components/ChatMarkdown.browser.test.tsx -t 'reads a map from its file')
+grep -n 'FIGURE_COLORS = ' packages/shared/src/figure.ts
 ```
 
 <!-- list: Chat | Histograms, points, log axes, bands, goal lines, contour lines, boxes -->
@@ -557,6 +559,16 @@ scrolling box. Expect one line, then a passing test:
 ```bash
 grep -n 'const LONG_MATH_EM' apps/web/src/markdown/wordsHast.ts
 (cd apps/web && vp test run --project browser src/components/chat/justifiedText -t 'formula')
+```
+
+<!-- list: Chat | A right-click on an equation enlarges or copies it -->
+
+**An equation has a right-click menu** (decision noted 2026-12-30): **Enlarge**, **Copy LaTeX**, **Copy LaTeX with $
+signs** and **Copy MathML**. With text selected, the menu of the message comes instead. There is no **Enlarge** in the
+large view itself or in an algorithm. Expect four lines:
+
+```bash
+grep -nE 'Copy (LaTeX|MathML)|id: "enlarge"' apps/web/src/components/chat/MarkdownEquationMenu.tsx
 ```
 
 <!-- list: Chat | Messages can be pinned and found again -->
@@ -633,18 +645,18 @@ grep -nE 'topBar\("(drafts|pinned|groups)"|^ +"needs-you",$' apps/web/src/compon
 
 <!-- list: Session list | ✓ Waiting and pinned sessions, Workspaces and the Projects heading stay on top; only projects scroll -->
 
-**Only projects scroll.** Waiting sessions, drafts, pins, Workspaces and the Projects heading stay, in
-workspace windows too. They take all the height they need, however many there are (the owner rejected a limit
-of half the list on 2026-12-29: "nothing can scroll them"). Only a window too low for them and three rows of
-projects scrolls them, with the headings Workspaces and Projects always in sight. Arrow keys, Home and End go
-through both parts. Expect no limit on the height of the part above, and a passing test:
+**Only projects scroll.** Waiting sessions, drafts, pins, Workspaces and the Projects heading stay, in workspace
+windows too. They take all the height they need, however many there are (the owner rejected a limit of half the list
+on 2026-12-29: "nothing can scroll them"). They scroll only in a window too low for them and three rows of projects,
+or after the owner pulled the line above Workspaces up. The headings Workspaces and Projects are always in sight.
+Arrow keys, Home and End go through both parts. Expect no limit on the height of the part above, and a passing test:
 
 ```bash
 ! grep -n 'data-sidebar-list-top.*max-h-' apps/web/src/components/sidebar/SidebarListParts.tsx
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
 ```
 
-<!-- list: Session list | The line above Projects makes them shorter or longer -->
+<!-- list: Session list | The line above Workspaces and Projects makes the projects shorter or longer -->
 
 **"and why i can't make the projects section longer or shorter anymore?"** (2026-12-30). The line above Workspaces
 and Projects (mouse, touch or arrow keys) sets the height of the projects, kept per device. Down makes them shorter
@@ -675,22 +687,13 @@ and it can be dragged anywhere by its title bar. Expect a passing test:
 vp test run apps/web/src/components/chat/chatCanvasLayout.test.ts -t 'floats like a window'
 ```
 
-<!-- list: Message box | The buttons of the message box never overlap, however narrow it is -->
-
-**"The composer gets that super messed up overlapping button AGAIN" (2026-12-29).** However narrow the message box is,
-its icons never overlap: first the figure of the context goes, then the words, then the row wraps. Expect a passing test:
-
-```bash
-vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'icons of the message box never overlap'
-```
-
 <!-- list: Chat | A tap with pen or finger does not open a menu -->
 
 **"I got the context menu in my way" (2026-12-29).** A tap of a pen or finger on marked text opens no menu; a long
 press does. Expect a passing test:
 
 ```bash
-cd apps/desktop && vp test run src/window/DesktopWindow.test.ts -t 'only where there is something for it'
+vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'only where there is something for it'
 ```
 
 <!-- list: Session list | All lines in the list are equally thin and meet -->
@@ -715,8 +718,7 @@ grep -n '<WorkspaceHeading' apps/web/src/components/Sidebar.tsx
 grep -n 'projectNames.length > 2' apps/web/src/workspaces/WorkspaceDialog.tsx
 ```
 
-"Buttons that stop or delete need a second click and say so after the first" (owner, 2026-12-29, from the
-list of what must never break). **Deleting a workspace asks first,** though it deletes no session and can be undone.
+Deleting a workspace asks first, though it deletes no session and can be undone.
 
 <!-- list: Workspaces | Every workspace has a color -->
 
@@ -796,20 +798,16 @@ grep -n 'storedTabIndex(pane.tabs' apps/web/src/chatPaneActions.ts
 grep -n 'useTabFront(pane, strip)' apps/web/src/components/ChatPaneHost.tsx
 ```
 
-<!-- list: Session list | "Collapse all" closes all projects and sessions; each project has the same button for itself -->
+<!-- list: Session list | Each project can close all its open sessions at once -->
 
-**"Collapse all"** stands left of the filter in the Projects heading: it closes all listed projects and
-every session's items, waiting and pinned ones too, in one write (`closeAll`), the session groups, and the
-put-away lines inside the projects. Workspaces and the rows at the bottom stay. A project's band has the same button left of **＋** only while one of its sessions is open and
-the pointer or the keyboard is on it, for touch only in its menu as "Collapse sessions". What is closed is
-closed as by hand, with the groups inside kept, and the clicked button stays under the mouse. The command
-palette has it without a shortcut. Expect a passing test and
-two lines each:
+**A project's band has "Collapse sessions"** left of its dot, only while one of its sessions is open and the pointer
+or the keyboard is on it, for touch only in its menu. What is closed is closed as by hand, in one write (`closeAll`),
+with the groups inside kept, and the clicked button stays under the mouse. Expect a passing test and two lines, one of
+them for "Collapse all":
 
 ```bash
 vp test run apps/web/src/components/sidebar/openSessions.test.ts
 grep -rn 'keepUnderPointer(' apps/web/src/components/Sidebar.tsx apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
-grep -rn 'requestCollapseSessionList()' apps/web/src/components
 ```
 
 <!-- list: Session list | ✓ Whatever asks you is yellow everywhere; after 15 minutes without an answer it turns red -->
@@ -937,10 +935,10 @@ vp test run apps/web/src/components/chat/ComposerPendingUserInputPanel.navigatio
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'answers the settings window'
 ```
 
-<!-- list: Session list | ✓ A session opens only with its arrow at the left, and stays as you left it after a restart -->
+<!-- list: Session list | ✓ A session opens only with its arrow or "Expand all", and stays as you left it after a restart -->
 
-**A session opens only by its arrow,** never because a chat inside is shown or a session moves in the
-list. Every session starts closed; what the user opened is kept on this computer over a restart, for
+**A session opens only by its arrow or by "Expand all",** never because a chat inside is shown or a session
+moves in the list. Every session starts closed; what the user opened is kept on this computer over a restart, for
 the main window and each workspace's window on its own, the sections inside too. A closed session that
 holds the open chat carries a quiet mark. A project filter opens nothing, as it can stay on for days.
 Expect passing tests and no line from the last command:
@@ -989,16 +987,15 @@ grep -n 'opens it the next morning and remembers nothing' apps/server/src/mcp/to
 
 <!-- list: Questions from agents | A card is never closed by accident, and can still be answered later -->
 
-**A question is never closed by accident.** No X on a question card: "_" folds it to one
-row, a clear gap away from the red **Dismiss**, which asks first. Esc never dismisses. A question that closed without an answer
-keeps a row in the chat with **Answer after all**, which opens it again with what was typed; one the
-agent stood still for is then answered by a message. Phones read a reopened question like a new one: it
-is a new request, whose id starts with the first one's, so a late answer to the closed one is refused.
-A typed answer is never lost: with its files it stays with its question over a restart, a dismissal, Stop
-and a failed session, and goes to the message box under its question when another device answered first.
-A file leaves its question only when the server took that very answer or names the file's upload
-(`answerUploadIds`), or once it is in the message box. The phone apps key drafts by the exact request.
-Expect passing tests, two uses of the button and the capability in the server:
+**A question is never closed by accident.** No X on a question card. The red **Dismiss** stands a clear gap apart and
+asks first. Esc never dismisses. A question that closed without an answer keeps a row in the chat with **Answer after
+all**, which opens it again with what was typed; one the agent stood still for is then answered by a message. Phones
+read a reopened question like a new one: it is a new request, whose id starts with the first one's, so a late answer
+to the closed one is refused. A typed answer is never lost: with its files it stays with its question over a restart,
+a dismissal, Stop and a failed session, and goes to the message box under its question when another device answered
+first. A file leaves its question only when the server took that very answer or names the file's upload
+(`answerUploadIds`), or once it is in the message box. The phone apps key drafts by the exact request. Expect passing
+tests, two uses of the button and the capability in the server:
 
 ```bash
 vp test run apps/server/src/orchestration-v2/runtimeLayer.test.ts -t 'dismisses a message-capable question'
@@ -1171,15 +1168,17 @@ the message box (half the window), and lists inside a page or a form. Expect no 
 git grep -nE '(ComboboxList|AutocompleteList|CommandList|MenuPopup|SelectContent)[^>]*max-h-[0-9]|23rem|max-h-105' -- apps/web/src/components apps/web/src/workspaces ':!*ComposerCommandMenu.tsx'
 ```
 
-<!-- list: Tabs and windows | A tab or session dragged to the center opens in a new window -->
+<!-- list: Tabs and windows | A tab or session dragged to the large blue field in the center opens in a new window -->
 
-**Dragging a tab, or a session from the list,** shows a "New window" spot in the center, also in a
-maximized window. It wins over the group below it, which still takes the tab around it. Both can go to any window. Expect five
-lines or more, then two uses of the shared `tabDrag` for sessions:
+**Dragging a tab, or a session from the list,** shows a "New window" field in the center, also in a
+maximized window. It is large and solid blue with white text, darker with a white line under the pointer, and smaller
+in a small window (owner, 2026-12-29). It wins over the group below it, which still takes the tab around it. Both can
+go to any window. Expect five lines or more, two uses of the shared `tabDrag` for sessions, then one line:
 
 ```bash
 grep -n 'isOverNewWindowSpot\|newWindowSpot' apps/web/src/components/chat/threadContextDrag.ts
 grep -c 'tabDrag(view' apps/web/src/components/chat/threadContextDrag.ts
+grep -n 'bg-new-window ' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
 <!-- list: Tabs and windows | Only the top row of a window moves it -->
@@ -1207,40 +1206,49 @@ grep -n 'BESIDE_LIST' apps/web/src/components/ui/shared-tooltip.tsx
 **A right-click opens a menu only where there is something for it.** In the app's own windows: a text
 field (spelling, Cut, Copy, Paste, Select All), selected text (Copy), a link, an e-mail address or a
 picture. Pages in the built-in browser keep the full menu. Ctrl/Cmd+A outside a field, terminal or file
-never selects the text of the whole window.
+never selects the text of the whole window. Expect a passing test and one line:
+
+```bash
+vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'only where there is something for it'
+grep -n 'keepSelectAllInFields();' apps/web/src/appInit.tsx
+```
+
 <!-- list: Chat | All right-click menus look like the rest of the app -->
 
 **In the VS Code-like layout the app draws every one of these menus itself** on Windows and Linux, in the look of
 its other menus: `menu-styles.ts` is the one place for both. The desktop app sends its menu for text, links and
 pictures to the page (`textMenu.ts`) and runs what was chosen there. The system's menu stays on macOS, in the
-native layout and for pages in the built-in browser. Expect passing tests, one line and one line:
+native layout and for pages in the built-in browser. Expect one line:
 
 ```bash
-vp test run apps/desktop/src/window/DesktopWindow.test.ts -t 'only where there is something for it'
-grep -n 'keepSelectAllInFields();' apps/web/src/appInit.tsx
 grep -n 'startTextMenu();' apps/web/src/appInit.tsx
 ```
 
 <!-- list: Tabs and windows | ✓ No tab disappears, also not in a small window -->
 
-**No tab disappears:** when a split half has no room, its tabs stay in the strip of the shown half.
-<!-- list: Settings, usage and sound | Lists and tabs never select text -->
-
-**Lists, tabs and headers never select text**, and full screen leaves no room for window buttons.
-Expect two uses, one rule and two lines:
+**No tab disappears:** when a split half has no room, its tabs stay in the strip of the shown half. Expect two uses:
 
 ```bash
 grep -c '<OtherPaneTabs ' apps/web/src/components/ChatPaneHost.tsx
+```
+
+<!-- list: Settings, usage and sound | Lists and tabs never select text -->
+
+**Lists, tabs and headers never select text**, and full screen leaves no room for window buttons.
+Expect one rule and two lines:
+
+```bash
 grep -A5 '^\[data-app-sidebar\],' apps/web/src/index.css | grep -c 'user-select: none'
 grep -c 'data-window-fullscreen' apps/web/src/index.css
 ```
 
 <!-- list: Queue, drafts and waiting | What the agent waits for is a bar on the message box -->
 
-**What the agent waits for is a bar on the message box**, above the queued messages, in the VS Code-like
-layout. A click anywhere opens it; **Stop** is there only while it is open. Its list has the height limit of
-the queue and never scrolls the chat. "Waiting on you", a helper's question, the goal and "Stopping" stay
-lines in the chat, and so does this one where there is no message box. Expect a passing test and two lines:
+**What the agent waits for is a bar on the message box**, above the queued messages, in the VS Code-like layout. A
+click anywhere opens it; **Stop** is there only while it is open. Its list has the height limit of the queue and never
+scrolls the chat. A helper's question, the goal and "Stopping" stay lines in the chat, and so does this one where
+there is no message box. What only the owner can do has a yellow bar of its own, "Your turn". Expect a passing test
+and two lines:
 
 ```bash
 vp test run apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx -t 'bar on the message box'
@@ -1391,11 +1399,12 @@ vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -
 <!-- list: Session list | Every project has its own color -->
 
 **Project colors:** no two projects share a color until all 17 are used, and only the icon shows it
-unless the user picks the rows too. Without that, project rows have a plain gray band, because colored
-neighbors clash. Expect passing tests, `"icon" as const` as the default and one line for the band:
+unless the user picks the rows too. Without that, a project's heading and strip have the lighter gray of the
+session list's levels, because colored neighbors clash. Expect one line for the gray, `"icon" as const` as the
+default, and passing tests:
 
 ```bash
-grep -n 'sessions && SIDEBAR_BAND_TINT_CLASS_NAME' apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+grep -n 'bg-sidebar-project"' apps/web/src/components/sidebar/SidebarSectionLine.tsx
 grep -A2 'projectColorMode:' packages/contracts/src/settings.ts
 vp test run apps/web/src/projectIdentity.test.ts
 ```
@@ -1520,14 +1529,15 @@ git grep -n '<PictureLabel$' -- apps/web/src/components/contextChipParts.tsx
 git grep -n '<SentPictures$' -- apps/web/src/components/chat/TimelineUserMessageRow.tsx
 ```
 
-<!-- list: Message box | In a narrow window the names in the message box go first and the icons stay -->
+<!-- list: Message box | The buttons of the message box never overlap; in a narrow window the icons stay longest -->
 
-**The message box stays in order in a narrow group,** measured by its own width, not the window's.
-When there is no room, names go first and icons stay, then the context figure goes, then the rest moves
-to a second line. Attach (in the row of formatting buttons, at worst in its "…"), the microphone and Send, Submit or Stop are always there, and nothing overlaps.
-Expect one line each:
+**"The composer gets that super messed up overlapping button AGAIN" (2026-12-29).** However narrow the message box
+is, its icons never overlap. It goes by its own width, not the window's: first the figure of the context goes, then
+the names, while the icons stay, and then the row wraps. Attach (in the row of formatting buttons, at worst in its
+"…"), the microphone and Send, Submit or Stop are always there. Expect a passing test, then one line each:
 
 ```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'icons of the message box never overlap'
 grep -n 'EDITOR_COMPOSER_TOOLS_CLASS : COMPOSER_TOOLS_CLASS' apps/web/src/components/chat/ChatComposer.tsx
 grep -n 'data-context-figure' apps/web/src/components/chat/ThreadDetailsUsage.tsx
 grep -n 'layout === "wrap-narrow"' apps/web/src/components/chat/ComposerBanner.tsx
@@ -1543,15 +1553,17 @@ git grep -n 'foreground: "#d0cfcc", background: "#171421"' -- packages/contracts
 git grep -n 'look-terminal' -- apps/web/src/settingsWindow/pages/index.ts
 ```
 
-<!-- list: Session list | "Working" is a fixed row at the bottom -->
+<!-- list: Session list | A "Working" row at the bottom, which can be turned off -->
 
-**"Working" is a fixed row at the bottom of the list in the VS Code-like layout,** never a heading inside the projects,
-where it scrolled away. It stays with a count of 0, and closed it still lists the open session. The rows'
-right-click menu turns it off through its setting, which puts its sessions back into their projects.
-Expect one line:
+**The "Working" row stays off for the owner** (2026-12-27), through its setting `sidebarWorkingShelfEnabled`; never
+turn it on again for them. The app itself starts with it on. It is then a fixed row at the bottom of the list in the
+VS Code-like layout, never a heading inside the projects, where it scrolled away. It stays with a count of 0, and
+closed it still lists the open session. The rows' right-click menu turns it off, which puts its sessions back into
+their projects. Expect one line each:
 
 ```bash
 grep -n 'shelf="working"' apps/web/src/components/sidebar/SidebarSessionShelves.tsx
+grep -n 'id="working-shelf"' apps/web/src/settingsWindow/pages/LookSessionList.tsx
 ```
 
 <!-- list: Session list | The bar below the list has settings, usage, tasks, notifications and terminal -->
@@ -1901,29 +1913,30 @@ vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx
 
 <!-- list: Message box | The agent is not stopped by accident -->
 
-**Nothing stops the agent by accident:** the button that sends has the right place in every layout, and
-Stop stands left of it, never where a pointer just sent. A second click of a double click and a held
-Enter or Space do nothing. Escape closes what is open first, a question card too, and then stops only on
-a second press within two seconds, with a hint at Stop. Stop in the chat ends the agent's own turn
-(`keepHelpers` on `thread.stop`); its helpers go on, with "Stop them too" in the line above the message
-box. Without that field Stop ends the helpers too, as the phone apps expect. Expect passing tests:
+**Nothing stops the agent by accident:** the button that sends has the right place in every layout, and Stop stands
+left of it, never where a pointer just sent. A second click of a double click and a held Enter or Space do nothing.
+Escape closes what is open first, a question card too, and then stops only on a second press within two seconds, with
+a hint at Stop. Stop in the chat ends the agent's own turn (`keepHelpers` on `thread.stop`); its helpers go on, with
+"Stop them too" in the line above the message box, and each helper has a **Stop** of its own. Without that field Stop
+ends the helpers too, as the phone apps expect. Expect passing tests, then one line in each file:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
 vp test run apps/server/stories/DelegatedTasks.story.ts -t 'alone'
+grep -n '<T>Stop subagent</T>' apps/web/src/components/chat/ThreadRelationshipsControl.tsx apps/web/src/components/chat/SideThreadPane.tsx
 ```
 
 <!-- list: Message box | ✓ Stop and remove need a second click -->
 
-**Stop and remove need a second click** in the VS Code-like layout (setting `stopNeedsSecondClick`, on at
-first): Stop in the message box and in the waiting bar, ✕ of a queued message, of a draft and of a stashed prompt,
-"Clear" of a goal, "Remove" of a pasted key, "Remove project" of a failed clone, the trash of pending review
-comments, stopping one or all devices, and "Power off device" and "Clear cookies" (their menus stay open). At rest they are red;
-the first click turns them solid red and says at once that nothing happened yet, for four seconds, until
-Escape or a click elsewhere. A double click does it, but never one that began on another button. "Force
-stop" and "Take the answer back" are one click: nothing is lost there unasked. In a list the question
-belongs to one row. A later harmful button uses `HarmButton`, `HarmMenuItem` or `useSecondClick` too. Expect passing tests
-and eleven files besides `SecondClick.tsx`:
+**"Buttons that stop or delete need a second click and say so after the first"** (owner, 2026-12-29, from the list of
+what must never break). In the VS Code-like layout (setting `stopNeedsSecondClick`, on at first) these are: Stop in
+the message box and in the waiting bar, ✕ of a queued message, of a draft and of a stashed prompt, "Clear" of a goal,
+"Remove" of a pasted key, "Remove project" of a failed clone, the trash of pending review comments, stopping one or
+all devices, and "Power off device" and "Clear cookies" (their menus stay open). At rest they are red; the first click
+turns them solid red and says at once that nothing happened yet, for four seconds, until Escape or a click elsewhere.
+A double click does it, but never one that began on another button. "Force stop" and "Take the answer back" are one
+click: nothing is lost there unasked. In a list the question belongs to one row. A later harmful button uses
+`HarmButton`, `HarmMenuItem` or `useSecondClick` too. Expect passing tests and eleven files besides `SecondClick.tsx`:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx apps/web/src/components/chat/SecondClick.browser.test.tsx -t 'click'
@@ -1993,15 +2006,6 @@ group, but a link opens the page in the side panel. Expect passing tests:
 
 ```bash
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'update page')
-```
-
-<!-- list: Tabs and windows | The "New window" field is large and blue -->
-
-**2026-12-29: the "New window" field is large and solid blue** with white text, darker with a white line
-under the pointer, and smaller in a small window. Expect one line:
-
-```bash
-grep -n 'bg-new-window ' apps/web/src/components/chat/ThreadContextDragGhost.tsx
 ```
 
 <!-- list: Session list | The project's dot stands left of its "+" and never moves -->
@@ -2293,11 +2297,15 @@ grep -n '<SidebarGroupGround color' apps/web/src/components/sidebar/SidebarThrea
 collapsed" (2026-12-30).** The bars of Pinned and Groups and the Projects heading have both buttons at their end, also
 while everything is closed or the section is folded. In Pinned and Groups they act on what stands in that section
 (`SectionFoldButtons`), in Projects on the whole list. "Expand all" opens the folded section, its projects and groups,
-and every session with something below it. Helpers' own rows and the lines of what was put away stay closed. The
-command palette has both for the whole list. Expect a passing test:
+and every session with something below it. Helpers' own rows and the lines of what was put away stay closed.
+"Collapse all" in Projects closes all listed projects, every session's items, waiting and pinned ones too, the session
+groups and the put-away lines inside the projects, in one write; Workspaces and the rows at the bottom stay. The
+clicked button stays under the mouse. The command palette has both for the whole list, without a shortcut. Expect a
+passing test and two lines:
 
 ```bash
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'opens and closes everything in Pinned')
+grep -rn 'requestCollapseSessionList()' apps/web/src/components
 ```
 
 <!-- list: Session list | Drag a session into a group, or out of it -->

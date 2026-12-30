@@ -9,20 +9,20 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Pin, snooze and settle are in the right-click menu
 - One list, always in this order: Needs attention, Drafts, Pinned, Groups, Workspaces, Projects
 - ✓ Waiting and pinned sessions, Workspaces and the Projects heading stay on top; only projects scroll
-- The line above Projects makes them shorter or longer
+- The line above Workspaces and Projects makes the projects shorter or longer
 - All lines in the list are equally thin and meet
 - The open session is VS Code's blue with white text
 - ✓ Headings are darker, and a strip at the left shows what belongs to what; every level is indented the same
-- "Collapse all" closes all projects and sessions; each project has the same button for itself
+- Each project can close all its open sessions at once
 - ✓ Whatever asks you is yellow everywhere; after 15 minutes without an answer it turns red
 - Waiting and pinned sessions show their whole title, up to two lines, with project and time below
 - A session lists its scheduled tasks and the agent's own checklist
 - No agent icons in the rows, so titles have the room
-- ✓ A session opens only with its arrow at the left, and stays as you left it after a restart
+- ✓ A session opens only with its arrow or "Expand all", and stays as you left it after a restart
 - A hint never covers the thing it explains
 - ✓ A hidden list slides out over the chat when the mouse rests on its strip
 - Every project has its own color
-- "Working" is a fixed row at the bottom
+- A "Working" row at the bottom, which can be turned off
 - The bar below the list has settings, usage, tasks, notifications and terminal
 - With the list hidden, a small handle at the left edge has its buttons
 - A session lists its update pages
@@ -50,11 +50,10 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - You choose what closing the main window does
 - The tray icon opens a small window with workspaces, waiting sessions and usage
 - After a restart all windows and the last tab are back
-- A tab or session dragged to the center opens in a new window
+- A tab or session dragged to the large blue field in the center opens in a new window
 - Only the top row of a window moves it
 - ✓ No tab disappears, also not in a small window
 - Closing a pulled-out window asks what becomes of its tabs
-- The "New window" field is large and blue
 - A session's title bar has the same gray as the row above the message box
 - Closing the tab of a chat that waits only shrinks it to its icon
 - An update page stands in the last column of its chat, or in a tab or window of its own
@@ -84,6 +83,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Answers have even edges on both sides
 - The last line of a paragraph takes in a word that nearly fits
 - A short formula in a sentence does not change the space between the lines
+- A right-click on an equation enlarges or copies it
 - Messages can be pinned and found again
 - ✓ The chat is never empty or out of place; only the messages scroll
 - The small browser window lies over the chat and can be moved
@@ -109,13 +109,12 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 
 ## Message box
 
-- The buttons of the message box never overlap, however narrow it is
 - Undo brings a picture and its label back together
 - The comment on a quote can hold pictures and files too
 - ✓ Typed text is never lost, also when a question comes in
 - Alt+Enter sends and closes the tab
 - Each tab has its own height of the box
-- In a narrow window the names in the message box go first and the icons stay
+- The buttons of the message box never overlap; in a narrow window the icons stay longest
 - "@" finds files, sessions, projects and models, on any machine
 - ✓ The message box has the page's color, with a gray row of formatting buttons on top
 - Lists number themselves

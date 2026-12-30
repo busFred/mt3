@@ -5,8 +5,10 @@ description: Move the busFred/mt3 fork onto a new upstream T3 Code release, from
 
 # Sync upstream
 
-Read `bd recall fork-sync-policy`, `bd recall release-only-when-all-fixed` and the newest
-`bd recall release-*` note first. Where they disagree with this file, this file wins.
+Notes are read and written only with `python3 -I ~/.claude/skills/orchestra/scripts/own_list.py`
+(here `own_list.py`), never with `bd` directly. First read `own_list.py recall fork-sync-policy`,
+`own_list.py recall release-timing` and the note of the newest release, which
+`own_list.py memories release-` finds. Where they disagree with this file, this file wins.
 
 Invoking this skill approves the local work only. Pushing, tagging and publishing wait for the
 owner's yes in step 8. Write to the owner in short, plain sentences.
@@ -62,10 +64,9 @@ Never rebase from a local `vX` tag. It can be a fork commit, and fork commits th
 ## 4. Check where syncs break
 
 - **Version order:** `X`, then `X-rev.0`, then `X-rev.1`, then the next upstream version. Update
-  code must use `compareT3Versions`; search for `compareSemverVersions` and
-  `compareExactServiceVersions`.
-- **Links and feeds:** search app code for `pingdotgg/t3code` and `t3.codes/download`. Downloads,
-  updates and issue reports go to the fork.
+  code must use `compareT3Versions`; search for `compareSemverVersions`.
+- **Links and feeds:** search app code for `pingdotgg/t3code` and `t3.codes/download`. Downloads
+  and updates go to the fork; no link reports an issue.
 - **Linux:** nothing builds, uploads or recommends a `.deb`. The publish step fails when a listed
   file pattern matches nothing, so change the build and both release workflows together.
 - **Database:** migrations work on a fresh database, an old fork database and an upstream one.
@@ -95,16 +96,18 @@ a mockup made from the real app and the owner's OK before it is built.
 
 ## 8. Ask before publishing
 
-1. List every open item. Continue only when the list is empty.
-2. Ask the owner whether to publish. Name what a yes does: app `X-rev.0` as stable, the next
-   extension version on pre-release, and replacing the history of `fork-dev` and
-   `build/fork-release` on GitHub.
+1. Repair every fault in what is being released and see all checks pass. Older small items stay in
+   the list and hold nothing up. Features come out as soon as they are finished, but repairs and
+   features never share a version, and each version needs the owner's yes.
+2. Ask the owner whether to publish. Name what a yes does: app `X-rev.0` as stable, and replacing
+   the history of `fork-dev` and `build/fork-release` on GitHub. The extension goes to GitHub as a
+   normal release without asking. For the Marketplace ask separately, with the version and channel.
 3. On no, stop here. Leave the reviewed branch in place and say where it is.
 4. On yes, keep the old tip with `git update-ref refs/backup/fork-dev-before-X FORK`, then push:
    - `main` and `release`: fast-forward to NEW.
    - `fork-dev` and `build/fork-release`: `--force-with-lease=<branch>:<its current commit>`.
 5. Follow the `fork-release` skill for the tag, the release and the extension.
 6. Move the local `fork-dev` to the new history, run `vp i`, delete `refs/tmp/*` and the worktrees
-   you made, and save what this sync taught with `bd remember`.
+   you made, and save what this sync taught with `own_list.py remember "<fact>" --key <name>`.
 
 Install nothing on the owner's machines unless asked.

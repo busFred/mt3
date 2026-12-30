@@ -7,8 +7,11 @@ description: Release the busFred/mt3 fork (X.Y.Z or X.Y.Z-rev.N) from fork-dev t
 
 Publishing is outward-facing. Release only the version the owner named, and publish the
 extension on the Marketplace only with the version and channel the owner named. On GitHub every
-finished change to the extension is released without asking again (owner, 2026-12-29). Read `bd recall fork-sync-policy`
-and the newest `bd recall release-*` note first.
+finished change to the extension is released without asking again (owner, 2026-12-29).
+
+Notes are read and written only with `python3 -I ~/.claude/skills/orchestra/scripts/own_list.py`
+(here `own_list.py`), never with `bd` directly. First read `own_list.py recall fork-sync-policy`
+and the note of the newest release, which `own_list.py memories release-` finds.
 
 ## What goes into a release, and when
 
@@ -80,8 +83,8 @@ Watch the run with a background `until` loop on `gh run view <id> --json status,
    `git push origin :refs/tags/<tag>`, `git tag -f <tag> <fixed>`, push the tag again.
 
 **After it publishes:** `gh workflow disable release.yml` and `release-desktop.yml`,
-check `gh release view <tag>` (stable, not draft), and save `bd remember --key release-<version>`
-with the commit, contents, review and anything that went wrong.
+check `gh release view <tag>` (stable, not draft), and save the commit, contents, review and
+anything that went wrong with `own_list.py remember "<text>" --key release-<version>`.
 
 ## Extension follow-up (extensions/t3-vscode)
 
@@ -89,18 +92,20 @@ Follow the extension's AGENTS.md and docs/publishing.md; they are binding. In or
 
 1. `node scripts/sync-vendor.mjs <fork checkout> <tag>` so `vendor/VERSION.json` records the
    released commit. If the tag moved, re-sync; only VERSION.json should change.
-2. Raise the patch version in `package.json`; `preview: true` is what makes
-   packaging pass `--pre-release`. Update the changelog and feature history.
+2. Raise the patch version in `package.json`. `preview` there decides the Marketplace channel: `true`
+   makes packaging pass `--pre-release`, `false` is the release channel. Change it only for the
+   channel the owner named. Update the changelog and feature history.
 3. A fresh-context regression reviewer signs off on the diff since the last published or
    reviewed commit, and on each later fix.
 4. `node scripts/verify-edh.mjs --base-dir <isolated-home> --undo-only` on the final source.
    Any source change, including VERSION.json, needs a new stamp. Never set the waiver.
 5. `pnpm package`, then write the `.sha256` beside the VSIX in `target-installer/`.
-6. Only with the owner's yes to this version and channel: `npx vsce publish --packagePath target-installer/<vsix> [--pre-release]`. The Marketplace
+6. Annotated tag `vX.Y.Z` on the source commit of the VSIX, `gh release create --latest` (never
+   `--prerelease`) with the VSIX and checksum, fast-forward `main`, and record the release in
+   docs/publishing.md. This needs no yes.
+7. Only with the owner's yes to this version and channel:
+   `npx vsce publish --packagePath target-installer/<vsix> [--pre-release]`. The Marketplace
    listing can lag; record that rather than claiming it is installable.
-7. Annotated tag `vX.Y.Z` on the published commit, `gh release create --latest` (never
-   `--prerelease`, also when the Marketplace gets a pre-release) with the VSIX and checksum, fast-forward `main`, and record the
-   publication in docs/publishing.md.
 8. Commit the new submodule pointer on `fork-dev` only; `build/fork-release` stays on the tag.
 
 Do not roll the release out to the owner's machines unless asked; `fork-sync-policy` has the
