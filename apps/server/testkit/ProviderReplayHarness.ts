@@ -447,7 +447,7 @@ export function layerWithRegistry<Error>(
                   ...options.providerInstances,
                 }),
               ),
-            ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+            ).pipe(Layer.provideMerge(ProviderInstanceRegistry.layerEmpty)),
         layerMcpProviderSessions,
         McpSessionRegistryTestkit.layer,
         layerServerSettings,

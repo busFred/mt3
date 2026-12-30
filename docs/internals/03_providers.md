@@ -116,6 +116,18 @@ Traps that have broken multiple adapters:
   session. A detached server the agent started, such as a dev server or a database, also ends with the
   provider process, and no provider reports it. Check for a listening one before any optional
   process replacement.
+- **Changed account settings.** Setting changes never cut running work. The registry builds the new
+  instance at once, and the old one ends after its last session
+  ([`canDrain`](../../apps/server/src/provider/ProviderInstanceRegistry.ts)). So for a while two
+  instances of one account run side by side, and a driver may not clean up what the other uses. A
+  thread stays in the old process only while it has work there: a turn, background work or a
+  compaction, also in a conversation that a fresh start left behind. Threads that share one process each decide this for themselves: `sessionForTurn` moves
+  the others to one new session, under its own id, and only after the old process let go of the
+  conversation, because no conversation may have two writers. If it does not let go, the thread
+  stays. An adapter that cannot name the thread of its background work keeps all attached threads.
+  Removing or switching off an account, signing out, and a secret that rotated in its vault still
+  stop at once, also in an old process. The registry no longer lists that one, so sign-out stops it
+  through `stopReplaced`.
 - **Terminal settlement.** Every terminal path (completion, Stop, provider error, process exit) must
   settle open tool calls, subagents, and pending requests.
 - **Questions answered by message.** A question the agent does not wait on (response capability

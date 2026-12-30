@@ -45,6 +45,8 @@ export interface StoryProviderConfig {
   readonly continuationKey?: string;
   readonly planSelectionTransition?: ProviderAdapter.ProviderAdapter["Service"]["planSelectionTransition"];
   readonly needsOwnTurn?: ProviderAdapter.ProviderAdapter["Service"]["needsOwnTurn"];
+  /** Read at each open: completes once an account setting changed after that open. */
+  readonly superseded?: () => Effect.Effect<void>;
   /** Sessions offer background compaction; the stub never expects it to be called. */
   readonly prepareCompaction?: true;
 }
@@ -103,6 +105,9 @@ export const make = (input: {
       input.config.planSelectionTransition ??
       (() => Effect.succeed({ type: "apply_on_next_turn" })),
     ...(input.config.needsOwnTurn === undefined ? {} : { needsOwnTurn: input.config.needsOwnTurn }),
+    ...(input.config.superseded === undefined
+      ? {}
+      : { superseded: Effect.suspend(input.config.superseded) }),
     openSession: Effect.fn("Story.StubAdapter.openSession")(function* (session) {
       const base = { instanceId, driver };
       if (input.config.scriptOpenSession) {
