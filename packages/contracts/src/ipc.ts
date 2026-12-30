@@ -1233,8 +1233,10 @@ export const DesktopRemoteFolderInputSchema = Schema.Struct({
   path: Schema.String,
   /** Opens the folder the file is in. */
   isFile: Schema.Boolean,
-  /** The folder as T3 Code there hands it out (WebDAV), for when SSH does not answer. */
+  /** The folder as T3 Code there hands it out (WebDAV). Given, it is opened without SSH. */
   webAddress: Schema.optionalKey(Schema.String),
+  /** `webAddress` follows when SSH is silent, so its port gets one second to answer. */
+  hasOtherWay: Schema.optionalKey(Schema.Boolean),
 });
 export type DesktopRemoteFolderInput = typeof DesktopRemoteFolderInputSchema.Type;
 

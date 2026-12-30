@@ -439,6 +439,36 @@ describe("another machine's folder", () => {
     );
     expect(state.run).toHaveBeenCalledExactlyOnceWith({ environmentId: selected, input: { path } });
 
+    // Where SSH answers, a server that never does holds up nothing. Where it is silent, both come.
+    state.remote = { mode: "remote-links", host: { kind: "ssh-alias", host: "work" } };
+    state.run.mockClear().mockReturnValue(new Promise(() => {}));
+    openRemoteFolder.mockClear();
+    const ssh = { host: "work", hasOtherWay: true, isFile: false };
+    await renderPicker(editors, false, { openInCwd: `${path}1` });
+    await click(byLabel("Choose editor"));
+    await click(entry()!);
+    await vi.waitFor(() =>
+      expect(openRemoteFolder.mock.calls).toEqual([[{ ...ssh, path: `${path}1` }]]),
+    );
+    expect(state.run).not.toHaveBeenCalled();
+    state.run.mockResolvedValue(AsyncResult.success({ relativeUrl: "/api/folder/a.b/" }));
+    openRemoteFolder.mockClear().mockResolvedValueOnce("no-answer");
+    await click(byLabel("Choose editor"));
+    await click(entry()!);
+    await vi.waitFor(() =>
+      expect(openRemoteFolder.mock.calls).toEqual([
+        [{ ...ssh, path: `${path}1` }],
+        [
+          {
+            path: `${path}1`,
+            isFile: false,
+            webAddress: "http://100.64.0.7:3773/api/folder/a.b/",
+          },
+        ],
+      ]),
+    );
+
+    state.remote = { mode: "remote-unavailable" };
     state.connection = { ...state.connection, target: { _tag: "RelayConnectionTarget" } };
     await renderPicker(editors, false, { openInCwd: `${path}2` });
     await click(byLabel("Choose editor"));

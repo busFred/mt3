@@ -177,17 +177,15 @@ describe("openRemoteFolder", () => {
   it.live.each([
     ["linux", "dav://box:3773/api/folder/a.b/"],
     ["win32", "http://box:3773/api/folder/a.b/"],
-  ] as const)("takes T3 Code's own address on %s only where SSH is silent", ([platform, address]) =>
+  ] as const)("opens T3 Code's own address on %s without asking SSH", ([platform, address]) =>
     Effect.gen(function* () {
       const web = "http://box:3773/api/folder/a.b/";
-      const silent = yield* withPrograms(platform);
-      assert.strictEqual(yield* silent.open(false, "C:\\Users\\me", web), "opened");
-      assert.strictEqual((yield* silent.started).at(-1), address);
-      const answering = yield* withPrograms(platform);
-      assert.strictEqual(yield* answering.open(true, "C:\\Users\\me", web), "opened");
-      assert.match((yield* answering.started).at(-1) ?? "", /^sftp:/);
+      const computer = yield* withPrograms(platform);
+      assert.strictEqual(yield* computer.open(false, "C:\\Users\\me", web), "opened");
+      assert.strictEqual((yield* computer.started).at(-1), address);
+      assert.deepStrictEqual(computer.asked, []);
       const refusing = yield* withPrograms(platform);
-      assert.strictEqual(yield* refusing.open(false, "/home/me", `${web}?x`), "refused");
+      assert.strictEqual(yield* refusing.open(true, "/home/me", `${web}?x`), "refused");
       assert.isFalse(yield* refusing.wasStarted);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

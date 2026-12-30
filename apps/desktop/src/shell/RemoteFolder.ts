@@ -20,7 +20,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 const PORT_TIMEOUT_MS = 3_000;
 // With another way at hand nobody should wait: T3 Code just answered on the same computer.
-const PORT_TIMEOUT_WITH_WEB_ADDRESS_MS = 1_000;
+const PORT_TIMEOUT_WITH_OTHER_WAY_MS = 1_000;
 const SSH_CONFIG_TIMEOUT_MS = 5_000;
 
 // Another machine names the host, the user and the path, so each has a list of what may be in it.
@@ -295,8 +295,7 @@ const findSftpAddress = Effect.fn("RemoteFolder.findSftpAddress")(function* (
   // Linux's file managers run `ssh`, which takes the way over another host. WinSCP cannot.
   if (!(isLinux && place.viaOtherHost)) {
     const answers = yield* SshPortCheck;
-    const timeoutMs =
-      input.webAddress === undefined ? PORT_TIMEOUT_MS : PORT_TIMEOUT_WITH_WEB_ADDRESS_MS;
+    const timeoutMs = input.hasOtherWay === true ? PORT_TIMEOUT_WITH_OTHER_WAY_MS : PORT_TIMEOUT_MS;
     if (!(yield* answers(place.host, place.port, timeoutMs)))
       return { refused: "no-answer" } as const;
   }
@@ -306,7 +305,7 @@ const findSftpAddress = Effect.fn("RemoteFolder.findSftpAddress")(function* (
   return address === null ? ({ refused: "refused" } as const) : { address };
 });
 
-/** Opens a folder of another machine in a file window here: over SFTP, or else from T3 Code there. */
+/** Opens a folder of another machine in a file window here: from T3 Code there, or over SFTP. */
 export const openRemoteFolder = Effect.fn("RemoteFolder.open")(function* (
   input: DesktopRemoteFolderInput,
 ): Effect.fn.Return<
@@ -317,15 +316,16 @@ export const openRemoteFolder = Effect.fn("RemoteFolder.open")(function* (
   const { host, webAddress } = input;
   const fileManager = yield* findFileManager();
   if (fileManager.state !== "ready") return fileManager.state;
-  const sftp =
-    host === undefined
-      ? ({ refused: "no-answer" } as const)
-      : yield* findSftpAddress({ ...input, host });
-  let address = sftp.address ?? null;
-  if (address === null) {
-    if (webAddress === undefined) return sftp.refused ?? "refused";
-    address = webFolderUrl(webAddress, fileManager.webScheme);
-    if (address === null) return "refused";
+  let address: string;
+  if (webAddress !== undefined) {
+    const web = webFolderUrl(webAddress, fileManager.webScheme);
+    if (web === null) return "refused";
+    address = web;
+  } else {
+    if (host === undefined) return "no-answer";
+    const sftp = yield* findSftpAddress({ ...input, host });
+    if (sftp.address === undefined) return sftp.refused;
+    address = sftp.address;
   }
   const isLinux = (yield* HostProcess.Platform) === "linux";
   const started = yield* launch(fileManager.command, [...fileManager.args, address], isLinux);

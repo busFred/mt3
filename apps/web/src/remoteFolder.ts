@@ -1,7 +1,11 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { DesktopRemoteFileManager } from "@t3tools/contracts/ipc";
+import type {
+  DesktopRemoteFileManager,
+  DesktopRemoteFolderInput,
+  DesktopRemoteFolderResult,
+} from "@t3tools/contracts/ipc";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
@@ -25,6 +29,8 @@ const remoteFileManagerAtom = Atom.make((get): DesktopRemoteFileManager => {
   );
   return "none";
 }).pipe(Atom.keepAlive, Atom.withLabel("remote-file-manager"));
+
+type FolderPath = Pick<DesktopRemoteFolderInput, "path" | "isFile">;
 
 /** What keeps T3 Code on the other machine from handing out the folder itself, or null. */
 function useWebFolderObstacle(environmentId: EnvironmentId | null) {
@@ -91,19 +97,28 @@ export function useRemoteFolder(environmentId: EnvironmentId | null) {
     }
   };
 
-  const open = async (path: string, isFile: boolean) => {
-    const webAddress = await readWebAddress(path);
-    if (ssh === null && webAddress === null) return fail(noAnswer());
-    const result = await window.desktopBridge
-      ?.openRemoteFolder?.({
-        ...(ssh === null ? {} : { host: ssh.host }),
-        ...(ssh?.username === undefined ? {} : { username: ssh.username }),
-        ...(ssh?.port === undefined ? {} : { port: ssh.port }),
-        path,
-        isFile,
-        ...(webAddress === null ? {} : { webAddress }),
-      })
+  const openAt = (input: Omit<DesktopRemoteFolderInput, "path" | "isFile">, folder: FolderPath) =>
+    window.desktopBridge
+      ?.openRemoteFolder?.({ ...input, ...folder })
       .catch(() => "failed" as const);
+
+  const open = async (path: string, isFile: boolean) => {
+    const folder = { path, isFile };
+    let result: DesktopRemoteFolderResult | undefined = "no-answer";
+    if (ssh !== null) {
+      const { host, username, port } = ssh;
+      const place = {
+        host,
+        ...(username === undefined ? {} : { username }),
+        ...(port === undefined ? {} : { port }),
+      };
+      result = await openAt(obstacle === null ? { ...place, hasOtherWay: true } : place, folder);
+    }
+    // Asked for only now, so that a slow answer never holds up SSH and no key is made for nothing.
+    if (result === "no-answer" || result === "refused") {
+      const webAddress = await readWebAddress(path);
+      if (webAddress !== null) result = await openAt({ webAddress }, folder);
+    }
     switch (result) {
       case "opened":
         if (fileManager !== "ready") refresh();
