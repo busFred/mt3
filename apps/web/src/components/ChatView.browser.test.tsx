@@ -4141,6 +4141,7 @@ async function openUpdates(
   settings: Partial<ClientSettings> = {},
 ) {
   await page.viewport(1400, 900);
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
   await using stack = new AsyncDisposableStack();
   const thread = threadWithHistory(name, 1);
   stack.use(installFakeEnvironment([thread], { sessionUpdates: true }));
