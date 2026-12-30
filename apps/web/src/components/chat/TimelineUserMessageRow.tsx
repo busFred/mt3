@@ -94,6 +94,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { AnsweredCardButton } from "./AnsweredCard";
+import { isAgentsMessage } from "./agentTurnFolds";
 import { CarriedMessages } from "./CarriedMessages";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { MessagePinButton } from "./MessagePins";
@@ -737,7 +738,7 @@ function UserTimelineRow({
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
-  const folded = userMessage.attribution === "agent";
+  const folded = isAgentsMessage(row.message);
   const [expanded, setExpanded] = useTimelineRowState("agent-message", false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const canOpenThreads = use(SideThreadsOpenContext);
@@ -747,7 +748,9 @@ function UserTimelineRow({
   );
   const senderTitle = row.message.programName ?? (threadTitle || sender?.title?.trim());
   const senderLabel =
-    senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
+    userMessage.attribution === "t3code"
+      ? author
+      : senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
   const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
   const annotationImages = new Map(
@@ -1240,7 +1243,7 @@ function UserTimelineRow({
       className="group @container flex flex-col items-end gap-1"
       data-user-message-attribution={folded ? "agent" : undefined}
     >
-      {userMessage.attribution === "t3code" ? (
+      {userMessage.attribution === "t3code" && !folded ? (
         <p
           className="me-1 text-2xs text-muted-foreground/70"
           data-user-message-attribution="t3code"

@@ -1998,8 +1998,11 @@ vp test run apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts -t '
 **2026-12-29: turns only agents started are one gray box in the chat,** "Agents at work" with the number of
 messages, the last sentence and the time. It opens and closes in place. The owner's messages and their answers,
 questions, errors, what waits for the owner, a running turn and the last answer of every such stretch stay in
-view. A turn started by a finished command or a watched pull request is not in it. The grouping works on the
-finished rows (`agentTurnFolds.ts`), so upstream's own folds stay as they are. Only in the VS Code-like layout.
+view. "why messages liek this sent by agent still showed up … and not getting tucked in" (2026-12-30): what the
+app joins from helpers' results and agents' messages, and sends as "Sent by mt3", counts as agents' talk too, and
+folds to one line where it stands alone. A turn started by a finished command or a watched pull request is not in
+it. The grouping works on the finished rows (`agentTurnFolds.ts`), so upstream's own folds stay as they are. Only
+in the VS Code-like layout.
 Expect both to pass:
 
 ```bash
