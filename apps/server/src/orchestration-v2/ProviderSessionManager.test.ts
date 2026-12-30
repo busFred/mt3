@@ -1699,6 +1699,8 @@ it.effect("a new process waits until the old one of its session or chat has clos
     const superseded = yield* Deferred.make<void>();
     const scopeCloseReached = yield* Deferred.make<void>();
     const scopeCloseGate = yield* Deferred.make<void>();
+    const checking = yield* Deferred.make<void>();
+    const checked = yield* Deferred.make<void>();
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -1719,6 +1721,7 @@ it.effect("a new process waits until the old one of its session or chat has clos
       });
       const idle = yield* start("idle");
       const busy = yield* start("busy");
+      const late = yield* start("late");
       const turnEnds = yield* Deferred.make<void>();
       const turn = yield* manager
         .holdForTurnStart(
@@ -1732,17 +1735,23 @@ it.effect("a new process waits until the old one of its session or chat has clos
       yield* manager.open({ ...idle, providerSessionId: next });
       assert.equal((yield* Ref.get(state)).openCount, 2);
 
+      // The old process begins to close while this chat is asked for its background work.
+      const movingLate = yield* manager.sessionForTurn(late).pipe(Effect.forkChild);
+      yield* Deferred.await(checking);
       yield* Deferred.succeed(turnEnds, undefined);
       yield* Fiber.join(turn);
       yield* Deferred.await(scopeCloseReached);
+      yield* Deferred.succeed(checked, undefined);
       const moving = yield* manager.sessionForTurn(busy).pipe(Effect.forkChild);
       const reopening = yield* manager.open(idle).pipe(Effect.forkChild);
       yield* TestClock.adjust("1 second");
       assert.isUndefined(moving.pollUnsafe());
+      assert.isUndefined(movingLate.pollUnsafe());
       assert.equal((yield* Ref.get(state)).openCount, 2);
 
       yield* Deferred.succeed(scopeCloseGate, undefined);
       assert.equal(yield* Fiber.join(moving), next);
+      assert.equal(yield* Fiber.join(movingLate), next);
       yield* Fiber.join(reopening);
       assert.equal((yield* Ref.get(state)).openCount, 3);
     }).pipe(
@@ -1764,7 +1773,15 @@ it.effect("a new process waits until the old one of its session or chat has clos
           hangSessionScopeClose: true,
           scopeCloseReached,
           scopeCloseGate,
-          hasPendingBackgroundWorkForThread: Effect.succeed(false),
+          runtime: {
+            hasPendingBackgroundWorkForThread: ({ nativeThreadRef }) =>
+              nativeThreadRef?.nativeId === "late"
+                ? Deferred.succeed(checking, undefined).pipe(
+                    Effect.andThen(Deferred.await(checked)),
+                    Effect.as(false),
+                  )
+                : Effect.succeed(false),
+          },
         }),
       ),
     );

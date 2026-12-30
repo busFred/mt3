@@ -1905,7 +1905,9 @@ export const layerWithOptions = (
 
       /** Sessions that left the live map while their process still ends. */
       const closing = new Map<string, LiveSessionEntry>();
-      // A new process must not take over conversations the old one can still write.
+      // A new process must not take over conversations the old one can still write. A
+      // shared process is killed within seconds, so a longer close likely hangs in other cleanup.
+      // After the limit the turn goes on: failing would block all its threads while that hangs.
       const awaitClosing = Effect.fnUntraced(function* (providerSessionId: ProviderSessionId) {
         const entry = closing.get(sessionKey(providerSessionId));
         if (entry === undefined) return;
@@ -4802,6 +4804,8 @@ export const layerWithOptions = (
                   handoffProviderThread: input.providerThread,
                 }),
               ),
+              // Detach finds nothing to unload if the old process began to close meanwhile.
+              Effect.tap(() => awaitClosing(input.providerSessionId)),
               // A second process must not take a conversation the old one may still write.
               Effect.catch((cause) =>
                 Effect.logWarning("orchestration-v2.driver-session.move-failed", {
