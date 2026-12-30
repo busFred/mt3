@@ -25,7 +25,7 @@ export function AgentTurnsTimelineRow({ row }: { readonly row: AgentTurnsRow }) 
       aria-expanded={row.expanded}
       data-scroll-anchor-ignore
       onClick={() => ctx.onToggleAgentTurns(row)}
-      className="sidebar-divider-ground flex w-full cursor-pointer items-center gap-2 border border-border px-2 py-1.5 text-start text-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="tool-row-ground flex w-full cursor-pointer items-center gap-2 border border-border px-2 py-1.5 text-start text-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <Chevron aria-hidden className="size-4 shrink-0 text-sidebar-muted-foreground" />
       <MessagesSquareIcon aria-hidden className="size-4 shrink-0 text-sidebar-muted-foreground" />

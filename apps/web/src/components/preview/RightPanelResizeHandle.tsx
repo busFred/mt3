@@ -28,7 +28,7 @@ export function RightPanelResizeHandle({
       aria-orientation={orientation}
       {...separatorProps}
       className={cn(
-        "group absolute z-40 touch-none select-none",
+        "group/handle absolute z-40 touch-none select-none",
         horizontal
           ? "inset-x-0 -top-1 h-2 cursor-row-resize outline-none pointer-coarse:-top-2 pointer-coarse:h-4"
           : "inset-y-0 left-0 w-2 cursor-col-resize",
@@ -41,8 +41,8 @@ export function RightPanelResizeHandle({
         className={cn(
           "pointer-events-none absolute bg-transparent transition-colors duration-150",
           horizontal
-            ? "inset-x-0 top-1/2 h-0.5 -translate-y-1/2 group-hover:bg-primary group-focus-visible:bg-primary group-active:bg-primary"
-            : "inset-y-0 left-0 w-px -translate-x-1/2 group-hover:bg-border group-focus-visible:bg-primary/60 group-active:bg-primary/60",
+            ? "inset-x-0 top-1/2 h-0.5 -translate-y-1/2 group-hover/handle:bg-primary group-focus-visible/handle:bg-primary group-active/handle:bg-primary"
+            : "inset-y-0 left-0 w-px -translate-x-1/2 group-hover/handle:bg-border group-focus-visible/handle:bg-primary/60 group-active/handle:bg-primary/60",
         )}
       />
     </div>

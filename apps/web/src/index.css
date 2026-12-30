@@ -3956,10 +3956,19 @@ code {
   );
 }
 
-/* Under the title row of the terminals and the session's title bar. */
+/* Under the title row of the terminals. */
 @utility sidebar-divider-ground {
   @apply sidebar-divider-ink;
   background-color: color-mix(in srgb, var(--sidebar), var(--sidebar-foreground) 18%);
+}
+
+/* The gray of the row of buttons above the message box, for a session's title bar and agents' talk. */
+@utility tool-row-ground {
+  @apply sidebar-divider-ink;
+  background-color: var(
+    --workbench-composer-bar-background,
+    color-mix(in srgb, var(--foreground) 5%, var(--background))
+  );
 }
 
 /* The clear strip left of an item under a session. */

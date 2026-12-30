@@ -216,7 +216,21 @@ async function checkSquareAndTheme(desk: Desk) {
     "The chat",
     "editor.background",
     desk.activePane().locator("header[data-chat-header]"),
+    (header) => ({ ...header, y: header.y + header.height + 2 }),
   );
+  const [title, tools] = [
+    (
+      await desk.paint(await desk.rect(desk.activePane().locator("header[data-chat-header]")))
+    ).most(),
+    (
+      await desk.paint(await desk.rect(desk.activePane().locator("[data-composer-format-bar]")))
+    ).most(),
+  ];
+  if (distance(title, tools) > 4)
+    await desk.problem(
+      "title bar has the gray of the tools",
+      `The title bar is ${hex(title)}, the row of buttons above the message box ${hex(tools)}.`,
+    );
   await painted("The tab in front", "tab.activeBackground", desk.tab("pin-3"));
   // The other tabs have the bar's color on purpose, not `tab.inactiveBackground`.
   await painted("Another tab", "titleBar.activeBackground", desk.tab("pin-2"));
