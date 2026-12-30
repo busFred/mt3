@@ -109,7 +109,7 @@ export const rangeText = (range: { low: FigureNumber; high: FigureNumber }, unit
   `${isCurrency(unit) ? unit : ""}${withMinus(range.low.text)} to ${withUnit(range.high.text, unit)}`;
 
 export const isNumeric = (text: string) => /^[-−+]?[\d,]*\.?\d+$/.test(text);
-export const xNumber = (text: string) => Number(text.replaceAll(",", "").replace("−", "-"));
+const xNumber = (text: string) => Number(text.replaceAll(",", "").replace("−", "-"));
 
 export const DASHES = [
   "",
@@ -152,7 +152,7 @@ export function mark(series: number, x: number, y: number, isFilled: boolean): F
 }
 
 /** Slanted lines cut to a box. A pattern would need an id, and those clash between figures. */
-export function hatch(box: FigureBox, slant: 1 | -1, step = 6): string {
+function hatch(box: FigureBox, slant: 1 | -1, step = 6): string {
   const { left, top, width, height } = box;
   const [right, bottom] = [left + width, top + height];
   const sums = slant === 1 ? [left + top, right + bottom] : [left - bottom, right - top];

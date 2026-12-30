@@ -111,7 +111,7 @@ export function drawReading(
   );
 }
 
-export const moved = (x: number, y: number, elements: ReadonlyArray<FigureElement>) =>
+const moved = (x: number, y: number, elements: ReadonlyArray<FigureElement>) =>
   element("g", { transform: `translate(${round(x)} ${round(y)})` }, ...elements);
 
 const movedArea = (area: FigureArea, dx: number, dy: number, name: string): FigureArea => ({
@@ -140,7 +140,7 @@ export interface LegendEntry {
   readonly width: number;
 }
 
-export function legendLines(
+function legendLines(
   entries: ReadonlyArray<LegendEntry>,
   width: number,
   measure: MeasureFigureText,

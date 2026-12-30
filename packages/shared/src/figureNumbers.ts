@@ -10,7 +10,7 @@ const shortNumber = (value: number) =>
   value.toLocaleString("en-US", { maximumSignificantDigits: 12, useGrouping: true });
 
 /** Round steps from below `min` to above `max`; `slack` is the room, in steps, kept at the ends. */
-export function linearSteps(min: number, max: number, count: number, slack = 0) {
+function linearSteps(min: number, max: number, count: number, slack = 0) {
   const span = max > min ? max - min : Math.abs(max) || 1;
   const rough = span / count;
   const power = 10 ** Math.floor(Math.log10(rough));
@@ -73,7 +73,7 @@ export function logTicks(min: number, max: number, count: number) {
 }
 
 /** The value below which this share of the sorted values lies, between two of them where needed. */
-export function quantile(sorted: ReadonlyArray<number>, share: number): number {
+function quantile(sorted: ReadonlyArray<number>, share: number): number {
   const at = (sorted.length - 1) * share;
   const below = Math.floor(at);
   const [low, high] = [sorted[below]!, sorted[Math.min(sorted.length - 1, below + 1)]!];
