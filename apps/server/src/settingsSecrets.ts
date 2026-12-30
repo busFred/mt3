@@ -26,6 +26,7 @@ import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
 import type { SettingsSecretCopySlot } from "@t3tools/contracts/settingsSecretCopy";
+import { canonicalAddress } from "@t3tools/shared/url";
 import {
   readSecretFieldValues,
   SOURCE_CONTROL_HOST_SECRET_FIELDS,
@@ -299,13 +300,7 @@ export function withoutRemovedSecretProviderReferences(
   };
 }
 
-/** A URL in the form two spellings of one address share: `URL` normalization, no trailing slash on the path. */
-const destination = (url: unknown) => {
-  if (typeof url !== "string" || !URL.canParse(url)) return url;
-  const parsed = new URL(url);
-  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-  return parsed.href;
-};
+const destination = (url: unknown) => (typeof url === "string" ? canonicalAddress(url) : url);
 
 /** Per provider driver, the config field holding a secret and the one naming where it is sent. */
 const providerSecretDestinations = new Map<string, readonly [secret: string, url: string]>([

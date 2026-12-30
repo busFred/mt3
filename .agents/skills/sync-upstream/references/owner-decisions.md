@@ -2081,16 +2081,21 @@ vp test run apps/web/src/components/sidebar/projectShelves.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
 ```
 
+<!-- list: Settings, usage and sound | A saved key can be copied to your other machines, after a red warning -->
+
 **2026-12-29: "Add server-to-server copy", "i would allow all and have a very obvious dangerous warning"**
 (asked in December, picked again on this day): a saved key of an account goes to the other machines with **Copy to
 machines**, under the key in the account's screen and under each secret in its Variables. The red warning asks
 first, and a key the other machine already has is replaced only after a second question. The button shows only
 while a connected machine that is linked with full access has the same agent account; one that runs there without
-saved settings gets them first. The key goes from server to server, never through the app. Expect a passing test:
+saved settings gets them first. A text model's key has the button too, for machines with the same text model at
+the same address. The key goes from server to server, never through the app. Expect a passing test:
 
 ```bash
-(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t "copies an account's saved key")
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t "saved key to another machine")
 ```
+
+<!-- list: Session list | Servers and the to-do list stand under every session, on every connected machine -->
 
 **2026-12-29: "Servers" and "To-do" stand under every session**, on every connected machine, whichever chat is
 open, as "Scheduled tasks" already did (asked in December, picked again on this day). Speed: one server list per

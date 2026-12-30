@@ -4331,3 +4331,57 @@ it("copies an account's saved key to another machine from Settings, adding the a
   await userEvent.click(question.getByRole("button", { name: "Cancel" }));
   expect(sent).toHaveLength(3);
 });
+
+it("copies a text model's saved key to another machine that has the same text model", async () => {
+  using _styles = appStyles();
+  await page.viewport(1100, 800);
+  const other = EnvironmentId.make("environment-render-keys");
+  const model = (baseUrl: string) => ({ kind: "openaiCompatible", label: "Titles", baseUrl });
+  const saved = { ...model("https://models.test/v1"), apiKey: "\u2022\u2022" };
+  using _environment = installFakeEnvironment([], {
+    linkedMachines: true,
+    settings: {
+      textGenerators: { titles: saved, elsewhere: { ...saved, label: "Elsewhere" } },
+    },
+    otherSettings: {
+      textGenerators: {
+        titles: model("https://models.test/v1/"),
+        elsewhere: model("https://another.test/v1"),
+      },
+    },
+  });
+  using _links = answerRpc(WS_METHODS.peerLinksNames, () =>
+    Effect.succeed({ links: [{ environmentId: other, label: "Other", access: "full-access" }] }),
+  );
+  const sent: SettingsSecretCopyInput[] = [];
+  using _copy = answerRpc(
+    WS_METHODS.settingsSecretsCopyToLinked,
+    (input: SettingsSecretCopyInput) => {
+      sent.push(input);
+      return Effect.succeed({ outcome: "copied" });
+    },
+  );
+  await using _other = await connectMachine(other, "Other");
+  const screen = (id: string) =>
+    settingsWindowLink({
+      page: "agents-accounts",
+      screens: [{ name: "text-model", item: screenItem(ENVIRONMENT_ID, id) }],
+    });
+  const item = encodeURIComponent(screenItem(ENVIRONMENT_ID, "titles"));
+  await using app = await openApp(`/settings-window/agents-accounts?screen=text-model:${item}`);
+
+  await userEvent.click(page.getByRole("button", { name: "Copy Titles to your other machines" }));
+  await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Copy key" }));
+  await vi.waitFor(() =>
+    expect(sent).toEqual([
+      {
+        targetEnvironmentId: other,
+        slot: { kind: "textGenerator", textGeneratorId: "titles", field: "apiKey" },
+      },
+    ]),
+  );
+
+  await app.router.navigate(screen("elsewhere"));
+  await expect.element(page.getByRole("heading", { name: "Elsewhere" })).toBeVisible();
+  expect(page.getByRole("button", { name: /to your other machines/ }).query()).toBeNull();
+});
