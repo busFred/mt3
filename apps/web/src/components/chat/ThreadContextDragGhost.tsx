@@ -1,7 +1,13 @@
 import { T } from "gt-react";
-import { AppWindowIcon, MessagesSquareIcon, SquareTerminalIcon } from "lucide-react";
+import {
+  AppWindowIcon,
+  FileChartColumnIcon,
+  MessagesSquareIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
 import { createPortal } from "react-dom";
 
+import type { PaneTab } from "~/chatPaneLayout.logic";
 import { textDirection } from "~/textDirection";
 
 import { cn } from "~/lib/utils";
@@ -12,6 +18,18 @@ import {
   TERMINAL_BAR_HEIGHT,
   useThreadContextDragGhost,
 } from "./threadContextDrag";
+
+const GHOST_ICON_CLASS_NAME = "size-4 shrink-0 text-secondary-label";
+
+/** Other tools go by their name: their icons would load with the app. */
+function GhostIcon({ tab }: { tab: PaneTab | null }) {
+  if (tab?.kind !== "tool") return <MessagesSquareIcon className={GHOST_ICON_CLASS_NAME} />;
+  if (tab.surfaceId.startsWith("update-page:"))
+    return <FileChartColumnIcon className={GHOST_ICON_CLASS_NAME} />;
+  return tab.surfaceId.startsWith("terminal:") ? (
+    <SquareTerminalIcon className={GHOST_ICON_CLASS_NAME} />
+  ) : null;
+}
 
 export function ThreadContextDragGhost() {
   const ghost = useThreadContextDragGhost();
@@ -64,7 +82,7 @@ export function ThreadContextDragGhost() {
         className="pointer-events-none fixed left-0 top-0 z-[100] flex max-w-72 items-center gap-2 rounded-lg border bg-popover px-3 py-2 text-sm shadow-lg"
         style={{ transform: `translate(${ghost.x + 12}px, ${ghost.y + 12}px)` }}
       >
-        <MessagesSquareIcon className="size-4 shrink-0 text-secondary-label" />
+        <GhostIcon tab={ghost.tab} />
         <span className="truncate" dir={textDirection(ghost.title)}>
           {ghost.title}
         </span>

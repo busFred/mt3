@@ -91,6 +91,7 @@ function PutAwayPages({
   readonly renderRow: (row: SessionUpdateRow) => React.ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
+  if (rows.length === 0) return null;
   return (
     <>
       <SectionBar

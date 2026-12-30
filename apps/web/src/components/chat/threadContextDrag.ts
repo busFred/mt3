@@ -50,6 +50,8 @@ export interface ThreadContextDragGhost {
   readonly y: number;
   readonly title: string;
   readonly count: number;
+  /** The dragged tab, or null for chats on their way to a message box. */
+  readonly tab: PaneTab | null;
   /** The window it is drawn in, which is the one under the pointer. */
   readonly view: Window;
   /** The spot that gives a dragged tab its own window; null when the tab cannot have one. */
@@ -367,6 +369,7 @@ function moveDrag(
   setGhost({
     x: point.x,
     y: point.y,
+    tab,
     view: point.view,
     newWindowSpot,
     terminalBar,
@@ -474,6 +477,7 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
         setGhost({
           x: point.x,
           y: point.y,
+          tab: target,
           view: source,
           newWindowSpot: spot,
           terminalBar: null,
