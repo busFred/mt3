@@ -2081,6 +2081,8 @@ vp test run apps/web/src/components/sidebar/projectShelves.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
 ```
 
+<!-- list: Settings, usage and sound | A changed account setting never stops running work; only chats that are still working wait with it -->
+
 **2026-12-29: "i guess a lot of settings don't need to stop the whole session; and perhaps quite a few can get away
 with reload skills or plugins..."** A changed account setting never cuts a running turn or its background work. Name,
 color, usage access and "Compact idle threads" apply at once; every other setting waits until the running work has

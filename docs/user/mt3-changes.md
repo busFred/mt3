@@ -183,6 +183,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Shortcuts are those of VS Code, and your own come first
 - A project is one row for all machines wherever you pick one
 - Issues and pull requests can be filtered by repository
+- A changed account setting never stops running work; only chats that are still working wait with it
 
 ## The program itself
 
