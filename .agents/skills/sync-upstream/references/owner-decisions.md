@@ -2092,6 +2092,34 @@ vp test run apps/web/src/components/sidebar/projectShelves.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'VS Code project folder')
 ```
 
+<!-- list: Settings, usage and sound | A saved key can be copied to your other machines, after a red warning -->
+
+**2026-12-29: "Add server-to-server copy", "i would allow all and have a very obvious dangerous warning"**
+(asked in December, picked again on this day): a saved key of an account goes to the other machines with **Copy to
+machines**, under the key in the account's screen and under each secret in its Variables. The red warning asks
+first, and a key the other machine already has is replaced only after a second question. The button shows only
+while a connected machine that is linked with full access has the same agent account; one that runs there without
+saved settings gets them first. A text model's key has the button too, for machines with the same text model at
+the same address. The key goes from server to server, never through the app. Expect a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t "saved key to another machine")
+```
+
+<!-- list: Session list | Servers and the to-do list stand under every session, on every connected machine -->
+
+**2026-12-29: "Servers" and "To-do" stand under every session**, on every connected machine, whichever chat is
+open, as "Scheduled tasks" already did (asked in December, picked again on this day). Speed: one server list per
+connected machine that has a session in the list, never one per session, and a machine answers only when its list
+changes. The row of a session says how many steps are done (`todoProgress`, left out without a list); the texts of
+the steps are read only when "To-do" is opened. An older server still shows its list after the session was open
+once. Expect passing tests:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'on another machine that was never opened')
+(cd apps/server && vp test run src/orchestration-v2/ProjectionStore.test.ts -t 'latest to-do list')
+```
+
 <!-- list: Settings, usage and sound | A changed account setting never stops running work; only chats that are still working wait with it -->
 
 **2026-12-29: "i guess a lot of settings don't need to stop the whole session; and perhaps quite a few can get away
@@ -2102,7 +2130,7 @@ message on, also when another chat still works in the old one. Removing or switc
 changed in its vault still stop at once, and the chat then says "A setting of this account was changed". Upstream lets
 only the model list wait. Expect passing tests:
 
-````bash
+```bash
 (cd apps/server && vp test run src/provider/ProviderInstanceRegistry.test.ts -t 'running work')
 (cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed|closes the running session')
 (cd apps/server && vp test run stories/ProviderSessions.story.ts -t 'changed account setting')
@@ -2148,4 +2176,3 @@ vp test run apps/server/src/sessionUpdates/SessionUpdateService.test.ts -t 'arch
 ```
 
 When the owner decides something new like this, add it here in the same commit.
-````

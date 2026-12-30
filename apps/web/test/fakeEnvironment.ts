@@ -5,6 +5,8 @@ import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
   EnvironmentId,
   MessageId,
+  NodeId,
+  PlanId,
   ProjectId,
   RunId,
   ThreadId,
@@ -22,6 +24,7 @@ import {
   OrchestrationV2DispatchCommandError,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
+  type OrchestrationV2PlanStep,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
@@ -145,11 +148,18 @@ const makeServerConfig = (
   keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
 });
 let baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
+let otherSettings: ServerConfig["settings"] | undefined;
 // A server only leaves threads out of the shell when it serves their families.
-const serverConfig = (): ServerConfig =>
-  threads.some((thread) => thread.olderSettled)
-    ? { ...baseServerConfig, shellThreadFamilies: true }
-    : baseServerConfig;
+const serverConfig = (environmentId: EnvironmentId): ServerConfig => ({
+  ...baseServerConfig,
+  ...(environmentId !== ENVIRONMENT_ID && otherSettings
+    ? {
+        settings: otherSettings,
+        environment: { ...baseServerConfig.environment, environmentId, label: "Other" },
+      }
+    : {}),
+  ...(threads.some((thread) => thread.olderSettled) ? { shellThreadFamilies: true } : {}),
+});
 
 const project: OrchestrationProjectShell = {
   id: PROJECT_ID,
@@ -261,6 +271,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** The agent's to-do list, counted on the thread's row. */
+  readonly todo?: ReadonlyArray<OrchestrationV2PlanStep>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -307,6 +319,14 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
+    ...(thread.todo === undefined
+      ? {}
+      : {
+          todoProgress: {
+            done: thread.todo.filter((step) => step.status === "completed").length,
+            total: thread.todo.length,
+          },
+        }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
     ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
@@ -386,7 +406,19 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
-    plans: [],
+    plans: thread.todo
+      ? [
+          {
+            id: PlanId.make(`${thread.id}-todo`),
+            threadId: thread.id,
+            runId: thread.runs.at(-1)?.id ?? null,
+            nodeId: NodeId.make(`${thread.id}-todo`),
+            status: "active",
+            kind: "todo_list",
+            steps: [...thread.todo],
+          },
+        ]
+      : [],
     turnItems: [...thread.items],
     checkpointScopes: [],
     checkpoints: [],
@@ -414,10 +446,10 @@ let pendingDispatches: Array<{
   readonly reply: Deferred.Deferred<never, OrchestrationV2DispatchCommandError>;
 }> = [];
 let sequence = 1;
-const configSnapshot = () => ({
+const configSnapshot = (environmentId: EnvironmentId) => ({
   version: 1 as const,
   type: "snapshot" as const,
-  config: serverConfig(),
+  config: serverConfig(environmentId),
 });
 const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
   kind: "snapshot",
@@ -430,18 +462,18 @@ const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
   },
 });
 const publishSnapshots = () => {
-  for (const subscriber of configSubscribers) {
-    Effect.runSync(Queue.offer(subscriber, configSnapshot()));
+  for (const [subscriber, environmentId] of configSubscribers) {
+    Effect.runSync(Queue.offer(subscriber, configSnapshot(environmentId)));
   }
   if (shellSubscriber !== null) {
     sequence += 1;
     Effect.runSync(Queue.offerAll(shellSubscriber, [shellSnapshot(), { kind: "synchronized" }]));
   }
 };
-const configSubscribers = new Set<Queue.Queue<ReturnType<typeof configSnapshot>>>();
-const subscribeConfig = () =>
-  subscribe([configSnapshot()], (queue) => {
-    configSubscribers.add(queue);
+const configSubscribers = new Map<Queue.Queue<ReturnType<typeof configSnapshot>>, EnvironmentId>();
+const subscribeConfig = (environmentId: EnvironmentId) =>
+  subscribe([configSnapshot(environmentId)], (queue) => {
+    configSubscribers.set(queue, environmentId);
     return () => {
       configSubscribers.delete(queue);
     };
@@ -545,7 +577,7 @@ const handlers: Record<string, RpcHandler> = {
         if (vcsStatusSubscriber === queue) vcsStatusSubscriber = null;
       };
     }),
-  [WS_METHODS.subscribeServerConfig]: subscribeConfig,
+  [WS_METHODS.subscribeServerConfig]: (_input, environmentId) => subscribeConfig(environmentId),
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
@@ -562,15 +594,16 @@ const clientOf = (environmentId: EnvironmentId) =>
 let dropped = Deferred.makeUnsafe<never, ConnectionAttemptError>();
 let isDown = false;
 
-const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
-  initialConfig: Effect.sync(serverConfig),
-  subscribeServerConfig: subscribeConfig,
+const sessionOf = (environmentId: EnvironmentId): EnvironmentConnectionLease["session"] => ({
+  client: clientOf(environmentId),
+  initialConfig: Effect.sync(() => serverConfig(environmentId)),
+  subscribeServerConfig: () => subscribeConfig(environmentId),
   ready: Effect.void,
   probe: Effect.void,
   inboundFrames: Effect.succeed(0),
   awaitingReply: Effect.succeed(false),
   closed: Effect.suspend(() => Deferred.await(dropped)),
-};
+});
 
 /**
  * Stands in for client-runtime's ConnectionDriver: every connection opens the session above, so
@@ -582,7 +615,7 @@ export const fakeDriver = {
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
     // Like the real driver, a connection is not up until its session is ready.
-    Effect.suspend(() => (isDown ? Effect.never : session.ready)).pipe(
+    Effect.suspend(() => (isDown ? Effect.never : Effect.void)).pipe(
       Effect.as({
         prepared: {
           environmentId: entry.target.environmentId,
@@ -592,7 +625,7 @@ export const fakeDriver = {
           httpAuthorization: null,
           target: entry.target,
         },
-        session: { ...session, client: clientOf(entry.target.environmentId) },
+        session: sessionOf(entry.target.environmentId),
         refusedRouteIds: [],
       }),
     ),
@@ -626,6 +659,10 @@ export function installFakeEnvironment(
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
+    /** The settings of every machine but the first, when they differ. */
+    readonly otherSettings?: Record<string, unknown>;
+    /** Lets machines link to each other and copy saved keys over a link. */
+    readonly linkedMachines?: boolean;
     readonly scratchWorkspaceRoot?: string;
     /** Hosts browser tabs on the server, so a client without the desktop app syncs them. */
     readonly serverBrowser?: boolean;
@@ -654,6 +691,7 @@ export function installFakeEnvironment(
       ...config.environment,
       capabilities: {
         ...config.environment.capabilities,
+        ...(options?.linkedMachines ? { peerLinks: true, peerSettingsSecretCopy: true } : {}),
         ...(options?.serverBrowser ? { serverBrowser: true } : {}),
         ...(options?.everywhereSettings ? { everywhereSettings: true } : {}),
         ...(options?.agentFiles ? { agentFiles: true } : {}),
@@ -663,6 +701,8 @@ export function installFakeEnvironment(
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
+  otherSettings =
+    options?.otherSettings && makeServerConfig([], false, options.otherSettings).settings;
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
@@ -698,6 +738,7 @@ export function installFakeEnvironment(
       globalThis.fetch = realFetch;
       threads = [];
       baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
+      otherSettings = undefined;
       dispatched = [];
       acceptCommands = false;
       projects = [project];

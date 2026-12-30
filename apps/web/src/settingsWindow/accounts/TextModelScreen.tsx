@@ -30,6 +30,7 @@ import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
 import { screenItem } from "./accountRef";
+import { CopyTextModelKeyButton } from "./CopyKeyButton";
 import { useAccountsOnMachine } from "./useAccount";
 
 const decodeTextModel = Schema.decodeUnknownOption(TextGeneratorConfig);
@@ -201,20 +202,32 @@ function TextModelForm({
             name={gt`Key`}
             help={asksAddress ? gt`Only if the service needs one.` : undefined}
             control={
-              <SecretSourceInput
-                size="sm"
-                aria-label={gt`Key`}
-                value={key}
-                configured={storedKey !== ""}
-                sources={secretSources}
-                environmentId={environmentId}
-                onChange={(event) => {
-                  setKey(event.currentTarget.value);
-                  setProblem(null);
-                }}
-                onSecretChange={(secret) => setKey(secret ?? "")}
-                onValidityChange={setKeyValid}
-              />
+              <div className="flex min-w-0 flex-col gap-2">
+                <SecretSourceInput
+                  size="sm"
+                  aria-label={gt`Key`}
+                  value={key}
+                  configured={storedKey !== ""}
+                  sources={secretSources}
+                  environmentId={environmentId}
+                  onChange={(event) => {
+                    setKey(event.currentTarget.value);
+                    setProblem(null);
+                  }}
+                  onSecretChange={(secret) => setKey(secret ?? "")}
+                  onValidityChange={setKeyValid}
+                />
+                {saved && storedKey !== "" ? (
+                  <div className="empty:hidden">
+                    <CopyTextModelKeyButton
+                      environmentId={environmentId}
+                      id={saved.id}
+                      baseUrl={saved.config.baseUrl}
+                      label={textGeneratorDisplayName(saved.config, m)}
+                    />
+                  </div>
+                ) : null}
+              </div>
             }
           />
           <Row

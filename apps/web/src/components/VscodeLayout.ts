@@ -8,7 +8,6 @@ export {
   SidebarSessionControls,
   SidebarSessionFamily,
 } from "./sidebar/SidebarSessionChildren";
-export { sessionScopeKey } from "./sidebar/sidebarSessionChildren.logic";
 export { ChatPages, PageDropSpot } from "./updatePage/ChatPages";
 export { ChatUpdatesButton } from "./updatePage/ChatUpdates";
 export { FrameBarHandle } from "./frameBar/FrameBarHandle";

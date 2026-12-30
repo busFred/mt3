@@ -1572,16 +1572,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? null
       : (sessionChildren?.sessionByChild.get(scopedThreadKey(routeThreadRef)) ??
         scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads)));
-  const sessionServerEnvironmentId = routeThreadRef?.environmentId ?? null;
-  // The chat already loaded the open session's detail; any other row's tasks would cost a load.
+  // The chat already loaded the open session's detail; any other row's steps would cost a load.
   const sessionTasksKey =
     routeTarget?.kind === "server" && routeThreadKey === routeRowThreadKey ? routeThreadKey : null;
   const sessionItemKeys = useAtomValue(
-    layout
-      ? layout.sessionItemKeysAtom(
-          layout.sessionScopeKey(sessionServerEnvironmentId, sessionTasksKey),
-        )
-      : NO_SESSION_DATA,
+    layout ? layout.sessionItemKeysAtom(sessionTasksKey ?? "") : NO_SESSION_DATA,
   );
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
@@ -4854,11 +4849,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       dragState === null || isContextDrag
                         ? undefined
                         : groupOutlines.get(dragState.activeKey);
-                    const hasItems = (threadKey: string) =>
-                      placement.sectionsByOwner.has(threadKey) ||
-                      !!sessionChildren?.childrenBySession.get(threadKey)?.length ||
-                      !!sessionTasks?.get(threadKey)?.length ||
-                      sessionItemKeys?.has(threadKey) === true;
+                    const hasItems = (thread: EnvironmentThreadShell) => {
+                      const threadKey = threadShellKey(thread);
+                      return (
+                        thread.source.todoProgress !== undefined ||
+                        placement.sectionsByOwner.has(threadKey) ||
+                        !!sessionChildren?.childrenBySession.get(threadKey)?.length ||
+                        !!sessionTasks?.get(threadKey)?.length ||
+                        sessionItemKeys?.has(threadKey) === true
+                      );
+                    };
                     const renderThreadRow = (
                       thread: EnvironmentThreadShell,
                       section: SidebarSection,
@@ -4886,7 +4886,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const children = sessionChildren?.childrenBySession.get(threadKey);
                       const tasks = sessionTasks?.get(threadKey);
                       const sections = placement.sectionsByOwner.get(threadKey);
-                      const hasSessionItems = hasItems(threadKey);
+                      const hasSessionItems = hasItems(thread);
                       const holdsRouteThread = routeHome?.owner === threadKey;
                       return (
                         <MemoSortableThreadRow
@@ -4985,9 +4985,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           sessionProviderEntries={
                             hasSessionItems ? providerEntriesByEnvironment : undefined
-                          }
-                          sessionServerEnvironmentId={
-                            hasSessionItems ? sessionServerEnvironmentId : null
                           }
                           revealRef={active || holdsRouteThread ? revealActiveRow : undefined}
                           isRouteThread={routeThreadKey === threadKey}
@@ -5303,8 +5300,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                       [...folder.threads, ...folder.hiddenThreads],
                                       placement.sectionsByOwner,
                                     )
-                                      .map(threadShellKey)
                                       .filter(hasItems)
+                                      .map(threadShellKey)
                                   : undefined
                               }
                             />,

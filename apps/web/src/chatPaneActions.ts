@@ -1774,7 +1774,7 @@ async function shrinkChatTab(anyRouter: AnyRouter, pane: ChatPane, target: Threa
 }
 
 /** Closes a chat tab. One the user closed can be reopened; a missing thread's cannot. */
-export async function closeChatTab(
+async function closeChatTab(
   anyRouter: AnyRouter,
   pane: ChatPane,
   target: ThreadRouteTarget,

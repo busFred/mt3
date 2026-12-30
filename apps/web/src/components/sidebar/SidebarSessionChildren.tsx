@@ -16,8 +16,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -109,8 +110,6 @@ import {
   sameSessionBrowserTab,
   sameSessionServer,
   sameSessionTaskStep,
-  parseSessionScopeKey,
-  sessionScopeKey,
   type SessionBrowserTab,
   type SessionServer,
   type SessionTaskStep,
@@ -165,21 +164,25 @@ const sessionBrowserTabsAtom = Atom.make((get) =>
     sameSessionBrowserTab,
   ),
 );
-// Port discovery scans the machine while subscribed, so the sidebar follows one environment.
-const sessionServersAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) => {
+// A machine looks for servers only while someone follows it, so the list follows those with a
+// session in it: one subscription each, however many sessions, and an answer only on a change.
+const sessionServersAtom = Atom.make((get) => {
+  const { sessionByChild, sessionEnvironmentIds } = get(sessionChildrenAtom);
+  const serversBySession = new Map<string, SessionServer[]>();
+  for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
+    if (!sessionEnvironmentIds.has(environmentId)) continue;
     const result = get(previewEnvironment.discoveredServers({ environmentId, input: {} }));
-    return reuseUnchangedLists(
-      Option.getOrUndefined(get.self<ReadonlyMap<string, readonly SessionServer[]>>()),
-      deriveSessionServers(
-        environmentId,
-        AsyncResult.getOrElse(result, () => null)?.servers ?? [],
-        get(sessionChildrenAtom).sessionByChild,
-      ),
-      sameSessionServer,
-    );
-  }),
-);
+    const servers = AsyncResult.getOrElse(result, () => null)?.servers ?? [];
+    for (const [key, list] of deriveSessionServers(environmentId, servers, sessionByChild)) {
+      serversBySession.set(key, [...(serversBySession.get(key) ?? []), ...list]);
+    }
+  }
+  return reuseUnchangedLists(
+    Option.getOrUndefined(get.self<ReadonlyMap<string, readonly SessionServer[]>>()),
+    serversBySession,
+    sameSessionServer,
+  );
+});
 // Read only for a thread whose detail is already loaded; reading loads it.
 const sessionTaskStepsAtom = Atom.family((threadKey: string) => {
   const ref = parseScopedThreadKey(threadKey);
@@ -197,8 +200,8 @@ const sessionTaskStepsAtom = Atom.family((threadKey: string) => {
   });
 });
 /**
- * How many tasks each session had while it was open. Only an open session's list is loaded, so
- * without this its arrow would leave with the click that opens another session.
+ * How many tasks each session had while it was open, for servers that do not say it with the
+ * session: its arrow would leave with the click that opens another session.
  */
 const seenTaskCountsAtom = Atom.make<ReadonlyMap<string, number>>(new Map()).pipe(Atom.keepAlive);
 /** Finished helpers come only with the family of an open session; the server names who has some. */
@@ -217,20 +220,14 @@ const reuseSameKeys = (
     ? previous
     : next;
 const NO_ITEMS: readonly never[] = [];
-const noItemsAtom = Atom.make(NO_ITEMS);
 const noTaskStepsAtom = Atom.make(null);
 // Each row reads its own lists, so a changed tab title or task re-renders only that row.
 const sessionBrowserTabsForAtom = Atom.family((sessionKey: string) =>
   Atom.make((get) => get(sessionBrowserTabsAtom).get(sessionKey) ?? NO_ITEMS),
 );
-const sessionServersForAtom = Atom.family((scope: string) => {
-  const [environmentId, sessionKey] = parseSessionScopeKey(scope);
-  return Atom.make((get) =>
-    environmentId && sessionKey
-      ? (get(sessionServersAtom(EnvironmentId.make(environmentId))).get(sessionKey) ?? NO_ITEMS)
-      : NO_ITEMS,
-  );
-});
+const sessionServersForAtom = Atom.family((sessionKey: string) =>
+  Atom.make((get) => get(sessionServersAtom).get(sessionKey) ?? NO_ITEMS),
+);
 // Its own atom, so that a page that changes in some session does not read the other lists again.
 const sessionsWithUpdatesAtom = Atom.make((get): ReadonlySet<string> => {
   const keys = new Set<string>();
@@ -242,20 +239,15 @@ const sessionsWithUpdatesAtom = Atom.make((get): ReadonlySet<string> => {
   return reuseSameKeys(Option.getOrUndefined(get.self<ReadonlySet<string>>()), keys);
 });
 /**
- * The sessions with browser tabs, servers, tasks, helpers or update pages, keyed by the environment whose servers are
- * followed and the session whose detail is loaded. It changes only as a session gains or loses
- * items, so the sidebar knows which rows get controls without following their contents.
+ * The sessions with browser tabs, servers, tasks, helpers or update pages, keyed by the session
+ * whose detail is loaded, or "". It changes only as a session gains or loses items, so the
+ * sidebar knows which rows get controls without following their contents.
  */
-export const sessionItemKeysAtom = Atom.family((scope: string) => {
-  const [environmentId, taskSessionKey] = parseSessionScopeKey(scope);
-  return Atom.make((get): ReadonlySet<string> => {
+export const sessionItemKeysAtom = Atom.family((taskSessionKey: string) =>
+  Atom.make((get): ReadonlySet<string> => {
     const keys = new Set(get(sessionsWithUpdatesAtom));
     for (const key of get(sessionBrowserTabsAtom).keys()) keys.add(key);
-    if (environmentId) {
-      for (const key of get(sessionServersAtom(EnvironmentId.make(environmentId))).keys()) {
-        keys.add(key);
-      }
-    }
+    for (const key of get(sessionServersAtom).keys()) keys.add(key);
     for (const key of get(seenTaskCountsAtom).keys()) keys.add(key);
     for (const connected of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
       for (const threadId of get(threadsWithSubagentsAtom(connected))) {
@@ -266,8 +258,8 @@ export const sessionItemKeysAtom = Atom.family((scope: string) => {
       keys.add(taskSessionKey);
     }
     return reuseSameKeys(Option.getOrUndefined(get.self<ReadonlySet<string>>()), keys);
-  });
-});
+  }),
+);
 const disabledSessionChildrenAtom = Atom.make(null);
 
 function useSidebarSessionFamily(sessionKey: string | null) {
@@ -279,6 +271,8 @@ function useSidebarSessionFamily(sessionKey: string | null) {
   );
 }
 
+type TodoProgress = NonNullable<OrchestrationV2ThreadShell["todoProgress"]>;
+
 export type SidebarSessionChildrenProps = {
   sessionKey: string;
   threads: readonly EnvironmentThreadShell[];
@@ -286,6 +280,8 @@ export type SidebarSessionChildrenProps = {
   browserTabs: readonly SessionBrowserTab[];
   servers: readonly SessionServer[];
   taskSteps: readonly SessionTaskStep[];
+  /** How far the to-do list is, known before its steps are read. */
+  todoProgress: TodoProgress | undefined;
   activeChildKey: string | null;
   // The open session's family is already mounted; any other session mounts it while expanded.
   familyMounted: boolean;
@@ -329,8 +325,6 @@ export type SidebarSessionControlsProps = Omit<
   SidebarSessionChildrenProps,
   "browserTabs" | "servers" | "taskSteps" | "isGroupOpen" | "onToggleGroup"
 > & {
-  /** The environment whose servers the sidebar follows: the open session's. */
-  serverEnvironmentId: EnvironmentId | null;
   /** Set on the open session's row, whose detail the chat already loaded. */
   tasksLoaded: boolean;
   /** The arrow stands on the open session's blue. */
@@ -340,19 +334,21 @@ export type SidebarSessionControlsProps = Omit<
 export function SidebarSessionControls(props: SidebarSessionControlsProps) {
   const gt = useGT();
   const browserTabs = useAtomValue(sessionBrowserTabsForAtom(props.sessionKey));
-  const servers = useAtomValue(
-    props.serverEnvironmentId
-      ? sessionServersForAtom(sessionScopeKey(props.serverEnvironmentId, props.sessionKey))
-      : noItemsAtom,
-  );
+  const servers = useAtomValue(sessionServersForAtom(props.sessionKey));
   // Only the user opens a session: a chat that is shown or asks for something never does.
   const choice = useSessionChoice(props.sessionKey);
   const chatsExpanded = choice.open;
+  const isGroupOpen = (group: string) =>
+    choice.groups[group] ??
+    (group.startsWith(LABELLED_SECTION_PREFIX) && !group.endsWith(SETTLED_SUFFIX));
   const seenTasks = useAtomValue(seenTaskCountsAtom).get(props.sessionKey) ?? 0;
+  const saidTasks = props.todoProgress?.total ?? 0;
+  // The steps come with the whole chat, so a count the server gave waits for the user to ask.
+  const readsSteps =
+    props.tasksLoaded ||
+    (chatsExpanded && (saidTasks > 0 ? isGroupOpen(TODO_GROUP) : seenTasks > 0));
   const loadedSteps = useAtomValue(
-    props.tasksLoaded || (chatsExpanded && seenTasks > 0)
-      ? sessionTaskStepsAtom(props.sessionKey)
-      : noTaskStepsAtom,
+    readsSteps ? sessionTaskStepsAtom(props.sessionKey) : noTaskStepsAtom,
   );
   const taskSteps = loadedSteps ?? NO_ITEMS;
   const updateCount = useAtomValue(sessionUpdateRowsAtom(props.sessionKey), countListed);
@@ -363,10 +359,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
     props.tasks.length +
     browserTabs.length +
     servers.length +
-    (loadedSteps?.length ?? seenTasks);
-  const isGroupOpen = (group: string) =>
-    choice.groups[group] ??
-    (group.startsWith(LABELLED_SECTION_PREFIX) && !group.endsWith(SETTLED_SUFFIX));
+    (loadedSteps?.length ?? (saidTasks || seenTasks));
   // Finished helpers are counted once the session is open.
   const chatsLabel =
     nestedCount === 0
@@ -415,6 +408,7 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
             browserTabs={browserTabs}
             servers={servers}
             taskSteps={taskSteps}
+            todoProgress={loadedSteps === null ? props.todoProgress : progressOf(loadedSteps)}
             isGroupOpen={isGroupOpen}
             onToggleGroup={(group) => choice.setGroupOpen(group, !isGroupOpen(group))}
           />
@@ -426,12 +420,17 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
 
 const countListed = (rows: readonly SessionUpdateRow[]) =>
   rows.filter((row) => !row.isArchived).length;
+const progressOf = (steps: readonly SessionTaskStep[]): TodoProgress => ({
+  done: steps.filter((step) => step.status === "completed").length,
+  total: steps.length,
+});
 const countTasks = (steps: readonly unknown[] | null) => steps?.length ?? null;
 
 const PAGE_SIZE = 50;
 
 const LABELLED_SECTION_PREFIX = "section:";
 const SETTLED_SUFFIX = ":settled";
+const TODO_GROUP = "tasks";
 const labelledSectionId = (name: string) => `${LABELLED_SECTION_PREFIX}${name}`;
 
 const threadRowKey = (thread: EnvironmentThreadShell) =>
@@ -802,6 +801,8 @@ function SessionSection<A>(props: {
   icon: LucideIcon;
   label: string;
   items: readonly A[];
+  /** Shows the heading before its rows are read. */
+  hasUnreadItems?: boolean | undefined;
   settledItems?: readonly A[];
   badge?: string | undefined;
   badgeClassName?: string | undefined;
@@ -819,7 +820,7 @@ function SessionSection<A>(props: {
 }) {
   const { icon: Icon, sectionKey, items, settledItems = NO_ITEMS, expanded } = props;
   const { revealKey = null, settledOpen } = props;
-  if (items.length + settledItems.length === 0) return null;
+  if (items.length + settledItems.length === 0 && !props.hasUnreadItems) return null;
   const settledKey = `${sectionKey}:settled`;
   const count = props.badge ?? (items.length > 0 ? items.length : null);
   return (
@@ -980,7 +981,7 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
     onToggleSettled: () => props.onToggleGroup(id + SETTLED_SUFFIX),
   });
   const { sideChats, subagents } = groupSessionThreads(props.threads);
-  const doneSteps = props.taskSteps.filter((step) => step.status === "completed").length;
+  const { done, total } = props.todoProgress ?? { done: 0, total: 0 };
   return (
     <div className="ms-2.75 mb-px min-w-0 border-s border-sidebar-border text-sm leading-4.5 text-sidebar-foreground">
       <ul>
@@ -1085,14 +1086,13 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
           }}
         />
         <SessionSection
-          {...sectionProps("tasks")}
+          {...sectionProps(TODO_GROUP)}
           icon={ListTodoIcon}
           label={gt`To-do`}
           items={props.taskSteps}
-          badge={`${doneSteps}/${props.taskSteps.length}`}
-          badgeClassName={
-            doneSteps === props.taskSteps.length ? "text-success-foreground" : undefined
-          }
+          hasUnreadItems={total > 0}
+          badge={`${done}/${total}`}
+          badgeClassName={done === total ? "text-success-foreground" : undefined}
           itemKey={(step) => step.id}
           renderItem={(step, groupKey) => (
             <SessionItemRow
