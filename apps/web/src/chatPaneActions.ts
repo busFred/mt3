@@ -575,7 +575,7 @@ export function closeUpdatePageInChats(threadRef: ScopedThreadRef, pageId: strin
 }
 
 /** The pages beside a chat, for the window that shows it. */
-export const chatPagesIn = (windowId: number, threadRef: ScopedThreadRef): PageColumn | null =>
+const chatPagesIn = (windowId: number, threadRef: ScopedThreadRef): PageColumn | null =>
   readChatPages(useChatPaneStore.getState(), windowId, threadRef);
 
 /** Makes a page of a chat's column a tab of `paneId`, ready to be moved from there. */
@@ -626,7 +626,7 @@ export function dropPageInChat(tab: ToolTab, windowId: number, index: number | u
 }
 
 /** Opens an update page in a tab in `windowId`, or shows the one the window's space has. */
-export function openUpdatePageTab(
+function openUpdatePageTab(
   threadRef: ScopedThreadRef,
   page: OpenedPage,
   mode: UpdatePageOpenMode,

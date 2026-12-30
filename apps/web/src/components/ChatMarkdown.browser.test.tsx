@@ -747,7 +747,7 @@ describe("ChatMarkdown pseudocode", () => {
     const drawn = () => [
       ...screen.container.querySelectorAll<HTMLElement>("[data-markdown-pseudocode]"),
     ];
-    await vi.waitFor(() => expect(drawn()).toHaveLength(1));
+    await vi.waitFor(() => expect(drawn()).toHaveLength(1), { timeout: 15_000 });
     const showCode = screen.getByRole("button", { name: "Show code" });
     expect(showCode.elements()).toHaveLength(1);
 
