@@ -141,6 +141,7 @@ import {
   trailChildOf,
   expandHostHomePath,
 } from "./filePath";
+import { PageColumnsSlotContext } from "~/components/pageColumns/usePageColumns";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { markdownPieces } from "./markdownPieces";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
@@ -1809,6 +1810,7 @@ function FilePreviewPanelContent({
   const [selectedFiles, setSelectedFiles] = useState<readonly string[]>([]);
   const [savingFiles, setSavingFiles] = useState<readonly string[] | null>(null);
   const [documentActionsSlot, setDocumentActionsSlot] = useState<HTMLElement | null>(null);
+  const [columnsSlot, setColumnsSlot] = useState<HTMLElement | null>(null);
   const showExplorer = shouldShowFileExplorer({
     relativePath: previewPath,
     explorerOpen,
@@ -2264,6 +2266,8 @@ function FilePreviewPanelContent({
       ),
     });
   }
+  // A rendered Markdown file puts its columns button here.
+  toolbarItems.push({ id: "columns", slotRef: setColumnsSlot });
   if (copyableContents !== null && previewPath !== null) {
     toolbarItems.push({
       id: "copy",
@@ -2773,7 +2777,9 @@ function FilePreviewPanelContent({
         isAttached={attachment !== undefined}
         cwd={cwd}
       >
-        {panel}
+        <PageColumnsSlotContext value={dialog || !showsHeader ? undefined : columnsSlot}>
+          {panel}
+        </PageColumnsSlotContext>
       </PdfQuotes>
     </FileQuoteActionContext>
   );

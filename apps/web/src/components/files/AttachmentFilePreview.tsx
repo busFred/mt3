@@ -33,16 +33,14 @@ import {
   Table2Icon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { useEffectEvent, lazy, Suspense, useEffect, useRef, useState, Fragment } from "react";
+import { use, useEffectEvent, lazy, Suspense, useEffect, useRef, useState, Fragment } from "react";
 import { createPortal } from "react-dom";
 import type { MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { textDirection } from "~/textDirection";
-import ChatMarkdown from "~/components/ChatMarkdown";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { Button } from "~/components/ui/button";
-import { ScrollArea } from "~/components/ui/scroll-area";
 import { toastManager } from "~/components/ui/toast";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -62,9 +60,9 @@ import {
   FileSurfaceFailure,
   FileSurfaceLoading,
   FileSurfaceNotice,
-  selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
-import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+import { AttachedMarkdown } from "./AttachedMarkdown";
+import { PageColumnsSlotContext } from "../pageColumns/usePageColumns";
 import { ToolbarOverflow, type ToolbarItem } from "../ToolbarOverflow";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
@@ -231,6 +229,8 @@ export function AttachmentFilePreview(props: {
     props.file ? null : resource,
   );
   const prepareDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
+  const splits = use(PageColumnsSlotContext) !== undefined;
+  const [columnsSlot, setColumnsSlot] = useState<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [localUrl, setLocalUrl] = useState<{ file: Blob; url: string } | null>(null);
@@ -477,21 +477,12 @@ export function AttachmentFilePreview(props: {
         <MermaidFilePreview text={content.text} />
       </Suspense>
     ) : kind === "markdown" && rendered ? (
-      <RenderedMarkdownFind fileKey={url} content={content.text} rowCount={1}>
-        <ScrollArea
-          className="min-h-0 flex-1"
-          aria-keyshortcuts="Space Shift+Space"
-          onKeyDown={selectRenderedContentOnSelectAll}
-        >
-          <div data-markdown-find-row={0}>
-            <ChatMarkdown
-              text={maskMarkdownFrontmatter(content.text)}
-              cwd={undefined}
-              className="mx-auto max-w-4xl px-6 py-5"
-            />
-          </div>
-        </ScrollArea>
-      </RenderedMarkdownFind>
+      <AttachedMarkdown
+        fileKey={url}
+        columnsKey={`${props.asset?.environmentId}:${attachmentId ?? hostPath ?? props.name}`}
+        text={maskMarkdownFrontmatter(content.text)}
+        columnsSlot={splits ? columnsSlot : undefined}
+      />
     ) : (
       <ReadOnlySourcePreview name={props.name} text={content.text} wordWrap={wordWrap} />
     )
@@ -647,6 +638,9 @@ export function AttachmentFilePreview(props: {
         </FileSurfaceAction>
       ),
     });
+  }
+  if (splits && kind === "markdown") {
+    actions.push({ id: "columns", content: <div ref={setColumnsSlot} className="contents" /> });
   }
   if (failure === null && (visibleContent || streamsText)) {
     actions.push({

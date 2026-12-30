@@ -2489,6 +2489,7 @@ it.layer(
                       reloadSecrets: () => Effect.void,
                       rebuild: (ids) => Effect.sync(() => void rebuilt.push(ids)),
                       applySecret: () => Effect.succeed([]),
+                      stopReplaced: () => Effect.void,
                     }),
                   ),
                 ),

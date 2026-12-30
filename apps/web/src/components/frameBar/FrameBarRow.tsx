@@ -17,7 +17,7 @@ import {
 import { FrameBarButtons, PinListButton, TerminalButton } from "./FrameBarButtons";
 import { useFrameBar } from "./frameBarContext";
 
-/** Words only for what needs the user: an update that failed, or a restart to put off. The bell shows one that runs. */
+/** Words only for what needs the user: an update that failed, or a restart to put off. */
 function StatusText() {
   const { status } = useFrameBar();
   if (status === null || (!status.failed && status.onLater === null)) return null;

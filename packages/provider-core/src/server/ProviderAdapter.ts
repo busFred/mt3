@@ -573,6 +573,16 @@ export class ProviderAdapterRuntimeRequestResponseError extends Schema.TaggedErr
   }
 }
 
+/** T3 ended a session itself because its account was changed, switched off, removed or signed out. */
+export class ProviderSettingsChangedError extends Schema.TaggedError<ProviderSettingsChangedError>()(
+  "ProviderSettingsChangedError",
+  {},
+) {
+  override get message(): string {
+    return "A setting of this account was changed, so this session was stopped. Check the account in Settings, then send your message again.";
+  }
+}
+
 export class ProviderAdapterEventStreamError extends Schema.TaggedError<ProviderAdapterEventStreamError>()(
   "ProviderAdapterEventStreamError",
   {
@@ -1160,8 +1170,8 @@ export class ProviderAdapter extends Context.Service<
      */
     readonly checksVersionAtHandshake?: boolean;
     /**
-     * Completes once the provider instance behind this adapter is torn down (settings change,
-     * disable, removal). Sessions it opened are dead from then on and must not be reused.
+     * Completes once the provider instance behind this adapter is torn down (disable, removal,
+     * rotated secret, or a superseded one whose last session closed). Sessions it opened are dead from then on and must not be reused.
      */
     readonly retired?: Effect.Effect<void>;
     /**

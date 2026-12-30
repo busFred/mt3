@@ -57,6 +57,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 interface ChatHeaderProps {
   /** What follows the title in the VS Code-like layout, whose ⋯ menu holds the thread's menu. */
   trailing?: React.ReactNode;
+  /** Before the project: the button with the pinned messages. */
+  leading?: React.ReactNode;
   reserveControlSpace?: boolean;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
@@ -103,6 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
   originThreadId,
   rightPanelOpen,
   trailing,
+  leading,
   reserveControlSpace = true,
   onNewThreadInProject,
   onOpenProjectSettings,
@@ -348,6 +351,7 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      {leading}
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         density={trailing ? "compact" : "default"}

@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { ArrowUpIcon, ChevronRightIcon, GripHorizontalIcon } from "lucide-react";
+import { ChevronRightIcon, GripHorizontalIcon } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -103,9 +103,9 @@ function Handle() {
     flushSync(() => setFocus(true));
     bar.current?.querySelector("button")?.focus({ preventScroll: true });
   };
-  const label =
-    status === null ? gt`Session list, settings, usage, notices and terminal` : status.label;
-  const hasMark = waiting > 0 || fresh > 0 || update.isReady || status !== null;
+  const failure = status?.failed ? status.label : null;
+  const label = failure ?? gt`Session list, settings, usage, notices and terminal`;
+  const hasMark = waiting > 0 || fresh > 0 || update.isReady || failure !== null;
   const { place, move, reset, drag } = useHandlePlace();
   const moveByKey = (event: KeyboardEvent) => {
     const step = event.key === "ArrowUp" ? -KEY_STEP : event.key === "ArrowDown" ? KEY_STEP : 0;
@@ -179,18 +179,14 @@ function Handle() {
             }}
             onClick={unfoldWithFocus}
           >
-            {status !== null && !status.failed ? (
-              <ArrowUpIcon className="size-2.5" />
-            ) : (
-              <ChevronRightIcon className="size-2.5" />
-            )}
+            <ChevronRightIcon className="size-2.5" />
             {hasMark ? (
               <span
                 aria-hidden
                 data-frame-bar-mark=""
                 className={cn(
                   "absolute -top-1 left-0 size-2 forced-color-adjust-none",
-                  status?.failed ? "bg-destructive" : waiting > 0 ? "bg-attention" : "bg-notice",
+                  failure !== null ? "bg-destructive" : waiting > 0 ? "bg-attention" : "bg-notice",
                 )}
               />
             ) : null}

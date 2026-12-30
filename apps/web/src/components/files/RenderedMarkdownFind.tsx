@@ -188,6 +188,8 @@ export function RenderedMarkdownFind(props: {
   readonly showRow?: ((row: number) => Promise<void> | void) | undefined;
   /** More text is still to come. Counts and steps wait for it, so each batch is not indexed. */
   readonly loading?: boolean;
+  /** After the shown matches changed, for a surface that shows a row in two places. */
+  readonly onPaint?: (() => void) | undefined;
   readonly children: ReactNode;
 }) {
   const { fileKey, content, rowCount } = props;
@@ -217,6 +219,7 @@ export function RenderedMarkdownFind(props: {
   // The list's jump to a row outside the DOM, while it is in progress.
   const jump = useRef<Promise<void> | null>(null);
   const latest = useEffectEvent(() => ({ active: search.active, showRow: props.showRow }));
+  const painted = useEffectEvent(() => props.onPaint?.());
   const readRowText = useEffectEvent((row: number) => props.rowText?.(row) ?? "");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Paints CSS Highlight ranges for the query over the mounted rows, follows their DOM mutations, and scrolls the list to the active match.
@@ -258,6 +261,7 @@ export function RenderedMarkdownFind(props: {
           highlights?.active.add(range);
         }
       }
+      painted();
       // The list finishes one jump before the next reveal, so an old jump cannot move the view
       // after it. When the jump ends, this runs again for the match that is active by then.
       if (!match || !pendingReveal.current || jump.current) return;
@@ -348,6 +352,7 @@ export function RenderedMarkdownFind(props: {
       if (frame !== null) cancelAnimationFrame(frame);
       for (const row of rows.keys()) drop(row);
       controller.current = null;
+      painted();
     };
   }, [
     surface,

@@ -527,7 +527,7 @@ vp test run apps/web/src/components/chat/justifiedText
 <!-- list: Chat | Messages can be pinned and found again -->
 
 **Messages can be pinned.** The pin stands below every message of a person and every last answer, and in the
-right-click menu. The button in the chat's header lists the pins, and beside them the person's own messages
+right-click menu. The button in the chat's header, left of the project's icon (owner, 2026-12-29), lists the pins, and beside them the person's own messages
 and the last answer of each round, never what agents wrote to each other. Pins live on the session's server
 with the drafts, so every window has the same ones; an older server or a session that is not saved yet has
 none. A message on its way cannot be pinned, and a jump opens the folded turn. Not supported on purpose: a tool for agents, the phone apps, the extension. Expect two lines, then
@@ -1522,8 +1522,9 @@ was connected and is offline for two minutes, or all of them at once in one noti
 its right, apart from its other button, and "Dismiss all" is at the top. Dismissed ones stay under
 "Dismissed" below, at most 50, and return only when the matter happens again. New things upstream
 puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
-box can be closed in this layout. While an update runs, the bell is an arrow and says how far it is when pointed at;
-only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
+box can be closed in this layout. The bell stays a bell while an update runs (owner, 2026-12-29: "there is already update in the
+settings menu, so i would drop the update button there"); its list and the gear's menu say how far it is.
+Only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
 bar; its shells run on. Expect passing tests and one line each:
 
 ```bash
@@ -2109,4 +2110,38 @@ once. Expect passing tests:
 (cd apps/server && vp test run src/orchestration-v2/ProjectionStore.test.ts -t 'latest to-do list')
 ```
 
+<!-- list: Settings, usage and sound | A changed account setting never stops running work; only chats that are still working wait with it -->
+
+**2026-12-29: "i guess a lot of settings don't need to stop the whole session; and perhaps quite a few can get away
+with reload skills or plugins..."** A changed account setting never cuts a running turn or its background work. Name,
+color, usage access and "Compact idle threads" apply at once; every other setting waits until the running work has
+ended, then the chat goes on in a new process. Chats without running work use the new process from their next
+message on, also when another chat still works in the old one. Removing or switching off an account, signing out, and a secret that
+changed in its vault still stop at once, and the chat then says "A setting of this account was changed". Upstream lets
+only the model list wait. Expect passing tests:
+
+````bash
+(cd apps/server && vp test run src/provider/ProviderInstanceRegistry.test.ts -t 'running work')
+(cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed|closes the running session')
+(cd apps/server && vp test run stories/ProviderSessions.story.ts -t 'changed account setting')
+```
+
+<!-- list: Chat | Update pages and rendered Markdown files can stand in several columns, like the chat -->
+
+**"we already have two-column view for chats, why not extend that to the result page or update page?"**
+(2026-12-29; approved as a picture). Update pages and rendered Markdown tabs, attached files too, have the
+chat's columns button at the top right, before Copy. It changes only that page. Without a choice of its own an update page follows its
+session's chat and a file the setting for all chats; "Reset" in the button's box goes back. Figures, tables,
+code and formulas stand whole in one column, and a heading never stands alone at a column's foot. A narrow tab
+has one column, and so has a page that fits on the screen without scrolling (`PAGE_SHARES`); a chat waits until
+more of the next column is filled. Not for the source view, other files or web pages an
+agent made. Expect three files and passing tests:
+
+```bash
+grep -rlE '= usePageColumns\(' apps/web/src/components/updatePage apps/web/src/components/files
+vp test run apps/web/src/components/pageColumns/pageColumns.logic.test.ts
+(cd apps/web && vp test run --project browser src/components/pageColumns/pageColumnsController.browser.test.ts)
+```
+
 When the owner decides something new like this, add it here in the same commit.
+````

@@ -44,9 +44,22 @@ export function setFilledChatColumns(chatKey: string, count: number) {
     useFilledColumnsStore.setState({ [chatKey]: count });
 }
 
-/** What the chat asks for: its own columns, else the settings. */
-export function useChatColumnsRequest(chatKey: string): ChatColumnsRequest {
-  const own = useChatColumnsStore((state) => state.choices[chatKey]);
+/** An update page or a file, which can have columns of its own like a chat. */
+const PAGE_KEY_PREFIX = "page:";
+export const pageColumnsKey = (kind: "update" | "file", key: string) =>
+  `${PAGE_KEY_PREFIX}${kind}:${key}`;
+
+/**
+ * What the chat asks for: its own columns, else the settings. A page asks for its own, else for
+ * those of the chat it `follows`, and it always shows only the columns it fills.
+ */
+export function useChatColumnsRequest(
+  chatKey: string,
+  follows: string | null = null,
+): ChatColumnsRequest {
+  const own = useChatColumnsStore(
+    ({ choices }) => choices[chatKey] ?? (follows === null ? undefined : choices[follows]),
+  );
   const columns = useClientSettings((settings) => settings.chatColumns);
   const fit = useClientSettings((settings) => settings.chatColumnsFit);
   const lineWidth = useClientSettings((settings) => settings.chatLineWidth);
@@ -54,21 +67,30 @@ export function useChatColumnsRequest(chatKey: string): ChatColumnsRequest {
   const whenNarrow = useClientSettings((settings) => settings.chatColumnsWhenNarrow);
   const fill = useClientSettings((settings) => settings.chatColumnsFill);
   const filledNow = useFilledColumnsStore((state) => state[chatKey] ?? null);
-  const filled = fill ? filledNow : null;
+  const filled = fill || chatKey.startsWith(PAGE_KEY_PREFIX) ? filledNow : null;
   return { ...(own ?? { columns, fit, lineWidth }), minLineWidth, whenNarrow, filled };
 }
 
 export const useHasOwnChatColumns = (chatKey: string) =>
   useChatColumnsStore((state) => state.choices[chatKey] !== undefined);
 
-/** Gives one chat its own columns. */
-export function setOwnChatColumns(chatKey: string, choice: ChatColumnsChoice) {
+/** Gives one chat its own columns, or none when they are what it `follows`. */
+export function setOwnChatColumns(
+  chatKey: string,
+  choice: ChatColumnsChoice,
+  follows: string | null = null,
+) {
   const { [chatKey]: _, ...others } = useChatColumnsStore.getState().choices;
   const settings = getClientSettings();
+  const followed = (follows === null ? undefined : others[follows]) ?? {
+    columns: settings.chatColumns,
+    fit: settings.chatColumnsFit,
+    lineWidth: settings.chatLineWidth,
+  };
   const same =
-    choice.columns === settings.chatColumns &&
-    choice.fit === settings.chatColumnsFit &&
-    choice.lineWidth === settings.chatLineWidth;
+    choice.columns === followed.columns &&
+    choice.fit === followed.fit &&
+    choice.lineWidth === followed.lineWidth;
   saveChoices(
     same
       ? others
@@ -86,7 +108,10 @@ export function resetOwnChatColumns(chatKey: string) {
 
 /** Changes the settings, and with them every chat, also those with columns of their own. */
 export function setEveryChatColumns({ columns, fit, lineWidth }: ChatColumnsChoice) {
-  saveChoices({});
+  const { choices } = useChatColumnsStore.getState();
+  saveChoices(
+    Object.fromEntries(Object.entries(choices).filter(([key]) => key.startsWith(PAGE_KEY_PREFIX))),
+  );
   void updateClientSettings({
     chatColumns: columns,
     chatColumnsFit: fit,
