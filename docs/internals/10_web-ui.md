@@ -413,6 +413,9 @@ below. The traps:
   ([`ChatPaneTitleBar.tsx`](../../apps/web/src/components/ChatPaneTitleBar.tsx)), so they are not
   inside their `[data-chat-pane]`: find them by `[data-chat-pane-tab-bar="<group id>"]`. Their place
   counts from the window's right edge, so the session list moves none of them.
+- While the session list is closed, the row beside its button also shows sessions that wait without a tab
+  (`withoutTab` in [`tabFront.ts`](../../apps/web/src/tabFront.ts)). `readShownTabs` returns them, `pane.tabs`
+  does not: ask `hasTab` before code takes a shown tab for an open one.
 - The desktop app reserves 40 px for the system's window buttons in this layout and 52 px in the
   other one (`titleBarHeight` in `DesktopWindow.ts`), and hears of a change with the saved settings.
 - A group's id names its window (`paneWindowId`). An action that takes a group needs no window, and

@@ -78,6 +78,7 @@ import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "./cha
 import { type ClosedView, useClosedViewStore } from "./closedViewStore";
 import { openCommandPalette } from "./commandPaletteBus";
 import { agentControlledBrowserCloseConfirmation } from "./components/ChatView.logic";
+import { closeWaiting } from "./components/frameBar/waitingSessions";
 import { placeInDrawer, startDefaultTerminal } from "./components/terminal/drawerTerminals";
 import { newTerminalId } from "./components/terminal/openTerminals";
 import { toastManager } from "./components/ui/toast";
@@ -128,7 +129,13 @@ import {
 import { mSource as m } from "gt-react";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readThreadShell } from "./state/entities";
-import { leaveTabFront, readShownTabs, readTabFront } from "./tabFront";
+import {
+  findPaneWithoutTab,
+  leaveTabFront,
+  readShownTabs,
+  readTabFront,
+  readWithoutTab,
+} from "./tabFront";
 import { storedTabIndex } from "./tabFront.logic";
 import { environmentThreadShells } from "./state/threads";
 import { terminalBarRef } from "./terminalBar";
@@ -376,7 +383,13 @@ export function showPaneTab(
     const layouts = currentPaneLayouts();
     if (isChatTab(tab) && isSideChatIcon(layouts, tab, requested))
       return openChatIn(layouts, tab, "route", requested);
-    const windowId = findTabPlace(layouts, tab, requested) ?? requested;
+    const place = findTabPlace(layouts, tab, requested);
+    const waitsIn = place === undefined ? findPaneWithoutTab(tab, requested) : undefined;
+    if (isChatTab(tab) && waitsIn !== undefined) {
+      const inUse = focusChatPane(windowPaneLayout(layouts, requested), waitsIn);
+      return openChatIn(setWindowPaneLayout(layouts, requested, inUse), tab, "route", requested);
+    }
+    const windowId = place ?? requested;
     if (findPaneTabWindow(layouts, tab, requested) === undefined) {
       const beside = showSideChatBeside(layouts, tab, requested);
       if (beside) return beside;
@@ -1600,7 +1613,15 @@ export function dropChatPaneTab(target: PaneTab, drop: ChatPaneDrop, dragged?: n
   const place =
     pane === undefined || drop.index === undefined
       ? drop
-      : { ...drop, index: storedTabIndex(pane.tabs, readTabFront(pane.id), drop.index) };
+      : {
+          ...drop,
+          index: storedTabIndex(
+            pane.tabs,
+            readTabFront(pane.id),
+            drop.index,
+            readWithoutTab(pane.id),
+          ),
+        };
   const next = layoutsAfterDrop(layouts, resolved, place, from);
   if (next === null) {
     reportSplitUnavailable();
@@ -2197,7 +2218,8 @@ async function reopenThreadChat(
 
 /**
  * Closes any tab as the user does, from its button or the close shortcut. A chat that waits for the
- * user only becomes small, unless its menu closes it `forGood`.
+ * user only becomes small, unless its menu closes it `forGood`: then its row shows it again only once
+ * it waits anew.
  */
 export function closePaneTabByUser(
   router: AnyRouter,
@@ -2207,6 +2229,11 @@ export function closePaneTabByUser(
 ) {
   if (isChatTab(tab)) {
     const target = resolvedChatTarget(tab);
+    if (forGood && target.kind === "server") {
+      const space = paneWindowSpace(currentPaneLayouts(), paneWindowId(pane.id));
+      closeWaiting(space, scopedThreadKey(target.threadRef));
+      leaveTabFront(chatTabKey(target));
+    }
     if (!forGood && isTabWaiting(target)) void shrinkChatTab(router, pane, target);
     else void closeChatTab(router, pane, tab);
   } else toolTabClosers.get(chatTabKey(tab))?.close();

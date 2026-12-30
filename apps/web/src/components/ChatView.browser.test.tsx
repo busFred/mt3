@@ -70,6 +70,7 @@ import {
   updateClientSettings,
 } from "~/hooks/useSettings";
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { waitingTabKeysAtom } from "~/components/WaitingTabs";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   composerFileNeedsReattach,
@@ -148,6 +149,7 @@ import {
   installFakeEnvironment,
   pushThreadEvent,
   rejectPendingCommand,
+  replaceThreads,
   threadWithHistory,
   type FakeDriver,
   type FakeThread,
@@ -4607,6 +4609,71 @@ it("shrinks a side chat that waits to its icon when it is closed, and opens it b
   const { closeThreadChat } = await import("~/chatPaneActions");
   await closeThreadChat(app.router, scopeThreadRef(ENVIRONMENT_ID, parent.id));
   await isAlone();
+});
+
+it("shows who waits without a tab as an icon beside the button of the closed session list", async () => {
+  const waits = (name: string, minute: number) => ({
+    ...threadWithHistory(name, 1),
+    asks: DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, minute)),
+  });
+  const open = threadWithHistory("open", 1);
+  const [oldest, shut, newest] = [waits("oldest", 1), waits("shut", 2), waits("newest", 3)];
+  await using app = await openChats([open, newest, shut, oldest]);
+  const list = page.getByRole("button", { name: /^Toggle main sidebar/ });
+  const isRow = (row: string[]) => vi.waitFor(() => expect(app.groupTabs()).toEqual(row));
+  await app.show(shut, "pinned");
+  await app.show(open, "pinned");
+  await userEvent.click(page.getByRole("button", { name: "Close Thread shut" }));
+  await userEvent.hover(app.box(open));
+  await isRow(["shut", "open*"]);
+
+  const { layout } = useChatPaneStore.getState();
+  await userEvent.click(list);
+  await isRow(["oldest", "shut", "newest", "open*"]);
+  expect(document.querySelectorAll("[data-chat-pane-title-bar] [data-needs-you].w-8")).toHaveLength(
+    3,
+  );
+  expect(useChatPaneStore.getState().layout).toBe(layout);
+
+  // Under the pointer the row stays as it is.
+  await userEvent.hover(app.tab(open));
+  const late = waits("late", 0);
+  replaceThreads([open, newest, shut, oldest, late]);
+  await vi.waitFor(() => expect(appAtomRegistry.get(waitingTabKeysAtom)).toContain("late"));
+  expect(app.groupTabs()).toEqual(["oldest", "shut", "newest", "open*"]);
+  await userEvent.hover(app.box(open));
+  await isRow(["late", "oldest", "shut", "newest", "open*"]);
+
+  await userEvent.click(app.tab(oldest));
+  await expect.element(app.box(oldest)).toBeVisible();
+  await isRow(["late", "oldest*", "shut", "newest", "open"]);
+
+  // Closed, it stays away until it waits anew.
+  await userEvent.click(app.tab(newest), { button: "right" });
+  await expect.element(page.getByRole("menuitem", { name: "Close", exact: true })).toBeVisible();
+  expect(page.getByRole("menuitem", { name: "Close others" }).elements()).toEqual([]);
+  await userEvent.click(page.getByRole("menuitem", { name: "Close", exact: true }));
+  await isRow(["late", "oldest*", "shut", "open"]);
+  await userEvent.hover(app.box(oldest));
+  replaceThreads([open, waits("newest", 4), shut, oldest]);
+  await isRow(["oldest*", "shut", "newest", "open"]);
+
+  // Only the first group has them.
+  const { dropChatPaneTab } = await import("~/chatPaneActions");
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, open.id);
+  const paneId = useChatPaneStore.getState().layout.focusedPaneId!;
+  act(() => dropChatPaneTab({ kind: "server", threadRef }, { paneId, direction: "right" }));
+  await vi.waitFor(() =>
+    expect(shownGroups().map((group) => group.replaceAll("Thread ", ""))).toEqual([
+      expect.stringMatching(/oldest.*shut.*newest/),
+      expect.stringMatching(/^\*\[open\]$/),
+    ]),
+  );
+
+  await userEvent.click(list);
+  await userEvent.hover(app.box(open));
+  await vi.waitFor(() => expect(app.groupTabs()).not.toContain("newest"));
+  expect(app.groupTabs()).toContain("shut");
 });
 
 it("gives a key to the chat with the focus, never to a side chat that only stands beside it", async () => {

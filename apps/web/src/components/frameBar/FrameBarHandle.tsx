@@ -13,7 +13,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { FrameBarButtons, ListButton, TerminalButton } from "./FrameBarButtons";
 import { useFrameBar } from "./frameBarContext";
 import { ListPeek } from "./ListPeek";
-import { useWaitingCount } from "./waitingCount";
+import { useWaitingCount } from "./waitingSessions";
 
 const UNFOLD_AFTER_MS = 100;
 const FOLD_AFTER_MS = 400;
