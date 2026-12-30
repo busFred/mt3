@@ -2616,7 +2616,8 @@ function ComposerPromptEditorTiptapInner(
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pauses native caret blinking after 15s idle in the focused editor DOM
   useEffect(() => {
-    if (editor) return installSteadyIdleCaret(editor);
+    // Tiptap throws an editor away that a busy page has not mounted in time, and makes a new one.
+    if (editor && !editor.isDestroyed) return installSteadyIdleCaret(editor);
   }, [editor]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the Tiptap editor, made by this component, to the row of buttons beside it
@@ -2628,7 +2629,7 @@ function ComposerPromptEditorTiptapInner(
   const resumeEditingFocusRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- preserves native selection focus across temporarily making the editor read-only for dictation
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || editor.isDestroyed) return;
     if (disabled && editor.isEditable) resumeEditingFocusRef.current = editor.view.hasFocus();
     editor.setEditable(!disabled);
     if (!resumeEditingFocusRef.current) return;
