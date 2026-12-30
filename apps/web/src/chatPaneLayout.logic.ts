@@ -4,6 +4,12 @@ import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { DraftId } from "./composerDraftStore";
+import {
+  closeColumnPage,
+  type PageColumn,
+  readPageColumn,
+  updatePageSurfaceId,
+} from "./pageColumn.logic";
 import type { ThreadRouteTarget } from "./threadRoutes";
 
 const MAX_CHAT_PANES = 4;
@@ -991,6 +997,8 @@ export interface PaneLayouts {
   readonly layout: ChatPaneLayout;
   readonly windows: ReadonlyArray<PaneWindow>;
   readonly closedWorkspaces?: Readonly<Record<string, ClosedWorkspaceWindows>>;
+  /** The pages beside a chat, by `pageColumnKey`: a chat has one tab in a space, and one column. */
+  readonly pageColumns?: Readonly<Record<string, PageColumn>>;
 }
 
 const MAIN_BAR = "main";
@@ -1200,6 +1208,66 @@ export function keepPaneTabsUnique(layouts: PaneLayouts, before: PaneLayouts): P
   return next;
 }
 
+const serverTab = (threadRef: ScopedThreadRef): PaneTab => ({ kind: "server", threadRef });
+
+const pageColumnKey = (layouts: PaneLayouts, windowId: number, threadRef: ScopedThreadRef) =>
+  spaceTab(paneWindowSpace(layouts, windowId) ?? undefined, chatTabKey(serverTab(threadRef)));
+
+/** The pages a chat's tab holds in the space of `windowId`. */
+export const readChatPages = (
+  layouts: PaneLayouts,
+  windowId: number,
+  threadRef: ScopedThreadRef,
+): PageColumn | null => layouts.pageColumns?.[pageColumnKey(layouts, windowId, threadRef)] ?? null;
+
+export function setChatPages(
+  layouts: PaneLayouts,
+  windowId: number,
+  threadRef: ScopedThreadRef,
+  column: PageColumn | null,
+): PaneLayouts {
+  const key = pageColumnKey(layouts, windowId, threadRef);
+  if ((layouts.pageColumns?.[key] ?? null) === column) return layouts;
+  const { [key]: _before, ...others } = layouts.pageColumns ?? {};
+  return { ...layouts, pageColumns: column === null ? others : { ...others, [key]: column } };
+}
+
+/**
+ * Drops the pages of chats that have no tab any more, and those that have a tab of their own: a page
+ * is in one place of a space.
+ */
+export function keepChatPages(layouts: PaneLayouts): PaneLayouts {
+  const columns = Object.entries(layouts.pageColumns ?? {});
+  if (columns.length === 0) return layouts;
+  // Also the tabs a closed workspace comes back with.
+  const tabs = new Map(
+    [
+      { layout: layouts.layout, workspaceId: undefined },
+      ...layouts.windows,
+      ...Object.entries(layouts.closedWorkspaces ?? {}).flatMap(([workspaceId, windows]) =>
+        windows.map(({ layout }) => ({ layout, workspaceId })),
+      ),
+    ].flatMap(({ layout, workspaceId }) =>
+      paneTabs(layout).map((tab) => [spaceTab(workspaceId, chatTabKey(tab)), tab] as const),
+    ),
+  );
+  const kept = columns.flatMap(([key, column]) => {
+    const chat = tabs.get(key);
+    if (chat?.kind !== "server") return [];
+    const space = key.slice(0, key.length - chatTabKey(chat).length - 1);
+    let next: PageColumn | null = column;
+    for (const { id } of column.pages) {
+      const surfaceId = updatePageSurfaceId(id);
+      const own = `${space} ${chatTabKey({ kind: "tool", threadRef: chat.threadRef, surfaceId })}`;
+      if (next !== null && tabs.has(own)) next = closeColumnPage(next, id);
+    }
+    return next === null ? [] : [[key, next] as const];
+  });
+  return kept.length === columns.length && kept.every(([, next], at) => next === columns[at]![1])
+    ? layouts
+    : { ...layouts, pageColumns: Object.fromEntries(kept) };
+}
+
 /** Moves a tab into a group, or beside one, of any window. Unchanged when there is no room. */
 export function dropPaneTab(
   layouts: PaneLayouts,
@@ -1221,7 +1289,14 @@ export function dropPaneTab(
   // It can be there already, and still leaves the window it was dragged out of.
   if (next === layout && (direction !== undefined || left.length === 0)) return layouts;
   const rest = closePaneTabIn(layouts, tab, left);
-  return setWindowPaneLayout(rest, windowId, next);
+  const moved = setWindowPaneLayout(rest, windowId, next);
+  const pages =
+    tab.kind === "server" && from !== undefined
+      ? readChatPages(layouts, from, tab.threadRef)
+      : null;
+  return tab.kind !== "server" || pages === null || readChatPages(moved, windowId, tab.threadRef)
+    ? moved
+    : setChatPages(moved, windowId, tab.threadRef, pages);
 }
 
 const nextPaneWindowId = (layouts: PaneLayouts) => Math.max(...paneWindowIds(layouts)) + 1;
@@ -1394,6 +1469,7 @@ export interface SavedPaneLayouts {
   readonly workspaceWindows?: unknown;
   readonly closedWorkspaces?: unknown;
   readonly smallTabs?: unknown;
+  readonly pageColumns?: unknown;
 }
 
 /** Names a chat's tab by its space, which has one at most. */
@@ -1426,7 +1502,12 @@ const withSmallTabs = (
     };
   });
 
-export function savedPaneLayouts({ layout, windows, closedWorkspaces = {} }: PaneLayouts) {
+export function savedPaneLayouts({
+  layout,
+  windows,
+  closedWorkspaces = {},
+  pageColumns = {},
+}: PaneLayouts) {
   const smallTabs: string[] = [];
   const save = (each: ChatPaneLayout, workspaceId?: string) => {
     for (const { smallTabKeys = [] } of chatPanes(each.root))
@@ -1451,6 +1532,7 @@ export function savedPaneLayouts({ layout, windows, closedWorkspaces = {} }: Pan
     ...(inWorkspace.length > 0 ? { workspaceWindows: inWorkspace } : {}),
     ...(closed.length > 0 ? { closedWorkspaces: Object.fromEntries(closed) } : {}),
     ...(smallTabs.length > 0 ? { smallTabs } : {}),
+    ...(Object.keys(pageColumns).length > 0 ? { pageColumns } : {}),
   };
 }
 
@@ -1506,5 +1588,13 @@ export function normalizePaneLayouts(saved: SavedPaneLayouts): PaneLayouts {
       windows: [...layouts.windows, { ...added, layout: keepWindowPane(open, id, own) }],
     };
   }
-  return layouts;
+  const pageColumns = Object.entries(
+    saved.pageColumns && typeof saved.pageColumns === "object" ? saved.pageColumns : {},
+  ).flatMap(([key, value]) => {
+    const column = readPageColumn(value);
+    return column === null ? [] : [[key, column] as const];
+  });
+  if (pageColumns.length === 0) return layouts;
+  const withPages = { ...layouts, pageColumns: Object.fromEntries(pageColumns) };
+  return keepChatPages(withPages);
 }
