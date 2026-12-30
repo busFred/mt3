@@ -32,6 +32,7 @@ import {
   SkillPack,
   SkillSyncApplyInput,
   SkillSyncPackInput,
+  SkillSyncSourceInput,
   SkillSyncState,
   SkillSyncWanted,
 } from "./skillSync.ts";
@@ -1275,7 +1276,7 @@ const WsAgentFilesUpdatePluginsRpc = Rpc.make(WS_METHODS.agentFilesUpdatePlugins
 });
 
 const WsSkillSyncSourceRpc = Rpc.make(WS_METHODS.skillSyncSource, {
-  payload: SkillRepositoryInput,
+  payload: SkillSyncSourceInput,
   success: SkillSyncWanted,
   error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
 });

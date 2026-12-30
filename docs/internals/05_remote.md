@@ -88,6 +88,7 @@ and only while the switch is on. An agent's link leads to `live`, and that to a 
 - `live/plugins/<plugin>` and `live/skills/<skill>` are the only things an update changes, each by a rename.
   So a stop at any step leaves links to whole versions, and the next round finishes.
 - `kept` has changed versions the user moved aside with a click.
+- `unfinished` has what is being made, and is the only thing that is ever emptied.
 
 In an agent's folder T3 Code only creates links that are missing, with a call that fails if something is
 there. It replaces and removes nothing, so a link that leads nowhere stays when a plugin is removed; all
@@ -105,14 +106,20 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
 - Claude gives the model the path of its own link, Codex the real path of the version. A Codex session from
   before an update can still change the version that was left. Hence versions left less than 14 days ago
   are looked at too; the time a version was left is the time of its folder.
-- Python writes `__pycache__` beside a plugin's scripts. Only that is no change by the user.
+- Python writes `__pycache__` beside a plugin's scripts, and Mac and Windows write `.DS_Store`, `Thumbs.db`
+  and `desktop.ini` into folders that are opened. Only those are no change by the user. In files that arrive
+  they are not overlooked, and a repository that holds one is refused.
 - Two apps with different versions in mind switch back and forth until both have asked the repository.
 - The lock beside it is an SQLite file, because the system frees that lock when its process dies.
 - A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left
   the repository and another one took the name.
-- A click carries a digest of the version it is about, and is refused when that is different now. Only the
+- A click carries a digest of the version it is about and of the one it would bring, and is refused when
+  either is different now. Only the
   app can know whether the repository is still linked, so it asks again before a click goes out.
-- What could not be read is "unknown", never up to date.
+- What could not be read is "unknown", never up to date. While the repository can't be read, nothing is up
+  to date, since nobody knows the newest version.
+- The machine with the repository hands out only plugins of the commit it offered last, and the app passes on
+  only those, whatever a machine asks for. The switch and the list of machines are read again before each send.
 
 ## Hosted web is a client
 

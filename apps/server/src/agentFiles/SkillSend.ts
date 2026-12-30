@@ -194,7 +194,10 @@ export class SkillSend extends Context.Service<
      * Asks the remote of a linked folder for what agents get: the commit, whatever is checked out
      * here.
      */
-    readonly pushed: (folder: string) => Effect.Effect<Pushed, SkillSendError>;
+    readonly pushed: (
+      folder: string,
+      timeout?: Duration.Duration,
+    ) => Effect.Effect<Pushed, SkillSendError>;
   }
 >()("t3/agentFiles/SkillSend") {}
 
@@ -1261,13 +1264,13 @@ const make = Effect.gen(function* () {
       );
       return yield* Fiber.join(sending);
     }),
-    pushed: Effect.fn("SkillSend.pushed")(function* (folder) {
+    pushed: Effect.fn("SkillSend.pushed")(function* (folder, timeout = NETWORK_TIMEOUT) {
       const nothing = blocked("This repo has not been pushed anywhere yet.");
       const before = yield* describe(folder, { ask: false, inside: null });
       if (before === null) return yield* nothing;
       const { remote } = before;
       const fetched = yield* git(folder, ["fetch", "--no-recurse-submodules", "--", remote], {
-        timeout: NETWORK_TIMEOUT,
+        timeout,
       });
       if (fetched.code !== 0) {
         const host = hostOf((yield* ask(folder, ["remote", "get-url", remote])) ?? "");

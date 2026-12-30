@@ -62,11 +62,19 @@ export interface SyncNeed {
   readonly asks: ReadonlyArray<{ readonly machine: SyncMachine; readonly question: string }>;
 }
 
+const isRight = ({ state }: SkillSyncCopy) => state === "current";
+
 /** Null while a machine has not said how it is with the wanted version. */
-const answerOf = ({ machines, wanted }: SkillSyncMemory, { id }: SyncMachine) => {
+const answerOf = ({ machines, wanted, error }: SkillSyncMemory, { id }: SyncMachine) => {
   const said = machines[id];
   const state = said !== undefined && "state" in said ? said.state : null;
-  return wanted !== null && state?.about === syncAbout(wanted) ? state : null;
+  if (state === null || wanted === null || state.about !== syncAbout(wanted)) return null;
+  if (error === null) return state;
+  // Up to date is only what is known to be the newest, and the repository could not be asked.
+  const copies = state.copies.map((copy) =>
+    isRight(copy) ? { ...copy, state: "unknown" as const } : copy,
+  );
+  return { ...state, copies };
 };
 
 const KINDS: ReadonlyArray<SyncNeed["kind"]> = ["changed", "changedOld", "left"];
@@ -99,8 +107,6 @@ export const ownOf = (memory: SkillSyncMemory, machines: ReadonlyArray<SyncMachi
       return plugins.length === 0 ? [] : [{ agent, machine, plugins }];
     }),
   );
-
-const isRight = ({ state }: SkillSyncCopy) => state === "current";
 
 export interface SyncCell {
   readonly agent: SkillSyncAgent;

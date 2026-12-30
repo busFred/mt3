@@ -99,6 +99,7 @@ export function SkillSyncSection() {
         : gt`Update T3 Code on your machines first.`;
     }
     if (wanted === null) {
+      if (error !== null) return gt`Your repo can't be read now. Nothing is updated until it can.`;
       return isKnown ? gt`Link the repo your plugins are in first.` : gt`Looking for your plugins…`;
     }
     if (!isOn) {
@@ -223,6 +224,11 @@ function Need({ need }: { readonly need: SyncNeed }) {
             <Var>{name}</Var> was changed on <Var>{where}</Var>. It gets no updates until that is
             cleared up.
           </T>
+        ) : kind === "changedOld" && asks.length > 1 ? (
+          <T>
+            <Var>{name}</Var> was changed on <Var>{where}</Var>, in <Var>{asks.length}</Var> older
+            versions that are no longer in use.
+          </T>
         ) : kind === "changedOld" ? (
           <T>
             <Var>{name}</Var> was changed on <Var>{where}</Var>, in an older version that is no
@@ -240,7 +246,7 @@ function Need({ need }: { readonly need: SyncNeed }) {
           {
             {
               changed: gt`Use the new one`,
-              changedOld: gt`Move it aside`,
+              changedOld: asks.length > 1 ? gt`Move them aside` : gt`Move it aside`,
               left: gt`Remove it`,
             }[kind]
           }

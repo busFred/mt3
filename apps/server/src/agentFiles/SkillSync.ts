@@ -8,7 +8,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { AgentFilesError, type SkillRepositoryInput } from "@t3tools/contracts/agentFiles";
+import { AgentFilesError } from "@t3tools/contracts/agentFiles";
 import {
   type SkillPack,
   type SkillSyncApplyInput,
@@ -17,6 +17,7 @@ import {
   type SkillSyncCopyState,
   type SkillSyncPackInput,
   type SkillSyncPlugin,
+  type SkillSyncSourceInput,
   type SkillSyncState,
   type SkillSyncWanted,
   syncAbout,
@@ -24,6 +25,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -48,6 +50,9 @@ import {
 
 const failed = ({ message }: { readonly message: string }) =>
   new AgentFilesError({ failure: "operation_failed", message });
+
+/** Nobody waits for it, and the others wait until it ends. */
+const BACKGROUND_LIMIT = Duration.seconds(15);
 
 const isProblem = Schema.is(SkillSyncProblem);
 const problemOf = (cause: unknown) =>
@@ -102,9 +107,13 @@ const judgeOne = async (
     const isOurs = leads === versions.liveSkill(name) || leads === versions.livePlugin(name);
     if (leads !== null && !isOurs) return none("own");
   }
+  let isWhole = true;
   for (const skill of linksSkills ? plugin.skills : []) {
+    const holder = await versions.holderOf(skill);
     // Muse knows a skill by its name alone, so two plugins can't both have one of that name.
-    if (![null, plugin.name].includes(await versions.holderOf(skill))) return none("unsupported");
+    if (holder !== null && holder.plugin !== plugin.name) return none("unsupported");
+    // An update that was stopped switched the plugin, and not each of its skills yet.
+    isWhole &&= holder?.place === version?.place;
   }
   if (version === null) return none("missing");
   const missing: Array<string> = [];
@@ -113,7 +122,7 @@ const judgeOne = async (
   }
   if (missing.length > 0) return { state: "missing", links: missing };
   if (isChanged(version)) return none("edited");
-  return none(version.tree === plugin.tree ? "current" : "behind");
+  return none(isWhole && version.tree === plugin.tree ? "current" : "behind");
 };
 
 /** What each account has of each plugin. */
@@ -148,7 +157,10 @@ const asksOf = async ({ wanted, versions, now }: Opened, { found }: Looked) => {
   const asks: Array<{ readonly ask: SkillSyncAsk; readonly version: SkillVersion }> = [];
   const add = (kind: SkillSyncAsk["kind"], version: SkillVersion) => {
     const { plugin: name, place, now: files } = version;
-    const seen = JSON.stringify([wanted.repository, kind, name, place, files]);
+    const plugin = kind === "changed" && wanted.plugins.find((one) => one.name === name);
+    // With what "Use the new one" would bring: a yes to one version is none to the next.
+    const next = plugin ? plugin.tree : null;
+    const seen = JSON.stringify([wanted.repository, kind, name, place, files, next]);
     const question = NodeCrypto.createHash("sha256").update(seen).digest("hex");
     asks.push({ ask: { kind, name, question }, version });
   };
@@ -220,8 +232,9 @@ export class SkillSync extends Context.Service<
   {
     /** What is pushed in a repository linked here, after asking its remote. */
     readonly source: (
-      input: SkillRepositoryInput,
+      input: SkillSyncSourceInput,
     ) => Effect.Effect<SkillSyncWanted, AgentFilesError>;
+    /** Files of what `source` offered last, and of nothing else in the repository. */
     readonly pack: (input: SkillSyncPackInput) => Effect.Effect<SkillPack, AgentFilesError>;
     /** Only looks. */
     readonly state: (wanted: SkillSyncWanted) => Effect.Effect<SkillSyncState, AgentFilesError>;
@@ -239,6 +252,7 @@ const make = Effect.gen(function* () {
   const skillSend = yield* SkillSend.SkillSend;
   const serverScope = yield* Effect.scope;
   const oneAtATime = yield* Semaphore.make(1);
+  const offered = new Map<string, SkillSyncWanted>();
 
   const open = Effect.fn("SkillSync.open")(function* (wanted: SkillSyncWanted) {
     if ((yield* HostProcess.Platform) === "win32") {
@@ -246,12 +260,13 @@ const make = Effect.gen(function* () {
     }
     const homes = yield* agentFiles.agentHomes;
     const now = yield* Clock.currentTimeMillis;
-    return yield* attempt(async () => ({
-      wanted,
-      now,
-      folders: await skillFolders(homes),
-      versions: skillVersions(await realPlace(NodePath.join(homes.home, ".agents"))),
-    }));
+    return yield* attempt(async () => {
+      const versions = skillVersions(await realPlace(NodePath.join(homes.home, ".agents")));
+      if (typeof (await linkAt(versions.own)) === "string") {
+        throw refused("~/.agents/.t3-code-skills is a link, so nothing is done there. Remove it.");
+      }
+      return { wanted, now, folders: await skillFolders(homes), versions };
+    });
   });
 
   const report = Effect.fn("SkillSync.report")(function* (
@@ -291,13 +306,22 @@ const make = Effect.gen(function* () {
   });
 
   return SkillSync.of({
-    source: Effect.fn("SkillSync.source")(function* ({ folder }) {
+    source: Effect.fn("SkillSync.source")(function* ({ folder, isBackground }) {
       yield* mustBeLinked(folder);
-      const pushed = yield* skillSend.pushed(folder).pipe(Effect.mapError(failed));
-      return yield* readSkillSource(runner, folder, pushed).pipe(Effect.mapError(failed));
+      const pushed = yield* skillSend
+        .pushed(folder, isBackground ? BACKGROUND_LIMIT : undefined)
+        .pipe(Effect.mapError(failed));
+      const wanted = yield* readSkillSource(runner, folder, pushed).pipe(Effect.mapError(failed));
+      offered.set(folder, wanted);
+      return wanted;
     }),
-    pack: Effect.fn("SkillSync.pack")(function* ({ folder, trees }) {
+    pack: Effect.fn("SkillSync.pack")(function* ({ folder, commit, trees }) {
       yield* mustBeLinked(folder);
+      const known = offered.get(folder);
+      const isOffered = trees.every((tree) => known?.plugins.some((one) => one.tree === tree));
+      if (known?.commit !== commit || !isOffered) {
+        return yield* failed({ message: "The repo changed in the meantime. Look again." });
+      }
       return yield* packSkillSource(runner, folder, trees).pipe(Effect.mapError(failed));
     }),
     state: Effect.fn("SkillSync.state")(function* (wanted) {

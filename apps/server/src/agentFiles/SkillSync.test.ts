@@ -8,6 +8,7 @@ import { assert, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { SkillPack, SkillSyncAsk, SkillSyncState } from "@t3tools/contracts/skillSync";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -54,7 +55,15 @@ const LINKED_ONE = `${LINKED}/skills/one/SKILL.md`;
 const makeHome = Effect.fn(function* (accounts: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const runner = yield* ProcessRunner.make();
+  const { run } = yield* ProcessRunner.make();
+  /** How long each look at the remote may take. */
+  const limits: Array<number> = [];
+  const runner = ProcessRunner.ProcessRunner.of({
+    run: (input) => {
+      if (input.args[0] === "fetch") limits.push(Duration.toMillis(input.timeout ?? 0));
+      return run(input);
+    },
+  });
   const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "skill-sync-" }));
   const at = (file: string) => path.join(home, file);
   const put = (file: string, contents: string) =>
@@ -170,7 +179,8 @@ const makeHome = Effect.fn(function* (accounts: ReadonlyArray<string>) {
     const wanted = yield* sync.source({ folder });
     const first = yield* sync.apply({ wanted });
     if (first.needs.length === 0) return { wanted, state: first };
-    const pack = yield* sync.pack({ folder, trees: first.needs });
+    const { commit } = wanted;
+    const pack = yield* sync.pack({ folder, commit, trees: first.needs });
     return { wanted, state: yield* sync.apply({ wanted, pack }) };
   });
   /** What the button of a line does. */
@@ -182,13 +192,15 @@ const makeHome = Effect.fn(function* (accounts: ReadonlyArray<string>) {
     const question = state.asks.find((ask) => ask.kind === kind)?.question ?? "";
     const sync = yield* SkillSync.SkillSync;
     const trees = wanted.plugins.map(({ tree }) => tree);
-    const pack = yield* sync.pack({ folder: at("repo"), trees });
+    const pack = yield* sync.pack({ folder: at("repo"), commit: wanted.commit, trees });
     const after = yield* sync.apply({ wanted, question, pack: change(pack) });
     return { state: after, keptAt: after.keptAt };
   });
   return {
     round,
     answer,
+    git,
+    limits,
     fs,
     at,
     put,
@@ -296,13 +308,23 @@ it.live("every agent has the pushed version, and an update reaches it through th
       // No sign-in leaves the machine it is on.
       assert.notInclude(JSON.stringify(first), "secret");
 
+      // What programs leave there by themselves is no change, and no version.
       yield* home.put(`${LINKED}/__pycache__/run.pyc`, "");
+      yield* home.put(`${LINKED}/skills/desktop.ini`, "");
+      yield* home.put(`${OWN}/versions/Thumbs.db`, "");
+      for (const folder of ["versions/alpha", "live/plugins", "live/skills"]) {
+        yield* home.put(`${OWN}/${folder}/.DS_Store`, "");
+      }
+      // Nor is what the user put beside it something to tidy up.
+      yield* home.put(`${OWN}/new-notes/mine.txt`, "mine\n");
       yield* home.put(`repo/${ONE}`, "one 2\n");
       yield* home.fs.remove(home.at("repo/plugins/alpha/skills/two"), { recursive: true });
       yield* home.push;
       const second = yield* home.round;
       assert.deepStrictEqual(states(second.state, "alpha"), allAre("current"));
       assert.deepStrictEqual(second.state.asks, []);
+      assert.isNull(second.state.error);
+      assert.strictEqual(yield* home.text(`${OWN}/new-notes/mine.txt`), "mine\n");
       assert.strictEqual(yield* home.text(LINKED_ONE), "one 2\n");
       assert.strictEqual(yield* home.text(".config/muse/skills/one/SKILL.md"), "one 2\n");
       for (const [link, target] of Object.entries(links)) {
@@ -314,10 +336,23 @@ it.live("every agent has the pushed version, and an update reaches it through th
       assert.deepStrictEqual(ownSkills, []);
 
       const folder = home.at("repo");
-      yield* (yield* AgentFiles.AgentFiles).unlinkRepository({ folder });
       const sync = yield* SkillSync.SkillSync;
+      yield* sync.source({ folder, isBackground: true });
+      assert.deepStrictEqual(home.limits.slice(-2), [120_000, 15_000]);
+
+      // Only plugins of the commit that was offered go to another machine.
+      const { commit } = second.wanted;
+      const packs = (tree: string, of = commit) => sync.pack({ folder, commit: of, trees: [tree] });
+      const alpha = yield* home.git("rev-parse", "HEAD:plugins/alpha");
+      const old = yield* home.git("rev-parse", "HEAD~:plugins/alpha");
+      assert.isFalse(yield* isRefused(packs(alpha)));
+      assert.isTrue(yield* isRefused(packs(yield* home.git("rev-parse", "HEAD:plugins"))));
+      assert.isTrue(yield* isRefused(packs(old)));
+      assert.isTrue(yield* isRefused(packs(alpha, first.wanted.commit)));
+
+      yield* (yield* AgentFiles.AgentFiles).unlinkRepository({ folder });
       assert.isTrue(yield* isRefused(sync.source({ folder })));
-      assert.isTrue(yield* isRefused(sync.pack({ folder, trees: [] })));
+      assert.isTrue(yield* isRefused(sync.pack({ folder, commit, trees: [] })));
     }),
   ),
 );
@@ -412,9 +447,23 @@ it.live("refuses an answer about something else than what is there now", () =>
 
       yield* home.put(`repo/${ONE}`, "one 2\n");
       yield* home.push;
+      const before = yield* home.round;
+      yield* home.put(`repo/${ONE}`, "one 3\n");
+      yield* home.push;
       const now = yield* home.round;
+      // The yes was to the version of that line, not to the next one.
+      const { wanted } = now;
+      assert.isTrue(yield* isRefused(home.answer({ wanted, state: before.state }, "changed")));
+      assert.strictEqual(yield* home.text(LINKED_ONE), "newer\n");
       const spoiled: ReadonlyArray<(pack: SkillPack) => SkillPack> = [
         () => ({ plugins: [] }),
+        // What is overlooked in a version that is here is not overlooked in one that comes.
+        ({ plugins }) => ({
+          plugins: plugins.map(({ tree, files }) => ({
+            tree,
+            files: [...files, { path: "__pycache__/x.pyc", isProgram: false, data: "bm8=" }],
+          })),
+        }),
         ({ plugins }) => ({
           plugins: plugins.map(({ tree, files }) => ({
             tree,
@@ -575,7 +624,9 @@ it.live("a stop at any step leaves whole versions, and the next round finishes",
         yield* home.push;
         const { wanted } = yield* home.round;
         const trees = wanted.plugins.map(({ tree }) => tree);
-        return { text, wanted, pack: yield* sync.pack({ folder: home.at("repo"), trees }) };
+        const folder = home.at("repo");
+        const pack = yield* sync.pack({ folder, commit: wanted.commit, trees });
+        return { text, wanted, pack };
       });
       let [now, next] = [yield* pushed("text a\n"), yield* pushed("text b\n")];
       [now, next] = [next, now];
@@ -597,21 +648,33 @@ it.live("a stop at any step leaves whole versions, and the next round finishes",
         const muse = yield* home.text(".config/muse/skills/one/SKILL.md");
         for (const found of [one, muse]) assert.include([now.text, text], found, `step ${step}`);
 
+        // Only looking, it does not call up to date what is not switched yet.
+        const seen = states(yield* sync.state(input.wanted), "alpha");
+        if (one !== text) assert.notInclude(seen, "claude current", `step ${step}`);
+        if (muse !== text) assert.notInclude(seen, "muse current", `step ${step}`);
+
         const state = yield* sync.apply(input);
         assert.deepStrictEqual(asks(state), [], `step ${step}`);
         assert.deepStrictEqual(states(state, "alpha"), allAre("current"), `step ${step}`);
         assert.strictEqual(yield* home.text(LINKED_ONE), text, `step ${step}`);
-        const own = (yield* home.fs.readDirectory(home.at(OWN))).sort();
-        assert.deepStrictEqual(own, ["live", "lock", "versions"], `step ${step}`);
+        const own = yield* home.fs.readDirectory(home.at(OWN), { recursive: true });
+        const others = own.filter((name) => !/^(?:live|lock|versions)\b/.test(name));
+        assert.include([[], ["unfinished"]].map(String), String(others), `step ${step}`);
         [now, next] = [next, now];
       }
     }),
   ),
 );
 
-it.live("changes nothing while another T3 Code changes the skills here", () =>
+it.live("changes nothing while another T3 Code changes the skills here, nor through a link", () =>
   withHome(
     Effect.fnUntraced(function* (home) {
+      yield* home.fs.makeDirectory(home.at("elsewhere"));
+      yield* home.link("elsewhere", OWN);
+      assert.isTrue(yield* isRefused(home.round));
+      assert.deepStrictEqual(yield* home.fs.readDirectory(home.at("elsewhere")), []);
+      yield* home.fs.remove(home.at(OWN));
+
       yield* home.fs.makeDirectory(home.at(OWN), { recursive: true });
       const lock = new NodeSqlite.DatabaseSync(home.at(`${OWN}/lock`));
       lock.exec("BEGIN EXCLUSIVE");

@@ -121,6 +121,11 @@ it("takes nothing for up to date that is not known to be", () => {
   const troubled = { ...right, state: { ...right.state, error: "The disk is full." } };
   expect(isOpenOn({ ...memory, machines: { laptop: troubled } }, laptop!)).toBe(true);
 
+  // Nobody knows the newest version while the repository can't be read.
+  const unread = { ...memory, error: "It took too long." };
+  expect(cells(unread)).toEqual(["0 of 2", "0 of 2", "0 of 1", "0 of 0"]);
+  expect(machines.map((machine) => isSameOn(unread, machine))).toEqual([false, false]);
+
   // One that failed has nothing to show, whatever it said before.
   const failed: SkillSyncMemory = {
     ...memory,

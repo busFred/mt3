@@ -21,7 +21,7 @@ import {
 } from "./pluginManifests.ts";
 import { gitEnvironment, runCommand } from "./runCommand.ts";
 import type { Pushed } from "./SkillSend.ts";
-import { LEFT_BY_USE, refused, type SkillSyncProblem } from "./skillVersions.ts";
+import { isLeftByUse, refused, type SkillSyncProblem } from "./skillVersions.ts";
 
 const isPluginName = Schema.is(PluginName);
 
@@ -83,8 +83,9 @@ export const readSkillSource = Effect.fn("readSkillSource")(function* (
       return yield* refused(`The pushed version of this repo has no files for ${name}.`);
     }
     for (const { mode, path } of inside) {
-      const isLeft = path.split("/").includes(LEFT_BY_USE);
-      const kind = isLeft ? "left there by Python" : NOT_A_FILE[mode];
+      const names = path.split("/");
+      const isLeft = names.some((one, index) => isLeftByUse(one, index < names.length - 1));
+      const kind = isLeft ? "left there by a program" : NOT_A_FILE[mode];
       if (kind !== undefined) {
         return yield* refused(`${path} is ${kind}, which can't go to every machine.`);
       }

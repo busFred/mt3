@@ -14,9 +14,10 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-/** Python writes it beside the scripts it runs. */
-export const LEFT_BY_USE = "__pycache__";
-const FRESH = "new-";
+const LEFT_BY_DESKTOPS = [".DS_Store", "Thumbs.db", "desktop.ini"];
+/** What Python writes beside the scripts it runs, and what Mac and Windows write in folders that are opened. */
+export const isLeftByUse = (name: string, isFolder: boolean) =>
+  isFolder ? name === "__pycache__" : LEFT_BY_DESKTOPS.includes(name);
 /** An agent that started before an update may still change the version it started with. */
 const LOOKS_BACK = 14 * 24 * 60 * 60_000;
 /** In the time of this machine, like `2026-01-31 09:05:00`. */
@@ -33,7 +34,10 @@ export const orNull = <A>(promise: Promise<A>) =>
     throw cause;
   });
 const exists = async (place: string) => (await orNull(NodeFSP.lstat(place))) !== null;
-const namesIn = async (folder: string) => (await orNull(NodeFSP.readdir(folder))) ?? [];
+const namesIn = async (folder: string) =>
+  ((await orNull(NodeFSP.readdir(folder, { withFileTypes: true }))) ?? [])
+    .filter((entry) => !(entry.isFile() && isLeftByUse(entry.name, false)))
+    .map(({ name }) => name);
 
 /** What a link says, or false for anything else in its place. Null when nothing is there. */
 export const linkAt = async (place: string): Promise<string | false | null> => {
@@ -42,13 +46,17 @@ export const linkAt = async (place: string): Promise<string | false | null> => {
   return found.isSymbolicLink() ? NodeFSP.readlink(place) : false;
 };
 
-/** What Git calls the files of a folder. Null for one without files, which Git does not know. */
-async function treeOf(folder: string, algorithm: string): Promise<Buffer | null> {
+/**
+ * What Git calls the files of a folder, `all` of them or without what is left there by use. Null for
+ * one without files, which Git does not know.
+ */
+async function treeOf(folder: string, algorithm: string, all: boolean): Promise<Buffer | null> {
   const nameOf = (kind: string, bytes: Uint8Array) =>
     NodeCrypto.createHash(algorithm).update(`${kind} ${bytes.length}\0`).update(bytes).digest();
   const entries: Array<{ readonly order: Buffer; readonly line: Buffer }> = [];
   for (const entry of await NodeFSP.readdir(folder, { withFileTypes: true })) {
-    if (entry.name === LEFT_BY_USE) continue;
+    const isPlain = entry.isDirectory() || entry.isFile();
+    if (!all && isPlain && isLeftByUse(entry.name, entry.isDirectory())) continue;
     const place = NodePath.join(folder, entry.name);
     const add = (mode: string, id: Buffer, order = entry.name) =>
       entries.push({
@@ -56,7 +64,7 @@ async function treeOf(folder: string, algorithm: string): Promise<Buffer | null>
         line: Buffer.concat([Buffer.from(`${mode} ${entry.name}\0`), id]),
       });
     if (entry.isDirectory()) {
-      const inside = await treeOf(place, algorithm);
+      const inside = await treeOf(place, algorithm, all);
       if (inside !== null) add("40000", inside, `${entry.name}/`);
     } else if (entry.isSymbolicLink()) {
       add("120000", nameOf("blob", Buffer.from(await NodeFSP.readlink(place))));
@@ -87,7 +95,8 @@ export function skillVersions(agentsFolder: string) {
   const live = NodePath.join(own, "live");
   const livePlugin = (plugin: string) => NodePath.join(live, "plugins", plugin);
   const liveSkill = (skill: string) => NodePath.join(live, "skills", skill);
-  const fresh = () => NodePath.join(own, `${FRESH}${NodeCrypto.randomUUID()}`);
+  /** Has only what is being made, and is emptied after a stop. */
+  const unfinished = NodePath.join(own, "unfinished");
 
   /** The version a live link leads into. */
   const versionAt = async (link: string) => {
@@ -100,11 +109,11 @@ export function skillVersions(agentsFolder: string) {
     }
     return { plugin, place: NodePath.join(versions, plugin, name) };
   };
-  const look = async (plugin: string, place: string): Promise<SkillVersion | null> => {
+  const look = async (plugin: string, place: string, all = false): Promise<SkillVersion | null> => {
     if (!(await exists(place))) return null;
     // A second folder of the same files has a number after it.
     const [tree = ""] = NodePath.basename(place).split("-");
-    const now = await treeOf(place, tree.length === 40 ? "sha1" : "sha256");
+    const now = await treeOf(place, tree.length === 40 ? "sha1" : "sha256", all);
     return { plugin, place, tree, now: now?.toString("hex") ?? "" };
   };
   /** Whether the version of a plugin that is in use has that skill. */
@@ -117,7 +126,8 @@ export function skillVersions(agentsFolder: string) {
   /** In one step, so that a link always leads to a whole version. */
   const point = async (link: string, target: string) => {
     if ((await linkAt(link)) === target) return;
-    const next = fresh();
+    const next = NodePath.join(unfinished, NodeCrypto.randomUUID());
+    await NodeFSP.mkdir(unfinished, { recursive: true });
     await NodeFSP.mkdir(NodePath.dirname(link), { recursive: true });
     await NodeFSP.symlink(target, next, "dir");
     await NodeFSP.rename(next, link);
@@ -141,8 +151,8 @@ export function skillVersions(agentsFolder: string) {
       const version = await versionAt(livePlugin(plugin));
       return version === null ? null : look(plugin, version.place);
     },
-    /** The plugin whose skill of that name is in use. */
-    holderOf: async (skill: string) => (await versionAt(liveSkill(skill)))?.plugin ?? null,
+    /** The version whose skill of that name is in use. */
+    holderOf: (skill: string) => versionAt(liveSkill(skill)),
     changedOld: async (now: number) => {
       const changed: Array<SkillVersion> = [];
       for (const plugin of await namesIn(versions)) {
@@ -167,7 +177,7 @@ export function skillVersions(agentsFolder: string) {
         if (version !== null && !isChanged(version)) return version.place;
       }
       if (files === undefined) return null;
-      const making = NodePath.join(fresh(), tree);
+      const making = NodePath.join(unfinished, NodeCrypto.randomUUID(), tree);
       await NodeFSP.mkdir(making, { recursive: true });
       for (const { path, isProgram, data } of files) {
         const place = NodePath.join(making, ...path.split("/"));
@@ -178,7 +188,7 @@ export function skillVersions(agentsFolder: string) {
           flush: true,
         });
       }
-      const made = await look(plugin, making);
+      const made = await look(plugin, making, true);
       if (made === null || isChanged(made)) {
         throw refused(`The new version of ${plugin} did not arrive whole.`);
       }
@@ -223,12 +233,7 @@ export function skillVersions(agentsFolder: string) {
       return kept;
     },
     /** What a stopped update was making. */
-    tidy: async () => {
-      for (const name of await namesIn(own)) {
-        if (!name.startsWith(FRESH)) continue;
-        await NodeFSP.rm(NodePath.join(own, name), { recursive: true, force: true });
-      }
-    },
+    tidy: () => NodeFSP.rm(unfinished, { recursive: true, force: true }),
   };
 }
 export type SkillVersions = ReturnType<typeof skillVersions>;

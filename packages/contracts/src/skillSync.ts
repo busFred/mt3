@@ -36,6 +36,13 @@ export const SkillSyncPlugin = Schema.Struct({
 });
 export type SkillSyncPlugin = typeof SkillSyncPlugin.Type;
 
+export const SkillSyncSourceInput = Schema.Struct({
+  folder: AgentFilePath,
+  /** Nobody waits for the answer, so a slow remote is given up on soon. */
+  isBackground: Schema.optionalKey(Schema.Boolean),
+});
+export type SkillSyncSourceInput = typeof SkillSyncSourceInput.Type;
+
 /** What every machine should have. */
 export const SkillSyncWanted = Schema.Struct({
   /** Tells one repository from another. */
@@ -48,6 +55,7 @@ export type SkillSyncWanted = typeof SkillSyncWanted.Type;
 const Trees = Schema.Array(GitId).check(Schema.isMaxLength(MAX_PLUGINS));
 export const SkillSyncPackInput = Schema.Struct({
   folder: AgentFilePath,
+  commit: GitId,
   /** Which plugins the other machine lacks. */
   trees: Trees,
 });

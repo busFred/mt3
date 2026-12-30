@@ -1264,7 +1264,7 @@ it.effect(
         }).pipe(Effect.ignore);
         for (const call of [
           client[WS_METHODS.skillSyncSource]({ folder }),
-          client[WS_METHODS.skillSyncPack]({ folder, trees: [] }),
+          client[WS_METHODS.skillSyncPack]({ folder, commit, trees: [] }),
           client[WS_METHODS.skillSyncState](wanted),
           client[WS_METHODS.skillSyncApply]({ wanted }),
         ]) {
