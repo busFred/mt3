@@ -132,6 +132,30 @@ describe("foldAgentTurns", () => {
     ]);
   });
 
+  it("counts what the app joined from helpers' results as agents' talk, and nothing else it sends", () => {
+    const fromApp = (run: string, batchedMessageCount?: number) => {
+      const entry = message(run, "user", `from the app ${run}`, "agent");
+      if (entry.kind !== "message") throw new Error("not a message");
+      return {
+        ...entry,
+        message: {
+          ...entry.message,
+          creationSource: "server" as const,
+          ...(batchedMessageCount && { batchedMessageCount }),
+        },
+      };
+    };
+    const entries = [
+      ...turn("a", "agent"),
+      fromApp("b", 2),
+      message("b", "assistant", "answer b"),
+      ...turn("c", "agent"),
+      fromApp("d"),
+      message("d", "assistant", "answer d"),
+    ];
+    expect(shown(entries)).toEqual(["[3: answer b]", "c-assistant", "d-user", "d-assistant"]);
+  });
+
   it("keeps a running turn in view, and the answer before it", () => {
     const entries = [...turn("a", "agent"), ...turn("b", "agent"), ...turn("c", "agent")];
     expect(shown(entries, { working: "c" })).toEqual([

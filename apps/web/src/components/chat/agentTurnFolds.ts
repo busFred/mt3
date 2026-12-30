@@ -2,6 +2,7 @@ import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
+import type { ChatMessage } from "../../types";
 import {
   timelineRowHistoryEndOrdinal,
   type MessagesTimelineRow,
@@ -9,6 +10,18 @@ import {
 } from "./MessagesTimeline.logic";
 
 export type AgentTurnsRow = Extract<MessagesTimelineRow, { kind: "agent-turns" }>;
+
+/**
+ * Whether a message is agents' talk: sent by an agent, or joined by the app from the results of
+ * helpers and what agents sent, which it then sends in its own name.
+ */
+export function isAgentsMessage(message: ChatMessage): boolean {
+  const { attribution } = resolveUserMessagePresentation(message);
+  return (
+    attribution === "agent" ||
+    (attribution === "t3code" && message.batchedMessageCount !== undefined)
+  );
+}
 
 interface AgentRun {
   /** Reports of helpers, which start a turn without a message. */
@@ -58,11 +71,7 @@ function agentRuns(
     const run = runs.get(runId) ?? { reports: 0, messages: 0, startedByOther: false };
     runs.set(runId, run);
     if (report) run.reports += 1;
-    else if (
-      entry.kind === "message" &&
-      resolveUserMessagePresentation(entry.message).attribution === "agent"
-    )
-      run.messages += 1;
+    else if (entry.kind === "message" && isAgentsMessage(entry.message)) run.messages += 1;
     else run.startedByOther = true;
   }
   for (const [runId, run] of runs) {

@@ -1889,6 +1889,32 @@ describe("MessagesTimeline agent messages", () => {
     await expect.element(page.getByText("Answer 3")).toBeInViewport();
   });
 
+  it("folds helpers' results that the app joined into one message", async () => {
+    setup();
+    const text =
+      "[T3 Code: 2 queued messages from T3 Code and other agents, not the user, sent together by T3 Code, oldest first.]\n\nA long report";
+    const joined = {
+      createdBy: "agent",
+      creationSource: "server",
+      batchedMessageCount: 2,
+    } as const;
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={[
+          message(text, joined, "joined"),
+          message("The server restarted", { createdBy: "agent", creationSource: "server" }, "note"),
+        ]}
+      />,
+    );
+    const line = page.getByRole("button", { name: /2 queued messages and results/ });
+    await expect.element(line).toHaveAttribute("aria-expanded", "false");
+    expect(screen.text()).not.toContain("A long report");
+    expect(screen.text()).toContain("The server restarted");
+    await line.click();
+    await expect.element(page.getByText("A long report")).toBeVisible();
+  });
+
   it("truncates a right-to-left folded preview from its end", async () => {
     setup();
     await using screen = await renderTimeline([

@@ -43,6 +43,7 @@ import {
   takeModelOut,
 } from "./modelLists";
 import type { ModelListScope } from "./useModelLists";
+import { RefreshModelsButton } from "./RefreshModelsButton";
 import { SectionHeading } from "../ui/Section";
 
 type ModelListEdit = (list: ModelList, models: ReadonlyArray<ServerProviderModel>) => ModelList;
@@ -66,6 +67,8 @@ export function ModelsInPicker({
   own,
   scope: requestedScope,
   onScopeChange,
+  isRefreshing,
+  onRefresh,
   onSave,
   onUseEverywhereList,
   onEditCustomModel,
@@ -76,6 +79,9 @@ export function ModelsInPicker({
   readonly own: ReadonlySet<EnvironmentId>;
   readonly scope: ModelListScope;
   readonly onScopeChange: (scope: ModelListScope) => void;
+  readonly isRefreshing: boolean;
+  /** Reads the models anew on the machines the list is shown for. */
+  readonly onRefresh: () => void;
   /** `edit` gets the list as it is by then, which a quick second click has already changed. */
   readonly onSave: (scope: ModelListScope, edit: ModelListEdit) => void;
   readonly onUseEverywhereList: (environmentId: EnvironmentId) => void;
@@ -121,11 +127,14 @@ export function ModelsInPicker({
     <div>
       <SectionHeading
         action={
-          shown.some((model) => !model.isCustom) ? (
-            <Button size="micro" variant="link" onClick={() => save(takeAllModelsOut)}>
-              <T context="button, takes every model out of the picker">Remove all</T>
-            </Button>
-          ) : null
+          <>
+            {shown.some((model) => !model.isCustom) ? (
+              <Button size="micro" variant="link" onClick={() => save(takeAllModelsOut)}>
+                <T context="button, takes every model out of the picker">Remove all</T>
+              </Button>
+            ) : null}
+            <RefreshModelsButton isRefreshing={isRefreshing} disabled={isOff} onClick={onRefresh} />
+          </>
         }
       >
         <T>Models in the picker</T>
