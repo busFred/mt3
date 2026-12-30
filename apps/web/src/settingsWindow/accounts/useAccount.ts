@@ -34,8 +34,10 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { accountName } from "./AccountIcon";
 import { type AccountRow, accountsOnMachine } from "./accountRows";
 import { accountConfig } from "./useAccountOnMachines";
+import { askWithSessions, workingSessions } from "./workingSessions";
 
 /** The accounts one machine has, as the page lists them. */
 export function useAccountsOnMachine(environmentId: EnvironmentId) {
@@ -88,6 +90,15 @@ export function useAccount(environmentId: EnvironmentId, instanceId: ProviderIns
   const save = async (next: ProviderInstanceConfig): Promise<boolean> => {
     const turnsOff =
       account !== undefined && account.enabled && !resolveProviderInstanceEnabled(next);
+    const working = turnsOff ? workingSessions(environmentId, instanceId) : [];
+    if (working.length > 0) {
+      const name = accountName(account!);
+      const question = askWithSessions(gt`Turn off ${{ name }}?`, working, gt);
+      const confirmed = await ensureLocalApi().dialogs.confirm(question, {
+        variant: "destructive",
+      });
+      if (!confirmed) return false;
+    }
     // A model for titles on an account that turns off would stop working.
     const losesTextModel =
       turnsOff &&
@@ -117,9 +128,12 @@ export function useAccount(environmentId: EnvironmentId, instanceId: ProviderIns
   /** Resolves true once the account is gone, or back to its standard settings. */
   const remove = async (question: string): Promise<boolean> => {
     if (!account) return false;
-    if (!(await ensureLocalApi().dialogs.confirm(question, { variant: "destructive" }))) {
-      return false;
-    }
+    const working = workingSessions(environmentId, instanceId);
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      askWithSessions(question, working, gt),
+      { variant: "destructive" },
+    );
+    if (!confirmed) return false;
     if (!report(gt`Account not removed`, await persist({ operation: "remove", instanceId }))) {
       return false;
     }
