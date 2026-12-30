@@ -105,7 +105,10 @@ export function installFakeUpdates(threadId: ThreadId, first: readonly SessionUp
   stack.use(
     answerRpc(WS_METHODS.sessionUpdatesSetSettled, (input: SessionUpdateSetSettledInput) =>
       act(input.id, ({ id }) => {
-        change(id, { isSettled: input.isSettled });
+        change(id, {
+          isSettled: input.isSettled,
+          isArchived: input.isSettled && input.isArchived === true,
+        });
         return { id };
       }),
     ),

@@ -198,6 +198,13 @@ import { useSessionOpen } from "./openSessions";
 import { needsYouSurfaceClassName } from "./needsYouSurface";
 import { useLongWait } from "./useLongWait";
 
+/** What a session's row shares with that of a thread group. */
+export const SIDEBAR_ROW_CLASS_NAME =
+  "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+export const SESSION_ROW_LINES_CLASS_NAME = "flex flex-col gap-px pt-1.25 pe-2.5";
+export const SESSION_ROW_SECOND_LINE_CLASS_NAME =
+  "flex h-4 min-w-0 items-center gap-1.25 text-xs text-secondary-label";
+
 /** A row of a thread group, one level further in than the group's heading. */
 const GROUP_ROW = {
   0: { start: "ps-3", line: "after:start-3", tint: "before:start-0", rail: "start-2.75" },
@@ -965,7 +972,9 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
-  /** Outline rows: the group's color, drawn behind the row. */
+  /** A row like the pinned ones, one level in below a group with a place of its own. */
+  underGroup?: boolean | undefined;
+  /** The group's color: behind an outline row, on the strip beside a row under a group. */
   groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
@@ -1465,7 +1474,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     !isRenaming &&
     !props.sortable?.isDragging;
   const rowSurfaceClassName = cn(
-    "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    SIDEBAR_ROW_CLASS_NAME,
     variantAction === "unsettle" &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
@@ -2054,7 +2063,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     />
   ) : null;
   // Beside the projects instead of in one, so it names its own under the title.
-  const rootRow = pinnedRow || needsYou !== undefined;
+  const underGroup = props.underGroup === true;
+  const rootRow = pinnedRow || needsYou !== undefined || underGroup;
   const sessionTime =
     variantAction === "unsnooze" && props.snoozedUntil !== null ? (
       <span className="inline-flex items-center gap-1 text-info-foreground">
@@ -2079,7 +2089,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <SidebarRowTime dot={sessionDot}>{sessionTime}</SidebarRowTime>
     );
   const projectLine = rootRow ? (
-    <div className="flex h-4 min-w-0 items-center gap-1.25 text-xs text-secondary-label">
+    <div className={SESSION_ROW_SECOND_LINE_CLASS_NAME}>
       {props.project ? (
         <ProjectFavicon
           project={props.project}
@@ -2127,7 +2137,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const inProjectFolder = props.sessionRow && !!props.inProject;
   const inShelf = inProjectFolder && props.inProject === "shelf";
   const inSection = props.sessionRow && props.navigationParent?.includes(":group:section:");
-  const level = inShelf ? 2 : inProjectFolder || rootRow ? 1 : 0;
+  const level = inShelf || underGroup ? 2 : inProjectFolder || rootRow ? 1 : 0;
   const nestedChats = props.SessionControls ? (
     <props.SessionControls
       sessionKey={threadKey}
@@ -2187,6 +2197,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         data-thread-item={threadKey}
         data-sidebar-section={props.section}
         data-pinned-row={pinnedRow ? threadKey : undefined}
+        data-pinned-in={pinnedRow && underGroup ? props.navigationParent : undefined}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
@@ -2231,6 +2242,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <SidebarSectionStrip />
         ) : null}
         {inShelf ? <SidebarShelfStrip /> : null}
+        {underGroup ? <SidebarProjectStrip inSection color={props.groupTint} /> : null}
         {outline && props.dragInGroup !== false ? (
           // One opacity group: the rail and the branch share pixels where they meet, and two
           // translucent lines add up there. It ends at the row surface.
@@ -2308,7 +2320,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             className={
               props.sessionRow
                 ? cn(
-                    "flex flex-col gap-px pt-1.25 pe-2.5",
+                    SESSION_ROW_LINES_CLASS_NAME,
                     inSection ? "pb-1.25" : "pb-1.75",
                     outlinesItself && "pt-1.5",
                     SESSION_ROW_START[rootRow ? "root" : "list"].title,

@@ -94,12 +94,19 @@ export function SidebarShelfStrip() {
 export const SIDEBAR_STRIPED_LIST_CLASS_NAME =
   "ps-3 before:pointer-events-none before:absolute before:top-0 before:-bottom-px before:start-0 before:w-3 before:border-e before:border-sidebar-section-line before:bg-sidebar-section";
 
-/** A row's piece of its project's strip. */
-export function SidebarProjectStrip(props: { color?: ProjectIconColor | undefined }) {
+/** A row's piece of its project's strip, or of its thread group's, which stands in a section. */
+export function SidebarProjectStrip(props: {
+  color?: ProjectIconColor | undefined;
+  inSection?: boolean;
+}) {
   return (
     <span
       aria-hidden
-      className={cn(STRIP_CLASS_NAME, sidebarProjectGroundClassName(props.color))}
+      className={cn(
+        STRIP_CLASS_NAME,
+        props.inSection && "start-3",
+        sidebarProjectGroundClassName(props.color),
+      )}
     />
   );
 }

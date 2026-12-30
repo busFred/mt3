@@ -25,6 +25,15 @@ const keepsUpdatesAtom = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
+/** Whether a machine can put a settled page in the archive. */
+export const archivesUpdatesAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .sessionUpdateArchive === true,
+  ),
+);
+
 /** A machine's pages by session, or null while they are not known: not read yet, or not supported. */
 export const sessionUpdateListsAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): SessionUpdateLists | null =>

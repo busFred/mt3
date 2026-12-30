@@ -318,6 +318,8 @@ import {
   resolveChatCanvasModel,
   selectCanvasMeasurements,
 } from "./chat/canvasStore";
+import { CHAT_PAGES_AREA_ATTRIBUTE, usePageDropTitle } from "./chat/threadContextDrag";
+import { PAGES_COVER, usePagesPlace } from "./chat/usePagesPlace";
 import { usePreviewSession } from "./preview/usePreviewSession";
 import {
   previewMiniPlayerSourceKey,
@@ -1434,6 +1436,22 @@ export default function ChatView(props: ChatViewProps) {
     paneSlots === null && rightPanelOpen && !shouldUsePlanSidebarSheet;
   const [threadPanelPopoverHandle] = useState(PopoverCreateHandle);
   const [chatCanvasStore] = useState(createChatCanvasStore);
+  const [pagesArea, setPagesArea] = useState<HTMLDivElement | null>(null);
+  const chatPages = paneSlots?.pages ?? null;
+  const droppedPageTitle = usePageDropTitle(routeThreadKey, view);
+  const pagesPlace = usePagesPlace(pagesArea, {
+    chatKey,
+    store: chatCanvasStore,
+    isOpen: chatPages !== null || droppedPageTitle !== null,
+  });
+  const showsPages =
+    chatPages !== null &&
+    pagesPlace !== null &&
+    !(pagesPlace === PAGES_COVER && chatPages.isBehind);
+  const pagesStyle =
+    pagesPlace === null || pagesPlace === PAGES_COVER
+      ? undefined
+      : { width: `${100 / pagesPlace}%` };
 
   const latestRunSettled = isLatestRunSettled(activeLatestRun, activeRuntime);
   const activeThreadEnvironmentId = activeThread?.environmentId;
@@ -4517,6 +4535,15 @@ export default function ChatView(props: ChatViewProps) {
               trailing={
                 vscodeLayout ? (
                   <ChatHeaderActions
+                    updates={
+                      paneLayout && paneSlots && isServerThread ? (
+                        <paneLayout.ChatUpdatesButton
+                          threadRef={routeThreadRef}
+                          pages={paneSlots.pages}
+                          isCover={pagesPlace === PAGES_COVER}
+                        />
+                      ) : null
+                    }
                     environmentId={detailsEnvironmentId}
                     sharedThreadRef={isServerThread ? activeThreadRef : null}
                     linkedItems={headerLinkedItems}
@@ -4579,7 +4606,11 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div
+          ref={setPagesArea}
+          {...(paneSlots ? { [CHAT_PAGES_AREA_ATTRIBUTE]: routeThreadKey } : {})}
+          className="relative flex min-h-0 min-w-0 flex-1"
+        >
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -4597,6 +4628,8 @@ export default function ChatView(props: ChatViewProps) {
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
             composerOverlayElement={isDraftHeroState ? null : composerOverlayElement}
             columnsEnabled={!isDraftHeroState}
+            isBesidePage={pagesStyle !== undefined}
+            isCovered={showsPages && pagesPlace === PAGES_COVER}
             data-chat-workspace-drop-target="true"
             onDragEnter={workspaceFileDropHandlers.onDragEnter}
             onDragOver={workspaceFileDropHandlers.onDragOver}
@@ -5322,6 +5355,23 @@ export default function ChatView(props: ChatViewProps) {
               </>
             )}
           </ThreadFindCanvas>
+          {paneLayout && showsPages ? (
+            <paneLayout.ChatPages
+              threadRef={routeThreadRef}
+              pages={chatPages}
+              cwd={activeWorkspaceRoot}
+              visible={paneSlots?.visible === true}
+              isCover={pagesPlace === PAGES_COVER}
+              style={pagesStyle}
+            />
+          ) : null}
+          {paneLayout && droppedPageTitle !== null ? (
+            <paneLayout.PageDropSpot
+              title={droppedPageTitle}
+              isFree={!showsPages}
+              style={pagesStyle}
+            />
+          ) : null}
         </div>
 
         {embedded || showsOnlyQuestion || terminalBar !== null ? null : (

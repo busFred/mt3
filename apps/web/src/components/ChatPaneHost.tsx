@@ -28,6 +28,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   Fragment,
   type ReactNode,
@@ -66,6 +67,7 @@ import {
   splitEmptyPane,
   takesSavedLayout,
   windowThread,
+  updateChatPages,
 } from "../chatPaneActions";
 import {
   activeChatTab,
@@ -91,6 +93,7 @@ import {
   resizeChatPanes,
   resolvePromotedChatTarget,
   showsSingleChatPane,
+  readChatPages,
   windowPaneLayout,
   type ChatPane,
   type ChatPaneLayout,
@@ -115,16 +118,16 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { hasNoThread, isListTabs, listLinkOf } from "../listTabs";
+import { closeColumnPage } from "../pageColumn.logic";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
 import { showLinkedCitation } from "../lib/assistantCitationNavigation";
 import { scrollStripByWheel } from "../lib/stripWheel";
-import { fitWaitingTabs, keepTabInView } from "../lib/keepTabInView";
+import { fitWaitingTabs } from "../lib/keepTabInView";
 import { observeResize } from "../lib/observeResize";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { cn } from "../lib/utils";
-import { isMenuFromOpenKey, openContextMenuFromKeyboard } from "../contextMenuSource";
 import { BrowserSurfacePlaceContext } from "../browser/browserSurfaceStore";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import { shortcutLabelForCommand } from "../keybindings";
@@ -191,6 +194,7 @@ import { installChatRouteCommands } from "../shortcuts/chatRouteCommands";
 import { installWindowPaletteCommands } from "../shortcuts/commandPaletteCommands";
 import { isRightPanelShortcutBlockedByContextMenu } from "../shortcuts/rightPanelShortcuts";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./chat/composerFocusRedirect";
+import { preventMiddleButtonDefault, TabFrame, TabList, TabTitle } from "./TabFrame";
 import { ThreadRouteView } from "./ThreadRouteView";
 import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
 import { startChatPaneTabDrag } from "./chat/threadContextDrag";
@@ -514,43 +518,28 @@ function ChatPaneTab({ pane, tab }: { pane: ChatPane; tab: ThreadRouteTarget }) 
 }
 
 function PaneTabTitle({ pane, tab, title }: { pane: ChatPane; tab: PaneTab; title: string }) {
-  return (
-    <span className={cn("truncate", pane.previewTabKey === chatTabKey(tab) && "italic")}>
-      {title}
-    </span>
-  );
-}
-
-// Chromium on Linux only suppresses primary-selection paste when the middle mouseup is cancelled.
-function preventMiddleButtonDefault(event: MouseEvent) {
-  if (event.button === 1) event.preventDefault();
+  return <TabTitle isPreview={pane.previewTabKey === chatTabKey(tab)} title={title} />;
 }
 
 const cssVariables = (variables: Readonly<Record<`--${string}`, number>>) =>
   variables as CSSProperties;
 
-/** A strip item: its button, the way a drag starts from it, and its close button. */
+/** A tab of a group, which can wait for the user or be small. */
 function PaneTabFrame({
   pane,
   tab,
   title,
-  onClose,
   menuEntries,
   nameInput = null,
-  mark = null,
-  children,
+  ...props
 }: {
   pane: ChatPane;
   tab: PaneTab;
-  title: string;
-  onClose: () => void;
   menuEntries: Parameters<ReturnType<typeof usePaneTabMenu>>[1];
-  /** Takes the place of the button while the user renames the tab. */
-  nameInput?: ReactNode;
-  mark?: ReactNode;
-  children: ReactNode;
-}) {
-  const gt = useGT();
+} & Pick<
+  ComponentProps<typeof TabFrame>,
+  "title" | "onClose" | "nameInput" | "mark" | "children"
+>) {
   const router = useRouter();
   const openMenu = usePaneTabMenu(pane, tab);
   const selected = pane.activeTabKey === chatTabKey(tab);
@@ -559,76 +548,27 @@ function PaneTabFrame({
   const stuckPlace = useStuckTabPlace(pane, chatTabKey(tab));
   const isSmall = isSmallTab(pane, chatTabKey(tab)) && nameInput === null;
   const isShrinkable = needsYou !== undefined && !selected && nameInput === null;
-  const menuPressed = useRef(false);
   return (
-    <div
-      ref={selected ? keepTabInView : undefined}
-      data-chat-pane-tab=""
-      data-needs-you={needsYou}
+    <TabFrame
+      {...props}
+      title={title}
+      selected={selected}
+      nameInput={nameInput}
+      needsYou={needsYou}
+      onShow={() => void showPaneTab(router, tab, { windowId: paneWindowId(pane.id) })}
+      onDoubleClick={() => doubleClickPaneTab(pane, tab)}
+      onMenu={(event) => void openMenu(event, menuEntries)}
+      onPointerDown={(event) => startChatPaneTabDrag(event, tab, title)}
       style={stuckPlace === -1 ? undefined : cssVariables({ "--stuck-place": stuckPlace })}
-      onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
-      onMouseUp={(event) => preventMiddleButtonDefault(event.nativeEvent)}
-      onAuxClick={(event) => {
-        if (event.button === 1) onClose();
-      }}
-      onPointerDownCapture={({ button, ctrlKey, pointerType }) => {
-        menuPressed.current = button === 2 || ctrlKey || pointerType !== "mouse";
-      }}
-      onContextMenu={(event) => {
-        // Windows sends the menu of a right-click on the title bar to the tab that has the focus.
-        const isMeant = menuPressed.current || isMenuFromOpenKey(event.nativeEvent);
-        menuPressed.current = false;
-        if (!isMeant) return event.preventDefault();
-        if (nameInput === null) void openMenu(event, menuEntries);
-      }}
       className={cn(
-        "relative before:pointer-events-none before:absolute before:inset-y-0 before:z-10 before:w-0.5 before:bg-primary data-[chat-pane-insert=before]:before:start-0 data-[chat-pane-insert=after]:before:end-0 [&:not([data-chat-pane-insert])]:before:hidden",
-        "group/chat-tab flex min-w-0 max-w-56 shrink-0 items-center rounded-t-md pe-1 text-muted-foreground hover:bg-(--surface-raised)",
-        selected &&
-          "sticky start-[calc(var(--stuck-tabs,0)*2rem)] end-0 z-5 text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
         isShrinkable && "group-data-short/tabs:w-8 group-data-short/tabs:overflow-hidden",
         isSmall && "w-8 overflow-hidden",
         stuckPlace !== -1 &&
           "group-data-short/tabs:sticky group-data-short/tabs:start-[calc(var(--stuck-place)*2rem)] group-data-short/tabs:z-10",
         needsYou && needsYouSurfaceClassName(selected, "tab", longWait),
       )}
-    >
-      {nameInput ?? (
-        <button
-          type="button"
-          role="tab"
-          aria-selected={selected}
-          tabIndex={selected ? 0 : -1}
-          onClick={() => void showPaneTab(router, tab, { windowId: paneWindowId(pane.id) })}
-          onDoubleClick={() => doubleClickPaneTab(pane, tab)}
-          onKeyDown={openContextMenuFromKeyboard}
-          onPointerDown={(event) => startChatPaneTabDrag(event.nativeEvent, tab, title)}
-          className="flex h-7 min-w-0 cursor-pointer select-none items-center gap-1.5 rounded-t-md px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {children}
-        </button>
-      )}
-      {mark}
-      <span
-        className={cn(
-          "flex shrink-0",
-          isShrinkable && "group-data-short/tabs:hidden",
-          isSmall && "hidden",
-          !selected &&
-            "pointer-fine:opacity-0 group-hover/chat-tab:opacity-100 group-focus-within/chat-tab:opacity-100",
-        )}
-      >
-        <Button
-          size="icon-micro"
-          variant="ghost-muted"
-          aria-label={gt`Close ${{ title }}`}
-          onKeyDown={openContextMenuFromKeyboard}
-          onClick={onClose}
-        >
-          <XIcon />
-        </Button>
-      </span>
-    </div>
+      closeClassName={cn(isShrinkable && "group-data-short/tabs:hidden", isSmall && "hidden")}
+    />
   );
 }
 
@@ -1056,6 +996,11 @@ function PaneGroup({
   const router = useRouter();
   const active = activeChatTab(pane);
   const visible = !background && (!singleGroup || focused);
+  const pages = useChatPaneStore((state) =>
+    target?.kind === "server"
+      ? readChatPages(state, paneWindowId(pane.id), target.threadRef)
+      : null,
+  );
   const paletteComposer = useComposerHandleContext();
   const localComposer = useRef<ComposerHandleRef["current"]>(null);
   const focus = (pointerTarget?: HTMLElement) => {
@@ -1182,36 +1127,16 @@ function PaneGroup({
       >
         <WaitingTabMark tabs={tabs} end={false} />
         {withoutRoom ? <OtherPaneTabs panes={panes.slice(0, place)} before /> : null}
-        <div
-          role="tablist"
-          aria-label={gt`Open tabs`}
-          className="flex shrink-0 gap-0.5"
-          onKeyDown={(event) => {
-            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            if (
-              !(event.target instanceof HTMLElement) ||
-              event.target.getAttribute("role") !== "tab"
-            )
-              return;
-            const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-            const index = tabs.findIndex((tab) => chatTabKey(tab) === pane.activeTabKey);
-            const next =
-              event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? tabs.length - 1
-                  : direction
-                    ? (index + direction + tabs.length) % tabs.length
-                    : -1;
-            const tab = tabs[next];
-            if (tab === undefined) return;
-            event.preventDefault();
-            event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
-            void showPaneTab(router, tab, {
+        <TabList
+          label={gt`Open tabs`}
+          count={tabs.length}
+          selected={tabs.findIndex((tab) => chatTabKey(tab) === pane.activeTabKey)}
+          onShow={(index) =>
+            void showPaneTab(router, tabs[index]!, {
               moveKeyboard: false,
               windowId: paneWindowId(pane.id),
-            });
-          }}
+            })
+          }
         >
           {tabs.map((tab) =>
             tab.kind === "tool" ? (
@@ -1225,7 +1150,7 @@ function PaneGroup({
               <ChatPaneTab key={chatTabKey(tab)} pane={pane} tab={tab} />
             ),
           )}
-        </div>
+        </TabList>
         {withoutRoom ? <OtherPaneTabs panes={panes.slice(place + 1)} before={false} /> : null}
         <WaitingTabMark tabs={tabs} end />
       </div>
@@ -1290,7 +1215,7 @@ function PaneGroup({
           </BrowserSurfacePlaceContext>
         ) : target ? (
           <ComposerHandleContext value={live ? (paletteComposer ?? localComposer) : localComposer}>
-            <ChatPaneSlots value={{ focused }}>
+            <ChatPaneSlots value={{ focused, visible, pages }}>
               <ThreadRouteView
                 target={target}
                 background={background}
@@ -1828,6 +1753,8 @@ function PaneGrid({
         if (isLayerOpen(view)) return false;
         // The key that asked for a terminal's close must not answer the question.
         if (isTerminalCloseConfirmPending(view)) return true;
+        if (focusedTab?.kind === "server" && closeFocusedPage(view, windowId, focusedTab.threadRef))
+          return true;
         if (focusedTab) closePaneTabByUser(router, focusedPane, focusedTab);
         else if (panes.length > 1) void closeChatPane(router, focusedPane);
         return true;
@@ -2045,6 +1972,17 @@ type PaneCommand =
   | "toggleTool"
   | "toggleDiff"
   | "togglePreview";
+
+/** Closes the page beside a chat that has the keyboard, whose next tab then has it. */
+function closeFocusedPage(view: Window, windowId: number, threadRef: ScopedThreadRef) {
+  const pages = view.document.activeElement?.closest("[data-chat-pages]");
+  if (!pages) return false;
+  updateChatPages(threadRef, windowId, (column) => closeColumnPage(column, column.shownId));
+  view.requestAnimationFrame(() =>
+    pages.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+  );
+  return true;
+}
 
 const isLayerOpen = (view: Window) =>
   isRightPanelShortcutBlockedByContextMenu("rightPanel.close") ||

@@ -21,6 +21,7 @@ const missingParts = Effect.gen(function* () {
     readonly sessionPins: number;
     readonly sessionUpdates: number;
     readonly sessionUpdateVersions: number;
+    readonly archivedUpdates: number;
   }>`
     SELECT
       (SELECT COUNT(*) FROM pragma_table_info('auth_pairing_links')
@@ -46,7 +47,9 @@ const missingParts = Effect.gen(function* () {
       (SELECT COUNT(*) FROM sqlite_master
         WHERE type = 'table' AND name = 'session_updates') AS "sessionUpdates",
       (SELECT COUNT(*) FROM sqlite_master
-        WHERE type = 'table' AND name = 'session_update_versions') AS "sessionUpdateVersions"
+        WHERE type = 'table' AND name = 'session_update_versions') AS "sessionUpdateVersions",
+      (SELECT COUNT(*) FROM pragma_table_info('session_updates')
+        WHERE name = 'archived_at') AS "archivedUpdates"
   `;
   return {
     pairingLifetime: row?.pairingLifetime === 0,
@@ -61,6 +64,7 @@ const missingParts = Effect.gen(function* () {
     sessionPins: row?.sessionPins === 0,
     sessionUpdates: row?.sessionUpdates === 0,
     sessionUpdateVersions: row?.sessionUpdateVersions === 0,
+    archivedUpdates: row?.archivedUpdates === 0,
   };
 });
 
@@ -78,7 +82,8 @@ export const forkSchemaPending = missingParts.pipe(
       missing.sessionUnsent ||
       missing.sessionPins ||
       missing.sessionUpdates ||
-      missing.sessionUpdateVersions,
+      missing.sessionUpdateVersions ||
+      missing.archivedUpdates,
   ),
 );
 
@@ -174,6 +179,11 @@ export const applyForkSchema = Effect.gen(function* () {
         UNIQUE (thread_id, name_key)
       )
     `;
+  }
+  // Counts only while it is not older than `settled_at`: an older server opens a page again without
+  // clearing it.
+  if (missing.archivedUpdates) {
+    yield* sql`ALTER TABLE session_updates ADD COLUMN archived_at TEXT`;
   }
   if (missing.sessionUpdateVersions) {
     yield* sql`

@@ -15,6 +15,7 @@ const LEAVE_ORDER = ["machine-load", "linked", "changes", "scripts", "guest-shar
 export function ChatHeaderActions({
   environmentId,
   sharedThreadRef,
+  updates,
   linkedItems,
   linkedItemsRef,
   changes,
@@ -23,6 +24,8 @@ export function ChatHeaderActions({
 }: {
   environmentId: EnvironmentId;
   sharedThreadRef: ScopedThreadRef | null;
+  /** Never leaves for the menu: in a narrow chat it goes between the chat and its page. */
+  updates: ReactNode;
   /** The element the branch selector puts the thread's linked items in, and its ref. */
   linkedItems: HTMLElement | null;
   linkedItemsRef: Ref<HTMLDivElement>;
@@ -32,6 +35,7 @@ export function ChatHeaderActions({
   openIn: ReactNode;
 }) {
   const items: ToolbarItem[] = [];
+  if (updates) items.push({ id: "updates", content: updates });
   if (sharedThreadRef) {
     items.push({
       id: "guest-share",

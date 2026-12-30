@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { clampLineWidth, LINE_WIDTH_SAMPLE } from "~/components/chat/chatColumns";
+import { useLayoutMode } from "~/hooks/useSettings";
 import { observeResize } from "~/lib/observeResize";
 
 import { useUpdateScopedSettings } from "~/components/settings/useScopedSettings";
@@ -16,6 +17,7 @@ import { Section } from "../ui/Section";
 
 export default function LookChat() {
   const gt = useGT();
+  const hasTabs = useLayoutMode() === "vscode";
   return (
     <Page id="look-chat">
       <Section id="chat-columns-section">
@@ -53,6 +55,16 @@ export default function LookChat() {
         <SwitchRow id="math-rendering" setting="mathRenderingEnabled" />
         <SwitchRow id="pseudocode" setting="pseudocodeEnabled" />
         <SwitchRow id="figures-and-updates" setting="figuresAndUpdatesEnabled" />
+        {hasTabs ? (
+          <SelectRow
+            id="update-page-click"
+            setting="updatePageClick"
+            options={[
+              { value: "chat", label: gt`Open with its chat` },
+              { value: "tab", label: gt`Open in new tab` },
+            ]}
+          />
+        ) : null}
       </Section>
       <Section id="chat-message-box">
         <SelectRow

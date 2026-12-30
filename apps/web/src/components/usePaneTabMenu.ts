@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -23,6 +24,7 @@ import {
   openInPane,
   paneIdInUse,
   readTabToSide,
+  updateChatPages,
 } from "../chatPaneActions";
 import {
   type ChatPane,
@@ -33,6 +35,7 @@ import {
   type ToolTab,
 } from "../chatPaneLayout.logic";
 import { contextMenuSourceOf } from "../contextMenuSource";
+import { closeColumnPage, keepColumnPage, type PageColumn } from "../pageColumn.logic";
 import { readLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime, readThreadPreviewState } from "../previewStateStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -141,6 +144,47 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
     const release = holdTabRows();
     const chosen = await api.contextMenu.show(menu.items, position, source).finally(release);
     if (chosen !== null) menu.run(chosen);
+  };
+}
+
+/** The menu of a page beside its chat: what every page offers, then closing it and those around it. */
+export function useColumnPageMenu(threadRef: ScopedThreadRef, { pages, previewId }: PageColumn) {
+  const gt = useGT();
+  const windowId = paneWindowIdOf(useOwnerWindow());
+  const { readMenu } = useUpdatePageMenu(threadRef);
+  const update = (change: (column: PageColumn) => PageColumn | null) =>
+    updateChatPages(threadRef, windowId, change);
+  const close = (ids: ReadonlyArray<string>) =>
+    update((column) =>
+      ids.reduce<PageColumn | null>((left, id) => left && closeColumnPage(left, id), column),
+    );
+  return async (event: ReactMouseEvent, pageId: PageColumn["shownId"]) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const row = appAtomRegistry
+      .get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)))
+      .find(({ id }) => id === pageId);
+    const own = row && readMenu(row, "column");
+    const all = own ? menuEntriesOf(own.items, own.run) : [];
+    const ids = pages.map(({ id }) => id);
+    const others = ids.filter((id) => id !== pageId);
+    const after = ids.slice(ids.indexOf(pageId) + 1);
+    const menu = menuOfEntries([
+      ...(previewId === pageId
+        ? [{ label: gt`Keep open`, run: () => update((now) => keepColumnPage(now, pageId)) }]
+        : []),
+      ...all.filter((entry) => entry.destructive !== true),
+      { label: gt`Close`, separatorBefore: all.length > 0, run: () => close([pageId]) },
+      { label: gt`Close others`, disabled: others.length === 0, run: () => close(others) },
+      { label: gt`Close to the right`, disabled: after.length === 0, run: () => close(after) },
+      ...all.filter((entry) => entry.destructive === true),
+    ]);
+    const chosen = await readLocalApi()?.contextMenu.show(
+      menu.items,
+      { x: event.clientX, y: event.clientY },
+      contextMenuSourceOf(event),
+    );
+    if (chosen != null) menu.run(chosen);
   };
 }
 

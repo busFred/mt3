@@ -69,6 +69,7 @@ export function usePageColumns({
   laneClassName,
   sidePadding = 0,
   keepsLane = false,
+  isSingle = false,
   onLaid,
 }: {
   readonly pageKey: string;
@@ -84,12 +85,15 @@ export function usePageColumns({
   readonly sidePadding?: number;
   /** One column has the page's own width, unless a line width was chosen for this page. */
   readonly keepsLane?: boolean;
+  /** It never splits, as where it is a column itself. */
+  readonly isSingle?: boolean;
   /** After each scroll or change of the page in several columns. */
   readonly onLaid?: (controller: PageColumnsController) => void;
 }): PageColumnsView {
   const [controller] = useState(createPageColumns);
   const laid = useEffectEvent(() => onLaid?.(controller));
-  const request = useChatColumnsRequest(pageKey, follows);
+  const asked = useChatColumnsRequest(pageKey, follows);
+  const request = isSingle ? { ...asked, columns: 1, fit: false } : asked;
   const hasOwn = useHasOwnChatColumns(pageKey);
   const [size, setSize] = useState<PageSize | null>(null);
   const [probe, setProbe] = useState<HTMLElement | null>(null);

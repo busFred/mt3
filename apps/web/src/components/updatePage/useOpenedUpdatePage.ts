@@ -17,7 +17,8 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { updatePageSurfaceId, useRightPanelStore } from "~/rightPanelStore";
+import { updatePageSurfaceId } from "~/pageColumn.logic";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useEnvironmentConnectedWithConfig } from "~/state/environments";
 import { sessionUpdateEnvironment, sessionUpdateListsAtom } from "~/state/sessionUpdates";
 import { useAtomCommand } from "~/state/use-atom-command";
