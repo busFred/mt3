@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
+import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
@@ -11,8 +12,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { AuthOrchestrationReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
@@ -29,6 +33,8 @@ import * as ServerHttp from "../http.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as FolderAddress from "./FolderAddress.ts";
 import * as FolderWebDav from "./FolderWebDav.ts";
+
+const fsPromises = process.getBuiltinModule("node:fs/promises");
 
 interface Answer {
   readonly status: number;
@@ -50,7 +56,10 @@ const untilNames = async (folder: string, fits: (names: ReadonlyArray<string>) =
 };
 
 /** A server with its state in `home`, which a second start finds again. */
-const startServer = Effect.fn("startServer")(function* (home: string) {
+const startServer = Effect.fn("startServer")(function* (
+  home: string,
+  platform: NodeJS.Platform = "linux",
+) {
   const recorded: unknown[] = [];
   const layerConfig = ServerConfig.layerTest(process.cwd(), home);
   const config = Context.get(yield* Layer.build(layerConfig), ServerConfig.ServerConfig);
@@ -62,10 +71,13 @@ const startServer = Effect.fn("startServer")(function* (home: string) {
     },
   });
   const services = yield* Layer.build(
-    HttpRouter.serve(FolderWebDav.layer.pipe(Layer.provide(ServerHttp.layerBrowserApiCors)), {
-      disableListenLog: true,
-      middleware: ServerHttp.withoutFolderRequestLogs,
-    }).pipe(
+    HttpRouter.serve(
+      FolderWebDav.layer.pipe(
+        Layer.provide(ServerHttp.layerBrowserApiCors),
+        Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
+      ),
+      { disableListenLog: true, middleware: ServerHttp.withoutFolderRequestLogs },
+    ).pipe(
       ServerHttp.withUntracedRequests,
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(FolderAddress.layer),
@@ -119,9 +131,9 @@ const makeHome = Effect.gen(function* () {
 });
 
 /** One opened folder; `status` sends a request below it and gives the status alone. */
-const setup = Effect.gen(function* () {
+const setupOn = Effect.fnUntraced(function* (platform: NodeJS.Platform) {
   const { base, home, root } = yield* makeHome;
-  const server = yield* startServer(home);
+  const server = yield* startServer(home, platform);
   const sessionId = yield* server.signIn();
   const url = yield* server.addresses.issue(sessionId, root);
   const at = (...names: string[]) => NodePath.join(root, ...names);
@@ -131,8 +143,52 @@ const setup = Effect.gen(function* () {
     server.send(method, url + path, headers, body);
   const read = (file: string) => NodeFS.readFileSync(file, "utf8");
   const names = (folder = root) => NodeFS.readdirSync(folder).sort();
-  return { ...server, sessionId, base, root, url, at, status, send, read, names, server };
+  const notes = NodePath.join(server.config.stateDir, "folder-uploads");
+  /** Sends the first half and waits until the server has begun to write it. */
+  const beginSave = Effect.fnUntraced(function* (
+    path: string,
+    { folder = NodePath.dirname(at(path)), to = url + path, headers = {} } = {},
+  ) {
+    const count = (found: ReadonlyArray<string>) => found.filter(isPartial).length;
+    NodeFS.mkdirSync(folder, { recursive: true });
+    const before = count(NodeFS.readdirSync(folder));
+    const request = server.begin("PUT", to, { ...headers, "content-length": "8" });
+    const answered = new Promise<number | undefined>((resolve, reject) =>
+      request.on("response", (response) => resolve(response.statusCode)).on("error", reject),
+    );
+    // Ends an upload that a failed test left open: the server would wait for it.
+    yield* Effect.addFinalizer(() => Effect.sync(() => request.destroy()));
+    answered.catch(() => undefined);
+    request.write("half");
+    yield* Effect.promise(() => untilNames(folder, (found) => count(found) > before));
+    return Effect.promise(() => {
+      request.end(path.slice(0, 4));
+      return answered;
+    });
+  });
+  const files = { base, root, url, at, notes, read, names };
+  return { ...server, ...files, sessionId, status, send, beginSave, server };
 });
+const setup = setupOn("linux");
+
+/** Puts another function in the place of one that the server uses, until the test ends. */
+const replaceFileCall = <Name extends "cp" | "open" | "rename">(
+  name: Name,
+  make: (original: (typeof fsPromises)[Name]) => (typeof fsPromises)[Name],
+) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const original = fsPromises[name];
+      fsPromises[name] = make(original);
+      NodeModule.syncBuiltinESMExports();
+      return original;
+    }),
+    (original) =>
+      Effect.sync(() => {
+        fsPromises[name] = original;
+        NodeModule.syncBuiltinESMExports();
+      }),
+  );
 
 const LISTING = { depth: "1" };
 const layerNode = Layer.merge(NodeServices.layer, NodeCrypto.layer);
@@ -314,7 +370,6 @@ describe("the address", () => {
         NodeFS.writeFileSync(at("page.html"), "<script>1</script>");
         expect(yield* status("GET", "page.html", { "cf-ray": "1" })).toBe(403);
         expect(yield* status("GET", "page.html", { "x-forwarded-for": "8.8.8.8" })).toBe(403);
-        expect(yield* status("GET", "page.html", { origin: "https://example.com" })).toBe(403);
         const { headers } = yield* send("GET", "page.html", { "accept-encoding": "gzip" });
         expect(headers).toMatchObject({
           "content-type": "application/octet-stream",
@@ -322,7 +377,12 @@ describe("the address", () => {
           "content-security-policy": "default-src 'none'; sandbox",
           "x-content-type-options": "nosniff",
         });
-        expect(headers["access-control-allow-origin"]).toBeUndefined();
+        // So a browser lets no page of another site read or change anything here.
+        const page = { origin: "https://example.com", "access-control-request-method": "PUT" };
+        for (const method of ["GET", "OPTIONS"]) {
+          const answer = yield* send(method, "page.html", page);
+          expect(answer.headers["access-control-allow-origin"], method).toBeUndefined();
+        }
         // Linux's file window takes the folder for WebDAV by this header.
         expect((yield* send("OPTIONS", "")).headers.dav).toBe("1");
       }),
@@ -387,42 +447,168 @@ describe("saving", () => {
       ),
   );
 
-  it.effect("keeps what somebody saved there during an upload", () =>
+  it.effect("keeps what somebody changed there during an upload, the mode included", () =>
     provided(
       Effect.gen(function* () {
-        const { begin, root, url, at, read, names } = yield* setup;
-        NodeFS.writeFileSync(at("a.txt"), "old");
-        const request = begin("PUT", `${url}a.txt`, { "content-length": "8" });
-        const answered = new Promise<number | undefined>((resolve, reject) =>
-          request.on("response", (response) => resolve(response.statusCode)).on("error", reject),
-        );
-        request.write("half");
-        yield* Effect.promise(() => untilNames(root, (found) => found.some(isPartial)));
+        const { beginSave, at, read, names } = yield* setup;
+        NodeFS.writeFileSync(at("a.txt"), "old", { mode: 0o644 });
+        const overText = yield* beginSave("a.txt");
         NodeFS.writeFileSync(at("a.txt"), "saved there");
-        request.end("half");
-        expect(yield* Effect.promise(() => answered)).toBe(412);
+        expect(yield* overText).toBe(412);
+        const overMode = yield* beginSave("a.txt");
+        NodeFS.chmodSync(at("a.txt"), 0o755);
+        expect(yield* overMode).toBe(412);
         expect(read(at("a.txt"))).toBe("saved there");
+        expect(NodeFS.statSync(at("a.txt")).mode & 0o777).toBe(0o755);
         expect(names()).toEqual(["a.txt", "sub"]);
       }),
     ),
   );
 
-  it.effect("removes after a crash the parts it noted, and no other file", () =>
+  it.effect("tells versions apart by more than length and modification time", () =>
+    provided(
+      Effect.gen(function* () {
+        const { status, send, at, read } = yield* setup;
+        const save = (text: string) => {
+          NodeFS.writeFileSync(at("a.txt"), text);
+          NodeFS.utimesSync(at("a.txt"), 1_700_000_000, 1_700_000_000);
+        };
+        save("one");
+        const etag = (yield* send("GET", "a.txt")).headers.etag!;
+        save("two");
+        expect(yield* status("PUT", "a.txt", { "if-match": etag }, "old")).toBe(412);
+        const since = (seconds: number) => ({
+          "if-unmodified-since": DateTime.toDateUtc(
+            DateTime.makeUnsafe(seconds * 1000),
+          ).toUTCString(),
+        });
+        expect(yield* status("PUT", "a.txt", since(1_699_999_999), "old")).toBe(412);
+        expect(yield* status("DELETE", "a.txt", since(1_699_999_999))).toBe(412);
+        expect(read(at("a.txt"))).toBe("two");
+        const both = { "if-match": (yield* send("GET", "a.txt")).headers.etag!, ...since(1) };
+        expect(yield* status("PUT", "a.txt", both, "three")).toBe(204);
+        save("four");
+        expect(yield* status("PUT", "a.txt", since(1_700_000_000), "five")).toBe(204);
+      }),
+    ),
+  );
+
+  it.effect("lets only one of two saves of the same version win, through whatever folder", () =>
+    provided(
+      Effect.gen(function* () {
+        const { server, sessionId, beginSave, at, send, read } = yield* setup;
+        NodeFS.writeFileSync(at("sub", "a.txt"), "old");
+        const inner = yield* server.addresses.issue(sessionId, at("sub"));
+        const headers = { "if-match": (yield* send("GET", "sub/a.txt")).headers.etag! };
+        const finishFirst = yield* beginSave("sub/a.txt", { headers });
+        const finishSecond = yield* beginSave("a.txt", {
+          headers,
+          folder: at("sub"),
+          to: `${inner}a.txt`,
+        });
+        const paused = Promise.withResolvers<void>();
+        const goOn = Promise.withResolvers<void>();
+        yield* replaceFileCall("rename", (rename) => async (from, to) => {
+          paused.resolve();
+          await goOn.promise;
+          await rename(from, to);
+        });
+        const first = yield* Effect.forkChild(finishFirst);
+        yield* Effect.promise(() => paused.promise);
+        const second = yield* Effect.forkChild(finishSecond);
+        // Enough requests for the second save to get to its own rename, if nothing holds it.
+        for (const _ of Array(10)) yield* send("PROPFIND", "sub", LISTING);
+        goOn.resolve();
+        expect([yield* Fiber.join(first), yield* Fiber.join(second)]).toEqual([204, 412]);
+        expect(read(at("sub", "a.txt"))).toBe("halfsub/");
+      }),
+    ),
+  );
+
+  it.effect("holds the folder in its place until an upload into it is done", () =>
+    provided(
+      Effect.gen(function* () {
+        const { beginSave, status, url, at, notes, names } = yield* setup;
+        const finish = yield* beginSave("sub/a.txt");
+        const to = { destination: `${url}moved` };
+        expect(yield* status("MOVE", "sub", to)).toBe(423);
+        expect(yield* status("DELETE", "sub")).toBe(423);
+        expect(yield* finish).toBe(201);
+        expect(yield* status("MOVE", "sub", to)).toBe(201);
+        expect([names(at("moved")), names(notes)]).toEqual([["a.txt"], []]);
+      }),
+    ),
+  );
+
+  it.effect("fills an existing file on Windows, which keeps its rights and streams that way", () =>
+    provided(
+      Effect.gen(function* () {
+        const { beginSave, status, url, at, notes, read, names } = yield* setupOn("win32");
+        NodeFS.writeFileSync(at("a.txt"), "a much longer old text");
+        NodeFS.writeFileSync(at("b.txt"), "b");
+        const { ino } = NodeFS.statSync(at("a.txt"));
+        const finish = yield* beginSave("a.txt", { folder: notes });
+        expect(names()).toEqual(["a.txt", "b.txt", "sub"]);
+        expect(yield* finish).toBe(204);
+        expect(read(at("a.txt"))).toBe("halfa.tx");
+        expect(yield* status("COPY", "b.txt", { destination: `${url}a.txt` })).toBe(204);
+        expect([read(at("a.txt")), NodeFS.statSync(at("a.txt")).ino]).toEqual(["b", ino]);
+        expect(yield* status("PUT", "new.txt", {}, "new")).toBe(201);
+        expect(names(notes)).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("finishes a failed save on Windows at the next start, but not over a newer text", () =>
+    provided(
+      Effect.gen(function* () {
+        const { base, status, at, notes, read, names } = yield* setupOn("win32");
+        for (const name of ["a.txt", "b.txt"]) {
+          NodeFS.writeFileSync(at(name), "a much longer old text");
+        }
+        const original = yield* replaceFileCall("open", (open) => async (...args) => {
+          const handle = await open(...args);
+          if (args[1] === "r+") handle.truncate = () => Promise.reject(new Error("disk error"));
+          return handle;
+        });
+        expect(yield* status("PUT", "a.txt", {}, "new")).toBe(500);
+        expect(yield* status("PUT", "b.txt", {}, "new")).toBe(500);
+        fsPromises.open = original;
+        NodeModule.syncBuiltinESMExports();
+        NodeFS.writeFileSync(at("b.txt"), "newer");
+        yield* startServer(NodePath.join(base, "home"));
+        yield* Effect.promise(() => untilNames(notes, (found) => found.length === 0));
+        expect([read(at("a.txt")), read(at("b.txt"))]).toEqual(["new", "newer"]);
+        expect(names()).toEqual(["a.txt", "b.txt", "sub"]);
+      }),
+    ),
+  );
+
+  it.effect("finishes what a crash cut off, removes the parts it noted, and no other file", () =>
     provided(
       Effect.gen(function* () {
         const { home, root } = yield* makeHome;
-        const id = "0b0e1d7c-93f5-4b0a-8c6e-1f2a3b4c5d6e";
-        const other = id.replace("0b", "1b");
         const { config } = yield* Effect.scoped(startServer(home));
         const notes = NodePath.join(config.stateDir, "folder-uploads");
         NodeFS.mkdirSync(notes, { recursive: true });
-        for (const name of [`.${id}.t3-part`, `.${other}.t3-part`, "mine.txt"])
-          NodeFS.writeFileSync(NodePath.join(root, name), "x");
-        NodeFS.writeFileSync(NodePath.join(notes, id), NodePath.join(root, `.${id}.t3-part`));
-        NodeFS.writeFileSync(NodePath.join(notes, other), NodePath.join(root, "mine.txt"));
+        const inRoot = (name: string) => NodePath.join(root, name);
+        const crash = (first: string, folder: string, note: (partial: string) => object) => {
+          const id = `${first}b0e1d7c-93f5-4b0a-8c6e-1f2a3b4c5d6e`;
+          const partial = NodePath.join(folder, `.${id}.t3-part`);
+          NodeFS.writeFileSync(partial, "whole new text");
+          NodeFS.writeFileSync(NodePath.join(notes, id), JSON.stringify(note(partial)));
+          return NodePath.basename(partial);
+        };
+        NodeFS.writeFileSync(inRoot("mine.txt"), "mine");
+        NodeFS.writeFileSync(inRoot("half.txt"), "whole nxt and much more");
+        crash("1", root, (partial) => ({ partial }));
+        const foreign = crash("2", root, () => ({ partial: inRoot("mine.txt") }));
+        crash("3", notes, (partial) => ({ partial, target: inRoot("half.txt") }));
+        crash("4", notes, (partial) => ({ partial, target: inRoot("deleted.txt") }));
         yield* startServer(home);
-        yield* Effect.promise(() => untilNames(notes, (names) => !names.includes(id)));
-        expect(NodeFS.readdirSync(root).sort()).toEqual([`.${other}.t3-part`, "mine.txt", "sub"]);
+        yield* Effect.promise(() => untilNames(notes, (names) => names.length === 1));
+        expect(NodeFS.readdirSync(root).sort()).toEqual([foreign, "half.txt", "mine.txt", "sub"]);
+        expect(NodeFS.readFileSync(inRoot("half.txt"), "utf8")).toBe("whole new text");
       }),
     ),
   );
@@ -465,6 +651,23 @@ describe("moving and copying", () => {
         expect(yield* status("MKCOL", "new")).toBe(201);
         expect(yield* status("MKCOL", "new")).toBe(405);
         expect(names()).toEqual(["a.txt", "copy", "link", "moved", "new"]);
+      }),
+    ),
+  );
+
+  it.effect("keeps a file that somebody changed while a copy for its place was made", () =>
+    provided(
+      Effect.gen(function* () {
+        const { status, url, at, read, names } = yield* setup;
+        NodeFS.writeFileSync(at("a.txt"), "a");
+        NodeFS.writeFileSync(at("b.txt"), "b");
+        yield* replaceFileCall("cp", (cp) => async (...args) => {
+          await cp(...args);
+          NodeFS.writeFileSync(at("b.txt"), "saved there");
+        });
+        expect(yield* status("COPY", "a.txt", { destination: `${url}b.txt` })).toBe(412);
+        expect(read(at("b.txt"))).toBe("saved there");
+        expect(names()).toEqual(["a.txt", "b.txt", "sub"]);
       }),
     ),
   );

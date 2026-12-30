@@ -5,11 +5,13 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 export const FOLDER_ROUTE_PREFIX = "/api/folder";
 
+export const UPLOAD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const partialFileName = (id: string) => `.${id}.t3-part`;
-const PARTIAL_FILE = /^\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.t3-part$/i;
+const isPartialFile = (name: string) =>
+  name.startsWith(".") && name.endsWith(".t3-part") && UPLOAD_ID.test(name.slice(1, -8));
 
 // Windows opens a device for these, also with an extension, spaces before it or superscript digits.
-const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])[ ]*(?:\..*)?$/i;
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|(?:com|lpt)[0-9¹²³])[ ]*(?:\..*)?$/i;
 // `:` names another stream of a file. Windows drops dots and spaces at the end of a name.
 const WINDOWS_REFUSED = /[<>:"/\\|?*]|[. ]$/;
 
@@ -17,7 +19,7 @@ const WINDOWS_REFUSED = /[<>:"/\\|?*]|[. ]$/;
 export function isEntryName(name: string, platform: NodeJS.Platform): boolean {
   if (name === "" || name === "." || name === ".." || /[/\0]/.test(name)) return false;
   // Not finished, or left by a crash: nobody opens these.
-  if (PARTIAL_FILE.test(name)) return false;
+  if (isPartialFile(name)) return false;
   if (platform !== "win32") return true;
   return !/\p{Cc}/u.test(name) && !WINDOWS_REFUSED.test(name) && !WINDOWS_DEVICE.test(name);
 }

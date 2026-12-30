@@ -35,7 +35,6 @@ describe("entryNames", () => {
     ["Aux%20.txt", "win32", null],
     ["LPT1", "win32", null],
     ["com%C2%B2", "win32", null],
-    ["CONIN%24", "win32", null],
     ["a%3F", "win32", null],
     ["a%0Ab", "win32", null],
   ])("reads %s on %s", (path, platform, names) => {
