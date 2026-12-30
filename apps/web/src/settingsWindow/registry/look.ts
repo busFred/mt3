@@ -385,6 +385,13 @@ export const LOOK_GROUP = {
               differs: "computer",
               keywords: [msg("clicking updates report status page side chat session column tab")],
             },
+            {
+              id: "unused-half-shade",
+              name: msg("Darken the half you are not using, beside a side chat"),
+              help: msg("An update page beside a chat darkens nothing."),
+              differs: "computer",
+              keywords: [msg("dim gray grey overlay mask shade side chat")],
+            },
           ],
         },
         {

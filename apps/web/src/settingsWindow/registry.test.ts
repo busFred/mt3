@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SETTINGS_SEARCH_ITEMS } from "~/components/settings/settingsSearch";
@@ -5,6 +6,7 @@ import { SETTINGS_SEARCH_ITEMS } from "~/components/settings/settingsSearch";
 import { DROPPED_SETTINGS } from "./droppedSettings";
 import { resolveOldSettingsLink } from "./oldLinks";
 import { SETTING_PLACES, settingPlace } from "./registry";
+import { searchSettingPlaces } from "./search";
 
 describe("settings registry", () => {
   it("has a place for every setting of settingsSearch.ts, or drops it on purpose", () => {
@@ -21,6 +23,11 @@ describe("settings registry", () => {
     const ids = SETTING_PLACES.flatMap(({ setting }) => [setting.id, ...(setting.replaces ?? [])]);
     expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
     expect(ids.filter((id) => Object.hasOwn(DROPPED_SETTINGS, id))).toEqual([]);
+  });
+
+  it.each(["dim side chat", "gray overlay", "mask"])("finds the darker half by %s", (query) => {
+    const found = searchSettingPlaces(query, (text) => mSource(text));
+    expect(found.map(({ setting }) => setting.id)).toContain("unused-half-shade");
   });
 
   it.each([

@@ -519,6 +519,10 @@ export type ChatColumnsButtonScope = typeof ChatColumnsButtonScope.Type;
 export const UpdatePageClick = Schema.Literals(["chat", "tab"]);
 export type UpdatePageClick = typeof UpdatePageClick.Type;
 
+/** How dark the half that is not in use gets while a side chat is open beside its chat. */
+export const UnusedHalfShade = Schema.Literals(["off", "light", "medium", "strong"]);
+export type UnusedHalfShade = typeof UnusedHalfShade.Type;
+
 /** How wide inline HTML previews grow: "chat" keeps them in the chat column. */
 export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
 export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
@@ -692,6 +696,10 @@ export const ClientSettingsFields = Schema.Struct({
   /** Only for the layout with tabs. */
   updatePageClick: UpdatePageClick.pipe(
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
+  ),
+  /** Only for the layout with tabs. */
+  unusedHalfShade: UnusedHalfShade.pipe(
+    Schema.withDecodingDefault(Effect.succeed("medium" as const)),
   ),
   /** Characters per line below which a chat that does not keep its columns has too little room. */
   chatMinLineWidth: ChatMinLineWidth.pipe(

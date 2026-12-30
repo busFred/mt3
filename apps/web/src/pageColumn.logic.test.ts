@@ -14,6 +14,7 @@ import {
   showColumnTab,
   shownSideChat,
   sideChatInUse,
+  unusedHalf,
 } from "./pageColumn.logic";
 
 const page = (name: string) => ({ id: SessionUpdateId.make(name), name });
@@ -55,9 +56,11 @@ it("opens a side chat next to a page, and says which of the chat and the side ch
   const y = openColumnPage(x, sideChat("y"), preview);
   expect(show(y)).toBe("a side-chat:y*~");
   expect([sideChatInUse(y), shownSideChat(y)]).toEqual(["y", "y"]);
+  expect([null, a, y].map(unusedHalf)).toEqual([null, null, "chat"]);
 
   const behind = setColumnBehind(y, true);
   expect([sideChatInUse(behind), shownSideChat(behind)]).toEqual([null, "y"]);
+  expect(unusedHalf(behind)).toBe("side");
   expect(setColumnBehind(behind, true)).toBe(behind);
   expect(setColumnBehind(behind, false)).toEqual(y);
   const paged = showColumnTab(behind, "a");
@@ -66,6 +69,7 @@ it("opens a side chat next to a page, and says which of the chat and the side ch
     undefined,
     null,
   ]);
+  expect(unusedHalf(setColumnBehind(paged, true))).toBeNull();
   expect(show(closeColumnPage(y, "side-chat:y"))).toBe("a*");
 });
 

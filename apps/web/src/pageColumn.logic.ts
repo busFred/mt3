@@ -150,6 +150,10 @@ export function shownSideChat(column: PageColumn | null): ThreadId | null {
 export const sideChatInUse = (column: PageColumn | null): ThreadId | null =>
   column?.isBehind ? null : shownSideChat(column);
 
+/** Of a chat and the side chat shown beside it, the one to darken. A page beside a chat darkens none. */
+export const unusedHalf = (column: PageColumn | null): "chat" | "side" | null =>
+  shownSideChat(column) === null ? null : column?.isBehind ? "side" : "chat";
+
 /** Puts the chat or its column in front. */
 export function setColumnBehind(column: PageColumn, isBehind: boolean): PageColumn {
   if ((column.isBehind === true) === isBehind) return column;

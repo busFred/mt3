@@ -75,6 +75,7 @@
   "look-chat/screen-reader-announcements",
   "look-chat/screen-reader-window-title",
   "look-chat/tool-call-visibility",
+  "look-chat/unused-half-shade",
   "look-chat/update-page-click",
   "look-chat/while-working",
   "look-files/default-diff-file-state",

@@ -59,6 +59,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - A session that waits stays in the row of tabs as a small icon, when its tab is closed or the session list is hidden
 - An update page stands in the last column of its chat, or in a tab or window of its own
 - A side chat opens beside its chat, next to the open update pages, and can be a tab of its own
+- Of a chat and the side chat beside it, the half you are not using is darker; a setting says how much
 - The Updates list of a chat shows the sections of each page, and opens a page at the one you click
 
 ## Workspaces
