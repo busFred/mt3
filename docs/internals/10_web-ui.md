@@ -194,6 +194,9 @@ into the list's own rows and paints the columns' copies with a CSS highlight:
   ours is set again in each frame of such a drag. A drag that stays in its column is the browser's alone.
 - A selection can then lie in rows above the list's viewport. Code that asks where it is on the screen also looks
   at `rangesInColumns`.
+- To Chromium a painted copy is not selected, so a right-click there would drop the selection, and the desktop app
+  would offer no Copy. `isOnSelectedCopy` says when a click is on one. React also hears clicks in these columns
+  before the viewport's own listeners do, because they are drawn into the scroller through a portal.
 
 A picture that people can enlarge takes `hoverPreviewProps`
 ([`hoverPreview.ts`](../../apps/web/src/components/media/hoverPreview.ts)); a click on the larger one is

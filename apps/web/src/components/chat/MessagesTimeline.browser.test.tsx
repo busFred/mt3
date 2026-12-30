@@ -3684,23 +3684,25 @@ it.for(["another session", "work that folds away"])(
   },
 );
 
-it.for([true, false])(
-  "goes on with a selection from one column into the next, with even text %s",
-  async (justifiedText) => {
-    await page.viewport(900, 700);
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      layoutMode: "vscode",
-      justifiedText,
-    });
-    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
-    const paragraphs = (name: string, count: number) =>
-      Array.from({ length: count }, (_, paragraph) =>
-        Array.from({ length: 50 }, (_, word) => `${name}${paragraph + 10}x${word + 10}`).join(" "),
-      ).join("\n\n");
-    const long = paragraphs("long", 24);
-    const props = baseProps();
-    await using _screen = await renderElement(
+/** A chat with one long reply that runs over from the left into the right of two columns. */
+async function renderTwoColumns(justifiedText: boolean) {
+  await page.viewport(900, 700);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    justifiedText,
+  });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  const paragraphs = (name: string, count: number) =>
+    Array.from({ length: count }, (_, paragraph) =>
+      Array.from({ length: 50 }, (_, word) => `${name}${paragraph + 10}x${word + 10}`).join(" "),
+    ).join("\n\n");
+  const long = paragraphs("long", 24);
+  const props = baseProps();
+  const cited: string[] = [];
+  const pins = { pins: [], setPin: () => {}, canPin: () => true };
+  const chat = (leadingColumns: number) => (
+    <MessagePinsCtx value={pins}>
       <div
         data-chat-canvas
         className="flex h-[600px] w-[850px] flex-col [--chat-lane-gutter:1rem] [--chat-lane-inset-start:420px]"
@@ -3711,13 +3713,17 @@ it.for([true, false])(
             registerTimeline: () => {},
             splits: true,
             reportContent: () => {},
-            leadingColumns: 1,
+            leadingColumns,
             columnWidth: 396,
             columnStride: 420,
           }}
         >
           <MessagesTimeline
             {...props}
+            onCiteAssistantText={({ text }) => {
+              cited.push(text);
+              return true;
+            }}
             timelineEntries={[
               message(paragraphs("first", 2), { role: "assistant" }, "first"),
               message(long, { role: "assistant" }, "long"),
@@ -3725,99 +3731,133 @@ it.for([true, false])(
             ]}
           />
         </ChatCanvasTimelineContext>
-      </div>,
-    );
-    const scroller = await vi.waitFor(() => {
-      const node = props.listRef.current!.getScrollableNode() as HTMLElement;
-      const column = node.querySelector("[data-timeline-column]");
-      expect(column?.textContent).toContain("long");
-      expect(column?.querySelector("[data-justified]") !== null).toBe(justifiedText);
-      return node;
-    });
+      </div>
+    </MessagePinsCtx>
+  );
+  const screen = await renderElement(chat(1));
+  const scroller = await vi.waitFor(() => {
+    const node = props.listRef.current!.getScrollableNode() as HTMLElement;
+    const column = node.querySelector("[data-timeline-column]");
+    expect(column?.textContent).toContain("long");
+    expect(column?.querySelector("[data-justified]") !== null).toBe(justifiedText);
+    return node;
+  });
 
-    interface Word {
-      readonly word: string;
-      readonly box: DOMRect;
-    }
-    /** The first word that a column shows below `y`. */
-    const wordBelow = (column: "left" | "right", y: number): Word => {
-      const rows = [...scroller.querySelectorAll<HTMLElement>("[data-message-role]")].filter(
-        (row) => (row.closest("[data-timeline-columns]") !== null) === (column === "left"),
-      );
-      for (const row of rows) {
-        const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-        for (let node = texts.nextNode() as Text | null; node; node = texts.nextNode() as Text) {
-          for (const { 0: word, index } of node.data.matchAll(/[a-z]+\d+x\d+/g)) {
-            const range = document.createRange();
-            range.setStart(node, index);
-            range.setEnd(node, index + word.length);
-            const box = range.getBoundingClientRect();
-            if (box.top > y) return { word, box };
-          }
+  interface Word {
+    readonly word: string;
+    readonly box: DOMRect;
+  }
+  /** The first word that a column shows below `y`. */
+  const wordBelow = (column: "left" | "right", y: number): Word => {
+    const rows = [...scroller.querySelectorAll<HTMLElement>("[data-message-role]")].filter(
+      (row) => (row.closest("[data-timeline-columns]") !== null) === (column === "left"),
+    );
+    for (const row of rows) {
+      const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode() as Text | null; node; node = texts.nextNode() as Text) {
+        for (const { 0: word, index } of node.data.matchAll(/[a-z]+\d+x\d+/g)) {
+          const range = document.createRange();
+          range.setStart(node, index);
+          range.setEnd(node, index + word.length);
+          const box = range.getBoundingClientRect();
+          if (box.top > y) return { word, box };
         }
       }
-      throw new Error(`No word below ${y}`);
-    };
-    const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) => {
-      const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
-      return cdp().send("Input.dispatchMouseEvent", {
-        type,
-        x: frame.left + x,
-        y: frame.top + y,
-        button: "left",
-        buttons: type === "mouseReleased" ? 0 : 1,
-        clickCount: 1,
-      });
-    };
-    type Point = readonly [x: number, y: number];
-    const drag = async ([start, ...way]: readonly [Point, ...Point[]]) => {
-      getSelection()!.removeAllRanges();
-      await mouse("mousePressed", ...start);
-      let [fromX, fromY] = start;
-      for (const [x, y] of way) {
-        for (const part of [0.25, 0.5, 0.75, 1])
-          await mouse("mouseMoved", fromX + (x - fromX) * part, fromY + (y - fromY) * part);
-        [fromX, fromY] = [x, y];
-      }
-      await mouse("mouseReleased", fromX, fromY);
-    };
-    const plain = (text: string) => text.replaceAll(/\s+/g, " ").trim();
-    let copied = "";
-    const readCopy = (event: ClipboardEvent) => {
-      copied = event.clipboardData!.getData("text/plain");
-    };
-    document.addEventListener("copy", readCopy);
-    onTestFinished(() => document.removeEventListener("copy", readCopy));
-    /** What the columns before the list paint as selected. */
-    const painted = () =>
-      plain(
-        [...(CSS.highlights.get("t3-timeline-columns-selection") ?? [])]
-          .map((part) => {
-            const range = document.createRange();
-            range.setStart(part.startContainer, part.startOffset);
-            range.setEnd(part.endContainer, part.endOffset);
-            return range.toString();
-          })
-          .join(" "),
-      );
-    const expectSelected = async (text: string) => {
-      await vi.waitFor(() => expect(plain(getSelection()!.toString())).toBe(plain(text)));
-      await userEvent.keyboard("{ControlOrMeta>}c{/ControlOrMeta}");
-      expect(plain(copied)).toBe(plain(text));
-      const quote = captureAssistantTextSelection(scroller, getSelection());
-      expect(plain(quote?.selector.text ?? "")).toBe(plain(text));
-    };
-
-    const left = wordBelow("left", 300);
-    const right = wordBelow("right", 150);
-    const middleOf = ({ box }: Word) => box.top + box.height / 2;
-    const start: Point = [left.box.left + 1, middleOf(left)];
-    const end: Point = [right.box.right - 1, middleOf(right)];
-    const between = long.slice(
-      long.indexOf(left.word),
-      long.indexOf(right.word) + right.word.length,
+    }
+    throw new Error(`No word below ${y}`);
+  };
+  const mouse = (
+    type: "mousePressed" | "mouseMoved" | "mouseReleased",
+    x: number,
+    y: number,
+    button: "left" | "right" = "left",
+  ) => {
+    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    return cdp().send("Input.dispatchMouseEvent", {
+      type,
+      x: frame.left + x,
+      y: frame.top + y,
+      button,
+      buttons: type === "mouseReleased" ? 0 : button === "left" ? 1 : 2,
+      clickCount: 1,
+    });
+  };
+  type Point = readonly [x: number, y: number];
+  const drag = async ([start, ...way]: readonly [Point, ...Point[]]) => {
+    getSelection()!.removeAllRanges();
+    await mouse("mousePressed", ...start);
+    let [fromX, fromY] = start;
+    for (const [x, y] of way) {
+      for (const part of [0.25, 0.5, 0.75, 1])
+        await mouse("mouseMoved", fromX + (x - fromX) * part, fromY + (y - fromY) * part);
+      [fromX, fromY] = [x, y];
+    }
+    await mouse("mouseReleased", fromX, fromY);
+  };
+  const plain = (text: string) => text.replaceAll(/\s+/g, " ").trim();
+  const copied = { text: "" };
+  const readCopy = (event: ClipboardEvent) => {
+    copied.text = event.clipboardData!.getData("text/plain");
+  };
+  document.addEventListener("copy", readCopy);
+  onTestFinished(() => document.removeEventListener("copy", readCopy));
+  /** What the columns before the list paint as selected. */
+  const painted = () =>
+    plain(
+      !scroller.querySelector("[data-timeline-columns][data-timeline-columns-selection]")
+        ? ""
+        : [...(CSS.highlights.get("t3-timeline-columns-selection") ?? [])]
+            .filter(({ startContainer }) => startContainer.isConnected)
+            .map((part) => {
+              const range = document.createRange();
+              range.setStart(part.startContainer, part.startOffset);
+              range.setEnd(part.endContainer, part.endOffset);
+              return range.toString();
+            })
+            .join(" "),
     );
-    const foot = scroller.getBoundingClientRect().bottom - 4;
+  const expectSelected = async (text: string) => {
+    await vi.waitFor(() => expect(plain(getSelection()!.toString())).toBe(plain(text)));
+    await userEvent.keyboard("{ControlOrMeta>}c{/ControlOrMeta}");
+    expect(plain(copied.text)).toBe(plain(text));
+    const quote = captureAssistantTextSelection(scroller, getSelection());
+    expect(plain(quote?.selector.text ?? "")).toBe(plain(text));
+  };
+
+  const left = wordBelow("left", 300);
+  const right = wordBelow("right", 150);
+  const middleOf = ({ box }: Word) => box.top + box.height / 2;
+  const start: Point = [left.box.left + 1, middleOf(left)];
+  const end: Point = [right.box.right - 1, middleOf(right)];
+  const between = long.slice(long.indexOf(left.word), long.indexOf(right.word) + right.word.length);
+  const foot = scroller.getBoundingClientRect().bottom - 4;
+  return Object.assign(screen, {
+    scroller,
+    wordBelow,
+    mouse,
+    drag,
+    plain,
+    copied,
+    painted,
+    expectSelected,
+    cited,
+    left,
+    right,
+    start,
+    end,
+    between,
+    foot,
+    last: paragraphs("last", 1),
+    showColumns: (count: number) => screen.rerender(chat(count - 1)),
+  });
+}
+
+it.for([true, false])(
+  "goes on with a selection from one column into the next, with even text %s",
+  async (justifiedText) => {
+    await using chat = await renderTwoColumns(justifiedText);
+    const { scroller, wordBelow, drag, plain, painted, expectSelected } = chat;
+    const { left, right, start, end, between, foot, last } = chat;
     const gap = scroller.querySelector("[data-timeline-column]")!.getBoundingClientRect().right + 8;
 
     await drag([start, end]);
@@ -3834,7 +3874,7 @@ it.for([true, false])(
     await vi.waitFor(() => {
       const text = plain(getSelection()!.toString());
       expect(text.startsWith(`${left.word} `)).toBe(true);
-      expect(text).toContain(plain(paragraphs("last", 1)));
+      expect(text).toContain(plain(last));
       expect(text).not.toContain("first");
     });
 
@@ -3864,3 +3904,51 @@ it.for([true, false])(
     await expectSelected(between);
   },
 );
+
+it("shows a selection again in a column that goes and comes back", async () => {
+  await using chat = await renderTwoColumns(true);
+  const { scroller, plain, painted, between } = chat;
+  await chat.drag([chat.start, chat.end]);
+  await vi.waitFor(() => expect(painted()).toBe(plain(between)));
+  await chat.showColumns(1);
+  expect(scroller.querySelector("[data-timeline-columns]")).toBeNull();
+  await chat.showColumns(2);
+  await vi.waitFor(() => expect(painted()).toBe(plain(between)));
+  await chat.expectSelected(between);
+});
+
+it("keeps a selection over two columns for the menu of its colored copy", async () => {
+  await using chat = await renderTwoColumns(true);
+  const { plain, copied, start, end, between } = chat;
+  const openMenu = async () => {
+    const at = [start[0] + 60, start[1] + 1] as const;
+    await chat.mouse("mousePressed", ...at, "right");
+    await chat.mouse("mouseReleased", ...at, "right");
+  };
+  const itemNamed = (name: string) => page.getByRole("menuitem", { name });
+  const menu = () =>
+    page
+      .getByRole("menuitem")
+      .elements()
+      .map((item) => item.textContent);
+
+  await chat.drag([start, end]);
+  await chat.expectSelected(between);
+  await openMenu();
+  await expect.element(itemNamed("Cite")).toBeVisible();
+  expect(plain(getSelection()!.toString())).toBe(plain(between));
+  await userEvent.click(itemNamed("Cite"));
+  await vi.waitFor(() => expect(chat.cited.map(plain)).toEqual([plain(between)]));
+
+  // Several messages cannot be quoted, but copied.
+  await chat.drag([start, [end[0], chat.foot]]);
+  await vi.waitFor(() => expect(getSelection()!.toString()).toContain("last"));
+  const selected = plain(getSelection()!.toString());
+  await openMenu();
+  await vi.waitFor(() => expect(menu()).toEqual(["Copy", "Pin this message"]));
+  expect(plain(getSelection()!.toString())).toBe(selected);
+  copied.text = "";
+  await userEvent.click(itemNamed("Copy"));
+  await vi.waitFor(() => expect(plain(copied.text)).toContain(plain(chat.last)));
+  expect(plain(copied.text).startsWith(`${chat.left.word} `)).toBe(true);
+});

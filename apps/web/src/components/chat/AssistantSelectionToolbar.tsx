@@ -39,7 +39,7 @@ import { readLocalApi } from "~/localApi";
 import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
-import { rangesInColumns } from "./timelineColumnSelection";
+import { isOnSelectedCopy, rangesInColumns } from "./timelineColumnSelection";
 
 type Quote = { citation: AssistantCitation; sourceAnchor: AssistantCitationSourceAnchor };
 
@@ -368,10 +368,17 @@ export function AssistantSelectionToolbar({
       if (view.getSelection()?.isCollapsed === false) remembered.current = null;
       actions.selectionChanged();
     };
+    // React hears a click in the columns before the list, which it draws into the scroller, ahead of
+    // the viewport. Without this the menu to pin a message would take it.
+    const openMenuOfCopy = (event: MouseEvent) => {
+      if (isOnSelectedCopy(event)) openMenu(event);
+    };
+    viewport.addEventListener("contextmenu", openMenuOfCopy, true);
     viewport.addEventListener("contextmenu", openMenu);
     view.document.addEventListener("selectionchange", selectionChanged);
     return () => {
       view.document.removeEventListener("keydown", handleKeyDown, true);
+      viewport.removeEventListener("contextmenu", openMenuOfCopy, true);
       viewport.removeEventListener("contextmenu", openMenu);
       view.document.removeEventListener("selectionchange", selectionChanged);
       // A new prompt remounts the toolbar while the previous answer can stay selected.

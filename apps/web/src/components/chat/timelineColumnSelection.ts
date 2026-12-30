@@ -10,6 +10,7 @@ import { LIST_COLUMN, type TimelineColumnsController } from "./timelineColumnsCo
  */
 
 const SELECTION_HIGHLIGHT = "t3-timeline-columns-selection";
+const SELECTED_ATTRIBUTE = "data-timeline-columns-selection";
 const ROW_SELECTOR = "[data-timeline-row-id]";
 const COLUMNS_SELECTOR = "[data-timeline-columns]";
 const FIELD_SELECTOR = "input,textarea,[contenteditable]";
@@ -156,6 +157,23 @@ export function rangesInColumns(viewport: HTMLElement, range: Range): Range[] {
   });
 }
 
+/** Whether a click is on what a column paints as selected, while the selection itself is in the list. */
+export function isOnSelectedCopy({
+  target,
+  clientX,
+  clientY,
+}: Pick<MouseEvent, "target" | "clientX" | "clientY">): boolean {
+  if (!isElementOfAnyWindow(target) || !target.closest(`[${SELECTED_ATTRIBUTE}]`)) return false;
+  const doc = target.ownerDocument;
+  const caret = doc.caretPositionFromPoint(clientX, clientY);
+  const highlight = doc.defaultView?.CSS.highlights?.get(SELECTION_HIGHLIGHT);
+  if (!caret || !highlight) return false;
+  return [...highlight].some(
+    (part) =>
+      "isPointInRange" in part && (part as Range).isPointInRange(caret.offsetNode, caret.offset),
+  );
+}
+
 /** Follows the selection in one timeline. `onWantedRows` runs as `wantedRows` changes. */
 export function followColumnSelection(
   viewport: HTMLElement,
@@ -168,6 +186,8 @@ export function followColumnSelection(
   let wanted: ReadonlyArray<string> = [];
   let frame: number | null = null;
   let painted: ReadonlyArray<Range> = [];
+  /** The last selection was in this timeline. */
+  let isWatching = false;
 
   const columnAt = (x: number) => {
     let nearest = LIST_COLUMN;
@@ -305,6 +325,8 @@ export function followColumnSelection(
 
   const onMouseDown = (event: MouseEvent) => {
     release();
+    // The browser drops a selection when another text is clicked, which the copy is to it.
+    if (event.button === 2 && isOnSelectedCopy(event)) event.preventDefault();
     if (event.button !== 0 || event.defaultPrevented) return;
     if (!viewport.querySelector(COLUMNS_SELECTOR)) return;
     const isOnControl =
@@ -359,20 +381,23 @@ export function followColumnSelection(
   };
   /** Shows in the columns what is selected in the list. */
   const paint = () => {
+    const selection = doc.getSelection();
+    const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+    const isInTimeline = range !== null && viewport.contains(range.startContainer);
+    // Every key typed in the message box comes here too, once for each chat on the screen.
+    if (!isInTimeline && !isWatching) return;
     clearPaint();
     observer.disconnect();
+    isWatching = isInTimeline;
     const root = viewport.querySelector(COLUMNS_SELECTOR);
-    const registry = view.CSS.highlights;
-    const selection = doc.getSelection();
-    if (!root || !registry) return;
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const isInList =
-      range !== null &&
-      !range.collapsed &&
-      viewport.contains(range.startContainer) &&
-      !root.contains(range.startContainer);
-    root.toggleAttribute("data-timeline-columns-selection", isInList);
+    const isInList = isInTimeline && root?.contains(range.startContainer) !== true;
+    root?.toggleAttribute(SELECTED_ATTRIBUTE, isInList);
     if (!isInList) return;
+    const scroller = elementOf(range.startContainer)?.closest(".messages-timeline-scroll");
+    // The columns come and go beside the list's content.
+    if (scroller) observer.observe(scroller, { childList: true });
+    const registry = view.CSS.highlights;
+    if (!root || !registry) return;
     painted = rangesInColumns(viewport, range);
     const highlight = registry.get(SELECTION_HIGHLIGHT) ?? new view.Highlight();
     registry.set(SELECTION_HIGHLIGHT, highlight);

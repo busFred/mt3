@@ -19,6 +19,7 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { pinOf } from "./messageList.logic";
+import { isOnSelectedCopy } from "./timelineColumnSelection";
 
 interface MessagePins {
   readonly pins: ReadonlyArray<SessionPin>;
@@ -143,21 +144,33 @@ const OWN_MENU = "a, button, img, video, audio, input, textarea, [contenteditabl
 export function useMessagePinMenu(message: ChatMessage | null) {
   const gt = useGT();
   const pins = use(MessagePinsCtx);
-  if (message === null || !pins?.canPin(message)) return undefined;
+  const pinnable = message !== null && pins?.canPin(message) ? message : null;
   return (event: MouseEvent<HTMLElement>) => {
     if (event.defaultPrevented) return;
-    const isPinned = pins.pins.some(({ messageId }) => messageId === message.id);
+    const { target, currentTarget } = event;
+    const doc = currentTarget.ownerDocument;
+    const isOnOwnMenu = isElementOfAnyWindow(target) && target.closest(OWN_MENU) !== null;
+    // The desktop app offers to copy only where the selection itself is.
+    const isOnCopy = !isOnOwnMenu && isOnSelectedCopy(event.nativeEvent);
+    if (!pinnable && !isOnCopy) return;
+    const isPinned = pins?.pins.some(({ messageId }) => messageId === pinnable?.id) === true;
     const items = [
-      { id: "pin-message", label: isPinned ? gt`Unpin this message` : gt`Pin this message` },
+      ...(isOnCopy ? [{ id: "copy", label: gt`Copy` }] : []),
+      ...(pinnable
+        ? [
+            {
+              id: "pin-message",
+              label: isPinned ? gt`Unpin this message` : gt`Pin this message`,
+              ...(isOnCopy ? { separatorBefore: true } : {}),
+            },
+          ]
+        : []),
     ];
     const onPick = (id: string | null | undefined) => {
-      if (id === "pin-message") pins.setPin(pinOf(message), !isPinned);
+      if (id === "copy") doc.execCommand("copy");
+      if (id === "pin-message" && pinnable) pins?.setPin(pinOf(pinnable), !isPinned);
     };
-    const { target, currentTarget } = event;
-    const hasOwnMenu =
-      (isElementOfAnyWindow(target) && target.closest(OWN_MENU) !== null) ||
-      currentTarget.ownerDocument.getSelection()?.isCollapsed === false;
-    if (hasOwnMenu) {
+    if (isOnOwnMenu || (!isOnCopy && doc.getSelection()?.isCollapsed === false)) {
       addToTextMenu({ items, onPick });
       return;
     }
