@@ -79,6 +79,7 @@ export function WorkspaceSection(props: {
                 empty && "invisible",
               )}
             />
+            {expanded || empty ? null : <WorkspacesDot />}
             <span className="min-w-0 truncate font-semibold text-sidebar-foreground">
               <T>Workspaces</T>
             </span>
@@ -87,7 +88,6 @@ export function WorkspaceSection(props: {
                 {workspaces.length}
               </span>
             )}
-            {expanded || empty ? null : <WorkspacesDot />}
           </button>
           <span className="absolute inset-y-0 end-1 flex items-center">
             <SharedTooltipTrigger

@@ -15,7 +15,7 @@ export function SidebarProjectsHeading(props: {
   expanded: boolean;
   onToggle: () => void;
   hasRows: boolean;
-  /** Beside the count, as while the rows are folded away. */
+  /** Between the arrow and the name, as while the rows are folded away. */
   mark: ReactNode;
   onAddProject: () => void;
   /** Whether a project below is open. */
@@ -43,6 +43,7 @@ export function SidebarProjectsHeading(props: {
               empty && "invisible",
             )}
           />
+          {props.expanded ? null : props.mark}
           <span className="min-w-0 truncate font-semibold text-sidebar-foreground">
             <T context="heading of the project folders">Projects</T>
           </span>
@@ -51,7 +52,6 @@ export function SidebarProjectsHeading(props: {
               {props.count}
             </span>
           )}
-          {props.expanded ? null : props.mark}
         </button>
       </h2>
       <div className="flex shrink-0 items-center pe-1">

@@ -2329,6 +2329,13 @@ grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sideb
 grep -n '<SidebarGroupGround color' apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 ```
 
+<!-- list: Session list | A folded section shows its status dot between the arrow and its name -->
+
+**"move the green dot to between ">" and the section name" (2026-12-30).**
+Holds for Projects, Workspaces and each section at the top, only while folded. The dot in the row of
+one project stays where it is. Built into `SectionBar`, `SidebarProjectsHeading` and
+`WorkspaceSection`: arrow, dot, name, number.
+
 <!-- list: Session list | Pinned, Groups and Projects each have one button that closes everything, or opens everything when all is closed -->
 
 **"one button, tht when one is expanded, it switches to collapse all, and shows expand all if all are collapsed"

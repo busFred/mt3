@@ -25,7 +25,7 @@ export function SectionBar(props: {
   /** Its place among the rows the arrow keys of the session list go through. */
   rowKey?: string;
   isDropTarget?: boolean | undefined;
-  /** Beside the count, as while the rows are folded away. */
+  /** Between the arrow and the name, as while the rows are folded away. */
   mark?: ReactNode;
   /** At the end of the bar. */
   action?: ReactNode;
@@ -52,6 +52,7 @@ export function SectionBar(props: {
             !props.expanded && "-rotate-90",
           )}
         />
+        {props.mark}
         <span
           className={cn(
             "min-w-0 truncate font-semibold",
@@ -61,7 +62,6 @@ export function SectionBar(props: {
           {props.label}
         </span>
         <span className="shrink-0 tabular-nums text-sidebar-muted-foreground">{props.count}</span>
-        {props.mark}
       </button>
       {props.action}
     </li>
