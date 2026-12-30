@@ -93,8 +93,9 @@ to the newest: no install commands, no copies, no clone. Nothing the owner chang
 without a click. A changed plugin alone gets no updates until the owner clicks "Use the new one", which
 moves the changed version aside and deletes nothing. In an agent's folder T3 Code only creates links that
 are missing; a plugin or skill that an agent has of its own is never touched. Only a person turns the
-switch or clicks. An agent that can't take part says "Not supported", and Windows is left out until links
-are tried there. Expect no line from the first command, four from the second, and passing tests:
+switch or clicks. An agent that can't take part says "Not supported". Windows takes part with junctions,
+its links that need no special rights: Claude and Codex, but not Muse until its Windows version was tried
+with one. Expect no line from the first command, four from the second, and passing tests:
 
 ```bash
 git grep -nE 'skillSync|SkillSync' -- apps/server/src/mcp apps/server/src/cli apps/server/src/peer

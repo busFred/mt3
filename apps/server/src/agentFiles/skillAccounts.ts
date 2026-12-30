@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import type { SkillSyncAgent } from "@t3tools/contracts/skillSync";
+import { isNetworkPath } from "@t3tools/shared/path";
 import * as Schema from "effect/Schema";
 
 import type { AgentHomes } from "./AgentFiles.ts";
@@ -16,6 +17,8 @@ export interface SkillFolder {
   readonly agents: ReadonlyArray<SkillSyncAgent>;
   /** Muse finds single skills there, the others whole plugins. */
   readonly linksSkills: boolean;
+  /** Whether links can be made there, and these agents are known to find skills behind them. */
+  readonly takesLinks: boolean;
   /**
    * Whether one of these agents installed a plugin of that name itself. Fails when a list can't be
    * read: not knowing must not pass for "no".
@@ -40,7 +43,10 @@ export async function realPlace(target: string): Promise<string> {
 }
 
 /** An agent without a home was never used here. */
-export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<SkillFolder>> {
+export async function skillFolders(
+  homes: AgentHomes,
+  platform: NodeJS.Platform,
+): Promise<ReadonlyArray<SkillFolder>> {
   const usedOf = async (folders: ReadonlyArray<string>) => {
     const found = await Promise.all(folders.map((folder) => orNull(NodeFSP.stat(folder))));
     return folders.filter((_, index) => found[index]?.isDirectory() === true);
@@ -91,11 +97,16 @@ export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<Ski
   if ((await usedOf(homes.geminiHomes)).length > 0) {
     await add("antigravity", NodePath.join(homes.home, ".gemini"), async () => false);
   }
-  return [...readers].map(([folder, all]) => ({
-    folder,
-    agents: all.map(({ agent }) => agent),
-    linksSkills: all.every(({ agent }) => agent === "muse"),
-    hasInstalled: async (plugin) =>
-      (await Promise.all(all.map((one) => one.hasInstalled(plugin)))).includes(true),
-  }));
+  return [...readers].map(([folder, all]) => {
+    const linksSkills = all.every(({ agent }) => agent === "muse");
+    return {
+      folder,
+      agents: all.map(({ agent }) => agent),
+      linksSkills,
+      // Whether Muse follows the links of Windows is not documented, and was not tried.
+      takesLinks: platform !== "win32" || !(linksSkills || isNetworkPath(folder)),
+      hasInstalled: async (plugin) =>
+        (await Promise.all(all.map((one) => one.hasInstalled(plugin)))).includes(true),
+    };
+  });
 }

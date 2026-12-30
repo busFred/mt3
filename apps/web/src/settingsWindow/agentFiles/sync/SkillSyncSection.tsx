@@ -19,6 +19,7 @@ import { Section } from "../../ui/Section";
 import {
   copyIn,
   errorOf,
+  hasAgent,
   isOnNow,
   isOpenOn,
   isSameOn,
@@ -55,7 +56,7 @@ export function SkillSyncSection() {
   useEffect(() => {
     if (machineKey !== "") void syncSkills(LOOK_AGAIN_AFTER);
   }, [machineKey]);
-  if (ready.length + outdated.length + windows.length === 0) return null;
+  if (ready.length + outdated.length === 0) return null;
 
   const { wanted, source, error, checkedAt } = memory;
   const isOn = isOnNow(memory);
@@ -88,16 +89,13 @@ export function SkillSyncSection() {
       gt`Only Claude runs the scripts of ${{ plugins: nameList(plugins, m) }}. The skills work in every agent.`,
     );
   }
-  if (windows.length > 0 && count > 0) {
-    notes.push(gt`Not on Windows yet: ${{ machines: labels(windows) }}`);
+  const withoutMuse = windows.filter((machine) => hasAgent(memory, machine, "muse"));
+  if (withoutMuse.length > 0) {
+    notes.push(gt`Not for Muse on Windows yet: ${{ machines: labels(withoutMuse) }}`);
   }
   if (outdated.length > 0) notes.push(gt`Update T3 Code on ${{ machines: labels(outdated) }}`);
   const summary = () => {
-    if (ready.length === 0) {
-      return outdated.length === 0
-        ? gt`This does not work on Windows yet.`
-        : gt`Update T3 Code on your machines first.`;
-    }
+    if (ready.length === 0) return gt`Update T3 Code on your machines first.`;
     if (wanted === null) {
       if (error !== null) return gt`Your repo can't be read now. Nothing is updated until it can.`;
       return isKnown ? gt`Link the repo your plugins are in first.` : gt`Looking for your plugins…`;

@@ -6,7 +6,8 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
+
+import { isLocked, whenUnlocked } from "./lockedFolders.ts";
 
 const MAX_FILES = 5_000;
 const MAX_BYTES = 200 * 1024 * 1024;
@@ -91,20 +92,8 @@ const copyPlugin = (from: string, to: string) =>
     },
   });
 
-const LOCKED = new Set(["EBUSY", "EPERM", "EACCES"]);
-const LOCKED_TRIES = 20;
-
-/** Windows refuses to move a folder while a program has a file of it open. */
-async function move(from: string, to: string, rename = NodeFSP.rename) {
-  for (let tries = 1; ; tries += 1) {
-    try {
-      return await rename(from, to);
-    } catch (cause) {
-      if (tries >= LOCKED_TRIES || !LOCKED.has(errorCode(cause) ?? "")) throw cause;
-      await NodeTimersPromises.setTimeout(100);
-    }
-  }
-}
+const move = (from: string, to: string, rename = NodeFSP.rename) =>
+  whenUnlocked(() => rename(from, to));
 
 const removeFolder = (folder: string) =>
   NodeFSP.rm(folder, { recursive: true, force: true, maxRetries: 3 });
@@ -194,7 +183,7 @@ export async function replaceCodexCopy(
     await move(copy.copy, old, rename);
   } catch (cause) {
     await NodeFSP.rm(note, { force: true });
-    if (LOCKED.has(errorCode(cause) ?? "")) return "busy";
+    if (isLocked(cause)) return "busy";
     throw cause;
   }
   let isInPlace = false;

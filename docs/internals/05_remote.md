@@ -90,7 +90,8 @@ and only while the switch is on. An agent's link leads to `live`, and that to a 
   is what Git calls its files, so a changed one is known by itself and there is no record that can be wrong.
   A second one of the same files gets `-2`. Nothing deletes a version; one takes about 1 MB.
 - `live/plugins/<plugin>` and `live/skills/<skill>` are the only things an update changes, each by a rename.
-  So a stop at any step leaves links to whole versions, and the next round finishes.
+  So a stop at any step leaves links to whole versions, and the next round finishes. Windows is the exception
+  below.
 - `kept` has changed versions the user moved aside with a click.
 - `unfinished` has what is being made. Only what has the exact name T3 Code gives there is ever deleted.
 
@@ -114,6 +115,19 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
   and `desktop.ini` into folders that are opened. Only those are no change by the user. In files that arrive
   they are not overlooked. A repository with `__pycache__` is refused; the others go along as any file, and a
   change of one is then a change.
+- On Windows the links are junctions: symbolic links need Developer Mode or administrator rights. A junction
+  must be absolute and stay on the drives of one computer, so a network folder is refused, or "Not
+  supported" if it is an agent's. The repository can be on any drive, since no link leads to it.
+- Windows can't rename one link over another. So the old one goes first, and after a stop right then there
+  is none until the next round. If the new one can't take its place, the old one is made again.
+- Windows refuses to move a folder with an open file. T3 Code tries for two seconds and then says so; a
+  changed version stays where it is, and its line comes back.
+- Files on Windows don't say that they are programs, but Git's name for a version counts that. So `programs`
+  has a list for each version there. With a lost list, a version counts as changed.
+- Files with a name Windows can't have, or that differ only in capitals, are refused before any is written:
+  `a:b` would become a hidden part of `a`.
+- Codex (its loader follows junctions, since Rust counts them as links) and Claude (Bun does too) find skills
+  behind one. Muse is closed and refuses some Windows links by its own messages, so it is left out until tried.
 - Two apps with different versions in mind switch back and forth until both have asked the repository.
 - The lock beside it is an SQLite file, because the system frees that lock when its process dies.
 - A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left

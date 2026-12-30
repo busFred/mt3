@@ -263,6 +263,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   skillSend: Schema.optionalKey(Schema.Boolean),
   /** Serves `skillSync.*`: the same plugins for every agent on every machine. */
   skillSync: Schema.optionalKey(Schema.Boolean),
+  /** On Windows too. Servers from before it have `skillSync` there and refuse every call. */
+  skillSyncOnWindows: Schema.optionalKey(Schema.Boolean),
   /** Server has the Thread groups beta and its `threadGroupsEnabled` setting. */
   threadGroups: Schema.optionalKey(Schema.Boolean),
   /** Server's `/mcp` narrows an OAuth client's modes from `T3-Mode-Limit`, so

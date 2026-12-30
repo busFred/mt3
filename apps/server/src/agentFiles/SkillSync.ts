@@ -5,7 +5,6 @@
  */
 // oxlint-disable effecttsgo/node-builtin-import -- a link must fail where something is already, which Effect's FileSystem does not promise
 import * as NodeCrypto from "node:crypto";
-import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { AgentFilesError } from "@t3tools/contracts/agentFiles";
@@ -23,6 +22,7 @@ import {
   syncAbout,
 } from "@t3tools/contracts/skillSync";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isNetworkPath } from "@t3tools/shared/path";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -133,7 +133,9 @@ const judge = async (opened: Opened, { found, problems: before }: Looked) => {
   for (const place of opened.folders) {
     for (const plugin of opened.wanted.plugins) {
       const isAble = (agent: SkillSyncCopy["agent"]) =>
-        plugin.agents.includes(agent) && (agent === "muse") === place.linksSkills;
+        place.takesLinks &&
+        plugin.agents.includes(agent) &&
+        (agent === "muse") === place.linksSkills;
       const version = found.get(plugin.name);
       let state: SkillSyncCopyState = "unknown";
       if (version !== undefined && place.agents.some(isAble)) {
@@ -197,13 +199,8 @@ const update = async (opened: Opened, pack: SkillPack | undefined) => {
   await tries(async () => {
     for (const { folder, target } of (await judge(opened, await lookAll(opened))).links) {
       if ((await linkAt(target)) === null) continue;
-      await NodeFSP.mkdir(folder, { recursive: true });
-      await NodeFSP.symlink(target, NodePath.join(folder, NodePath.basename(target)), "dir").catch(
-        (cause: NodeJS.ErrnoException) => {
-          // Someone else was faster, so it is theirs.
-          if (cause.code !== "EEXIST") throw cause;
-        },
-      );
+      const problem = await versions.offer(target, folder);
+      if (problem !== null) problems.push(problem);
     }
   });
   return { needs: [...needs], problems };
@@ -255,17 +252,21 @@ const make = Effect.gen(function* () {
   const offered = new Map<string, SkillSyncWanted>();
 
   const open = Effect.fn("SkillSync.open")(function* (wanted: SkillSyncWanted) {
-    if ((yield* HostProcess.Platform) === "win32") {
-      return yield* refused("This does not work on Windows yet.");
-    }
+    const platform = yield* HostProcess.Platform;
     const homes = yield* agentFiles.agentHomes;
     const now = yield* Clock.currentTimeMillis;
     return yield* attempt(async () => {
-      const versions = skillVersions(await realPlace(NodePath.join(homes.home, ".agents")));
+      const agentsFolder = await realPlace(NodePath.join(homes.home, ".agents"));
+      if (platform === "win32" && isNetworkPath(agentsFolder)) {
+        throw refused(
+          `${agentsFolder} is on another computer. Windows can't make links to skills there.`,
+        );
+      }
+      const versions = skillVersions(agentsFolder, platform);
       if (typeof (await linkAt(versions.own)) === "string") {
         throw refused("~/.agents/.t3-code-skills is a link, so nothing is done there. Remove it.");
       }
-      return { wanted, now, folders: await skillFolders(homes), versions };
+      return { wanted, now, folders: await skillFolders(homes, platform), versions };
     });
   });
 

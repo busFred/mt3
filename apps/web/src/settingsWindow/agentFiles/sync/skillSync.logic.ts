@@ -161,6 +161,9 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
   });
 }
 
+export const hasAgent = (memory: SkillSyncMemory, machine: SyncMachine, agent: SkillSyncAgent) =>
+  answerOf(memory, machine)?.copies.some((copy) => copy.agent === agent) === true;
+
 /** Why a machine can't be updated now. */
 export const errorOf = (memory: SkillSyncMemory, machine: SyncMachine) => {
   const said = memory.machines[machine.id];
