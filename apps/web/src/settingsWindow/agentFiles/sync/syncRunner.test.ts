@@ -47,12 +47,10 @@ const state = { about: "", needs: [], error: null, copies: [], asks: [], keptAt:
 const failing = (message: string) =>
   Effect.fail(new AgentFilesError({ failure: "operation_failed", message }));
 
-const NOBODY: { readonly [list in "ready" | "outdated" | "windows"]: ReadonlyArray<SyncMachine> } =
-  {
-    ready: [],
-    outdated: [],
-    windows: [],
-  };
+const NOBODY: { readonly [list in "ready" | "outdated"]: ReadonlyArray<SyncMachine> } = {
+  ready: [],
+  outdated: [],
+};
 const machinesAtom = Atom.make(NOBODY).pipe(Atom.keepAlive);
 const connect = (...ready: ReadonlyArray<SyncMachine>) => {
   appAtomRegistry.set(machinesAtom, { ...NOBODY, ready });

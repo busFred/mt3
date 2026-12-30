@@ -4,10 +4,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import type { SkillSyncAgent } from "@t3tools/contracts/skillSync";
+import { isNetworkPath } from "@t3tools/shared/path";
 import * as Schema from "effect/Schema";
 
 import type { AgentHomes } from "./AgentFiles.ts";
-import { orNull } from "./skillVersions.ts";
+import { isSameName, orNull } from "./skillVersions.ts";
 
 /** A folder agents load skills from, by its real path. Several accounts can read one. */
 export interface SkillFolder {
@@ -16,6 +17,8 @@ export interface SkillFolder {
   readonly agents: ReadonlyArray<SkillSyncAgent>;
   /** Muse finds single skills there, the others whole plugins. */
   readonly linksSkills: boolean;
+  /** Why nothing can be linked there, in words for the user. */
+  readonly noLinks: string | null;
   /**
    * Whether one of these agents installed a plugin of that name itself. Fails when a list can't be
    * read: not knowing must not pass for "no".
@@ -40,7 +43,10 @@ export async function realPlace(target: string): Promise<string> {
 }
 
 /** An agent without a home was never used here. */
-export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<SkillFolder>> {
+export async function skillFolders(
+  homes: AgentHomes,
+  platform: NodeJS.Platform,
+): Promise<ReadonlyArray<SkillFolder>> {
   const usedOf = async (folders: ReadonlyArray<string>) => {
     const found = await Promise.all(folders.map((folder) => orNull(NodeFSP.stat(folder))));
     return folders.filter((_, index) => found[index]?.isDirectory() === true);
@@ -57,7 +63,7 @@ export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<Ski
       const all = await installsIn(NodePath.join(home, "plugins", "installed_plugins.json"));
       return Object.entries(all).some(
         ([id, installs]) =>
-          id.slice(0, id.lastIndexOf("@")) === plugin &&
+          isSameName(id.slice(0, id.lastIndexOf("@")), plugin, platform) &&
           Array.isArray(installs) &&
           installs.some((install) => isForUser(install)),
       );
@@ -81,7 +87,7 @@ export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<Ski
     await add("muse", NodePath.join(home, "skills"), async (plugin) => {
       for (const data of homes.museData) {
         const all = await installsIn(NodePath.join(data, "plugins", "installed.json"));
-        if (Object.hasOwn(all, plugin)) return true;
+        if (Object.keys(all).some((name) => isSameName(name, plugin, platform))) return true;
       }
       return false;
     });
@@ -91,11 +97,17 @@ export async function skillFolders(homes: AgentHomes): Promise<ReadonlyArray<Ski
   if ((await usedOf(homes.geminiHomes)).length > 0) {
     await add("antigravity", NodePath.join(homes.home, ".gemini"), async () => false);
   }
-  return [...readers].map(([folder, all]) => ({
-    folder,
-    agents: all.map(({ agent }) => agent),
-    linksSkills: all.every(({ agent }) => agent === "muse"),
-    hasInstalled: async (plugin) =>
-      (await Promise.all(all.map((one) => one.hasInstalled(plugin)))).includes(true),
-  }));
+  return [...readers].map(([folder, all]) => {
+    return {
+      folder,
+      agents: all.map(({ agent }) => agent),
+      linksSkills: all.every(({ agent }) => agent === "muse"),
+      noLinks:
+        platform === "win32" && isNetworkPath(folder)
+          ? `${folder} is on another computer. Windows can't make links there, so agents that use it don't get the skills.`
+          : null,
+      hasInstalled: async (plugin) =>
+        (await Promise.all(all.map((one) => one.hasInstalled(plugin)))).includes(true),
+    };
+  });
 }

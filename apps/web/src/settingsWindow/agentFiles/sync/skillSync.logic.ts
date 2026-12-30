@@ -161,6 +161,10 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
   });
 }
 
+/** What can't be done on a machine at all, and why. */
+export const notesOf = (memory: SkillSyncMemory, machine: SyncMachine) =>
+  answerOf(memory, machine)?.notes ?? [];
+
 /** Why a machine can't be updated now. */
 export const errorOf = (memory: SkillSyncMemory, machine: SyncMachine) => {
   const said = memory.machines[machine.id];

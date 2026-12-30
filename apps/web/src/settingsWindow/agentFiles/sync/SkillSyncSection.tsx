@@ -22,6 +22,7 @@ import {
   isOnNow,
   isOpenOn,
   isSameOn,
+  notesOf,
   ownOf,
   rowsOf,
   type SyncCell,
@@ -47,7 +48,7 @@ export function SkillSyncSection() {
   const { openScreen } = useSettingsWindowLocation();
   const isSearching = useSettingsSearch() !== null;
   const memory = useAtomValue(skillSyncStore.atom);
-  const { ready, outdated, windows } = useAtomValue(syncMachinesAtom);
+  const { ready, outdated } = useAtomValue(syncMachinesAtom);
   const needs = useAtomValue(syncNeedsAtom);
   const isRunning = useAtomValue(isSyncingAtom);
   const machineKey = ready.map(({ id }) => id).join("\n");
@@ -55,7 +56,7 @@ export function SkillSyncSection() {
   useEffect(() => {
     if (machineKey !== "") void syncSkills(LOOK_AGAIN_AFTER);
   }, [machineKey]);
-  if (ready.length + outdated.length + windows.length === 0) return null;
+  if (ready.length + outdated.length === 0) return null;
 
   const { wanted, source, error, checkedAt } = memory;
   const isOn = isOnNow(memory);
@@ -88,16 +89,12 @@ export function SkillSyncSection() {
       gt`Only Claude runs the scripts of ${{ plugins: nameList(plugins, m) }}. The skills work in every agent.`,
     );
   }
-  if (windows.length > 0 && count > 0) {
-    notes.push(gt`Not on Windows yet: ${{ machines: labels(windows) }}`);
+  for (const machine of ready) {
+    for (const note of notesOf(memory, machine)) notes.push(`${machine.label}: ${note}`);
   }
   if (outdated.length > 0) notes.push(gt`Update T3 Code on ${{ machines: labels(outdated) }}`);
   const summary = () => {
-    if (ready.length === 0) {
-      return outdated.length === 0
-        ? gt`This does not work on Windows yet.`
-        : gt`Update T3 Code on your machines first.`;
-    }
+    if (ready.length === 0) return gt`Update T3 Code on your machines first.`;
     if (wanted === null) {
       if (error !== null) return gt`Your repo can't be read now. Nothing is updated until it can.`;
       return isKnown ? gt`Link the repo your plugins are in first.` : gt`Looking for your plugins…`;

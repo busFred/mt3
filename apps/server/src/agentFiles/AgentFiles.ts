@@ -680,6 +680,7 @@ const make = Effect.gen(function* () {
     isWithinRoot(path, target, home) ? path.join("~", path.relative(home, target)) : target;
 
   const skills = Effect.fn("AgentFiles.skills")(function* () {
+    const platform = yield* HostProcess.Platform;
     const found = yield* locations();
     const roots = yield* realRoots(found);
     const show = (target: string) => tilde(found.home, target);
@@ -705,7 +706,7 @@ const make = Effect.gen(function* () {
         });
       }
       const agentsFolder = await orNull(NodeFSP.realpath(path.join(found.home, ".agents")));
-      const shared = agentsFolder === null ? null : skillVersions(agentsFolder);
+      const shared = agentsFolder === null ? null : skillVersions(agentsFolder, platform);
       const ownFolders: Array<{
         readonly name: string;
         readonly path: string;
@@ -726,7 +727,7 @@ const make = Effect.gen(function* () {
           if (real === null ? !isLink : !(await isFolder(real))) continue;
           // To the skills that are the same on all machines.
           const leads = isLink && shared !== null ? await NodeFSP.readlink(target) : null;
-          if (leads === shared?.livePlugin(name) || leads === shared?.liveSkill(name)) continue;
+          if (leads !== null && shared?.isOurs(leads, name)) continue;
           ownFolders.push({ name, path: target, real, isLink, agents });
         }
       }

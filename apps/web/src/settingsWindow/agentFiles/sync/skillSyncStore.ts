@@ -9,24 +9,21 @@ import { needsOf, NOTHING_SYNCED, SkillSyncMemory, type SyncMachine } from "./sk
 
 export const skillSyncStore = stored("skill-sync", NOTHING_SYNCED, SkillSyncMemory);
 
-/**
- * The user's machines that are connected: those that can take part, those too old for it, and those
- * with Windows, where links to folders were never tried.
- */
+/** The user's machines that are connected: those that can take part, and those too old for it. */
 export const syncMachinesAtom = Atom.make((get) => {
   const presentations = get(environmentPresentations.presentationsAtom);
   const ready: Array<SyncMachine> = [];
   const outdated: Array<SyncMachine> = [];
-  const windows: Array<SyncMachine> = [];
   for (const { id, label } of get(everywhereMachinesAtom)) {
     const machine = presentations.get(id);
     if (machine?.connection.phase !== "connected" || machine.serverConfig === null) continue;
     if (!isOwnMachine(id, get)) continue;
     const { capabilities, platform } = machine.serverConfig.environment;
-    const list = platform.os === "windows" ? windows : capabilities.skillSync ? ready : outdated;
-    list.push({ id, label });
+    const isWindows = platform.os === "windows";
+    const isReady = isWindows ? capabilities.skillSyncOnWindows : capabilities.skillSync;
+    (isReady ? ready : outdated).push({ id, label });
   }
-  return { ready, outdated, windows };
+  return { ready, outdated };
 }).pipe(Atom.withLabel("skill-sync:machines"));
 
 export const syncNeedsAtom = Atom.make((get) =>

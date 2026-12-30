@@ -5,7 +5,6 @@
  */
 // oxlint-disable effecttsgo/node-builtin-import -- a link must fail where something is already, which Effect's FileSystem does not promise
 import * as NodeCrypto from "node:crypto";
-import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { AgentFilesError } from "@t3tools/contracts/agentFiles";
@@ -23,6 +22,7 @@ import {
   syncAbout,
 } from "@t3tools/contracts/skillSync";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isNetworkPath } from "@t3tools/shared/path";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -39,6 +39,7 @@ import * as SkillSend from "./SkillSend.ts";
 import { packSkillSource, readSkillSource } from "./skillSource.ts";
 import {
   isChanged,
+  isLink,
   linkAt,
   refused,
   SkillSyncProblem,
@@ -66,18 +67,61 @@ const problemOf = (cause: unknown) =>
 const attempt = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: problemOf });
 
 interface Opened {
+  /** Without those in `clashing`. */
   readonly wanted: SkillSyncWanted;
+  readonly clashing: ReadonlyArray<SkillSyncPlugin>;
+  /** What can't be done here and why, for the user. */
+  readonly notes: ReadonlyArray<string>;
+  /** Of those, what the user has to repair. */
+  readonly faults: ReadonlyArray<string>;
   readonly folders: ReadonlyArray<SkillFolder>;
   readonly versions: SkillVersions;
   readonly now: number;
 }
+
+/** Of names that Windows takes for one, only the first is kept. */
+const withoutClashes = (
+  plugins: ReadonlyArray<SkillSyncPlugin>,
+  { sameName }: Pick<SkillVersions, "sameName">,
+) => {
+  const kept: Array<SkillSyncPlugin> = [];
+  const clashing: Array<SkillSyncPlugin> = [];
+  const skills: Array<{ readonly skill: string; readonly plugin: string }> = [];
+  const faults: Array<string> = [];
+  const notes: Array<string> = [];
+  const isClash = (left: string, right: string) => left !== right && sameName(left, right);
+  for (const plugin of plugins) {
+    const first = kept.find(({ name }) => isClash(name, plugin.name));
+    if (first !== undefined) {
+      clashing.push(plugin);
+      faults.push(
+        `Windows can't tell the plugin ${plugin.name} from ${first.name}, so only ${first.name} is here. Rename one in the repo.`,
+      );
+      continue;
+    }
+    kept.push(plugin);
+    for (const skill of plugin.skills) {
+      const other = skills.find((one) => isClash(one.skill, skill));
+      if (other === undefined) skills.push({ skill, plugin: plugin.name });
+      else {
+        notes.push(
+          `Windows can't tell the skill ${skill} of ${plugin.name} from ${other.skill} of ${other.plugin}. So Muse gets only one of these plugins. Rename a skill in the repo.`,
+        );
+      }
+    }
+  }
+  return { kept, clashing, faults, notes };
+};
 
 /** What is in use of each plugin, null for nothing. One that could not be read is not in it. */
 const lookAll = async ({ wanted, versions }: Opened) => {
   const found = new Map<string, SkillVersion | null>();
   const problems: Array<string> = [];
   const wantedNames = wanted.plugins.map(({ name }) => name);
-  for (const name of new Set([...wantedNames, ...(await versions.livePlugins())])) {
+  const others = (await versions.livePlugins()).filter(
+    (name) => !wantedNames.some((wanted) => versions.sameName(wanted, name)),
+  );
+  for (const name of new Set([...wantedNames, ...others])) {
     try {
       found.set(name, await versions.inUse(name));
     } catch (cause) {
@@ -104,16 +148,17 @@ const judgeOne = async (
   const names = linksSkills ? plugin.skills : [plugin.name, ...plugin.skills];
   for (const name of names) {
     const leads = await linkAt(NodePath.join(folder, name));
-    const isOurs = leads === versions.liveSkill(name) || leads === versions.livePlugin(name);
-    if (leads !== null && !isOurs) return none("own");
+    if (leads !== null && !(leads && versions.isOurs(leads, name))) return none("own");
   }
   let isWhole = true;
   for (const skill of linksSkills ? plugin.skills : []) {
     const holder = await versions.holderOf(skill);
     // Muse knows a skill by its name alone, so two plugins can't both have one of that name.
-    if (holder !== null && holder.plugin !== plugin.name) return none("unsupported");
+    if (holder !== null && !versions.sameName(holder.plugin, plugin.name)) {
+      return none("unsupported");
+    }
     // An update that was stopped switched the plugin, and not each of its skills yet.
-    isWhole &&= holder?.place === version?.place;
+    isWhole &&= versions.sameName(holder?.place ?? "", version?.place ?? "");
   }
   if (version === null) return none("missing");
   const missing: Array<string> = [];
@@ -131,9 +176,19 @@ const judge = async (opened: Opened, { found, problems: before }: Looked) => {
   const links: Array<{ readonly folder: string; readonly target: string }> = [];
   const problems = [...before];
   for (const place of opened.folders) {
+    const isAbleTo = (plugin: SkillSyncPlugin) => (agent: SkillSyncCopy["agent"]) =>
+      place.noLinks === null &&
+      plugin.agents.includes(agent) &&
+      (agent === "muse") === place.linksSkills;
+    for (const plugin of opened.clashing) {
+      const isAble = isAbleTo(plugin);
+      for (const agent of place.agents) {
+        const state = isAble(agent) ? "missing" : "unsupported";
+        copies.push({ agent, plugin: plugin.name, state });
+      }
+    }
     for (const plugin of opened.wanted.plugins) {
-      const isAble = (agent: SkillSyncCopy["agent"]) =>
-        plugin.agents.includes(agent) && (agent === "muse") === place.linksSkills;
+      const isAble = isAbleTo(plugin);
       const version = found.get(plugin.name);
       let state: SkillSyncCopyState = "unknown";
       if (version !== undefined && place.agents.some(isAble)) {
@@ -166,8 +221,9 @@ const asksOf = async ({ wanted, versions, now }: Opened, { found }: Looked) => {
   };
   for (const [name, version] of found) {
     if (version === null) continue;
-    if (!wanted.plugins.some((plugin) => plugin.name === name)) add("left", version);
-    else if (isChanged(version)) add("changed", version);
+    if (!wanted.plugins.some((plugin) => versions.sameName(plugin.name, name))) {
+      add("left", version);
+    } else if (isChanged(version)) add("changed", version);
   }
   for (const version of await versions.changedOld(now)) add("changedOld", version);
   return asks;
@@ -197,13 +253,8 @@ const update = async (opened: Opened, pack: SkillPack | undefined) => {
   await tries(async () => {
     for (const { folder, target } of (await judge(opened, await lookAll(opened))).links) {
       if ((await linkAt(target)) === null) continue;
-      await NodeFSP.mkdir(folder, { recursive: true });
-      await NodeFSP.symlink(target, NodePath.join(folder, NodePath.basename(target)), "dir").catch(
-        (cause: NodeJS.ErrnoException) => {
-          // Someone else was faster, so it is theirs.
-          if (cause.code !== "EEXIST") throw cause;
-        },
-      );
+      const problem = await versions.offer(target, folder);
+      if (problem !== null) problems.push(problem);
     }
   });
   return { needs: [...needs], problems };
@@ -255,17 +306,34 @@ const make = Effect.gen(function* () {
   const offered = new Map<string, SkillSyncWanted>();
 
   const open = Effect.fn("SkillSync.open")(function* (wanted: SkillSyncWanted) {
-    if ((yield* HostProcess.Platform) === "win32") {
-      return yield* refused("This does not work on Windows yet.");
-    }
+    const platform = yield* HostProcess.Platform;
     const homes = yield* agentFiles.agentHomes;
     const now = yield* Clock.currentTimeMillis;
     return yield* attempt(async () => {
-      const versions = skillVersions(await realPlace(NodePath.join(homes.home, ".agents")));
-      if (typeof (await linkAt(versions.own)) === "string") {
-        throw refused("~/.agents/.t3-code-skills is a link, so nothing is done there. Remove it.");
+      const agentsFolder = await realPlace(NodePath.join(homes.home, ".agents"));
+      if (platform === "win32" && isNetworkPath(agentsFolder)) {
+        throw refused(
+          `${agentsFolder} is on another computer. Windows can't make links to skills there.`,
+        );
       }
-      return { wanted, now, folders: await skillFolders(homes), versions };
+      const versions = skillVersions(agentsFolder, platform);
+      for (const place of [versions.own, versions.unfinished]) {
+        if (await isLink(place)) {
+          const shown = `~/.agents/${NodePath.relative(agentsFolder, place)}`;
+          throw refused(`${shown} is a link, so nothing is done there. Remove it.`);
+        }
+      }
+      const folders = await skillFolders(homes, platform);
+      const { kept, clashing, faults, notes } = withoutClashes(wanted.plugins, versions);
+      return {
+        wanted: { ...wanted, plugins: kept },
+        clashing,
+        faults,
+        notes: [...folders.flatMap(({ noLinks }) => noLinks ?? []), ...notes],
+        now,
+        folders,
+        versions,
+      };
     });
   });
 
@@ -278,7 +346,7 @@ const make = Effect.gen(function* () {
     return yield* attempt(async (): Promise<SkillSyncState> => {
       const looked = await lookAll(opened);
       const judged = await judge(opened, looked);
-      const [error = null] = [...problems, ...judged.problems];
+      const [error = null] = [...problems, ...judged.problems, ...opened.faults];
       return {
         about: syncAbout(opened.wanted),
         needs,
@@ -286,6 +354,9 @@ const make = Effect.gen(function* () {
         copies: judged.copies,
         asks: (await asksOf(opened, looked)).map(({ ask }) => ask),
         keptAt,
+        ...(opened.notes.length === 0
+          ? {}
+          : { notes: opened.notes.map((note) => note.replaceAll(home, "~")) }),
       };
     });
   });
@@ -330,7 +401,10 @@ const make = Effect.gen(function* () {
     apply: Effect.fn("SkillSync.apply")(function* (input) {
       const opened = yield* open(input.wanted);
       const run = Effect.gen(function* () {
-        yield* attempt(opened.versions.tidy);
+        const folders = opened.folders.flatMap(({ folder, noLinks }) =>
+          noLinks === null ? [folder] : [],
+        );
+        yield* attempt(() => opened.versions.tidy(folders));
         const keptAt =
           input.question === undefined ? null : yield* attempt(() => settle(opened, input));
         return yield* report(opened, yield* attempt(() => update(opened, input.pack)), keptAt);
