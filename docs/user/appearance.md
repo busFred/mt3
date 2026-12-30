@@ -222,6 +222,7 @@ Mark Test 1: 10 21, 23 11
 Agents can keep pages about the topics of a session, so that you don't have to search the chat for them. In the VS Code-like layout they stand under their session as **Updates**. A page is marked "new" or "changed" until you open it. The setting is the same as for figures.
 
 - Click a page to open it as a tab. What changed since you last read it has a line at its left. Where a section has an earlier text, click its time to read that one.
+- **Updates** at the top of a chat lists its pages. The arrow at the left of a page shows its sections; click one to open the page there.
 - Drag a page to change the order, or use `Alt+Up` and `Alt+Down`. Right-click it to open it to the side, settle it, mark it unread, copy its link or delete it.
 - **Settle** puts a page away. It comes back when an agent changes it.
 - Select text on a page and right-click it to cite it in your message. A pasted link opens the page too, also in T3 Code's own layout.

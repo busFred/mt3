@@ -2233,6 +2233,18 @@ vp test run apps/server/src/sessionUpdates/SessionUpdateService.test.ts -t 'arch
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'last column of its chat')
 ```
 
+<!-- list: Tabs and windows | The Updates list of a chat shows the sections of each page, and opens a page at the one you click -->
+
+**"you can have each entry showing the list of sections in each update" (2026-12-30).** In the "Updates" list at the
+top of an open chat, an arrow at the left of a page shows its sections, numbered. A click on one opens the page there.
+"have the "new" "updated" tag in btween the expand button and the title" (2026-12-30): the tag stands before the
+title, on sections too, except on a page that is new as a whole. The rows carry the headings, never the text. Expect
+a passing test:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'lists the sections of a page')
+```
+
 <!-- list: Session list | A session group looks like a session with a stack icon, stands in a section "Groups" below "Pinned", and is pinned as one -->
 
 **"i think they should more or less look like a session in terms of their look in a list; but i guess in addition

@@ -36,6 +36,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -136,6 +137,18 @@ const StoredSection = Schema.Struct({
 });
 type StoredSection = typeof StoredSection.Type;
 const StoredSections = Schema.fromJsonString(Schema.Array(StoredSection));
+/** Those without their text, for the list. */
+const StoredOutline = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      id: StoredSection.fields.id,
+      heading: Schema.String,
+      addedIn: Schema.Int,
+      changedIn: Schema.Int,
+    }),
+  ),
+);
+const decodeOutline = Schema.decodeOption(StoredOutline);
 const encodeSections = Schema.encodeEffect(StoredSections);
 const decodeSections = Schema.decodeEffect(StoredSections);
 
@@ -148,6 +161,7 @@ interface ListRow {
   readonly settledAt: string | null;
   readonly archived: number;
   readonly updatedAt: string;
+  readonly outlineJson: string;
 }
 
 interface PageRow extends ListRow {
@@ -174,6 +188,12 @@ const toRow = (row: ListRow): SessionUpdateRow => ({
   ...(row.archived === 1 ? { isArchived: true } : {}),
   updatedAt: row.updatedAt,
   revision: row.revision,
+  // A page this version cannot read still has its row.
+  outline: Option.getOrElse(decodeOutline(row.outlineJson), () => []).map((section) => ({
+    id: section.id,
+    heading: section.heading,
+    mark: markSince(row.openedRevision, section.addedIn, section.changedIn),
+  })),
 });
 
 const toAgentPage = (row: Pick<PageRow, "name" | "title" | "updatedAt" | "settledAt">) => ({
@@ -316,7 +336,12 @@ const make = Effect.gen(function* () {
 
   const listColumns = sql`thread_id AS "threadId", update_id AS "id", name, revision,
     opened_revision AS "openedRevision", settled_at AS "settledAt",
-    CASE WHEN archived_at >= settled_at THEN 1 ELSE 0 END AS "archived", updated_at AS "updatedAt"`;
+    CASE WHEN archived_at >= settled_at THEN 1 ELSE 0 END AS "archived", updated_at AS "updatedAt",
+    CASE WHEN json_valid(sections_json) THEN (
+      SELECT json_group_array(json_object('id', value ->> 'id', 'heading', value ->> 'heading',
+        'addedIn', value ->> 'addedIn', 'changedIn', value ->> 'changedIn'))
+      FROM json_each(sections_json)
+    ) ELSE '[]' END AS "outlineJson"`;
   const pageColumns = sql`${listColumns}, title, sections_json AS "sectionsJson"`;
   const listOrder = sql`settled_at IS NOT NULL, settled_at DESC, position`;
 
@@ -431,8 +456,9 @@ const make = Effect.gen(function* () {
             WHERE update_id = ${id} GROUP BY section_id
           `;
           const earlier = new Map(counts.map(({ sectionId, count }) => [sectionId, count]));
+          const { outline: _outline, ...listed } = toRow({ ...row, openedRevision: since });
           return {
-            ...toRow({ ...row, openedRevision: since }),
+            ...listed,
             title: row.title,
             marksSince: since,
             sections: (yield* sectionsOf(row)).map((section) => ({

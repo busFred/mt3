@@ -58,6 +58,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - A session's title bar has the same gray as the row above the message box
 - Closing the tab of a chat that waits only shrinks it to its icon
 - An update page stands in the last column of its chat, or in a tab or window of its own
+- The Updates list of a chat shows the sections of each page, and opens a page at the one you click
 
 ## Workspaces
 

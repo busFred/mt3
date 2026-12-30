@@ -7,7 +7,15 @@ import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsi
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, PanelRightCloseIcon } from "lucide-react";
-import { type CSSProperties, type ReactNode, use, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 
 import { useClientSettings, useLayoutMode } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -43,6 +51,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { numbersBefore, updatePageMarkdown, updatePageQuote } from "./openedPage.logic";
+import { useAskedSection } from "./sectionJump";
 import { UpdateMark } from "./UpdateMark";
 import { UpdateVersionMenu } from "./UpdateVersionMenu";
 import { useOpenedUpdatePage } from "./useOpenedUpdatePage";
@@ -135,6 +144,18 @@ export default function UpdatePage({
     );
     if (section) columns.controller.scrollToElement(section, JUMP_MARGIN_PX);
   };
+  const { askedSection, done } = useAskedSection(threadRef, pageId);
+  const isRead = page !== null && viewport !== null && (row?.revision ?? 0) <= page.revision;
+  const showAsked = useEffectEvent((id: string) => {
+    jumpTo(id);
+    done();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page, whose text has to be laid out first
+  useEffect(() => {
+    if (!visible || !isRead || askedSection === null) return;
+    const frame = view.requestAnimationFrame(() => showAsked(askedSection));
+    return () => view.cancelAnimationFrame(frame);
+  }, [visible, isRead, askedSection, view]);
   const showEarlier = (id: string, version: SessionUpdateVersion | null) => {
     setEarlier((shown) => ({ ...shown, [id]: version }));
     // Above the section the reader stands in: the new text goes under the same heading.

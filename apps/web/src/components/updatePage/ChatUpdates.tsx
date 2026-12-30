@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
+import type { SessionUpdateRow, SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
 import { useGT } from "gt-react";
-import { FileChartColumnIcon } from "lucide-react";
+import { ChevronRightIcon, FileChartColumnIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { openUpdatePage, updateChatPages } from "~/chatPaneActions";
@@ -17,66 +17,131 @@ import { sessionUpdateRowsAtom } from "~/state/sessionUpdates";
 import { textDirection } from "~/textDirection";
 import { paneWindowIdOf } from "~/threadPopoutStore";
 import { formatTimeOrDay } from "~/timestampFormat";
-import { SIDEBAR_ROW_OPEN_CLASS_NAME, sidebarRowClassName } from "../sidebar/SidebarSectionLine";
+import {
+  SIDEBAR_ROW_OPEN_CLASS_NAME,
+  sidebarRowClassName,
+  SidebarSectionLine,
+} from "../sidebar/SidebarSectionLine";
 import { SidebarRowTitle } from "../sidebar/SidebarStatusDot";
 import { SectionBar } from "../sidebar/SidebarTopSectionBar";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { askForSection } from "./sectionJump";
 import { UpdateMark } from "./UpdateMark";
 import { groupUpdateRows } from "./updateRows.logic";
 import { useUpdatePageMenu } from "./useUpdatePageMenu";
 
+const ROW_BUTTON_CLASS_NAME =
+  "flex min-w-0 flex-1 cursor-pointer items-start gap-1.5 py-1.25 pe-2.5 text-start text-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+/** A page, and below it its sections while they are shown. */
 function PageRow({
   threadRef,
   row,
   isShown,
+  isExpanded,
+  onExpand,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly row: SessionUpdateRow;
   readonly isShown: boolean;
+  readonly isExpanded: boolean;
+  readonly onExpand: (isExpanded: boolean) => void;
 }) {
+  const gt = useGT();
   const view = useOwnerWindow();
   const { openMenu } = useUpdatePageMenu(threadRef);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const now = Date.parse(`${useNowMinute()}:00Z`);
+  const outline = row.outline ?? [];
   // As in the session list: a click shows a preview, Alt opens to the side, the others keep it.
-  const open = (event: MouseEvent) => {
+  const open = (event: MouseEvent, sectionId: SessionUpdateSectionId | null) => {
     if (event.type === "auxclick" && event.button !== 1) return;
     event.preventDefault();
     const keep = event.metaKey || event.ctrlKey || event.button === 1 || event.type === "dblclick";
     const mode = event.altKey ? "side" : keep ? "kept" : "preview";
+    askForSection(threadRef, row.id, sectionId);
     openUpdatePage(threadRef, row, mode, paneWindowIdOf(view), "chat");
   };
+  const opens = (sectionId: SessionUpdateSectionId | null) => {
+    const onOpen = (event: MouseEvent) => open(event, sectionId);
+    return { onClick: onOpen, onDoubleClick: onOpen, onAuxClick: onOpen };
+  };
   return (
-    <li className={sidebarRowClassName(0)}>
-      <button
-        type="button"
-        aria-current={isShown ? "page" : undefined}
-        onClick={open}
-        onDoubleClick={open}
-        onAuxClick={open}
-        onContextMenu={(event) => void openMenu(event, row)}
-        onKeyDown={openContextMenuFromKeyboard}
-        className={cn(
-          "flex w-full cursor-pointer items-start py-1.25 ps-3.5 pe-2.5 text-start text-sm text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          isShown && SIDEBAR_ROW_OPEN_CLASS_NAME,
-        )}
-      >
-        <SidebarRowTitle
-          end={
-            <span className="flex items-center gap-2 text-xs tabular-nums">
-              {row.mark ? <UpdateMark mark={row.mark} /> : null}
-              {formatTimeOrDay(row.updatedAt, timestampFormat, now)}
-            </span>
-          }
+    <>
+      <li className={sidebarRowClassName(0)}>
+        <div
+          className={cn(
+            "flex items-start text-sidebar-foreground hover:bg-sidebar-row-hover",
+            isShown && SIDEBAR_ROW_OPEN_CLASS_NAME,
+          )}
         >
-          <span className={cn("block", row.mark && "font-semibold")} dir={textDirection(row.name)}>
-            {row.name}
-          </span>
-        </SidebarRowTitle>
-      </button>
-    </li>
+          {outline.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={isExpanded}
+              aria-label={gt`Sections of ${{ page: row.name }}`}
+              onClick={() => onExpand(!isExpanded)}
+              className="flex shrink-0 cursor-pointer items-start self-stretch py-2 ps-1.5 pe-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <ChevronRightIcon className={cn("size-3.5", isExpanded && "rotate-90")} />
+            </button>
+          ) : (
+            <span aria-hidden className="w-6 shrink-0" />
+          )}
+          <button
+            type="button"
+            aria-current={isShown ? "page" : undefined}
+            {...opens(null)}
+            onContextMenu={(event) => void openMenu(event, row)}
+            onKeyDown={openContextMenuFromKeyboard}
+            className={ROW_BUTTON_CLASS_NAME}
+          >
+            {row.mark ? <UpdateMark mark={row.mark} /> : null}
+            <SidebarRowTitle
+              end={
+                <span className="flex items-center text-xs tabular-nums">
+                  {formatTimeOrDay(row.updatedAt, timestampFormat, now)}
+                </span>
+              }
+            >
+              <span
+                className={cn("block", row.mark && "font-semibold")}
+                dir={textDirection(row.name)}
+              >
+                {row.name}
+              </span>
+            </SidebarRowTitle>
+          </button>
+        </div>
+      </li>
+      {isExpanded
+        ? outline.map((section, index) => (
+            <li key={section.id} className={sidebarRowClassName(1)}>
+              <SidebarSectionLine />
+              <button
+                type="button"
+                {...opens(section.id)}
+                className={cn(
+                  ROW_BUTTON_CLASS_NAME,
+                  "w-full ps-3 text-sidebar-foreground hover:bg-sidebar-row-hover",
+                )}
+              >
+                <span className="shrink-0 tabular-nums">{index + 1}.</span>
+                {/* On a new page every section is new, which its own tag says once. */}
+                {section.mark && row.mark !== "new" ? <UpdateMark mark={section.mark} /> : null}
+                <span
+                  className="line-clamp-2 min-w-0 flex-1 wrap-anywhere"
+                  dir={textDirection(section.heading)}
+                >
+                  {section.heading}
+                </span>
+              </button>
+            </li>
+          ))
+        : null}
+    </>
   );
 }
 
@@ -121,6 +186,7 @@ export function ChatUpdatesButton({
   const view = useOwnerWindow();
   const rows = useAtomValue(sessionUpdateRowsAtom(scopedThreadKey(threadRef)));
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<SessionUpdateRow["id"]>>(new Set());
   if (rows.length === 0) return null;
   const { open: openRows, settled, archived, unseen } = groupUpdateRows(rows, null);
   const isShown = pages !== null && !(isCover && pages.isBehind);
@@ -137,6 +203,12 @@ export function ChatUpdatesButton({
       threadRef={threadRef}
       row={row}
       isShown={isShown && pages.shownId === row.id}
+      isExpanded={expanded.has(row.id)}
+      onExpand={(isExpanded) =>
+        setExpanded(
+          (ids) => new Set(isExpanded ? [...ids, row.id] : [...ids].filter((id) => id !== row.id)),
+        )
+      }
     />
   );
   return (
@@ -160,7 +232,7 @@ export function ChatUpdatesButton({
         ) : null}
       </PopoverTrigger>
       <PopoverPopup aria-label={label} align="end" padding="none">
-        <ul className="flex min-h-74 w-72 flex-col bg-sidebar text-sidebar-foreground">
+        <ul className="flex max-h-(--available-height) min-h-74 w-72 flex-col overflow-y-auto bg-sidebar text-sidebar-foreground">
           {openRows.map(renderRow)}
           <li role="presentation" className="flex-1" />
           <PutAwayPages

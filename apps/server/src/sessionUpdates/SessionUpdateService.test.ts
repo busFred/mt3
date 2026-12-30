@@ -3,6 +3,7 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import {
   SESSION_UPDATE_VERSIONS_MAX,
+  type SessionUpdateRow,
   type SessionUpdatesEvent,
 } from "@t3tools/contracts/sessionUpdates";
 import * as DateTime from "effect/DateTime";
@@ -88,6 +89,14 @@ it.effect("marks what the owner has not seen, and keeps the versions a change re
     ]);
     const [row] = yield* rowsOf(threadId);
     assert.strictEqual(row?.mark, "changed");
+    const outlineOf = (row: SessionUpdateRow | undefined) =>
+      row?.outline?.map(({ heading, mark }) => [heading, mark]);
+    assert.deepStrictEqual(outlineOf(row), [
+      ["answer", "changed"],
+      ["Why", null],
+      ["Next", "new"],
+    ]);
+    assert.strictEqual(row?.outline?.[0]?.id, first.sections[0]!.id);
     assert.notStrictEqual(row?.updatedAt, firstTime);
 
     const marksOf = (opened: typeof first) => opened.sections.map((section) => section.mark);
@@ -95,6 +104,7 @@ it.effect("marks what the owner has not seen, and keeps the versions a change re
     assert.deepStrictEqual(marksOf(second), ["changed", null, "new"]);
     assert.strictEqual(second.sections[1]?.updatedAt, firstTime);
     assert.deepStrictEqual(marksOf(yield* updates.open({ threadId, id })), [null, null, null]);
+    assert.deepStrictEqual(outlineOf((yield* rowsOf(threadId))[0])?.[2], ["Next", null]);
 
     // The page changes while it is open: what was new at its opening stays marked.
     yield* updates.write(threadId, page("Start time", { Why: "y" }));

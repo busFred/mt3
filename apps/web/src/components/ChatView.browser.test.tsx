@@ -4327,6 +4327,47 @@ it("puts a page in the last column of its chat, beside one column, and over a na
   await expect.element(text).toBeVisible();
 });
 
+it("lists the sections of a page in its chat's list and opens the page at one of them", async () => {
+  using _styles = appStyles();
+  const sections = ["Question", "Result", "Not checked"].map((heading) =>
+    updateSection(heading, Array(30).fill(`${heading} in words.`).join("\n\n")),
+  );
+  const outline = sections.map(({ id, heading }) => ({
+    id,
+    heading,
+    mark: heading === "Result" ? ("changed" as const) : null,
+  }));
+  const memory = updateRow("Memory", { mark: "changed", outline });
+  await using app = await openUpdates("updates-outline", [memory, updateRow("Start time")]);
+  app.updates.pages.set(memory.id, { sections });
+  await userEvent.click(page.getByRole("button", { name: /^Updates/ }).last());
+  const list = page.getByRole("dialog", { name: "Updates" });
+  const rows = () => [...list.element().querySelectorAll("li")].map((row) => row.textContent);
+  // The tag stands before the title, and the sections are closed at first.
+  await expect.element(list.getByRole("button", { name: /^changed.*Memory$/ })).toBeVisible();
+  expect(rows()).toHaveLength(3);
+  await userEvent.click(list.getByRole("button", { name: "Sections of Memory" }));
+  expect(rows().slice(1, 4)).toEqual(["1.Question", "2.changedResult", "3.Not checked"]);
+
+  const topOf = (heading: string) => {
+    const pages = document.querySelector("[data-chat-pages]")!;
+    const section = pages.querySelector(`[data-update-section="${heading}"]`);
+    const viewport = pages.querySelector('[data-slot="scroll-area-viewport"]');
+    return section && viewport
+      ? section.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+      : null;
+  };
+  for (const heading of ["Result", "Question", "Not checked"]) {
+    await userEvent.click(list.getByRole("button", { name: new RegExp(`${heading}$`) }));
+    await vi.waitFor(() => {
+      expect(topOf(heading)).toBeGreaterThan(-2);
+      expect(topOf(heading)).toBeLessThan(40);
+    });
+  }
+  await userEvent.click(list.getByRole("button", { name: "Sections of Memory" }));
+  expect(rows()).toHaveLength(3);
+});
+
 it("opens an update page again when it changes on screen, keeping its marks, and not in the background", async () => {
   const start = updateRow("Start time", { mark: "changed", revision: 3 });
   const memory = updateRow("Memory");

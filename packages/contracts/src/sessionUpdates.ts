@@ -28,6 +28,20 @@ export type SessionUpdateId = typeof SessionUpdateId.Type;
 export const SessionUpdateMark = Schema.Literals(["new", "changed"]);
 export type SessionUpdateMark = typeof SessionUpdateMark.Type;
 
+/** Kept while the section keeps its heading, and never given to a later section. */
+export const SessionUpdateSectionId = TrimmedNonEmptyString.pipe(
+  Schema.brand("SessionUpdateSectionId"),
+);
+export type SessionUpdateSectionId = typeof SessionUpdateSectionId.Type;
+
+export const SessionUpdateOutlineEntry = Schema.Struct({
+  id: SessionUpdateSectionId,
+  heading: Schema.String,
+  /** Null once the owner has opened the page as it is. */
+  mark: Schema.NullOr(SessionUpdateMark),
+});
+export type SessionUpdateOutlineEntry = typeof SessionUpdateOutlineEntry.Type;
+
 /** A row of the session list. It never carries the page's text; `open` does. */
 export const SessionUpdateRow = Schema.Struct({
   id: SessionUpdateId,
@@ -41,6 +55,8 @@ export const SessionUpdateRow = Schema.Struct({
   updatedAt: IsoDateTime,
   /** Grows with every change by an agent, so an open page knows when to open again. */
   revision: PositiveInt,
+  /** The page's sections in their order; absent from an older server. */
+  outline: Schema.optionalKey(Schema.Array(SessionUpdateOutlineEntry)),
 });
 export type SessionUpdateRow = typeof SessionUpdateRow.Type;
 
@@ -65,12 +81,6 @@ export const SessionUpdatesEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("session"), ...SessionUpdateSession.fields }),
 ]);
 export type SessionUpdatesEvent = typeof SessionUpdatesEvent.Type;
-
-/** Kept while the section keeps its heading, and never given to a later section. */
-export const SessionUpdateSectionId = TrimmedNonEmptyString.pipe(
-  Schema.brand("SessionUpdateSectionId"),
-);
-export type SessionUpdateSectionId = typeof SessionUpdateSectionId.Type;
 
 export const SessionUpdateSection = Schema.Struct({
   id: SessionUpdateSectionId,
