@@ -51,6 +51,9 @@ function findMarkdownFragmentTarget(anchor: HTMLAnchorElement, href: string): HT
   );
 }
 
+/** Goes to a link's target first; what scrolls to it by its own means prevents the default. */
+export const REVEAL_EVENT = "t3-reveal";
+
 export function handleMarkdownFragmentClick(
   event: ReactMouseEvent<HTMLAnchorElement>,
   href: string,
@@ -69,7 +72,11 @@ export function handleMarkdownFragmentClick(
   // Never let the browser follow the fragment or write it to the URL: desktop keeps
   // its route in the hash, so replacing the hash navigates away from the thread.
   event.preventDefault();
-  findMarkdownFragmentTarget(event.currentTarget, href)?.scrollIntoView({ block: "start" });
+  const target = findMarkdownFragmentTarget(event.currentTarget, href);
+  const View = target?.ownerDocument.defaultView;
+  if (!View) return;
+  const reveal = new View.Event(REVEAL_EVENT, { bubbles: true, cancelable: true });
+  if (target.dispatchEvent(reveal)) target.scrollIntoView({ block: "start" });
 }
 
 type HeadingHastNode = {

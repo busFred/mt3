@@ -2092,10 +2092,25 @@ message on, also when another chat still works in the old one. Removing or switc
 changed in its vault still stop at once, and the chat then says "A setting of this account was changed". Upstream lets
 only the model list wait. Expect passing tests:
 
-```bash
+````bash
 (cd apps/server && vp test run src/provider/ProviderInstanceRegistry.test.ts -t 'running work')
 (cd apps/server && vp test run src/orchestration-v2/ProviderSessionManager.test.ts -t 'changed|closes the running session')
 (cd apps/server && vp test run stories/ProviderSessions.story.ts -t 'changed account setting')
-```
+
+<!-- list: Chat | Update pages and rendered Markdown files can stand in several columns, like the chat -->
+
+**"we already have two-column view for chats, why not extend that to the result page or update page?"**
+(2026-12-29; approved as a picture). Update pages and rendered Markdown tabs, attached files too, have the
+chat's columns button at the top right, before Copy. It changes only that page. Without a choice of its own an update page follows its
+session's chat and a file the setting for all chats; "Reset" in the button's box goes back. Figures, tables,
+code and formulas stand whole in one column, and a heading never stands alone at a column's foot. A narrow tab
+or a short page has one column, which looks as before. Not for the source view, other files or web pages an
+agent made. Expect three files and passing tests:
+
+```bash
+grep -rlE '= usePageColumns\(' apps/web/src/components/updatePage apps/web/src/components/files
+vp test run apps/web/src/components/pageColumns/pageColumns.logic.test.ts
+(cd apps/web && vp test run --project browser src/components/pageColumns/pageColumnsController.browser.test.ts)
+````
 
 When the owner decides something new like this, add it here in the same commit.
