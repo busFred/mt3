@@ -4144,7 +4144,7 @@ async function openUpdates(
   useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
   await using stack = new AsyncDisposableStack();
   const thread = threadWithHistory(name, 1);
-  stack.use(installFakeEnvironment([thread], { sessionUpdates: true }));
+  stack.use(installFakeEnvironment([thread], { sessionUpdates: true, acceptCommands: true }));
   const updates = stack.use(installFakeUpdates(thread.id, rows));
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -4325,6 +4325,154 @@ it("puts a page in the last column of its chat, beside one column, and over a na
   expect(chat().inert).toBe(false);
   await userEvent.click(updates);
   await expect.element(text).toBeVisible();
+});
+
+/** A chat with the page "Memory" beside it, and a side chat started there with "/side". */
+async function openSideChatBesidePage(name: string) {
+  await using stack = new AsyncDisposableStack();
+  const memory = updateRow("Memory");
+  const app = stack.use(await openUpdates(name, [memory]));
+  app.updates.pages.set(memory.id, { sections: [updateSection("Result", "It uses less.")] });
+  await page.viewport(1900, 900);
+  await userEvent.click(app.heading);
+  await userEvent.click(page.getByRole("button", { name: /Memory$/ }));
+  await expect.element(page.getByText("It uses less.")).toBeVisible();
+  await userEvent.click(page.getByRole("textbox", { name: `Message Thread ${name}` }));
+  await insertText("/side what is this?");
+  await userEvent.keyboard("{Enter}");
+  const tabsIn = (list: string) =>
+    Array.from(
+      document.querySelectorAll(`[role="tablist"][aria-label="${list}"] [role="tab"]`),
+      (tab) =>
+        `${tab.querySelector(".truncate")?.textContent}${tab.ariaSelected === "true" ? "*" : ""}`,
+    );
+  const opened = stack.move();
+  return {
+    router: app.router,
+    columnTabs: () => tabsIn("Open updates and side chats"),
+    groupTabs: () => tabsIn("Open tabs"),
+    [Symbol.asyncDispose]: () => opened.disposeAsync(),
+  };
+}
+
+it("starts a side chat as a tab next to the open update page, with a message box of its own", async () => {
+  using _styles = appStyles();
+  await using app = await openSideChatBesidePage("side-beside");
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["Memory", "Side chat*"]));
+  expect(app.groupTabs()).toEqual(["Thread side-beside*"]);
+  const main = page.getByRole("textbox", { name: "Message Thread side-beside" });
+  const side = page.getByRole("textbox", { name: "Message Side chat" });
+  const hasFocus = (box: typeof main) =>
+    vi.waitFor(() => expect(box.element().contains(document.activeElement)).toBe(true));
+  await hasFocus(side);
+  const path = () => app.router.state.location.pathname;
+  expect(path()).not.toContain("side-beside");
+
+  await insertText("for the side chat");
+  await userEvent.click(main);
+  await vi.waitFor(() => expect(path()).toContain("side-beside"));
+  await hasFocus(main);
+  await insertText("for the main chat");
+  await expect.element(side).toHaveTextContent("for the side chat");
+  await expect.element(main).toHaveTextContent("for the main chat");
+
+  await userEvent.click(page.getByRole("tab", { name: "Memory" }));
+  await expect.element(page.getByText("It uses less.")).toBeVisible();
+  await expect.element(side).not.toBeInTheDocument();
+  await userEvent.click(page.getByRole("tab", { name: "Side chat" }));
+  await expect.element(side).toHaveTextContent("for the side chat");
+  await hasFocus(side);
+  await app.router.navigate({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: ENVIRONMENT_ID, threadId: "side-beside" },
+  });
+  await hasFocus(main);
+  await userEvent.click(page.getByRole("tab", { name: "Side chat" }));
+  await hasFocus(side);
+
+  // A narrow chat shows one of the two, and its header goes between them.
+  const chat = () => document.querySelector<HTMLElement>("[data-chat-canvas]")!;
+  await page.viewport(900, 900);
+  await vi.waitFor(() => expect(chat().inert).toBe(true));
+  const updates = page.getByRole("button", { name: /^Updates/ }).last();
+  await userEvent.click(updates);
+  await expect.element(side).not.toBeInTheDocument();
+  expect(chat().inert).toBe(false);
+  await userEvent.click(updates);
+  await expect.element(side).toHaveTextContent("for the side chat");
+});
+
+it("takes a side chat out into a tab and back beside its chat, by button, menu, drag and key", async () => {
+  using _styles = appStyles();
+  await using app = await openSideChatBesidePage("side-out");
+  const isBeside = () =>
+    vi.waitFor(() => {
+      expect(app.columnTabs()).toEqual(["Memory", "Side chat*"]);
+      expect(app.groupTabs()).toEqual(["Thread side-out*"]);
+    });
+  const isOut = () =>
+    vi.waitFor(() => {
+      expect(app.columnTabs()).toEqual([]);
+      expect(app.groupTabs()).toEqual(["Thread side-out", "Side chat*"]);
+    });
+  const sideTab = page.getByRole("tab", { name: "Side chat" });
+  const choose = async (item: string) => {
+    await userEvent.click(sideTab, { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: item }));
+  };
+  await isBeside();
+  await userEvent.click(page.getByRole("button", { name: "Open in new tab" }));
+  await isOut();
+  await choose("Back to its chat");
+  await isBeside();
+  await choose("Open in new tab");
+  await isOut();
+
+  const drag = (from: Element, to: Element, share: number) => {
+    const send = (on: EventTarget, type: string, box: DOMRect, at: number) =>
+      on.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          button: type === "pointermove" ? -1 : 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: box.left + box.width * at,
+          clientY: box.top + box.height / 2,
+        }),
+      );
+    send(from, "pointerdown", from.getBoundingClientRect(), 0.5);
+    for (const type of ["pointermove", "pointermove", "pointerup"])
+      send(document, type, to.getBoundingClientRect(), share);
+  };
+  await userEvent.click(page.getByRole("tab", { name: "Thread side-out" }));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["Memory*"]));
+  drag(sideTab.element(), document.querySelector("[data-chat-pages]")!, 0.5);
+  await isBeside();
+  drag(
+    sideTab.element(),
+    document.querySelector('[role="tablist"][aria-label="Open tabs"]')!,
+    0.95,
+  );
+  await isOut();
+  await choose("Back to its chat");
+  await isBeside();
+
+  await userEvent.keyboard("{Control>}w{/Control}");
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["Memory*"]));
+  expect(app.groupTabs()).toEqual(["Thread side-out*"]);
+  await userEvent.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+  await isBeside();
+
+  // The key acts on the chat in use, and settling closes its tab.
+  const sideId = app.router.state.location.pathname.split("/").at(-1);
+  await userEvent.keyboard("{Control>}{Shift>}s{/Shift}{/Control}");
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["Memory*"]));
+  expect(app.groupTabs()).toEqual(["Thread side-out*"]);
+  expect(dispatchedCommands()).toContainEqual(
+    expect.objectContaining({ type: "thread.settle", threadId: sideId }),
+  );
 });
 
 it("lists the sections of a page in its chat's list and opens the page at one of them", async () => {

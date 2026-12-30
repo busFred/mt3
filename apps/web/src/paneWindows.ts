@@ -4,6 +4,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   chatPaneGridSize,
+  chatPlaceKeys,
   closeWindowTabs,
   closeWorkspace,
   ownerChatKeys,
@@ -65,7 +66,7 @@ export const windowPositionsKnown = () => positionsKnown;
 function holdsChat(windowId: number): PoppedOutPanes["holdsChat"] {
   return (threadRef, shown = false) => {
     const layout = windowPaneLayout(useChatPaneStore.getState(), windowId);
-    const keys = ownerChatKeys(threadRef);
+    const keys = chatPlaceKeys(threadRef, { windowId, isInUse: shown });
     if (!shown)
       return chatPanes(layout.root).some((pane) =>
         pane.tabs.some((tab) => keys.has(chatTabKey(tab))),

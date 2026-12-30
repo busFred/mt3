@@ -43,6 +43,7 @@ import {
   chatPaneOwner,
   chatPaneProject,
   closeChatPane,
+  closeColumnTabs,
   closeMissingChatTab,
   closeMissingToolTabs,
   closePaneTabByUser,
@@ -51,8 +52,8 @@ import {
   focusPane,
   followPaneFocus,
   jumpToChatTab,
+  openChatIn,
   openChatInWindow,
-  openChatPaneTarget,
   openDraftToSide,
   openListTab,
   ownerChatKeys,
@@ -67,7 +68,6 @@ import {
   splitEmptyPane,
   takesSavedLayout,
   windowThread,
-  updateChatPages,
 } from "../chatPaneActions";
 import {
   activeChatTab,
@@ -76,6 +76,7 @@ import {
   chatPaneGeometry,
   chatPanes,
   chatTabKey,
+  columnSideChats,
   findChatPane,
   focusChatPane,
   focusedChatPane,
@@ -86,6 +87,7 @@ import {
   MAIN_PANE_WINDOW,
   openChatTab,
   openPaneTab,
+  paneTabInUse,
   paneWindowId,
   paneWindowOwnerTab,
   paneWindowSpace,
@@ -94,13 +96,14 @@ import {
   resolvePromotedChatTarget,
   showsSingleChatPane,
   readChatPages,
+  setWindowPaneLayout,
   windowPaneLayout,
   type ChatPane,
   type ChatPaneLayout,
   type PaneTab,
   type ToolTab,
 } from "../chatPaneLayout.logic";
-import { updateChatPaneLayout, useChatPaneStore } from "../chatPaneStore";
+import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "../chatPaneStore";
 import {
   ComposerHandleContext,
   useComposerHandleContext,
@@ -118,7 +121,7 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { hasNoThread, isListTabs, listLinkOf } from "../listTabs";
-import { closeColumnPage } from "../pageColumn.logic";
+import { shownSideChat, sideChatInUse } from "../pageColumn.logic";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
@@ -429,7 +432,7 @@ function ChatPaneTabSwitcher({
 }
 
 /** A chat tab's icon with its session's status. */
-function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
+export function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
   const gt = useGT();
   const ref = tab.kind === "server" ? tab.threadRef : null;
   const status = useAtomValue(
@@ -963,6 +966,7 @@ function PaneGroup({
   maximized,
   focused,
   live,
+  isSideChatLive,
   singleGroup,
   background,
   canSplit,
@@ -981,6 +985,8 @@ function PaneGroup({
   focused: boolean;
   /** Whether its chat takes the window's chat shortcuts, also while a tool of it has the focus. */
   live: boolean;
+  /** The same for the side chat beside its chat. */
+  isSideChatLive: boolean;
   singleGroup: boolean;
   background: boolean;
   canSplit: { readonly right: boolean; readonly down: boolean };
@@ -1001,6 +1007,7 @@ function PaneGroup({
       ? readChatPages(state, paneWindowId(pane.id), target.threadRef)
       : null,
   );
+  const isSideChatInUse = sideChatInUse(pages) !== null;
   const paletteComposer = useComposerHandleContext();
   const localComposer = useRef<ComposerHandleRef["current"]>(null);
   const focus = (pointerTarget?: HTMLElement) => {
@@ -1215,7 +1222,22 @@ function PaneGroup({
           </BrowserSurfacePlaceContext>
         ) : target ? (
           <ComposerHandleContext value={live ? (paletteComposer ?? localComposer) : localComposer}>
-            <ChatPaneSlots value={{ focused, visible, pages }}>
+            <ChatPaneSlots
+              value={{
+                focused: focused && !isSideChatInUse,
+                visible,
+                pages,
+                sideChat:
+                  shownSideChat(pages) === null
+                    ? null
+                    : {
+                        focused: focused && isSideChatInUse,
+                        live: isSideChatLive,
+                        background,
+                        composer: paletteComposer,
+                      },
+              }}
+            >
               <ThreadRouteView
                 target={target}
                 background={background}
@@ -1432,7 +1454,7 @@ export function ChatPaneHost({
   const syncRoute = useStableCallback((focus: string, resumes: boolean) => {
     const before = reconcilePromotedChatPanes(useChatPaneStore.getState().layout, resolvePromotion);
     const pane = focusedChatPane(before);
-    const active = pane && activeChatTab(pane);
+    const active = pane && paneTabInUse(useChatPaneStore.getState(), pane);
     const routeRef = paneTabThreadRef(routeTarget);
     const activeRef = active && paneTabThreadRef(active);
     if (
@@ -1455,15 +1477,17 @@ export function ChatPaneHost({
       // URL then goes back to what this window shows.
       const elsewhere = !empty && showTabInOtherWindow(router, tool ?? routeTarget);
       if (elsewhere) showLinkedCitation(href);
-      updateChatPaneLayout(() =>
-        elsewhere
-          ? keepLastChatPane(before)
+      updatePaneLayouts((layouts) => {
+        const show = (layout: ChatPaneLayout) =>
+          setWindowPaneLayout(layouts, MAIN_PANE_WINDOW, layout);
+        return elsewhere
+          ? show(keepLastChatPane(before))
           : empty
-            ? focusChatPane(before, empty.id)
+            ? show(focusChatPane(before, empty.id))
             : tool
-              ? openPaneTab(before, tool, { paneId: null, mode: "route" })
-              : openChatPaneTarget(before, routeTarget, "route"),
-      );
+              ? show(openPaneTab(before, tool, { paneId: null, mode: "route" }))
+              : openChatIn(show(before), routeTarget, "route", MAIN_PANE_WINDOW);
+      });
       if (useChatPaneStore.getState().layout.focusedPaneId !== before.focusedPaneId)
         requestPaneFocus(MAIN_PANE_WINDOW);
     }
@@ -1581,10 +1605,11 @@ export function PaneWindow({
     useComposerDraftStore((state) => state.promotedDraftRedirects),
   );
   const layout = reconcilePromotedChatPanes(stored, resolvePromotion);
+  const pane = focusedChatPane(layout);
+  const layouts = useChatPaneStore();
+  const tab = pane && paneTabInUse(layouts, pane);
   // Its last tab just left, and the native window is about to close.
   if (layout.root === null) return null;
-  const pane = focusedChatPane(layout);
-  const tab = pane && activeChatTab(pane);
   const grid = (
     <PaneGrid
       windowId={windowId}
@@ -1724,10 +1749,11 @@ function PaneGrid({
   const { groups, dividers } = chatPaneGeometry(root, size);
   const panes = groups.map(({ pane }) => pane);
   const focusedPane = focusedChatPane(layout);
-  const focusedTab = focusedPane ? activeChatTab(focusedPane) : null;
+  const layouts = useChatPaneStore();
+  const focusedTab = focusedPane ? paneTabInUse(layouts, focusedPane) : null;
   const lastChat = lastFocusedChatTab(layout);
   const lastChatRef = lastChat && paneTabThreadRef(lastChat);
-  const owner = focusedPane ? chatPaneOwner(layout, focusedPane, ownerTab) : null;
+  const owner = focusedPane ? chatPaneOwner(layout, focusedTab, ownerTab) : null;
   // A focused tool leaves its own chat in charge of the shortcuts, never another thread's.
   const liveKeys =
     focusedTab === null
@@ -1736,12 +1762,23 @@ function PaneGrid({
         ? new Set([chatTabKey(focusedTab)])
         : ownerChatKeys(focusedTab.threadRef);
   const isLive = (pane: ChatPane) => pane.activeTabKey !== null && liveKeys.has(pane.activeTabKey);
+  const sideChats = columnSideChats(layouts).filter((entry) => entry.windowId === windowId);
+  const isSideChatLive = (pane: ChatPane) =>
+    sideChats.some(
+      ({ chat, threadRef }) =>
+        chatTabKey(chat) === pane.activeTabKey &&
+        liveKeys.has(chatTabKey({ kind: "server", threadRef })),
+    );
   const tabOwners = new Map<string, { threadRef: ScopedThreadRef; hasTools: boolean }>();
   for (const tab of panes.flatMap((pane) => pane.tabs)) {
     if (tab.kind === "draft" || hasNoThread(tab.threadRef)) continue;
     const key = scopedThreadKey(tab.threadRef);
     const hasTools = tab.kind === "tool" || tabOwners.get(key)?.hasTools === true;
     tabOwners.set(key, { threadRef: tab.threadRef, hasTools });
+  }
+  for (const { threadRef } of sideChats) {
+    const key = scopedThreadKey(threadRef);
+    tabOwners.set(key, { threadRef, hasTools: tabOwners.get(key)?.hasTools === true });
   }
   const focusOwnerTool = usePaneToolCommands(owner, focusedPane, windowId);
   const runCommand = useStableCallback((action: PaneCommand) => {
@@ -1753,9 +1790,10 @@ function PaneGrid({
         if (isLayerOpen(view)) return false;
         // The key that asked for a terminal's close must not answer the question.
         if (isTerminalCloseConfirmPending(view)) return true;
-        if (focusedTab?.kind === "server" && closeFocusedPage(view, windowId, focusedTab.threadRef))
+        const shownTab = activeChatTab(focusedPane);
+        if (shownTab?.kind === "server" && closeFocusedPage(view, windowId, shownTab.threadRef))
           return true;
-        if (focusedTab) closePaneTabByUser(router, focusedPane, focusedTab);
+        if (shownTab) closePaneTabByUser(router, focusedPane, shownTab);
         else if (panes.length > 1) void closeChatPane(router, focusedPane);
         return true;
       case "close":
@@ -1903,11 +1941,12 @@ function PaneGrid({
                 key={pane.id}
                 pane={pane}
                 panes={panes}
-                owner={chatPaneOwner(layout, pane, ownerTab)}
+                owner={chatPaneOwner(layout, paneTabInUse(layouts, pane), ownerTab)}
                 lastChatThreadKey={lastChatRef && scopedThreadKey(lastChatRef)}
                 maximized={layout.maximized}
                 focused={focused}
                 live={live}
+                isSideChatLive={isSideChatLive(pane)}
                 singleGroup={singleGroup}
                 background={background}
                 canSplit={{
@@ -1973,14 +2012,20 @@ type PaneCommand =
   | "toggleDiff"
   | "togglePreview";
 
-/** Closes the page beside a chat that has the keyboard, whose next tab then has it. */
+/**
+ * Closes the page beside a chat that has the keyboard, whose next tab then has it, or the side
+ * chat in use there. A chat takes the keyboard by itself.
+ */
 function closeFocusedPage(view: Window, windowId: number, threadRef: ScopedThreadRef) {
+  const readColumn = () => readChatPages(useChatPaneStore.getState(), windowId, threadRef);
   const pages = view.document.activeElement?.closest("[data-chat-pages]");
-  if (!pages) return false;
-  updateChatPages(threadRef, windowId, (column) => closeColumnPage(column, column.shownId));
-  view.requestAnimationFrame(() =>
-    pages.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
-  );
+  const column = readColumn();
+  if (!column || (!pages && sideChatInUse(column) === null)) return false;
+  closeColumnTabs(threadRef, windowId, [column.shownId]);
+  if (sideChatInUse(readColumn()) === null)
+    view.requestAnimationFrame(() =>
+      pages?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+    );
   return true;
 }
 

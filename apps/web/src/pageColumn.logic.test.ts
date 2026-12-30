@@ -1,19 +1,27 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
 import { expect, it } from "vite-plus/test";
 
 import {
   closeColumnPage,
+  columnTabId,
   keepColumnPage,
   openColumnPage,
   type PageColumn,
   readPageColumn,
+  setColumnBehind,
+  showColumnTab,
+  shownSideChat,
+  sideChatInUse,
 } from "./pageColumn.logic";
 
 const page = (name: string) => ({ id: SessionUpdateId.make(name), name });
+const sideChat = (name: string) => ({ sideChat: ThreadId.make(name) });
 const show = (column: PageColumn | null) =>
   column &&
   column.pages
-    .map(({ id }) =>
+    .map(columnTabId)
+    .map((id) =>
       [id, id === column.shownId ? "*" : "", id === column.previewId ? "~" : ""].join(""),
     )
     .join(" ");
@@ -38,8 +46,33 @@ it("opens, previews, orders and closes the pages beside a chat", () => {
   expect(openColumnPage({ ...a, isBehind: true }, page("a")).isBehind).toBeUndefined();
 });
 
+it("opens a side chat next to a page, and says which of the chat and the side chat is in use", () => {
+  const preview = { preview: true };
+  const a = openColumnPage(null, page("a"), preview);
+  const x = openColumnPage(a, sideChat("x"), preview);
+  expect(show(x)).toBe("a side-chat:x*~");
+  const y = openColumnPage(x, sideChat("y"), preview);
+  expect(show(y)).toBe("a side-chat:y*~");
+  expect([sideChatInUse(y), shownSideChat(y)]).toEqual(["y", "y"]);
+
+  const behind = setColumnBehind(y, true);
+  expect([sideChatInUse(behind), shownSideChat(behind)]).toEqual([null, "y"]);
+  expect(setColumnBehind(behind, true)).toBe(behind);
+  expect(setColumnBehind(behind, false)).toEqual(y);
+  const paged = showColumnTab(behind, "a");
+  expect([show(paged), paged.isBehind, shownSideChat(paged)]).toEqual([
+    "a* side-chat:y~",
+    undefined,
+    null,
+  ]);
+  expect(show(closeColumnPage(y, "side-chat:y"))).toBe("a*");
+});
+
 it("leaves out a saved column it cannot read", () => {
-  const column = openColumnPage(openColumnPage(null, page("a")), page("b"));
+  const column = openColumnPage(
+    openColumnPage(openColumnPage(null, page("a")), sideChat("x")),
+    page("b"),
+  );
   expect(readPageColumn(JSON.parse(JSON.stringify(column)))).toEqual(column);
   for (const broken of [
     null,

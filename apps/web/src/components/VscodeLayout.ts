@@ -47,6 +47,8 @@ export {
   openUpdatePage,
   openUpdatePageInChat,
   closeUpdatePageInChats,
+  chatInUseProps,
+  columnChatOf,
   dropColumnPage,
   dropPageInChat,
   moveColumnPageToNewWindow,

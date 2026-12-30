@@ -20,6 +20,7 @@ import {
   MAIN_PANE_WINDOW,
   openPaneTab,
   type PaneLayouts,
+  paneTabInUse,
   paneWindowId,
   paneWindowIds,
   paneWindowSpace,
@@ -36,10 +37,10 @@ import {
 import {
   askedPaneId,
   chatPaneGridSize,
+  chatPlaceKeys,
   followPaneFocus,
   forgetClosedPlaces,
   openListTab,
-  ownerChatKeys,
   paneTabThreadRef,
   readToolSurface,
   rememberClosedTab,
@@ -547,9 +548,10 @@ export function writeShownTabs() {
     for (const tab of group.tabs) {
       if (tab.kind === "tool") withTabs.add(scopedThreadKey(tab.threadRef));
     }
-    const owner = activeChatTab(group);
-    const ref = owner && paneTabThreadRef(owner);
-    if (ref) affected.add(scopedThreadKey(ref));
+    for (const owner of [activeChatTab(group), paneTabInUse(layouts, group)]) {
+      const ref = owner && paneTabThreadRef(owner);
+      if (ref) affected.add(scopedThreadKey(ref));
+    }
   }
   for (const key of withTabs) affected.add(key);
   threadsWithTabs = withTabs;
@@ -635,7 +637,7 @@ function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore
         windowInUse,
         askedPaneId: askedPaneId(key),
         unseen: (tab) => unseenTabs.has(chatTabKey(tab)),
-        ownerChatKeys: ownerChatKeys(threadRef),
+        ownerChatKeys: chatPlaceKeys(threadRef),
         holdsFiles,
       },
     );

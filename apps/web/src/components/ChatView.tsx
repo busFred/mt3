@@ -132,6 +132,7 @@ import { cn, newMessageId } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { projectScriptIdFromCommand, registerProjectScriptRunner } from "~/projectScripts";
 import { isInSideChatPane, type SideChatParentPanel, openSideThread } from "~/lib/sideChatPane";
+import { shownSideChat } from "~/pageColumn.logic";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   lockSelectionDuringTimelineDrag,
@@ -4632,6 +4633,9 @@ export default function ChatView(props: ChatViewProps) {
             isBesidePage={pagesStyle !== undefined}
             isCovered={showsPages && pagesPlace === PAGES_COVER}
             data-chat-workspace-drop-target="true"
+            {...(paneLayout && shownSideChat(chatPages) !== null
+              ? paneLayout.chatInUseProps(routeThreadRef, view)
+              : {})}
             onDragEnter={workspaceFileDropHandlers.onDragEnter}
             onDragOver={workspaceFileDropHandlers.onDragOver}
             onDragLeave={workspaceFileDropHandlers.onDragLeave}

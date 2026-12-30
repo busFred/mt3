@@ -260,20 +260,30 @@ function findTabPlace(bar: HTMLElement, x: number) {
   };
 }
 
-/** A page goes back to its own chat: onto the pages beside it, or else over the chat's end half. */
+/** The room of a chat that `element` is in; a side chat's is inside the one of its own chat. */
+function findPagesArea(element: Element | null | undefined, chatKey: string): HTMLElement | null {
+  const area = element?.closest<HTMLElement>(`[${CHAT_PAGES_AREA_ATTRIBUTE}]`) ?? null;
+  return area === null || area.getAttribute(CHAT_PAGES_AREA_ATTRIBUTE) === chatKey
+    ? area
+    : findPagesArea(area.parentElement, chatKey);
+}
+
+/** The key of the chat that a page or a side chat can stand beside. */
+function columnChatKey(tab: PaneTab | null, origin: DragOrigin): string | null {
+  // A chat dragged out of the list goes to a group or a message box.
+  const chat = tab && origin !== "list" ? loadedVscodeLayout()?.columnChatOf(tab) : null;
+  return chat ? scopedThreadKey(chat) : null;
+}
+
+/** A page goes back to its own chat: onto the tabs beside it, or else over the chat's end half. */
 function findChatPagesTarget(
   { x }: WindowPoint,
   element: Element | undefined,
-  tab: PaneTab | null,
+  chatKey: string | null,
   origin: DragOrigin,
 ): DropTarget | null {
-  if (tab?.kind !== "tool" || !tab.surfaceId.startsWith("update-page:")) return null;
-  const area = element?.closest<HTMLElement>(`[${CHAT_PAGES_AREA_ATTRIBUTE}]`);
-  if (
-    area?.getAttribute(CHAT_PAGES_AREA_ATTRIBUTE) !== scopedThreadKey(tab.threadRef) ||
-    area.closest("[inert]")
-  )
-    return null;
+  const area = chatKey === null ? null : findPagesArea(element, chatKey);
+  if (area === null || area.closest("[inert]")) return null;
   const column = element?.closest<HTMLElement>("[data-chat-pages]");
   if (column) {
     const bar = element?.closest<HTMLElement>("[data-chat-pane-tab-bar]");
@@ -300,7 +310,7 @@ function findDropTarget(
   const element = point.view.document
     .elementsFromPoint(point.x, point.y)
     .find((entry) => entry.closest("[data-preview-viewport]") === null);
-  const chatPages = findChatPagesTarget(point, element, tab, origin);
+  const chatPages = findChatPagesTarget(point, element, columnChatKey(tab, origin), origin);
   if (chatPages) return chatPages;
   const composer =
     origin === "list" ? element?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) : null;
@@ -361,7 +371,6 @@ function moveDrag(
     loadedVscodeLayout()?.hasRoomForDrop(tab, target.pane) === false;
   setDropMarker(refused ? null : (target?.marker ?? null));
   const takesPage =
-    tab?.kind === "tool" &&
     target !== null &&
     "chatPages" in target &&
     target.chatPages !== "stays" &&
@@ -373,7 +382,7 @@ function moveDrag(
     view: point.view,
     newWindowSpot,
     terminalBar,
-    pageDropKey: takesPage ? scopedThreadKey(tab.threadRef) : null,
+    pageDropKey: takesPage ? columnChatKey(tab, origin) : null,
     ...label,
   });
 }
@@ -445,12 +454,11 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
     if (drop && "pane" in drop) {
       if (origin === "drawer" && target.kind === "tool")
         layout?.dropDrawerTerminal(target, drop.pane);
-      else if (origin === "column" && target.kind === "tool")
-        layout?.dropColumnPage(target, from, drop.pane);
+      else if (origin === "column") layout?.dropColumnPage(target, from, drop.pane);
       else layout?.dropChatPaneTab(target, drop.pane, from);
     } else if (drop && "terminalBar" in drop && isTerminalTab(target))
       layout?.moveTerminalToBar(target, drop.terminalBar);
-    else if (drop && "chatPages" in drop && drop.chatPages !== "stays" && target.kind === "tool")
+    else if (drop && "chatPages" in drop && drop.chatPages !== "stays")
       layout?.dropPageInChat(target, paneWindowIdOf(point.view), drop.chatPages.index);
     return true;
   };
@@ -458,8 +466,7 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
     const place = layout?.windowPositionsKnown() === false ? null : at;
     if (origin === "drawer" && target.kind === "tool")
       layout?.moveDrawerTerminalToNewWindow(target, place);
-    else if (origin === "column" && target.kind === "tool")
-      layout?.moveColumnPageToNewWindow(target, from, place);
+    else if (origin === "column") layout?.moveColumnPageToNewWindow(target, from, place);
     else layout?.moveTabToNewWindow(target, place);
   };
   const dropOutside = (point: SensorPoint) =>
@@ -544,7 +551,7 @@ export function startDrawerTerminalDrag(event: PointerEvent, target: ToolTab, ti
   startTabDrag(event, target, title, "drawer");
 }
 
-export function startColumnPageDrag(event: PointerEvent, target: ToolTab, title: string) {
+export function startColumnPageDrag(event: PointerEvent, target: PaneTab, title: string) {
   startTabDrag(event, target, title, "column");
 }
 

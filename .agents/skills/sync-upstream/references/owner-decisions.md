@@ -2245,7 +2245,7 @@ attention", but in the lighter gray of a project, and closed at first. **Archive
 that list, and "Open again" or an agent's change takes a page back; agents have no tool for it, as for settling.
 A page is in one place per window space. It leaves the column by the arrow, its menu or dragging, and comes back
 with "Back to its chat" or by dragging its tab onto the right half of its chat. **Settings > Look > Chat >
-Clicking an update page** is "Open with its chat" or "Open in new tab"; the page's menu always has both. Expect
+Opening an update or side chat** is "Open with its chat" or "Open in new tab"; the page's menu always has both. Expect
 passing tests:
 
 ```bash
@@ -2253,6 +2253,25 @@ vp test run apps/web/src/pageColumn.logic.test.ts
 vp test run apps/web/src/chatPaneLayout.logic.test.ts -t "a chat's pages"
 vp test run apps/server/src/sessionUpdates/SessionUpdateService.test.ts -t 'archive'
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'last column of its chat')
+```
+
+<!-- list: Tabs and windows | A side chat opens beside its chat, next to the open update pages, and can be a tab of its own -->
+
+**"can a thread's side chat also receive the same kind of treatment that opens to the tab within the session by
+default and can get popped out as on ordinary tab when needed? that is, if i launch a side chat and if there is
+already an update page opened, the side chat opens next to the update page." (2026-12-30)** In the VS Code-like
+layout a side chat is a tab in the last column of its chat, whichever way it is started or opened. It is a whole
+chat there, with its own message box; keys and menus act on the chat that has the keyboard. The ways out and back
+are those of a page: the arrow, "Open in new tab" and "Back to its chat" in its menu, and dragging. One that has a
+tab of its own is shown there and not moved. A narrow chat shows one of the two, and "Updates" switches, or "Side
+chats" while the session has no page. Closing the tab does not end the side chat. Settling closes it if the setting
+closes tabs, and one that becomes a session gets a tab of its own. The setting for pages counts for side chats too:
+"Opening an update or side chat". Subagents open as before. Expect passing tests:
+
+```bash
+vp test run apps/web/src/pageColumn.logic.test.ts -t 'side chat'
+vp test run apps/web/src/chatPaneLayout.logic.test.ts -t 'side chat beside its chat'
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'side chat as a tab next to|takes a side chat out')
 ```
 
 <!-- list: Tabs and windows | The Updates list of a chat shows the sections of each page, and opens a page at the one you click -->

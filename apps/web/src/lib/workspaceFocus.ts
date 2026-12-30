@@ -10,7 +10,7 @@ import {
 } from "./ownerWindow";
 
 const AREA_SELECTOR = "[data-workspace-area]";
-const CHAT_PANE_SELECTOR = "[data-side-chat-pane], [data-chat-pane]";
+const CHAT_PANE_SELECTOR = "[data-side-chat-pane], [data-column-chat], [data-chat-pane]";
 // Excludes non-modal notifications and non-dialog popups; recovery focuses only open dialogs.
 const DIALOG_SELECTOR =
   '[role="dialog"]:not([aria-modal="false"]), [role="alertdialog"]:not([aria-modal="false"]), [aria-modal="true"], dialog[open]';
@@ -236,7 +236,11 @@ export function createWorkspaceFocusController(doc: Document) {
         isWorkspaceElementVisible(element),
     );
   const focus = (name: string, restore = true, selector?: string, keepScroll = false) => {
-    const areas = visibleAreas(doc);
+    // A side chat in use beside its chat comes before that chat, whose areas have the same names.
+    const isInUse = (element: HTMLElement) =>
+      element.closest('[data-column-chat-in-use="true"]') !== null;
+    const visible = visibleAreas(doc);
+    const areas = [...visible.filter(isInUse), ...visible.filter((area) => !isInUse(area))];
     const area =
       name === "content"
         ? (areas.find((element) => element.dataset.workspaceArea === "composer") ??

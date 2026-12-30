@@ -26,7 +26,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { startPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import { startPanelOpen } from "../../rightPanelStore";
 import { readThreadShell, waitForThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -102,6 +102,16 @@ export function useSideChat(input: {
       commandId: CommandId.make(randomUUID()),
     };
     const targetRef = scopeThreadRef(threadRef.environmentId, targetThreadId);
+    const show = () =>
+      openPanel(() =>
+        openSideThread({
+          threadRef: targetRef,
+          panelRef: threadRef,
+          intent: "panel",
+          navigate: (ref) =>
+            void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
+        }),
+      );
     if (reused?.messageId !== undefined) {
       const confirmed = await confirmSideChatTurn({
         environmentId: targetRef.environmentId,
@@ -127,7 +137,7 @@ export function useSideChat(input: {
         return false;
       }
       unconfirmedForks.clear(threadRef, commandId, turnKey);
-      openPanel(() => useRightPanelStore.getState().openThread(threadRef, targetThreadId));
+      show();
       return true;
     }
     // Stored before sending so a reload while the fork is in flight still resends it.
@@ -216,15 +226,7 @@ export function useSideChat(input: {
       if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
       if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
-    openPanel(() =>
-      openSideThread({
-        threadRef: targetRef,
-        panelRef: threadRef,
-        intent: "panel",
-        navigate: (ref) =>
-          void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
-      }),
-    );
+    show();
     return true;
   };
   const begin = async (content: SideChatStart) => {

@@ -268,6 +268,10 @@ paragraph itself and writes them into the page React has drawn. That is safe onl
   of its chat. The columns are `pageColumns` in the pane layout, by space and chat, not tabs of a group:
   `keepChatPages` drops a page there once it has a tab, and the column once its chat has none. Open pages
   through `openUpdatePage` in `chatPaneActions.ts`, which also follows the setting for the click.
+- A side chat stands in the same column (`sideChat` instead of a page's `id`). The chat in use is then not the
+  group's open tab: ask `paneTabInUse`, and `findTabPlace` for where a chat is. `isBehind` says which of the two
+  is in use, also when both have room, and the URL names that one. The column is drawn inside the chat's own
+  element, so `contains` on a chat's root also finds the side chat (`data-column-chat`).
 - The column takes the place of the chat's last column, and the chat's chosen number stays as it is. Code that
   writes that number while a page is beside the chat adds the column back (`isBesidePage`).
 - In a chat too narrow for two columns, only one of the two is there: the page is not mounted behind the chat,

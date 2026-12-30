@@ -5,6 +5,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { SearchIcon } from "lucide-react";
 import { createContext, useLayoutEffect, useRef } from "react";
 import { openCommandPalette } from "../commandPaletteBus";
+import type { ComposerHandleRef } from "../composerHandleContext";
 import { useClientSettings } from "../hooks/useSettings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "../lib/utils";
@@ -26,8 +27,15 @@ export const ChatPaneTabsSlot = createContext<HTMLElement | null>(null);
 export const ChatPaneSlots = createContext<{
   focused: boolean;
   visible: boolean;
-  /** The update pages its tab holds beside it. */
+  /** The update pages and side chats its tab holds beside it. */
   pages: PageColumn | null;
+  /** How the side chat beside it takes part in the group, as `focused` does for the chat. */
+  sideChat: {
+    readonly focused: boolean;
+    readonly live: boolean;
+    readonly background: boolean;
+    readonly composer: ComposerHandleRef | null;
+  } | null;
 } | null>(null);
 
 /**

@@ -12,7 +12,9 @@ import {
   canMoveToTerminalBar,
   canMoveToNewWindow,
   closeChatPane,
+  closeColumnTabs,
   closeOtherPaneTabs,
+  columnChatOf,
   closePaneTabByUser,
   dropDrawerTerminal,
   hasRoomForDrop,
@@ -22,6 +24,8 @@ import {
   moveTabToNewWindow,
   moveTerminalToBar,
   openInPane,
+  openSideChatInChat,
+  openSideChatInTab,
   paneIdInUse,
   readTabToSide,
   updateChatPages,
@@ -35,7 +39,7 @@ import {
   type ToolTab,
 } from "../chatPaneLayout.logic";
 import { contextMenuSourceOf } from "../contextMenuSource";
-import { closeColumnPage, keepColumnPage, type PageColumn } from "../pageColumn.logic";
+import { columnTabId, isPageTab, keepColumnPage, type PageColumn } from "../pageColumn.logic";
 import { readLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime, readThreadPreviewState } from "../previewStateStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -147,31 +151,55 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
   };
 }
 
-/** The menu of a page beside its chat: what every page offers, then closing it and those around it. */
-export function useColumnPageMenu(threadRef: ScopedThreadRef, { pages, previewId }: PageColumn) {
+/**
+ * The menu of a tab beside its chat: what every page or side chat offers, then closing it and those
+ * around it.
+ */
+export function useColumnPageMenu(
+  threadRef: ScopedThreadRef,
+  { pages, previewId }: PageColumn,
+  onRename: (id: string) => void,
+) {
   const gt = useGT();
   const windowId = paneWindowIdOf(useOwnerWindow());
   const { readMenu } = useUpdatePageMenu(threadRef);
-  const update = (change: (column: PageColumn) => PageColumn | null) =>
-    updateChatPages(threadRef, windowId, change);
-  const close = (ids: ReadonlyArray<string>) =>
-    update((column) =>
-      ids.reduce<PageColumn | null>((left, id) => left && closeColumnPage(left, id), column),
-    );
-  return async (event: ReactMouseEvent, pageId: PageColumn["shownId"]) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const { readMenuOf } = useThreadActionMenu({
+    threadRef: null,
+    projectCwd: null,
+    canShareWithGuest: false,
+  });
+  const readOwn = (pageId: string): ReadonlyArray<TabMenuEntry> => {
+    const tab = pages.find((entry) => columnTabId(entry) === pageId);
+    if (tab && !isPageTab(tab)) {
+      const sideChatRef = { ...threadRef, threadId: tab.sideChat };
+      const menu = readMenuOf(sideChatRef, { onStartRename: () => onRename(pageId) });
+      return [
+        { label: gt`Open in new tab`, run: () => openSideChatInTab(sideChatRef, windowId) },
+        ...(menu ? menuEntriesOf(menu.items, (id) => void menu.run(id)) : []),
+      ];
+    }
     const row = appAtomRegistry
       .get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)))
       .find(({ id }) => id === pageId);
     const own = row && readMenu(row, "column");
-    const all = own ? menuEntriesOf(own.items, own.run) : [];
-    const ids = pages.map(({ id }) => id);
+    return own ? menuEntriesOf(own.items, own.run) : [];
+  };
+  const close = (ids: ReadonlyArray<string>) => closeColumnTabs(threadRef, windowId, ids);
+  return async (event: ReactMouseEvent, pageId: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const all = readOwn(pageId);
+    const ids = pages.map(columnTabId);
     const others = ids.filter((id) => id !== pageId);
     const after = ids.slice(ids.indexOf(pageId) + 1);
     const menu = menuOfEntries([
       ...(previewId === pageId
-        ? [{ label: gt`Keep open`, run: () => update((now) => keepColumnPage(now, pageId)) }]
+        ? [
+            {
+              label: gt`Keep open`,
+              run: () => updateChatPages(threadRef, windowId, (now) => keepColumnPage(now, pageId)),
+            },
+          ]
         : []),
       ...all.filter((entry) => entry.destructive !== true),
       { label: gt`Close`, separatorBefore: all.length > 0, run: () => close([pageId]) },
@@ -222,6 +250,7 @@ export function useDrawerTerminalMenu(tab: ToolTab, onClose: (() => void) | null
 /** What a chat tab offers besides closing: its thread's own menu, or a draft's one entry. */
 export function useChatTabMenuEntries(tab: ThreadRouteTarget, onRename: () => void) {
   const gt = useGT();
+  const windowId = paneWindowIdOf(useOwnerWindow());
   const { readMenuOf } = useThreadActionMenu({
     threadRef: null,
     projectCwd: null,
@@ -232,7 +261,18 @@ export function useChatTabMenuEntries(tab: ThreadRouteTarget, onRename: () => vo
       tab.kind === "server"
         ? readMenuOf(tab.threadRef, { onStartRename: onRename, ofOpenTab: true })
         : null;
-    if (menu) return menuEntriesOf(menu.items, (id) => void menu.run(id));
+    if (menu && tab.kind === "server")
+      return [
+        ...(columnChatOf(tab)
+          ? [
+              {
+                label: gt`Back to its chat`,
+                run: () => openSideChatInChat(tab.threadRef, { windowId }),
+              },
+            ]
+          : []),
+        ...menuEntriesOf(menu.items, (id) => void menu.run(id)),
+      ];
     const toSide = readTabToSide(tab);
     return [
       {

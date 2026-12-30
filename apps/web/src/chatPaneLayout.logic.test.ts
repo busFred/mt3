@@ -55,9 +55,15 @@ import {
   type ChatPaneLayout,
   type PaneLayouts,
   type ToolTab,
+  columnSideChats,
+  findTabPlace,
+  openSideChatBeside,
+  paneTabInUse,
+  putChatInFront,
+  takeSideChatOut,
 } from "./chatPaneLayout.logic";
 import { createMemoryStorage } from "./lib/storage";
-import { openColumnPage, type PageColumn } from "./pageColumn.logic";
+import { columnTabId, openColumnPage, type PageColumn } from "./pageColumn.logic";
 import type { ThreadRouteTarget } from "./threadRoutes";
 
 const server = (
@@ -618,7 +624,7 @@ describe("chat pane layout", () => {
         null,
       );
     const held = (layouts: PaneLayouts, windowId: number) =>
-      readChatPages(layouts, windowId, a.threadRef)?.pages.map(({ id }) => id) ?? null;
+      readChatPages(layouts, windowId, a.threadRef)?.pages.map(columnTabId) ?? null;
     const both = setChatPages(
       setChatPages(chats, 0, a.threadRef, pages("one", "two")),
       homeId,
@@ -656,6 +662,45 @@ describe("chat pane layout", () => {
     );
     expect(held(keepChatPages(dragged), homeId)).toEqual(["two"]);
     expect(held(keepChatPages(dragged), 0)).toBeNull();
+  });
+
+  it("keeps a side chat beside its chat or in a tab, once in each space, also over a restart", () => {
+    const side = b.threadRef.threadId;
+    const reload = (layouts: PaneLayouts) =>
+      normalizePaneLayouts(JSON.parse(JSON.stringify(savedPaneLayouts(layouts))));
+    const inUse = (layouts: PaneLayouts, windowId = 0) =>
+      paneTabInUse(layouts, focusedChatPane(windowPaneLayout(layouts, windowId))!);
+    const page = openColumnPage(null, { id: SessionUpdateId.make("one"), name: "One" });
+    const apart: PaneLayouts = setChatPages(
+      { layout: splitChatPane(initial, 1, b, "right", size), windows: [] },
+      0,
+      a.threadRef,
+      page,
+    );
+    const beside = openSideChatBeside(apart, a, side, 0, { mode: "pinned" });
+    expect(tabsOf(beside.layout)).toEqual([[a]]);
+    expect(readChatPages(beside, 0, a.threadRef)?.pages.map(columnTabId)).toEqual([
+      "one",
+      `side-chat:${side}`,
+    ]);
+    expect([inUse(beside), findTabPlace(beside, b, 0)]).toEqual([b, 0]);
+    expect(reload(beside).pageColumns).toEqual(beside.pageColumns);
+    expect(inUse(putChatInFront(beside, 0, a.threadRef))).toEqual(a);
+
+    const out = takeSideChatOut(beside, b, 0);
+    expect([tabsOf(out.layout), inUse(out)]).toEqual([[[a, b]], b]);
+    expect(readChatPages(out, 0, a.threadRef)?.pages).toEqual(page.pages);
+    const pulledOut = keepChatPages(openPaneWindow(beside, b, null));
+    expect(findTabPlace(pulledOut, b, 0)).toBe(pulledOut.windows[0]!.id);
+    expect(columnSideChats(pulledOut)).toEqual([]);
+
+    // A workspace has a place of its own for it, and opens the chat to show it there.
+    const opened = openWorkspaceWindows(beside, "w1");
+    const homeId = opened.windows[0]!.id;
+    expect(findTabPlace(opened, b, homeId)).toBeUndefined();
+    const both = openSideChatBeside(opened, a, side, homeId, { mode: "pinned" });
+    expect([inUse(both, homeId), findTabPlace(both, b, homeId)]).toEqual([b, homeId]);
+    expect(columnSideChats(reload(both)).map(({ windowId }) => windowId)).toEqual([0, homeId]);
   });
 
   it("leaves a waiting chat as a small tab until it is opened, also after a restart", () => {

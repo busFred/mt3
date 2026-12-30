@@ -380,10 +380,10 @@ export const LOOK_GROUP = {
             },
             {
               id: "update-page-click",
-              name: msg("Clicking an update page"),
-              help: msg("The page's own menu has both."),
+              name: msg("Opening an update or side chat"),
+              help: msg("Its own menu has both."),
               differs: "computer",
-              keywords: [msg("updates report status page session column tab")],
+              keywords: [msg("clicking updates report status page side chat session column tab")],
             },
           ],
         },

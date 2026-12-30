@@ -18,11 +18,14 @@ import {
   closePaneTabs,
   closePaneWindow,
   closeWorkspaceWindows,
+  columnSideChats,
   dropPaneTab,
   findChatPane,
   findBarWindow,
   firstPaneId,
   findPaneTabWindow,
+  findSideChatColumn,
+  findTabPlace,
   focusChatPane,
   focusedChatPane,
   isChatTab,
@@ -35,6 +38,7 @@ import {
   openChatTab,
   openPaneTab,
   openPaneWindow,
+  openSideChatBeside,
   openSideChatTab,
   openWorkspaceWindows,
   paneWindowBar,
@@ -43,9 +47,11 @@ import {
   paneWindowOwnerTab,
   paneWindowHome,
   paneWindowSpace,
+  paneTabInUse,
   paneTabWindows,
   pinChatTab,
   placeToolTab,
+  putChatInFront,
   readChatPages,
   reconcilePromotedChatPanes,
   removeChatPane,
@@ -54,8 +60,10 @@ import {
   resolvePromotedChatTarget,
   setChatPages,
   setWindowPaneLayout,
+  showSideChatBeside,
   shrinkPaneTab,
   splitChatPane,
+  takeSideChatOut,
   toggleExpandedChatPane,
   windowPaneLayout,
   type ChatPane,
@@ -77,7 +85,11 @@ import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
 import { getClientSettings } from "./hooks/useSettings";
 import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
-import { focusActiveDrawerTerminal, focusTerminal } from "./lib/terminalFocus";
+import {
+  focusActiveDrawerTerminal,
+  focusTerminal,
+  preserveFocusOnPanePointer,
+} from "./lib/terminalFocus";
 import { requestWorkspaceFocus } from "./lib/workspaceFocus";
 import { readLocalApi } from "./localApi";
 import {
@@ -90,8 +102,15 @@ import {
 import { isMachineTerminals, machineTerminalsRef } from "./machineTerminals";
 import {
   closeColumnPage,
+  columnTabId,
+  isPageTab,
+  keepColumnPage,
   openColumnPage,
   type PageColumn,
+  setColumnBehind,
+  shownSideChat,
+  sideChatInUse,
+  sideChatTabId,
   updatePageSurfaceId,
 } from "./pageColumn.logic";
 import { readThreadPreviewState } from "./previewStateStore";
@@ -180,6 +199,21 @@ export function ownerChatKeys(threadRef: ScopedThreadRef): ReadonlySet<string> {
   return keys;
 }
 
+/** As `ownerChatKeys`, with the tab of the chat that this one stands beside in `windowId`. */
+export function chatPlaceKeys(
+  threadRef: ScopedThreadRef,
+  { windowId, isInUse = false }: { readonly windowId?: number; readonly isInUse?: boolean } = {},
+): ReadonlySet<string> {
+  const key = scopedThreadKey(threadRef);
+  const beside = columnSideChats(useChatPaneStore.getState()).filter(
+    (place) =>
+      scopedThreadKey(place.threadRef) === key &&
+      (windowId === undefined || place.windowId === windowId) &&
+      (!isInUse || place.isInUse),
+  );
+  return new Set([...ownerChatKeys(threadRef), ...beside.map(({ chat }) => chatTabKey(chat))]);
+}
+
 /** The chat a thread shows in: the tab it has, or its draft until the server has the thread. */
 function threadChatTarget(threadRef: ScopedThreadRef): ThreadRouteTarget {
   const keys = ownerChatKeys(threadRef);
@@ -194,14 +228,14 @@ function threadChatTarget(threadRef: ScopedThreadRef): ThreadRouteTarget {
   return draftId === null ? { kind: "server", threadRef } : { kind: "draft", draftId };
 }
 
-/** The thread a group's menu opens tools for: its active tab's, or in an empty group the last chat's. */
+/** The thread a group's menu opens tools for: its tab's in use, or in an empty group the last chat's. */
 export function chatPaneOwner(
   layout: ChatPaneLayout,
-  pane: ChatPane,
+  front: PaneTab | null,
   /** Stands in while the window has no chat open: the main window's route, else its last tool. */
   fallback: PaneTab | null,
 ): ScopedThreadRef | null {
-  const tab = [activeChatTab(pane), lastFocusedChatTab(layout), fallback].find(
+  const tab = [front, lastFocusedChatTab(layout), fallback].find(
     (candidate) => candidate && !hasNoChat(candidate),
   );
   return tab ? paneTabThreadRef(tab) : null;
@@ -239,7 +273,7 @@ export function takesSavedLayout() {
  */
 export function resumeShownTab(router: AnyRouter): boolean {
   const pane = focusedChatPane(currentChatPaneLayout());
-  const tab = pane && activeChatTab(pane);
+  const tab = pane && paneTabInUse(currentPaneLayouts(), pane);
   if (!tab || (isChatTab(tab) && isChatGone(resolvedChatTarget(tab)))) return false;
   const location = paneTabLocation(tab);
   if (!location || resumedTabKey === chatTabKey(tab)) return false;
@@ -257,7 +291,7 @@ export function followPaneFocus(
   const route = routeTargetOf(router);
   const pane = focusedChatPane(currentChatPaneLayout());
   if (!pane) return Promise.resolve();
-  const tab = activeChatTab(pane);
+  const tab = paneTabInUse(currentPaneLayouts(), pane);
   if (!route) {
     const location =
       router.state.location.pathname === "/" && isChatTab(tab) ? paneTabLocation(tab) : null;
@@ -302,7 +336,9 @@ export function windowThread(windowId: number): ThreadRouteTarget | null {
   const layouts = currentPaneLayouts();
   const layout = windowPaneLayout(layouts, windowId);
   const pane = focusedChatPane(layout);
-  const owner = pane && chatPaneOwner(layout, pane, paneWindowOwnerTab(layouts, windowId));
+  const owner =
+    pane &&
+    chatPaneOwner(layout, paneTabInUse(layouts, pane), paneWindowOwnerTab(layouts, windowId));
   return owner ? threadChatTarget(owner) : null;
 }
 
@@ -331,11 +367,20 @@ export function showPaneTab(
     takeFocus?: boolean;
   },
 ) {
-  const windowId = findPaneTabWindow(currentPaneLayouts(), tab, requested) ?? requested;
-  updateChatPaneLayout((current) => {
-    const layout = reconciled(current);
-    return openPaneTab(layout, tab, { paneId: layout.focusedPaneId, mode: "route" });
-  }, windowId);
+  const windowId = findTabPlace(currentPaneLayouts(), tab, requested) ?? requested;
+  updatePaneLayouts(() => {
+    const layouts = currentPaneLayouts();
+    if (findPaneTabWindow(layouts, tab, requested) === undefined) {
+      const beside = showSideChatBeside(layouts, tab, requested);
+      if (beside) return beside;
+    }
+    const layout = windowPaneLayout(layouts, windowId);
+    return setWindowPaneLayout(
+      layouts,
+      windowId,
+      openPaneTab(layout, tab, { paneId: layout.focusedPaneId, mode: "route" }),
+    );
+  });
   const router = mainRouter ?? anyRouter;
   const navigated =
     windowId !== MAIN_PANE_WINDOW
@@ -355,14 +400,17 @@ export function showThreadChat(
   threadRef: ScopedThreadRef,
   windowId: number,
 ): true {
-  void showPaneTab(router, threadChatTarget(threadRef), { windowId });
+  const target = threadChatTarget(threadRef);
+  openChatTarget(target, "route", windowId);
+  void showPaneTab(router, target, { windowId });
   return true;
 }
 
 /** Shows a tab of the main window that is in one dragged out of it. False when it is not. */
 export function showTabInOtherWindow(router: AnyRouter, tab: PaneTab): boolean {
-  const windowId = findPaneTabWindow(currentPaneLayouts(), tab, MAIN_PANE_WINDOW);
+  const windowId = findTabPlace(currentPaneLayouts(), tab, MAIN_PANE_WINDOW);
   if (windowId === undefined || windowId === MAIN_PANE_WINDOW) return false;
+  if (isChatTab(tab)) openChatTarget(tab, "route", MAIN_PANE_WINDOW);
   void showPaneTab(router, tab, { windowId: MAIN_PANE_WINDOW, takeFocus: true });
   return true;
 }
@@ -379,7 +427,7 @@ export function draftsApartFrom(draftId: DraftId): DraftId[] | null {
 
 /** The window that has a chat open for someone in the window `from`. */
 export const findChatWindow = (target: ThreadRouteTarget, from: number) =>
-  findPaneTabWindow(currentPaneLayouts(), resolvedChatTarget(target), from);
+  findTabPlace(currentPaneLayouts(), resolvedChatTarget(target), from);
 
 /**
  * Goes to a chat a click in another window asked for: where it is open, else in that window's
@@ -387,11 +435,7 @@ export const findChatWindow = (target: ThreadRouteTarget, from: number) =>
  */
 export function openChatInWindow(router: AnyRouter, windowId: number, target: ThreadRouteTarget) {
   const chat = resolvedChatTarget(target);
-  if (findPaneTabWindow(currentPaneLayouts(), chat, windowId) === undefined)
-    updateChatPaneLayout(
-      (layout) => openChatPaneTarget(reconciled(layout), chat, "route"),
-      windowId,
-    );
+  openChatTarget(chat, "route", windowId);
   return showPaneTab(router, chat, { windowId, takeFocus: true });
 }
 
@@ -496,7 +540,11 @@ export function openUpdatePage(
   windowId = paneWindowInUse(),
   place: UpdatePageClick = getClientSettings().updatePageClick,
 ) {
-  if (mode === "side" || place === "tab") openUpdatePageTab(threadRef, page, mode, windowId);
+  // A side chat beside its chat has no column of its own.
+  const isBeside =
+    findSideChatColumn(currentPaneLayouts(), { kind: "server", threadRef }, windowId) !== undefined;
+  if (mode === "side" || place === "tab" || isBeside)
+    openUpdatePageTab(threadRef, page, mode, windowId);
   else openUpdatePageInChat(threadRef, page, { mode, windowId });
 }
 
@@ -556,16 +604,60 @@ export function openUpdatePageInChat(
   void showPaneTab(mainRouter, chat, { windowId, takeFocus: windowId !== from });
 }
 
-/** Changes the pages beside a chat; null closes the column. */
+/** Changes the tabs beside a chat; null closes the column. */
 export function updateChatPages(
   threadRef: ScopedThreadRef,
   windowId: number,
   update: (column: PageColumn) => PageColumn | null,
 ) {
+  const before = sideChatInUse(chatPagesIn(windowId, threadRef));
   updatePaneLayouts((layouts) => {
     const column = readChatPages(layouts, windowId, threadRef);
     return column === null ? layouts : setChatPages(layouts, windowId, threadRef, update(column));
   });
+  // The URL names the chat in use, also when that is the one beside the group's own.
+  const after = sideChatInUse(chatPagesIn(windowId, threadRef));
+  if (before !== after && windowId === MAIN_PANE_WINDOW && mainRouter)
+    void followPaneFocus(mainRouter);
+}
+
+/** Makes a chat or the side chat beside it the one in use, once the user is in it. */
+export function putColumnBehind(threadRef: ScopedThreadRef, windowId: number, isBehind: boolean) {
+  const column = chatPagesIn(windowId, threadRef);
+  if (shownSideChat(column) !== null && (column?.isBehind === true) !== isBehind)
+    updateChatPages(threadRef, windowId, (now) => setColumnBehind(now, isBehind));
+}
+
+/** For a chat with a side chat beside it: once the user is in the chat, it is the one in use. */
+export const chatInUseProps = (threadRef: ScopedThreadRef, view: Window) => {
+  const takeUse = () => putColumnBehind(threadRef, paneWindowIdOf(view), true);
+  return {
+    onPointerDownCapture: ({ currentTarget }: { readonly currentTarget: Element }) => {
+      const pane = currentTarget.closest<HTMLElement>("[data-chat-pane]");
+      const column = chatPagesIn(paneWindowIdOf(view), threadRef);
+      if (pane && sideChatInUse(column) !== null) preserveFocusOnPanePointer(pane);
+      takeUse();
+    },
+    onFocusCapture: takeUse,
+  };
+};
+
+/** Closes tabs beside a chat as the user does. A side chat goes on, and can be reopened. */
+export function closeColumnTabs(
+  threadRef: ScopedThreadRef,
+  windowId: number,
+  ids: ReadonlyArray<string>,
+) {
+  for (const tab of chatPagesIn(windowId, threadRef)?.pages ?? []) {
+    if (isPageTab(tab) || !ids.includes(columnTabId(tab))) continue;
+    const sideChatRef = { ...threadRef, threadId: tab.sideChat };
+    // A place from an earlier tab of its own would win over the one it closes from now.
+    closedPlaces.delete(chatTabKey({ kind: "server", threadRef: sideChatRef }));
+    useClosedViewStore.getState().remember({ kind: "chat", threadRef: sideChatRef });
+  }
+  updateChatPages(threadRef, windowId, (column) =>
+    ids.reduce<PageColumn | null>((left, id) => left && closeColumnPage(left, id), column),
+  );
 }
 
 /** Closes an update page beside its chat in every window, as when it was deleted. */
@@ -578,11 +670,16 @@ export function closeUpdatePageInChats(threadRef: ScopedThreadRef, pageId: strin
 const chatPagesIn = (windowId: number, threadRef: ScopedThreadRef): PageColumn | null =>
   readChatPages(useChatPaneStore.getState(), windowId, threadRef);
 
+/** The page a tool tab stands for, while its chat's column has it. */
+const findColumnPage = ({ threadRef, surfaceId }: ToolTab, windowId: number) =>
+  chatPagesIn(windowId, threadRef)
+    ?.pages.filter(isPageTab)
+    .find(({ id }) => updatePageSurfaceId(id) === surfaceId);
+
 /** Makes a page of a chat's column a tab of `paneId`, ready to be moved from there. */
-function takePageFromChat({ threadRef, surfaceId }: ToolTab, from: number, paneId: number) {
-  const page = chatPagesIn(from, threadRef)?.pages.find(
-    ({ id }) => updatePageSurfaceId(id) === surfaceId,
-  );
+function takePageFromChat(tab: ToolTab, from: number, paneId: number) {
+  const { threadRef } = tab;
+  const page = findColumnPage(tab, from);
   if (page === undefined) return false;
   openInPane(paneId, threadRef, () =>
     useRightPanelStore.getState().openUpdatePage(threadRef, page),
@@ -592,37 +689,105 @@ function takePageFromChat({ threadRef, surfaceId }: ToolTab, from: number, paneI
   return true;
 }
 
-/** Puts a page of a chat's column where it was dropped, as a tab. */
-export function dropColumnPage(tab: ToolTab, from: number, drop: ChatPaneDrop) {
+/** Puts a tab of a chat's column where it was dropped, as a tab of a group. */
+export function dropColumnPage(tab: PaneTab, from: number, drop: ChatPaneDrop) {
   if (!hasRoomForDrop(tab, drop)) {
     reportSplitUnavailable();
     return;
   }
-  if (takePageFromChat(tab, from, drop.paneId)) dropChatPaneTab(tab, drop);
+  if (isChatTab(tab)) {
+    dropChatPaneTab(tab, drop, from);
+    // Another space can have it too, which leaves the column as it is.
+    closeSideChatIn(tab, from);
+  } else if (takePageFromChat(tab, from, drop.paneId)) dropChatPaneTab(tab, drop);
 }
 
-/** Gives a page of a chat's column a window of its own. */
+/** Closes the place a side chat has beside its chat, in the space of `windowId`. */
+function closeSideChatIn(target: PaneTab, windowId: number): boolean {
+  const place = findSideChatColumn(currentPaneLayouts(), target, windowId);
+  if (!place) return false;
+  updateChatPages(place.chat.threadRef, place.windowId, (column) =>
+    closeColumnPage(column, sideChatTabId(place.threadRef.threadId)),
+  );
+  return true;
+}
+
+/** Gives a tab of a chat's column a window of its own. */
 export function moveColumnPageToNewWindow(
-  tab: ToolTab,
+  tab: PaneTab,
   from: number,
   at: { readonly x: number; readonly y: number } | null = null,
 ) {
+  if (isChatTab(tab)) {
+    moveTabToNewWindow(tab, at);
+    return;
+  }
   const paneId = paneIdInUse(from);
   if (paneId !== null && takePageFromChat(tab, from, paneId)) moveTabToNewWindow(tab, at);
 }
 
-/** Puts a dragged page back beside its chat, before the page at `index`. */
-export function dropPageInChat(tab: ToolTab, windowId: number, index: number | undefined) {
+/** The chat that a tab can stand beside: the one of a page, or the one a side chat is of. */
+export function columnChatOf(tab: PaneTab): ScopedThreadRef | null {
+  if (tab.kind === "tool")
+    return tab.surfaceId.startsWith(updatePageSurfaceId("")) ? tab.threadRef : null;
+  const parent = sideChatParent(tab);
+  return parent && !isChatGone(parent) ? parent.threadRef : null;
+}
+
+/** Puts a dragged page or side chat back beside its chat, before the tab at `index`. */
+export function dropPageInChat(tab: PaneTab, windowId: number, index: number | undefined) {
+  if (isChatTab(tab)) {
+    if (tab.kind === "server") openSideChatInChat(tab.threadRef, { windowId, index });
+    return;
+  }
   const { threadRef } = tab;
   const surface = readToolSurface(tab);
   const page =
     surface?.kind === "update-page"
       ? { id: surface.pageId, name: surface.name }
-      : chatPagesIn(windowId, threadRef)?.pages.find(
-          ({ id }) => updatePageSurfaceId(id) === tab.surfaceId,
-        );
+      : findColumnPage(tab, windowId);
   if (page)
     openUpdatePageInChat(threadRef, page, { windowId, ...(index === undefined ? {} : { index }) });
+}
+
+/** Puts a side chat beside its chat, out of the tab it has in that space. */
+export function openSideChatInChat(
+  threadRef: ScopedThreadRef,
+  {
+    windowId: from = paneWindowInUse(),
+    index,
+  }: { readonly windowId?: number; readonly index?: number | undefined } = {},
+) {
+  const tab: ThreadRouteTarget = { kind: "server", threadRef };
+  const parent = sideChatParent(tab);
+  if (!mainRouter || !parent) return;
+  const { layout } = currentPaneLayouts();
+  updatePaneLayouts(() =>
+    openSideChatBeside(currentPaneLayouts(), parent, threadRef.threadId, from, {
+      mode: "pinned",
+      ...(index === undefined ? {} : { index }),
+    }),
+  );
+  const windowId = findTabPlace(currentPaneLayouts(), tab, from) ?? from;
+  void showPaneTab(mainRouter, tab, { windowId, takeFocus: windowId !== from });
+  if (windowId !== MAIN_PANE_WINDOW && currentPaneLayouts().layout !== layout)
+    void followPaneFocus(mainRouter, { replace: true });
+}
+
+/** Makes a side chat beside its chat a tab of its own, in the same group. */
+export function openSideChatInTab(threadRef: ScopedThreadRef, windowId: number) {
+  const tab: ThreadRouteTarget = { kind: "server", threadRef };
+  updatePaneLayouts(() => takeSideChatOut(currentPaneLayouts(), tab, windowId));
+  if (mainRouter) void showPaneTab(mainRouter, tab, { windowId });
+}
+
+/** Lets a chat that is no side chat of this one any more leave the column, as a tab of its own. */
+export function releaseSideChat(threadRef: ScopedThreadRef, windowId: number) {
+  updatePaneLayouts(() =>
+    takeSideChatOut(currentPaneLayouts(), { kind: "server", threadRef }, windowId),
+  );
+  if (windowId === MAIN_PANE_WINDOW && mainRouter)
+    void followPaneFocus(mainRouter, { replace: true });
 }
 
 /** Opens an update page in a tab in `windowId`, or shows the one the window's space has. */
@@ -687,7 +852,9 @@ export function frontUpdatePage(windowId: number) {
   const tab = active?.tabs.find((entry) => chatTabKey(entry) === active.activeTabKey);
   if (tab?.kind === "server") {
     const pages = chatPagesIn(windowId, tab.threadRef);
-    return pages && !pages.isBehind ? { threadRef: tab.threadRef, pageId: pages.shownId } : null;
+    return pages && !pages.isBehind && shownSideChat(pages) === null
+      ? { threadRef: tab.threadRef, pageId: pages.shownId }
+      : null;
   }
   const surface = tab?.kind === "tool" ? readToolSurface(tab) : null;
   return tab?.kind === "tool" && surface?.kind === "update-page"
@@ -705,7 +872,7 @@ export const viewTerminalBar = (view: Window): ScopedThreadRef =>
 /** The chat in front of a window: its focused tab, or the chat a focused file or diff is of. */
 export function chatInFront(layouts: PaneLayouts, windowId: number): ScopedThreadRef | null {
   const pane = focusedChatPane(windowPaneLayout(layouts, windowId));
-  const tab = pane && activeChatTab(pane);
+  const tab = pane && paneTabInUse(layouts, pane);
   return tab ? paneTabThreadRef(tab) : null;
 }
 
@@ -756,7 +923,7 @@ function chatWindow(threadRef: ScopedThreadRef, from: number): number | undefine
   const layouts = currentPaneLayouts();
   const key = scopedThreadKey(threadRef);
   return (
-    findPaneTabWindow(layouts, threadChatTarget(threadRef), from) ??
+    findTabPlace(layouts, threadChatTarget(threadRef), from) ??
     [from, ...paneWindowIds(layouts)].find((id) =>
       chatPanes(windowPaneLayout(layouts, id).root).some((pane) =>
         pane.tabs.some((tab) => tab.kind === "tool" && scopedThreadKey(tab.threadRef) === key),
@@ -779,7 +946,10 @@ export function chatTerminalBar(threadRef: ScopedThreadRef): ScopedThreadRef | n
 
 /** The chats that a window shows, each once. */
 export function openChats(layouts: PaneLayouts): ReadonlyArray<ScopedThreadRef> {
-  const refs = allPaneTabs(layouts).flatMap((tab) => paneTabThreadRef(tab) ?? []);
+  const refs = [
+    ...allPaneTabs(layouts).flatMap((tab) => paneTabThreadRef(tab) ?? []),
+    ...columnSideChats(layouts).map(({ threadRef }) => threadRef),
+  ];
   return [...new Map(refs.map((ref) => [scopedThreadKey(ref), ref])).values()];
 }
 
@@ -944,6 +1114,7 @@ export function restoreClosedTab(
     });
   }
   if (windowId === MAIN_PANE_WINDOW) return paneTabLocation(tab)?.state ?? {};
+  if (isChatTab(tab)) openChatTarget(tab, "route", windowId);
   void showPaneTab(router, tab, { windowId });
   return null;
 }
@@ -1028,7 +1199,7 @@ export function canOpenThreadToSide(target: ThreadRouteTarget): boolean {
   const windowId = paneWindowInUse();
   const layout = currentChatPaneLayout(windowId);
   return (
-    findChatWindow(target, windowId) !== undefined ||
+    findPaneTabWindow(currentPaneLayouts(), resolvedChatTarget(target), windowId) !== undefined ||
     canAddChatPane(layout, layout.focusedPaneId, "right", chatPaneGridSize(windowId))
   );
 }
@@ -1063,14 +1234,19 @@ export function keepChatPaneTab(target: PaneTab, from = paneWindowInUse()) {
   const windowId = findPaneTabWindow(currentPaneLayouts(), chat, from);
   if (windowId !== undefined)
     updateChatPaneLayout((layout) => pinChatTab(reconciled(layout), chat), windowId);
+  const place = findSideChatColumn(currentPaneLayouts(), chat, from);
+  if (place)
+    updateChatPages(place.chat.threadRef, place.windowId, (column) =>
+      keepColumnPage(column, sideChatTabId(place.threadRef.threadId)),
+    );
 }
 
-function sideChatParent(target: ThreadRouteTarget): ThreadRouteTarget | null {
+function sideChatParent(target: ThreadRouteTarget) {
   if (target.kind !== "server") return null;
   const lineage = readThreadShell(target.threadRef)?.lineage;
   if (!lineage?.sideChat || !lineage.parentThreadId) return null;
   return {
-    kind: "server",
+    kind: "server" as const,
     threadRef: { environmentId: target.threadRef.environmentId, threadId: lineage.parentThreadId },
   };
 }
@@ -1089,7 +1265,46 @@ export async function openSideChatInPane(
   if (!started && askedSideChat === mine) askedSideChat = null;
 }
 
-export function openChatPaneTarget(
+/**
+ * Opens a chat for the window `from`, or puts it in front where its space has it. A side chat
+ * stands beside its chat, unless the setting asks for a tab.
+ */
+export function openChatIn(
+  layouts: PaneLayouts,
+  target: ThreadRouteTarget,
+  mode: "preview" | "pinned" | "route",
+  from: number,
+): PaneLayouts {
+  const own = findPaneTabWindow(layouts, target, from);
+  const beside = own === undefined ? findSideChatColumn(layouts, target, from) : undefined;
+  // Until its thread has loaded, a saved place says whose side chat it is.
+  const parent =
+    beside && readThreadShell(beside.threadRef) === null ? beside.chat : sideChatParent(target);
+  if (
+    target.kind === "server" &&
+    own === undefined &&
+    parent &&
+    (beside || (getClientSettings().updatePageClick === "chat" && !isChatGone(parent)))
+  ) {
+    askedSideChat = null;
+    return openSideChatBeside(layouts, parent, target.threadRef.threadId, from, { mode });
+  }
+  const windowId = own ?? from;
+  const opened = setWindowPaneLayout(
+    layouts,
+    windowId,
+    openChatPaneTarget(windowPaneLayout(layouts, windowId), target, mode),
+  );
+  return target.kind === "server" ? putChatInFront(opened, windowId, target.threadRef) : opened;
+}
+
+const openChatTarget = (
+  target: ThreadRouteTarget,
+  mode: "preview" | "pinned" | "route",
+  from: number,
+) => updatePaneLayouts(() => openChatIn(currentPaneLayouts(), target, mode, from));
+
+function openChatPaneTarget(
   layout: ChatPaneLayout,
   target: ThreadRouteTarget,
   mode: "preview" | "pinned" | "route",
@@ -1124,15 +1339,11 @@ export function openThreadInChatPane(
   const target = resolvedChatTarget(requested);
   if (mode === "pinned") keepChatPaneTab(target, windowId);
   if (windowId !== MAIN_PANE_WINDOW) {
-    if (findChatWindow(target, windowId) === undefined)
-      updateChatPaneLayout(
-        (layout) => openChatPaneTarget(reconciled(layout), target, mode),
-        windowId,
-      );
+    openChatTarget(target, mode, windowId);
     return showPaneTab(router, target, { windowId });
   }
   if (showTabInOtherWindow(router, target)) return Promise.resolve();
-  updateChatPaneLayout((layout) => openChatPaneTarget(reconciled(layout), target, mode));
+  openChatTarget(target, mode, MAIN_PANE_WINDOW);
   return router.navigate(chatPaneRoute(target));
 }
 
@@ -1148,6 +1359,12 @@ export function openThreadToSide(requested: ThreadRouteTarget): boolean {
   const windowId = paneWindowInUse();
   const layout = currentChatPaneLayout(windowId);
   const target = resolvedChatTarget(requested);
+  const beside = findSideChatColumn(currentPaneLayouts(), target, windowId);
+  if (beside) {
+    const pane = findChatPane(currentChatPaneLayout(beside.windowId), beside.chat)!;
+    dropColumnPage(target, beside.windowId, { paneId: pane.id, direction: "right" });
+    return true;
+  }
   if (findChatWindow(target, windowId) !== undefined || sideChatParent(target)) {
     keepChatPaneTab(target, windowId);
     void openChatInWindow(mainRouter, windowId, target);
@@ -1470,8 +1687,9 @@ export function moveTabToNewWindow(
   }
   // A window opens with a tab the user chose to have there, so it is no longer a preview.
   keepChatPaneTab(tab, inUse);
-  updatePaneLayouts(() => openPaneWindow(currentPaneLayouts(), tab, at, from ?? inUse));
-  if (from === MAIN_PANE_WINDOW && mainRouter) void followPaneFocus(mainRouter, { replace: true });
+  const place = findTabPlace(currentPaneLayouts(), tab, inUse);
+  updatePaneLayouts(() => openPaneWindow(currentPaneLayouts(), tab, at, place ?? inUse));
+  if (place === MAIN_PANE_WINDOW && mainRouter) void followPaneFocus(mainRouter, { replace: true });
 }
 
 /** Moves a tab of another window to the main window's focused group. */
@@ -1539,10 +1757,12 @@ export function closeWorkspace(workspaceId: string, forget = false) {
 /** Shows a chat that is open somewhere, in the window that has it. False when none has. */
 export function showOpenChat(router: AnyRouter, threadRef: ScopedThreadRef): boolean {
   const target = threadChatTarget(threadRef);
-  const windowIds = paneTabWindows(currentPaneLayouts(), target);
-  if (windowIds.length === 0) return false;
-  const windowId = findChatWindow(target, paneWindowInUse()) ?? windowIds[0]!;
-  if (windowId === MAIN_PANE_WINDOW) return false;
+  const layouts = currentPaneLayouts();
+  const windowIds = [paneWindowInUse(), ...paneWindowIds(layouts)].flatMap(
+    (id) => findTabPlace(layouts, target, id) ?? [],
+  );
+  const windowId = windowIds[0];
+  if (windowId === undefined || windowId === MAIN_PANE_WINDOW) return false;
   void showPaneTab(router, target, { windowId, takeFocus: true });
   return true;
 }
@@ -1566,7 +1786,8 @@ async function navigateAfterClose(
   stay: boolean,
 ) {
   const focused = focusedChatPane(next);
-  const active = focused && activeChatTab(focused);
+  const inUse = (pane: ChatPane) => paneTabInUse(currentPaneLayouts(), pane);
+  const active = focused && inUse(focused);
   const place = active && !isChatTab(active) && paneTabLocation(active, next);
   if (place) {
     await router.navigate({ ...place, replace: true });
@@ -1576,7 +1797,7 @@ async function navigateAfterClose(
   const panes = chatPanes(next.root);
   for (const pane of focused ? [focused, ...panes.filter((pane) => pane !== focused)] : panes) {
     for (const tab of [
-      activeChatTab(pane),
+      inUse(pane),
       ...pane.tabs.filter((tab) => {
         const key = chatTabKey(tab);
         return key !== pane.activeTabKey && !isSmallTab(pane, key);
@@ -1711,7 +1932,7 @@ export function closeMissingChatTab(
   const layouts = useChatPaneStore.getState();
   const layout = windowPaneLayout(layouts, windowId);
   const owner = findChatPane(layout, target);
-  if (!owner) return false;
+  if (!owner) return closeSideChatIn(target, windowId);
   if (!unfocused) void closeChatTab(router, owner, target, false);
   // Only the main window's focused chat has a route to leave first, which it does itself.
   else if (
@@ -1834,7 +2055,28 @@ export async function closeThreadChat(
     const place = closedPlaces.get(key);
     if (place?.paneId === pane.id) places.push({ bar, place });
   }
-  return places.length === 0 ? null : () => reopenThreadChat(router, threadRef, places);
+  const columns = columnSideChats(currentPaneLayouts()).flatMap((entry) => {
+    if (
+      scopedThreadKey(entry.threadRef) !== scopedThreadKey(threadRef) ||
+      (onlyWindow !== undefined && entry.windowId !== onlyWindow)
+    )
+      return [];
+    const bar = paneWindowBar(currentPaneLayouts(), entry.windowId);
+    const id = sideChatTabId(threadRef.threadId);
+    const index = chatPagesIn(entry.windowId, entry.chat.threadRef)!.pages.findIndex(
+      (tab) => columnTabId(tab) === id,
+    );
+    closeSideChatIn(target, entry.windowId);
+    return [{ bar, index }];
+  });
+  if (places.length === 0 && columns.length === 0) return null;
+  return async () => {
+    for (const { bar, index } of columns) {
+      const windowId = findBarWindow(currentPaneLayouts(), bar);
+      if (windowId !== undefined) openSideChatInChat(threadRef, { windowId, index });
+    }
+    if (places.length > 0) await reopenThreadChat(router, threadRef, places);
+  };
 }
 
 /** Puts a chat back in every place whose window is still open, and shows it in the one in use. */

@@ -3,7 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUpdateRow, SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
 import { useGT } from "gt-react";
-import { ChevronRightIcon, FileChartColumnIcon } from "lucide-react";
+import { ChevronRightIcon, FileChartColumnIcon, MessageSquareIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { openUpdatePage, updateChatPages } from "~/chatPaneActions";
@@ -12,7 +12,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
-import type { PageColumn } from "~/pageColumn.logic";
+import { type PageColumn, setColumnBehind, shownSideChat } from "~/pageColumn.logic";
 import { sessionUpdateRowsAtom } from "~/state/sessionUpdates";
 import { textDirection } from "~/textDirection";
 import { paneWindowIdOf } from "~/threadPopoutStore";
@@ -172,7 +172,7 @@ function PutAwayPages({
   );
 }
 
-/** Lists the pages of a chat's session. Where they cover the chat, it goes between the two. */
+/** Lists the pages of a chat's session. Where the column covers the chat, it goes between the two. */
 export function ChatUpdatesButton({
   threadRef,
   pages,
@@ -187,14 +187,18 @@ export function ChatUpdatesButton({
   const rows = useAtomValue(sessionUpdateRowsAtom(scopedThreadKey(threadRef)));
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<SessionUpdateRow["id"]>>(new Set());
-  if (rows.length === 0) return null;
+  const switches = isCover && pages !== null;
+  if (rows.length === 0 && !switches) return null;
   const { open: openRows, settled, archived, unseen } = groupUpdateRows(rows, null);
-  const isShown = pages !== null && !(isCover && pages.isBehind);
-  const label = gt({ context: "pages an agent keeps for the user about a session" })`Updates`;
+  const isShown = switches ? !pages.isBehind : pages !== null && shownSideChat(pages) === null;
+  const hasPages = rows.length > 0;
+  const label = hasPages
+    ? gt({ context: "pages an agent keeps for the user about a session" })`Updates`
+    : gt`Side chats`;
   const onOpenChange = (next: boolean) => {
-    if (!next || !isCover || pages === null) return setOpen(next);
-    updateChatPages(threadRef, paneWindowIdOf(view), ({ isBehind, ...column }) =>
-      isBehind ? column : { ...column, isBehind: true },
+    if (!next || !switches) return setOpen(next);
+    updateChatPages(threadRef, paneWindowIdOf(view), (column) =>
+      setColumnBehind(column, column.isBehind !== true),
     );
   };
   const renderRow = (row: SessionUpdateRow) => (
@@ -202,7 +206,7 @@ export function ChatUpdatesButton({
       key={row.id}
       threadRef={threadRef}
       row={row}
-      isShown={isShown && pages.shownId === row.id}
+      isShown={isShown && pages?.shownId === row.id}
       isExpanded={expanded.has(row.id)}
       onExpand={(isExpanded) =>
         setExpanded(
@@ -223,7 +227,7 @@ export function ChatUpdatesButton({
           />
         }
       >
-        <FileChartColumnIcon />
+        {hasPages ? <FileChartColumnIcon /> : <MessageSquareIcon />}
         {label}
         {unseen > 0 ? (
           <Badge variant="outline">

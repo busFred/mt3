@@ -161,6 +161,13 @@ export function focusTerminalOnNavigation(
   else focusTerminal(threadRef, terminalId);
 }
 
+/** Whether a chat has the focus, and not the side chat that stands beside it in its own element. */
+function holdsFocus(root: HTMLElement): boolean {
+  const active = root.ownerDocument.activeElement;
+  const column = active?.closest("[data-column-chat]");
+  return root.contains(active) && (column == null || column.contains(root));
+}
+
 /** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
 export function restoreFocusOnThreadEnter(
   threadRef: ScopedThreadRef,
@@ -275,7 +282,7 @@ export function restoreFocusOnThreadEnter(
   if (
     requestedByHandler ||
     preservePointerFocus ||
-    (content.preserveFocus && content.root.contains(content.root.ownerDocument.activeElement))
+    (content.preserveFocus && holdsFocus(content.root))
   )
     remember();
   else restore();
