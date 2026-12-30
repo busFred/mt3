@@ -134,6 +134,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.agentFilesSend]: AuthTerminalOperateScope,
   // Replaces the skills agents run with here.
   [WS_METHODS.agentFilesUpdatePlugins]: AuthTerminalOperateScope,
+  // Changes what agents run with here, and asks the repository's remote.
+  [WS_METHODS.skillSyncSource]: AuthTerminalOperateScope,
+  [WS_METHODS.skillSyncPack]: AuthTerminalOperateScope,
+  [WS_METHODS.skillSyncState]: AuthTerminalOperateScope,
+  [WS_METHODS.skillSyncApply]: AuthTerminalOperateScope,
+  [WS_METHODS.skillSyncAnswer]: AuthTerminalOperateScope,
   // The server runs this file: saving it is running code there, as a terminal does.
   [WS_METHODS.workflowsSaveDefinition]: AuthTerminalOperateScope,
   [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,

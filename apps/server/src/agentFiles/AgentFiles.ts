@@ -641,6 +641,13 @@ const make = Effect.gen(function* () {
     }
     return copies;
   };
+  /** Whether it is in a clone like `~/.agents/<repository>`, which `SkillSync` links agents to. */
+  const isInSharedClone = async (home: string, real: string) => {
+    const agents = await orNull(NodeFSP.realpath(path.join(home, ".agents")));
+    if (agents === null || !isWithinRoot(path, real, agents)) return false;
+    const [top = ""] = path.relative(agents, real).split(path.sep);
+    return isFile(path.join(agents, top, ".claude-plugin", "marketplace.json"));
+  };
   const tilde = (home: string, target: string) =>
     isWithinRoot(path, target, home) ? path.join("~", path.relative(home, target)) : target;
 
@@ -687,6 +694,7 @@ const make = Effect.gen(function* () {
           const isLink = entry.isSymbolicLink();
           const real = await orNull(NodeFSP.realpath(target));
           if (real === null ? !isLink : !(await isFolder(real))) continue;
+          if (isLink && real !== null && (await isInSharedClone(found.home, real))) continue;
           ownFolders.push({ name, path: target, real, isLink, agents });
         }
       }

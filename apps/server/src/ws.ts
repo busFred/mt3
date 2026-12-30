@@ -390,6 +390,7 @@ import { requestUrl } from "./requestUrl.ts";
 import * as AgentFiles from "./agentFiles/AgentFiles.ts";
 import * as PluginUpdate from "./agentFiles/PluginUpdate.ts";
 import * as SkillSend from "./agentFiles/SkillSend.ts";
+import * as SkillSync from "./agentFiles/SkillSync.ts";
 import * as WorktreeMcpService from "./mcp/WorktreeMcpService.ts";
 import * as PeerSettingsSecretCopy from "./peer/PeerSettingsSecretCopy.ts";
 import * as AppInvites from "./auth/AppInvites.ts";
@@ -3551,6 +3552,7 @@ const layerWsRpc = (
         const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
         const agentFiles = yield* AgentFiles.AgentFiles;
         const skillSend = yield* SkillSend.SkillSend;
+        const skillSync = yield* SkillSync.SkillSync;
         const pluginUpdate = yield* PluginUpdate.PluginUpdate;
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
@@ -4539,6 +4541,11 @@ const layerWsRpc = (
           [WS_METHODS.agentFilesCheckSend]: (input) => skillSend.check(input),
           [WS_METHODS.agentFilesSend]: (input) => skillSend.send(input),
           [WS_METHODS.agentFilesUpdatePlugins]: (input) => pluginUpdate.update(input),
+          [WS_METHODS.skillSyncSource]: (input) => skillSync.source(input),
+          [WS_METHODS.skillSyncPack]: (input) => skillSync.pack(input),
+          [WS_METHODS.skillSyncState]: (input) => skillSync.state(input),
+          [WS_METHODS.skillSyncApply]: (input) => skillSync.apply(input),
+          [WS_METHODS.skillSyncAnswer]: (input) => skillSync.answer(input),
           [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
             const thread =
               input.threadId === undefined

@@ -175,6 +175,12 @@ function explained(output: CommandOutput, host: string): string {
   return shown === "" ? "Git failed without saying why." : `Git said: ${shown}`;
 }
 
+export interface Pushed {
+  readonly commit: string;
+  /** Where it is pushed, without a sign-in. */
+  readonly address: string;
+}
+
 export class SkillSend extends Context.Service<
   SkillSend,
   {
@@ -184,6 +190,10 @@ export class SkillSend extends Context.Service<
     readonly check: (input: SkillRepositoryInput) => Effect.Effect<SkillSendCheck, SkillSendError>;
     /** Goes on when the caller leaves, and returns once everything is on the remote. */
     readonly send: (input: SkillSendInput) => Effect.Effect<SkillSendResult, SkillSendError>;
+    /**
+     * Asks the remote for what agents get from it: the commit, whatever is checked out here.
+     */
+    readonly pushed: (folder: string) => Effect.Effect<Pushed, SkillSendError>;
   }
 >()("t3/agentFiles/SkillSend") {}
 
@@ -472,15 +482,19 @@ const make = Effect.gen(function* () {
     return output.split("\0").filter(Boolean);
   });
 
+  const mustBeLinked = Effect.fn("SkillSend.mustBeLinked")(function* (folder: string) {
+    const linked = yield* agentFiles.linkedFolders.pipe(
+      Effect.mapError((error: AgentFilesError) => blocked(error.message)),
+    );
+    if (!linked.includes(folder)) return yield* blocked("This repo is not linked here.");
+  });
+
   /** Everything a send depends on. Null for a repository that can't be sent at all. */
   const inspect = Effect.fn("SkillSend.inspect")(function* (
     folder: string,
     asks: boolean,
   ): Effect.fn.Return<Found | null, SkillSendError> {
-    const linked = yield* agentFiles.linkedFolders.pipe(
-      Effect.mapError((error: AgentFilesError) => blocked(error.message)),
-    );
-    if (!linked.includes(folder)) return yield* blocked("This repo is not linked here.");
+    yield* mustBeLinked(folder);
     const manifestText = yield* textAt(at(folder, MARKETPLACE_FILE));
     const marketplace = manifestText === null ? null : parseMarketplace(manifestText);
     // Empty at the top of a checkout; a folder further down is part of something else.
@@ -1250,6 +1264,27 @@ const make = Effect.gen(function* () {
       );
       return yield* Fiber.join(sending);
     }),
+    pushed: Effect.fn("SkillSend.pushed")(function* (folder) {
+      yield* mustBeLinked(folder);
+      const nothing = blocked("This repo has not been pushed anywhere yet.");
+      const before = yield* describe(folder, { ask: false, inside: null });
+      if (before === null) return yield* nothing;
+      const fetched = yield* git(
+        folder,
+        ["fetch", "--no-recurse-submodules", "--", before.remote],
+        {
+          timeout: NETWORK_TIMEOUT,
+        },
+      );
+      if (fetched.code !== 0) {
+        const host = hostOf((yield* ask(folder, ["remote", "get-url", before.remote])) ?? "");
+        return yield* blocked(explained(fetched, host));
+      }
+      const now = yield* describe(folder, { ask: false, inside: null });
+      if (now === null) return yield* nothing;
+      const address = (yield* ask(folder, ["config", "--get", `remote.${now.remote}.url`])) ?? "";
+      return { commit: now.pushed, address: address.replace(/^(https?:\/\/)[^/]*@/i, "$1") };
+    }, oneAtATime.withPermits(1)),
   });
 });
 

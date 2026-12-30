@@ -258,6 +258,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   agentFiles: Schema.optionalKey(Schema.Boolean),
   /** Sends a linked skills repository and updates this machine's copies of its plugins. */
   skillSend: Schema.optionalKey(Schema.Boolean),
+  /** Serves `skillSync.*`: the same plugins for every agent on every machine. */
+  skillSync: Schema.optionalKey(Schema.Boolean),
   /** Server has the Thread groups beta and its `threadGroupsEnabled` setting. */
   threadGroups: Schema.optionalKey(Schema.Boolean),
   /** Server's `/mcp` narrows an OAuth client's modes from `T3-Mode-Limit`, so

@@ -1,4 +1,4 @@
-/** Runs the user's own Git or Claude for them, in the background, without a terminal to ask in. */
+/** Runs the user's own Git or agents for them, in the background, without a terminal to ask in. */
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -49,7 +49,7 @@ export const gitEnvironment = Effect.fn("gitEnvironment")(function* (
 });
 
 /** `environment` is what the account's own sessions run with. */
-export const claudeEnvironment = (environment: NodeJS.ProcessEnv) =>
+export const agentEnvironment = (environment: NodeJS.ProcessEnv) =>
   Effect.map(HostProcess.Environment, (server) => onlyThese(environment, server));
 
 const MAX_SHOWN = 400;

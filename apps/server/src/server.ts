@@ -296,6 +296,7 @@ import * as PeerSettingsSecretCopy from "./peer/PeerSettingsSecretCopy.ts";
 import * as AgentFiles from "./agentFiles/AgentFiles.ts";
 import * as PluginUpdate from "./agentFiles/PluginUpdate.ts";
 import * as SkillSend from "./agentFiles/SkillSend.ts";
+import * as SkillSync from "./agentFiles/SkillSync.ts";
 import * as AccessHttp from "./auth/accessHttp.ts";
 import * as AppInvites from "./auth/AppInvites.ts";
 import * as MachineAppUpdate from "./desktopUpdate/MachineAppUpdate.ts";
@@ -817,6 +818,12 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
+// Named, so that all who need them share one of each.
+const layerAgentInstallations = Layer.mergeAll(
+  AntigravityInstallation.AntigravityInstallation.layer.pipe(Layer.provide(layerServerSettings)),
+  CodexInstallation.CodexInstallation.layer,
+);
+
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
@@ -948,15 +955,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      AntigravityInstallation.AntigravityInstallation.layer.pipe(
-        Layer.provide(layerServerSettings),
-      ),
-      CodexInstallation.CodexInstallation.layer,
-      VendorCliInstallation.layer,
-    ),
-  ),
+  Layer.provideMerge(Layer.mergeAll(layerAgentInstallations, VendorCliInstallation.layer)),
 );
 
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
@@ -1568,7 +1567,9 @@ export const layerApplication = Layer.unwrap(
       ),
       Layer.provideMerge(AgentMcpServers.layer.pipe(Layer.provide(layerServerSettings))),
       Layer.provideMerge(
-        Layer.mergeAll(SkillSend.layer, PluginUpdate.layer).pipe(
+        SkillSync.layer.pipe(
+          Layer.provide(layerAgentInstallations.pipe(Layer.provide(ModelManifest.layer))),
+          Layer.provideMerge(Layer.mergeAll(SkillSend.layer, PluginUpdate.layer)),
           Layer.provideMerge(AgentFiles.layer),
           Layer.provide(layerWorkspaceFileSystem),
           Layer.provide(layerServerSettings),

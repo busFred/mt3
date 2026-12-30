@@ -1,4 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a digest of an address
 /** The plugins of a marketplace folder, and where each one's version is written. */
+import * as NodeCrypto from "node:crypto";
+
 import { PluginName } from "@t3tools/contracts/agentFiles";
 import * as Schema from "effect/Schema";
 
@@ -95,3 +98,16 @@ export function withVersion(text: string, plugin: string | null, version: string
   }
   return null;
 }
+
+/** Names a repository by its address: the same for SSH and HTTPS, with or without a user and `.git`. */
+export const repositoryId = (address: string) =>
+  NodeCrypto.createHash("sha256")
+    .update(
+      address
+        .replace(/^[a-z][a-z\d+.-]*:\/\//i, "")
+        .replace(/^[^/@]*@/, "")
+        .replace(/^([^/:]+):(?!\d+\/|\/)/, "$1/")
+        .replace(/(?:\.git)?\/*$/, "")
+        .toLowerCase(),
+    )
+    .digest("hex");

@@ -436,6 +436,11 @@ const PERSON_ONLY_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.sessionUpdatesMove,
   WS_METHODS.sessionUpdatesDelete,
   WS_METHODS.sessionUpdatesVersions,
+  WS_METHODS.skillSyncSource,
+  WS_METHODS.skillSyncPack,
+  WS_METHODS.skillSyncState,
+  WS_METHODS.skillSyncApply,
+  WS_METHODS.skillSyncAnswer,
 ]);
 
 const isPersonOnlyRefused = (method: string, subject: string | undefined) =>

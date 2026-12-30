@@ -10,6 +10,7 @@
     "./acpRegistry": "./src/acpRegistry.ts",
     "./agentFeedback": "./src/agentFeedback.ts",
     "./agentFiles": "./src/agentFiles.ts",
+    "./skillSync": "./src/skillSync.ts",
     "./agentSessions": "./src/agentSessions.ts",
     "./agentTools": "./src/agentTools.ts",
     "./applicationEvent": "./src/applicationEvent.ts",

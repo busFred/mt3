@@ -41,7 +41,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import { digestOrNull, findCodexCopy, replaceCodexCopy } from "./codexCopies.ts";
 import { MARKETPLACE_FILE, parseMarketplace } from "./pluginManifests.ts";
-import { claudeEnvironment, runCommand, shownOutput } from "./runCommand.ts";
+import { agentEnvironment, runCommand, shownOutput } from "./runCommand.ts";
 
 // Claude's own limit for fetching a marketplace is two minutes.
 const COMMAND_TIMEOUT = Duration.minutes(4);
@@ -128,7 +128,7 @@ const make = Effect.gen(function* () {
             expandHomePath(claude.binaryPath.trim() || "claude", home),
             env,
           ),
-          env: yield* claudeEnvironment(env),
+          env: yield* agentEnvironment(env),
         });
       }
       return [...found.values()];

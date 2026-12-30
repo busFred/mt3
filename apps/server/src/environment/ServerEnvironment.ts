@@ -347,6 +347,7 @@ export const make = Effect.gen(function* () {
       conditionalFileWrites: true,
       agentFiles: true,
       skillSend: true,
+      skillSync: true,
       threadGroups: true,
       mcpModeLimitHeader: true,
       linkFence: true,

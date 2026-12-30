@@ -9,7 +9,9 @@ import { ProviderDriverKind } from "./providerInstance.ts";
  */
 
 const AGENT_FILE_PATH_MAX_LENGTH = 4_096;
-const AgentFilePath = Schema.NonEmptyString.check(Schema.isMaxLength(AGENT_FILE_PATH_MAX_LENGTH));
+export const AgentFilePath = Schema.NonEmptyString.check(
+  Schema.isMaxLength(AGENT_FILE_PATH_MAX_LENGTH),
+);
 
 export const AgentFileEntry = Schema.Struct({
   /** Below the folder that lists it, with `/` between names. */

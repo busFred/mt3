@@ -29,6 +29,17 @@ import {
   SkillUnsent,
 } from "./agentFiles.ts";
 import {
+  SkillPack,
+  SkillSyncAnswered,
+  SkillSyncAnswerInput,
+  SkillSyncApplied,
+  SkillSyncApplyInput,
+  SkillSyncPackInput,
+  SkillSyncSourceInput,
+  SkillSyncState,
+  SkillSyncWanted,
+} from "./skillSync.ts";
+import {
   AgentMcpServers,
   AgentToolsList,
   AgentToolsListError,
@@ -738,6 +749,11 @@ export const WS_METHODS = {
   agentFilesCheckSend: "agentFiles.checkSend",
   agentFilesSend: "agentFiles.send",
   agentFilesUpdatePlugins: "agentFiles.updatePlugins",
+  skillSyncSource: "skillSync.source",
+  skillSyncPack: "skillSync.pack",
+  skillSyncState: "skillSync.state",
+  skillSyncApply: "skillSync.apply",
+  skillSyncAnswer: "skillSync.answer",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
@@ -1260,6 +1276,36 @@ const WsAgentFilesSendRpc = Rpc.make(WS_METHODS.agentFilesSend, {
 const WsAgentFilesUpdatePluginsRpc = Rpc.make(WS_METHODS.agentFilesUpdatePlugins, {
   payload: PluginUpdateInput,
   success: PluginUpdateResult,
+  error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillSyncSourceRpc = Rpc.make(WS_METHODS.skillSyncSource, {
+  payload: SkillSyncSourceInput,
+  success: SkillSyncWanted,
+  error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillSyncPackRpc = Rpc.make(WS_METHODS.skillSyncPack, {
+  payload: SkillSyncPackInput,
+  success: SkillPack,
+  error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillSyncStateRpc = Rpc.make(WS_METHODS.skillSyncState, {
+  payload: SkillSyncWanted,
+  success: SkillSyncState,
+  error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillSyncApplyRpc = Rpc.make(WS_METHODS.skillSyncApply, {
+  payload: SkillSyncApplyInput,
+  success: SkillSyncApplied,
+  error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillSyncAnswerRpc = Rpc.make(WS_METHODS.skillSyncAnswer, {
+  payload: SkillSyncAnswerInput,
+  success: SkillSyncAnswered,
   error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
 });
 
@@ -3200,6 +3246,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentFilesCheckSendRpc,
   WsAgentFilesSendRpc,
   WsAgentFilesUpdatePluginsRpc,
+  WsSkillSyncSourceRpc,
+  WsSkillSyncPackRpc,
+  WsSkillSyncStateRpc,
+  WsSkillSyncApplyRpc,
+  WsSkillSyncAnswerRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,

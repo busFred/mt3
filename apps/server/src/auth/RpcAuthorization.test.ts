@@ -1191,6 +1191,11 @@ it.effect(
         WS_METHODS.agentFilesCheckSend,
         WS_METHODS.agentFilesSend,
         WS_METHODS.agentFilesUpdatePlugins,
+        WS_METHODS.skillSyncSource,
+        WS_METHODS.skillSyncPack,
+        WS_METHODS.skillSyncState,
+        WS_METHODS.skillSyncApply,
+        WS_METHODS.skillSyncAnswer,
       ] as const;
       const group = WsRpcGroup.omit(
         ...[...WsRpcGroup.requests.keys()].filter(
@@ -1204,6 +1209,11 @@ it.effect(
           handled.push(name);
           return answer;
         });
+      const marketplace = PluginName.make("tools");
+      const digest = "0".repeat(64);
+      const commit = "0".repeat(40);
+      const wanted = { marketplace, repository: digest, address: "x", commit, plugins: [] };
+      const state = { about: "", head: null, isHeld: false, error: null, copies: [], asks: [] };
       const handlers = group.toLayer({
         [WS_METHODS.agentFilesUnsent]: () =>
           handle("unsent", {
@@ -1228,6 +1238,11 @@ it.effect(
         [WS_METHODS.agentFilesSend]: () =>
           handle("send", { marketplace: PluginName.make("tools"), host: "GitHub", plugins: [] }),
         [WS_METHODS.agentFilesUpdatePlugins]: () => handle("update", { plugins: [], detail: null }),
+        [WS_METHODS.skillSyncSource]: () => handle("sync source", wanted),
+        [WS_METHODS.skillSyncPack]: () => handle("sync pack", { data: "" }),
+        [WS_METHODS.skillSyncState]: () => handle("sync state", state),
+        [WS_METHODS.skillSyncApply]: () => handle("sync apply", { state, hasChanged: false }),
+        [WS_METHODS.skillSyncAnswer]: () => handle("sync answer", { state, keptAt: null }),
       });
       const callAll = Effect.fn(function* (
         scopes: ReadonlyArray<AuthEnvironmentScope>,
@@ -1250,6 +1265,15 @@ it.effect(
           marketplace: PluginName.make("tools"),
           plugins: [PluginName.make("alpha")],
         }).pipe(Effect.ignore);
+        for (const call of [
+          client[WS_METHODS.skillSyncSource]({ folder }),
+          client[WS_METHODS.skillSyncPack]({ folder, commit, have: null }),
+          client[WS_METHODS.skillSyncState](wanted),
+          client[WS_METHODS.skillSyncApply]({ wanted }),
+          client[WS_METHODS.skillSyncAnswer]({ wanted, question: digest, answer: "keep" }),
+        ]) {
+          yield* Effect.ignore(call);
+        }
         return [...handled];
       });
 
@@ -1259,6 +1283,11 @@ it.effect(
         "check",
         "send",
         "update",
+        "sync source",
+        "sync pack",
+        "sync state",
+        "sync apply",
+        "sync answer",
       ]);
       // Agents' links and outside clients, `t3` commands, and a session nobody vouches for.
       for (const subject of [
