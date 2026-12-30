@@ -1,11 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
 
 import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import type { MessageResolver } from "../../i18n/messages";
-import { formatDateTimeTimestamp } from "../../timestampFormat";
+import { type DateTimeFormat, formatDateTimeTimestamp } from "../../timestampFormat";
 import type { AuthClientMetadata, ServerAuthPolicy } from "@t3tools/contracts/auth";
 import type {
   DesktopBridge,
@@ -109,7 +108,7 @@ export async function applyWslEnableSelection(input: {
   return await bridge.setWslBackendEnabled(true);
 }
 
-export function formatAccessTimestamp(value: string, timestampFormat: TimestampFormat): string {
+export function formatAccessTimestamp(value: string, timestampFormat: DateTimeFormat): string {
   return formatDateTimeTimestamp(value, timestampFormat) || value;
 }
 

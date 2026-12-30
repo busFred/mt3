@@ -30,7 +30,6 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   BotIcon,
   XIcon,
@@ -72,7 +71,7 @@ import {
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { formatShortTimestamp } from "../../timestampFormat";
+import { type DateTimeFormat, formatShortTimestamp } from "../../timestampFormat";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { ThreadNameLink } from "./ThreadNameLink";
@@ -441,7 +440,7 @@ export function SubagentNotificationLink(props: {
   readonly taskIds?: ReadonlyArray<NodeId> | undefined;
   readonly outcome: OrchestrationV2Notification["outcome"];
   readonly createdAt: string;
-  readonly timestampFormat: TimestampFormat;
+  readonly timestampFormat: DateTimeFormat;
   readonly onOpenThread: (
     threadId: ThreadId,
     environmentId?: EnvironmentId,
@@ -486,7 +485,7 @@ export function SubagentNotificationLink(props: {
             event: {
               status: NOTIFICATION_OUTCOME_STATUS[props.outcome],
               label: m(NOTIFICATION_OUTCOME_LABEL[props.outcome]),
-              timestamp: formatShortTimestamp(props.createdAt, props.timestampFormat),
+              timestamp: formatShortTimestamp(props.createdAt, props.timestampFormat.time),
             },
           })}
     />

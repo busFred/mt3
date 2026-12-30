@@ -25,6 +25,7 @@ import { SwitchControl } from "../ui/controls";
 import { Page } from "../ui/Page";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
+import { DATE_FORMAT_EXAMPLES } from "~/timestampFormat";
 
 const FONT_ROWS = [
   "interface-font",
@@ -84,6 +85,11 @@ export default function LookText() {
             { value: "12-hour", label: gt`12-hour` },
             { value: "24-hour", label: gt`24-hour` },
           ]}
+        />
+        <SelectRow
+          id="date-format"
+          setting="dateFormat"
+          options={[{ value: "locale", label: gt`System` }, ...DATE_FORMAT_EXAMPLES]}
         />
         <SwitchRow id="font-smoothing" setting="fontSmoothing" />
       </Section>

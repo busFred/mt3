@@ -1,9 +1,8 @@
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, Var, useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { textDirection } from "~/textDirection";
-import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { type DateTimeFormat, formatDayAwareTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { UserExclamationIcon } from "../UserExclamationIcon";
 import { ComposerBanner } from "./ComposerBanner";
@@ -15,7 +14,7 @@ export function YourTurnBar({
   timestampFormat,
 }: {
   readonly item: ThreadNowItem;
-  readonly timestampFormat: TimestampFormat;
+  readonly timestampFormat: DateTimeFormat;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);

@@ -544,6 +544,7 @@ import { DraftsControl } from "./chat/DraftsControl";
 import { OtherUnsentText } from "./chat/OtherUnsentText";
 import { MessagePinsProvider } from "./chat/MessagePins";
 import { HeldResultsControl } from "./chat/HeldResultsControl";
+import { dateTimeFormatOf } from "../timestampFormat";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
@@ -906,7 +907,7 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const settings = useEnvironmentSettings(environmentId);
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const timestampFormat = settings.timestampFormat;
+  const timestampFormat = dateTimeFormatOf(settings);
   const navigate = useNavigate();
   // Selects a quote link's location only: any other navigation would render the outgoing
   // thread once more before the route's params change.
@@ -3929,7 +3930,7 @@ export default function ChatView(props: ChatViewProps) {
     isEditingQueuedMessage: queuedRunEdit.isEditing,
     hasOpenQuestion: activePendingUserInput !== null,
     clearsSession: freshSessionCommandAvailable,
-    timestampFormat,
+    timestampFormat: timestampFormat.time,
     createAssetUrl: createAttachmentAssetUrl,
   });
   const unsentText = useUnsentText({
@@ -5010,7 +5011,7 @@ export default function ChatView(props: ChatViewProps) {
                                       <OtherUnsentText
                                         key={`unsent:${routeThreadKey}`}
                                         other={unsentText.other}
-                                        timestampFormat={timestampFormat}
+                                        timestampFormat={timestampFormat.time}
                                         blockedReason={editBlockedReason}
                                         onUseBoth={unsentText.useBoth}
                                         onUse={unsentText.useOther}
@@ -5023,7 +5024,7 @@ export default function ChatView(props: ChatViewProps) {
                                         environmentId={environmentId}
                                         threadId={threadId}
                                         isConnected={!activeEnvironmentUnavailable}
-                                        timestampFormat={timestampFormat}
+                                        timestampFormat={timestampFormat.time}
                                         editBlockedReason={editBlockedReason}
                                         onEdit={editDraft}
                                       />

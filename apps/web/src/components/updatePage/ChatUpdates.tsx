@@ -16,7 +16,7 @@ import type { PageColumn } from "~/pageColumn.logic";
 import { sessionUpdateRowsAtom } from "~/state/sessionUpdates";
 import { textDirection } from "~/textDirection";
 import { paneWindowIdOf } from "~/threadPopoutStore";
-import { formatTimeOrDay } from "~/timestampFormat";
+import { dateTimeFormatOf, formatTimeOrDay } from "~/timestampFormat";
 import {
   SIDEBAR_ROW_OPEN_CLASS_NAME,
   sidebarRowClassName,
@@ -52,7 +52,7 @@ function PageRow({
   const gt = useGT();
   const view = useOwnerWindow();
   const { openMenu } = useUpdatePageMenu(threadRef);
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const outline = row.outline ?? [];
   // As in the session list: a click shows a preview, Alt opens to the side, the others keep it.

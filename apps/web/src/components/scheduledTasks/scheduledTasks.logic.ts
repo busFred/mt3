@@ -3,11 +3,14 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { reportedScheduledRunStatus, type ScheduledTask } from "@t3tools/contracts/scheduledTask";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
-import { formatTimeOfDay, formatUpcomingTimestamp } from "../../timestampFormat";
+import {
+  type DateTimeFormat,
+  formatTimeOfDay,
+  formatUpcomingTimestamp,
+} from "../../timestampFormat";
 import { weekdayShortLabel } from "../settings/scheduledTasksSettings.logic";
 import type { SidebarStatusDot } from "../sidebar/SidebarStatusDot";
 
@@ -63,7 +66,7 @@ export function compareTaskRows(left: ScheduledTask, right: ScheduledTask): numb
 function nextRunLabel(
   nextRunAt: string,
   nowMs: number,
-  timestampFormat: TimestampFormat,
+  timestampFormat: DateTimeFormat,
   resolve: MessageResolver,
 ): string {
   const next = new Date(nextRunAt);
@@ -74,7 +77,7 @@ function nextRunLabel(
   const aWeekOn = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
   // Within a week a weekday names one day only.
   return next.toDateString() !== now.toDateString() && next < aWeekOn
-    ? `${weekdayShortLabel(next.getDay())} ${formatTimeOfDay(`${next.getHours()}:${String(next.getMinutes()).padStart(2, "0")}`, timestampFormat)}`
+    ? `${weekdayShortLabel(next.getDay())} ${formatTimeOfDay(`${next.getHours()}:${String(next.getMinutes()).padStart(2, "0")}`, timestampFormat.time)}`
     : formatUpcomingTimestamp(nextRunAt, timestampFormat, nowMs, undefined, resolve);
 }
 
@@ -88,7 +91,7 @@ export interface TaskRowState {
 export function taskRowState(
   task: ScheduledTask,
   nowMs: number,
-  timestampFormat: TimestampFormat,
+  timestampFormat: DateTimeFormat,
   resolve: MessageResolver = mSource,
 ): TaskRowState {
   if (isPaused(task)) {

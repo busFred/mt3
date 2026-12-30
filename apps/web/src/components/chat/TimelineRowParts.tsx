@@ -1,8 +1,11 @@
 import { useMessages } from "gt-react";
 import { createContext, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { type TimestampFormat } from "@t3tools/contracts/settings";
-import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import {
+  type DateTimeFormat,
+  formatChatTimestampTooltip,
+  formatDayAwareTimestamp,
+} from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const MESSAGE_HEADING_LEVEL = 3;
@@ -21,7 +24,7 @@ export function TimelineRowTimestamp({
   alwaysVisible = false,
 }: {
   createdAt: string;
-  timestampFormat: TimestampFormat;
+  timestampFormat: DateTimeFormat;
   className?: string;
   alwaysVisible?: boolean;
 }) {
@@ -40,7 +43,7 @@ export function TimelineRowTimestamp({
       }
       label={formatChatTimestampTooltip(createdAt, timestampFormat, m)}
     >
-      {formatDayAwareTimestamp(createdAt, timestampFormat, undefined, undefined, m)}
+      {formatDayAwareTimestamp(createdAt, timestampFormat)}
     </SharedTooltipTrigger>
   );
 }

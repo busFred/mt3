@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { useRef, useState, type ReactNode } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { useIncrementalTimelineEntries } from "~/hooks/useIncrementalTimelineEntries";
 import { SideThreadsOpenContext } from "~/hooks/useSideThreadTrigger";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -23,6 +24,7 @@ import {
   TIMELINE_SELECTION_DRAG_LOCK_CLASS,
 } from "~/lib/timelineSelectionDragLock";
 import { deriveActiveWorkStartedAt, derivePhase } from "~/session-logic";
+import { dateTimeFormatOf } from "~/timestampFormat";
 import type { ChatFileAttachment } from "~/types";
 
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -67,6 +69,7 @@ export function ReadOnlyThreadTimeline(props: {
   const composerSlotRef = useRef<HTMLDivElement | null>(null);
   const ownerWindow = useOwnerWindow();
   const { resolvedTheme } = useTheme();
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   // The rest is what ChatView derives from the same projection.
   const [projectQuestionHistory] = useState(() => createQuestionHistoryProjector());
   const items = projectQuestionHistory(projection);
@@ -136,7 +139,7 @@ export function ReadOnlyThreadTimeline(props: {
             activeThreadEnvironmentId={NO_ENVIRONMENT_ID}
             markdownCwd={undefined}
             resolvedTheme={resolvedTheme}
-            timestampFormat="locale"
+            timestampFormat={timestampFormat}
             workspaceRoot={undefined}
             anchorMessageId={null}
             onAnchorReady={ignore}

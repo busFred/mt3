@@ -928,6 +928,7 @@ const shareableClientSettings = Struct.pick(ClientSettingsFields.fields, [
   "confirmThreadArchive",
   "confirmThreadDelete",
   "confirmThreadUnpin",
+  "dateFormat",
   "effortDisplay",
   "environmentIdentificationMode",
   "followUpBehavior",

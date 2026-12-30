@@ -5,7 +5,7 @@ import type { SessionUpdateId, SessionUpdateVersion } from "@t3tools/contracts/s
 import { formatUpdateLink } from "@t3tools/shared/updateLinks";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { ChevronRightIcon, PanelRightCloseIcon } from "lucide-react";
 import {
   type CSSProperties,
@@ -26,7 +26,11 @@ import { useEnvironment } from "~/state/environments";
 import { textDirection } from "~/textDirection";
 import { paneWindowIdOf } from "~/threadPopoutStore";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { formatDateTimeTimestamp, formatDayAwareTimestamp } from "~/timestampFormat";
+import {
+  dateTimeFormatOf,
+  formatDateTimeTimestamp,
+  formatDayAwareTimestamp,
+} from "~/timestampFormat";
 import { useVscodeLayout } from "~/vscodeLayout";
 import ChatMarkdown from "../ChatMarkdown";
 import { AssistantSelectionToolbar } from "../chat/AssistantSelectionToolbar";
@@ -97,7 +101,6 @@ export default function UpdatePage({
   readonly besideChat?: "beside" | "covers" | null;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const view = useOwnerWindow();
   const { environmentId } = threadRef;
   const environment = useEnvironment(environmentId);
@@ -111,7 +114,7 @@ export default function UpdatePage({
   const appendToComposer = useAppendToComposer();
   const canQuote = useCanAppendToComposer();
   const isChatHidden = use(DetachedComposerDraftContext) !== null;
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const now = Date.parse(`${useNowMinute(false)}:00Z`);
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const [content, setContent] = useState<HTMLElement | null>(null);
@@ -132,7 +135,7 @@ export default function UpdatePage({
   /** The earlier versions that stand in place of their sections. */
   const [earlier, setEarlier] = useState<Readonly<Record<string, SessionUpdateVersion | null>>>({});
 
-  const time = (at: string) => formatDayAwareTimestamp(at, timestampFormat, now, undefined, m);
+  const time = (at: string) => formatDayAwareTimestamp(at, timestampFormat, now);
   const pageName = row?.name ?? page?.name ?? name;
   const isSettled = row?.isSettled ?? page?.isSettled ?? false;
   const asOf = page

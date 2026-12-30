@@ -7,7 +7,7 @@ import { memo, type ComponentProps, type ReactNode, useState } from "react";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import type { PendingUserInput } from "~/session-logic";
-import { formatWeekdayTimestamp } from "~/timestampFormat";
+import { dateTimeFormatOf, formatWeekdayTimestamp } from "~/timestampFormat";
 import { ChevronRightIcon } from "lucide-react";
 import { observeResize } from "~/lib/observeResize";
 import ChatMarkdown from "../ChatMarkdown";
@@ -28,7 +28,7 @@ export const hasQuestionContext = (prompt: PendingUserInput, question: Question 
 export function QuestionAskedAt({ createdAt }: { readonly createdAt: string }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const timestampFormat = usePrimarySettings(dateTimeFormatOf);
   const now = Date.parse(`${useNowMinute()}:00Z`);
   return gt`asked ${{ time: formatWeekdayTimestamp(createdAt, timestampFormat, now) }}, ${{
     ago: formatRelativeTimeLabel(createdAt, m, now),

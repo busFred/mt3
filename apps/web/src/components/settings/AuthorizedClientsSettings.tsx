@@ -69,6 +69,7 @@ import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { dateTimeFormatOf } from "../../timestampFormat";
 
 /** The server stamps expiry and connection times, so they are read against its clock. */
 function useServerNowSecond(environmentId: EnvironmentId | null): number {
@@ -165,7 +166,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
   const gt = useGT();
   const m = useMessages();
   const nowMs = useServerNowSecond(environmentId);
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const expiresAtMs = new Date(pairingLink.expiresAt).getTime();
   const [isRevealDialogOpen, setIsRevealDialogOpen] = useState(false);
   const [isQrPanelOpen, setIsQrPanelOpen] = useState(defaultShareOpen);

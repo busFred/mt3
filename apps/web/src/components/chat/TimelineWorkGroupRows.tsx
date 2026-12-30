@@ -40,7 +40,6 @@ import { Spinner } from "../ui/spinner";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
 import { textDirection, type TextDirection } from "~/textDirection";
-import { type TimestampFormat } from "@t3tools/contracts/settings";
 import {
   TimelineRowCtx,
   TimelineRowActivityCtx,
@@ -70,6 +69,7 @@ import {
 } from "./TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 import { useMcpServerIcon } from "./McpServerIconsContext";
+import type { DateTimeFormat } from "../../timestampFormat";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
   anchorKey,
@@ -824,7 +824,7 @@ function WorkGroupHeader(props: {
   failed?: boolean | undefined;
   expanded: boolean;
   createdAt: string;
-  timestampFormat: TimestampFormat;
+  timestampFormat: DateTimeFormat;
   onToggle: () => void;
 }) {
   const gt = useGT();

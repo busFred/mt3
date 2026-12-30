@@ -970,6 +970,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "date-format",
+    title: msg("Date format"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("timestamp calendar day month year order iso locale system browser os"),
+      msg("System default"),
+    ],
+  },
+  {
     id: "response-streaming",
     title: msg("Response streaming"),
     to: "/settings/threads",

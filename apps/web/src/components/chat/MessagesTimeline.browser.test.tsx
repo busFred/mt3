@@ -197,7 +197,7 @@ function baseProps(): Omit<TimelineProps, "timelineEntries"> {
     activeThreadEnvironmentId: ENVIRONMENT_ID,
     markdownCwd: undefined,
     resolvedTheme: "light",
-    timestampFormat: "locale",
+    timestampFormat: { time: "locale", date: "locale" },
     workspaceRoot: undefined,
     anchorMessageId: null,
     onAnchorReady: () => {},

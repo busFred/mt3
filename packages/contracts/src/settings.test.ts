@@ -24,6 +24,12 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
+
+it("reads a date format of a newer version as the system's own and keeps the other settings", () => {
+  const settings = decodeClientSettings({ dateFormat: "YYYY.MM.DD", timestampFormat: "24-hour" });
+  expect(settings).toMatchObject({ dateFormat: "locale", timestampFormat: "24-hour" });
+  expect(decodeClientSettings({ dateFormat: "DD.MM.YYYY" }).dateFormat).toBe("DD.MM.YYYY");
+});
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);

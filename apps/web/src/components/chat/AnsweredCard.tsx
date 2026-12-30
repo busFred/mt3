@@ -8,7 +8,7 @@ import {
   answeredQuestionText,
 } from "@t3tools/shared/agentText";
 import * as DateTime from "effect/DateTime";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { ArrowDownIcon, ChevronRightIcon } from "lucide-react";
 import { type ReactNode, use, useState } from "react";
 
@@ -384,7 +384,6 @@ export function FrozenQuestionCard(props: {
 }) {
   const { target, onClose } = props;
   const gt = useGT();
-  const m = useMessages();
   const ctx = use(TimelineRowCtx);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [places] = useState(() => new Map<string, number>());
@@ -425,9 +424,7 @@ export function FrozenQuestionCard(props: {
     ? DateTime.formatIso(card.answeredAt)
     : target.message?.createdAt;
   const time =
-    answeredAt === undefined
-      ? ""
-      : formatDayAwareTimestamp(answeredAt, ctx.timestampFormat, undefined, undefined, m);
+    answeredAt === undefined ? "" : formatDayAwareTimestamp(answeredAt, ctx.timestampFormat);
   const direction = markdownFieldsDirection(
     prompt.questions.flatMap((entry) => [entry.header, entry.question]),
   );

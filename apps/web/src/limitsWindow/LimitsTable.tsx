@@ -21,7 +21,7 @@ import { readLocalApi } from "~/localApi";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { environmentPresentations } from "~/state/presentation";
-import { formatDateTimeTimestamp } from "~/timestampFormat";
+import { dateTimeFormatOf, formatDateTimeTimestamp } from "~/timestampFormat";
 
 import { AccountResets } from "./AccountResets";
 import { renameAccount } from "./renameAccount";
@@ -350,7 +350,7 @@ function Cell({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const timestampFormat = usePrimarySettings(dateTimeFormatOf);
   const caption = (
     <span className={labeled ? "w-24 shrink-0 truncate text-xs text-muted-foreground" : "sr-only"}>
       {labeled || family === undefined ? label : `${family}, ${label}`}

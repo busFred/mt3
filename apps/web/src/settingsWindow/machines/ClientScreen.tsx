@@ -16,6 +16,7 @@ import { SubScreen } from "../ui/SubScreen";
 import type { MachineClient, MachineList } from "./machineList";
 import { machineListAtom } from "./machinesState";
 import { saidStore, sayComputer } from "./machinesStore";
+import { dateTimeFormatOf } from "../../timestampFormat";
 
 const NOT_ONE = "none";
 
@@ -33,7 +34,7 @@ export function ClientScreen({ id }: { readonly id: string }) {
   const said = useAtomValue(saidStore.atom);
   const { openScreen } = useSettingsWindowLocation();
   const { environments } = useEnvironments();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const device = findClient(list, id);
   if (device === undefined) {
     return <SubScreen title={gt`Device`} help={gt`It is no longer signed in.`} />;

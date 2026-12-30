@@ -14,7 +14,7 @@ import { ensureLocalApi } from "../../localApi";
 import { environmentIdsKey } from "../../state/environmentAtomList";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
-import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { dateTimeFormatOf, formatDayAwareTimestamp } from "../../timestampFormat";
 import { manualUpdateGuidance } from "../desktopUpdate.logic";
 import { machineWorkAtom } from "../sidebar/machineWork";
 import { HostPressureDetails, useHostPressure } from "../sidebar/SidebarHostPressureWarning";
@@ -97,7 +97,7 @@ export function FrameBarProvider({
       ),
     ),
   );
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const [dismissedManual, dismissManual] = useLocalStorage(
     DISMISSED_MANUAL_UPDATE_KEY,
     "",
@@ -226,13 +226,7 @@ export function FrameBarProvider({
         ? gt`${{ machine: machines[0]!.label }} is offline`
         : gt`No connection to ${{ count: machines.length }} machines`;
     const start = gt`Since ${{
-      time: formatDayAwareTimestamp(
-        new Date(since).toISOString(),
-        timestampFormat,
-        undefined,
-        undefined,
-        m,
-      ),
+      time: formatDayAwareTimestamp(new Date(since).toISOString(), timestampFormat),
     }}.`;
     const sessions = gt`${plural(
       { count: running },

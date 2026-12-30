@@ -22,7 +22,7 @@ import { retryClerkLoad } from "../clerk/clerkLoadFailure";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useClientSettings } from "../../hooks/useSettings";
-import { formatFullTimestamp } from "../../timestampFormat";
+import { dateTimeFormatOf, formatFullTimestamp } from "../../timestampFormat";
 
 /**
  * What failed on the way to an environment, or null while it is connected, off,
@@ -136,7 +136,7 @@ export function ConnectionDiagnosisPanel({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const { copyToClipboard } = useCopyToClipboard({
     target: {
       target: "connection diagnostics",

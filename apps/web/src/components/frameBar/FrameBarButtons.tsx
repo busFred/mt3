@@ -1,7 +1,7 @@
 import { cn } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import {
   BellIcon,
   CalendarClockIcon,
@@ -37,7 +37,7 @@ import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntri
 import { settingsShortcutLabel, shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { isDrawerTerminalShown } from "../../terminalUiStateStore";
-import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { dateTimeFormatOf, formatDayAwareTimestamp } from "../../timestampFormat";
 import { isSidebarUtilityPage } from "../sidebar/mainAppLocation";
 import { TerminalButtonMenu } from "../terminal/TerminalMachineMenu";
 import { useTerminalBar } from "../terminal/useTerminalBar";
@@ -267,9 +267,8 @@ function TasksButton({ along }: { readonly along: Along }) {
 
 function DismissedNotices() {
   const gt = useGT();
-  const m = useMessages();
   const { dismissed } = useFrameBar();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const [isOpen, setOpen] = useState(false);
   const Chevron = isOpen ? ChevronDownIcon : ChevronRightIcon;
   return (
@@ -289,13 +288,7 @@ function DismissedNotices() {
         <ul className="max-h-72 overflow-y-auto border-t border-border">
           {dismissed.map(({ notice: { kind, title, at }, restore }) => {
             const Icon = NOTICE_ICONS[kind];
-            const time = formatDayAwareTimestamp(
-              new Date(at).toISOString(),
-              timestampFormat,
-              undefined,
-              undefined,
-              m,
-            );
+            const time = formatDayAwareTimestamp(new Date(at).toISOString(), timestampFormat);
             return (
               <li
                 key={`${at}:${kind}:${title}`}

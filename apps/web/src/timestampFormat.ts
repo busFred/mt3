@@ -1,8 +1,30 @@
-import { type TimestampFormat } from "@t3tools/contracts/settings";
+import type { ClientSettings, DateFormat, TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, getLocale, msg } from "gt-react";
 
 import { DEFAULT_LOCALE } from "./i18n/locales";
 import type { MessageResolver } from "./i18n/messages";
+
+/** How the user wants times and dates written. */
+export interface DateTimeFormat {
+  readonly time: TimestampFormat;
+  readonly date: DateFormat;
+}
+
+const dateTimeFormats = new Map<string, DateTimeFormat>();
+
+/** A settings selector: the same two choices give the same object. */
+export function dateTimeFormatOf(
+  settings: Pick<ClientSettings, "timestampFormat" | "dateFormat">,
+): DateTimeFormat {
+  const { timestampFormat: time, dateFormat: date } = settings;
+  const key = `${time}|${date}`;
+  let format = dateTimeFormats.get(key);
+  if (!format) {
+    format = { time, date };
+    dateTimeFormats.set(key, format);
+  }
+  return format;
+}
 
 function getTimestampFormatOptions(
   timestampFormat: TimestampFormat,
@@ -155,12 +177,15 @@ function ordinalSuffix(day: number): string {
 
 export function formatChatTimestampTooltip(
   isoDate: string,
-  timestampFormat: TimestampFormat,
+  format: DateTimeFormat,
   resolve: MessageResolver = mSource,
 ): string {
   const date = parseTimestampDate(isoDate);
   if (!date) return "";
-  const time = formatTime(date, timestampFormat);
+  const time = formatTime(date, format.time);
+  if (format.date !== "locale") {
+    return `${time}, ${writeDate(calendarDay(date, undefined), format.date, true)}`;
+  }
   const locale = getLocale();
   if (locale !== DEFAULT_LOCALE) {
     const longDate = getLongDateFormatter(locale).format(wallClockAsUtc(date));
@@ -174,10 +199,15 @@ export function formatChatTimestampTooltip(
   return `${time}, ${day}${ordinalSuffix(day)} ${month} ${year}`;
 }
 
-export function formatFullTimestamp(isoDate: string, timestampFormat: TimestampFormat): string {
-  return new Date(isoDate).toLocaleString(
+export function formatFullTimestamp(isoDate: string, format: DateTimeFormat): string {
+  const date = new Date(isoDate);
+  if (format.date !== "locale" && !Number.isNaN(date.getTime())) {
+    const time = getTimestampFormatter(format.time, true).format(wallClockAsUtc(date));
+    return `${writeDate(calendarDay(date, undefined), format.date, true)} ${time}`;
+  }
+  return date.toLocaleString(
     timestampLocale,
-    timestampFormat === "locale" ? undefined : { hour12: timestampFormat === "12-hour" },
+    format.time === "locale" ? undefined : { hour12: format.time === "12-hour" },
   );
 }
 
@@ -193,18 +223,19 @@ export function formatShortTimestamp(
 
 const dateTimeFormatterCache = new Map<TimestampFormat, Intl.DateTimeFormat>();
 
-export function formatDateTimeTimestamp(isoDate: string, timestampFormat: TimestampFormat): string {
+export function formatDateTimeTimestamp(isoDate: string, format: DateTimeFormat): string {
   const date = parseTimestampDate(isoDate);
   if (!date) return "";
-  let formatter = dateTimeFormatterCache.get(timestampFormat);
+  if (format.date !== "locale") return formatDateAndTime(date, format, undefined);
+  let formatter = dateTimeFormatterCache.get(format.time);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(timestampLocale, {
       dateStyle: "medium",
       timeStyle: "short",
       timeZone: "UTC",
-      ...(timestampFormat === "locale" ? {} : { hour12: timestampFormat === "12-hour" }),
+      ...(format.time === "locale" ? {} : { hour12: format.time === "12-hour" }),
     });
-    dateTimeFormatterCache.set(timestampFormat, formatter);
+    dateTimeFormatterCache.set(format.time, formatter);
   }
   return formatter.format(wallClockAsUtc(date));
 }
@@ -235,15 +266,18 @@ const numericDateWithYearFormatter = new Intl.DateTimeFormat(timestampLocale, {
 
 interface CalendarDay {
   year: number;
+  month: number;
+  day: number;
   /** Days since the epoch, so differences are whole days across DST shifts. */
   index: number;
 }
 
+function toCalendarDay(year: number, month: number, day: number): CalendarDay {
+  return { year, month, day, index: Date.UTC(year, month - 1, day) / 86_400_000 };
+}
+
 function calendarDay(date: Date, timeZone: string | undefined): CalendarDay {
-  if (!timeZone) {
-    const year = date.getFullYear();
-    return { year, index: Date.UTC(year, date.getMonth(), date.getDate()) / 86_400_000 };
-  }
+  if (!timeZone) return toCalendarDay(date.getFullYear(), date.getMonth() + 1, date.getDate());
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -252,40 +286,80 @@ function calendarDay(date: Date, timeZone: string | undefined): CalendarDay {
   }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((entry) => entry.type === type)?.value);
-  const year = part("year");
-  return { year, index: Date.UTC(year, part("month") - 1, part("day")) / 86_400_000 };
+  return toCalendarDay(part("year"), part("month"), part("day"));
 }
 
-function formatNumericDate(date: Date, sameYear: boolean, timeZone: string | undefined): string {
+const shortMonthFormatter = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
+
+function writeDate(
+  { year, month, day }: CalendarDay,
+  dateFormat: Exclude<DateFormat, "locale">,
+  withYear: boolean,
+): string {
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  const monthName = shortMonthFormatter.format(Date.UTC(year, month - 1, day));
+  switch (dateFormat) {
+    case "YYYY-MM-DD":
+      return withYear ? `${year}-${mm}-${dd}` : `${mm}-${dd}`;
+    case "MM/DD/YYYY":
+      return withYear ? `${mm}/${dd}/${year}` : `${mm}/${dd}`;
+    case "DD/MM/YYYY":
+      return withYear ? `${dd}/${mm}/${year}` : `${dd}/${mm}`;
+    case "DD.MM.YYYY":
+      return withYear ? `${dd}.${mm}.${year}` : `${dd}.${mm}.`;
+    case "MMM D, YYYY":
+      return withYear ? `${monthName} ${day}, ${year}` : `${monthName} ${day}`;
+    case "D MMM YYYY":
+      return withYear ? `${day} ${monthName} ${year}` : `${day} ${monthName}`;
+  }
+}
+
+const EXAMPLE_DAY = toCalendarDay(2026, 12, 30);
+
+/** The choices in Settings after the system's own, each shown as an example. */
+export const DATE_FORMAT_EXAMPLES = (
+  ["YYYY-MM-DD", "MM/DD/YYYY", "DD/MM/YYYY", "DD.MM.YYYY", "MMM D, YYYY", "D MMM YYYY"] as const
+).map((value) => ({ value, label: writeDate(EXAMPLE_DAY, value, true) }));
+
+function formatDate(
+  date: Date,
+  dateFormat: DateFormat,
+  timeZone: string | undefined,
+  withYear = true,
+): string {
+  if (dateFormat !== "locale") return writeDate(calendarDay(date, timeZone), dateFormat, withYear);
   if (!timeZone) {
-    return (sameYear ? numericDateFormatter : numericDateWithYearFormatter).format(
+    return (withYear ? numericDateWithYearFormatter : numericDateFormatter).format(
       wallClockAsUtc(date),
     );
   }
   return new Intl.DateTimeFormat(timestampLocale, {
-    ...(sameYear ? numericDateOptions : numericDateWithYearOptions),
+    ...(withYear ? numericDateWithYearOptions : numericDateOptions),
     timeZone,
   }).format(date);
 }
 
+function formatDateAndTime(
+  date: Date,
+  format: DateTimeFormat,
+  timeZone: string | undefined,
+): string {
+  return `${formatDate(date, format.date, timeZone)} ${formatTime(date, format.time, timeZone)}`;
+}
+
+/** The time alone today, else the date and the time. */
 export function formatDayAwareTimestamp(
   isoDate: string,
-  timestampFormat: TimestampFormat,
+  format: DateTimeFormat,
   nowMs: number = Date.now(),
   timeZone?: string,
-  resolve: MessageResolver = mSource,
 ): string {
   const date = parseTimestampDate(isoDate);
   if (!date) return "";
-  const time = formatTime(date, timestampFormat, timeZone);
-
-  const today = calendarDay(new Date(nowMs), timeZone);
-  const messageDay = calendarDay(date, timeZone);
-  const dayDiff = today.index - messageDay.index;
-
-  if (dayDiff <= 0) return time;
-  if (dayDiff === 1) return resolve(msg`yesterday at ${{ time }}`);
-  return `${formatNumericDate(date, messageDay.year === today.year, timeZone)} ${time}`;
+  return calendarDay(date, timeZone).index === calendarDay(new Date(nowMs), timeZone).index
+    ? formatTime(date, format.time, timeZone)
+    : formatDateAndTime(date, format, timeZone);
 }
 
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat(timestampLocale, {
@@ -296,7 +370,7 @@ const WEEKDAY_FORMAT = new Intl.DateTimeFormat(timestampLocale, {
 /** A past time with its weekday, or with its date once that weekday is not this week's any more. */
 export function formatWeekdayTimestamp(
   isoDate: string,
-  timestampFormat: TimestampFormat,
+  format: DateTimeFormat,
   nowMs: number,
 ): string {
   const date = parseTimestampDate(isoDate);
@@ -304,48 +378,44 @@ export function formatWeekdayTimestamp(
   const daysAgo =
     calendarDay(new Date(nowMs), undefined).index - calendarDay(date, undefined).index;
   return daysAgo < 7
-    ? `${WEEKDAY_FORMAT.format(wallClockAsUtc(date))} ${formatTime(date, timestampFormat)}`
-    : formatDayAwareTimestamp(isoDate, timestampFormat, nowMs);
+    ? `${WEEKDAY_FORMAT.format(wallClockAsUtc(date))} ${formatTime(date, format.time)}`
+    : formatDayAwareTimestamp(isoDate, format, nowMs);
 }
 
 /** `timeZone` overrides the system's current zone. */
 export function formatUpcomingTimestamp(
   isoDate: string,
-  timestampFormat: TimestampFormat,
+  format: DateTimeFormat,
   nowMs: number = Date.now(),
   timeZone?: string,
   resolve: MessageResolver = mSource,
 ): string {
   const date = parseTimestampDate(isoDate);
   if (!date) return "";
-  const time = formatTime(date, timestampFormat, timeZone);
+  const time = formatTime(date, format.time, timeZone);
 
   const today = calendarDay(new Date(nowMs), timeZone);
   const targetDay = calendarDay(date, timeZone);
   const dayDiff = targetDay.index - today.index;
 
   if (dayDiff < 0) {
-    return formatDayAwareTimestamp(isoDate, timestampFormat, nowMs, timeZone, resolve);
+    return formatDayAwareTimestamp(isoDate, format, nowMs, timeZone);
   }
   if (dayDiff === 0) return time;
   if (dayDiff === 1) return resolve(msg`tomorrow at ${{ time }}`);
-  return `${formatNumericDate(date, targetDay.year === today.year, timeZone)} ${time}`;
+  return formatDateAndTime(date, format, timeZone);
 }
 
 /** A past time in a narrow list: the time of today, a day of this week, or else the date. */
-export function formatTimeOrDay(
-  isoDate: string,
-  timestampFormat: TimestampFormat,
-  nowMs: number,
-): string {
+export function formatTimeOrDay(isoDate: string, format: DateTimeFormat, nowMs: number): string {
   const date = parseTimestampDate(isoDate);
   if (!date) return "";
   const today = calendarDay(new Date(nowMs), undefined);
   const day = calendarDay(date, undefined);
   const daysAgo = today.index - day.index;
   return daysAgo <= 0
-    ? formatTime(date, timestampFormat)
+    ? formatTime(date, format.time)
     : daysAgo < 7
       ? WEEKDAY_FORMAT.format(wallClockAsUtc(date))
-      : formatNumericDate(date, day.year === today.year, undefined);
+      : formatDate(date, format.date, undefined, day.year !== today.year);
 }

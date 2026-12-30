@@ -77,7 +77,7 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { MAX_CHAT_COLUMNS, type TimestampFormat } from "@t3tools/contracts/settings";
+import { MAX_CHAT_COLUMNS } from "@t3tools/contracts/settings";
 import { foldAgentTurns, timelineEntryRunId, type AgentTurnsRow } from "./agentTurnFolds";
 import { AgentTurnsTimelineRow } from "./AgentTurnsRow";
 import { estimateRowHeight } from "./timelineColumnLayout";
@@ -200,6 +200,7 @@ import {
   TimelineRowStateCtx,
 } from "./timelineRowState";
 import { createTimelineMovables, TimelineMovableRows } from "./timelineMovables";
+import type { DateTimeFormat } from "../../timestampFormat";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
@@ -402,7 +403,7 @@ interface MessagesTimelineProps {
   activeThreadEnvironmentId: EnvironmentId;
   markdownCwd: string | undefined;
   resolvedTheme: "light" | "dark";
-  timestampFormat: TimestampFormat;
+  timestampFormat: DateTimeFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { compareTaskRows, taskRowState, taskSession } from "./scheduledTasks.logic";
 
+const FORMAT = { time: "24-hour", date: "locale" } as const;
 const NOW = new Date(2026, 10, 24, 12, 0);
 const at = (days: number, hours: number, minutes = 0) =>
   new Date(2026, 10, 24 + days, hours, minutes).toISOString();
@@ -19,7 +20,7 @@ const task = (title: string, fields: Partial<ScheduledTask> = {}) =>
     ...fields,
   }) as ScheduledTask;
 const label = (fields: Partial<ScheduledTask>) =>
-  taskRowState(task("one", fields), NOW.getTime(), "24-hour").label;
+  taskRowState(task("one", fields), NOW.getTime(), FORMAT).label;
 
 describe("scheduled task rows", () => {
   it("puts a task under one session: the one it sends into, or else the one that made it", () => {
@@ -70,13 +71,13 @@ describe("scheduled task rows", () => {
 
   it("shows a failed run until the next one starts, but not on a paused task", () => {
     const failed = { lastRunStatus: "failed", lastRunAt: at(0, 11), nextRunAt: at(0, 13) } as const;
-    expect(taskRowState(task("one", failed), NOW.getTime(), "24-hour")).toMatchObject({
+    expect(taskRowState(task("one", failed), NOW.getTime(), FORMAT)).toMatchObject({
       dot: "failed",
       label: "failed 1h ago",
     });
     expect(label({ ...failed, lastRunStatus: "running" })).toBe("running");
     expect(
-      taskRowState(task("one", { ...failed, enabled: false }), NOW.getTime(), "24-hour").dot,
+      taskRowState(task("one", { ...failed, enabled: false }), NOW.getTime(), FORMAT).dot,
     ).toBe(null);
   });
 });

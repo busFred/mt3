@@ -2291,4 +2291,17 @@ session to that project. Expect a passing test:
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'drags a session into a group')
 ```
 
+<!-- list: Chat | Messages show the date and the time, never "yesterday", and a setting chooses how a date is written -->
+
+**"i wouldn't use yesterday; i woudl just use show the date and time directly and how date should be formatted is left
+to couple common format that could be selected in the settings, jus tlike 12-hour 24-hour hting." (2026-12-30).** A
+message of today shows only its time, any other one its date with the year and its time. "Date format" stands after
+"Time format" and rules the hint on mouse rest and the other dates in `timestampFormat.ts` too. Both choices travel
+together as one `DateTimeFormat`, so a new caller cannot forget the date. The narrow "Updates" list keeps the weekday
+for six days and leaves this year out. Expect a passing test:
+
+```bash
+vp test run apps/web/src/timestampFormat.test.ts -t 'the chosen date format'
+```
+
 When the owner decides something new like this, add it here in the same commit.

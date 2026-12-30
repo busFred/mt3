@@ -1,5 +1,5 @@
 import { ChevronDownIcon, ChevronRightIcon, MessagesSquareIcon } from "lucide-react";
-import { part, plural, T, useGT, useMessages } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { use } from "react";
 
 import { textDirection } from "~/textDirection";
@@ -12,10 +12,8 @@ import { TimelineRowCtx } from "./timelineRowContext";
 export function AgentTurnsTimelineRow({ row }: { readonly row: AgentTurnsRow }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const m = useMessages();
   const Chevron = row.expanded ? ChevronDownIcon : ChevronRightIcon;
-  const time = (at: string) =>
-    formatDayAwareTimestamp(at, ctx.timestampFormat, undefined, undefined, m);
+  const time = (at: string) => formatDayAwareTimestamp(at, ctx.timestampFormat);
   const start = time(row.createdAt);
   const end = time(row.endedAt);
   const summary = markdownPlainText(row.lastText);

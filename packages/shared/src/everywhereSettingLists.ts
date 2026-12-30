@@ -267,6 +267,7 @@ export const CLIENT_SETTING_TRAVEL = {
   sidebarProjectSortOrder: "shared",
   sidebarThreadSortOrder: "shared",
   timestampFormat: "shared",
+  dateFormat: "shared",
   voiceShortcutMode: "shared",
   speechLanguage: "shared",
   speechTranslateToEnglish: "shared",

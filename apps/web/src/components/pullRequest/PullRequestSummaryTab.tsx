@@ -42,7 +42,7 @@ import { LRUCache } from "~/lib/lruCache";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { RelativeTime } from "~/components/RelativeTime";
 import { useClientSettings } from "~/hooks/useSettings";
-import { formatFullTimestamp } from "~/timestampFormat";
+import { dateTimeFormatOf, formatFullTimestamp } from "~/timestampFormat";
 import {
   canEditPullRequestChangeRequest,
   canEditPullRequestComment,
@@ -131,7 +131,7 @@ function CommentIdentity({
   const gt = useGT();
   const openLink = useOpenLink(threadRef);
   const url = comment.url;
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const actor = comment.author;
   const profileUrl = actor
     ? sourceControlClients.get(detail.provider).authorProfileUrl(actor, detail.url)

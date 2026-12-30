@@ -31,7 +31,7 @@ import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { environmentPresentations } from "../../state/presentation";
-import { formatDateTimeTimestamp } from "../../timestampFormat";
+import { dateTimeFormatOf, formatDateTimeTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { EvenPaceMark } from "./EvenPaceMark";
 import { providerClients } from "../settings/providerDriverMeta";
@@ -373,7 +373,7 @@ function UsageProviderLabel({ provider }: { provider: HoverProvider }) {
 
 function UsageWindow({ window }: { window: HoverWindow }) {
   const gt = useGT();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const timestampFormat = usePrimarySettings(dateTimeFormatOf);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const { label, used, remaining, resetsAt } = window;
   const time = resetsAt ? formatDateTimeTimestamp(resetsAt, timestampFormat) : "";

@@ -90,6 +90,30 @@ export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"])
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
 
+export const DateFormat = Schema.Literals([
+  "locale",
+  "YYYY-MM-DD",
+  "MM/DD/YYYY",
+  "DD/MM/YYYY",
+  "DD.MM.YYYY",
+  "MMM D, YYYY",
+  "D MMM YYYY",
+]);
+export type DateFormat = typeof DateFormat.Type;
+const DEFAULT_DATE_FORMAT: DateFormat = "locale";
+const isDateFormat = Schema.is(DateFormat);
+/** A format only a newer version knows reads as the default, so the other settings stay readable. */
+const SavedDateFormat = Schema.Unknown.pipe(
+  Schema.decodeTo(
+    DateFormat,
+    SchemaTransformation.transform({
+      decode: (value): DateFormat => (isDateFormat(value) ? value : DEFAULT_DATE_FORMAT),
+      encode: (format) => format,
+    }),
+  ),
+  Schema.withDecodingDefault(Effect.succeed(DEFAULT_DATE_FORMAT)),
+);
+
 export const DiffLayout = Schema.Literals(["stacked", "split"]);
 export type DiffLayout = typeof DiffLayout.Type;
 const DEFAULT_DIFF_LAYOUT: DiffLayout = "stacked";
@@ -909,6 +933,7 @@ export const ClientSettingsFields = Schema.Struct({
   timestampFormat: TimestampFormat.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TIMESTAMP_FORMAT)),
   ),
+  dateFormat: SavedDateFormat,
   // Superseded by voiceMicrophones; read only to seed an empty order.
   voiceMicrophone: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   // Device-local microphone order. Recording uses the first connected entry.

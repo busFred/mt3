@@ -12,7 +12,7 @@ import { barColor } from "~/components/usage/UsageLimits";
 import { PROVIDER_PRESENTATION } from "~/components/usage/usageProviders";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { formatUpcomingTimestamp } from "~/timestampFormat";
+import { dateTimeFormatOf, formatUpcomingTimestamp } from "~/timestampFormat";
 
 import { SwitchControl } from "../ui/controls";
 import { Row } from "../ui/Row";
@@ -67,7 +67,9 @@ function LimitRow({
   const gt = useGT();
   const m = useMessages();
   const now = Date.parse(useNowMinute());
-  const { usageLimitsShowUsed: showUsed, timestampFormat } = useClientSettings();
+  const settings = useClientSettings();
+  const showUsed = settings.usageLimitsShowUsed;
+  const timestampFormat = dateTimeFormatOf(settings);
   const pace = evenPaceMarkPercent(window, now);
   const percent = usageLimitDisplayPercent(remainingPercent(window), showUsed);
   return (

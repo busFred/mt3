@@ -24,7 +24,6 @@ import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRunt
 import { createContext, type MouseEvent, type ReactNode } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { QuestionItem } from "@t3tools/client-runtime/work-log/user-input";
 import type { AnsweredCard } from "@t3tools/shared/agentText";
@@ -38,6 +37,7 @@ import type { MessagesTimelineRow, WorkGroupScrollAnchor } from "./MessagesTimel
 import type { TurnItemDetailSource } from "../../state/queries";
 import type { HandoffTimelineRun } from "./V2LifecycleRow";
 import type { TimelineMovables } from "./timelineMovables";
+import type { DateTimeFormat } from "../../timestampFormat";
 
 /**
  * Where an expanded row reads an item's detail and a command's output. The owner's rows read them
@@ -77,7 +77,7 @@ export interface TimelineRowSharedState {
   /** Absent hides "Reply", as in the guest view. */
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;
   listRef: React.RefObject<LegendListRef | null>;
-  timestampFormat: TimestampFormat;
+  timestampFormat: DateTimeFormat;
   routeThreadKey: string;
   threadRef: ScopedThreadRef | null;
   readAloudEnabled: boolean;

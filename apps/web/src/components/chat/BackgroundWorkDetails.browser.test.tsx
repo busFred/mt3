@@ -320,7 +320,7 @@ it("says what only the user can do, and opens the full text and the command that
   const since = "2026-12-29T14:02:00.000Z";
   const view = (task: { readonly userAction?: string; readonly needsUserActionAt?: string }) => (
     <YourTurnBar
-      timestampFormat="24-hour"
+      timestampFormat={{ time: "24-hour", date: "locale" }}
       item={
         backgroundWorkNowItems({
           environmentId: EnvironmentId.make("test"),

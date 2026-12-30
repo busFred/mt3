@@ -149,6 +149,7 @@ import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
 import { UpstreamReleaseNotice } from "./UpstreamReleaseNotice";
+import { DATE_FORMAT_EXAMPLES } from "../../timestampFormat";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
@@ -583,6 +584,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
       : []),
+    ...(settings.dateFormat !== DEFAULT_UNIFIED_SETTINGS.dateFormat ? [gt`Date format`] : []),
     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
       ? [gt`Thread notifications`]
       : []),
@@ -804,6 +806,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
+      dateFormat: DEFAULT_UNIFIED_SETTINGS.dateFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
@@ -1363,6 +1366,44 @@ export function GeneralSettingsPanel() {
                 <SelectItem hideIndicator value="24-hour">
                   {m(TIMESTAMP_FORMAT_LABELS["24-hour"])}
                 </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("date-format")}
+          shareDeviceSettings="dateFormat"
+          description={<T>System default follows your browser or OS region.</T>}
+          resetAction={
+            settings.dateFormat !== DEFAULT_UNIFIED_SETTINGS.dateFormat ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset date format to default`}
+                onClick={() => updateSettings({ dateFormat: DEFAULT_UNIFIED_SETTINGS.dateFormat })}
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.dateFormat}
+              onValueChange={(value) => {
+                if (value !== null) updateSettings({ dateFormat: value });
+              }}
+            >
+              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Date format`}>
+                <SelectValue>
+                  {DATE_FORMAT_EXAMPLES.find(({ value }) => value === settings.dateFormat)?.label ??
+                    gt`System default`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem hideIndicator value="locale">
+                  <T>System default</T>
+                </SelectItem>
+                {DATE_FORMAT_EXAMPLES.map(({ value, label }) => (
+                  <SelectItem key={value} hideIndicator value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
               </SelectPopup>
             </Select>
           }

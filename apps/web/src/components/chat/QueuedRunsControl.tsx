@@ -78,7 +78,6 @@ import { cn } from "~/lib/utils";
 import { WindowPointerSensor } from "~/lib/windowPointerSensor";
 import { markdownProseDirection } from "~/textDirection";
 import { trimMessageText } from "@t3tools/shared/model";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
@@ -99,7 +98,7 @@ import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { type DateTimeFormat, formatUpcomingTimestamp } from "../../timestampFormat";
 import { ComposerBanner } from "./ComposerBanner";
 import { registerQueueSender } from "./queueSender";
 import { SendQueueTogether } from "./SendQueueTogether";
@@ -196,7 +195,7 @@ export function QueuedRunsControl({
     card: AnsweredCard,
     cancel: () => Promise<{ readonly _tag: string }>,
   ) => Promise<void>;
-  readonly timestampFormat: TimestampFormat;
+  readonly timestampFormat: DateTimeFormat;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
 }) {
@@ -1068,7 +1067,7 @@ function QueuedRow(props: {
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
   readonly fileCount: number;
   readonly isEditing: boolean;
-  readonly timestampFormat: TimestampFormat;
+  readonly timestampFormat: DateTimeFormat;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
   readonly children: ReactNode;

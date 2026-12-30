@@ -25,11 +25,14 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { type M, mSource, getLocale, msg, type Msg } from "gt-react";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { MessageResolver } from "../../i18n/messages";
-import { formatDateTimeTimestamp, formatTimeOfDay } from "../../timestampFormat";
+import {
+  type DateTimeFormat,
+  formatDateTimeTimestamp,
+  formatTimeOfDay,
+} from "../../timestampFormat";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 /** Abbreviated weekday name, 0 = Sunday. */
@@ -39,7 +42,7 @@ export function weekdayShortLabel(day: number, locale: string = getLocale()): st
 
 export function scheduleLabel(
   schedule: ScheduledTaskSchedule,
-  timestampFormat: TimestampFormat,
+  timestampFormat: DateTimeFormat,
   timeZone?: string,
   runAt?: string | null,
   resolve: MessageResolver = mSource,
@@ -60,7 +63,7 @@ export function scheduleLabel(
   const weekdays = [...new Set(schedule.weekdays ?? [])]
     .filter((day) => day >= 0 && day <= 6)
     .toSorted((a, b) => a - b);
-  const time = formatTimeOfDay(schedule.timeOfDay, timestampFormat);
+  const time = formatTimeOfDay(schedule.timeOfDay, timestampFormat.time);
   const zone = scheduleTimeZoneLabel(timeZone, runAt);
   if (weekdays.length === 0 || weekdays.length === 7) {
     return zone === undefined

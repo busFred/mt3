@@ -10,7 +10,6 @@ import { textDirection } from "~/textDirection";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type ScheduledTask, reportedScheduledRunStatus } from "@t3tools/contracts/scheduledTask";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -33,6 +32,7 @@ import {
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
 } from "./threadDetailsPanelStyles";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { type DateTimeFormat, dateTimeFormatOf } from "../../timestampFormat";
 
 const STATUS_DOT_CLASS: Record<ReturnType<typeof reportedScheduledRunStatus>, string> = {
   never: "bg-muted-foreground/40",
@@ -44,7 +44,7 @@ const STATUS_DOT_CLASS: Record<ReturnType<typeof reportedScheduledRunStatus>, st
 
 function taskScheduleLine(
   task: ScheduledTask,
-  timestampFormat: TimestampFormat,
+  timestampFormat: DateTimeFormat,
   timeZone: string | undefined,
   resolve: MessageResolver,
 ) {
@@ -94,7 +94,7 @@ export function ThreadAutomationsPanel(props: {
   const runTaskNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
     label: "thread automation run now",
   });
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const navigate = useNavigate();
   const gt = useGT();
   const m = useMessages();

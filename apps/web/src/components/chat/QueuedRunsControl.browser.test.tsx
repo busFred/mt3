@@ -150,7 +150,7 @@ const baseProps = {
   onCancelEdit: () => undefined,
   onOpenAnswer: () => undefined,
   onTakeAnswerBack: async () => undefined,
-  timestampFormat: "locale",
+  timestampFormat: { time: "locale", date: "locale" },
   onOpenThread: () => undefined,
   onImageExpand: () => undefined,
 } satisfies ComponentProps<typeof QueuedRunsControl>;

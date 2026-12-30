@@ -46,6 +46,7 @@ import {
 } from "./scheduledTasks.logic";
 import { openTaskEditor } from "./taskEditor";
 import { useTaskMenu } from "./useTaskMenu";
+import { dateTimeFormatOf } from "../../timestampFormat";
 
 const FOLDED_KEY = "t3code:scheduled-tasks:folded";
 const Folded = Schema.Array(Schema.String);
@@ -459,7 +460,7 @@ function TaskRow({
   const gt = useGT();
   const messages = useMessages();
   const nowMinute = useNowMinute();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const { edit, openMenu } = useTaskMenu(environmentId, task);
   const state = taskRowState(task, Date.parse(`${nowMinute}:00.000Z`), timestampFormat, messages);
   const when = scheduleLabel(task.schedule, timestampFormat, timeZone, task.nextRunAt, messages);

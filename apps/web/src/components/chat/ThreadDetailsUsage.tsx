@@ -33,7 +33,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { dateTimeFormatOf, formatUpcomingTimestamp } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -564,7 +564,7 @@ function LimitRow({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const timestampFormat = usePrimarySettings(dateTimeFormatOf);
   const { window, pool, left, displayed, pace, timeLeft, next, ahead, tone } = reading;
   if (left === null) return null;
   const accounts = pool?.members.length ?? 1;

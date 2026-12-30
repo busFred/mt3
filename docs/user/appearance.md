@@ -14,6 +14,8 @@ The VS Code-like layout uses Segoe UI at size 15, as VS Code does; where Segoe U
 
 **Settings → Look → Text** has a size and a font for the interface, for the chat (messages, questions and the message box) and for code. Turn on **Separate fonts for each part** to set the message box, code in messages, files and diffs, and the terminal one by one. A part you never set follows the one it belongs to: the message box follows the chat, files and diffs follow code.
 
+**Time format** and **Date format** in **Settings → Look → Text** choose how T3 Code writes times and dates. A message of today shows only its time, any other message its date and time. System follows your computer. For the date you can also pick one of these: 2026-12-30, 12/30/2026, 30/12/2026, 30.12.2026, Dec 30, 2026 or 30 Dec 2026.
+
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
 ## Layout

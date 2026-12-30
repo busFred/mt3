@@ -147,6 +147,13 @@ export const LOOK_GROUP = {
               differs: "computer",
             },
             {
+              id: "date-format",
+              name: msg("Date format"),
+              help: msg("System follows your computer's region."),
+              differs: "computer",
+              keywords: [msg("day month year order iso calendar")],
+            },
+            {
               id: "font-smoothing",
               name: msg("Font smoothing"),
               help: msg("Makes text look a little thinner."),

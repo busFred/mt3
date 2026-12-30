@@ -364,7 +364,7 @@ function AssistantMessageTime({
       render={<p className={cn("text-muted-foreground text-xs tabular-nums", className)} />}
       label={formatChatTimestampTooltip(at, timestampFormat, m)}
     >
-      {formatDayAwareTimestamp(at, timestampFormat, undefined, undefined, m)}
+      {formatDayAwareTimestamp(at, timestampFormat)}
     </SharedTooltipTrigger>
   );
 }

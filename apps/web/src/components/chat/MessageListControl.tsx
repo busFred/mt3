@@ -1,12 +1,11 @@
 import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { MessageSquareIcon, PinIcon, UserIcon } from "lucide-react";
 import { type KeyboardEvent, use, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "../../lib/utils";
-import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { type DateTimeFormat, formatDayAwareTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -26,7 +25,7 @@ const PAGE = 100;
 
 interface MessageListProps {
   readonly rows: ReadonlyArray<MessagesTimelineRow>;
-  readonly timestampFormat: TimestampFormat;
+  readonly timestampFormat: DateTimeFormat;
   /** Null when all of the chat is here. */
   readonly onLoadEarlier: (() => void) | null;
   readonly isLoading: boolean;
@@ -184,11 +183,10 @@ function MessageList({
 function ListedMessageRow(props: {
   readonly entry: ListedMessage;
   readonly isPinned: boolean;
-  readonly timestampFormat: TimestampFormat;
+  readonly timestampFormat: DateTimeFormat;
   readonly onGoTo: MessageListProps["onGoTo"];
 }) {
   const gt = useGT();
-  const m = useMessages();
   const pins = use(MessagePinsCtx);
   const { entry, isPinned } = props;
   const { message, messageId, isOwn, sentAt, runId } = entry;
@@ -209,7 +207,7 @@ function ListedMessageRow(props: {
         />
         <span className="min-w-0 flex-1 truncate">{text || <T>Files without text</T>}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {formatDayAwareTimestamp(sentAt, props.timestampFormat, undefined, undefined, m)}
+          {formatDayAwareTimestamp(sentAt, props.timestampFormat)}
         </span>
       </button>
       {message === null || pins?.canPin(message) ? (

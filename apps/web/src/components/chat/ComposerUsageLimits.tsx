@@ -1,13 +1,12 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { type DateTimeFormat, formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
@@ -96,7 +95,7 @@ export function modelFallbackBannerItem(
     readonly defaultProviderName: string;
     readonly defaultModelName: string;
     readonly resetsAt: string | null;
-    readonly timestampFormat: TimestampFormat;
+    readonly timestampFormat: DateTimeFormat;
     readonly onUseDefault: () => void;
     readonly onDismiss: () => void;
   },

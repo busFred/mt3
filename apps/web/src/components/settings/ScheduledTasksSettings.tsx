@@ -211,7 +211,7 @@ import {
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSettingsEditor } from "./SettingsEditorContext";
 import { SettingsDetailLine, SettingsListRow } from "./SettingsListRow";
-import { formatDateTimeTimestamp } from "../../timestampFormat";
+import { dateTimeFormatOf, formatDateTimeTimestamp } from "../../timestampFormat";
 import { TimeInput } from "../ui/time-input";
 import { useScheduledTaskActions } from "./useScheduledTaskActions";
 import {
@@ -1005,7 +1005,7 @@ function ScheduledTaskRow({
   const canOperate = useAtomValue(
     serverEnvironment.upsertScheduledTask.permissionAtom(environmentId),
   );
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const { busy, act } = useScheduledTaskActions(environmentId, task);
   const [tab, setTab] = useState<string | null>(null);
   const isWebhook = task.schedule.type === "webhook";
@@ -1833,7 +1833,7 @@ function ScheduledTaskEditorForm({
         project.id === task?.projectId,
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const submissionPending = useRef(false);
   const editingTaskMissing =
     draft.editingId !== null &&
@@ -2635,7 +2635,7 @@ function ScheduledTaskEditorForm({
                 <TimeInput
                   aria-label={gt({ context: "time of day" })`Time`}
                   className="w-32"
-                  timestampFormat={timestampFormat}
+                  timestampFormat={timestampFormat.time}
                   value={runAtTime}
                   onValueChange={(time) =>
                     setDraft((current) => ({ ...current, runAt: `${runAtDate}T${time}` }))
@@ -2654,7 +2654,7 @@ function ScheduledTaskEditorForm({
                       runAtZone === undefined ? undefined : "scheduled-task-time-zone"
                     }
                     className="w-32"
-                    timestampFormat={timestampFormat}
+                    timestampFormat={timestampFormat.time}
                     value={draft.timeOfDay}
                     onValueChange={(timeOfDay) =>
                       setDraft((current) => ({ ...current, timeOfDay }))

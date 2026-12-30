@@ -104,6 +104,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Beside a snapshot of an app, a message's other pictures are small too
 - Update pages and rendered Markdown files can stand in several columns, like the chat
 - Selecting text goes on from one column of a chat into the next
+- Messages show the date and the time, never "yesterday", and a setting chooses how a date is written
 
 ## Message box
 

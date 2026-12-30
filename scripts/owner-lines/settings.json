@@ -94,6 +94,7 @@
   "look-terminal/terminal-text-colors",
   "look-text/chat-font",
   "look-text/code-font",
+  "look-text/date-format",
   "look-text/interface-font",
   "look-text/pseudocode-font",
   "look-text/separate-fonts",

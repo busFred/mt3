@@ -6,7 +6,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { deriveHeldSubagentResults } from "@t3tools/client-runtime/state/thread-workflows";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { Clock3Icon, SendHorizontalIcon } from "lucide-react";
@@ -15,7 +14,7 @@ import { useState } from "react";
 import { useQuietThreadProjection } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { type DateTimeFormat, formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
@@ -27,7 +26,7 @@ export function HeldResultsControl(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly canSendNow: boolean;
-  readonly timestampFormat: TimestampFormat;
+  readonly timestampFormat: DateTimeFormat;
 }) {
   const gt = useGT();
   const messages = useMessages();

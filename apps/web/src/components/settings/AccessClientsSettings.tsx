@@ -92,6 +92,7 @@ import { accessEnvironmentsAtom } from "./accessEnvironments";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
+import { dateTimeFormatOf } from "../../timestampFormat";
 
 export const ALL_CLIENTS_SECTION_ID = "all-clients";
 
@@ -572,7 +573,7 @@ function ClientDetails(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timestampFormat = useClientSettings(dateTimeFormatOf);
   const broadcasting = useBroadcastModeEnabled();
   const { environments, deviceKey, nowMs, rows } = props.access;
   const listed = rows.find(({ key }) => key === props.clientKey);
