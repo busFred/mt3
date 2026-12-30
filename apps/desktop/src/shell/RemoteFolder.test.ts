@@ -8,7 +8,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
-import { openRemoteFolder, sftpFolderUrl, SshPortCheck } from "./RemoteFolder.ts";
+import { openRemoteFolder, sftpFolderUrl, SshPortCheck, webFolderUrl } from "./RemoteFolder.ts";
 
 describe("sftpFolderUrl", () => {
   it.each([
@@ -56,6 +56,39 @@ describe("sftpFolderUrl", () => {
   });
 });
 
+describe("webFolderUrl", () => {
+  it.each([
+    [
+      "http://100.64.0.7:3773/api/folder/ab-_9.Xy/",
+      "dav",
+      "dav://100.64.0.7:3773/api/folder/ab-_9.Xy/",
+    ],
+    [
+      "https://box.tail.ts.net/api/folder/a.b/",
+      "webdav",
+      "webdavs://box.tail.ts.net/api/folder/a.b/",
+    ],
+    ["http://[fd7a::1]:3773/api/folder/a.b/", "http", "http://[fd7a::1]:3773/api/folder/a.b/"],
+  ] as const)("gives %s as %s", (address, scheme, url) => {
+    assert.strictEqual(webFolderUrl(address, scheme), url);
+  });
+
+  it.each([
+    "file:///api/folder/a.b/",
+    "http://me:secret@box/api/folder/a.b/",
+    "http://-oProxyCommand=id/api/folder/a.b/",
+    "http://box/api/folder/a.b",
+    "http://box/api/folder/a.b/../../",
+    "http://box/api/folder/a.b/;x-proxymethod=5/",
+    "http://box/api/folder/a.b/?x",
+    "http://box/api/folder/a.b/#x",
+    "http://box/other/a.b/",
+    "-a",
+  ])("refuses %s", (address) => {
+    assert.isNull(webFolderUrl(address, "dav"));
+  });
+});
+
 /** A computer whose programs write down their arguments, one per line. */
 const withPrograms = Effect.fn("withPrograms")(function* (platform: "linux" | "win32") {
   const fs = yield* FileSystem.FileSystem;
@@ -88,8 +121,13 @@ const withPrograms = Effect.fn("withPrograms")(function* (platform: "linux" | "w
     () => Effect.sync(() => vi.unstubAllEnvs()),
   );
   const asked: string[] = [];
-  const open = (answers: boolean, folder: string) =>
-    openRemoteFolder({ host: "work", path: folder, isFile: false }).pipe(
+  const open = (answers: boolean, folder: string, webAddress?: string) =>
+    openRemoteFolder({
+      host: "work",
+      path: folder,
+      isFile: false,
+      ...(webAddress === undefined ? {} : { webAddress }),
+    }).pipe(
       Effect.provideService(HostProcess.Platform, platform),
       Effect.provideService(HostProcess.Environment, {
         PATH: `${bin}:/usr/bin:/bin`,
@@ -134,5 +172,23 @@ describe("openRemoteFolder", () => {
         assert.strictEqual(yield* computer.open(true, "/home/\nme"), "refused");
         assert.isFalse(yield* computer.wasStarted);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.each([
+    ["linux", "dav://box:3773/api/folder/a.b/"],
+    ["win32", "http://box:3773/api/folder/a.b/"],
+  ] as const)("takes T3 Code's own address on %s only where SSH is silent", ([platform, address]) =>
+    Effect.gen(function* () {
+      const web = "http://box:3773/api/folder/a.b/";
+      const silent = yield* withPrograms(platform);
+      assert.strictEqual(yield* silent.open(false, "C:\\Users\\me", web), "opened");
+      assert.strictEqual((yield* silent.started).at(-1), address);
+      const answering = yield* withPrograms(platform);
+      assert.strictEqual(yield* answering.open(true, "C:\\Users\\me", web), "opened");
+      assert.match((yield* answering.started).at(-1) ?? "", /^sftp:/);
+      const refusing = yield* withPrograms(platform);
+      assert.strictEqual(yield* refusing.open(false, "/home/me", `${web}?x`), "refused");
+      assert.isFalse(yield* refusing.wasStarted);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

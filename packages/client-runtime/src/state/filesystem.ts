@@ -280,6 +280,11 @@ export function createFilesystemEnvironmentAtoms<R, E>(
       label: "environment-data:filesystem:get-metadata",
       tag: WS_METHODS.filesystemGetMetadata,
     }),
+    /** Its answer is a key to the folder, so it is asked for on a click and kept nowhere. */
+    createFolderAddress: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:filesystem:create-folder-address",
+      tag: WS_METHODS.filesystemCreateFolderAddress,
+    }),
     workspaceRecovery: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:filesystem:workspace-recovery",
       execute: ({ path }: { readonly path: string; readonly failureKey: string }) =>

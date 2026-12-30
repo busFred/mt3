@@ -180,7 +180,14 @@ export const OpenInPicker = memo(function OpenInPicker({
   const editorItems = (
     <>
       {unavailableReason !== null ? (
-        <MenuItem disabled>{unavailableReason}</MenuItem>
+        <>
+          <MenuItem disabled>{unavailableReason}</MenuItem>
+          <RemoteFileManagerItem
+            environmentId={environmentId}
+            path={openInCwd}
+            isFile={openInCwdIsFile}
+          />
+        </>
       ) : (
         <>
           {options.length === 0 && (
