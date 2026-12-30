@@ -487,14 +487,16 @@ describe("the large window and notes", () => {
         isDismissAbove: dismiss.bottom <= tabs[0]!.top,
       };
     };
-    await using view = await render(
-      show(["First version", "Page", "Which commands now", "Longer trials"]),
-    );
+    // Four fit in one row, and Dismiss does not fit beside them, whatever font there is.
+    const widths = document.head.appendChild(document.createElement("style"));
+    widths.textContent = "[data-question-tabs] button { width: 100px }";
+    await using view = await render(show(["First version", "Page", "Which commands", "Trials"]));
     await page.getByRole("button", { name: "Open the question large" }).click();
     await expect.poll(rows).toEqual({ rowsOfTabs: 1, isDismissAbove: true });
     await view.rerender(show(["Page", "Trials"]));
     await expect.poll(rows).toEqual({ rowsOfTabs: 1, isDismissAbove: false });
     await page.getByRole("button", { name: "Back to the card" }).click();
+    widths.remove();
   });
 
   it("is resized by its edges, corner and middle line, and remembers it", async () => {

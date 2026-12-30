@@ -357,10 +357,13 @@ async function checkWorkspaceWindow(desk: Desk) {
       .evaluateAll((all) => all.map((tab) => tab.textContent ?? ""));
   const chosen = (page: Page) =>
     page.locator('[data-chat-pane-tab] [role="tab"][aria-selected="true"]').allInnerTexts();
+  // The app prepares these two before anyone opens them, sooner or later as the computer has time.
+  const windows = () =>
+    desk.app.pages().filter((page) => !/#\/(?:tray|settings)-window/.test(page.url())).length;
   const before = {
     tabs: await titlesIn(main),
     chosen: await chosen(main),
-    windows: desk.app.pages().length,
+    windows: windows(),
   };
   for (const name of ["ask-2", "done-1", "ask-2"]) {
     const { title } = desk.session(name);
@@ -379,7 +382,7 @@ async function checkWorkspaceWindow(desk: Desk) {
     const after = {
       tabs: await titlesIn(main),
       chosen: await chosen(main),
-      windows: desk.app.pages().length,
+      windows: windows(),
     };
     if (JSON.stringify(after) !== JSON.stringify(before))
       await desk.problem(
