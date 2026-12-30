@@ -111,6 +111,19 @@ export function SidebarProjectStrip(props: {
   );
 }
 
+/** Behind the row of a thread group in a section: one ground with the strip beside its sessions. */
+export function SidebarGroupGround(props: { color?: ProjectIconColor | undefined }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute start-3 end-0 -top-px bottom-0 -z-10 border-t",
+        sidebarProjectGroundClassName(props.color),
+      )}
+    />
+  );
+}
+
 /**
  * A row of an item under a session: a chat, a page, a browser tab, a task. Its color starts beside
  * the line it hangs on. The strip left of it is a clear border, so a click there still opens the row.

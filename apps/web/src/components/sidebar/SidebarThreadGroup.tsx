@@ -80,6 +80,7 @@ import {
 } from "../ui/menu";
 import { SidebarGroupRow, type GroupRowDetails } from "./SidebarGroupRow";
 import {
+  SidebarGroupGround,
   SidebarProjectStrip,
   SidebarSectionStrip,
   SidebarShelfStrip,
@@ -406,6 +407,7 @@ export function SidebarThreadGroup(props: {
         entry
           ? cn(
               sidebarRowClassName(1),
+              "sidebar-divider-ink after:border-sidebar-project-line",
               !collapsed && "after:start-6",
               "data-[pin-lifted]:opacity-35",
             )
@@ -456,7 +458,12 @@ export function SidebarThreadGroup(props: {
     >
       {inProject ? <SidebarProjectStrip color={inProject.color} /> : null}
       {inProject?.inShelf ? <SidebarShelfStrip /> : null}
-      {entry ? <SidebarSectionStrip /> : null}
+      {entry ? (
+        <>
+          <SidebarSectionStrip />
+          <SidebarGroupGround color={props.tint} />
+        </>
+      ) : null}
       {entry ? (
         <SidebarGroupRow
           id={id}

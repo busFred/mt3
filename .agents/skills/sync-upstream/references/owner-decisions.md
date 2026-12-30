@@ -2245,7 +2245,7 @@ a passing test:
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'lists the sections of a page')
 ```
 
-<!-- list: Session list | A session group looks like a session with a stack icon, stands in a section "Groups" below "Pinned", and is pinned as one -->
+<!-- list: Session list | A session group has a session's two lines with a stack icon on a project's gray, stands in a section "Groups" below "Pinned", and is pinned as one -->
 
 **"i think they should more or less look like a session in terms of their look in a list; but i guess in addition
 to pinned, there should be a session group section below pinned; when a session group is pinned, a group becomes a
@@ -2257,13 +2257,16 @@ A grouped session is listed "only in the group because it may be grouping conver
 project": not in its project, not single in Pinned, not in a project's count. A waiting one still goes up to Needs
 attention, and its group keeps place and count. A group is pinned when one of its listed sessions is, by the pins of
 this window; that is worked out, never written to repair a mixed state. Every pin and unpin of one of them, by menu,
-key, title bar or command palette, acts on all, with one question before an unpin. Upstream lists groups
-inside each section and pins each session alone. Expect passing tests and one line:
+key, title bar or command palette, acts on all, with one question before an unpin. **"a session group perhaps should
+also have a slightly darker rotated L type of background color" (2026-12-30):** its row and the strip beside its
+sessions are one ground, the gray of a project (`SidebarGroupGround`). Upstream lists groups inside each section and
+pins each session alone. Expect passing tests and two lines:
 
 ```bash
 vp test run apps/web/src/groupPins.test.ts apps/web/src/components/sidebar/sessionEntries.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'session groups in the VS Code-like layout')
 grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sidebar/SidebarGroupRow.tsx
+grep -n '<SidebarGroupGround color' apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 ```
 
 <!-- list: Session list | Pinned, Groups and Projects each have "Expand all" and "Collapse all", which are always there -->
