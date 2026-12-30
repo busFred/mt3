@@ -92,9 +92,13 @@ and the Projects heading in their place with portals, so drag, focus and context
   list" uses `threadListRef`, the frame around both; code that scrolls asks the row for its scroll area.
 - The Workspaces heading sticks to the upper or lower edge with CSS. Its place follows the scroll
   position, so what measures rows skips it (`data-sidebar-list-sticky`), and rows keep a scroll margin.
-- Folded projects draw nothing. The workspaces then go into a third place at the bottom, and
-  whatever opens a session inside has to open Projects: `useSidebarThreads` leaves its rows out of the
-  keyboard order.
+- What is folded draws no rows, also not the open session's. `foldedOpenRow` in `Sidebar.tsx` names the
+  outermost folded row around it, which takes its light blue and is scrolled to in its place. The open session
+  alone stays in the order of the rows, or settling it and stepping on would lose their place.
+- The strong blue follows clicks, not the focus, which goes to the message box as a session opens
+  ([`clickedRow.ts`](../../apps/web/src/components/sidebar/clickedRow.ts)). Each list has a store of its own that
+  only the open row reads, so a click does not render the list. A click in an iframe or a webview reaches no
+  listener here: it shows as a blur of the window while the pointer is over that element.
 - What a project put away is counted from the server's own counts, not from loaded rows: older settled
   threads and the archive are not in the list's data. The bottom shelves then hold the projects without
   a folder, so a count never goes missing ([`projectShelves.ts`](../../apps/web/src/components/sidebar/projectShelves.ts)).

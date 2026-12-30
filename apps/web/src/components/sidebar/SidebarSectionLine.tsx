@@ -21,9 +21,19 @@ export function SidebarSectionLine() {
 }
 
 export const SIDEBAR_BAND_TINT_CLASS_NAME = "bg-foreground/9 forced-colors:border";
-/** The row of the session that is open in the chat. */
+/** What is open, on strong blue. In the session list only from a click on its row until the next one. */
 export const SIDEBAR_ROW_OPEN_CLASS_NAME =
   "bg-sidebar-row-open sidebar-row-open-ink hover:bg-sidebar-row-open";
+const SIDEBAR_ROW_OPEN_LIGHT_CLASS_NAME =
+  "bg-sidebar-row-open-light sidebar-row-open-light-ink hover:bg-sidebar-row-open-light";
+/** The open session's row in the list. */
+export const sidebarOpenRowClassName = (isClicked: boolean) =>
+  isClicked ? SIDEBAR_ROW_OPEN_CLASS_NAME : SIDEBAR_ROW_OPEN_LIGHT_CLASS_NAME;
+/** What is folded around the open session: a heading, a line, a group or another session. */
+export const SIDEBAR_HOLDS_OPEN_CLASS_NAME = cn(
+  SIDEBAR_ROW_OPEN_LIGHT_CLASS_NAME,
+  "forced-colors:outline-1 forced-colors:outline-dashed forced-colors:-outline-offset-1",
+);
 
 /*
  * The list in levels. A section's or a project's heading and the strip beside its rows are one
@@ -112,13 +122,17 @@ export function SidebarProjectStrip(props: {
 }
 
 /** Behind the row of a thread group in a section: one ground with the strip beside its sessions. */
-export function SidebarGroupGround(props: { color?: ProjectIconColor | undefined }) {
+export function SidebarGroupGround(props: {
+  color?: ProjectIconColor | undefined;
+  holdsOpen: boolean;
+}) {
   return (
     <span
       aria-hidden
       className={cn(
         "pointer-events-none absolute start-3 end-0 -top-px bottom-0 -z-10 border-t",
         sidebarProjectGroundClassName(props.color),
+        props.holdsOpen && SIDEBAR_HOLDS_OPEN_CLASS_NAME,
       )}
     />
   );

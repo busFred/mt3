@@ -176,10 +176,11 @@ import {
   SidebarSectionLine,
   SidebarShelfStrip,
   SidebarProjectStrip,
-  SIDEBAR_ROW_OPEN_CLASS_NAME,
+  sidebarOpenRowClassName,
   sidebarRowClassName,
   SidebarSectionStrip,
 } from "./SidebarSectionLine";
+import { useIsClickedRow } from "./clickedRow";
 import { NEEDS_YOU_ICONS } from "./needsYouIcons";
 import type { NeedsYouKind } from "./needsYouKind";
 import {
@@ -1164,7 +1165,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const leaseLiveStatus = leased && !props.preview;
   const { sectionRevealKey = null } = props;
   // The open chat is in one of its sections, and the user keeps the session closed.
-  const hidesOpenChat = !useSessionOpen(threadKey) && sectionRevealKey !== null;
+  const isUnfolded = useSessionOpen(threadKey);
+  const hidesOpenChat = !isUnfolded && sectionRevealKey !== null;
+  // An open side chat or subagent has a row or a heading of its own below.
+  const listsOpenChild =
+    isUnfolded &&
+    !props.isRouteThread &&
+    props.sessionChildren?.some(
+      (child) =>
+        scopedThreadKey(scopeThreadRef(child.environmentId, child.id)) ===
+        props.sessionActiveChildKey,
+    ) === true;
+  const isClicked = useIsClickedRow(threadKey, props.isActive && props.isRouteThread);
   const revealKey = hidesOpenChat ? sectionRevealKey : threadKey;
   // While the session is open, the chat's own row is the one to scroll to.
   const revealRef = sectionRevealKey === null || hidesOpenChat ? props.revealRef : undefined;
@@ -1466,30 +1478,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variant === "outline" && props.dragInGroup == null ? props.groupTint : undefined;
   // The lines around a session row close it.
   const ownRing = !props.sessionRow && "light:ring-1 light:ring-inset light:ring-sidebar-border/70";
-  // Its white text would vanish in the rename field and on a dragged row's surface.
-  const onOpenRow =
-    props.sessionRow === true &&
-    props.isActive &&
-    !needsYou &&
-    !isRenaming &&
-    !props.sortable?.isDragging;
+  const openTone =
+    !props.sessionRow || needsYou || !(props.isActive ? !listsOpenChild : hidesOpenChat)
+      ? null
+      : // White text would vanish in the rename field and on a dragged row's surface.
+        isClicked && !isRenaming && !props.sortable?.isDragging
+        ? "clicked"
+        : "light";
   const rowSurfaceClassName = cn(
     SIDEBAR_ROW_CLASS_NAME,
     variantAction === "unsettle" &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
     props.isActive &&
+      !listsOpenChild &&
       "forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
     needsYou
       ? needsYouSurfaceClassName(props.isActive || isSelected, "row", longWait)
-      : props.isActive
+      : openTone !== null || (props.isActive && !props.sessionRow)
         ? cn(
             "text-sidebar-foreground",
-            onOpenRow
-              ? SIDEBAR_ROW_OPEN_CLASS_NAME
-              : props.sessionRow
-                ? "bg-sidebar-row-selected"
-                : cn("bg-sidebar-row-active", ownRing),
+            openTone === null
+              ? cn("bg-sidebar-row-active", ownRing)
+              : sidebarOpenRowClassName(openTone === "clicked"),
           )
         : isSelected || props.sweepAction !== null
           ? cn("bg-sidebar-row-selected text-sidebar-foreground", ownRing)
@@ -1498,16 +1509,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 groupTint ? groupedDraftSurfaceClassName : draftSurfaceClassName,
                 "text-sidebar-foreground",
               )
-            : hidesOpenChat
-              ? "bg-sidebar-row-selected/50 text-sidebar-foreground hover:bg-sidebar-row-selected/70"
-              : shouldRecede
-                ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+            : shouldRecede
+              ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
     hidesOpenChat &&
-      cn(
-        !props.sessionRow && "ring-1 ring-inset ring-sidebar-border",
-        "forced-colors:outline-1 forced-colors:outline-dashed forced-colors:-outline-offset-1",
-      ),
+      "forced-colors:outline-1 forced-colors:outline-dashed forced-colors:-outline-offset-1",
     shouldRecede &&
       !props.sessionRow &&
       (status === "preparing" || status === "working") &&
@@ -1566,7 +1572,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           openChatLabel,
         ]
       : [],
-    isActive: props.isActive,
+    isActive: props.isActive && !listsOpenChild,
   });
 
   // A spacer on the title's line takes the free space, so the title keeps its natural width.
@@ -2149,7 +2155,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       sectionThreadCount={props.sectionThreadCount ?? 0}
       sectionRevealKey={props.sectionRevealKey ?? null}
       familyMounted={props.isActive}
-      onOpenRow={onOpenRow}
+      openTone={openTone}
       place={rootRow ? "root" : "list"}
       providerEntries={props.sessionProviderEntries ?? NO_PROVIDER_ENTRIES}
       onNavigate={props.onThreadClick}

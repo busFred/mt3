@@ -39,9 +39,10 @@ import {
   sidebarCardHeightRem,
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useIsClickedRow } from "./clickedRow";
 import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
 import {
-  SIDEBAR_ROW_OPEN_CLASS_NAME,
+  sidebarOpenRowClassName,
   sidebarRowClassName,
   SidebarSectionStrip,
 } from "./SidebarSectionLine";
@@ -151,6 +152,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
 }) {
   const { draftId, onContextMenu, onDiscard, onFileDrop, onNavigate } = props;
   const composer = props.composer ?? EMPTY_COMPOSER_PARTS;
+  const isClicked = useIsClickedRow(`draft:${draftId}`, props.isActive);
   const gt = useGT();
   const resolve = useMessages();
   const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
@@ -238,7 +240,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isActive
             ? cn(
-                props.sessionRow ? SIDEBAR_ROW_OPEN_CLASS_NAME : "bg-sidebar-row-active",
+                props.sessionRow ? sidebarOpenRowClassName(isClicked) : "bg-sidebar-row-active",
                 "forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
               )
             : draftSurfaceClassName,

@@ -11,7 +11,8 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - ✓ Waiting and pinned sessions, Workspaces and the Projects heading stay on top; only projects scroll
 - The line above Workspaces and Projects makes the projects shorter or longer
 - All lines in the list are equally thin and meet
-- The open session is VS Code's blue with white text
+- The open session is strong blue after a click on it in the list, and light blue otherwise
+- What is folded stays folded, and turns light blue while the open session is inside
 - ✓ Headings are darker, and a strip at the left shows what belongs to what; every level is indented the same
 - Each project can close all its open sessions at once
 - ✓ Whatever asks you is yellow everywhere; after 15 minutes without an answer it turns red

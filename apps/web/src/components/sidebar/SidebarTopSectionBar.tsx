@@ -7,7 +7,11 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { keepUnderPointer } from "./keepUnderPointer";
 import { useSomeSessionOpen } from "./openSessions";
-import { sidebarHeadingClassName, sidebarProjectGroundClassName } from "./SidebarSectionLine";
+import {
+  SIDEBAR_HOLDS_OPEN_CLASS_NAME,
+  sidebarHeadingClassName,
+  sidebarProjectGroundClassName,
+} from "./SidebarSectionLine";
 
 /** The sections of the list that fold. The user's choice is kept by these names. */
 export type SidebarTopSection = "needs-you" | "drafts" | "pinned" | "groups" | "projects";
@@ -21,6 +25,8 @@ export function SectionBar(props: {
   expanded: boolean;
   /** Whether rows stand below it. */
   hasRows: boolean;
+  /** Folded, with the open session inside. */
+  holdsOpen?: boolean;
   onToggle: () => void;
   /** Its place among the rows the arrow keys of the session list go through. */
   rowKey?: string;
@@ -35,6 +41,7 @@ export function SectionBar(props: {
       className={cn(
         sidebarHeadingClassName(props.ground ?? "section", props.hasRows),
         props.ground === "project" && sidebarProjectGroundClassName(undefined),
+        props.holdsOpen && SIDEBAR_HOLDS_OPEN_CLASS_NAME,
         "flex",
       )}
     >
@@ -42,8 +49,12 @@ export function SectionBar(props: {
         type="button"
         data-sidebar-row={props.rowKey}
         aria-expanded={props.expanded}
+        aria-current={props.holdsOpen ? "true" : undefined}
         onClick={props.onToggle}
-        className="flex h-5 min-w-0 flex-1 cursor-pointer items-center gap-1.5 ps-1.5 pe-2 text-start text-xs outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex h-5 min-w-0 flex-1 cursor-pointer items-center gap-1.5 ps-1.5 pe-2 text-start text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          !props.holdsOpen && "hover:bg-sidebar-row-hover",
+        )}
       >
         <ChevronDownIcon
           aria-hidden

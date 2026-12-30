@@ -399,6 +399,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-sidebar-row-active: var(--contrast-sidebar-row-active);
   --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-row-open: #3b61ba;
+  --color-sidebar-row-open-light: light-dark(#b7c4ee, #2f3f6e);
   --color-sidebar-border: var(--contrast-sidebar-border);
   /* A section of the session list and a project in it, each with the line around it. Solid, as
      their pieces overlap. */
@@ -4035,7 +4036,17 @@ code {
   }
 }
 
-/* The open session's row, blue in every theme. */
+/* On the light blue of the open session. */
+@utility sidebar-row-open-light-ink {
+  @apply sidebar-divider-ink;
+
+  & > * {
+    --contrast-foreground: var(--divider-ink);
+    --contrast-secondary-label: var(--divider-ink);
+  }
+}
+
+/* The open session's row right after a click on it, blue in every theme. */
 @utility sidebar-row-open-ink {
   --contrast-foreground: #fff;
   --contrast-muted-foreground: #fff;

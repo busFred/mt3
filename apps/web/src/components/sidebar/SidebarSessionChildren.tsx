@@ -78,7 +78,8 @@ import { SESSION_ROW_START, type SessionRowPlace } from "./sessionRowStart";
 import {
   SECTION_SEPARATOR_CLASS_NAME,
   SIDEBAR_CHILD_ROW_CLASS_NAME,
-  SIDEBAR_ROW_OPEN_CLASS_NAME,
+  SIDEBAR_HOLDS_OPEN_CLASS_NAME,
+  sidebarOpenRowClassName,
   SidebarSectionLine,
 } from "./SidebarSectionLine";
 import { threadRelationshipStatusLabel } from "../chat/ThreadRelationshipIcon";
@@ -91,6 +92,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { resolveSidebarStatusDot, SidebarRowEnd, SidebarRowTitle } from "./SidebarStatusDot";
 import { ThreadTitleInput } from "../ThreadTitleInput";
+import { useIsClickedRow } from "./clickedRow";
 import { useSessionChoice } from "./openSessions";
 import { SidebarUpdateRow, useUpdateRows } from "./SidebarUpdateRows";
 import { ThreadSectionsContext } from "./threadSectionsContext";
@@ -327,8 +329,8 @@ export type SidebarSessionControlsProps = Omit<
 > & {
   /** Set on the open session's row, whose detail the chat already loaded. */
   tasksLoaded: boolean;
-  /** The arrow stands on the open session's blue. */
-  onOpenRow: boolean;
+  /** The blue of the open session under the arrow. */
+  openTone: "clicked" | "light" | null;
 };
 
 export function SidebarSessionControls(props: SidebarSessionControlsProps) {
@@ -386,7 +388,8 @@ export function SidebarSessionControls(props: SidebarSessionControlsProps) {
             className={cn(
               "z-10 flex cursor-pointer items-start justify-end pt-1.75 text-secondary-label outline-none [grid-area:1/1] hover:bg-sidebar-foreground/15 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               SESSION_ROW_START[props.place].arrow,
-              props.onOpenRow && "sidebar-row-open-ink",
+              props.openTone === "clicked" && "sidebar-row-open-ink",
+              props.openTone === "light" && "text-sidebar-foreground",
             )}
           />
         }
@@ -668,6 +671,7 @@ function SessionThreadRow(props: {
   const messages = useMessages();
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const key = scopedThreadKey(ref);
+  const isClicked = useIsClickedRow(key, props.active);
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[key]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const { isUnread, topStatus } = resolveSidebarThreadStatus(thread, lastVisitedAt, null, gt);
@@ -715,7 +719,10 @@ function SessionThreadRow(props: {
             props.onContextMenu?.(ref, event, { onStartRename: () => setRenaming(true) })
           }
           onKeyDown={props.onContextMenu ? openContextMenuFromKeyboard : undefined}
-          className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, props.active && SIDEBAR_ROW_OPEN_CLASS_NAME)}
+          className={cn(
+            SIDEBAR_CHILD_ROW_CLASS_NAME,
+            props.active && sidebarOpenRowClassName(isClicked),
+          )}
         />
       }
     >
@@ -814,6 +821,7 @@ function SessionSection<A>(props: {
   onToggleSettled: () => void;
   /** Its rows are session rows, which bring their line and separator along. */
   drawsOwnLine?: boolean | undefined;
+  /** The open item, which has the color of this heading while it is folded. */
   revealKey?: string | null | undefined;
   itemKey: (item: A) => string;
   renderItem: (item: A, parentKey: string) => ReactNode;
@@ -822,6 +830,9 @@ function SessionSection<A>(props: {
   const { revealKey = null, settledOpen } = props;
   if (items.length + settledItems.length === 0 && !props.hasUnreadItems) return null;
   const settledKey = `${sectionKey}:settled`;
+  const isOpenItem = (item: A) => revealKey !== null && props.itemKey(item) === revealKey;
+  const holdsOpen = !expanded && (items.some(isOpenItem) || settledItems.some(isOpenItem));
+  const settledHoldsOpen = !settledOpen && settledItems.some(isOpenItem);
   const count = props.badge ?? (items.length > 0 ? items.length : null);
   return (
     <li className={SECTION_HEADING_CLASS}>
@@ -830,9 +841,15 @@ function SessionSection<A>(props: {
         data-sidebar-row={sectionKey}
         data-sidebar-parent={props.sessionKey}
         aria-expanded={expanded}
+        aria-current={holdsOpen ? "true" : undefined}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={props.onToggle}
-        className="flex w-full cursor-pointer items-center gap-1.5 rounded-md ps-1 pe-1.5 py-1 text-start text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-1.5 rounded-md ps-1 pe-1.5 py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          holdsOpen
+            ? cn("text-sidebar-foreground", SIDEBAR_HOLDS_OPEN_CLASS_NAME)
+            : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover",
+        )}
       >
         <ChevronRightIcon
           aria-hidden
@@ -865,9 +882,15 @@ function SessionSection<A>(props: {
                 data-sidebar-row={settledKey}
                 data-sidebar-parent={sectionKey}
                 aria-expanded={settledOpen}
+                aria-current={settledHoldsOpen ? "true" : undefined}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={props.onToggleSettled}
-                className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, "text-sidebar-muted-foreground")}
+                className={cn(
+                  SIDEBAR_CHILD_ROW_CLASS_NAME,
+                  settledHoldsOpen
+                    ? SIDEBAR_HOLDS_OPEN_CLASS_NAME
+                    : "text-sidebar-muted-foreground",
+                )}
               >
                 <ChevronRightIcon
                   aria-hidden
@@ -1005,6 +1028,7 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
           label={gt`Side chats`}
           items={sideChats.open}
           settledItems={sideChats.settled}
+          revealKey={props.activeChildKey}
           itemKey={threadRowKey}
           renderItem={threadRow}
         />
@@ -1014,6 +1038,7 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
           label={gt`Subagents`}
           items={subagents.open}
           settledItems={subagents.settled}
+          revealKey={props.activeChildKey}
           itemKey={threadRowKey}
           renderItem={threadRow}
         />

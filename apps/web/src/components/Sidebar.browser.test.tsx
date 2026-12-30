@@ -31,6 +31,7 @@ import { useState } from "react";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
+import { addAppWindow, removeAppWindow } from "../lib/appWindows";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -357,6 +358,26 @@ describe("sidebar numbered jumps", () => {
   });
 });
 
+function appStyles(): Disposable {
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  return { [Symbol.dispose]: () => style.remove() };
+}
+
+const STRONG_BLUE = "rgb(59, 97, 186)";
+const LIGHT_BLUE = "rgb(183, 196, 238)";
+
+/** The rows of the list that stand on this color, from top to bottom. */
+const rowsIn = (container: HTMLElement, color: string) =>
+  [...container.querySelectorAll<HTMLElement>("[data-sidebar-row]")].flatMap((row) => {
+    const place = row.closest("li");
+    const grounds = [row, ...(place ? [place, ...place.querySelectorAll(":scope > span")] : [])];
+    return grounds.some((ground) => getComputedStyle(ground).backgroundColor === color)
+      ? [row.dataset.sidebarRow]
+      : [];
+  });
+
 function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShell {
   return makeThreadFixture({
     environmentId: EnvironmentId.make("local"),
@@ -417,7 +438,7 @@ describe("sidebar render isolation", () => {
     await expect.element(screen.getByText("Thread 0")).toBeInTheDocument();
     expect(rows).toHaveBeenCalledTimes(6);
 
-    // Projects folds as a whole. A link to a session inside opens it again.
+    // Projects folds as a whole, and a link to a session inside leaves it folded.
     const projectsHeading = screen.getByRole("button", { name: /^Projects/ });
     await userEvent.click(projectsHeading);
     await expect.element(folder).not.toBeInTheDocument();
@@ -427,8 +448,11 @@ describe("sidebar render isolation", () => {
       threadRef: scopeThreadRef(projects[1]!.environmentId, ThreadId.make("thread-7")),
     });
     await screen.rerender(list());
+    await expect.element(projectsHeading).toHaveAttribute("aria-current", "true");
+    await expect.element(projectsHeading).toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByText("Thread 7")).not.toBeInTheDocument();
+    await userEvent.click(projectsHeading);
     await expect.element(screen.getByText("Thread 7")).toBeVisible();
-    await expect.element(projectsHeading).toHaveAttribute("aria-expanded", "true");
 
     // Its settled session is inside the project; one whose project is gone stays at the bottom.
     await expect.element(screen.getByText("Thread 20")).not.toBeInTheDocument();
@@ -449,6 +473,7 @@ describe("sidebar render isolation", () => {
     const previous = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previous));
     stack.defer(() => localStorage.clear());
+    stack.use(appStyles());
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
     await loadVscodeLayout();
     const item = project("first");
@@ -492,8 +517,18 @@ describe("sidebar render isolation", () => {
     // The chat on screen is inside: the closed session says so and stays closed.
     await expect.element(row).toHaveAccessibleName(/The open chat is in its sections/);
     await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+    expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(["local:thread-0"]);
 
     await screen.getByRole("button", { name: /^Show items/ }).click();
+    await expect.element(screen.getByText("Thread 1")).toBeVisible();
+    expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(["local:thread-1"]);
+    const section = screen.getByRole("button", { name: /^Area leads/ });
+    await section.click();
+    await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+    expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual([
+      "local:thread-0:group:section:Area leads",
+    ]);
+    await section.click();
     await expect.element(screen.getByText("Thread 1")).toBeVisible();
     await expect.element(row).not.toHaveAccessibleName(/The open chat is in its sections/);
 
@@ -1922,13 +1957,14 @@ describe("session groups in the VS Code-like layout", () => {
     show(threads);
     return stack;
   }
-  const list = (
+  const newList = () => (
     <SharedTooltipProvider>
       <SidebarProvider>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>
     </SharedTooltipProvider>
   );
+  const list = newList();
   /** Every heading and session of the list, from top to bottom. */
   const rows = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>("[data-sidebar-row]")].map(
@@ -2033,6 +2069,229 @@ describe("session groups in the VS Code-like layout", () => {
     await isOnly("Expand all groups", "Collapse all groups");
     await button("Expand all groups").click();
     await expect.element(group).toHaveAttribute("aria-expanded", "true");
+  });
+
+  const open = (id: string | null) =>
+    vi
+      .mocked(useThreadRouteTarget)
+      .mockReturnValue(
+        id === null
+          ? null
+          : { kind: "server", threadRef: scopeThreadRef(store.environmentId, ThreadId.make(id)) },
+      );
+
+  it("makes the open session strong blue by a click on its row, until a click elsewhere", async () => {
+    using stack = new DisposableStack();
+    stack.use(await groupList(sessions([])));
+    stack.use(appStyles());
+    open("Test run");
+    const view = () => (
+      <div className="w-80">
+        {newList()}
+        <button type="button">Elsewhere</button>
+        <textarea aria-label="Message" />
+      </div>
+    );
+    await using screen = await render(view());
+    const row = screen.getByRole("button", { name: /^Test run/ });
+    const isStrong = () =>
+      vi.waitFor(() => expect(rowsIn(screen.container, STRONG_BLUE)).toEqual(["local:Test run"]));
+    const isLight = () =>
+      vi.waitFor(() => {
+        expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(["local:Test run"]);
+        expect(rowsIn(screen.container, STRONG_BLUE)).toEqual([]);
+      });
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    await expect.element(row).toBeVisible();
+    await isLight();
+
+    await row.click();
+    await isStrong();
+    // Neither the focus in the message box nor the menu of a row is a click elsewhere.
+    (screen.getByRole("textbox", { name: "Message" }).element() as HTMLElement).focus();
+    await userEvent.keyboard("Hello");
+    await row.click({ button: "right" });
+    await expect.element(page.getByRole("menu").first()).toBeVisible();
+    await isStrong();
+    await userEvent.keyboard("{Escape}");
+    // The menu can cover the row before the button is released, which then ends over both.
+    document.body.dispatchEvent(
+      new PointerEvent("auxclick", { bubbles: true, button: 2, detail: 1 }),
+    );
+    await isStrong();
+
+    const rendered = vi.mocked(useThreadRunningTerminalIds);
+    rendered.mockClear();
+    await elsewhere.click();
+    await isLight();
+    expect(new Set(rendered.mock.calls.map(([ref]) => ref.threadId))).toEqual(
+      new Set(["Test run"]),
+    );
+
+    (row.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await isStrong();
+    await screen.getByRole("button", { name: /^Shop launch/ }).click();
+    await isLight();
+
+    // A click in another window of the app.
+    const other = document.createElement("iframe");
+    document.body.append(other);
+    stack.defer(() => other.remove());
+    addAppWindow(other.contentWindow!);
+    stack.defer(() => removeAppWindow(other.contentWindow!));
+    await row.click();
+    await isStrong();
+    other.contentDocument!.body.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 1 }),
+    );
+    await isLight();
+
+    // Left and opened again by something else than a click in the list.
+    await row.click();
+    await isStrong();
+    open("First figure");
+    await screen.rerender(view());
+    await vi.waitFor(() =>
+      expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(["local:First figure"]),
+    );
+    open("Test run");
+    await screen.rerender(view());
+    await isLight();
+  });
+
+  it("lists no open session below what is folded, and colors the outermost folded row", async () => {
+    using stack = new DisposableStack();
+    const put = { settledOverride: "settled" as const, settledAt: PINNED };
+    const threads = [...sessions([]), session("Old notes", store, put)];
+    stack.use(await groupList(threads));
+    stack.use(appStyles());
+    open("Checkout");
+    await using screen = await render(<div className="w-80">{list}</div>);
+    const button = (name: RegExp) => screen.getByRole("button", { name }).first();
+    const colored = (...keys: string[]) =>
+      vi.waitFor(() => {
+        expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(keys);
+        expect(rowsIn(screen.container, STRONG_BLUE)).toEqual([]);
+      });
+    const show = async (id: string) => {
+      open(id);
+      await screen.rerender(<div className="w-80">{newList()}</div>);
+    };
+    const group = "group:active:shop";
+    const folder = [...screen.container.querySelectorAll<HTMLElement>("[data-project-folder]")].map(
+      (row) => row.dataset.sidebarRow!,
+    )[0]!;
+    const isListed = (title: string) => expect.element(screen.getByText(title)).toBeVisible();
+    const isGone = (title: string) =>
+      expect.element(screen.getByText(title)).not.toBeInTheDocument();
+
+    // A group, and the section around it.
+    await colored(group);
+    await isGone("Checkout");
+    await button(/^Groups/).click();
+    await colored("top:groups");
+    await button(/^Groups/).click();
+    await colored(group);
+    await button(/^Shop launch/).click();
+    await isListed("Checkout");
+    await colored("local:Checkout");
+
+    await show("First figure");
+    await colored("local:First figure");
+    await button(/^Pinned/).click();
+    await isGone("First figure");
+    await colored("top:pinned");
+
+    // A project, and all of them. Opened elsewhere, a session leaves them folded.
+    await show("Test run");
+    await colored("local:Test run");
+    await button(/^online-store/).click();
+    await isGone("Test run");
+    await colored(folder);
+    await show("First figure");
+    await show("Test run");
+    await isGone("Test run");
+    await colored(folder);
+    await button(/^Projects/).click();
+    await colored("projects");
+    await show("First figure");
+    await colored("top:pinned");
+    await show("Test run");
+    await colored("projects");
+    await expect.element(button(/^Projects/)).toHaveAttribute("aria-expanded", "false");
+
+    // A line at the end of a project.
+    await show("Old notes");
+    await colored("projects");
+    await button(/^Projects/).click();
+    await colored(folder);
+    await button(/^online-store/).click();
+    await isGone("Old notes");
+    await colored(folder.replace("folder:", "project-shelf:settled:"));
+    await button(/^Settled/).click();
+    await isListed("Old notes");
+    await colored("local:Old notes");
+  });
+
+  it("colors the folded headings of the waiting and the working sessions", async () => {
+    using stack = new DisposableStack();
+    const waits = { hasPendingUserInput: true };
+    const runs = session("Test run", store, {
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: PINNED,
+      },
+      latestRun: {
+        runId: RunId.make("run"),
+        status: "running",
+        requestedAt: PINNED,
+        startedAt: PINNED,
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    stack.use(await groupList([session("Checkout", store, { group: shop, ...waits }), runs]));
+    stack.use(appStyles());
+    __setClientSettingsForTests({ ...getClientSettings(), sidebarWorkingShelfEnabled: true });
+    open("Checkout");
+    await using screen = await render(<div className="w-80">{list}</div>);
+    const heading = screen.getByRole("button", { name: /^Needs attention/ });
+    await expect.element(screen.getByText("Checkout")).toBeVisible();
+    // The waiting row keeps its yellow, and its closed group is not colored for it.
+    expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual([]);
+    await heading.click();
+    await expect.element(screen.getByText("Checkout")).not.toBeInTheDocument();
+    expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(["top:needs-you"]);
+
+    open("Test run");
+    await screen.rerender(<div className="w-80">{newList()}</div>);
+    await expect.element(screen.getByTestId("sidebar-working-shelf-toggle")).toBeVisible();
+    await expect.element(screen.getByText("Test run")).not.toBeInTheDocument();
+    expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(["shelf:working"]);
+    await screen.getByTestId("sidebar-working-shelf-toggle").click();
+    await expect.element(screen.getByText("Test run")).toBeVisible();
+    expect(rowsIn(screen.container, LIGHT_BLUE)).toEqual(["local:Test run"]);
+  });
+
+  it("steps on from the open session's own place while its group is folded", async () => {
+    using _setup = await groupList(sessions([]));
+    open("Checkout");
+    await using screen = await render(list);
+    await expect
+      .element(screen.getByRole("button", { name: /^Shop launch/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    await userEvent.keyboard(`{${modifier}>}{Shift>}[BracketLeft]{/Shift}{/${modifier}}`);
+    await vi.waitFor(() =>
+      expect(decodeURIComponent(screen.router!.state.location.pathname)).toBe(
+        "/local/First figure",
+      ),
+    );
   });
 
   it("pins and unpins a group as one, from its row and from a session in it", async () => {

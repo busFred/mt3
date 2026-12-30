@@ -277,7 +277,7 @@ export function useSidebarOutlines(input: {
       );
       setStored((ids) => ids.filter((id) => !opened.has(id)));
     },
-    // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
+    // The open thread keeps its place in a collapsed group, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
       (key) => key === routeKey || waitingKeys.has(key) || !outlines.get(key)?.collapsed,
     ),
@@ -286,6 +286,8 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
+  /** Collapsed, with the open session inside. Only the VS Code-like layout says so. */
+  holdsOpen: boolean;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -313,7 +315,7 @@ export function SidebarThreadGroup(props: {
 }) {
   const gt = useGT();
   const { group, active, collapsed, members, id, section } = props.outline;
-  const { inProject, entry } = props;
+  const { inProject, entry, holdsOpen } = props;
   const settled = section === "settled";
   const snoozed = section === "snoozed";
   const m = useMessages();
@@ -409,6 +411,7 @@ export function SidebarThreadGroup(props: {
               sidebarRowClassName(1),
               "sidebar-divider-ink after:border-sidebar-project-line",
               !collapsed && "after:start-6",
+              holdsOpen && "sidebar-row-open-light-ink",
               "data-[pin-lifted]:opacity-35",
             )
           : props.sessionRow
@@ -420,7 +423,11 @@ export function SidebarThreadGroup(props: {
                   : inProject
                     ? "before:start-3"
                     : "before:start-0",
-                props.tint ? projectIconTintClassName(props.tint) : "before:bg-foreground/9",
+                holdsOpen
+                  ? "sidebar-row-open-light-ink before:bg-sidebar-row-open-light"
+                  : props.tint
+                    ? projectIconTintClassName(props.tint)
+                    : "before:bg-foreground/9",
               )
             : cn(
                 "relative h-9 pt-1",
@@ -461,7 +468,7 @@ export function SidebarThreadGroup(props: {
       {entry ? (
         <>
           <SidebarSectionStrip />
-          <SidebarGroupGround color={props.tint} />
+          <SidebarGroupGround color={props.tint} holdsOpen={holdsOpen} />
         </>
       ) : null}
       {entry ? (
@@ -470,6 +477,7 @@ export function SidebarThreadGroup(props: {
           group={group}
           members={members}
           collapsed={collapsed}
+          holdsOpen={holdsOpen}
           details={entry}
           pullRequestCount={pullRequestCount}
           statusLabel={status?.label ?? null}
@@ -485,10 +493,12 @@ export function SidebarThreadGroup(props: {
             (section === "active" || section === "pinned" ? undefined : `shelf:${section}`)
           }
           aria-expanded={!collapsed}
+          aria-current={holdsOpen ? "true" : undefined}
           onClick={props.onToggle}
           className={cn(
             // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
-            "flex h-full min-w-0 flex-1 cursor-pointer select-none items-center gap-2 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            "flex h-full min-w-0 flex-1 cursor-pointer select-none items-center gap-2 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            !holdsOpen && "hover:bg-sidebar-row-hover",
             // Its arrow stands where those of the sessions beside it do.
             props.sessionRow ? "ps-1.5 pb-0.5" : "rounded-md ps-1.5",
             active

@@ -55,6 +55,8 @@ export function SidebarGroupRow(props: {
   group: ThreadGroup;
   members: readonly EnvironmentThreadShell[];
   collapsed: boolean;
+  /** Collapsed, with the open session inside. */
+  holdsOpen: boolean;
   details: GroupRowDetails;
   pullRequestCount: number;
   statusLabel: string | null;
@@ -118,6 +120,7 @@ export function SidebarGroupRow(props: {
           type="button"
           data-sidebar-row={props.id}
           aria-expanded={!collapsed}
+          aria-current={props.holdsOpen ? "true" : undefined}
           aria-label={
             resolveSidebarRowAccessibility({
               title: group.name,
@@ -132,7 +135,8 @@ export function SidebarGroupRow(props: {
           onKeyDown={onKeyDown}
           className={cn(
             SIDEBAR_ROW_CLASS_NAME,
-            "block text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:z-1",
+            "block text-sidebar-foreground focus-visible:z-1",
+            !props.holdsOpen && "hover:bg-sidebar-row-hover",
             // A dragged session goes into the group.
             "data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-2 data-thread-move-over:ring-inset data-thread-move-over:ring-primary",
           )}

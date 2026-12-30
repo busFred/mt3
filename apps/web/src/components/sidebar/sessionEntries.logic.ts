@@ -32,14 +32,3 @@ export function sessionEntries<T extends Thread>(
     return [{ group: true, threads: members, shown: members.filter(isHere) }];
   });
 }
-
-/** What a folded section still lists: the open session, below its group if it is in one. */
-export function openEntryOnly<T extends Thread>(
-  entries: readonly SessionEntry<T>[],
-  openKey: string | null,
-): SessionEntry<T>[] {
-  return entries.flatMap((entry) => {
-    const shown = entry.shown.filter((thread) => keyOf(thread) === openKey);
-    return shown.length === 0 ? [] : [{ ...entry, shown }];
-  });
-}
