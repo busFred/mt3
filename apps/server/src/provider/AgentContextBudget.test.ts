@@ -10,7 +10,6 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
@@ -116,17 +115,6 @@ const layerOfflineHttpClient = Layer.succeed(
   ),
 );
 
-const layerEmptyProviderInstanceRegistry = Layer.succeed(
-  ProviderInstanceRegistry.ProviderInstanceRegistry,
-  {
-    getInstance: () => Effect.undefined,
-    listInstances: Effect.succeed([]),
-    listUnavailable: Effect.succeed([]),
-    streamChanges: Stream.empty,
-    subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
-  },
-);
-
 const layerHostPowerMonitor = Layer.succeed(
   HostPowerMonitor.HostPowerMonitor,
   HostPowerMonitor.HostPowerMonitor.of({
@@ -171,7 +159,7 @@ const layerRoot = Layer.mergeAll(
   ServerSettings.layerTest(),
   ModelManifest.layerTest,
   ProviderRegistry.layerEmpty,
-  layerEmptyProviderInstanceRegistry,
+  ProviderInstanceRegistry.layerEmpty,
   ProviderInstallationGate.layer,
   ThreadViewers.layer,
   MilestoneHub.layer,

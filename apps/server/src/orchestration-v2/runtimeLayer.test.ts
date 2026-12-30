@@ -326,7 +326,7 @@ const layerTestProviderInstanceRegistry = Layer.merge(
     listUnavailable: Effect.succeed([]),
     streamChanges: Stream.empty,
     subscribeChanges: Effect.never,
-  }),
+  }).pipe(Layer.provideMerge(ProviderInstanceRegistry.layerEmpty)),
 );
 
 const layerProjectServiceTest = RuntimeLayer.layerProjectService.pipe(

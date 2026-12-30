@@ -18,7 +18,14 @@ import {
   type OrchestrationV2ProviderThread,
   missingWorkspaceMessage,
 } from "@t3tools/contracts/orchestrationV2";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderInstanceConfig,
+  type ProviderInstanceConfigMap,
+} from "@t3tools/contracts/providerInstance";
+import type { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import {
   ServerSettingsError,
   type ServerSettings as ServerSettingsType,
@@ -38,6 +45,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpServer from "effect/http/HttpServer";
@@ -73,7 +82,11 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { makeRun } from "../../testkit/PersistenceFixtures.ts";
 import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
@@ -740,6 +753,14 @@ function layerTest(input: {
   readonly runtime?: Partial<ProviderAdapter.ProviderAdapterSessionRuntime>;
   readonly retired?: Deferred.Deferred<void>;
   readonly superseded?: Deferred.Deferred<void>;
+  /** Serves the adapter through real accounts instead of on its own. */
+  readonly accounts?: (
+    adapter: ProviderAdapter.ProviderAdapter["Service"],
+  ) => Effect.Effect<
+    ProviderAdapterRegistry.ProviderAdapterRegistryV2["Service"],
+    never,
+    Scope.Scope
+  >;
   readonly releaseRecorded?: Deferred.Deferred<void>;
   readonly pauseReleaseStatusWrite?: {
     readonly paused: Deferred.Deferred<void>;
@@ -819,11 +840,16 @@ function layerTest(input: {
       ...(input.runtime && { runtime: input.runtime }),
     }).pipe(
       Effect.map((adapter) =>
-        ProviderAdapterRegistry.layerSingle({
-          ...adapter,
-          ...(input.retired && { retired: Deferred.await(input.retired) }),
-          ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
-        }),
+        input.accounts === undefined
+          ? ProviderAdapterRegistry.layerSingle({
+              ...adapter,
+              ...(input.retired && { retired: Deferred.await(input.retired) }),
+              ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
+            })
+          : Layer.effect(
+              ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+              input.accounts(adapter),
+            ),
       ),
     ),
   );
@@ -1541,6 +1567,391 @@ it.effect("a changed setting waits for background work, and turns started meanwh
           idleTimeoutMs: 60_000,
           superseded,
           hasPendingBackgroundWork: Ref.get(background),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect.each<{
+  readonly chat: string;
+  readonly moves: boolean;
+  readonly background?: boolean;
+  readonly compacts?: boolean;
+  readonly beforeUnload?: Effect.Effect<void>;
+}>([
+  { chat: "a chat without running work leaves", moves: true },
+  { chat: "a chat with background work stays in", moves: false, background: true },
+  { chat: "a chat with a compaction stays in", moves: false, compacts: true },
+  {
+    chat: "a chat whose conversation is not let go stays in",
+    moves: false,
+    beforeUnload: Effect.never,
+  },
+])("after a changed setting $chat the old process", (row) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const superseded = yield* Deferred.make<void>();
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      const start = Effect.fnUntraced(function* (nativeThreadId: string) {
+        const threadId = ThreadId.make(`thread-provider-session-manager-${nativeThreadId}`);
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId,
+        });
+        return { threadId, providerSessionId, providerThread, runtime };
+      });
+      const idle = yield* start("idle");
+      const busy = yield* start("busy");
+      yield* manager
+        .holdForTurnStart(
+          { providerSessionId, providerThreadId: busy.providerThread.id, runOrdinal: 1 },
+          Effect.never,
+        )
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      if (row.compacts) {
+        const { runtime, providerThread } = idle;
+        yield* runtime.prepareCompaction!({ providerThread, modelSelection });
+      }
+      assert.equal(yield* manager.sessionForTurn(idle), providerSessionId);
+      yield* Deferred.succeed(superseded, undefined);
+      const session = yield* manager.sessionForTurn(idle).pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 seconds");
+      assert.equal((yield* Fiber.join(session)) !== providerSessionId, row.moves);
+      assert.equal(yield* manager.sessionForTurn(busy), providerSessionId);
+      assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, row.moves ? ["idle"] : []);
+      assert.equal((yield* Ref.get(state)).closeCount, 0);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          superseded,
+          hasPendingBackgroundWorkForThread: Effect.succeed(row.background === true),
+          ...(row.beforeUnload && { beforeUnload: row.beforeUnload }),
+          prepareCompaction: () =>
+            Effect.succeed({
+              nativeThreadId: "copy",
+              sourceNativeThreadId: "idle",
+              cutPoint: "cut",
+            }),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("a Stop while a changed setting is applied does not leave the old process running", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const superseded = yield* Deferred.make<void>();
+    const opening = yield* Ref.make(false);
+    const checking = yield* Deferred.make<void>();
+    const checked = yield* Deferred.make<void>();
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-stopped-replacement");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const input = { threadId, providerSessionId, modelSelection, runtimePolicy };
+      yield* manager.open(input);
+      yield* Deferred.succeed(superseded, undefined);
+      yield* TestClock.adjust("1 second");
+      yield* Ref.set(opening, true);
+      const next = yield* manager.open(input).pipe(Effect.forkChild);
+      yield* Deferred.await(checking);
+      const stop = yield* Fiber.interrupt(next).pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(checked, undefined);
+      yield* Fiber.join(stop);
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+      assert.equal((yield* Ref.get(state)).closeCount, 1);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          superseded,
+          // The work ends while the next turn asks for it.
+          hasPendingBackgroundWork: Effect.gen(function* () {
+            if (!(yield* Ref.get(opening))) return true;
+            yield* Deferred.succeed(checking, undefined);
+            yield* Deferred.await(checked);
+            return false;
+          }),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("a changed setting waits for a compaction that is being prepared or is ready", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const superseded = yield* Deferred.make<void>();
+    const preparing = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-kept-compaction");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const input = { threadId, providerSessionId, modelSelection, runtimePolicy };
+      const runtime = yield* manager.open(input);
+      const providerThread = makeProviderThread({ idAllocator, threadId, providerSessionId, now });
+      const compaction = yield* runtime.prepareCompaction!({ providerThread, modelSelection }).pipe(
+        Effect.forkChild,
+      );
+      yield* Deferred.await(preparing);
+      yield* Deferred.succeed(superseded, undefined);
+      assert.strictEqual(yield* manager.open(input), runtime);
+      yield* Deferred.succeed(finish, undefined);
+      const prepared = yield* Fiber.join(compaction);
+      assert.strictEqual(yield* manager.open(input), runtime);
+      yield* runtime.discardPreparedCompaction!(prepared!);
+      assert.notStrictEqual(yield* manager.open(input), runtime);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          superseded,
+          prepareCompaction: () =>
+            Deferred.succeed(preparing, undefined).pipe(
+              Effect.andThen(Deferred.await(finish)),
+              Effect.as({
+                nativeThreadId: "copy",
+                sourceNativeThreadId: "native-thread",
+                cutPoint: "cut",
+              }),
+            ),
+        }),
+      ),
+    );
+  }),
+);
+
+const accountKey = { provider: SecretProviderId.make("personal"), reference: "key" };
+const accountsWithSessions = Effect.fnUntraced(function* (
+  adapter: ProviderAdapter.ProviderAdapter["Service"],
+  secrets: ReadonlyMap<string, string>,
+  configMap: ProviderInstanceConfigMap,
+) {
+  const unused = () => Effect.die("unused in this test");
+  const authState = (instanceId: ProviderInstanceId) => ({
+    instanceId,
+    phase: "idle" as const,
+    flowId: null,
+    authorizationUrl: null,
+    expiresAt: null,
+    message: null,
+  });
+  const driver: AnyProviderDriver = {
+    driverKind: CODEX_DRIVER,
+    metadata: { displayName: "Codex" },
+    configSchema: Schema.Struct({ home: Schema.String }),
+    defaultConfig: () => ({ home: "one" }),
+    create: ({ instanceId, enabled, config }) =>
+      Effect.succeed({
+        instanceId,
+        driverKind: CODEX_DRIVER,
+        displayName: undefined,
+        enabled,
+        continuationIdentity: { driverKind: CODEX_DRIVER, continuationKey: config.home },
+        snapshot: {
+          resolveMaintenance: unused,
+          getSnapshot: unused(),
+          refresh: unused(),
+          streamChanges: Stream.empty,
+          applyUsageLimits: unused,
+        },
+        textGeneration: {} as ProviderInstance["textGeneration"],
+        auth: {
+          credentialBinding: { owner: "provider", key: config.home },
+          start: unused,
+          complete: unused,
+          cancel: unused,
+          logout: (stopSessions) => stopSessions.pipe(Effect.as(authState(instanceId))),
+          subscribe: () => Stream.empty,
+        },
+        orchestrationAdapter: { ...adapter, instanceId },
+      }),
+  };
+  return yield* ProviderInstanceRegistry.makeProviderInstanceRegistry({
+    drivers: [driver],
+    configMap: {},
+  }).pipe(
+    Effect.tap(({ mutator }) => mutator.reconcile(configMap)),
+    Effect.provideService(SecretResolver.SecretResolver, {
+      label: (provider) => Effect.succeed(provider),
+      read: (references) =>
+        Effect.succeed(references.map(({ reference }) => secrets.get(reference))),
+      invalidate: () => Effect.void,
+    }),
+  );
+});
+
+type AccountChange = (accounts: {
+  readonly mutator: ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutatorShape;
+  readonly entry: ProviderInstanceConfig;
+  readonly other: ProviderInstanceConfigMap;
+  readonly instanceId: ProviderInstanceId;
+  readonly secrets: Map<string, string>;
+  readonly signOut: (account: string) => Effect.Effect<unknown, ProviderSetupError>;
+}) => Effect.Effect<unknown, ProviderSetupError>;
+
+it.effect.each<{ what: string; before?: AccountChange; change: AccountChange }>([
+  {
+    what: "switching the account off",
+    change: ({ mutator, entry, other, instanceId }) =>
+      mutator.reconcile({ ...other, [instanceId]: { ...entry, enabled: false } }),
+  },
+  { what: "removing the account", change: ({ mutator, other }) => mutator.reconcile(other) },
+  { what: "signing out", change: ({ signOut }) => signOut("codex") },
+  {
+    what: "signing out of a login its old process still uses",
+    before: ({ mutator, entry, other, instanceId }) =>
+      mutator.reconcile({ ...other, [instanceId]: { ...entry, config: { home: "two" } } }),
+    change: ({ signOut }) => signOut("other"),
+  },
+  {
+    what: "a rotated secret",
+    change: ({ mutator, secrets }) =>
+      Effect.sync(() => secrets.set("key", "new")).pipe(
+        Effect.andThen(mutator.applySecret(accountKey, "new")),
+      ),
+  },
+  ...(["checked", "refreshed"] as const).map(
+    (how): { what: string; before: AccountChange; change: AccountChange } => ({
+      what: `a rotated secret only its old process uses, ${how}`,
+      before: ({ mutator, entry, other, instanceId }) =>
+        mutator.reconcile({
+          ...other,
+          [instanceId]: { ...entry, environment: [{ name: "KEY", value: "x", sensitive: false }] },
+        }),
+      change: ({ mutator, secrets }) =>
+        Effect.sync(() => secrets.set("key", "new")).pipe(
+          Effect.andThen(
+            how === "checked" ? mutator.applySecret(accountKey, "new") : mutator.reloadSecrets(),
+          ),
+        ),
+    }),
+  ),
+])("$what closes the running session", ({ before, change }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const closes = yield* Queue.unbounded<string>();
+    const secrets = new Map([["key", "old"]]);
+    const instanceId = modelSelection.instanceId;
+    const entry: ProviderInstanceConfig = {
+      driver: CODEX_DRIVER,
+      environment: [{ name: "KEY", value: accountKey, sensitive: true }],
+      config: { home: "one" },
+    };
+    const other: ProviderInstanceConfigMap = {
+      [ProviderInstanceId.make("other")]: { driver: CODEX_DRIVER, config: { home: "one" } },
+    };
+    const made =
+      yield* Deferred.make<
+        Effect.Success<ReturnType<typeof ProviderInstanceRegistry.makeProviderInstanceRegistry>>
+      >();
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const { registry, mutator } = yield* Deferred.await(made);
+      const auth = yield* ProviderAuthService.makeWithRelease(manager.release).pipe(
+        Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, registry),
+        Effect.provideService(
+          ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
+          mutator,
+        ),
+      );
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-account");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      yield* manager
+        .holdForTurnStart(
+          {
+            providerSessionId,
+            providerThreadId: makeProviderThread({ idAllocator, threadId, providerSessionId, now })
+              .id,
+            runOrdinal: 1,
+          },
+          Effect.never,
+        )
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      const accounts = {
+        mutator,
+        entry,
+        other,
+        instanceId,
+        secrets,
+        signOut: (account: string) => auth.logout({ instanceId: ProviderInstanceId.make(account) }),
+      };
+      if (before) yield* before(accounts);
+      assert.equal((yield* Ref.get(state)).closeCount, 0);
+      yield* change(accounts);
+      assert.equal(yield* Queue.take(closes), "close");
+      assert.equal((yield* Ref.get(state)).closeCount, 1);
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          unloads: closes,
+          accounts: (adapter) =>
+            accountsWithSessions(adapter, secrets, { ...other, [instanceId]: entry }).pipe(
+              Effect.tap((accounts) => Deferred.succeed(made, accounts)),
+              Effect.map(({ registry }) =>
+                ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+                  get: (id) =>
+                    registry
+                      .getInstance(id)
+                      .pipe(Effect.map((instance) => instance!.orchestrationAdapter)),
+                  list: () => Effect.succeed([]),
+                }),
+              ),
+            ),
         }),
       ),
     );

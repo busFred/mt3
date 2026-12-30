@@ -29,6 +29,7 @@ import { AcpProviderCapabilities } from "@t3tools/provider-acp/server/adapter";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAuthService from "./ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import { makeProviderSession, makeThread } from "../../testkit/PersistenceFixtures.ts";
 
 const instanceId = ProviderInstanceId.make("antigravity-personal");
@@ -106,6 +107,17 @@ function makeInstance({
 }
 
 const nowUtc = DateTime.makeUnsafe(now);
+
+const layerMutator = (
+  stopReplaced: ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutatorShape["stopReplaced"],
+) =>
+  Layer.succeed(ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator, {
+    reconcile: () => Effect.void,
+    reloadSecrets: () => Effect.void,
+    rebuild: () => Effect.void,
+    applySecret: () => Effect.succeed([]),
+    stopReplaced,
+  });
 
 const makeProjectionStoreLayer = () =>
   ProjectionStore.layer.pipe(
@@ -295,9 +307,10 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
   const context = yield* Layer.build(
     Layer.effect(
       ProviderAuthService.ProviderAuthService,
-      ProviderAuthService.makeWithRelease(({ providerSessionId, reason }) =>
+      ProviderAuthService.makeWithRelease(({ providerSessionId, reason, accountChanged }) =>
         Effect.gen(function* () {
           assert.isTrue(gateClosed);
+          assert.isTrue(accountChanged, "the chat says that the account changed");
           actions.push(`stop:${providerSessionId}`);
           if (input.stopError) {
             return yield* new ProviderSessionManager.ProviderSessionReleaseError({
@@ -328,6 +341,7 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
               subscribeChanges: PubSub.subscribe(registryChanges),
             }),
           ),
+          layerMutator(({ key }) => Effect.sync(() => void actions.push(`stop-replaced:${key}`))),
           projectionsLayer,
         ),
       ),
@@ -389,6 +403,7 @@ const makeSubscriptionHarness = Effect.fn("ProviderAuthService.test.makeSubscrip
                 getInstance: () => Effect.sync(() => current),
               }),
             ),
+            layerMutator(() => Effect.void),
             makeProjectionStoreLayer(),
           ),
         ),
@@ -435,6 +450,9 @@ describe("ProviderAuthService", () => {
         assert.deepStrictEqual([...sessions.keys()], [ThreadId.make("unrelated")]);
         assert.isBelow(actions.indexOf("stop:shared"), actions.indexOf("invalidate-shared"));
         assert.isBelow(actions.indexOf("invalidate-shared"), actions.indexOf("native-logout"));
+        const replaced = actions.indexOf("stop-replaced:shared");
+        assert.isAtLeast(replaced, 0);
+        assert.isBelow(replaced, actions.indexOf("native-logout"));
       }),
   );
   it.effect("rejects overlapping changes to a shared sign-in", () =>
