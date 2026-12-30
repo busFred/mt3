@@ -158,6 +158,10 @@ describe("the folder's limits", () => {
         expect([...listing.matchAll(/<D:href>([^<]*)</g)].map(([, href]) => href)).toEqual(
           ["", "a.txt", "inner-link", "sub/"].map((name) => url + name),
         );
+        // Otherwise the file window shows the key as its title.
+        expect(listing.match(/<D:displayname>.*?<\/D:displayname>/g)).toEqual([
+          "<D:displayname>open</D:displayname>",
+        ]);
         for (const path of [
           "../secret.txt",
           "sub/../../secret.txt",
@@ -381,6 +385,26 @@ describe("saving", () => {
           expect(names()).toEqual(["a.txt", "sub"]);
         }),
       ),
+  );
+
+  it.effect("keeps what somebody saved there during an upload", () =>
+    provided(
+      Effect.gen(function* () {
+        const { begin, root, url, at, read, names } = yield* setup;
+        NodeFS.writeFileSync(at("a.txt"), "old");
+        const request = begin("PUT", `${url}a.txt`, { "content-length": "8" });
+        const answered = new Promise<number | undefined>((resolve, reject) =>
+          request.on("response", (response) => resolve(response.statusCode)).on("error", reject),
+        );
+        request.write("half");
+        yield* Effect.promise(() => untilNames(root, (found) => found.some(isPartial)));
+        NodeFS.writeFileSync(at("a.txt"), "saved there");
+        request.end("half");
+        expect(yield* Effect.promise(() => answered)).toBe(412);
+        expect(read(at("a.txt"))).toBe("saved there");
+        expect(names()).toEqual(["a.txt", "sub"]);
+      }),
+    ),
   );
 
   it.effect("removes after a crash the parts it noted, and no other file", () =>

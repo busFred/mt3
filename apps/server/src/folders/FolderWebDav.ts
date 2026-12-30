@@ -55,6 +55,7 @@ const notFound = refusal(404, "Not found");
 const parentMissing = refusal(409, "The folder for it is not there");
 const alreadyThere = refusal(409, "Something with this name is already there");
 const inUse = refusal(423, "The file is protected, or open in another program there");
+const changedThere = refusal(412, "The file changed on the other computer");
 const cutOff = refusal(400, "The upload was cut off");
 const ended = refusal(403, "This address no longer works");
 
@@ -109,6 +110,7 @@ interface Target {
 }
 
 const etagOf = (stat: NodeFS.BigIntStats) => `"${stat.ino}-${stat.size}-${stat.mtimeNs}"`;
+const stampOf = (stat: NodeFS.BigIntStats | null) => (stat === null ? null : etagOf(stat));
 const modeOf = (stat: NodeFS.BigIntStats) => Number(stat.mode & 0o7777n);
 
 const PRIVATE_HEADERS = {
@@ -122,7 +124,12 @@ const PRIVATE_HEADERS = {
 const reply = (status: number, headers: Record<string, string> = {}, statusText?: string) =>
   HttpServerResponse.empty({ status, statusText, headers: { ...PRIVATE_HEADERS, ...headers } });
 
-const describe = (token: string, { stat }: Entry, names: ReadonlyArray<string>) => {
+const describe = (
+  token: string,
+  { stat }: Entry,
+  names: ReadonlyArray<string>,
+  displayName = "",
+) => {
   if (stat === null || !(stat.isDirectory() || stat.isFile())) return "";
   const isFolder = stat.isDirectory();
   const place = names.map((name) => `${encodeURIComponent(name)}/`).join("");
@@ -130,19 +137,23 @@ const describe = (token: string, { stat }: Entry, names: ReadonlyArray<string>) 
   const kind = isFolder
     ? "<D:resourcetype><D:collection/></D:resourcetype>"
     : `<D:resourcetype/><D:getcontentlength>${stat.size}</D:getcontentlength><D:getetag>${etagOf(stat)}</D:getetag>`;
-  return `<D:response><D:href>${href}</D:href><D:propstat><D:prop>${kind}<D:getlastmodified>${stat.mtime.toUTCString()}</D:getlastmodified><D:creationdate>${stat.birthtime.toISOString()}</D:creationdate></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+  // Without a name of its own, the opened folder would show its key as the window's title.
+  const title = displayName
+    .replace(/\p{C}/gu, "")
+    .replace(/[&<>]/g, (character) => `&#${character.charCodeAt(0)};`);
+  const shown = title && `<D:displayname>${title}</D:displayname>`;
+  return `<D:response><D:href>${href}</D:href><D:propstat><D:prop>${shown}${kind}<D:getlastmodified>${stat.mtime.toUTCString()}</D:getlastmodified><D:creationdate>${stat.birthtime.toISOString()}</D:creationdate></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
 };
 
 const checkConditions = Effect.fnUntraced(function* (
   { headers, method }: HttpServerRequest.HttpServerRequest,
   { stat }: Entry,
 ) {
-  const changed = refusal(412, "The file changed on the other computer");
   // Only locks use this one, and there are none here.
-  if (headers.if !== undefined) return yield* changed;
+  if (headers.if !== undefined) return yield* changedThere;
   const etag = stat === null ? undefined : stat.isFile() ? etagOf(stat) : '""';
   if (headers["if-match"] !== undefined && !matchesIfNoneMatch(headers["if-match"], etag)) {
-    return yield* changed;
+    return yield* changedThere;
   }
   if (method !== "GET" && method !== "HEAD" && matchesIfNoneMatch(headers["if-none-match"], etag))
     return yield* refusal(412, alreadyThere.reason);
@@ -271,7 +282,8 @@ const makeHandler = Effect.gen(function* () {
         ),
       { concurrency: LISTING_CONCURRENCY },
     );
-    const entries = describe(folder.token, entry, names) + inside.join("");
+    const own = names.length === 0 ? path.basename(folder.root) || folder.root : undefined;
+    const entries = describe(folder.token, entry, names, own) + inside.join("");
     return HttpServerResponse.text(
       `<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">${entries}</D:multistatus>`,
       { status: 207, contentType: "application/xml; charset=utf-8", headers: PRIVATE_HEADERS },
@@ -394,6 +406,8 @@ const makeHandler = Effect.gen(function* () {
           Effect.gen(function* () {
             const now = yield* check;
             if (now.real !== real) return yield* parentMissing;
+            // Someone there saved it during the upload, and nobody has seen that text here.
+            if (stampOf(now.stat) !== stampOf(stat)) return yield* changedThere;
             yield* io(() => NodeFSP.rename(partial, real));
             return reply(now.stat === null ? 201 : 204, { etag: etagOf(yield* lstat(real)) });
           }),
