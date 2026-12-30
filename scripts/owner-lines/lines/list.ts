@@ -254,14 +254,16 @@ async function checkIndents(desk: Desk) {
   const rows = await main.evaluate(() => {
     const all = [...document.querySelectorAll("[data-app-sidebar] [data-sidebar-row]")];
     const nameOf = (element: Element) => element.getAttribute("data-sidebar-row") ?? "";
+    const isSection = (element: Element) => /^(top:|workspaces$|projects$)/.test(nameOf(element));
     const depth = (element: Element): number => {
+      if (isSection(element)) return 0;
       const parent = element.getAttribute("data-sidebar-parent");
       const above = all.find((each) => nameOf(each) === parent);
-      return above === undefined ? 0 : depth(above) + 1;
+      return above === undefined ? 1 : depth(above) + 1;
     };
     return all.flatMap((element) => {
       const name = nameOf(element);
-      if (/^(top:|shelf:|workspace)/.test(name)) return [];
+      if (/^(shelf:|workspace:)/.test(name)) return [];
       const own = element.hasAttribute("aria-expanded")
         ? element.querySelector("svg.lucide")
         : [
@@ -275,7 +277,7 @@ async function checkIndents(desk: Desk) {
         each.endsWith(":settled"),
       );
       return arrow === undefined
-        ? title === undefined || at === 0
+        ? title === undefined || at < 2
           ? []
           : [{ kind: "name", depth: at, x: title.x, text, settled }]
         : [{ kind: "arrow", depth: at, x: arrow.x + arrow.width / 2, text, settled }];
@@ -346,7 +348,7 @@ const statusDots = (page: Page) =>
       const { width } = element.getBoundingClientRect();
       const inTab = element.closest("[data-chat-pane-tab]") !== null;
       const owner = element.closest(
-        "[data-chat-pane-tab], [data-workspace], [data-project-folder], [data-sidebar-row]",
+        "[data-chat-pane-tab], [data-workspace], [data-project-folder], [data-sidebar-row], [data-testid='sidebar-project-folder']",
       );
       if (width === 0 || owner === null) return [];
       let opacity = 1;
@@ -361,7 +363,7 @@ const statusDots = (page: Page) =>
             ? "tab"
             : owner.hasAttribute("data-workspace")
               ? "workspace"
-              : owner.hasAttribute("data-project-folder")
+              : owner.matches("[data-project-folder], [data-testid='sidebar-project-folder']")
                 ? "project"
                 : "row",
           of: (owner.textContent ?? "").slice(0, 40),

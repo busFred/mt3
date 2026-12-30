@@ -1648,11 +1648,11 @@ grep -n 'SidebarDot dot={rowDot}' apps/web/src/components/sidebar/SidebarProject
 ```
 
 **2026-12-29: a session's title bar has the gray of the row of buttons above the message box**
-(`sidebar-divider-ground`), so it is apart from the chat; its text and buttons take the ink made for that
+(`tool-row-ground`), so it is apart from the chat; its text and buttons take the ink made for that
 ground. Expect one line:
 
 ```bash
-grep -n 'vscodeLayout ? "sidebar-divider-ground' apps/web/src/components/ChatView.tsx
+grep -n 'vscodeLayout ? "tool-row-ground' apps/web/src/components/ChatView.tsx
 ```
 
 **2026-12-29: what only the owner can do is a yellow bar on the message box,** "Your turn" with one sentence, on

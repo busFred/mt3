@@ -106,7 +106,11 @@ async function checkChatInPlace(desk: Desk) {
   await main.keyboard.press("Enter");
   const working = desk.tab("long-2").locator('[data-status-dot="working"]');
   await desk.selectTab("long-1");
-  await working.waitFor({ timeout: AGENT_LIMIT });
+  await working.waitFor({ timeout: AGENT_LIMIT }).catch(async (cause: unknown) => {
+    // The picture then shows what became of the message.
+    await desk.selectTab("long-2");
+    throw cause;
+  });
   for (const name of ["long-3", "long-1", "long-3"]) {
     await desk.selectTab(name);
     await expectInPlace(
