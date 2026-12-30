@@ -121,7 +121,7 @@ Traps that have broken multiple adapters:
   ([`canDrain`](../../apps/server/src/provider/ProviderInstanceRegistry.ts)). So for a while two
   instances of one account run side by side, and a driver may not clean up what the other uses. A
   thread stays in the old process only while it has work there: a turn, background work or a
-  compaction. Threads that share one process each decide this for themselves: `sessionForTurn` moves
+  compaction, also in a conversation that a fresh start left behind. Threads that share one process each decide this for themselves: `sessionForTurn` moves
   the others to one new session, under its own id, and only after the old process let go of the
   conversation, because no conversation may have two writers. If it does not let go, the thread
   stays. An adapter that cannot name the thread of its background work keeps all attached threads.

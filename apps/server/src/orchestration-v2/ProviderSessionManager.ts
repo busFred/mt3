@@ -428,6 +428,8 @@ interface LiveSessionEntry {
   readonly readyCompactions: Ref.Ref<ReadonlyMap<string, ProviderThreadId>>;
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
+  /** Completes once the process and everything else in the scope ended. */
+  readonly closed: Deferred.Deferred<void>;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
   readonly openGeneration: number;
   readonly requestIdleRelease: Deferred.Deferred<void> | undefined;
@@ -1901,6 +1903,20 @@ export const layerWithOptions = (
             ),
           );
 
+      /** Sessions that left the live map while their process still ends. */
+      const closing = new Map<string, LiveSessionEntry>();
+      // A new process must not take over conversations the old one can still write.
+      const awaitClosing = Effect.fnUntraced(function* (providerSessionId: ProviderSessionId) {
+        const entry = closing.get(sessionKey(providerSessionId));
+        if (entry === undefined) return;
+        yield* Deferred.await(entry.closed).pipe(
+          Effect.timeoutOption(RELEASE_SCOPE_CLOSE_TIMEOUT_MS),
+        );
+        if (closing.get(sessionKey(providerSessionId)) === entry) {
+          closing.delete(sessionKey(providerSessionId));
+        }
+      });
+
       // A request the event pump is persisting for this runtime lands before
       // the cutoff, and once the entry is gone the pump persists no more for
       // it.
@@ -1949,6 +1965,7 @@ export const layerWithOptions = (
                 }
                 const updated = new Map(current);
                 updated.delete(key);
+                closing.set(key, existing);
                 return ["removed", updated] as const;
               }),
               DateTime.now,
@@ -2066,6 +2083,8 @@ export const layerWithOptions = (
                     providerSessionId: input.providerSessionId,
                     reason: input.reason,
                   });
+                  const key = sessionKey(input.providerSessionId);
+                  if (closing.get(key) === entry) closing.delete(key);
                   const records = {
                     entry,
                     reason: input.reason,
@@ -4163,6 +4182,7 @@ export const layerWithOptions = (
                 // Released before the hold: open a fresh session instead.
               }
 
+              yield* awaitClosing(input.providerSessionId);
               const adapter = yield* lookupAdapter(target);
               yield* checkDriver(target, adapter.driver);
               const prepared = yield* prepareMcpSession(
@@ -4298,6 +4318,7 @@ export const layerWithOptions = (
                 readyCompactions,
                 requestEventPermit: yield* Semaphore.make(1),
                 scope: sessionScope,
+                closed: sessionClosed,
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 requestIdleRelease,
                 superseded,
@@ -4712,7 +4733,8 @@ export const layerWithOptions = (
         sessionForTurn: Effect.fn("ProviderSessionManager.sessionForTurn")(function* (input) {
           const key = sessionKey(input.providerSessionId);
           const entry = (yield* Ref.get(sessions)).get(key);
-          const { providerThread, threadId } = input;
+          const { threadId } = input;
+          if (entry === undefined) yield* awaitClosing(input.providerSessionId);
           const isLive = (id: ProviderSessionId) =>
             Effect.map(Ref.get(sessions), (current) => current.has(sessionKey(id)));
           const successorId = successors.get(key);
@@ -4730,14 +4752,34 @@ export const layerWithOptions = (
           ) {
             return input.providerSessionId;
           }
+          // Leaving unloads every conversation of the thread, also one a fresh start left behind.
+          const conversations = yield* projectionStore
+            .getThreadRecords(threadId, ["providerThreads"])
+            .pipe(
+              Effect.map(({ providerThreads }) =>
+                providerThreads.filter(
+                  (thread) =>
+                    thread.id !== input.providerThread.id &&
+                    thread.providerSessionId === input.providerSessionId,
+                ),
+              ),
+              Effect.map((others) => [input.providerThread, ...others]),
+              Effect.option,
+            );
+          // Unknown work stays, so it is not cut.
+          if (Option.isNone(conversations)) return input.providerSessionId;
+          const compacting = yield* compactingThreads(entry);
           const probe = entry.runtime.hasPendingBackgroundWorkForThread;
           const hasOwnWork =
-            hasBusyTurn(entry, providerThread.id) ||
-            (yield* compactingThreads(entry)).includes(providerThread.id) ||
+            conversations.value.some(
+              ({ id }) => hasBusyTurn(entry, id) || compacting.includes(id),
+            ) ||
             (probe === undefined
               ? entry.attachedThreadIds.has(threadId) && (yield* hasRetainedWork(entry))
-              : yield* probe(providerThread, { includeSubagents: true }).pipe(
-                  // Unknown work stays, so it is not cut.
+              : yield* Effect.findFirst(conversations.value, (conversation) =>
+                  probe(conversation, { includeSubagents: true }),
+                ).pipe(
+                  Effect.map(Option.isSome),
                   Effect.catchCause(() => Effect.succeed(true)),
                 ));
           if (hasOwnWork) return input.providerSessionId;
@@ -4757,7 +4799,7 @@ export const layerWithOptions = (
                 manager.detach({
                   providerSessionId: input.providerSessionId,
                   threadId,
-                  handoffProviderThread: providerThread,
+                  handoffProviderThread: input.providerThread,
                 }),
               ),
               // A second process must not take a conversation the old one may still write.

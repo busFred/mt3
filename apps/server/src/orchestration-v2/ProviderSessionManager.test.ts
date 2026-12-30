@@ -1576,12 +1576,17 @@ it.effect("a changed setting waits for background work, and turns started meanwh
 it.effect.each<{
   readonly chat: string;
   readonly moves: boolean;
-  readonly background?: boolean;
+  readonly background?: "own" | "earlier";
   readonly compacts?: boolean;
   readonly beforeUnload?: Effect.Effect<void>;
 }>([
   { chat: "a chat without running work leaves", moves: true },
-  { chat: "a chat with background work stays in", moves: false, background: true },
+  { chat: "a chat with background work stays in", moves: false, background: "own" },
+  {
+    chat: "a chat whose earlier conversation has background work stays in",
+    moves: false,
+    background: "earlier",
+  },
   { chat: "a chat with a compaction stays in", moves: false, compacts: true },
   {
     chat: "a chat whose conversation is not let go stays in",
@@ -1622,6 +1627,26 @@ it.effect.each<{
       });
       const idle = yield* start("idle");
       const busy = yield* start("busy");
+      // A fresh start left this conversation of the same chat behind.
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId: idle.threadId }),
+            type: "provider-thread.updated",
+            threadId: idle.threadId,
+            driver: CODEX_DRIVER,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: makeProviderThread({
+              idAllocator,
+              threadId: idle.threadId,
+              providerSessionId,
+              now,
+              nativeThreadId: "earlier",
+            }),
+          },
+        ],
+      });
       yield* manager
         .holdForTurnStart(
           { providerSessionId, providerThreadId: busy.providerThread.id, runOrdinal: 1 },
@@ -1638,7 +1663,10 @@ it.effect.each<{
       yield* TestClock.adjust("10 seconds");
       assert.equal((yield* Fiber.join(session)) !== providerSessionId, row.moves);
       assert.equal(yield* manager.sessionForTurn(busy), providerSessionId);
-      assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, row.moves ? ["idle"] : []);
+      assert.deepEqual(
+        (yield* Ref.get(state)).unloadedNativeThreadIds,
+        row.moves ? ["idle", "earlier"] : [],
+      );
       assert.equal((yield* Ref.get(state)).closeCount, 0);
     }).pipe(
       Effect.provide(
@@ -1646,7 +1674,12 @@ it.effect.each<{
           state,
           idleTimeoutMs: 60_000,
           superseded,
-          hasPendingBackgroundWorkForThread: Effect.succeed(row.background === true),
+          runtime: {
+            hasPendingBackgroundWorkForThread: ({ nativeThreadRef }) =>
+              Effect.succeed(
+                nativeThreadRef?.nativeId === (row.background === "own" ? "idle" : row.background),
+              ),
+          },
           ...(row.beforeUnload && { beforeUnload: row.beforeUnload }),
           prepareCompaction: () =>
             Effect.succeed({
@@ -1654,6 +1687,84 @@ it.effect.each<{
               sourceNativeThreadId: "idle",
               cutPoint: "cut",
             }),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("a new process waits until the old one of its session or chat has closed", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const superseded = yield* Deferred.make<void>();
+    const scopeCloseReached = yield* Deferred.make<void>();
+    const scopeCloseGate = yield* Deferred.make<void>();
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      const start = Effect.fnUntraced(function* (nativeThreadId: string) {
+        const threadId = ThreadId.make(`thread-provider-session-manager-${nativeThreadId}`);
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const input = { threadId, providerSessionId, modelSelection, runtimePolicy };
+        yield* manager.open(input);
+        const providerThread = makeProviderThread({ ...input, idAllocator, now, nativeThreadId });
+        return { ...input, providerThread };
+      });
+      const idle = yield* start("idle");
+      const busy = yield* start("busy");
+      const turnEnds = yield* Deferred.make<void>();
+      const turn = yield* manager
+        .holdForTurnStart(
+          { providerSessionId, providerThreadId: busy.providerThread.id, runOrdinal: 1 },
+          Deferred.await(turnEnds),
+        )
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(superseded, undefined);
+      yield* TestClock.adjust("1 second");
+      const next = yield* manager.sessionForTurn(idle);
+      yield* manager.open({ ...idle, providerSessionId: next });
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+
+      yield* Deferred.succeed(turnEnds, undefined);
+      yield* Fiber.join(turn);
+      yield* Deferred.await(scopeCloseReached);
+      const moving = yield* manager.sessionForTurn(busy).pipe(Effect.forkChild);
+      const reopening = yield* manager.open(idle).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      assert.isUndefined(moving.pollUnsafe());
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+
+      yield* Deferred.succeed(scopeCloseGate, undefined);
+      assert.equal(yield* Fiber.join(moving), next);
+      yield* Fiber.join(reopening);
+      assert.equal((yield* Ref.get(state)).openCount, 3);
+    }).pipe(
+      Effect.ensuring(Deferred.succeed(scopeCloseGate, undefined)),
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          // Only the first process has the old setting.
+          accounts: (adapter) =>
+            Effect.succeed({
+              get: () =>
+                Effect.map(Ref.get(state), ({ openCount }) => ({
+                  ...adapter,
+                  superseded: openCount === 0 ? Deferred.await(superseded) : Effect.never,
+                })),
+              list: () => Effect.succeed([]),
+            }),
+          hangSessionScopeClose: true,
+          scopeCloseReached,
+          scopeCloseGate,
+          hasPendingBackgroundWorkForThread: Effect.succeed(false),
         }),
       ),
     );
