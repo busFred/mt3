@@ -8,7 +8,7 @@ import { FigureAnswerContext } from "./figureContexts";
 import { TimelineRowActivityCtx, TimelineRowCtx } from "./timelineRowContext";
 
 /** Sends the agent what is wrong with the figures of its last answer, instead of with the next message. */
-function AskToFixButton() {
+function AskToFixButton({ problemOf }: { problemOf: (() => string) | undefined }) {
   const gt = useGT();
   const answer = use(FigureAnswerContext);
   const timeline = use(TimelineRowCtx);
@@ -26,10 +26,12 @@ function AskToFixButton() {
       onClick={() => {
         setIsAsked(true);
         const note = figureProblemsNote(figureProblems(answer.text));
-        send(`${note}\n\nPlease write it again.`).catch(() => {
-          setIsAsked(false);
-          toastManager.add({ type: "error", title: gt`Could not send the message` });
-        });
+        send(`${[problemOf?.(), note].filter(Boolean).join("\n")}\n\nPlease write it again.`).catch(
+          () => {
+            setIsAsked(false);
+            toastManager.add({ type: "error", title: gt`Could not send the message` });
+          },
+        );
       }}
     >
       {isAsked ? <T>Asked</T> : <T>Ask to fix</T>}
@@ -37,14 +39,21 @@ function AskToFixButton() {
   );
 }
 
-export function FigureNote({ children }: { children: ReactNode }) {
+export function FigureNote({
+  children,
+  problemOf,
+}: {
+  children: ReactNode;
+  /** What the text alone does not tell, as with a file that is not there; read when it is sent. */
+  problemOf?: () => string;
+}) {
   return (
     <div
       data-thread-find-ignore
       className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground select-none"
     >
       <span className="min-w-0">{children}</span>
-      <AskToFixButton />
+      <AskToFixButton problemOf={problemOf} />
     </div>
   );
 }

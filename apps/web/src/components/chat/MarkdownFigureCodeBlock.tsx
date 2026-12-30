@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 
 import { loadOptionalChunk } from "../../lib/chunkReloadGuard";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
+import type { FigurePlace } from "./figureFiles";
 
 const FigureBlock = lazy(() => loadOptionalChunk(() => import("./FigureBlock")));
 
@@ -12,9 +13,11 @@ export const mayHoldFigure = (text: string) => /(?:```|~~~)[ \t]*figure/i.test(t
 export function MarkdownFigureCodeBlock({
   code,
   copyMarkdown,
+  environmentId,
+  folder,
   isStreaming,
   children,
-}: {
+}: FigurePlace & {
   code: string;
   /** What a selection that holds the drawn figure copies. */
   copyMarkdown: string;
@@ -35,7 +38,13 @@ export function MarkdownFigureCodeBlock({
       ) : (
         <RenderErrorBoundary resetKeys={[code]} fallback={children}>
           <Suspense fallback={text}>
-            <FigureBlock source={code} copyMarkdown={copyMarkdown}>
+            <FigureBlock
+              source={code}
+              copyMarkdown={copyMarkdown}
+              environmentId={environmentId}
+              folder={folder}
+              waiting={text}
+            >
               {children}
             </FigureBlock>
           </Suspense>

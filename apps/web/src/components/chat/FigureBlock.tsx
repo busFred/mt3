@@ -1,22 +1,34 @@
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { type Figure, type PlotFigure, readFigure } from "@t3tools/shared/figure";
+import {
+  type Figure,
+  FIGURE_COLORS,
+  type FigureColors,
+  figureProblemsNote,
+  type PlotFigure,
+  readFigure,
+} from "@t3tools/shared/figure";
 import {
   drawFigure,
+  drawReading,
+  FIGURE_FONT,
+  type FigureArea,
+  figureColorsOf,
   type FigureElement,
   figureLatex,
   figureReading,
-  figureTable,
+  figureTables,
 } from "@t3tools/shared/figureDrawing";
 import {
   serializeTableElementToHtml,
   serializeTableElementToMarkdown,
 } from "@t3tools/shared/markdownClipboard";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, CopyIcon, Maximize2Icon, QuoteIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CopyIcon, Maximize2Icon, QuoteIcon } from "lucide-react";
 import {
   type ComponentProps,
   createElement,
+  Fragment,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -33,9 +45,11 @@ import { captureFigureCitation } from "../../lib/assistantTextSelection";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { FigureNote } from "./FigureNotes";
 import { CardCiteContext } from "./figureContexts";
+import { type FigurePlace, useFigureFiles } from "./figureFiles";
 import { figurePng, measureFigureText } from "./figurePicture";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { findRevealRef, MarkdownFindContext } from "./markdownFindContext";
@@ -44,36 +58,67 @@ import { useTimelineRowState } from "./timelineRowState";
 
 type View = "figure" | "table" | "latex";
 const NO_NAMES: ReadonlyArray<string> = [];
+const isFollowed = (figure: Figure): figure is PlotFigure =>
+  figure.kind === "lines" || figure.kind === "bars";
 
 /** A figure as the agent wrote it, drawn anew for each width. */
 export default function FigureBlock({
   source,
   copyMarkdown,
+  environmentId,
+  folder,
+  waiting,
   children,
-}: {
+}: FigurePlace & {
   source: string;
   copyMarkdown: string;
+  /** Shown while a file is read. */
+  waiting: ReactNode;
   /** The code, shown when it is refused. */
   children: ReactNode;
 }) {
-  const figure = readFigure(source);
+  const written = readFigure(source);
+  const fileOf = useFigureFiles(
+    { environmentId, folder },
+    written.kind === "waiting" ? written.files : NO_NAMES,
+  );
+  const figure = written.kind === "waiting" ? readFigure(source, fileOf) : written;
+  const noteRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useTimelineRowState<View>(`figure-view:${source}`, "figure");
   const [hidden, setHidden] = useTimelineRowState(`figure-hidden:${source}`, NO_NAMES);
+  const [colors, setColors] = useTimelineRowState<FigureColors | null>(
+    `figure-colors:${source}`,
+    null,
+  );
   const [large, setLarge] = useState<number | null>(null);
+  if (figure.kind === "waiting") return waiting;
   if (figure.kind === "refused") {
     return (
-      <>
+      <div ref={noteRef}>
         {children}
-        <FigureNote>
+        <FigureNote
+          {...(written.kind === "refused"
+            ? {}
+            : {
+                problemOf: () =>
+                  figureProblemsNote([
+                    {
+                      figure: figureNumber(noteRef.current),
+                      kind: "refused",
+                      reason: figure.reason,
+                    },
+                  ]),
+              })}
+        >
           <T>
             Not drawn: <Var>{figure.reason}</Var>
           </T>
         </FigureNote>
-      </>
+      </div>
     );
   }
-  const shared = { figure, view, setView, hidden: new Set(hidden), setHidden };
+  const shared = { figure, view, setView, hidden: new Set(hidden), setHidden, colors, setColors };
   return (
     <div
       ref={rootRef}
@@ -129,6 +174,8 @@ function FigureSheet({
   setView,
   hidden,
   setHidden,
+  colors,
+  setColors,
   number,
   numberOf,
   onOpenLarge,
@@ -139,6 +186,9 @@ function FigureSheet({
   setView: (view: View) => void;
   hidden: ReadonlySet<string>;
   setHidden: (names: ReadonlyArray<string>) => void;
+  /** What the reader chose for the maps; null leaves them as the figure starts. */
+  colors: FigureColors | null;
+  setColors: (colors: FigureColors) => void;
   /** Null where the page counts. */
   number: number | null;
   numberOf: () => number;
@@ -175,6 +225,7 @@ function FigureSheet({
           hidden,
           at,
           focus: focus !== null && hidden.has(focus) ? null : focus,
+          colors,
           ...(isLarge ? { maxHeight: 420 } : {}),
         });
   const toggle = (name: string) =>
@@ -183,6 +234,8 @@ function FigureSheet({
   const actions = (
     <FigureActions
       figure={figure}
+      colors={colors}
+      setColors={setColors}
       view={shown}
       hidden={hidden}
       width={frame?.width ?? 0}
@@ -228,11 +281,11 @@ function FigureSheet({
       <div ref={measureFrame} className="w-full">
         {shown === "table" ? (
           <div data-figure-letters="" className="overflow-x-auto">
-            <FigureTable figure={figure} />
+            <FigureTables figure={figure} />
           </div>
         ) : shown === "latex" && !isWork ? (
           <pre className="overflow-auto text-xs select-text">
-            <code>{figureLatex(figure)}</code>
+            <code>{figureLatex(figure, colors)}</code>
           </pre>
         ) : (
           <>
@@ -243,7 +296,10 @@ function FigureSheet({
                 data-thread-find-ignore
               >
                 {toReact(drawing.svg, "svg", { "aria-hidden": true, className: "block" })}
-                {drawing.plot && !isWork ? (
+                {drawing.areas.length > 0 ? (
+                  <ReadingAreas drawing={drawing} sansFont={frame?.sansFont ?? ""} />
+                ) : null}
+                {drawing.plot && isFollowed(figure) ? (
                   <PlotArea
                     figure={figure}
                     plot={drawing.plot}
@@ -267,11 +323,11 @@ function FigureSheet({
               </div>
             ) : null}
             <div className="sr-only" data-thread-find-ignore>
-              <FigureTable figure={figure} />
+              <FigureTables figure={figure} />
             </div>
             {searching ? (
               <div ref={showTable} hidden aria-hidden>
-                <FigureTable figure={figure} />
+                <FigureTables figure={figure} />
               </div>
             ) : null}
           </>
@@ -363,8 +419,116 @@ function PlotArea({
   );
 }
 
-function FigureTable({ figure }: { figure: Figure }) {
-  const [head = [], ...rows] = figureTable(figure);
+/** A box with the values beside the mouse, a finger or the place the arrow keys reached. */
+function ReadingAreas({
+  drawing,
+  sansFont,
+}: {
+  drawing: ReturnType<typeof drawFigure>;
+  sansFont: string;
+}) {
+  const [at, setAt] = useState<{ area: number; index: number } | null>(null);
+  const area = at === null ? undefined : drawing.areas[at.area];
+  const reading = area && at && at.index < area.count ? area.reading(at.index) : null;
+  return (
+    <>
+      {drawing.areas.map((one, index) => (
+        <ReadingArea
+          key={one.name}
+          area={one}
+          at={at?.area === index && at.index < one.count ? at.index : null}
+          setAt={(next) => setAt(next === null ? null : { area: index, index: next })}
+        />
+      ))}
+      {reading ? (
+        <svg
+          aria-hidden
+          data-figure-reading=""
+          className="pointer-events-none absolute inset-0 overflow-visible"
+          width={drawing.width}
+          height={drawing.height}
+          fontFamily={FIGURE_FONT}
+          fontSize={13}
+        >
+          {toReact(drawReading(reading, drawing, measureFigureText(sansFont)), "reading")}
+        </svg>
+      ) : null}
+    </>
+  );
+}
+
+function ReadingArea({
+  area,
+  at,
+  setAt,
+}: {
+  area: FigureArea;
+  at: number | null;
+  setAt: (at: number | null) => void;
+}) {
+  const gt = useGT();
+  const { stride } = area;
+  const last = area.count - 1;
+  const follow = (event: PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    // The page can be zoomed: the box on the screen is then not the size it was drawn for.
+    setAt(
+      area.nearest(
+        area.left + ((event.clientX - box.left) / box.width) * area.width,
+        area.top + ((event.clientY - box.top) / box.height) * area.height,
+      ),
+    );
+  };
+  const move = (event: KeyboardEvent) => {
+    const steps: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ...(stride > 0 ? { ArrowUp: -stride, ArrowDown: stride } : {}),
+    };
+    const step = steps[event.key];
+    if (step !== undefined) {
+      const next = (at ?? 0) + (at === null ? 0 : step);
+      if (next >= 0 && next <= last) setAt(next);
+    } else if (event.key === "Home") setAt(0);
+    else if (event.key === "End") setAt(last);
+    else if (event.key === "Escape" && at !== null) setAt(null);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const { title, lines } = area.reading(at ?? 0);
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label={area.name || gt`Values`}
+      aria-valuemin={1}
+      aria-valuemax={area.count}
+      aria-valuenow={(at ?? 0) + 1}
+      aria-valuetext={[title, ...lines].filter((line) => line !== "").join(", ")}
+      className="absolute -outline-offset-2 focus-visible:outline-2"
+      style={{ left: area.left, top: area.top, width: area.width, height: area.height }}
+      onPointerDown={follow}
+      onPointerMove={follow}
+      onPointerLeave={() => setAt(null)}
+      onBlur={() => setAt(null)}
+      onKeyDown={move}
+    />
+  );
+}
+
+function FigureTables({ figure }: { figure: Figure }) {
+  const tables = figureTables(figure);
+  return tables.map(({ title, rows }) => (
+    <Fragment key={title}>
+      {title === "" ? null : <div className="mt-2 mb-1">{title}</div>}
+      <FigureTable rows={rows} />
+    </Fragment>
+  ));
+}
+
+function FigureTable({ rows: all }: { rows: ReadonlyArray<ReadonlyArray<string>> }) {
+  const [head = [], ...rows] = all;
   /* oxlint-disable react/no-array-index-key -- a changed source is read again as a whole */
   return (
     <table>
@@ -431,8 +595,51 @@ function ActionButton({
   );
 }
 
+function ColorsMenu({
+  colors,
+  setColors,
+}: {
+  colors: FigureColors;
+  setColors: (colors: FigureColors) => void;
+}) {
+  const gt = useGT();
+  const names: Record<FigureColors, string> = {
+    blue: gt({ context: "colors of a map" })`Blue`,
+    viridis: "Viridis",
+    gray: gt({ context: "colors of a map" })`Gray`,
+    "blue to red": gt({ context: "colors of a map" })`Blue to red`,
+  };
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt`Colors: ${{ name: names[colors] }}`}
+            className="inline-flex h-6 cursor-pointer items-center gap-1 px-1.5 text-xs -outline-offset-2 focus-visible:outline-2 [&_svg]:size-3"
+          />
+        }
+      >
+        {names[colors]}
+        <ChevronDownIcon />
+      </MenuTrigger>
+      <MenuPopup align="end" width="content">
+        <MenuRadioGroup value={colors} onValueChange={(value: FigureColors) => setColors(value)}>
+          {FIGURE_COLORS.map((value) => (
+            <MenuRadioItem key={value} value={value} closeOnClick>
+              {names[value]}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 function FigureActions({
   figure,
+  colors,
+  setColors,
   view,
   hidden,
   width,
@@ -440,6 +647,8 @@ function FigureActions({
   onOpenLarge,
 }: {
   figure: Figure;
+  colors: FigureColors | null;
+  setColors: (colors: FigureColors) => void;
   view: View;
   hidden: ReadonlySet<string>;
   width: number;
@@ -447,6 +656,7 @@ function FigureActions({
   onOpenLarge: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const startColors = figureColorsOf(figure);
   const timeline = use(TimelineRowCtx);
   const cite = use(CardCiteContext) ?? timeline?.onCiteAssistantText;
   const { copyToClipboard, copyPngToClipboard, isCopied } = useCopyToClipboard<View>({
@@ -463,11 +673,25 @@ function FigureActions({
         : gt`Copy picture`;
 
   const copyTable = (sheet: Element) => {
-    const table = sheet.querySelector("table");
-    if (!table) return;
-    copyToClipboard(serializeTableElementToMarkdown(table), "table", {
-      "text/html": `<meta charset="utf-8">${serializeTableElementToHtml(table)}`,
-    });
+    const shown = [...sheet.querySelectorAll("table")];
+    const tables = shown.filter((table) => !table.closest("[hidden]"));
+    const titles = figureTables(figure).map(({ title }) => title);
+    const all = tables.map((table, index) => ({
+      table,
+      title: tables.length > 1 ? (titles[index] ?? "") : "",
+    }));
+    if (all.length === 0) return;
+    copyToClipboard(
+      all
+        .map(({ table, title }) =>
+          [...(title === "" ? [] : [title]), serializeTableElementToMarkdown(table)].join("\n\n"),
+        )
+        .join("\n\n"),
+      "table",
+      {
+        "text/html": `<meta charset="utf-8">${all.map(({ table }) => serializeTableElementToHtml(table)).join("<br>")}`,
+      },
+    );
   };
   const copy = (event: MouseEvent<HTMLButtonElement>) => {
     const sheet = event.currentTarget.closest("[data-figure-sheet]");
@@ -475,10 +699,14 @@ function FigureActions({
     // Plain http from another computer has no clipboard for pictures; the numbers always copy.
     const canCopyPicture =
       typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
-    if (view === "latex" && figure.kind !== "work") copyToClipboard(figureLatex(figure), "latex");
+    if (view === "latex" && figure.kind !== "work")
+      copyToClipboard(figureLatex(figure, colors), "latex");
     else if (view === "table" || !canCopyPicture) copyTable(sheet);
     else
-      copyPngToClipboard(() => figurePng(figure, { width, number: numberOf(), hidden }), "figure");
+      copyPngToClipboard(
+        () => figurePng(figure, { width, number: numberOf(), hidden, colors }),
+        "figure",
+      );
   };
   const citeFigure = (event: MouseEvent<HTMLButtonElement>) => {
     const root = event.currentTarget.closest<HTMLElement>("[data-markdown-figure]");
@@ -508,6 +736,9 @@ function FigureActions({
   };
   return (
     <div className="flex" role="toolbar" aria-label={gt`Figure actions`}>
+      {startColors !== null && view !== "table" ? (
+        <ColorsMenu colors={colors ?? startColors} setColors={setColors} />
+      ) : null}
       {cite && onOpenLarge ? (
         <ActionButton
           label={gt({ context: "verb, button that quotes the selected text" })`Cite`}

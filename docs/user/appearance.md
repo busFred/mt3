@@ -163,11 +163,12 @@ T3 Code can draw LaTeX algorithms as a paper prints them: a title between rules,
 
 ## Figures
 
-Agents can hand over numbers, and T3 Code draws them as a plain figure like in a paper: lines, bars, or a list of the work with its state. It is on by default. Turn it off in **Settings → Look → Chat → Figures and updates**, for web and desktop.
+Agents can hand over numbers, and T3 Code draws them as a plain figure like in a paper: lines, bars, points, a histogram, boxes, a map, or a list of the work with its state. One figure can hold several of them as (a), (b), (c). It is on by default. Turn it off in **Settings → Look → Chat → Figures and updates**, for web and desktop.
 
 - Rest the mouse on a figure to read the values at that place. Click a name to hide or show it. With the keyboard, move to the figure and use the arrow keys.
 - **Table** and **LaTeX** above the figure show its numbers and its code for a paper (`pgfplots`). **Copy** takes what is shown: a picture, the table or the LaTeX.
 - **Cite** puts the figure into your message. The agent gets its numbers, and which names you had hidden.
+- A map starts in blue. Pick other colors at its top right: Viridis, Gray, or Blue to red. Copies keep your choice.
 - A hollow mark or a dashed bar is an estimate. A gap in a line is a missing value.
 - When something is missing, such as the name of the axis, you see the text with the reason. The agent hears of it with your next message; **Ask to fix** tells it now.
 - Works in messages, question cards and the preview of Markdown files. The phone app shows the numbers as text.
@@ -191,7 +192,30 @@ After: reads only what is on screen
 
 - The first paragraph is the caption. Table columns are two or more spaces apart, or split by a tab or `|`. The first column stands along the bottom.
 - `-` is a missing value and `~` marks an estimate. A range is written `4.5 (4.2-4.7)` or `4.5 ± 0.2`.
-- `Kind` is `lines`, `bars` or `work`. A work list has the columns Work, State, Done and Since.
+- `Kind` is `lines`, `bars`, `points`, `histogram`, `boxes`, `map` or `work`. A work list has the columns Work, State, Done and Since.
+- For `histogram` and `boxes`, a column is a method and a row is a run, numbered in the first column. T3 Code counts the bars and finds the middle half for you.
+- `Log: x and y` gives steps of ten, `Ranges: band` a pale band, and `Goal: 0.01` a dashed line.
+- `File: numbers.csv` takes the table from a `.csv`, `.tsv` or `.txt` file of at most 1 MB, on the computer of the session.
+- Several plots in one figure start with `(a) Title`, `(b) Title` and so on, each with its own table or file and settings.
+
+A map, with lines of equal value and two marked places (column, then row):
+
+````markdown
+```figure
+Level of each pixel.
+
+Kind: map
+Axis: Level (share of full)
+File: level.csv
+Rows: Pixel row, 32 to 0
+Columns: Pixel column
+Contours: 0.2, 0.5
+Mark Test 1: 10 21, 23 11
+```
+````
+
+- The file has one line for each row of the map, the top one first, at most 512 by 512. `32 to 0` numbers the rows from the bottom. An empty cell is hatched.
+- `Colors: gray` sets the colors a map starts with.
 
 ## Updates
 

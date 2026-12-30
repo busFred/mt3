@@ -26,6 +26,8 @@ Compared with official T3 Code 0.1.18.
 | **Tray icon**             | Shows what waits, by workspace.                                                                                                                                                                         |
 | **Settings**              | A window of its own, with search, and with a value of its own for a project or a computer where you want one.                                                                                           |
 
+Every single change, one line each: [What mt3 adds to T3 Code and changes in it](docs/user/mt3-changes.md).
+
 Most of this belongs to the VS Code-like layout. Switch it on in **Settings → Advanced → Experiments → Layout**.
 
 ## What it looks like

@@ -2363,6 +2363,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
       previewMarkdownFences,
       pseudocodeEnabled,
       figuresEnabled,
+      environmentId,
+      cwd,
+      imageBaseDir,
+      sourceControlContent,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
@@ -2441,6 +2445,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <MarkdownFigureCodeBlock
           code={codeBlock.code}
           copyMarkdown={serializeCodeBlockToMarkdown(codeBlock.code, language)}
+          // A stranger's text from a pull request names no files of this computer.
+          environmentId={sourceControlContent ? null : environmentId}
+          folder={imageBaseDir ?? cwd}
           isStreaming={isOpen}
         >
           <MarkdownCodeBlock
