@@ -19,14 +19,17 @@ const state = vi.hoisted(() => ({
   setPreferred: vi.fn(),
   markHintSeen: vi.fn(),
   listeners: new Set<() => void>(),
+  connection: null as null | { httpBaseUrl: string; target: { _tag: string } },
 }));
 
 vi.mock(import("../../state/session"), async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");
   const readEnvironmentScope = (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.allowed.has(environmentId);
+  const { Option } = await import("effect");
   return {
     ...(await importOriginal()),
+    usePreparedConnection: (() => Option.fromNullishOr(state.connection)) as never,
     readEnvironmentScope: readEnvironmentScope as never,
     useEnvironmentScope: ((environmentId: string, scope: string) =>
       useSyncExternalStore(
@@ -42,6 +45,29 @@ vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAtomCommand: (() => state.run) as never,
 }));
+vi.mock(import("../../state/server"), async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await importOriginal();
+  const config = Atom.make({ environment: { capabilities: { folderAddresses: true } } });
+  return {
+    ...actual,
+    serverEnvironment: { ...actual.serverEnvironment, configValueAtom: () => config as never },
+  };
+});
+vi.mock(import("../../state/filesystem"), async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await importOriginal();
+  const { createFolderAddress } = actual.filesystemEnvironment;
+  return {
+    ...actual,
+    filesystemEnvironment: {
+      ...actual.filesystemEnvironment,
+      createFolderAddress: Object.assign(Object.create(createFolderAddress), {
+        permissionAtom: () => Atom.make(true),
+      }),
+    },
+  };
+});
 vi.mock(import("../../connection/catalog"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const actual = await importOriginal();
@@ -93,6 +119,7 @@ const editors: readonly EditorId[] = ["vscode"];
 async function setup() {
   state.allowed.clear();
   state.remote = { mode: "local-exec" };
+  state.connection = null;
   state.clientEditors = editors;
   state.run.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.openUrl.mockReset().mockResolvedValue(true);
@@ -381,5 +408,41 @@ describe("another machine's folder", () => {
     });
     // An entry that is no editor never becomes the preferred one.
     expect(state.setPreferred).not.toHaveBeenCalled();
+  });
+
+  it("opens from T3 Code there without SSH, but never over T3 Connect", async () => {
+    const openRemoteFolder = vi.fn().mockResolvedValue("opened");
+    using _bridge = stubGlobal("desktopBridge", {
+      probeRemoteFileManager: async () => "ready",
+      openRemoteFolder,
+    });
+    await using fixture = await setup();
+    const { renderPicker, byLabel, menuItems, click } = fixture;
+    state.remote = { mode: "remote-unavailable" };
+    state.connection = {
+      httpBaseUrl: "http://100.64.0.7:3773/",
+      target: { _tag: "BearerConnectionTarget" },
+    };
+    state.run.mockResolvedValue(AsyncResult.success({ relativeUrl: "/api/folder/a.b/" }));
+    const path = "C:\\Users\\me\\app";
+    await renderPicker(editors, false, { openInCwd: path });
+    await click(byLabel("Choose editor"));
+    const entry = () => menuItems().find((item) => item.textContent.startsWith("File manager"));
+    await vi.waitFor(() => expect(entry()).toBeDefined());
+    await click(entry()!);
+    await vi.waitFor(() =>
+      expect(openRemoteFolder).toHaveBeenCalledExactlyOnceWith({
+        path,
+        isFile: false,
+        webAddress: "http://100.64.0.7:3773/api/folder/a.b/",
+      }),
+    );
+    expect(state.run).toHaveBeenCalledExactlyOnceWith({ environmentId: selected, input: { path } });
+
+    state.connection = { ...state.connection, target: { _tag: "RelayConnectionTarget" } };
+    await renderPicker(editors, false, { openInCwd: `${path}2` });
+    await click(byLabel("Choose editor"));
+    await vi.waitFor(() => expect(menuItems()).not.toEqual([]));
+    expect(entry()).toBeUndefined();
   });
 });
