@@ -51,7 +51,7 @@ import { useFrameBar } from "./frameBarContext";
 import { useRestToPeek } from "./ListPeek";
 import { type ListButtonId, listButtonsInOrder } from "./listButtonOrder";
 import { NOTICE_ICONS } from "./NoticeRow";
-import { useWaitingCount } from "./waitingCount";
+import { useWaitingCount } from "./waitingSessions";
 
 /** Where the buttons stand, which decides where their menus open. */
 type Along = "row" | "column";

@@ -1,9 +1,19 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
-import { chatTabKey, type PaneTab } from "./chatPaneLayout.logic";
+import {
+  chatTabKey,
+  EMPTY_CHAT_PANE_LAYOUT,
+  openChatTab,
+  openWorkspaceWindows,
+  type PaneTab,
+  setChatPages,
+  setWindowPaneLayout,
+} from "./chatPaneLayout.logic";
+import { openColumnPage } from "./pageColumn.logic";
 import {
   nextTabFront,
+  sessionsWithoutTab,
   smallTabsWithoutWait,
   storedTabIndex,
   stuckTabCount,
@@ -60,6 +70,29 @@ it("stores a dropped tab beside the one it was dropped before", () => {
   expect([0, 1, 2, 3, 4].map((shown) => storedTabIndex([a, b, c, d], front, shown))).toEqual([
     0, 0, 1, 2, 4,
   ]);
+});
+
+it("shows sessions without a tab among the waiting ones, and counts them where a tab is dropped", () => {
+  const front = nextTabFront({ waiting: keys(d, b, c), activeTabKey: chatTabKey(a), front: [] });
+  expect(tabsWithFront([a, b], front, [c, d])).toEqual([d, b, c, a]);
+  // One that got its tab meanwhile shows once, and one that is no longer at the front not at all.
+  expect(tabsWithFront([a, b, c], keys(b, c), [c, d])).toEqual([b, c, a]);
+  expect([0, 3, 4].map((shown) => storedTabIndex([a, b], front, shown, [c, d]))).toEqual([0, 0, 2]);
+});
+
+it("finds the waiting sessions that no window has open, also not beside their chat", () => {
+  const session = (name: string) => `machine:${name}`;
+  const open = (windowId: number, tab: PaneTab) => (layouts: typeof empty) =>
+    setWindowPaneLayout(layouts, windowId, openChatTab(EMPTY_CHAT_PANE_LAYOUT, tab, "pinned"));
+  const empty = openWorkspaceWindows({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [] }, "w");
+  const waiting = ["a", "b", "c", "side"].map(session);
+  expect(sessionsWithoutTab(waiting, empty)).toEqual(waiting);
+  const inBoth = open(empty.windows[0]!.id, b)(open(0, a)(empty));
+  expect(sessionsWithoutTab(waiting, inBoth)).toEqual(["c", "side"].map(session));
+  const chatA = { environmentId: EnvironmentId.make("machine"), threadId: ThreadId.make("a") };
+  const column = openColumnPage(null, { sideChat: ThreadId.make("side") });
+  const beside = setChatPages(inBoth, 0, chatA, column);
+  expect(sessionsWithoutTab(waiting, beside)).toEqual(["c"].map(session));
 });
 
 it("keeps at most three waiting tabs in sight, and only those before the open one", () => {

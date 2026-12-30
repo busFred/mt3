@@ -1,18 +1,47 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
-import { chatTabKey, type ChatPane, isSmallTab, type PaneTab } from "./chatPaneLayout.logic";
+import {
+  allPaneTabs,
+  chatTabKey,
+  type ChatPane,
+  columnSideChats,
+  isSmallTab,
+  type PaneLayouts,
+  type PaneTab,
+} from "./chatPaneLayout.logic";
 
-/** The tabs as their row shows them: those that wait for the user first, the rest as stored. */
+/**
+ * The tabs as their row shows them: those that wait for the user first, the rest as stored.
+ * `withoutTab` are sessions that wait and have none, which show only at the front.
+ */
 export function tabsWithFront(
   tabs: readonly PaneTab[],
   front: readonly string[],
+  withoutTab: readonly PaneTab[] = [],
 ): readonly PaneTab[] {
-  const byKey = new Map(tabs.map((tab) => [chatTabKey(tab), tab]));
+  const byKey = new Map([...withoutTab, ...tabs].map((tab) => [chatTabKey(tab), tab]));
   const first = front.flatMap((key) => byKey.get(key) ?? []);
   if (first.length === 0) return tabs;
   const atFront = new Set(first);
   return [...first, ...tabs.filter((tab) => !atFront.has(tab))];
+}
+
+export const hasTab = (pane: ChatPane, key: string) =>
+  pane.tabs.some((tab) => chatTabKey(tab) === key);
+
+/** Whether the row shows only an icon for it: a small tab, or a session that waits without a tab. */
+export const isIconTab = (pane: ChatPane, key: string) =>
+  isSmallTab(pane, key) || !hasTab(pane, key);
+
+/** Which of these sessions, by key, have no tab in any window and stand beside no chat that has one. */
+export function sessionsWithoutTab(keys: readonly string[], layouts: PaneLayouts): string[] {
+  const open = new Set(
+    [...allPaneTabs(layouts), ...columnSideChats(layouts)].flatMap((place) =>
+      "kind" in place && place.kind !== "server" ? [] : [scopedThreadKey(place.threadRef)],
+    ),
+  );
+  return keys.filter((key) => !open.has(key));
 }
 
 /**
@@ -58,8 +87,9 @@ export function storedTabIndex(
   tabs: readonly PaneTab[],
   front: readonly string[],
   shownIndex: number,
+  withoutTab: readonly PaneTab[] = [],
 ): number {
-  const next = tabsWithFront(tabs, front)
+  const next = tabsWithFront(tabs, front, withoutTab)
     .slice(shownIndex)
     .find((tab) => !front.includes(chatTabKey(tab)));
   return next ? tabs.indexOf(next) : tabs.length;

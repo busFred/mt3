@@ -2124,14 +2124,24 @@ picture in the clipboard it says so below the buttons. **Remove** stands apart f
 grep -n 'void replaceFromClipboard' apps/web/src/components/chat/ComposerPictureChip.tsx
 ```
 
-<!-- list: Tabs and windows | Closing the tab of a chat that waits only shrinks it to its icon -->
+<!-- list: Tabs and windows | A session that waits stays in the row of tabs as a small icon, when its tab is closed or the session list is hidden -->
 
-**2026-12-29: closing the tab of a chat that waits for the owner only shrinks it** to its icon at the front of the
-row: with ×, a middle click, the shortcut and the ways to close several. A click opens it as a normal tab. It closes
-by itself once nothing waits there, and **Close** in its menu closes it for good. Expect two passing tests:
+**"if the tab isn't opened and the side panel isn't visible, the yellow mini tab thing right to the side pannel toggle
+button shoudl be shown"** (2026-12-30). A session that waits for the owner is always in sight, in the list or as a
+small tab at the front of the row, longest wait first:
+
+- Closing its tab only shrinks it to its icon (2026-12-29): with ×, a middle click, the shortcut and the ways to
+  close several. This tab is saved with the others.
+- While the session list is closed, each session of its "Needs attention" that has no tab in any window shows the
+  same icon, in the group beside the list's button. It is worked out from what waits and never saved. It goes when the
+  list is opened; a list that only lies over the page changes nothing.
+
+A click opens it as a normal tab. It goes by itself once nothing waits there, and **Close** in its menu puts it away
+until the session waits anew. Expect passing tests:
 
 ```bash
-vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/tabFront.logic.test.ts -t 'small tab'
+vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/tabFront.logic.test.ts -t 'small tab|without a tab|no window has open'
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'waits without a tab'
 ```
 
 <!-- list: Session list | Workspaces and Projects stand at the bottom and grow upwards -->

@@ -62,7 +62,7 @@ Right-click a tab, or press `Shift+F10` on it, to close it, the others, those to
 
 The tab of a chat that waits for you comes to the front of its row, the longest wait first, and goes back to its place once you answer. The tab you have open stays where it is, and no tab moves while you point at the row, drag a tab or have a menu open. Drag a waiting tab to give it another place.
 
-Closing the tab of a chat that waits for you only shrinks it to its icon at the front of the row, so you do not lose sight of it. This holds for **×**, a middle click, the shortcut, and closing several tabs. Click the icon to open the tab at full width again. The icon goes away by itself once nothing waits for you there; to close it at once, right-click it and choose **Close**.
+Closing the tab of a chat that waits for you only shrinks it to its icon at the front of the row, so you do not lose sight of it. This holds for **×**, a middle click, the shortcut, and closing several tabs. Click the icon to open the tab at full width again. The icon goes away by itself once nothing waits for you there; to close it at once, right-click it and choose **Close**. While the session list is closed, every session that waits for you and has no open tab shows as such an icon too, right of the button that brings the list back.
 
 Drag a chat or tab into another group’s tab bar or center to open it there. Drop it on an edge to split the group in that direction. Alt-click (Option-click on macOS) or choose **Open to the side** to split to the right.
 

@@ -81,7 +81,6 @@ import {
   focusChatPane,
   focusedChatPane,
   isChatTab,
-  isSmallTab,
   keepLastChatPane,
   lastFocusedChatTab,
   MAIN_PANE_WINDOW,
@@ -142,6 +141,7 @@ import { useThreadGone } from "./useThreadGone";
 import { readThreadPreviewState, useThreadPreviewState } from "../previewStateStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { useShownTabs, useStuckTabCount, useStuckTabPlace } from "../tabFront";
+import { hasTab, isIconTab } from "../tabFront.logic";
 import {
   type CommandHandlers,
   dispatchMenuAction,
@@ -432,7 +432,14 @@ function ChatPaneTabSwitcher({
 }
 
 /** A chat tab's icon with its session's status. */
-export function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
+export function ChatTabStatusIcon({
+  tab,
+  name,
+}: {
+  tab: ThreadRouteTarget;
+  /** For the hint of a tab that is only this icon. */
+  name?: string | undefined;
+}) {
   const gt = useGT();
   const ref = tab.kind === "server" ? tab.threadRef : null;
   const status = useAtomValue(
@@ -477,10 +484,27 @@ export function ChatTabStatusIcon({ tab }: { tab: ThreadRouteTarget }) {
   const label = needsYou && !asksItself ? gt`A thread in its sections needs you` : statusLabel;
   return (
     <SharedTooltipTrigger
-      render={<span className="relative inline-flex shrink-0" />}
-      label={label}
+      render={
+        <span
+          className={cn(
+            "relative inline-flex shrink-0",
+            // The hint opens anywhere on the small tab.
+            name !== undefined && "after:absolute after:-inset-2",
+          )}
+        />
+      }
+      label={
+        name === undefined ? (
+          label
+        ) : (
+          <div className="flex flex-col gap-0.5">
+            <span>{name}</span>
+            {dot ? <span className="text-muted-foreground">{label}</span> : null}
+          </div>
+        )
+      }
       side="bottom"
-      disabled={dot === null}
+      disabled={dot === null && name === undefined}
     >
       <SidebarDottedIcon dot={dot} className="size-3.5">
         <PaneTabIcon tab={tab} />
@@ -495,7 +519,8 @@ function ChatPaneTab({ pane, tab }: { pane: ChatPane; tab: ThreadRouteTarget }) 
   const title = usePaneTabTitle(tab);
   const ref = tab.kind === "server" ? tab.threadRef : null;
   const [renaming, setRenaming] = useState(false);
-  const menuEntries = useChatTabMenuEntries(tab, () => setRenaming(true));
+  const key = chatTabKey(tab);
+  const menuEntries = useChatTabMenuEntries(tab, () => setRenaming(true), hasTab(pane, key));
   return (
     <PaneTabFrame
       pane={pane}
@@ -514,7 +539,7 @@ function ChatPaneTab({ pane, tab }: { pane: ChatPane; tab: ThreadRouteTarget }) 
         ) : null
       }
     >
-      <ChatTabStatusIcon tab={tab} />
+      <ChatTabStatusIcon tab={tab} name={isIconTab(pane, key) ? title : undefined} />
       <PaneTabTitle pane={pane} tab={tab} title={title} />
     </PaneTabFrame>
   );
@@ -549,7 +574,7 @@ function PaneTabFrame({
   const needsYou = useTabNeedsYou(tab);
   const longWait = useTabLongWait(tab);
   const stuckPlace = useStuckTabPlace(pane, chatTabKey(tab));
-  const isSmall = isSmallTab(pane, chatTabKey(tab)) && nameInput === null;
+  const isSmall = isIconTab(pane, chatTabKey(tab)) && nameInput === null;
   const isShrinkable = needsYou !== undefined && !selected && nameInput === null;
   return (
     <TabFrame
@@ -801,7 +826,7 @@ function GroupMenuItems({
   const [query, setQuery] = useState("");
   const items = (
     <>
-      {pane.tabs.length === 0 ? null : (
+      {tabs.length === 0 ? null : (
         <MenuGroup>
           <MenuGroupLabel>{gt`Open tabs`}</MenuGroupLabel>
           <MenuRadioGroup value={pane.activeTabKey}>
@@ -816,7 +841,7 @@ function GroupMenuItems({
       )}
       {query.trim() === "" ? (
         <>
-          {pane.tabs.length === 0 ? null : <MenuSeparator />}
+          {tabs.length === 0 ? null : <MenuSeparator />}
           {children}
         </>
       ) : null}
@@ -893,7 +918,7 @@ function GroupMenuTab({ pane, tab, query }: { pane: ChatPane; tab: PaneTab; quer
       <span
         className={cn(
           "absolute end-1.5 top-1/2 flex -translate-y-1/2 pointer-fine:opacity-0 group-hover/menu-tab:opacity-100",
-          isSmallTab(pane, chatTabKey(tab)) && "hidden",
+          isIconTab(pane, chatTabKey(tab)) && "hidden",
         )}
       >
         <Button
@@ -976,6 +1001,7 @@ function PaneGroup({
   onMenuOpenChange,
   style,
   titleBarStyle,
+  besideListButton,
 }: {
   pane: ChatPane;
   panes: readonly ChatPane[];
@@ -997,6 +1023,8 @@ function PaneGroup({
   style: CSSProperties;
   /** The place of its tabs in the title bar. Null for a group below another one. */
   titleBarStyle: CSSProperties | null;
+  /** Whether its tabs are the first after the button that shows the session list. */
+  besideListButton: boolean;
 }) {
   const gt = useGT();
   const router = useRouter();
@@ -1031,7 +1059,7 @@ function PaneGroup({
       stopFit();
     };
   };
-  useTabFront(pane, strip);
+  useTabFront(pane, strip, besideListButton);
   const stuckTabs = useStuckTabCount(pane);
   const tabs = useShownTabs(pane);
   const place = panes.indexOf(pane);
@@ -1039,7 +1067,7 @@ function PaneGroup({
   const [actionsOpen, setActionsOpen] = useState(false);
   useHeldTabRows(actionsOpen);
   // An open menu keeps its field: closing a tab in it can pass the threshold.
-  const hasManyTabs = pane.tabs.length > TAB_FILTER_THRESHOLD;
+  const hasManyTabs = tabs.length > TAB_FILTER_THRESHOLD;
   const [tabsFilterable, setTabsFilterable] = useState(hasManyTabs);
   if (!actionsOpen && tabsFilterable !== hasManyTabs) setTabsFilterable(hasManyTabs);
   const menu = (
@@ -1966,6 +1994,7 @@ function PaneGrid({
                 menuOpen={menuPaneId === pane.id}
                 onMenuOpenChange={(open) => setMenuPaneId(open ? pane.id : null)}
                 style={singleGroup ? { inset: 0 } : paneRectStyle(rect)}
+                besideListButton={besideList && (singleGroup ? focused : pane === panes[0])}
                 titleBarStyle={
                   singleGroup
                     ? focused

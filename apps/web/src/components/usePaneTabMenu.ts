@@ -48,6 +48,7 @@ import { useEnvironmentSupportsServerBrowser } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { sessionUpdateRowsAtom } from "../state/sessionUpdates";
 import { holdTabRows, readShownTabs } from "../tabFront";
+import { hasTab } from "../tabFront.logic";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { paneWindowIdOf, threadPopoutsSupported } from "../threadPopoutStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
@@ -108,8 +109,12 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
     const key = chatTabKey(tab);
     // As the row shows them: what stands to the right of a tab is what the user sees there.
     const shown = readShownTabs(pane);
-    const others = shown.filter((other) => chatTabKey(other) !== key);
-    const after = shown.slice(shown.findIndex((other) => chatTabKey(other) === key) + 1);
+    const isOther = (other: PaneTab) =>
+      chatTabKey(other) !== key && hasTab(pane, chatTabKey(other));
+    const others = shown.filter(isOther);
+    const after = shown
+      .slice(shown.findIndex((other) => chatTabKey(other) === key) + 1)
+      .filter(isOther);
     const entries: ReadonlyArray<TabMenuEntry> = [
       ...(pane.previewTabKey === key
         ? [{ label: gt`Keep open`, run: () => keepChatPaneTab(tab) }]
@@ -131,17 +136,21 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
         separatorBefore: tab.kind === "server",
         run: () => closePaneTabByUser(router, pane, tab, true),
       },
-      {
-        label: gt`Close others`,
-        disabled: others.length === 0,
-        run: () => void closeOtherPaneTabs(router, pane.id, others, tab),
-      },
-      {
-        label: gt`Close to the right`,
-        disabled: after.length === 0,
-        run: () => void closeOtherPaneTabs(router, pane.id, after, tab),
-      },
-      { label: gt`Close all in this group`, run: () => void closeChatPane(router, pane) },
+      ...(hasTab(pane, key)
+        ? [
+            {
+              label: gt`Close others`,
+              disabled: others.length === 0,
+              run: () => void closeOtherPaneTabs(router, pane.id, others, tab),
+            },
+            {
+              label: gt`Close to the right`,
+              disabled: after.length === 0,
+              run: () => void closeOtherPaneTabs(router, pane.id, after, tab),
+            },
+            { label: gt`Close all in this group`, run: () => void closeChatPane(router, pane) },
+          ]
+        : []),
       ...all.filter(isLast),
     ];
     const menu = menuOfEntries(entries);
@@ -249,7 +258,12 @@ export function useDrawerTerminalMenu(tab: ToolTab, onClose: (() => void) | null
 }
 
 /** What a chat tab offers besides closing: its thread's own menu, or a draft's one entry. */
-export function useChatTabMenuEntries(tab: ThreadRouteTarget, onRename: () => void) {
+export function useChatTabMenuEntries(
+  tab: ThreadRouteTarget,
+  onRename: () => void,
+  /** False for the icon of a session that waits without a tab. */
+  ofOpenTab = true,
+) {
   const gt = useGT();
   const windowId = paneWindowIdOf(useOwnerWindow());
   const { readMenuOf } = useThreadActionMenu({
@@ -260,7 +274,7 @@ export function useChatTabMenuEntries(tab: ThreadRouteTarget, onRename: () => vo
   return (): ReadonlyArray<TabMenuEntry> => {
     const menu =
       tab.kind === "server"
-        ? readMenuOf(tab.threadRef, { onStartRename: onRename, ofOpenTab: true })
+        ? readMenuOf(tab.threadRef, { onStartRename: onRename, ofOpenTab })
         : null;
     if (menu && tab.kind === "server")
       return [

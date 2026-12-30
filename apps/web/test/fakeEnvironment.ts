@@ -257,8 +257,8 @@ export interface FakeThread {
   /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
   readonly woke?: true;
   readonly group?: { readonly id: string; readonly name: string };
-  /** Makes this a thread that waits for the user's answer to a question. */
-  readonly asks?: true;
+  /** Makes this a thread that waits for the user's answer to a question, since a time if given. */
+  readonly asks?: true | typeof AT;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
   readonly id: ThreadId;
@@ -351,7 +351,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       ? {
           id: RuntimeRequestId.make(`${thread.id}-question`),
           kind: "user_input",
-          createdAt: AT,
+          createdAt: thread.asks === true ? AT : thread.asks,
         }
       : null,
     latestVisibleMessage: null,
@@ -758,6 +758,12 @@ export function installFakeEnvironment(
       publishSnapshots();
     },
   };
+}
+
+/** Lists these threads instead, as after changes on the server. */
+export function replaceThreads(next: ReadonlyArray<FakeThread>): void {
+  threads = next;
+  publishSnapshots();
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */

@@ -121,6 +121,11 @@ function useSidebarVisibility() {
   return isMobile ? openMobile : open || isPeeking;
 }
 
+/** Whether the user closed the list, also while it lies over the page. False without a list. */
+function useIsSidebarClosed() {
+  return React.use(SidebarContext)?.state === "collapsed";
+}
+
 /** Whether the mobile sidebar sheet covers the page; false outside a SidebarProvider. */
 function useMobileSidebarSheetMounted() {
   const context = React.use(SidebarContext);
@@ -1086,6 +1091,7 @@ export {
   SidebarRail,
   SidebarTrigger,
   useMobileSidebarSheetMounted,
+  useIsSidebarClosed,
   useSidebar,
   useSidebarMobile,
   useSidebarVisibility,
