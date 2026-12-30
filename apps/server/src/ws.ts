@@ -4545,7 +4545,6 @@ const layerWsRpc = (
           [WS_METHODS.skillSyncPack]: (input) => skillSync.pack(input),
           [WS_METHODS.skillSyncState]: (input) => skillSync.state(input),
           [WS_METHODS.skillSyncApply]: (input) => skillSync.apply(input),
-          [WS_METHODS.skillSyncAnswer]: (input) => skillSync.answer(input),
           [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
             const thread =
               input.threadId === undefined

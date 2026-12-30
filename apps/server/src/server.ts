@@ -818,12 +818,6 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
-// Named, so that all who need them share one of each.
-const layerAgentInstallations = Layer.mergeAll(
-  AntigravityInstallation.AntigravityInstallation.layer.pipe(Layer.provide(layerServerSettings)),
-  CodexInstallation.CodexInstallation.layer,
-);
-
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
@@ -955,7 +949,15 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
-  Layer.provideMerge(Layer.mergeAll(layerAgentInstallations, VendorCliInstallation.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      AntigravityInstallation.AntigravityInstallation.layer.pipe(
+        Layer.provide(layerServerSettings),
+      ),
+      CodexInstallation.CodexInstallation.layer,
+      VendorCliInstallation.layer,
+    ),
+  ),
 );
 
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
@@ -1567,9 +1569,8 @@ export const layerApplication = Layer.unwrap(
       ),
       Layer.provideMerge(AgentMcpServers.layer.pipe(Layer.provide(layerServerSettings))),
       Layer.provideMerge(
-        SkillSync.layer.pipe(
-          Layer.provide(layerAgentInstallations.pipe(Layer.provide(ModelManifest.layer))),
-          Layer.provideMerge(Layer.mergeAll(SkillSend.layer, PluginUpdate.layer)),
+        Layer.mergeAll(SkillSync.layer, PluginUpdate.layer).pipe(
+          Layer.provideMerge(SkillSend.layer),
           Layer.provideMerge(AgentFiles.layer),
           Layer.provide(layerWorkspaceFileSystem),
           Layer.provide(layerServerSettings),

@@ -121,32 +121,19 @@ export type SkillSyncState = typeof SkillSyncState.Type;
 
 export const SkillSyncApplyInput = Schema.Struct({
   wanted: SkillSyncWanted,
-  /** Needed when an earlier answer said so. */
+  /** What an earlier answer said it lacks. All of the repository, to replace a clone. */
   pack: Schema.optionalKey(SkillPack),
+  /** What the user said yes to. */
+  question: Schema.optionalKey(Digest),
 });
 export type SkillSyncApplyInput = typeof SkillSyncApplyInput.Type;
 
 export const SkillSyncApplied = Schema.Struct({
   state: SkillSyncState,
-  /** Whether an agent has something else now than before. */
-  hasChanged: Schema.Boolean,
-});
-export type SkillSyncApplied = typeof SkillSyncApplied.Type;
-
-export const SkillSyncAnswerInput = Schema.Struct({
-  wanted: SkillSyncWanted,
-  question: Digest,
-  /** The whole repository, when the clone is to be replaced. */
-  pack: Schema.optionalKey(SkillPack),
-});
-export type SkillSyncAnswerInput = typeof SkillSyncAnswerInput.Type;
-
-export const SkillSyncAnswered = Schema.Struct({
-  state: SkillSyncState,
   /** Where the clone that was replaced is now. */
   keptAt: Schema.NullOr(Schema.String),
 });
-export type SkillSyncAnswered = typeof SkillSyncAnswered.Type;
+export type SkillSyncApplied = typeof SkillSyncApplied.Type;
 
 /** What a state is about. */
 export const syncAbout = ({ repository, commit }: Pick<SkillSyncWanted, "repository" | "commit">) =>

@@ -1,6 +1,5 @@
 import * as NodeSqlite from "node:sqlite";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -12,13 +11,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
-import * as HttpClient from "effect/http/HttpClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import * as AntigravityInstallation from "../provider/AntigravityInstallation.ts";
-import * as CodexInstallation from "../provider/CodexInstallation.ts";
-import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
@@ -97,11 +92,9 @@ const makeHome = Effect.fn(function* () {
     Effect.andThen(git("push", "--quiet", "--force", "--set-upstream", "origin", "HEAD")),
   );
 
-  for (const command of ["claude", "codex", "muse", "agy"]) {
-    yield* put(`bin/${command}`, "#!/bin/sh\necho 1.6.5\n");
-    yield* fs.chmod(at(`bin/${command}`), 0o755);
+  for (const folder of ["t3", "repo", ".claude", ".codex", ".config/muse", ".gemini"]) {
+    yield* fs.makeDirectory(at(folder), { recursive: true });
   }
-  for (const folder of ["t3", "repo"]) yield* fs.makeDirectory(at(folder));
   // An address as the user has one, without a network.
   yield* put(
     ".gitconfig",
@@ -137,23 +130,7 @@ const makeHome = Effect.fn(function* () {
   const layer = SkillSync.layer.pipe(
     Layer.provide(SkillSend.layer),
     Layer.provideMerge(AgentFiles.layer.pipe(Layer.provide(layerWorkspaceFiles))),
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(ProcessRunner.ProcessRunner, runner),
-        Layer.mergeAll(
-          CodexInstallation.CodexInstallation.layer,
-          AntigravityInstallation.AntigravityInstallation.layer,
-        ).pipe(
-          Layer.provide(Layer.mergeAll(ModelManifest.layerTest, NodeCrypto.layer)),
-          Layer.provide(
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make(() => Effect.die("Nothing is downloaded here.")),
-            ),
-          ),
-        ),
-      ),
-    ),
+    Layer.provide(Layer.succeed(ProcessRunner.ProcessRunner, runner)),
     Layer.provide(settings),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -181,7 +158,7 @@ const makeHome = Effect.fn(function* () {
     const question = state.asks.find((ask) => ask.kind === kind)?.question ?? "";
     const sync = yield* SkillSync.SkillSync;
     const pack = yield* sync.pack({ folder: at("repo"), commit: wanted.commit, have: null });
-    return yield* sync.answer({ wanted, question, pack });
+    return yield* sync.apply({ wanted, question, pack });
   });
   return {
     round,
@@ -265,12 +242,10 @@ it.live("links every agent to one clone, and an update reaches them through it",
       yield* home.fs.remove(home.at("repo/plugins/alpha/skills/two"), { recursive: true });
       yield* home.push;
       const second = yield* home.round;
-      assert.isTrue(second.hasChanged);
       assert.deepStrictEqual(states(second.state, "alpha"), allAre("current"));
       assert.strictEqual(yield* home.text(".claude/skills/alpha/skills/one/SKILL.md"), "one 2\n");
       assert.strictEqual(yield* home.text(`${CLONE}/plugins/alpha/cache`), "of a script\n");
       assert.isNull(yield* home.linksTo(".config/muse/skills/two"));
-      assert.isFalse((yield* home.round).hasChanged);
 
       const folder = home.at("repo");
       yield* (yield* AgentFiles.AgentFiles).unlinkRepository({ folder });
@@ -359,7 +334,6 @@ it.live.each(Object.entries(CHANGES))(
           const before = yield* home.allIn(CLONE);
           const left = yield* home.round;
           assert.deepStrictEqual(asks(left.state), [`changed ${name}`], way);
-          assert.isFalse(left.hasChanged, way);
           assert.deepStrictEqual(yield* home.allIn(CLONE), before, way);
 
           const replaced = yield* home.answer(left, "changed");
@@ -387,7 +361,7 @@ it.live("refuses an answer about something else than what is there now", () =>
       const sync = yield* SkillSync.SkillSync;
       const question = now.state.asks[0]?.question ?? "";
       for (const pack of [{}, { pack: { data: "bm8gcGFjaw==" } }]) {
-        const broken = yield* Effect.exit(sync.answer({ wanted: now.wanted, question, ...pack }));
+        const broken = yield* Effect.exit(sync.apply({ wanted: now.wanted, question, ...pack }));
         assert.isTrue(Exit.isFailure(broken));
       }
       assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "mine\n");
@@ -404,7 +378,7 @@ it.live("never goes back to an older commit, and asks when the history was writt
       yield* home.push;
       yield* home.round;
       const late = yield* (yield* SkillSync.SkillSync).apply({ wanted: old.wanted });
-      assert.isFalse(late.hasChanged);
+      assert.isNull(late.state.error);
       assert.strictEqual(yield* home.text(`${CLONE}/${ONE}`), "one 2\n");
 
       yield* home.put(`repo/${ONE}`, "one 3\n");
@@ -601,7 +575,7 @@ it.live("changes nothing while another T3 Code changes the skills here", () =>
       assert.isTrue(Exit.isFailure(yield* Effect.exit(home.round)));
       assert.isFalse(yield* home.fs.exists(home.at(".claude/skills")));
       lock.close();
-      assert.isTrue((yield* home.round).hasChanged);
+      assert.deepStrictEqual(states((yield* home.round).state, "alpha"), allAre("current"));
     }),
   ),
 );

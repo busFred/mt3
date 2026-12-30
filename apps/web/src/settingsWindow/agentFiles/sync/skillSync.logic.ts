@@ -179,3 +179,10 @@ export const progressOf = (memory: SkillSyncMemory, machine: SyncMachine) => {
     ["behind", "missing", "unknown"].includes(copy);
   return state.copies.some(isOpen) ? "open" : "done";
 };
+
+/** Whether each agent that can have them has the wanted plugins there. */
+export const isSameOn = (memory: SkillSyncMemory, machine: SyncMachine) =>
+  progressOf(memory, machine) === "done" &&
+  answerOf(memory, machine)?.copies.every(
+    (copy) => copy.state === "current" || copy.state === "unsupported",
+  ) === true;

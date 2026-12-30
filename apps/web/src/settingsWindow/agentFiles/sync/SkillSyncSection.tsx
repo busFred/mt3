@@ -21,6 +21,7 @@ import {
   copyIn,
   errorOf,
   isOnNow,
+  isSameOn,
   ownOf,
   progressOf,
   rowsOf,
@@ -70,9 +71,6 @@ export function SkillSyncSection() {
   const isWithoutScripts = rows.some(({ cells }) =>
     cells.some(({ agent, total }) => (agent === "codex" || agent === "muse") && total > 0),
   );
-  const isAllRight =
-    needs.length === 0 &&
-    rows.every(({ cells }) => cells.every(({ right, total }) => right === total));
   const summary = () => {
     if (ready.length === 0) {
       return outdated.length === 0
@@ -93,14 +91,11 @@ export function SkillSyncSection() {
     if (ready.some((machine) => progressOf(memory, machine) === "open")) {
       return gt`Not finished yet. T3 Code tries again by itself.`;
     }
-    if (isAllRight) {
-      return count === 1
-        ? gt`Everything is the same on 1 machine.`
-        : gt`Everything is the same on ${{ count }} machines.`;
-    }
+    const same = ready.filter((machine) => isSameOn(memory, machine)).length;
+    if (same < count) return gt`Everything is the same on ${{ same }} of ${{ count }} machines.`;
     return count === 1
-      ? gt`Everything else is the same on 1 machine.`
-      : gt`Everything else is the same on ${{ count }} machines.`;
+      ? gt`Everything is the same on 1 machine.`
+      : gt`Everything is the same on ${{ count }} machines.`;
   };
 
   return (

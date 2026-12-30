@@ -294,6 +294,17 @@ async function codexRepositories(path: Path.Path, codexHome: string) {
   return repositories;
 }
 
+/** Of the agents that are switched on, whether or not a folder is there. */
+export interface AgentHomes {
+  readonly home: string;
+  readonly claudeHomes: ReadonlyArray<string>;
+  readonly codexHomes: ReadonlyArray<string>;
+  readonly geminiHomes: ReadonlyArray<string>;
+  readonly museHomes: ReadonlyArray<string>;
+  /** Where Muse keeps its plugins. */
+  readonly museData: ReadonlyArray<string>;
+}
+
 export class AgentFiles extends Context.Service<
   AgentFiles,
   {
@@ -324,6 +335,7 @@ export class AgentFiles extends Context.Service<
     readonly remove: (input: SkillFileRemoveInput) => Effect.Effect<void, AgentFilesError>;
     /** The working copies that are linked, by their real folders. */
     readonly linkedFolders: Effect.Effect<ReadonlyArray<string>, AgentFilesError>;
+    readonly agentHomes: Effect.Effect<AgentHomes, AgentFilesError>;
     /** Lists a repository's working copy, so its skills can be edited. */
     readonly linkRepository: (input: SkillRepositoryInput) => Effect.Effect<void, AgentFilesError>;
     /** Forgets a linked working copy and leaves its files alone. */
@@ -332,6 +344,8 @@ export class AgentFiles extends Context.Service<
     ) => Effect.Effect<void, AgentFilesError>;
   }
 >()("t3/agentFiles/AgentFiles") {}
+
+const unique = (values: ReadonlyArray<string>) => [...new Set(values)];
 
 const make = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -366,7 +380,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const locations = Effect.fn("AgentFiles.locations")(
+  const agentHomes = Effect.fn("AgentFiles.agentHomes")(
     function* () {
       const home = yield* HostProcess.HomeDirectory;
       const env = yield* HostProcess.Environment;
@@ -380,7 +394,6 @@ const make = Effect.gen(function* () {
         const value = instance.environment?.findLast((entry) => entry.name === name)?.value;
         return (typeof value === "string" ? value : env[name])?.trim() ?? "";
       };
-      const unique = (values: ReadonlyArray<string>) => [...new Set(values)];
 
       const claudeHomes: Array<string> = [];
       for (const instance of of("claudeAgent")) {
@@ -427,6 +440,27 @@ const make = Effect.gen(function* () {
         path.join(variable(instance, "XDG_CONFIG_HOME") || path.join(home, ".config"), "muse"),
       );
 
+      const museData = of("muse").map((instance) =>
+        path.join(
+          variable(instance, "XDG_DATA_HOME") || path.join(home, ".local", "share"),
+          "muse",
+        ),
+      );
+      return {
+        home,
+        claudeHomes: unique(claudeHomes),
+        codexHomes: unique(codexHomes),
+        geminiHomes: unique(geminiHomes),
+        museHomes: unique(museHomes),
+        museData: unique(museData),
+      };
+    },
+    Effect.provideService(Path.Path, path),
+  );
+
+  const locations = Effect.fn("AgentFiles.locations")(
+    function* () {
+      const { home, claudeHomes, codexHomes, geminiHomes, museHomes } = yield* agentHomes();
       const own = new Map<string, Array<string>>();
       const addOwn = (agent: string, folders: ReadonlyArray<string>) => {
         for (const folder of folders) {
@@ -470,7 +504,7 @@ const make = Effect.gen(function* () {
         },
       ): ReadonlyArray<AgentInstructionPaths> => {
         const below = (found: ReadonlyArray<string> = []) =>
-          unique(homes).flatMap((folder) => found.map((file) => path.join(folder, file)));
+          homes.flatMap((folder) => found.map((file) => path.join(folder, file)));
         return homes.length === 0
           ? []
           : [
@@ -516,7 +550,7 @@ const make = Effect.gen(function* () {
           });
         }
         const installed = new Map<string, Repository>();
-        for (const claudeHome of unique(claudeHomes)) {
+        for (const claudeHome of claudeHomes) {
           const plugins = path.join(claudeHome, "plugins");
           const readText = (name: string) =>
             orNull(NodeFSP.readFile(path.join(plugins, name), "utf8"));
@@ -555,7 +589,7 @@ const make = Effect.gen(function* () {
           }
         }
         const codexPlugins: Array<Repository> = [];
-        for (const codexHome of unique(codexHomes)) {
+        for (const codexHome of codexHomes) {
           codexPlugins.push(...(await codexRepositories(path, codexHome)));
         }
         return { linked, installed: [...installed.values(), ...codexPlugins] };
@@ -1101,6 +1135,7 @@ const make = Effect.gen(function* () {
     importSkill,
     remove,
     linkedFolders: readLinks,
+    agentHomes: agentHomes(),
     linkRepository,
     unlinkRepository,
   });

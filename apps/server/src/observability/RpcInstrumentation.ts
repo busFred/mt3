@@ -62,7 +62,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.skillSyncPack]: "workspace",
   [WS_METHODS.skillSyncState]: "workspace",
   [WS_METHODS.skillSyncApply]: "workspace",
-  [WS_METHODS.skillSyncAnswer]: "workspace",
   [WS_METHODS.serverUpdateProvider]: "server",
   [WS_METHODS.providerAuthStart]: "provider",
   [WS_METHODS.providerConsumeResetCredit]: "provider",

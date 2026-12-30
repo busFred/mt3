@@ -25,8 +25,4 @@ export const skillSyncEnvironment = {
     label: "environment-data:skill-sync:apply",
     tag: WS_METHODS.skillSyncApply,
   }),
-  answer: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: "environment-data:skill-sync:answer",
-    tag: WS_METHODS.skillSyncAnswer,
-  }),
 };

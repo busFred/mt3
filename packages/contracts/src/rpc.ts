@@ -30,8 +30,6 @@ import {
 } from "./agentFiles.ts";
 import {
   SkillPack,
-  SkillSyncAnswered,
-  SkillSyncAnswerInput,
   SkillSyncApplied,
   SkillSyncApplyInput,
   SkillSyncPackInput,
@@ -753,7 +751,6 @@ export const WS_METHODS = {
   skillSyncPack: "skillSync.pack",
   skillSyncState: "skillSync.state",
   skillSyncApply: "skillSync.apply",
-  skillSyncAnswer: "skillSync.answer",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
@@ -1300,12 +1297,6 @@ const WsSkillSyncStateRpc = Rpc.make(WS_METHODS.skillSyncState, {
 const WsSkillSyncApplyRpc = Rpc.make(WS_METHODS.skillSyncApply, {
   payload: SkillSyncApplyInput,
   success: SkillSyncApplied,
-  error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
-});
-
-const WsSkillSyncAnswerRpc = Rpc.make(WS_METHODS.skillSyncAnswer, {
-  payload: SkillSyncAnswerInput,
-  success: SkillSyncAnswered,
   error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
 });
 
@@ -3250,7 +3241,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillSyncPackRpc,
   WsSkillSyncStateRpc,
   WsSkillSyncApplyRpc,
-  WsSkillSyncAnswerRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,

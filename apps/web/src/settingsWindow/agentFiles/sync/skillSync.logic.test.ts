@@ -5,6 +5,7 @@ import { expect, it } from "vite-plus/test";
 
 import {
   isOnNow,
+  isSameOn,
   needsOf,
   NOTHING_SYNCED,
   ownOf,
@@ -137,4 +138,5 @@ it("a changed clone waits for the user, a plugin that left does not", () => {
     laptop: { copies: [copy("claude", "current")], asks: ask("left") },
   });
   expect(machines.map((machine) => progressOf(memory, machine))).toEqual(["stopped", "done"]);
+  expect(machines.map((machine) => isSameOn(memory, machine))).toEqual([false, true]);
 });
