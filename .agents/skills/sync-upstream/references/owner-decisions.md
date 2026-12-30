@@ -84,14 +84,15 @@ vp test run apps/server/src/agentFiles apps/server/src/auth/RpcAuthorization.tes
 
 <!-- list: Machines and updates | One switch keeps your skills the same on every machine -->
 
-**"Yes, build it like this", 2026-12-26: the same skills everywhere.** One switch on the Skills page, off until
-the owner turns it on, gives the agents on every machine the pushed plugins of the linked repository. There is
-one clone per machine, and the agents get links into it: no install commands and no copies. The clone is only
-touched while it is exactly as T3 Code left it. Otherwise it gets no updates until the owner clicks "Use the new
-one", which moves the whole clone aside and deletes nothing. A plugin or skill that an agent has of its own is
-never touched. Only a person turns the switch or clicks. An agent that can't take part says "Not supported", and
-Windows is left out until links are tried there. Expect no line from the first command, four from the second,
-and passing tests:
+**"Yes, build it like this", 2026-12-26: the same skills everywhere.** One switch on the Skills page, off
+until the owner turns it on, gives the agents on every machine the pushed plugins of the linked repository.
+Each version of a plugin has a folder of its own that is written once, and the agents get links that lead
+to the newest: no install commands, no copies, no clone. Nothing the owner changed is lost, or moved
+without a click. A changed plugin alone gets no updates until the owner clicks "Use the new one", which
+moves the changed version aside and deletes nothing. In an agent's folder T3 Code only creates links that
+are missing; a plugin or skill that an agent has of its own is never touched. Only a person turns the
+switch or clicks. An agent that can't take part says "Not supported", and Windows is left out until links
+are tried there. Expect no line from the first command, four from the second, and passing tests:
 
 ```bash
 git grep -nE 'skillSync|SkillSync' -- apps/server/src/mcp apps/server/src/cli apps/server/src/peer

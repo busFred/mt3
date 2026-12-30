@@ -152,13 +152,15 @@ Muse on each of your computers: now, when a computer connects, after **Send to a
 20 minutes of a push from elsewhere while the app is open.
 
 - What counts is what you pushed. Edits you did not send stay where they are.
-- Each computer gets one folder, `~/.agents/` and the name of your plugin collection. The agents get links
-  to it. The other computers need no sign-in to Git.
+- Each version of a plugin gets a folder of its own in `~/.agents/.t3-code-skills`, and the agents get links
+  to the newest. The other computers need no sign-in to Git.
 - **3 of 4** means that three of the four connected computers with that agent have the newest version.
   Click a plugin to see each computer.
-- If anything in that folder was changed, it gets no updates, and a yellow box says so. To keep your
-  version, do nothing. **Use the new one** moves the whole folder aside, with the date in its name, and
-  puts a new one in its place. T3 Code says where the old one is.
+- If you change a plugin there, that plugin gets no updates on that computer, and a yellow box says so. The
+  others go on. To keep your version, do nothing. **Use the new one** moves yours to a folder named `kept`,
+  with the date in its name, and T3 Code says where it is.
+- An agent that started before an update can still change the older version. The yellow box says so for two
+  weeks after the update. **Move it aside** puts that version into `kept` too.
 - A plugin that is no longer in your repo stays until you click **Remove it**.
 - A plugin or skill that an agent already has of its own stays as it is, and a line under the table says
   so. To use the shared version instead, remove yours in that agent and click **Check now**.

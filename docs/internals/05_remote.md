@@ -76,11 +76,23 @@ make others fetch what they already have from where they already get it.
 
 ## The same skills on every machine
 
-[Skill sync](../../apps/web/src/settingsWindow/agentFiles/sync) goes further. The app carries a Git pack
-from the machine with the linked repository to the others, so those need no sign-in to Git. Each has one
-clone in `~/.agents/<marketplace>`, and agents get links into it. That machine is trusted with all the
-others, which is why only the user's own machines take part, and only while the switch is on. Traps, tried
-on Linux with Claude 2.1.358, Codex 0.180.0, Muse 1.5.5 and Antigravity 1.6.5:
+[Skill sync](../../apps/web/src/settingsWindow/agentFiles/sync) goes further. The app carries the
+pushed files from the machine with the linked repository to the others, so those need no sign-in to Git, and
+no Git. That machine is trusted with all the others, which is why only the user's own machines take part,
+and only while the switch is on. An agent's link leads to `live`, and that to a version, all in
+`~/.agents/.t3-code-skills`:
+
+- `versions/<plugin>/<tree>` is written once, beside its place and then renamed, and never again. Its name
+  is what Git calls its files, so a changed one is known by itself and there is no record that can be wrong.
+  A second one of the same files gets `-2`. Nothing deletes a version; one takes about 1 MB.
+- `live/plugins/<plugin>` and `live/skills/<skill>` are the only things an update changes, each by a rename.
+  So a stop at any step leaves links to whole versions, and the next round finishes.
+- `kept` has changed versions the user moved aside with a click.
+
+In an agent's folder T3 Code only creates links that are missing, with a call that fails if something is
+there. It replaces and removes nothing, so a link that leads nowhere stays when a plugin is removed; all
+three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, Muse 1.5.5 and Antigravity
+1.6.5:
 
 - Claude and Codex take a link to a whole plugin, Muse only one to each skill. Muse knows a skill by its
   name alone and lists only the first of two.
@@ -90,17 +102,16 @@ on Linux with Claude 2.1.358, Codex 0.180.0, Muse 1.5.5 and Antigravity 1.6.5:
 - Antigravity lists a plugin link only with its own `plugin.json`, and the private folder of T3 Code's
   sessions takes over no plugins. Links to single skills were not tried: that needs a sign-in.
 - A running Claude session keeps the text it loaded; a new one has the new text.
-- The clone moves on only while it is exactly as T3 Code left it: our branch, our commit, no file
-  changed, staged, deleted or new. `git status` alone hides files marked "assume unchanged", so the files
-  are compared through an index of our own. Git writes over ignored files without a word, hence
-  `--no-overwrite-ignore`. The clone's own hooks are off.
-- What T3 Code made is in `~/.agents/.t3-code-skills/record.json`. It is written before a link is made or
-  the clone is moved, so that the next check can finish what a crash stopped. A link that is not in it,
-  or leads elsewhere now, is the user's.
+- Claude gives the model the path of its own link, Codex the real path of the version. A Codex session from
+  before an update can still change the version that was left. Hence versions left less than 14 days ago
+  are looked at too; the time a version was left is the time of its folder.
+- Python writes `__pycache__` beside a plugin's scripts. Only that is no change by the user.
+- Two apps with different versions in mind switch back and forth until both have asked the repository.
 - The lock beside it is an SQLite file, because the system frees that lock when its process dies.
-- A plugin that leaves the repository is copied there first, and its links go to the copy. Without that,
-  the update would take it from the agents before the user could answer. The copy stays after "Remove it".
-- A click carries a digest of what the page showed, and is refused when anything of it is different now.
+- A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left
+  the repository and another one took the name.
+- A click carries a digest of the version it is about, and is refused when that is different now. Only the
+  app can know whether the repository is still linked, so it asks again before a click goes out.
 - What could not be read is "unknown", never up to date.
 
 ## Hosted web is a client
