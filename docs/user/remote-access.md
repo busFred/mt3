@@ -96,7 +96,7 @@ T3 Code there hands out the folder itself, so nothing has to be set up. It must 
 - **Deleting is final.** There is no trash.
 - **Changes made on the other machine** show after you open the folder again.
 - **Files are saved whole.** Adding to the end of a file fails, and an upload that is cut off starts over; the old file stays until the new one is complete.
-- **A folder never replaces another one.** Links that lead out of the folder are not shown, and on Windows no links are.
+- **A folder never replaces another one**, and none can be moved or deleted while a file is being saved in it. Links that lead out of the folder are not shown, and on Windows no links are.
 - **Copying in a terminal** through the file window's own folder can say it is done before everything has arrived. Copy large files in the file window.
 - **The address is a key to that folder**, and it stays in lists of recent files. It ends with this device's sign-in there, so also when you remove the device in **Settings → Machines** on the other machine.
 
