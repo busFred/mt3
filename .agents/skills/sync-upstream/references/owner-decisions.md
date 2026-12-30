@@ -542,6 +542,21 @@ git grep -n 'justifiedTree(entry.tree)' -- apps/web/src/components/ChatMarkdown.
 vp test run apps/web/src/components/chat/justifiedText
 ```
 
+**"decrease per-character width to fit in one line instaed of putting one vocab the next lien"** (2026-12-30). The
+last line of a paragraph moves closer together, by no more than any other line may, rather than leave one word
+behind. The tests above cover it.
+
+<!-- list: Chat | A short formula in a sentence does not change the space between the lines -->
+
+**"an inline math symbol just mess up all the linespacing"** (2026-12-30). A formula in a sentence stands on the
+line like a word, without a box, padding or height of its own. Only one wider than 12 letters keeps upstream's
+scrolling box. Expect one line, then a passing test:
+
+```bash
+grep -n 'const LONG_MATH_EM' apps/web/src/markdown/wordsHast.ts
+(cd apps/web && vp test run --project browser src/components/chat/justifiedText -t 'formula')
+```
+
 <!-- list: Chat | Messages can be pinned and found again -->
 
 **Messages can be pinned.** The pin stands below every message of a person and every last answer, and in the

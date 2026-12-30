@@ -63,6 +63,21 @@ describe("lines of justified text", () => {
     }
   });
 
+  it("moves the last line closer together rather than leave one word behind", () => {
+    const boxes = boxesOf("I prepare it but publish nothing and it stays until you answer");
+    const whole = boxes.reduce((sum, box) => sum + box.width + box.space, 0);
+    const one = planLines(boxes, whole - 8)!;
+    expect(one.lines).toHaveLength(1);
+    expect(one.lines[0]!.letterSpacing).toBeLessThan(0);
+    expect(Math.abs(one.lines[0]!.letterSpacing)).toBeLessThanOrEqual(0.02 * LETTER);
+    expect(drawn(boxes, one.lines[0]!, whole - 8).width).toBeCloseTo(whole - 8);
+    // Not closer than any other line may be, and not at all with room to spare.
+    expect(planLines(boxes, whole - 40)!.lines).toHaveLength(2);
+    expect(planLines(boxes, whole + 1)!.lines).toMatchObject([
+      { letterSpacing: 0, wordSpacing: 0 },
+    ]);
+  });
+
   it("never divides more than two lines in a row, also when every word asks for it", () => {
     const boxes = boxesOf(Array(24).fill("abcde-fghij-klmno").join(" "));
     const { lines } = planLines(boxes, 150)!;

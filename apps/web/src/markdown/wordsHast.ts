@@ -1596,9 +1596,13 @@ function normalizeMathSearchText(targets: MathSearchTarget[], walk: Walk): void 
   }
 }
 
+/** Wider than this, in `em`, an inline formula may need more than a narrow line. */
+const LONG_MATH_EM = 12;
+
 function mathWrapper(svg: Element, searchText?: string): Element {
   const tex = String(svg.properties.ariaLabel ?? "").trim();
   const display = /display:\s*block/.test(String(svg.properties.style ?? ""));
+  const isLong = !(Number.parseFloat(String(svg.properties.width)) <= LONG_MATH_EM);
   // Read aloud tints the formula whose words it is saying by this markdown range.
   const source = svg.position && {
     dataMathStart: svg.position.start.offset,
@@ -1619,8 +1623,11 @@ function mathWrapper(svg: Element, searchText?: string): Element {
             dataMarkdownCopy: `\\[\n${tex}\n\\]\n\n`,
           }
         : {
-            // Fallback math fonts can overhang Words' SVG by ~0.2em, especially in headings.
-            className: ["inline-block", "align-middle", "px-[0.25em]", ...MATH_SCROLL],
+            // The SVG brings its baseline, so a formula stands in the line like a word. Only a long one
+            // scrolls, in a box that makes its line higher and clips what fallback fonts overhang.
+            className: isLong
+              ? ["inline-block", "align-middle", "px-[0.25em]", ...MATH_SCROLL]
+              : ["whitespace-nowrap"],
             dataMarkdownMath: "inline",
             dataMarkdownCopy: `\\(${tex}\\)`,
           }),

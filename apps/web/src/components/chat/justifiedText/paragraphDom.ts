@@ -159,6 +159,7 @@ function readRuns(block: HTMLElement, measure: TextMeasure, column: number): Run
     if (
       REPLACED.has(element.nodeName) ||
       ATOM_DISPLAY.test(style.display) ||
+      element.hasAttribute("data-markdown-math") ||
       element.getAttribute("aria-hidden") === "true"
     ) {
       if (ended) return false;

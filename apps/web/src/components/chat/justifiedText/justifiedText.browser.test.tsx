@@ -261,3 +261,32 @@ it("points Read Aloud at a whole word from either side of its hyphen", async () 
     expect(pointed(after.firstChild ?? after, 0)).toEqual([start + end]);
   }
 });
+
+it("keeps the lines of a paragraph with formulas as high as the others", async () => {
+  const text = `A stop has a price $\\lambda_n$ and a place $x_0$ on the hidden map $F$, a grid $\\mathcal{G}$ of cells. Then the sensor gives a reading $y$. ${WORDS}`;
+  await using screen = await render(answer(text));
+  await waitUntilFitted(screen);
+  const block = justified(screen)[0]!;
+  const lineHeight = Number.parseFloat(getComputedStyle(block).lineHeight);
+  const lines = block.getBoundingClientRect().height / lineHeight;
+  expect(lines).toBeGreaterThan(4);
+  expect(lines).toBeCloseTo(Math.round(lines), 1);
+  // The comma after a formula stands at it, not a space away.
+  const formula = block.querySelector('[aria-label="F"]')!;
+  const next = formula.closest("[data-markdown-math]")!.nextSibling!;
+  const comma = document.createRange();
+  const mark = next.nodeType === 3 ? next : textPoint(next as Element, 0)[0];
+  comma.setStart(mark, 0);
+  comma.setEnd(mark, 1);
+  expect(comma.toString()).toBe(",");
+  const gap = comma.getBoundingClientRect().left - formula.getBoundingClientRect().right;
+  expect(Math.abs(gap)).toBeLessThan(1);
+});
+
+it("lets a formula scroll that is wider than the column", async () => {
+  const long = Array.from({ length: 24 }, (_, index) => `x_{${index}}`).join(" + ");
+  await using screen = await render(answer(`The sum is $${long}$ in all.`));
+  const box = rootOf(screen).querySelector<HTMLElement>("[data-markdown-math]")!;
+  expect(box.scrollWidth).toBeGreaterThan(box.clientWidth);
+  expect(rootOf(screen).scrollWidth).toBe(rootOf(screen).clientWidth);
+});
