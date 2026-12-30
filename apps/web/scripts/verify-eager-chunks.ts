@@ -10,8 +10,9 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Command from "effect/cli/Command";
 
-// 20 on 2026-12-13; a stray import() once made it 30. Raise it only for a split you meant.
-const maxEagerChunks = 24;
+// 12 on 2026-12-30; one import() the EPUB page could reach once made it 47. Raise it only for a
+// split you meant.
+const maxEagerChunks = 12;
 
 const Manifest = Schema.Record(
   Schema.String,
@@ -50,9 +51,9 @@ export class EagerChunkBudgetError extends Schema.TaggedError<EagerChunkBudgetEr
       `The app loads ${this.files.length} chunks at startup, over the budget of ${this.budget}:`,
       ...this.files.map((file) => `  ${file}`),
       "",
-      "A common cause is an import() in a module that a second entry (epub-preview.html) also",
-      "bundles: Rolldown then moves the main bundle's modules into shared chunks. Compare these",
-      "chunks with main's build and move the import() into code only the main app reaches.",
+      "A common cause is an import() that a second entry (epub-preview.html) can reach, also through",
+      "other lazy files: Rolldown then moves the main bundle's modules into shared chunks. Compare",
+      "these chunks with main's build and move the import() into code only the main app reaches.",
     ].join("\n");
   }
 }

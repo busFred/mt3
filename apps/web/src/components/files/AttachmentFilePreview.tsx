@@ -71,6 +71,8 @@ const OfficeFilePreview = lazy(() =>
   import("./OfficeFilePreview").then((module) => ({ default: module.OfficeFilePreview })),
 );
 
+const NotebookPreview = lazy(() => import("./NotebookPreview"));
+
 const FontFilePreview = lazy(() =>
   import("./FontFilePreview").then((module) => ({ default: module.FontFilePreview })),
 );
@@ -503,6 +505,7 @@ export function AttachmentFilePreview(props: {
   ) : officeKind ? (
     <Suspense fallback={<FileSurfaceLoading />}>
       <OfficeFilePreview
+        NotebookPreview={NotebookPreview}
         src={url}
         name={props.name}
         kind={officeKind}
