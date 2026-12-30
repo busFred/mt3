@@ -287,6 +287,30 @@ it("keeps the lines of a paragraph with formulas as high as the others", async (
   expect(Math.abs(gap)).toBeLessThan(1);
 });
 
+it("keeps its lines when the column changes by less than can be seen", async () => {
+  await using screen = await render(answer(WORDS));
+  await waitUntilFitted(screen);
+  const [block] = justified(screen);
+  const column = screen.container.querySelector<HTMLElement>("[data-assistant-citation-source]")!;
+  const changed = vi.fn();
+  const changes = new MutationObserver(changed);
+  changes.observe(block!, { attributes: true, childList: true });
+  // Told of a new width after the page's own observer, which is older.
+  let told = 0;
+  const sizes = new ResizeObserver(([entry]) => (told = entry!.contentRect.width));
+  sizes.observe(column);
+  await vi.waitFor(() => expect(told).toBe(380));
+  // As in a question card, where a flexible option is as wide as its own text makes it.
+  column.style.width = "380.0625px";
+  await vi.waitFor(() => expect(told).toBeGreaterThan(380));
+  expect(changed).not.toHaveBeenCalled();
+  column.style.width = "340px";
+  await vi.waitFor(() => expect(told).toBe(340));
+  await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+  changes.disconnect();
+  sizes.disconnect();
+});
+
 it("lets a formula scroll that is wider than the column", async () => {
   const long = Array.from({ length: 24 }, (_, index) => `x_{${index}}`).join(" + ");
   await using screen = await render(answer(`The sum is $${long}$ in all.`));
