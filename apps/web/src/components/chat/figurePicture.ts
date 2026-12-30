@@ -24,7 +24,7 @@ const SCALE = 3;
 /** The whole sheet with its caption, drawn again: a picture has no letters of the page's own fonts. */
 export async function figurePng(
   figure: Figure,
-  options: Pick<FigureDrawingOptions, "width" | "number" | "hidden">,
+  options: Pick<FigureDrawingOptions, "width" | "number" | "hidden" | "colors">,
 ): Promise<Blob> {
   const sansFont = "system-ui, sans-serif";
   const drawing = drawFigure(figure, {

@@ -1,3 +1,4 @@
+import { RegistryProvider } from "@effect/atom-react";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 import { readAloudText } from "@t3tools/shared/read-aloud";
@@ -5,12 +6,13 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ComponentProps, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
 import "../index.css";
 
 import { filesystemEnvironment } from "../state/filesystem";
+import { projectEnvironment } from "../state/projects";
 import { hostRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { CardCiteContext, FigureAnswerContext } from "./chat/figureContexts";
@@ -137,8 +139,8 @@ vi.mock(import("../state/filesystem"), async (original) => {
   return {
     ...actual,
     useFilesystemReadAccess: ((environmentId: EnvironmentId | null) =>
-      environmentId === deniedEnvironmentId
-        ? { canReadFiles: false, isPending: false, error: null }
+      environmentId === deniedEnvironmentId || environmentId === "figures"
+        ? { canReadFiles: environmentId === "figures", isPending: false, error: null }
         : actual.useFilesystemReadAccess(environmentId)) as never,
   };
 });
@@ -861,6 +863,58 @@ After: reads less`;
         ),
       ],
     ]);
+  });
+
+  it("reads a map from its file, and copies it in the colors that were picked", async () => {
+    setup();
+    const file = (relativePath: string, contents: string | null) =>
+      [
+        projectEnvironment.readFile({
+          environmentId: EnvironmentId.make("figures"),
+          input: { cwd: "/tmp/project", relativePath, allowMissing: true },
+        }),
+        AsyncResult.success({
+          relativePath,
+          contents: contents ?? "",
+          byteLength: contents?.length ?? 0,
+          truncated: false,
+          exists: contents !== null,
+        }),
+      ] as const;
+    const map = (path: string) => fenced(`Level.\n\nKind: map\nAxis: Level (share)\nFile: ${path}`);
+    await using screen = await render(
+      <RegistryProvider initialValues={[file("grid.csv", "0,1\n1,0"), file("gone.csv", null)]}>
+        <ChatMarkdown
+          cwd="/tmp/project"
+          environmentId={EnvironmentId.make("figures")}
+          text={`${map("grid.csv")}\n\n${map("gone.csv")}`}
+        />
+      </RegistryProvider>,
+    );
+    await expect
+      .element(screen.getByText('Not drawn: The file "gone.csv" is not there.'))
+      .toBeVisible();
+
+    using write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue(undefined);
+    const copiedColors = async (copy: number) => {
+      await screen.getByRole("button", { name: /^(Copy picture|Copied)$/ }).click();
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(copy));
+      const png = await write.mock.calls[copy - 1]![0][0]!.getType("image/png");
+      const picture = await createImageBitmap(png);
+      const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+      context.drawImage(picture, 0, 0);
+      const { data } = context.getImageData(0, 0, picture.width, picture.height);
+      const colors = new Set<string>();
+      for (let at = 0; at < data.length; at += 4 * 97) colors.add(data.slice(at, at + 3).join());
+      return colors;
+    };
+    expect(await copiedColors(1)).toContain("14,61,126");
+    await screen.getByRole("button", { name: "Colors: Blue" }).click();
+    await page.getByRole("menuitemradio", { name: "Gray" }).click();
+    await expect.element(screen.getByRole("button", { name: "Colors: Gray" })).toBeVisible();
+    const picked = await copiedColors(2);
+    expect(picked).toContain("17,17,17");
+    expect(picked).not.toContain("14,61,126");
   });
 
   it.each([
