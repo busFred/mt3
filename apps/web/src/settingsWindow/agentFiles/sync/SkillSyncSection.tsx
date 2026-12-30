@@ -19,10 +19,10 @@ import { Section } from "../../ui/Section";
 import {
   copyIn,
   errorOf,
-  hasAgent,
   isOnNow,
   isOpenOn,
   isSameOn,
+  notesOf,
   ownOf,
   rowsOf,
   type SyncCell,
@@ -48,7 +48,7 @@ export function SkillSyncSection() {
   const { openScreen } = useSettingsWindowLocation();
   const isSearching = useSettingsSearch() !== null;
   const memory = useAtomValue(skillSyncStore.atom);
-  const { ready, outdated, windows } = useAtomValue(syncMachinesAtom);
+  const { ready, outdated } = useAtomValue(syncMachinesAtom);
   const needs = useAtomValue(syncNeedsAtom);
   const isRunning = useAtomValue(isSyncingAtom);
   const machineKey = ready.map(({ id }) => id).join("\n");
@@ -89,9 +89,8 @@ export function SkillSyncSection() {
       gt`Only Claude runs the scripts of ${{ plugins: nameList(plugins, m) }}. The skills work in every agent.`,
     );
   }
-  const withoutMuse = windows.filter((machine) => hasAgent(memory, machine, "muse"));
-  if (withoutMuse.length > 0) {
-    notes.push(gt`Not for Muse on Windows yet: ${{ machines: labels(withoutMuse) }}`);
+  for (const machine of ready) {
+    for (const note of notesOf(memory, machine)) notes.push(`${machine.label}: ${note}`);
   }
   if (outdated.length > 0) notes.push(gt`Update T3 Code on ${{ machines: labels(outdated) }}`);
   const summary = () => {

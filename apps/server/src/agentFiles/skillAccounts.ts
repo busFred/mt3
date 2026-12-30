@@ -17,8 +17,8 @@ export interface SkillFolder {
   readonly agents: ReadonlyArray<SkillSyncAgent>;
   /** Muse finds single skills there, the others whole plugins. */
   readonly linksSkills: boolean;
-  /** Whether links can be made there, and these agents are known to find skills behind them. */
-  readonly takesLinks: boolean;
+  /** Why nothing can be linked there, in words for the user. */
+  readonly noLinks: string | null;
   /**
    * Whether one of these agents installed a plugin of that name itself. Fails when a list can't be
    * read: not knowing must not pass for "no".
@@ -41,6 +41,19 @@ export async function realPlace(target: string): Promise<string> {
   if (real !== null || parent === target) return real ?? target;
   return NodePath.join(await realPlace(parent), NodePath.basename(target));
 }
+
+// Whether Muse follows the links of Windows is not documented. Set this once it was tried there.
+const MUSE_FOLLOWS_WINDOWS_LINKS: boolean = false;
+
+const whyNoLinks = (folder: string, isForMuse: boolean, platform: NodeJS.Platform) => {
+  if (platform !== "win32") return null;
+  if (isNetworkPath(folder)) {
+    return `${folder} is on another computer. Windows can't make links there, so agents that use it don't get the skills.`;
+  }
+  return isForMuse && !MUSE_FOLLOWS_WINDOWS_LINKS
+    ? "Muse does not get the skills on Windows yet."
+    : null;
+};
 
 /** An agent without a home was never used here. */
 export async function skillFolders(
@@ -103,8 +116,7 @@ export async function skillFolders(
       folder,
       agents: all.map(({ agent }) => agent),
       linksSkills,
-      // Whether Muse follows the links of Windows is not documented, and was not tried.
-      takesLinks: platform !== "win32" || !(linksSkills || isNetworkPath(folder)),
+      noLinks: whyNoLinks(folder, linksSkills, platform),
       hasInstalled: async (plugin) =>
         (await Promise.all(all.map((one) => one.hasInstalled(plugin)))).includes(true),
     };

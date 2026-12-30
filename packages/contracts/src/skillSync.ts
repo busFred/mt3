@@ -125,6 +125,8 @@ export const SkillSyncState = Schema.Struct({
   /** Why something could not be read or updated here, in words for the user. */
   error: Schema.NullOr(Schema.String),
   copies: Schema.Array(SkillSyncCopy),
+  /** What can't be done here at all and why, in words for the user. */
+  notes: Schema.optionalKey(Schema.Array(Schema.String)),
   asks: Schema.Array(SkillSyncAsk),
   /** Where a changed version is now that an answer just moved aside. */
   keptAt: Schema.NullOr(Schema.String),

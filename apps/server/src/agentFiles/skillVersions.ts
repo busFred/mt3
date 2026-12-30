@@ -125,15 +125,28 @@ export const pathNotOnWindows = (paths: ReadonlyArray<string>) => {
   });
 };
 
+const isSqliteError = Schema.is(Schema.Struct({ errcode: Schema.Number }));
+
 const decodePrograms = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
+
+/** Where links for an agent's folder are made: on its drive, and where no agent looks for skills. */
+const makingFor = (folder: string) =>
+  NodePath.join(NodePath.dirname(folder), ".t3-code-skill-links");
+const isWithin = (folder: string, target: string) => {
+  const below = NodePath.relative(folder, target);
+  return !NodePath.isAbsolute(below) && below.split(NodePath.sep)[0] !== "..";
+};
 
 /** `agentsFolder` is `~/.agents` by its real path. Changes only under the lock. */
 export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
   const isWindows = platform === "win32";
   // The only link to a folder that Windows lets everyone make.
   const linkKind = isWindows ? "junction" : "dir";
+  /** Windows takes names that differ only in capitals for one. */
+  const sameName = (left: string, right: string) =>
+    left === right || (isWindows && left.toLowerCase() === right.toLowerCase());
   const own = NodePath.join(agentsFolder, ".t3-code-skills");
   const versions = NodePath.join(own, "versions");
   const live = NodePath.join(own, "live");
@@ -152,6 +165,44 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
     } catch (cause) {
       throw isLocked(cause) ? refused(busy) : cause;
     }
+  };
+
+  /**
+   * Windows makes a folder first and then a link of it, and a stop in between leaves the folder. So
+   * a link is made in a folder of T3 Code's own and gets its place when it is whole.
+   */
+  const makeLink = async (target: string, folder: string) => {
+    const made = NodePath.join(folder, newName());
+    await NodeFSP.mkdir(folder, { recursive: true });
+    await NodeFSP.symlink(target, made, linkKind);
+    return made;
+  };
+  /** Only for Windows. Fails with `EEXIST` where something is. */
+  const placeLink = async (made: string, place: string) => {
+    // A folder or link there makes this fail by itself, but Node would replace a file.
+    if (await exists(place)) {
+      throw Object.assign(new Error(`EEXIST: ${place} is taken`), { code: "EEXIST" });
+    }
+    await NodeFSP.rename(made, place);
+  };
+  const busyLink = (link: string) =>
+    `Windows did not let T3 Code change ${link}. Close your agents and check again.`;
+  /** This refuses a folder, so what someone put there meanwhile stays. */
+  const removeLink = (link: string) => change(() => NodeFSP.unlink(link), busyLink(link));
+  /** Takes away the links a stopped `offer` made and did not place, and nothing else. */
+  const tidyLinks = async (folder: string) => {
+    for (const name of await namesIn(folder)) {
+      if (!NEW_NAME.test(name)) continue;
+      const place = NodePath.join(folder, name);
+      const target = await linkAt(place);
+      if (target === false) {
+        // Refuses a folder that has something in it.
+        await NodeFSP.rmdir(place).catch(() => {});
+      } else if (target !== null && isWithin(live, target)) {
+        await NodeFSP.unlink(place).catch(() => {});
+      }
+    }
+    await NodeFSP.rmdir(folder).catch(() => {});
   };
 
   /** The version a live link leads into. */
@@ -192,18 +243,17 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
   const point = async (link: string, target: string) => {
     const before = await linkAt(link);
     if (before === target) return;
-    const next = NodePath.join(unfinished, newName());
-    await NodeFSP.mkdir(unfinished, { recursive: true });
+    const next = await makeLink(target, unfinished);
     await NodeFSP.mkdir(NodePath.dirname(link), { recursive: true });
-    await NodeFSP.symlink(target, next, linkKind);
-    const busy = `Windows did not let T3 Code change ${link}. Close your agents and check again.`;
-    // This refuses a folder, so what someone put there meanwhile stays.
-    if (isWindows && before !== null) await change(() => NodeFSP.unlink(link), busy);
+    if (!isWindows) return NodeFSP.rename(next, link);
+    if (before !== null) await removeLink(link);
     try {
-      await change(() => NodeFSP.rename(next, link), busy);
+      await change(() => placeLink(next, link), busyLink(link));
     } catch (cause) {
-      if (isWindows && typeof before === "string") {
-        await NodeFSP.symlink(before, link, linkKind).catch(() => {});
+      if (typeof before === "string") {
+        await makeLink(before, unfinished)
+          .then((old) => placeLink(old, link))
+          .catch(() => {});
       }
       throw cause;
     }
@@ -220,8 +270,12 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
 
   return {
     own,
+    sameName,
     livePlugin,
     liveSkill,
+    /** Whether a link of that name in an agent's folder is one that T3 Code made. */
+    isOurs: (target: string, name: string) =>
+      sameName(target, liveSkill(name)) || sameName(target, livePlugin(name)),
     livePlugins: () => namesIn(NodePath.join(live, "plugins")),
     inUse: async (plugin: string) => {
       const version = await versionAt(livePlugin(plugin));
@@ -296,7 +350,7 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
       const before = await versionAt(link);
       // From here on it is looked at for a while, as one that is no longer in use.
       if (before !== null) await orNull(NodeFSP.utimes(before.place, now / 1000, now / 1000));
-      if (place === null) await orNull(NodeFSP.unlink(link));
+      if (place === null) await orNull(removeLink(link));
       else await point(link, place);
     },
     /** A skill stays with the plugin that has its name, for as long as that one is in use with it. */
@@ -307,7 +361,7 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
         const link = liveSkill(skill);
         const holder = await versionAt(link);
         const place = holder === null ? null : await placeOfSkill(holder.plugin, skill);
-        if (place === null) await orNull(NodeFSP.unlink(link));
+        if (place === null) await orNull(removeLink(link));
         else await point(link, place);
       }
       for (const { name, skills } of plugins) {
@@ -333,37 +387,62 @@ export function skillVersions(agentsFolder: string, platform: NodeJS.Platform) {
      * the other agents still get theirs.
      */
     offer: async (target: string, folder: string): Promise<string | null> => {
+      // Someone else was faster, so it is theirs.
+      const unlessTaken = (cause: NodeJS.ErrnoException) => {
+        if (cause.code !== "EEXIST") throw cause;
+      };
+      const place = NodePath.join(folder, NodePath.basename(target));
+      if (!isWindows) {
+        await NodeFSP.mkdir(folder, { recursive: true });
+        await NodeFSP.symlink(target, place, linkKind).catch(unlessTaken);
+        return null;
+      }
+      const making = makingFor(folder);
       try {
         await NodeFSP.mkdir(folder, { recursive: true });
-        const place = NodePath.join(folder, NodePath.basename(target));
-        await NodeFSP.symlink(target, place, linkKind).catch((cause: NodeJS.ErrnoException) => {
-          // Someone else was faster, so it is theirs.
-          if (cause.code !== "EEXIST") throw cause;
-        });
+        const made = await makeLink(target, making);
+        await whenUnlocked(() => placeLink(made, place)).catch(unlessTaken);
         return null;
-      } catch (cause) {
-        if (!isWindows) throw cause;
+      } catch {
         return `Windows could not make a link in ${folder}. That needs a drive of this computer with the NTFS format, and the right to write there.`;
+      } finally {
+        await tidyLinks(making).catch(() => {});
       }
     },
-    /** What a stopped update was making. */
-    tidy: async () => {
+    /** What a stopped update was making, also for these folders of agents. */
+    tidy: async (folders: ReadonlyArray<string>) => {
+      for (const folder of isWindows ? folders : []) {
+        await tidyLinks(makingFor(folder)).catch(() => {});
+      }
       for (const name of await namesIn(unfinished)) {
         if (!NEW_NAME.test(name)) continue;
         const place = NodePath.join(unfinished, name);
+        const isLink = typeof (await linkAt(place)) === "string";
         // Never through a link into the version behind it.
-        if (typeof (await linkAt(place)) === "string") await NodeFSP.unlink(place);
-        else {
-          await NodeFSP.rm(place, { recursive: true, force: true }).catch((cause: unknown) => {
-            // A virus scanner can be in it. It goes the next time.
-            if (!isWindows || !isLocked(cause)) throw cause;
-          });
-        }
+        const removal = isLink
+          ? NodeFSP.unlink(place)
+          : NodeFSP.rm(place, { recursive: true, force: true });
+        await removal.catch((cause: unknown) => {
+          // A virus scanner can be in it. It goes the next time.
+          if (!isWindows || !isLocked(cause)) throw cause;
+        });
       }
     },
   };
 }
 export type SkillVersions = ReturnType<typeof skillVersions>;
+
+const ANOTHER_RUNS = "Another T3 Code is updating the skills here. Check again.";
+const lockProblem = (file: string, cause: unknown) => {
+  // SQLite keeps details above the first byte.
+  const code = isSqliteError(cause) ? cause.errcode & 0xff : null;
+  if (code === 5) return refused(ANOTHER_RUNS);
+  return refused(
+    code === 11 || code === 26
+      ? `${file} is damaged. Delete it and check again. It holds nothing of yours.`
+      : `T3 Code can't open or write ${file}. Check that you may write there and that the disk is not full.`,
+  );
+};
 
 /** One T3 Code at a time on this machine. The system lets go of the lock when its process ends. */
 export const withMachineLock = <A, E, R>(folder: string, run: Effect.Effect<A, E, R>) =>
@@ -384,8 +463,14 @@ export const withMachineLock = <A, E, R>(folder: string, run: Effect.Effect<A, E
               throw cause;
             }
           },
-          catch: () => refused("Another T3 Code is updating the skills here. Check again."),
-        }).pipe(Effect.retry({ times: 20, schedule: Schedule.spaced("250 millis") })),
+          catch: (cause) => lockProblem(NodePath.join(folder, "lock"), cause),
+        }).pipe(
+          Effect.retry({
+            while: ({ message }) => message === ANOTHER_RUNS,
+            times: 20,
+            schedule: Schedule.spaced("250 millis"),
+          }),
+        ),
       ),
     ),
     () => run,

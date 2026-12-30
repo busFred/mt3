@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a stop between two steps is made by failing the file calls themselves
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
@@ -308,53 +309,84 @@ const beforeChanges = <A, E, R>(
 const fails = (code: string) => Object.assign(new Error(`${code}: refused`), { code });
 /** Below these is another drive. */
 const DRIVES = ["repo", "second"];
+const PLACING = ["mkdir", "writeFile", "rename", "rmdir", "symlink", "unlink", "utimes", "rm"];
+const READING = ["lstat", "stat", "readlink", "readdir", "readFile", "realpath"];
+
+interface Windows {
+  /** Places that programs hold open. */
+  readonly open: Set<string>;
+  /** Folders that are on another computer. */
+  readonly shared: Set<string>;
+  /** Called when a junction is still an ordinary folder. */
+  halfway: (place: string) => Promise<void>;
+}
 
 /** A machine whose file calls refuse what those of Windows refuse. */
 const withWindowsHome = <A, E>(
   use: (
     home: Home,
-    /** Places that programs hold open. */
-    open: Set<string>,
+    windows: Windows,
   ) => Effect.Effect<A, E, SkillSync.SkillSync | AgentFiles.AgentFiles>,
 ) =>
   Effect.gen(function* () {
     const home = yield* makeHome(["second"], "win32");
-    const open = new Set<string>();
+    const root = home.at(".");
+    const windows: Windows = { open: new Set(), shared: new Set(), halfway: async () => {} };
     const driveOf = (place: string) =>
       DRIVES.find((name) => place.startsWith(`${home.at(name)}/`)) ?? "";
-    const refuse = async (name: string, args: ReadonlyArray<unknown>) => {
-      const [from, to] = args.map(String);
-      if (from === undefined || to === undefined) return;
-      if (name === "symlink") {
-        if (args[2] !== "junction") throw fails("EPERM");
-        if (!NodePath.isAbsolute(from)) throw fails("EINVAL");
+    /** Capitals make no other name there. */
+    const stored = (place: string) => {
+      if (!place.startsWith(`${root}/`)) return place;
+      let found = root;
+      for (const name of place.slice(root.length + 1).split("/")) {
+        const there = NodeFS.existsSync(found) ? NodeFS.readdirSync(found) : [];
+        const same = there.find((one) => one.toLowerCase() === name.toLowerCase());
+        found = NodePath.join(found, there.includes(name) ? name : (same ?? name));
       }
-      if (name === "rename") {
-        const there = await NodeFSP.lstat(to).catch(() => null);
-        if (there !== null && !there.isFile()) throw fails("EPERM");
-        if ([...open].some((place) => place === to || place.startsWith(from))) throw fails("EBUSY");
-        if (driveOf(from) !== driveOf(to)) throw fails("EXDEV");
-      }
+      return found;
     };
-    const run = use(home, open).pipe(Effect.provide(home.layer));
-    // Files there never say that they are programs.
-    const withoutPrograms = withCalls(
-      FILE_CALLS,
-      ["stat"],
-      (_, call) =>
-        async (...args) => {
-          const found = (await call(...args)) as { mode: number };
-          found.mode &= ~0o111;
-          return found;
-        },
-      beforeChanges(refuse, run),
-    );
+    const change = (name: string, call: FileCall): FileCall => {
+      return async (...args) => {
+        const paths = args.map((arg) => (typeof arg === "string" ? stored(arg) : arg));
+        const [from, to] = paths.map(String);
+        const isHeld = (place: string | undefined) =>
+          [...windows.open].some((one) => one === place || one.startsWith(`${place}/`));
+        if (from === undefined) return call(...args);
+        if (name === "unlink" && isHeld(from)) throw fails("EBUSY");
+        if (name === "rename" && to !== undefined) {
+          const there = await NodeFSP.lstat(to).catch(() => null);
+          if (there !== null && !there.isFile()) throw fails("EPERM");
+          if (isHeld(from) || windows.open.has(to)) throw fails("EBUSY");
+          if (driveOf(from) !== driveOf(to)) throw fails("EXDEV");
+          return call(from, to);
+        }
+        if (name === "symlink" && to !== undefined) {
+          if (args[2] !== "junction") throw fails("EPERM");
+          if (!NodePath.isAbsolute(from)) throw fails("EINVAL");
+          NodeFS.mkdirSync(to);
+          await windows.halfway(to);
+          NodeFS.rmdirSync(to);
+          return call(args[0], to);
+        }
+        return call(from, ...args.slice(1));
+      };
+    };
+    const read =
+      (name: string, call: FileCall): FileCall =>
+      async (place, ...rest) => {
+        const found = await call(typeof place === "string" ? stored(place) : place, ...rest);
+        // Files there never say that they are programs.
+        if (name === "stat") (found as { mode: number }).mode &= ~0o111;
+        const isShared = [...windows.shared].some((one) => String(found).startsWith(one));
+        return name === "realpath" && isShared ? `/${String(found)}` : found;
+      };
+    const run = use(home, windows).pipe(Effect.provide(home.layer));
     // Nobody lets go of a file while a test waits.
     return yield* withCalls(
       TIMER_CALLS,
       ["setTimeout"],
       () => () => Promise.resolve(),
-      withoutPrograms,
+      withCalls(FILE_CALLS, READING, read, withCalls(FILE_CALLS, PLACING, change, run)),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
@@ -807,6 +839,14 @@ it.live("changes nothing while another T3 Code changes the skills here, nor thro
       assert.isTrue(yield* isRefused(home.round));
       assert.isFalse(yield* home.fs.exists(home.at(".claude/skills")));
       lock.close();
+
+      yield* home.put(`${OWN}/lock`, "no database at all\n".repeat(100));
+      const damaged = String(yield* Effect.flip(home.round));
+      assert.include(damaged, "lock is damaged. Delete it");
+      yield* home.fs.remove(home.at(`${OWN}/lock`));
+      yield* home.fs.makeDirectory(home.at(`${OWN}/lock`));
+      assert.include(String(yield* Effect.flip(home.round)), "can't open or write");
+      yield* home.fs.remove(home.at(`${OWN}/lock`), { recursive: true });
       assert.deepStrictEqual(states((yield* home.round).state, "alpha"), allAre("current"));
     }),
   ),
@@ -867,7 +907,7 @@ it.live(
 
 it.live("on Windows what a program holds open stays, and the user hears why", () =>
   withWindowsHome(
-    Effect.fnUntraced(function* (home, open) {
+    Effect.fnUntraced(function* (home, { open }) {
       const { wanted } = yield* home.round;
       yield* home.put(`repo/${ONE}`, "one 2\n");
       yield* home.push;
@@ -892,6 +932,136 @@ it.live("on Windows what a program holds open stays, and the user hears why", ()
       const { state, keptAt } = yield* home.answer(yield* home.round, "changedOld");
       assert.deepStrictEqual(state.asks, []);
       assert.strictEqual(yield* home.text(`${keptAt}/skills/one/SKILL.md`), "mine\n");
+
+      yield* home.list("alpha");
+      yield* home.push;
+      const left = yield* home.round;
+      open.add(home.at(`${OWN}/live/plugins/beta`));
+      const kept = yield* Effect.flip(home.answer(left, "left"));
+      assert.include(String(kept), "did not let T3 Code change");
+      open.clear();
+      assert.deepStrictEqual(asks((yield* home.answer(left, "left")).state), []);
+    }),
+  ),
+);
+
+it.live("on Windows a stop while the first links are made leaves nothing in the way", () =>
+  withWindowsHome(
+    Effect.fnUntraced(function* (home, windows) {
+      const sync = yield* SkillSync.SkillSync;
+      const { wanted } = yield* home.round;
+      const trees = wanted.plugins.map(({ tree }) => tree);
+      const pack = yield* sync.pack({ folder: home.at("repo"), commit: wanted.commit, trees });
+      const folders = [".claude", ".agents", "second"];
+      for (let step = 1, isWhole = false; !isWhole; step += 1) {
+        assert.isBelow(step, 60);
+        for (const folder of [OWN, ...folders.map((name) => `${name}/skills`)]) {
+          yield* home.fs.remove(home.at(folder), { recursive: true });
+        }
+        let count = 0;
+        const stop = async () => {
+          count += 1;
+          if (count >= step) throw new Error("stopped");
+        };
+        windows.halfway = stop;
+        const changes = async (name: string) => {
+          if (["rename", "unlink"].includes(name) || count >= step) await stop();
+        };
+        yield* Effect.exit(beforeChanges(changes, sync.apply({ wanted, pack })));
+        windows.halfway = async () => {};
+        isWhole = count < step;
+
+        const state = yield* sync.apply({ wanted, pack });
+        assert.isNull(state.error, `step ${step}`);
+        for (const plugin of ["alpha", "beta"]) {
+          assert.deepStrictEqual(states(state, plugin), ON_WINDOWS, `step ${step}`);
+        }
+        for (const folder of folders) {
+          const left = yield* home.fs.exists(home.at(`${folder}/.t3-code-skill-links`));
+          assert.isFalse(left, `step ${step}`);
+        }
+      }
+    }),
+  ),
+);
+
+it.live("on Windows a link never takes the place of what is put there while it is made", () =>
+  withWindowsHome(
+    Effect.fnUntraced(function* (home, windows) {
+      // What T3 Code did not make stays, also in its own folder for links.
+      const mine = ["t3-code-new-01234567-89ab-4cde-8f01-23456789abcd/mine.txt", "notes/mine.txt"];
+      for (const file of mine) yield* home.put(`second/.t3-code-skill-links/${file}`, "mine\n");
+      const [folder, file] = [home.at(LINKED), home.at(".agents/skills/alpha")];
+      windows.halfway = async (place) => {
+        if (place.startsWith(home.at(".agents/.t3-code-skill-links"))) {
+          await NodeFSP.writeFile(file, "mine\n", { flag: "a" });
+        }
+      };
+      const { state } = yield* beforeChanges(async (name, [, to]) => {
+        if (name === "rename" && to === folder) await NodeFSP.mkdir(folder, { recursive: true });
+      }, home.round);
+      const own = ["claude own", "claude current", "codex own", ...ON_WINDOWS.slice(3)];
+      assert.deepStrictEqual(states(state, "alpha"), own);
+      assert.isNull(state.error);
+      assert.isNull(yield* home.linksTo(LINKED));
+      assert.include(yield* home.text(".agents/skills/alpha"), "mine\n");
+      for (const one of mine) {
+        assert.strictEqual(yield* home.text(`second/.t3-code-skill-links/${one}`), "mine\n");
+      }
+    }),
+  ),
+);
+
+it.live("on Windows names that differ only in capitals are one name", () =>
+  withWindowsHome(
+    Effect.fnUntraced(function* (home) {
+      const manifest = JSON.stringify({ name: "Alpha", version: "1.0.0" });
+      yield* home.put("repo/plugins/Alpha/.claude-plugin/plugin.json", manifest);
+      yield* home.put("repo/plugins/Alpha/skills/four/SKILL.md", "four\n");
+      yield* home.put("repo/plugins/beta/skills/ONE/SKILL.md", "of beta\n");
+      yield* home.list("alpha", "Alpha", "beta");
+      yield* home.push;
+      const first = yield* home.round;
+      assert.include(first.state.error ?? "", "can't tell the plugin Alpha from alpha");
+      assert.include(
+        String(first.state.notes),
+        "can't tell the skill ONE of beta from one of alpha",
+      );
+      assert.deepStrictEqual(states(first.state, "alpha"), ON_WINDOWS);
+      assert.deepStrictEqual(states(first.state, "beta"), ON_WINDOWS);
+      assert.include(states(first.state, "Alpha"), "claude missing");
+      assert.strictEqual(yield* home.text(LINKED_ONE), "one 1\n");
+      const versions = yield* home.fs.readDirectory(home.at(`${OWN}/versions`));
+      assert.deepStrictEqual(versions.sort(), ["alpha", "beta"]);
+
+      yield* home.list("Alpha", "beta");
+      yield* home.push;
+      const renamed = yield* home.round;
+      assert.isNull(renamed.state.error);
+      assert.deepStrictEqual(asks(renamed.state), []);
+      assert.deepStrictEqual(states(renamed.state, "Alpha"), ON_WINDOWS);
+      assert.strictEqual(yield* home.linksTo(LINKED), `${OWN}/live/plugins/alpha`);
+      const { ownSkills } = yield* (yield* AgentFiles.AgentFiles).skills;
+      assert.deepStrictEqual(ownSkills, []);
+    }),
+  ),
+);
+
+it.live("on Windows a folder on another computer is left out, with the reason", () =>
+  withWindowsHome(
+    Effect.fnUntraced(function* (home, { shared }) {
+      yield* home.fs.makeDirectory(home.at("second/skills"), { recursive: true });
+      shared.add(home.at("second"));
+      const { state } = yield* home.round;
+      const left = ["claude current", "claude unsupported", ...ON_WINDOWS.slice(2)];
+      assert.deepStrictEqual(states(state, "alpha"), left);
+      assert.isNull(state.error);
+      assert.include(String(state.notes), "second/skills is on another computer");
+      assert.include(String(state.notes), "Muse does not get the skills on Windows yet");
+
+      shared.add(home.at(".agents"));
+      const refusal = yield* Effect.flip(home.round);
+      assert.include(String(refusal), ".agents is on another computer");
     }),
   ),
 );

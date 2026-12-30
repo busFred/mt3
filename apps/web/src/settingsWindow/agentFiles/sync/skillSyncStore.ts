@@ -9,15 +9,11 @@ import { needsOf, NOTHING_SYNCED, SkillSyncMemory, type SyncMachine } from "./sk
 
 export const skillSyncStore = stored("skill-sync", NOTHING_SYNCED, SkillSyncMemory);
 
-/**
- * The user's machines that are connected: those that can take part, and those too old for it.
- * `windows` are those of the first with Windows, where Muse can't.
- */
+/** The user's machines that are connected: those that can take part, and those too old for it. */
 export const syncMachinesAtom = Atom.make((get) => {
   const presentations = get(environmentPresentations.presentationsAtom);
   const ready: Array<SyncMachine> = [];
   const outdated: Array<SyncMachine> = [];
-  const windows: Array<SyncMachine> = [];
   for (const { id, label } of get(everywhereMachinesAtom)) {
     const machine = presentations.get(id);
     if (machine?.connection.phase !== "connected" || machine.serverConfig === null) continue;
@@ -26,9 +22,8 @@ export const syncMachinesAtom = Atom.make((get) => {
     const isWindows = platform.os === "windows";
     const isReady = isWindows ? capabilities.skillSyncOnWindows : capabilities.skillSync;
     (isReady ? ready : outdated).push({ id, label });
-    if (isReady && isWindows) windows.push({ id, label });
   }
-  return { ready, outdated, windows };
+  return { ready, outdated };
 }).pipe(Atom.withLabel("skill-sync:machines"));
 
 export const syncNeedsAtom = Atom.make((get) =>

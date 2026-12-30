@@ -161,8 +161,9 @@ export function rowsOf(memory: SkillSyncMemory, machines: ReadonlyArray<SyncMach
   });
 }
 
-export const hasAgent = (memory: SkillSyncMemory, machine: SyncMachine, agent: SkillSyncAgent) =>
-  answerOf(memory, machine)?.copies.some((copy) => copy.agent === agent) === true;
+/** What can't be done on a machine at all, and why. */
+export const notesOf = (memory: SkillSyncMemory, machine: SyncMachine) =>
+  answerOf(memory, machine)?.notes ?? [];
 
 /** Why a machine can't be updated now. */
 export const errorOf = (memory: SkillSyncMemory, machine: SyncMachine) => {

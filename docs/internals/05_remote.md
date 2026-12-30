@@ -116,10 +116,18 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
   they are not overlooked. A repository with `__pycache__` is refused; the others go along as any file, and a
   change of one is then a change.
 - On Windows the links are junctions: symbolic links need Developer Mode or administrator rights. A junction
-  must be absolute and stay on the drives of one computer, so a network folder is refused, or "Not
-  supported" if it is an agent's. The repository can be on any drive, since no link leads to it.
+  must be absolute and stay on the drives of one computer. So the whole machine is refused when `~/.agents`
+  is in a network folder, and an agent whose folder is in one is "Not supported"; `notes` in the state says
+  why. The repository can be on any drive, since no link leads to it.
+- Node makes a junction in two steps, a folder first, and a stop in between leaves the folder. In an agent's
+  folder that would pass for the user's own forever. So a junction is made in `unfinished`, or for an agent
+  in `.t3-code-skill-links` beside its skills folder, which is on the same drive, and then renamed. What is
+  left there goes only if it has T3 Code's exact name and is an empty folder or a link into `live`.
+- Node's rename on Windows fails at a folder or link, but replaces a file. T3 Code looks for one right before.
 - Windows can't rename one link over another. So the old one goes first, and after a stop right then there
   is none until the next round. If the new one can't take its place, the old one is made again.
+- Windows takes names that differ only in capitals for one. Of two such plugins the later is refused, of two
+  such skills only the first gets a link in `live/skills`, and a plugin whose capitals changed keeps its links.
 - Windows refuses to move a folder with an open file. T3 Code tries for two seconds and then says so; a
   changed version stays where it is, and its line comes back.
 - Files on Windows don't say that they are programs, but Git's name for a version counts that. So `programs`
@@ -127,7 +135,8 @@ three agents skip it. Traps, tried on Linux with Claude 2.1.358, Codex 0.180.0, 
 - Files with a name Windows can't have, or that differ only in capitals, are refused before any is written:
   `a:b` would become a hidden part of `a`.
 - Codex (its loader follows junctions, since Rust counts them as links) and Claude (Bun does too) find skills
-  behind one. Muse is closed and refuses some Windows links by its own messages, so it is left out until tried.
+  behind one. Muse is closed and refuses some Windows links by its own messages, so it is left out until it
+  was tried: `MUSE_FOLLOWS_WINDOWS_LINKS` in [skillAccounts.ts](../../apps/server/src/agentFiles/skillAccounts.ts).
 - Two apps with different versions in mind switch back and forth until both have asked the repository.
 - The lock beside it is an SQLite file, because the system frees that lock when its process dies.
 - A skill name in `live` stays with its plugin until that one no longer has it, also when the plugin left

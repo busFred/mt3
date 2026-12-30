@@ -727,7 +727,7 @@ const make = Effect.gen(function* () {
           if (real === null ? !isLink : !(await isFolder(real))) continue;
           // To the skills that are the same on all machines.
           const leads = isLink && shared !== null ? await NodeFSP.readlink(target) : null;
-          if (leads === shared?.livePlugin(name) || leads === shared?.liveSkill(name)) continue;
+          if (leads !== null && shared?.isOurs(leads, name)) continue;
           ownFolders.push({ name, path: target, real, isLink, agents });
         }
       }
