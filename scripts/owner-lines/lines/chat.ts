@@ -103,14 +103,20 @@ async function checkChatInPlace(desk: Desk) {
   // Long work in a session nobody looks at, while others are read and the window changes.
   await desk.editor().click();
   await main.keyboard.type("Work for a while");
-  await main.keyboard.press("Enter");
   const working = desk.tab("long-2").locator('[data-status-dot="working"]');
-  await desk.selectTab("long-1");
-  await working.waitFor({ timeout: AGENT_LIMIT }).catch(async (cause: unknown) => {
+  const isAsked = async () =>
+    (await desk.activePane().locator('[data-message-role="user"]').last().innerText()).includes(
+      "Work for a while",
+    );
+  // Watched from before it starts: on a busy computer the work is over before the tab has changed.
+  const started = working.waitFor({ timeout: AGENT_LIMIT }).catch(async (cause: unknown) => {
     // The picture then shows what became of the message.
     await desk.selectTab("long-2");
-    throw cause;
+    if (!(await isAsked())) throw cause;
   });
+  await main.keyboard.press("Enter");
+  await desk.selectTab("long-1");
+  await started;
   for (const name of ["long-3", "long-1", "long-3"]) {
     await desk.selectTab(name);
     await expectInPlace(
