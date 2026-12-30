@@ -370,6 +370,62 @@ it("opens Edit on the first destination prompt and only offers a conversation re
 // before Legend measures the resized viewport and rewrapped rows.
 observeResize(document.documentElement, () => {});
 
+/** The timeline with the chat's own rules for following the end. */
+function FollowTimeline({
+  entries,
+  routeThreadKey,
+  ...props
+}: Partial<TimelineProps> & {
+  entries: Entry[];
+  routeThreadKey: string;
+}) {
+  const [staticProps] = useState(baseProps);
+  const listRef = useRef<LegendListRef | null>(null);
+  const [, setTimelineAnchor] = useState<{
+    readonly threadKey: string | null;
+    readonly messageId: MessageId | null;
+  }>({ threadKey: routeThreadKey, messageId: null });
+  const follow = useTimelineFollow({
+    legendListRef: listRef,
+    composerTimelineInset: 0,
+    routeThreadKey,
+    activeThreadKey: routeThreadKey,
+    isServerThread: false,
+    detailLoaded: false,
+    conversationRows: [],
+    workRows: [],
+    threadStatus: "live",
+    activeActivityRun: null,
+    activeRunningTurnId: null,
+    timelineEntries: entries,
+    timelineAnchorMessageId: null,
+    setTimelineAnchor,
+  });
+  return (
+    <div className="relative flex h-80 w-[640px] flex-col">
+      <MessagesTimeline
+        {...staticProps}
+        listRef={listRef}
+        routeThreadKey={routeThreadKey}
+        displayThreadKey={routeThreadKey}
+        timelineEntries={entries}
+        {...props}
+        citationHistory={{ _tag: "found" }}
+        liveFollowEnabled={follow.timelineLiveFollowEnabled}
+        onIsAtEndChange={follow.onIsAtEndChangeStable}
+        onViewportAttach={follow.attachTimelineViewport}
+      />
+      {follow.showScrollToBottom ? (
+        <ScrollToEndButton
+          summary={null}
+          bottom={4}
+          onScrollToEnd={() => follow.scrollToEnd(true)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 describe("MessagesTimeline work rows", () => {
   it("stays at the end when a shorter question reveals an unmeasured earlier reply", async () => {
     setup();
@@ -581,7 +637,7 @@ describe("MessagesTimeline work rows", () => {
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
     onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
     const runId = RunId.make("running");
-    const props = { ...baseProps(), activeTurnStartedAt: CREATED_AT };
+    const routeThreadKey = "environment-local:thread-running-fold";
     const running = {
       isWorking: true,
       runningRunId: runId,
@@ -598,15 +654,24 @@ describe("MessagesTimeline work rows", () => {
         toolLifecycleStatus,
       });
     const entries = [
-      message("Earlier\n\n".repeat(60), {}, "earlier"),
+      message("Earlier\n\n".repeat(60), { role: "assistant" }, "earlier"),
       message("Do it", { runId, inputIntent: "turn_start" }, "prompt"),
       reply("First"),
       step("one", "completed"),
-      reply("Second"),
+      message(
+        `Second message\n\n${"More.\n\n".repeat(12)}`,
+        { role: "assistant", runId },
+        "reply-Second",
+      ),
       step("two", "inProgress"),
     ];
     const timeline = (timelineEntries: Entry[], state: Partial<TimelineProps> = running) => (
-      <MessagesTimeline {...props} {...state} timelineEntries={timelineEntries} />
+      <FollowTimeline
+        entries={timelineEntries}
+        routeThreadKey={routeThreadKey}
+        activeTurnStartedAt={CREATED_AT}
+        {...state}
+      />
     );
     await using screen = await renderElement(timeline(entries));
     const heading = page.getByRole("button", { name: /^Working for/ });
@@ -618,6 +683,10 @@ describe("MessagesTimeline work rows", () => {
     await screen.rerender(timeline(third));
     await expect.element(page.getByText("Third message")).toBeVisible();
     expect(screen.text()).not.toContain("Second message");
+    const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    await vi.waitFor(() =>
+      expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2),
+    );
 
     const top = () => heading.element().getBoundingClientRect().top;
     const before = top();
@@ -1695,62 +1764,6 @@ describe("MessagesTimeline citations", () => {
     });
   });
 
-  function CitationFollowTimeline({
-    entries,
-    routeThreadKey,
-    citationRequest,
-  }: {
-    entries: Entry[];
-    routeThreadKey: string;
-    citationRequest: NonNullable<TimelineProps["citationRequest"]> | null;
-  }) {
-    const [staticProps] = useState(baseProps);
-    const listRef = useRef<LegendListRef | null>(null);
-    const [, setTimelineAnchor] = useState<{
-      readonly threadKey: string | null;
-      readonly messageId: MessageId | null;
-    }>({ threadKey: routeThreadKey, messageId: null });
-    const follow = useTimelineFollow({
-      legendListRef: listRef,
-      composerTimelineInset: 0,
-      routeThreadKey,
-      activeThreadKey: routeThreadKey,
-      isServerThread: false,
-      detailLoaded: false,
-      conversationRows: [],
-      workRows: [],
-      threadStatus: "live",
-      activeActivityRun: null,
-      activeRunningTurnId: null,
-      timelineEntries: entries,
-      timelineAnchorMessageId: null,
-      setTimelineAnchor,
-    });
-    return (
-      <div className="relative flex h-80 w-[640px] flex-col">
-        <MessagesTimeline
-          {...staticProps}
-          listRef={listRef}
-          routeThreadKey={routeThreadKey}
-          displayThreadKey={routeThreadKey}
-          timelineEntries={entries}
-          citationRequest={citationRequest}
-          citationHistory={{ _tag: "found" }}
-          liveFollowEnabled={follow.timelineLiveFollowEnabled}
-          onIsAtEndChange={follow.onIsAtEndChangeStable}
-          onViewportAttach={follow.attachTimelineViewport}
-        />
-        {follow.showScrollToBottom ? (
-          <ScrollToEndButton
-            summary={null}
-            bottom={4}
-            onScrollToEnd={() => follow.scrollToEnd(true)}
-          />
-        ) : null}
-      </div>
-    );
-  }
-
   it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
     setup();
     const routeThreadKey = `environment-local:thread-wheel-${Math.random().toString(36).slice(2)}`;
@@ -1759,11 +1772,7 @@ describe("MessagesTimeline citations", () => {
       message(`Answer ${index}`, { role: "assistant" }, `assistant-${index}`),
     ]).flat();
     await using screen = await renderElement(
-      <CitationFollowTimeline
-        entries={entries}
-        routeThreadKey={routeThreadKey}
-        citationRequest={null}
-      />,
+      <FollowTimeline entries={entries} routeThreadKey={routeThreadKey} citationRequest={null} />,
     );
     const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
     await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
@@ -1800,11 +1809,7 @@ describe("MessagesTimeline citations", () => {
       false,
     );
     await using screen = await renderElement(
-      <CitationFollowTimeline
-        entries={entries}
-        routeThreadKey={routeThreadKey}
-        citationRequest={null}
-      />,
+      <FollowTimeline entries={entries} routeThreadKey={routeThreadKey} citationRequest={null} />,
     );
     const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
     await vi.waitFor(() => {
@@ -1831,11 +1836,7 @@ describe("MessagesTimeline citations", () => {
       message(`Answer ${index} `.repeat(40), { role: "assistant" }, `select-assistant-${index}`),
     ]).flat();
     await using screen = await renderElement(
-      <CitationFollowTimeline
-        entries={entries}
-        routeThreadKey={routeThreadKey}
-        citationRequest={null}
-      />,
+      <FollowTimeline entries={entries} routeThreadKey={routeThreadKey} citationRequest={null} />,
     );
     const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
     const distanceFromEnd = () =>
