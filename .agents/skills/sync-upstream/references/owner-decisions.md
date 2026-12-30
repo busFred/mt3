@@ -602,7 +602,7 @@ grep -nE 'topBar\("(drafts|pinned)"|^ +"needs-you",$' apps/web/src/components/Si
 workspace windows too. They take all the height they need, however many there are (the owner rejected a limit
 of half the list on 2026-12-29: "nothing can scroll them"). Only a window too low for them and three rows of
 projects scrolls them, with the headings Workspaces and Projects always in sight. Arrow keys, Home and End go
-through both parts. **The line above Projects can be dragged** (2026-12-29; mouse, touch or arrow keys): the
+through both parts. **The line above Workspaces and Projects can be dragged** (2026-12-29; mouse, touch or arrow keys): the
 part above then scrolls in the height the owner gave it, kept per device; a double click or the full height
 ends that. Expect no other limit on the height, one line and a passing test:
 
@@ -2054,11 +2054,19 @@ by itself once nothing waits there, and **Close** in its menu closes it for good
 vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/tabFront.logic.test.ts -t 'small tab'
 ```
 
-<!-- list: Session list | Projects can be folded; Projects and Workspaces then go to the bottom -->
+<!-- list: Session list | Workspaces and Projects stand at the bottom and grow upwards; Projects can be folded -->
+
+**"glued to the bottom and get expanded from bottom up in contrary to the threads stuff that get glued from the
+top to down"** (2026-12-29). Waiting sessions, drafts and pins grow down from the top; Workspaces and Projects
+always stand at the bottom, with the free room between the two. The line that can be dragged is above
+Workspaces. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in the main window and in a workspace'
+```
 
 **2026-12-29: Projects can be folded** by the arrow of its heading, which shows how many there are. The
-order stays Workspaces, then Projects. Folded, Projects and the Workspaces above it (open or not) stand at the
-bottom of the list and the sessions have the room; without workspaces only Projects moves. The heading then
+order stays Workspaces, then Projects. Folded, the sessions have the room of the projects. The heading then
 shows the dot of the most urgent session inside. Opening a session inside opens Projects again. Kept per
 device. Expect a passing test:
 

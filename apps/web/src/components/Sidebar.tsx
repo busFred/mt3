@@ -1476,7 +1476,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [shelfSlot, setShelfSlot] = useState<HTMLDivElement | null>(null);
   // Where the VS Code-like layout draws what stays above the projects.
   const [topSlot, setTopSlot] = useState<HTMLUListElement | null>(null);
-  const [bottomSlot, setBottomSlot] = useState<HTMLUListElement | null>(null);
+  const [workspacesSlot, setWorkspacesSlot] = useState<HTMLUListElement | null>(null);
   const [tabsSlot, setTabsSlot] = useState<HTMLUListElement | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement | null>(null);
   const dragLabelOffsetRef = useRef(0);
@@ -4636,10 +4636,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       />
                     )
                   }
-                  hasWorkspaces={listsWorkspaces}
                   projectsFolded={projectsFolded}
                   topRef={attachTopRef}
-                  bottomRef={setBottomSlot}
+                  workspacesRef={setWorkspacesSlot}
                   tabsRef={attachTabsRef}
                   inert={actionSweep !== null}
                   onEmptyClick={clearSelection}
@@ -5123,7 +5122,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onCollapseAll={(event) => {
                           keepUnderPointer(
                             event,
-                            topSlot?.parentElement ?? null,
+                            sidebarContentRef.current,
                             event.currentTarget.closest("li"),
                           );
                           collapseSessionList();
@@ -5145,18 +5144,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const endTopPart = () => {
                       const top = items.splice(0);
                       items.push(
-                        topSlot &&
-                          createPortal(
-                            <>
-                              {top}
-                              {projectsFolded ? null : workspaceSection}
-                            </>,
-                            topSlot,
-                            "top",
-                          ),
-                        projectsFolded &&
-                          bottomSlot &&
-                          createPortal(workspaceSection, bottomSlot, "bottom"),
+                        topSlot && createPortal(top, topSlot, "top"),
+                        workspacesSlot &&
+                          createPortal(workspaceSection, workspacesSlot, "workspaces"),
                         tabsSlot && createPortal(projectsHeading, tabsSlot, "tabs"),
                         belowHeading,
                       );

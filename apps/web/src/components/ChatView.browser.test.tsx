@@ -2572,12 +2572,22 @@ it("shows one thread in the main window and in a workspace, each with its own li
     expect(stays.textContent).toMatch(/^(Tabs|Projects\d+)$/);
     expect(stays.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   }
-  // Many waiting and pinned sessions push the projects down to three rows and never scroll.
+  // Projects stand at the bottom, however few there are, and the gap is above them.
   const top = document.querySelector("[data-sidebar-list-top]")!;
+  const list = top.parentElement!;
+  const projects = list.lastElementChild!;
+  const heading = list.querySelector(":scope > ul:last-of-type")!;
+  expect(heading.textContent).toMatch(/^Projects/);
+  expect(projects.getBoundingClientRect().bottom).toBe(list.getBoundingClientRect().bottom);
+  const gap = () => heading.getBoundingClientRect().top - top.getBoundingClientRect().bottom;
+  expect(gap()).toBeGreaterThan(100);
+  // Many waiting and pinned sessions push the projects down to three rows and never scroll.
   const many = document.createElement("li");
-  many.style.height = `${top.parentElement!.lastElementChild!.clientHeight - 95}px`;
+  many.style.height = `${gap() + projects.clientHeight - 95}px`;
   top.firstElementChild!.append(many);
   expect(top.scrollHeight).toBe(top.clientHeight);
+  expect(gap()).toBeLessThan(10);
+  expect(projects.clientHeight).toBeGreaterThan(89);
   many.remove();
   // Whatever stands in a chat, its title bar and message box stay where they are.
   const chat = document.querySelector("[data-chat-column]")!;
