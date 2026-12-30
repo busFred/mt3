@@ -1025,6 +1025,170 @@ it.effect(
     }).pipe(Effect.provide(makeLayer())),
 );
 
+const ownMessage = "itself";
+const waitedOnLaterRuns: ReadonlyArray<{
+  readonly label: string;
+  /** The first run of a task from a linked environment, else a later send's run. */
+  readonly linkedTask?: boolean;
+  /** Runs sent after the waited run, which works until second 10. */
+  readonly later: ReadonlyArray<
+    { readonly from: string; readonly sentAt: number } & Partial<
+      Pick<OrchestrationV2Run, "status" | "queueHeld" | "restartContinuationOfRunId">
+    >
+  >;
+  readonly silent?: boolean;
+  /** Undefined while the wait goes on. */
+  readonly answer: string | undefined;
+}> = [
+  {
+    label: "a run it queued to itself holds the wait",
+    later: [{ from: ownMessage, sentAt: 5, status: "queued" }],
+    answer: undefined,
+  },
+  {
+    label: "a run it queued to itself fails",
+    later: [{ from: ownMessage, sentAt: 5, status: "failed" }],
+    answer: "later-0",
+  },
+  {
+    label: "a run it queued to itself is held by a Stop",
+    later: [{ from: ownMessage, sentAt: 5, status: "queued", queueHeld: true }],
+    answer: "waited",
+  },
+  {
+    label: "a run it queued to itself says nothing",
+    later: [{ from: ownMessage, sentAt: 5 }],
+    silent: true,
+    answer: "waited",
+  },
+  {
+    label: "a restart cuts and continues a run it queued to itself",
+    later: [
+      { from: ownMessage, sentAt: 5, status: "cancelled" },
+      { from: "server", sentAt: 30, restartContinuationOfRunId: RunId.make("later-0") },
+    ],
+    answer: "later-1",
+  },
+  {
+    label: "another sender's run queues to itself",
+    later: [
+      { from: "user", sentAt: 5 },
+      { from: ownMessage, sentAt: 25 },
+    ],
+    answer: "waited",
+  },
+  {
+    label: "a linked task's thread gets the user's message while it works",
+    linkedTask: true,
+    later: [{ from: "user", sentAt: 5 }],
+    answer: "later-0",
+  },
+  {
+    label: "a linked task's thread gets another thread's message after its work",
+    linkedTask: true,
+    later: [
+      { from: ownMessage, sentAt: 5 },
+      { from: "thread:other", sentAt: 35, status: "running" },
+    ],
+    answer: "later-0",
+  },
+];
+
+it.effect.each(waitedOnLaterRuns)(
+  "waitForThread settles a named run as its task when $label",
+  ({ linkedTask = false, later, silent = false, answer }) =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const sink = yield* EventSink.EventSinkV2;
+      const start = yield* DateTime.now;
+      const at = (seconds: number) => DateTime.add(start, { seconds });
+      const delegatedFrom = {
+        environmentId: EnvironmentId.make("environment:parent"),
+        threadId: ThreadId.make("thread:parent"),
+        title: "Parent",
+      };
+      const thread = makeThread(
+        ThreadId.make("thread:own-queue"),
+        start,
+        linkedTask ? { delegatedFrom } : {},
+      );
+      const offset = linkedTask ? 1 : 2;
+      const waited = makeRun(thread.id, RunId.make("waited"), start, {
+        ordinal: offset,
+        completedAt: at(10),
+      });
+      // Each later run works for ten seconds, from second 20 on.
+      const runs = later.map(({ from, sentAt, ...fields }, index) => {
+        const waiting = fields.status === "queued";
+        return {
+          from,
+          run: makeRun(thread.id, RunId.make(`later-${index}`), start, {
+            ordinal: offset + index + 1,
+            requestedAt: at(sentAt),
+            startedAt: waiting ? null : at(20 + index * 10),
+            completedAt: waiting || fields.status === "running" ? null : at(30 + index * 10),
+            ...fields,
+          }),
+        };
+      });
+      const reply = (run: OrchestrationV2Run) =>
+        turnItemUpdatedEvent(
+          `reply:${run.id}`,
+          makeTurnItem(thread.id, TurnItemId.make(`reply:${run.id}`), start, {
+            type: "assistant_message",
+            messageId: MessageId.make(`answer:${run.id}`),
+            runId: run.id,
+            text: `Answer of ${run.id}`,
+            streaming: false,
+          }),
+        );
+      yield* sink.write({
+        events: [
+          threadCreatedEvent("thread", thread),
+          runEvent("run:waited", "run.created", waited),
+          reply(waited),
+          ...runs.flatMap(({ from, run }) => [
+            runEvent(`run:${run.id}`, "run.created", run),
+            messageUpdatedEvent(
+              `message:${run.id}`,
+              makeMessage(thread.id, run.userMessageId, run.requestedAt, {
+                role: "user",
+                runId: run.id,
+                ...(from === "user"
+                  ? {}
+                  : {
+                      createdBy: "agent",
+                      creationSource: "mcp",
+                      ...(from === "server"
+                        ? {}
+                        : {
+                            senderThreadId: from === ownMessage ? thread.id : ThreadId.make(from),
+                          }),
+                    }),
+              }),
+            ),
+            ...(silent ? [] : [reply(run)]),
+          ]),
+        ],
+      });
+      const waiter = yield* threads
+        .waitForThread({
+          threadId: thread.id,
+          projectId: thread.projectId,
+          runId: waited.id,
+          untilDelegatedWorkSettled: true,
+          timeoutMs: 1000,
+        })
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust(1000);
+      const result = yield* Fiber.join(waiter);
+      expect({ timedOut: result.timedOut, answer: result.resultRun?.id }).toEqual({
+        timedOut: answer === undefined,
+        answer,
+      });
+    }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect(
   "waitForThread answers for a finished run while a restart reruns an earlier run's command",
   () =>

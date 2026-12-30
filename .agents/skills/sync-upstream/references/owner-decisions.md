@@ -2359,3 +2359,16 @@ vp test run apps/web/src/timestampFormat.test.ts -t 'the chosen date format'
 ```
 
 When the owner decides something new like this, add it here in the same commit.
+
+<!-- list: Machines and updates | A helper on another machine can shorten its own history and still brings its last answer -->
+
+**"if mt3 needs a change so that helpers can shorten themselves, tell mt3"** (2026-12-30). A task on another machine
+ends as one on this machine does: after what the helper queued to itself, with the last answer. Its first run also
+waits for any other message sent before the work ended. The machine the helper runs on decides
+(`isLinkedTask` and `isOwnSend` in `ThreadManagementService.ts`). Upstream ends the task with the first turn.
+Expect passing tests:
+
+```bash
+vp test run apps/server/src/orchestration-v2/ThreadManagementService.test.ts -t 'settles a named run'
+vp test run apps/server/src/peer/RemoteDelegation.test.ts -t 'queued'
+```

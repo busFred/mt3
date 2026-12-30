@@ -180,6 +180,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - The update window updates the apps of other machines too, without force
 - ✓ The update window: you tick machines and programs
 - Agent updates show in the bell, never as a bar
+- A helper on another machine can shorten its own history and still brings its last answer
 
 ## Settings, usage and sound
 

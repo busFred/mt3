@@ -282,7 +282,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** The same route also mints a pairing code for a link from another environment. */
   linkPairingForLink: Schema.optionalKey(Schema.Boolean),
   /** `t3_thread_wait` with `untilDelegatedWorkSettled` names the waited run's own answer as
-      `resultRun`, never a run another send started or its restart. */
+      `resultRun`, never a run another send started or its restart. Only the first run of a
+      linked environment's task also answers for what was sent before its work ended. */
   runScopedThreadWait: Schema.optionalKey(Schema.Boolean),
   /** Copies a saved secret to an environment it links to at full access, and receives one over
       such a link (`settingsSecrets.copyToLinked`). A fork capability: upstream never sets it. */

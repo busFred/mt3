@@ -62,6 +62,10 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   stay only so a machine on an older version can still ask, and turn nothing on.
 - **Namespace idempotency keys.** All callers on the linking side share one session on the receiving
   side, so idempotency keys must be hashed with the caller's namespace before forwarding.
+- **The receiving side says when a delegated task ended.** `t3_thread_wait` there names the run that
+  answers, by the rule for a task on one machine: what the thread queued to itself holds the task, and
+  for its first run so does any message sent before its work ended. A machine on an older version still
+  ends the task with its first turn, whatever version the parent runs.
 - **Clients read linked threads as standard thread streams.**
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.

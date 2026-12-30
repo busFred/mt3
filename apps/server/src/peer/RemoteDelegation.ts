@@ -1030,9 +1030,9 @@ const make = Effect.gen(function* () {
           ...(remote.runId === undefined ? {} : { runId: remote.runId }),
           // A queued run is looked at again soon to see it start.
           timeoutMs: pending ? PENDING_WAIT_MS : FOLLOW_WAIT_MS,
-          // A thread there whose run ended may still be waiting on its own
-          // tasks to wake it for the answer, which a task here waits for too.
-          // An older peer ignores this and reports the run alone.
+          // A thread there whose run ended may still owe the answer: its own
+          // tasks wake it, or it queued itself a message. A task here waits for
+          // both too. An older peer may report the run alone.
           untilDelegatedWorkSettled: true,
         },
         canonicalJsonDigest([...questions].toSorted()),

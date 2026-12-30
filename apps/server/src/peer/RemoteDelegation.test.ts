@@ -52,6 +52,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { makeTurnItem, runEvent, turnItemUpdatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -2337,6 +2338,98 @@ const followUpsBehindEachOther = Effect.fnUntraced(function* (
   const queued = queueBehind ? yield* send("Then the e2e suite.", "queue") : undefined;
   return { thread, a, b, started, queued, remoteThreadId, send };
 });
+
+/** A task there whose first turn queued two messages to its own thread and then ended. */
+const taskThatQueuedToItself = Effect.gen(function* () {
+  const { a, started, remoteThreadId } = yield* followUpsBehindEachOther(false, true);
+  const first = (yield* a.orchestrator.getThreadProjection(remoteThreadId)).runs[0]!;
+  const write = Effect.fnUntraced(function* (
+    run: OrchestrationV2Run,
+    status: "running" | "completed",
+    reply?: string,
+  ) {
+    const now = yield* DateTime.now;
+    yield* a.sink.write({
+      events: [
+        ...(reply === undefined
+          ? []
+          : [
+              turnItemUpdatedEvent(
+                `event:reply:${run.id}`,
+                makeTurnItem(remoteThreadId, TurnItemId.make(`item:reply:${run.id}`), now, {
+                  type: "assistant_message",
+                  messageId: MessageId.make(`message:reply:${run.id}`),
+                  runId: run.id,
+                  ordinal: run.ordinal * 100 + 1,
+                  text: reply,
+                  streaming: false,
+                }),
+              ),
+            ]),
+        runEvent(`event:${status}:${run.id}`, "run.updated", {
+          ...run,
+          status,
+          startedAt: run.startedAt ?? now,
+          completedAt: status === "completed" ? now : null,
+        }),
+      ],
+    });
+  });
+  yield* write(first, "running");
+  const queueToItself = (text: string) =>
+    a.orchestrator
+      .dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:own:${text}`),
+        messageId: MessageId.make(`message:own:${text}`),
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: remoteThreadId,
+        threadId: remoteThreadId,
+        text,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      })
+      .pipe(
+        Effect.andThen(a.orchestrator.getThreadProjection(remoteThreadId)),
+        Effect.map(({ runs }) => runs.at(-1)!),
+      );
+  const compact = yield* queueToItself("/compact Keep the test results.");
+  const goOn = yield* queueToItself("Go on: fix the last test.");
+  yield* write(first, "completed", "PAUSE, NOT FINISHED");
+  yield* write(compact, "running");
+  return { a, taskId: started, remoteThreadId, compact, goOn, write };
+});
+
+it.effect("a task there that queued messages to itself ends with the answer to the last one", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, taskId, compact, goOn, write } = yield* taskThatQueuedToItself;
+      yield* write(compact, "completed");
+      yield* write(goOn, "completed", "All tests pass.");
+      expect(yield* taskResult(a, taskId)).toMatchObject({
+        status: "completed",
+        result: "All tests pass.",
+      });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("cancelling a task stops what its thread there queued to itself", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, taskId, remoteThreadId, compact, goOn } = yield* taskThatQueuedToItself;
+      yield* a.call("task_cancel", { taskId });
+      expect((yield* taskResult(a, taskId))?.status).toBe("cancelled");
+      const { runs } = yield* a.orchestrator.getThreadProjection(remoteThreadId);
+      expect(runs.find((run) => run.id === compact.id)?.status).toBe("interrupted");
+      expect(runs.find((run) => run.id === goOn.id)).toMatchObject({
+        status: "queued",
+        queueHeld: true,
+      });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("a linked question wakes its parent once and an answer withdraws the queued wake", () =>
   Effect.scoped(

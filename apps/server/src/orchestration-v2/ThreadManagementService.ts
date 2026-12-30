@@ -116,6 +116,9 @@ function withOwnLostWork(
       };
 }
 
+const openAt = (run: OrchestrationV2Run, at: DateTime.Utc) =>
+  run.completedAt === null || !DateTime.isLessThan(run.completedAt, at);
+
 /** A wake for the provider's own background work, not one of T3 Code's notices. */
 function reportsBackgroundWork(
   message: Pick<OrchestrationV2ConversationMessage, "creationSource" | "notification">,
@@ -1541,10 +1544,9 @@ const make = Effect.gen(function* () {
           runtimeRequestStatuses: ["pending"],
         },
       );
-      // A run's work is its own tasks and the wakes they lead to, not what a message sent to the
-      // thread after it started: that would hold it until the whole queue drains. A later run
-      // counts when it continues a counted run or wakes for one. Notifications without a source
-      // run still count when they start a run on their own.
+      // A run's work is its own tasks, the wakes they lead to and what it queued on its own thread,
+      // not what another sender's message starts: that would hold it until the whole queue drains.
+      // Notifications without a source run still count when they start a run on their own.
       const laterRuns = all.runs
         .filter((run) => input.runId !== undefined && run.ordinal > anchorRun.ordinal)
         .toSorted((a, b) => a.ordinal - b.ordinal);
@@ -1615,7 +1617,30 @@ const make = Effect.gen(function* () {
       // Background wakes name no source run. After a restart reran only other runs' work, they
       // report that work until a run of this wait starts more.
       let wakesAreOthers = false;
+      const isOwnSend = (message: OrchestrationV2ConversationMessage) =>
+        message.senderThreadId === input.threadId &&
+        message.createdBy !== "user" &&
+        message.notification === undefined;
+      // A thread cannot tag its runs with a linked environment's task, so its first run answers
+      // as a task here does (`delegatedTaskProgress`): any run sent before the work ended counts.
+      const isLinkedTask =
+        input.runId !== undefined &&
+        all.thread.delegatedFrom != null &&
+        runsById.get(input.runId)?.ordinal === 1;
       for (const run of laterRuns) {
+        if (
+          isLinkedTask &&
+          all.runs.some(
+            (earlier) =>
+              earlier.ordinal < run.ordinal &&
+              !dropped.has(earlier.id) &&
+              !(earlier.status === "queued" && earlier.queueHeld === true) &&
+              openAt(earlier, run.requestedAt),
+          )
+        ) {
+          wakesAreOthers = false;
+          continue;
+        }
         if (run.restartContinuationOfRunId !== undefined) {
           const source = runsById.get(run.restartContinuationOfRunId);
           wakesAreOthers =
@@ -1633,7 +1658,15 @@ const make = Effect.gen(function* () {
           const sourceRunId = message.notification?.sourceRunId ?? message.batchedSourceRunId;
           if (sourceRunId !== undefined) return [sourceRunId];
           const answeredRunId = answeredRunByMessageId.get(message.id);
-          return answeredRunId === undefined ? [] : [answeredRunId];
+          if (answeredRunId !== undefined) return [answeredRunId];
+          if (!isOwnSend(message)) return [];
+          const sender = all.runs.findLast(
+            (candidate) =>
+              candidate.startedAt !== null &&
+              !DateTime.isGreaterThan(candidate.startedAt, message.createdAt) &&
+              openAt(candidate, message.createdAt),
+          );
+          return sender === undefined ? [] : [sender.id];
         });
         if (wakes.some((parentRunId) => !dropped.has(parentRunId))) {
           wakesAreOthers = false;
@@ -1659,6 +1692,7 @@ const make = Effect.gen(function* () {
         })),
       };
       const isWake = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+        if (isLinkedTask) return true;
         // A named wait already read the messages of every run that can be a wake.
         const own =
           input.runId === undefined
@@ -1672,7 +1706,9 @@ const make = Effect.gen(function* () {
           own.length > 0 &&
           own.every(
             (message) =>
-              message.notification !== undefined || message.delegatedCompletion !== undefined,
+              message.notification !== undefined ||
+              message.delegatedCompletion !== undefined ||
+              isOwnSend(message),
           )
         );
       });
