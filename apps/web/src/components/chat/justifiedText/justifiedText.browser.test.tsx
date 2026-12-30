@@ -54,7 +54,11 @@ const waitUntilFitted = (screen: Screen, count = 1) =>
   vi.waitFor(() => expect(justified(screen).length).toBeGreaterThanOrEqual(count));
 
 /** Without the ids of the hints, which are new in each copy. */
-const withoutIds = (html: string) => html.replaceAll(/base-ui-_r_\w+_/g, "id");
+/** Without what differs between two looks: ids, and a link's icon, which comes from the web. */
+const comparable = (html: string) =>
+  html
+    .replaceAll(/base-ui-_r_\w+_/g, "id")
+    .replaceAll(/(me-\[0\.2em\]" aria-hidden="true">)(?:<svg.*?<\/svg>|<img[^>]*>)/g, "$1");
 
 function textPoint(root: Element, offset: number): [Node, number] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -98,7 +102,7 @@ it("copies, quotes and finds the same as plain text", async () => {
   };
   const copiedPayload = () => {
     const { html, ...rest } = chatMarkdownClipboardPayload(selection)!;
-    return { ...rest, html: withoutIds(html) };
+    return { ...rest, html: comparable(html) };
   };
   const { length } = before.textContent;
   for (let from = 3; from < length - 60; from += 97) {
@@ -142,7 +146,7 @@ it("fills its lines without wide gaps and goes back to plain text", async () => 
     }
   }
   await screen.rerender(answer(ANSWER, { justified: false }));
-  expect(withoutIds(rootOf(screen).innerHTML)).toBe(withoutIds(rootOf(plain).innerHTML));
+  expect(comparable(rootOf(screen).innerHTML)).toBe(comparable(rootOf(plain).innerHTML));
 });
 
 it("sets all text to read in even lines, unless the setting is off", async () => {
