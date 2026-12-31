@@ -64,7 +64,7 @@ export const ASK_USER_SHOWING =
 
 const AskUserTool = Tool.make("ask_user", {
   description:
-    "Show the user a question card without waiting. Write it for someone who opens it the next morning and remembers nothing: `context` says what this is about, what you found, what each choice means and what happens without an answer. Put the pictures and tables they need there, never point at a message. Question: one or two plain sentences. Options: a few words. The answer comes later as a message that repeats the question. A dismissed card sends nothing, and that is not a yes. To wait for the answer, use your blocking question tool; without one, end your turn. Not for subagents: put the question in your result.",
+    "Show the user a question card without waiting. Write it for someone who opens it the next morning and remembers nothing: `context` says what this is about, what you found, what each choice means and what happens without an answer. Put the pictures and tables they need there, never point at a message. Question: one or two sentences. Options: a few words. The answer comes later as a message that repeats the question. A dismissed card sends nothing, and that is not a yes. To wait for the answer, use your blocking question tool; without one, end your turn. Not for subagents: put the question in your result.",
   parameters: Schema.Struct({
     context: Schema.optional(cardText("context", CONTEXT_MAX_LENGTH)).annotate({
       description:
@@ -137,7 +137,7 @@ const AskUserTool = Tool.make("ask_user", {
 
 const OpenSideChatTool = Tool.make("open_side_chat", {
   description:
-    "Open a side chat of this thread that starts with the user's question; an agent answers it there with this thread's context up to the last finished turn. Only when the user asked for one, also on a card: never offer it yourself. Give its `link` in your reply, and don't answer the question here too.",
+    "Open a side chat of this thread that starts with the user's question; an agent answers it there with this thread's context up to the last finished turn. Only when the user asked for one: never offer it yourself. Give its `link` in your reply, and don't answer the question here too.",
   parameters: Schema.Struct({
     question: cardText("question", SEND_TO_USER_MAX_LENGTH).annotate({
       description: "The user's question or topic, in their words.",

@@ -22,7 +22,7 @@ export const T3_CODE_QUESTION_INSTRUCTIONS = `### Questions to the user
 
 Subagents: questions go in your result; skip the rest.
 
-If going on can't be undone, or is the user's to allow (delete, publish, spend), ask and wait. Otherwise call \`ask_user\` and go on with an assumption. Decided is only what the user said. Call the rest an assumption, in replies, pages and handoffs too: yours until the user answers, and a subagent's guess. When they answer, correct all that was built on it. Withdraw a card once it is overtaken. Answer a subagent's question only from the user's words, else ask them. Never leave a question only in your reply.`;
+If going on can't be undone, or is the user's to allow (delete, publish, spend), ask and wait. Otherwise call \`ask_user\` and go on with an assumption. Decided is only what the user said. Call the rest an assumption, in replies, pages and handoffs too: yours until the user answers, and a subagent's guess. When they answer, correct what was built on it. Withdraw a card once it is overtaken. Answer a subagent's question only from the user's words, else ask them. Never leave a question only in your reply. A side chat the user asked for, also on a card: \`open_side_chat\`.`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
