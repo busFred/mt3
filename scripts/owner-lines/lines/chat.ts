@@ -44,7 +44,6 @@ const chatPlaces = (page: Page) =>
         scroller === null
           ? null
           : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
-      firstTop: box(rows[0])?.top ?? null,
       low,
     };
   });
@@ -143,6 +142,28 @@ async function checkChatInPlace(desk: Desk) {
     );
 }
 
+/** How far a message that stands in the focused chat now has moved; NaN once it is far from sight. */
+async function followMessage(page: Page) {
+  const place = (followed?: string | null) =>
+    page.evaluate((id) => {
+      const pane = document.querySelector('section[data-chat-pane-focused="true"]');
+      const from = pane?.querySelector("header[data-chat-header]")?.getBoundingClientRect().bottom;
+      const row = [
+        ...(pane?.querySelectorAll("[data-timeline-row-id][data-message-role]") ?? []),
+      ].find((element) =>
+        id
+          ? element.getAttribute("data-timeline-row-id") === id
+          : element.getBoundingClientRect().bottom > (from ?? 0),
+      );
+      return {
+        id: row?.getAttribute("data-timeline-row-id"),
+        top: row?.getBoundingClientRect().top ?? Number.NaN,
+      };
+    }, followed);
+  const { id, top } = await place();
+  return async () => (await place(id)).top - top;
+}
+
 async function checkSmallParts(desk: Desk) {
   const { main } = desk;
   await desk.fresh();
@@ -150,11 +171,10 @@ async function checkSmallParts(desk: Desk) {
   const pane = desk.activePane();
   const chat = await desk.rect(pane.locator("[data-chat-composer-form]").first());
   const overChat = { x: chat.x + 200, y: 160 };
-  const top = async () => (await chatPlaces(main)).firstTop ?? 0;
-  const start = await top();
+  const scrolled = await followMessage(main);
   await main.mouse.move(overChat.x, overChat.y);
   await main.mouse.wheel(0, -900);
-  if (!(await desk.comes(async () => (await top()) !== start)))
+  if (!(await desk.comes(async () => (await scrolled()) !== 0)))
     await desk.problem("the chat itself scrolls", "The wheel over the chat does not move it.");
   await desk.settle();
 
@@ -182,7 +202,7 @@ async function checkSmallParts(desk: Desk) {
   for (const { name, target } of parts) {
     const { x, y, width, height } = await desk.rect(target);
     await main.mouse.move(x + Math.min(width / 2, 120), y + height / 2);
-    const before = await top();
+    const movedNow = await followMessage(main);
     // To the end of the small part and well past it, both ways.
     for (const step of [500, 3_000, 700, 700, -500, -6_000, -700, -700]) {
       await main.mouse.wheel(0, step);
@@ -191,11 +211,11 @@ async function checkSmallParts(desk: Desk) {
       );
     }
     await desk.settle();
-    const moved = (await top()) - before;
-    if (Math.abs(moved) > 0.5)
+    const moved = await movedNow();
+    if (!(Math.abs(moved) <= 0.5))
       await desk.problem(
         "the chat behind stays",
-        `The wheel over ${name} moves the chat by ${Math.round(moved)} px.`,
+        `The wheel over ${name} moves the chat ${Number.isNaN(moved) ? "far away" : `by ${Math.round(moved)} px`}.`,
       );
   }
 }
