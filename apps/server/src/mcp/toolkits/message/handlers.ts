@@ -16,7 +16,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { dispatchFailure, newCommandId, readThread } from "../../threadAccess.ts";
 import { htmlRenderFailure, pageSource } from "../html/handlers.ts";
 import { splitQuestionContext, isContextOfSeveralQuestions } from "./questionContext.ts";
-import { MessageToolkit } from "./tools.ts";
+import { ASK_USER_SHOWING, MessageToolkit } from "./tools.ts";
 
 const SIDE_CHAT_TITLE_MAX = 80;
 
@@ -56,30 +56,44 @@ const handlers = {
   ),
   ask_user: McpToolAccess.actsAsCaller((input, activeRunId) =>
     Effect.gen(function* () {
-      if (activeRunId === null) {
-        return yield* new OrchestratorMcpFailure({
-          code: "parent_not_active",
-          message: "A question card needs a running turn. Put the question in your reply instead.",
-        });
-      }
       const { threads, projection } = yield* readThread();
       if (isDelegatedAppThread(projection.thread)) {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
-            "A subagent does not ask the user. Go on with your assumption and name it in your result, or end your turn with the question: the agent that started you answers it.",
+            "A subagent does not ask the user. Put the question, or what you assumed, in your result.",
         });
       }
-      if (input.itemId !== undefined) {
-        if (input.context === undefined || input.questions !== undefined) {
+      const { itemId: openCardId, questions: asked, withdraw } = input;
+      if (openCardId !== undefined && asked === undefined) {
+        // Exactly one of the two, so nothing the agent passed is left out without a word.
+        if (
+          (input.context === undefined) === (withdraw === undefined) ||
+          (withdraw !== undefined && input.questionNumber !== undefined)
+        ) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message:
-              "`itemId` replaces the context of a card that is still open: pass it with `context` alone. Leave it out to ask something new.",
+              "With `itemId`, pass either `context`, to replace it on that card, or `withdraw`, to close that card.",
           });
         }
+        if (withdraw !== undefined) {
+          yield* threads
+            .dispatch({
+              type: "user_input_request.withdraw",
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              turnItemId: openCardId,
+              reason: withdraw,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          return {
+            itemId: openCardId,
+            message: "The card is withdrawn, and the user sees why. It decided nothing.",
+          };
+        }
         const { turnItems } = (yield* readThread(undefined, ["turnItems"])).projection;
-        const card = turnItems.find((item) => item.id === input.itemId);
+        const card = turnItems.find((item) => item.id === openCardId);
         if (
           card?.type !== "user_input_request" ||
           card.responseMode !== "message" ||
@@ -106,16 +120,27 @@ const handlers = {
             threadId: projection.thread.id,
             turnItemId: card.id,
             ...(question === undefined ? {} : { questionId: question.id }),
-            context: yield* storeContext(projection.thread.id, input.context),
+            context: yield* storeContext(projection.thread.id, input.context!),
           })
           .pipe(Effect.mapError(dispatchFailure));
         return { itemId: card.id, message: "The card shows the new context." };
       }
-      const { questions: asked, assumption } = input;
-      if (asked === undefined || assumption === undefined) {
+      if (
+        asked === undefined ||
+        (openCardId === undefined) !== (withdraw === undefined) ||
+        input.questionNumber !== undefined
+      ) {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
-          message: "A new card needs `questions` and `assumption`.",
+          message:
+            "A new card needs `questions`. To put it in the place of an open one, add that card's `itemId` and `withdraw`.",
+        });
+      }
+      if (activeRunId === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "parent_not_active",
+          message:
+            "A question card needs a running turn, so this once the question belongs in your reply.",
         });
       }
       if (isContextOfSeveralQuestions(input.context, asked)) {
@@ -137,14 +162,10 @@ const handlers = {
           ? Effect.undefined
           : storeContext(projection.thread.id, question.context),
       );
-      const last = asked.length - 1;
       const [first, ...rest] = asked.map((question, index) => ({
         id: String(index),
         header: question.header ?? "Question",
-        question:
-          index === last
-            ? `${question.question}\n\nUntil you answer: ${assumption}`
-            : question.question,
+        question: `${question.question}\n\nUntil you answer: ${question.assumption}`,
         options: (question.options ?? []).map(({ label, description, preview }) => ({
           label,
           description: description ?? label,
@@ -163,11 +184,14 @@ const handlers = {
           turnItemId: itemId,
           questions: [first!, ...rest],
           ...(context === undefined ? {} : { context }),
+          ...(openCardId === undefined || withdraw === undefined
+            ? {}
+            : { replaces: { turnItemId: openCardId, reason: withdraw } }),
         })
         .pipe(Effect.mapError(dispatchFailure));
       return {
         itemId,
-        message: "The card is showing. Carry on with your assumption; don't wait or ask again.",
+        message: ASK_USER_SHOWING,
       };
     }),
   ),

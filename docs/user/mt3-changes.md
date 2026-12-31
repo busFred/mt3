@@ -150,6 +150,8 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - An agent never asks without a question card
 - A card explains itself, also the next morning
 - A card is never closed by accident, and can still be answered later
+- An agent can take back its own card, and you see why
+- What an agent assumes never counts as your decision
 - A card has its own title bar
 - In a narrow window the buttons of a card are icons
 - An answer can hold pictures, quotes and files

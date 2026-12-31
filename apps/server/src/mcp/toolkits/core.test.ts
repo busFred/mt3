@@ -495,8 +495,7 @@ it.effect(
         call(caller, "open_side_chat", { question: "Why three retries?" });
       expect(declaredFailure(yield* open(subagentId))).toMatchObject({ code: "invalid_request" });
       const asked = yield* call(subagentId, "ask_user", {
-        questions: [{ question: "Cents or dollars?" }],
-        assumption: "Cents.",
+        questions: [{ question: "Cents or dollars?", assumption: "Cents." }],
       });
       expect(declaredFailure(asked)).toMatchObject({ code: "invalid_request" });
       expect(dispatched).toEqual([]);
@@ -565,17 +564,17 @@ it.effect("ask_user stores a card's context and says how long a refused text is"
           Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
-    const question = { question: "Cents or dollars?" };
-    const long = yield* ask({ questions: [question], assumption: "x".repeat(401) }).pipe(
+    const question = { question: "Cents or dollars?", assumption: "Cents." };
+    const long = yield* ask({ questions: [{ ...question, assumption: "x".repeat(401) }] }).pipe(
       Effect.exit,
     );
     expect(JSON.stringify(long)).toContain("401 characters long, the limit is 400");
-    expect(declaredFailure(yield* ask({ context: "Why", questions: [question] }))).toMatchObject({
-      message: expect.stringContaining("`assumption`"),
-    });
+    const twins = [{ label: "Keep" }, { label: "Keep", description: "All of them" }];
+    const same = yield* ask({ questions: [{ ...question, options: twins }] }).pipe(Effect.exit);
+    expect(JSON.stringify(same)).toContain("two options have the same label");
     expect(dispatched).toEqual([]);
 
-    yield* ask({ context: "# Why\n\n| a | b |", questions: [question], assumption: "Cents." });
+    yield* ask({ context: "# Why\n\n| a | b |", questions: [question] });
     expect(dispatched).toMatchObject([
       {
         type: "user_input_request.record",
@@ -583,7 +582,8 @@ it.effect("ask_user stores a card's context and says how long a refused text is"
         context: [{ type: "markdown", markdown: "# Why\n\n| a | b |" }],
       },
     ]);
-    const several = { questions: [question, question], assumption: "Cents." };
+    const other = { question: "Which month?", assumption: "This one." };
+    const several = { questions: [question, other] };
     const page = "Two things.\n\n![Page](/tmp/page.html)";
     expect(declaredFailure(yield* ask({ ...several, context: page }))).toMatchObject({
       message: expect.stringContaining("that question's own `context`"),
@@ -592,13 +592,38 @@ it.effect("ask_user stores a card's context and says how long a refused text is"
     yield* ask({
       ...several,
       context: "Two things.",
-      questions: [{ ...question, context: "# Money" }, question],
+      questions: [{ ...question, context: "# Money" }, other],
     });
-    expect(dispatched).toHaveLength(2);
+    expect(dispatched[1]).toMatchObject({
+      questions: [
+        { question: "Cents or dollars?\n\nUntil you answer: Cents." },
+        { question: "Which month?\n\nUntil you answer: This one." },
+      ],
+    });
     const closed = yield* ask({ itemId: "turn-item:ask-user:gone", context: "New" });
     expect(declaredFailure(closed)).toMatchObject({
       message: expect.stringContaining("no open card"),
     });
+
+    const card = { itemId: "turn-item:ask-user:open", withdraw: "The export was dropped." };
+    for (const unclear of [{ context: "New" }, { questionNumber: 1 }]) {
+      expect(declaredFailure(yield* ask({ ...card, ...unclear }))).toMatchObject({
+        message: expect.stringContaining("either `context`"),
+      });
+    }
+    for (const half of [{ itemId: card.itemId }, { withdraw: card.withdraw }]) {
+      expect(declaredFailure(yield* ask({ ...half, questions: [question] }))).toMatchObject({
+        message: expect.stringContaining("in the place of an open one"),
+      });
+    }
+    expect(dispatched).toHaveLength(2);
+    yield* ask(card);
+    yield* ask({ ...card, questions: [question] });
+    const taken = { turnItemId: card.itemId, reason: card.withdraw };
+    expect(dispatched.slice(2)).toMatchObject([
+      { type: "user_input_request.withdraw", ...taken },
+      { type: "user_input_request.record", replaces: taken },
+    ]);
   }).pipe(
     Effect.provide(
       McpHttpServer.layerMessageToolkit.pipe(

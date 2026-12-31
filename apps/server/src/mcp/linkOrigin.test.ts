@@ -876,6 +876,14 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.equal(reply?.text, "Which colour?\nGreen");
       assert.equal(reply?.createdBy, "agent");
       assert.equal(reply?.creationSource, "mcp");
+
+      // Who reads the thread later must not take this answer for the user's.
+      const read = yield* call(trusted, "t3_thread_read", { threadId, view: "activity" });
+      const { items } = read.structuredContent as {
+        items: ReadonlyArray<{ type: string; text: string }>;
+      };
+      const asked = items.find((item) => item.type === "user_input_request");
+      assert.deepEqual(JSON.parse(asked?.text ?? "{}").answeredBy, sender);
     }),
   );
 });

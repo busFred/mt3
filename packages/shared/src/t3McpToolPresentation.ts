@@ -97,6 +97,7 @@ export type T3McpToolSummaryAction =
   | "html-render"
   | "send-to-user"
   | "ask-user"
+  | "ask-user-withdraw"
   | "side-chat-open"
   | "update-write"
   | "update-read"
@@ -130,6 +131,10 @@ const T3_MCP_SERVER_ALIASES = new Set([
 ]);
 
 // `server: null` removes the server, so that call reads as a removal.
+const QUESTION_WITHDRAW = tool(
+  ["Withdraw", "Withdrawing", "Withdrew", "a question"],
+  "ask-user-withdraw",
+);
 const MCP_SERVER_REMOVE = tool(
   ["Remove", "Removing", "Removed", "an MCP server"],
   "mcp-server-remove",
@@ -599,6 +604,10 @@ export function resolveT3McpToolDefinition(
     if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
   }
   if (name === "t3_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
+  if (name === "ask_user" && fields) {
+    const args = asSummaryInput(fields.args) ?? fields;
+    if (args.withdraw !== undefined && args.questions === undefined) return QUESTION_WITHDRAW;
+  }
   if (
     name === "t3_thread_configure" &&
     fields &&

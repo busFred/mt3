@@ -149,7 +149,7 @@ export const providerOptionDescriptors = (
 
 // In the evals a child ignored this in T3's instructions and followed it in its task.
 const QUESTIONS_GO_TO_PARENT =
-  "You are a subagent: do not ask the user anything, with any tool. Assume the likely answer and name it in your result. If you cannot safely go on, end your turn with the question; the agent that gave you this task answers it.";
+  "You are a subagent: never ask the user anything, except a login with `request_secret`. List what you assumed in your result as your assumption, not confirmed by the user. If you cannot safely go on, end your turn with the question.";
 
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {

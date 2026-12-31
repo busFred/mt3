@@ -1159,6 +1159,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "ask-user-withdraw": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Withdrew ${{ count }} question`,
+                other: part`Withdrew ${{ count }} questions`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to withdraw ${{ count }} question`,
+                other: part`Tried to withdraw ${{ count }} questions`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "side-chat-open": {
       const count = selected.length;
       label = done

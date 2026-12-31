@@ -3,7 +3,7 @@
 An agent asks in a card above the message box. There are two kinds:
 
 - **It waits for you**: The agent stops until you answer, for example before it deletes something.
-- **It keeps working**: The card says what the agent assumes until you answer. Your answer can come at any time, also after a restart, and reaches the agent as a message. **Dismiss** the card to leave the assumption as it is; the agent isn't told.
+- **It keeps working**: The card says what the agent assumes until you answer. Your answer can come at any time, also after a restart, and reaches the agent as a message. With several questions, each shows its own assumption. **Dismiss** the card to leave the assumption as it is; the agent isn't told, and goes on calling it an assumption.
 
 On web and desktop, an answer to a card that keeps working goes the way your messages go, as set in **Settings → Sessions → Sending messages**. When they are queued, the answer waits in the queue above the message box until the agent's turn ends, and the card's place in the chat says so. `Ctrl+Enter` (`⌘+Enter` on a Mac), or a click with that key held, sends it the other way this once; the hint at **Submit** says which is which. Some agents take nothing while they work; they get the answer after the turn either way. In the queue you can send it now, open the card to read it, or take it back: the question is then open again with your picks, words, pictures and files. If a file cannot be loaded any more, you are asked before anything is taken back. An answer to a card that waits for you is always sent at once.
 
@@ -14,6 +14,8 @@ A question opens by itself only while the message box is empty. If you are writi
 A message you send while the agent waits for an answer is queued for after its turn. It never answers or closes the question. A thread with an open card can't be settled until you answer or dismiss it.
 
 On web and desktop, **Dismiss** asks before it closes the question. A question that closed without an answer stays in the chat with **Answer after all**, which opens the card again with what you had typed. That holds after a restart, after **Stop** and when the agent failed. If another device answered first, your unsent reply moves to the message box, under its question. If the agent was waiting for it and has stopped since, your answer goes out as a message that quotes the question.
+
+An agent can take back a card that keeps working, for example when you settled the question in the chat. The chat then says **Withdrawn**, with the question and the reason, and you can still choose **Answer after all**. If your answer was on its way, whichever came first counts: an answer that came first reaches the agent; one that came later isn't sent, and your words stay with the question, or go to the message box on the phone. Older versions of the desktop app, and the phone app, show such a card as dismissed.
 
 On web and desktop, an answered card stays in the chat as a button with the question and your answer, at the place where you answered. Select it to read the whole card again: its pictures, all options, your notes and your words. Nothing can be changed there. When you answered later than the agent asked, **Go to the question** and **Go to the answer** take you from one place to the other.
 

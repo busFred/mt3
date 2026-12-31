@@ -789,6 +789,7 @@ export const Thread = {
     requestId: string,
     question: Omit<OrchestrationV2UserInputQuestion, "id" | "header">,
     context?: ReadonlyArray<OrchestrationV2QuestionContextPart>,
+    replaces?: { readonly requestId: string; readonly reason: string },
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `user_input_request.record (${requestId})`,
@@ -807,8 +808,44 @@ export const Thread = {
         turnItemId: TurnItemId.make(`item:${requestId}`),
         questions: [{ ...question, id: "0", header: "Question" }],
         ...(context === undefined ? {} : { context }),
+        ...(replaces === undefined
+          ? {}
+          : {
+              replaces: {
+                turnItemId: TurnItemId.make(`item:${replaces.requestId}`),
+                reason: replaces.reason,
+              },
+            }),
       };
     }),
+  }),
+
+  /** What `ask_user` records when its agent takes a card of `askWithoutWaiting` back. */
+  withdrawQuestion: (threadId: ThreadId, requestId: string, reason: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `user_input_request.withdraw (${requestId})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "user_input_request.withdraw",
+        commandId: ctx.nextCommandId("withdraw"),
+        threadId: tid,
+        turnItemId: TurnItemId.make(`item:${requestId}`),
+        reason,
+      }),
+  }),
+
+  reopenQuestion: (threadId: ThreadId, requestId: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.user-input.reopen (${requestId})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.user-input.reopen",
+        commandId: ctx.nextCommandId("reopen"),
+        threadId: tid,
+        requestId: RuntimeRequestId.make(requestId),
+      }),
   }),
 
   respond: (

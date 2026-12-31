@@ -559,6 +559,89 @@ describe("Spec: Queue and Holds", () => {
     },
   );
 
+  it.effect("a card its agent took back waits nowhere, says why, and can be opened again", () => {
+    const story = Story.make({ name: "queue-withdrawn-question" });
+    const t1 = Thread.ref("queue-withdrawn-question");
+    const card = (p: Parameters<Parameters<typeof Story.projection>[1]>[0]) => {
+      const item = p.turnItems.find((candidate) => candidate.id === "item:ask");
+      assert(item?.type === "user_input_request");
+      return {
+        item: item.status,
+        reason: item.withdrawnReason,
+        requests: p.runtimeRequests.map((request) => request.status),
+        node: p.nodes.find((node) => node.id === item.nodeId)?.status,
+      };
+    };
+    const reason = "The export was dropped.";
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.askWithoutWaiting(t1, "ask", { question: "Color?", options: [] })),
+      Story.when(Thread.withdrawQuestion(t1, "ask", reason)),
+      Story.projection(t1, (p) => {
+        assert.deepEqual(card(p), {
+          item: "cancelled",
+          reason,
+          requests: ["resolved"],
+          node: "cancelled",
+        });
+        assert.lengthOf(p.messages, 1);
+      }),
+      // An answer that was on its way is refused, so the client keeps its words.
+      Story.when(Thread.respond(t1, "ask", { answers: { "0": "Blue" } })),
+      Story.rejected("OrchestratorDispatchError", /withdrew this question before your answer/),
+      Story.when(Thread.withdrawQuestion(t1, "ask", "Again.")),
+      Story.rejected("OrchestratorDispatchError", /closed already, without an answer/),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["completed"]),
+      Story.when(Thread.settle(t1)),
+      Story.call(story.providers.codex.unloadThread, { threadId: t1 }),
+      Story.succeed(story.providers.codex.unloadThread),
+
+      Story.when(Thread.reopenQuestion(t1, "ask")),
+      Story.projection(t1, (p) => {
+        const reopened = p.runtimeRequests.find((request) => request.status === "pending");
+        assert.isDefined(reopened);
+        assert.deepEqual(card(p), {
+          item: "waiting",
+          reason: undefined,
+          requests: ["resolved", "pending"],
+          node: "waiting",
+        });
+      }),
+    );
+  });
+
+  it.effect("an answer that came first keeps its card, and its agent hears of it", () => {
+    const story = Story.make({ name: "queue-withdrawn-late" });
+    const t1 = Thread.ref("queue-withdrawn-late");
+    const color = { question: "Color?", options: [] };
+    const cards = (p: Parameters<Parameters<typeof Story.projection>[1]>[0]) =>
+      p.turnItems.flatMap((item) =>
+        item.type === "user_input_request"
+          ? [`${item.requestId}: ${item.withdrawnReason ?? item.status}`]
+          : [],
+      );
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.askWithoutWaiting(t1, "old", color)),
+      Story.when(
+        Thread.askWithoutWaiting(t1, "ask", color, undefined, { requestId: "old", reason: "Why" }),
+      ),
+      Story.projection(t1, (p) => assert.deepEqual(cards(p), ["old: Why", "ask: waiting"])),
+      Story.when(Thread.respond(t1, "ask", { answers: { "0": "Blue" }, afterTurn: true })),
+      Story.when(Thread.withdrawQuestion(t1, "ask", "Overtaken.")),
+      Story.rejected("OrchestratorDispatchError", /answered already/),
+      // Nor does a new card appear beside the answered one.
+      Story.when(
+        Thread.askWithoutWaiting(t1, "new", color, undefined, { requestId: "ask", reason: "Why" }),
+      ),
+      Story.rejected("OrchestratorDispatchError", /answered already/),
+      Story.projection(t1, (p) => assert.deepEqual(cards(p), ["old: Why", "ask: completed"])),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, /^Blue/),
+    );
+  });
+
   it.effect("an open card keeps its context and takes nothing from later messages", () => {
     const story = Story.make({ name: "queue-open-question-context" });
     const t1 = Thread.ref("queue-open-question-context");

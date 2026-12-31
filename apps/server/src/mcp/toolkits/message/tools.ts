@@ -58,9 +58,13 @@ const cardText = (field: string, maxLength: number) =>
   );
 const CONTEXT_MAX_LENGTH = 8_000;
 
+/** What the agent reads once its card is up. */
+export const ASK_USER_SHOWING =
+  "The card is showing. Go on. Until they answer, say wherever it comes up that you assumed it. Don't wait or ask again.";
+
 const AskUserTool = Tool.make("ask_user", {
   description:
-    "Show the user a question card without waiting. Write it for someone who opens it the next morning and remembers nothing: `context` says what this is about, what you found, what each choice means and what happens without an answer. Put the pictures and tables they need there, never point at a message. Question: one or two plain sentences. Options: a few words. Returns at once: go on with your assumption. The answer comes later as a message that repeats the question; a dismissed card sends nothing. If you cannot safely go on without the answer, use your blocking question tool instead. Not for subagents: put the question in your result.",
+    "Show the user a question card without waiting. Write it for someone who opens it the next morning and remembers nothing: `context` says what this is about, what you found, what each choice means and what happens without an answer. Put the pictures and tables they need there, never point at a message. Question: one or two sentences. Options: a few words. The answer comes later as a message repeating the question. A dismissed card sends nothing, and that is not a yes. To wait for the answer, use your blocking question tool; without one, end your turn. Not for subagents: put the question in your result.",
   parameters: Schema.Struct({
     context: Schema.optional(cardText("context", CONTEXT_MAX_LENGTH)).annotate({
       description:
@@ -72,7 +76,7 @@ const AskUserTool = Tool.make("ask_user", {
           question: cardText("question", 600),
           context: Schema.optional(cardText("context", CONTEXT_MAX_LENGTH)).annotate({
             description:
-              "What this one of several questions is about, with its pictures and pages. The card's `context` then keeps one or two sentences for all of them.",
+              "What only this one of several questions is about. The card's `context` then keeps one or two sentences for all.",
           }),
           header: Schema.optional(cardText("header", 40)).annotate({ description: "1-3 words." }),
           options: Schema.optional(
@@ -84,18 +88,28 @@ const AskUserTool = Tool.make("ask_user", {
                   description: "Markdown under the option.",
                 }),
               }),
-            ).check(Schema.isMaxLength(9)),
+            ).check(
+              Schema.isMaxLength(9),
+              Schema.makeFilter(
+                (options) =>
+                  new Set(options.map(({ label }) => label)).size === options.length ||
+                  "two options have the same label",
+              ),
+            ),
           ).annotate({ description: "The user can always type an answer instead." }),
           multiSelect: Schema.optional(Schema.Boolean),
+          assumption: cardText("assumption", 400).annotate({
+            description: "What you do until they answer, shown below it.",
+          }),
         }),
       ).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
     ),
-    assumption: Schema.optional(cardText("assumption", 400)).annotate({
-      description: "What you do until they answer. Shown on the card.",
-    }),
     itemId: Schema.optional(TurnItemId).annotate({
+      description: "An open card, to replace its `context` or `withdraw` it.",
+    }),
+    withdraw: Schema.optional(cardText("withdraw", 300)).annotate({
       description:
-        "Of a card still open: replaces its `context` and nothing else. A new card needs `questions` and `assumption` instead.",
+        "With `itemId`: closes that card. One sentence for the user on why. New `questions` take its place.",
     }),
     questionNumber: Schema.optional(PositiveInt).annotate({
       description: "With `itemId`: replaces that question's own `context`. 1 is the first.",
@@ -123,7 +137,7 @@ const AskUserTool = Tool.make("ask_user", {
 
 const OpenSideChatTool = Tool.make("open_side_chat", {
   description:
-    "Open a side chat of this thread that starts with the user's question; an agent answers it there with this thread's context. Only when the user asked for a side chat or picked one on a card: never suggest one. It opens beside this thread if the user has it in front. Give its `link` in your reply, and don't answer the question here too.",
+    "Open a side chat of this thread that starts with the user's question; an agent answers it there with this thread's context up to the last finished turn. Only when the user asked for one: never offer it yourself. Give its `link` in your reply, and don't answer the question here too.",
   parameters: Schema.Struct({
     question: cardText("question", SEND_TO_USER_MAX_LENGTH).annotate({
       description: "The user's question or topic, in their words.",

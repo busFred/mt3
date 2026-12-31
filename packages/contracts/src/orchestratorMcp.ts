@@ -1080,7 +1080,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
     // Short enough that the person who approves it reads all of it.
     Schema.NullOr(Schema.String.check(Schema.isMaxLength(1_000))).annotate({
       description:
-        "One shell line. Runs first, without a model: exit 0 starts the run, anything else skips it. Null removes it.",
+        "One shell line, run first, outside your sandbox: exit 0 starts the run, any other code skips it. Null removes it.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

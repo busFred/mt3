@@ -1,5 +1,5 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { CircleHelpIcon } from "lucide-react";
 import { use, useState } from "react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -66,6 +66,7 @@ export function ClosedQuestionRow({
     );
   // A card that does not block adds what the agent assumes in a paragraph of its own.
   const question = item.questions[0]?.question.split("\n\n")[0] ?? "";
+  const { withdrawnReason } = item;
   if (vscodeLayout)
     return (
       <div
@@ -78,11 +79,20 @@ export function ClosedQuestionRow({
           className="flex min-w-0 cursor-pointer items-center gap-2 overflow-hidden text-start hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
           <CircleHelpIcon aria-hidden className="size-4 shrink-0 text-warning" />
-          <span className="shrink-0 font-semibold">
-            <T>Not answered</T>
-          </span>
-          <span className="min-w-0 truncate" dir="auto">
-            {question}
+          <span className="min-w-0">
+            <span className="flex gap-2">
+              <span className="shrink-0 font-semibold">
+                {withdrawnReason === undefined ? <T>Not answered</T> : <T>Withdrawn</T>}
+              </span>
+              <span className="min-w-0 truncate" dir="auto">
+                {question}
+              </span>
+            </span>
+            {withdrawnReason === undefined ? null : (
+              <span className="block text-xs text-muted-foreground wrap-anywhere" dir="auto">
+                {withdrawnReason}
+              </span>
+            )}
           </span>
         </button>
         {reopenButton}
@@ -97,7 +107,11 @@ export function ClosedQuestionRow({
             {question}
           </p>
           <p className="text-xs text-muted-foreground">
-            {item.responseMode === "message" ? (
+            {withdrawnReason !== undefined ? (
+              <T>
+                The agent withdrew this question: <Var>{withdrawnReason}</Var>
+              </T>
+            ) : item.responseMode === "message" ? (
               <T>You dismissed this question.</T>
             ) : (
               <T>This question got no answer.</T>
