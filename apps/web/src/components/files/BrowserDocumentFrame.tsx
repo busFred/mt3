@@ -389,7 +389,7 @@ export function HtmlRenderDocument(props: {
   readonly onComplete?: () => void;
   readonly onUnhandledEscape?: () => void;
   /** Only a page loaded with `HTML_RENDER_POINTER_PARAM` reports it. */
-  readonly onPointer?: (state: "rest" | "wheel") => void;
+  readonly onPointer?: (state: "rest" | "wheel", frame: HTMLIFrameElement) => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
@@ -531,7 +531,7 @@ export function HtmlRenderDocument(props: {
     }
     const pointer = readHtmlRenderPointer(event.data);
     if (pointer !== undefined) {
-      props.onPointer?.(pointer);
+      props.onPointer?.(pointer, frame);
       return;
     }
     const active = frame.ownerDocument.activeElement;

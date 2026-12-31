@@ -46,6 +46,7 @@ import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagePinsCtx } from "./MessagePins";
+import { createTimelineMovables } from "./timelineMovables";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { SecretRequestCard, fillPendingSecretRequest } from "./SecretRequestCard";
 import { TimelineMinimap } from "./TimelineMinimap";
@@ -3428,6 +3429,141 @@ it("keeps a page whole in one column and running, wherever the seam between two 
     await cutAtSeam("app", offset);
     await vi.waitFor(() => expect(appColumns()).toEqual([leading]));
   }
+});
+
+it("keeps a page that stands larger, and what was typed, while the chat goes on in two columns", async () => {
+  await page.viewport(900, 720);
+  const html = `<input aria-label="Name" style="margin-top:40px"><script>
+    addEventListener("message", ({ data }) => {
+      if (data === "rest") parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/pointer", params: { state: "rest" } }, "*");
+      if (data === "read") parent.postMessage("typed:" + document.querySelector("input").value, "*");
+    });
+  </script>`;
+  pageUrls.set("form.html", `data:text/html,${encodeURIComponent(html)}`);
+  const listener = new AbortController();
+  using _pages = {
+    [Symbol.dispose]: () => {
+      listener.abort();
+      pageUrls.clear();
+    },
+  };
+  const said = vi.fn();
+  window.addEventListener("message", (event) => said(event.data), { signal: listener.signal });
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, line) => `Line ${line}`).join("\n\n");
+  const props = baseProps();
+  const view = (written: number) => (
+    <div className="flex h-[700px] w-[860px] flex-col ps-105">
+      <ChatCanvasTimelineContext
+        value={{
+          previewEndInset: null,
+          registerTimeline: () => {},
+          splits: true,
+          reportContent: () => {},
+          leadingColumns: 1,
+          columnWidth: 396,
+          columnStride: 420,
+        }}
+      >
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[
+            ...[0, 1, 2, 3].map((index) =>
+              message(lines(12), { role: "assistant" }, `before-${index}`),
+            ),
+            {
+              id: "form.html",
+              kind: "html-render",
+              createdAt: CREATED_AT,
+              runId: null,
+              htmlRender: { attachmentId: "form.html", title: "form.html", height: 200 },
+            } satisfies Entry,
+            message(lines(written), { role: "assistant" }, "writing"),
+          ]}
+        />
+      </ChatCanvasTimelineContext>
+    </div>
+  );
+  await using screen = await renderElement(view(3));
+  const frames = () =>
+    screen.container.querySelectorAll<HTMLIFrameElement>('iframe[title="form.html"]');
+  const larger = () => document.querySelectorAll("iframe:is(:popover-open *)").length;
+  const backdrops = () => document.querySelectorAll("[data-hover-preview-open]").length;
+  await vi.waitFor(() => expect(frames()).toHaveLength(1));
+  const [form] = frames();
+  const field = page.frameLocator(screen.getByTitle("form.html")).getByLabelText("Name");
+  await field.click();
+  await userEvent.keyboard("Ada");
+  const enlarge = async () => {
+    await field.hover();
+    await vi.waitFor(() => {
+      form!.contentWindow?.postMessage("rest", "*");
+      expect([larger(), backdrops()]).toEqual([1, 1]);
+    });
+  };
+  await enlarge();
+
+  for (const written of [6, 9, 14, 20]) {
+    await screen.rerender(view(written));
+    await expect.element(screen.getByText(`Line ${written - 1}`).last()).toBeInTheDocument();
+  }
+  expect([larger(), backdrops()]).toEqual([1, 1]);
+  expect([...frames()]).toEqual([form]);
+
+  await page.elementLocator(document.body).hover({ position: { x: 2, y: 2 } });
+  await vi.waitFor(() => expect([larger(), backdrops()]).toEqual([0, 0]));
+  form!.contentWindow?.postMessage("read", "*");
+  await vi.waitFor(() => expect(said).toHaveBeenCalledWith("typed:Ada"));
+
+  await props.listRef.current?.scrollToIndex({ index: 4, animated: false });
+  await vi.waitFor(() => expect(form!.getBoundingClientRect().height).toBeGreaterThan(100));
+  await enlarge();
+  // Its tab closes.
+  await screen.rerender(<div />);
+  await vi.waitFor(() => expect([larger(), backdrops()]).toEqual([0, 0]));
+});
+
+it("moves a page or app that stands over everything along with its row, still open and running", async () => {
+  await using screen = await render(
+    <>
+      <div data-testid="left" />
+      <div data-testid="right" />
+    </>,
+    { router: false }, // No component here uses it.
+  );
+  const [left, right] = ["left", "right"].map(
+    (id) => screen.getByTestId(id).element() as HTMLElement,
+  ) as [HTMLElement, HTMLElement];
+  const movables = createTimelineMovables();
+  const leaveLeft = movables.attach("app", 0, left);
+  const leaveRight = movables.attach("app", 1, right);
+  const element = movables.elementOf("app")!;
+  const box = document.createElement("div");
+  box.popover = "manual";
+  const frame = document.createElement("iframe");
+  const loaded = vi.fn();
+  frame.addEventListener("load", loaded);
+  frame.srcdoc = "<p>app</p>";
+  box.append(frame);
+  element.append(box);
+  box.showPopover();
+  await vi.waitFor(() => expect(loaded).toHaveBeenCalledOnce());
+
+  movables.show("app", 1);
+  expect(element.parentElement).toBe(right);
+  leaveRight();
+  expect(element.parentElement).toBe(left);
+  expect(box.matches(":popover-open")).toBe(true);
+  // A page that started again would have loaded before this one.
+  const later = document.createElement("iframe");
+  await new Promise((resolve) => {
+    later.addEventListener("load", resolve);
+    later.srcdoc = "<p>later</p>";
+    left.append(later);
+  });
+  expect(loaded).toHaveBeenCalledOnce();
+  later.remove();
+  leaveLeft();
 });
 
 it("captures rendered opening text when replying to a formatted response in a thread pop-out", async () => {

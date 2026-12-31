@@ -12,13 +12,13 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
-import { type ComponentProps, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
 import { observeResize } from "~/lib/observeResize";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
-import { enlargePage, wheelOnPage } from "../media/hoverPreview";
+import { closeHoverPreview, enlargePage, wheelOnPage } from "../media/hoverPreview";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { readRenderHeights, rememberRenderHeight, renderHeightKey } from "./htmlRenderHeights";
@@ -33,6 +33,10 @@ function previewSrc(url: string, fullscreen: boolean) {
   src.searchParams.set(fullscreen ? HTML_RENDER_FULLSCREEN_PARAM : HTML_RENDER_POINTER_PARAM, "");
   return src.href;
 }
+
+const closeWhenGone = (page: HTMLElement | null) => () => {
+  if (page) closeHoverPreview(page);
+};
 
 /** The full-screen page. One that a dropped connection left unfinished loads again afterwards. */
 function ExpandedHtmlRender(
@@ -90,7 +94,6 @@ export function HtmlRenderFrame(props: {
     setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
   }
   const src = loaded?.src ?? null;
-  const pageRef = useRef<HTMLDivElement>(null);
   const failed = loaded === null && assetUrl._tag === "Failure";
   const refresh = useAssetUrlRefresh(props.environmentId, resource);
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
@@ -114,7 +117,7 @@ export function HtmlRenderFrame(props: {
     >
       {src !== null ? (
         <>
-          <div ref={pageRef} className="size-full">
+          <div ref={closeWhenGone} className="size-full">
             <HtmlRenderDocument
               src={previewSrc(src, false)}
               title={title}
@@ -133,10 +136,10 @@ export function HtmlRenderFrame(props: {
                 setContentHeight(displayHeight);
               }}
               onFullscreenChange={onFullscreenChange}
-              onPointer={(state) => {
-                if (pageRef.current === null) return;
-                if (state === "rest") enlargePage(pageRef.current);
-                else wheelOnPage(pageRef.current);
+              onPointer={(state, { parentElement: page }) => {
+                if (page === null) return;
+                if (state === "rest") enlargePage(page, onFullscreenChange);
+                else wheelOnPage(page);
               }}
             />
           </div>

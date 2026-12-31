@@ -216,6 +216,8 @@ its layout and its place in the chat stay as they are. The app sees no pointer o
 the server adds for `HTML_RENDER_POINTER_PARAM` reports the rest, and goes quiet once the reader clicks,
 types or scrolls, until the pointer has left. A machine with an older server sends no such script, so its
 pages open only by their button.
+While it is large its row is held like that of a full-screen viewer: a chat that goes on would scroll it
+away, and with it what was typed.
 
 ### Page columns
 

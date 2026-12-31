@@ -47,7 +47,9 @@ interface Hover {
 
 let hover: Hover | null = null;
 
-export function closeHoverPreview() {
+/** With an element: only the larger page inside it. */
+export function closeHoverPreview(within?: Element) {
+  if (within && !(hover?.page && within.contains(hover.page))) return;
   if (!hover) return;
   hover.view.clearTimeout(hover.timer);
   hover.preview?.remove();
@@ -145,9 +147,10 @@ function showFrame(
 /**
  * Shows a page larger once it reports that the pointer rests on it. The page itself grows: it goes
  * to the top layer where it stands and is scaled there, so it neither reloads nor lays out anew, and
- * what was typed is in both. `page` holds only the page's frame and has no style of its own.
+ * what was typed is in both. `page` holds only the page's frame and has no style of its own. Its
+ * owner holds it while it is large, and calls `closeHoverPreview(page)` when it goes.
  */
-export function enlargePage(page: HTMLElement) {
+export function enlargePage(page: HTMLElement, onChange?: (large: boolean) => void) {
   const { ownerDocument, offsetWidth, offsetHeight } = page;
   const view = ownerDocument.defaultView ?? window;
   const frame = page.querySelector("iframe");
@@ -194,8 +197,10 @@ export function enlargePage(page: HTMLElement) {
     page.removeAttribute("popover");
     page.removeAttribute("style");
     frame.style.minHeight = "";
+    onChange?.(false);
   };
   hover = { trigger: page, view, x: 0, y: 0, timer: 0, preview, page, release };
+  onChange?.(true);
 }
 
 /** A wheel closes a larger picture; over a page that scrolls it is for reading on. */

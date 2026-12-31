@@ -41,8 +41,6 @@ export function createTimelineMovables() {
     for (const listener of listeners) listener();
   };
   const place = (movable: Movable, slot: HTMLElement) => {
-    // An app in full screen is drawn over everything, wherever it stands.
-    if (movable.element.querySelector(":popover-open")) return;
     moveInto(slot, movable.element);
     for (const other of movable.slots.values())
       other.style.height = other === slot ? "" : `${movable.height}px`;
