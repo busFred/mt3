@@ -8,6 +8,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import { updateClientSettings } from "../../hooks/useSettings";
 import { ComposerContextActionsContext } from "../composerContextActions";
 import {
   ComposerPromptEditorTiptap,
@@ -109,6 +110,35 @@ it("shows the Markdown of a link while the caret is in it, and undo knows nothin
   await userEvent.keyboard("{Control>}a{/Control}");
   expect(box.text()).toBe(`see ${WEB} ok`);
   await userEvent.keyboard("{Delete}");
+  expect(box.text()).toBe("");
+});
+
+it("leaves links and files standing when the settings say that they stay", async () => {
+  await updateClientSettings({ composerCutTakesLinks: false });
+  const value = `see ${WEB} and\n\n@notes.md and https://example.com ok`;
+  await using box = await mountBox(value);
+  await act(() => box.editor.commands.focus("end"));
+  await userEvent.keyboard("{Control>}a{/Control}{Delete}");
+  expect(box.text()).toBe(`${WEB} https://example.com `);
+  await userEvent.keyboard("{Control>}z{/Control}");
+  expect(box.text()).toBe(value);
+
+  await updateClientSettings({ composerCutTakesAttachments: false });
+  await userEvent.keyboard("{Control>}ax{/Control}");
+  expect(box.text()).toBe(`${WEB} @notes.md https://example.com `);
+  await userEvent.keyboard("{Control>}a{/Control}new");
+  expect(box.text()).toBe(`${WEB} @notes.md https://example.com new`);
+
+  // On its own each of them goes.
+  const start = box.editor.state.doc.content.size - 1 - "https://example.com new".length;
+  await act(() =>
+    box.editor.commands.setTextSelection({ from: start, to: start + "https://example.com".length }),
+  );
+  await userEvent.keyboard("{Delete}");
+  expect(box.text()).toBe(`${WEB} @notes.md  new`);
+
+  await updateClientSettings({ composerCutTakesAttachments: true, composerCutTakesLinks: true });
+  await userEvent.keyboard("{Control>}a{/Control}{Delete}");
   expect(box.text()).toBe("");
 });
 

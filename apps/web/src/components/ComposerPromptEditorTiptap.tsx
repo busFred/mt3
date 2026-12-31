@@ -243,6 +243,7 @@ import {
   newLineOutOfList,
 } from "./chat/composerFormatCommands";
 import type { ComposerDraftContextRecords } from "./composerContextPresentation";
+import { keepAttachments } from "./chat/keepAttachments";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export interface ComposerPromptEditorHandle {
@@ -1515,6 +1516,8 @@ export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
 /** Marks a deletion in an empty box, which changes no text but can take pictures. */
 const DELETES_ALL_META = "composerDeletesAll";
 const unnamedPictureReaders = new WeakMap<TiptapEditor, () => ReadonlyArray<string>>();
+/** Null while the text comes from outside the box. */
+const contextRecordReaders = new WeakMap<TiptapEditor, () => ComposerDraftContextRecords | null>();
 
 /** Decide grouping in dispatch middleware before the history plugin applies the transaction. */
 const ComposerUndoGroupingExtension = Extension.create<
@@ -1539,6 +1542,8 @@ const ComposerUndoGroupingExtension = Extension.create<
         joins: false,
       });
     }
+    const records = contextRecordReaders.get(this.editor)?.();
+    if (records) keepAttachments(transaction, this.editor.state, records);
     next(transaction);
     // The new numbers are an undo step of their own, which the next change must not join.
     if (hasNewListNumbers(this.editor.state)) this.storage.previous = "other";
@@ -2571,6 +2576,11 @@ function ComposerPromptEditorTiptapInner(
           isApplyingControlledUpdateRef.current
             ? []
             : (readCallbacks().readUnnamedPictures?.() ?? []),
+        );
+        contextRecordReaders.set(created, () =>
+          isApplyingControlledUpdateRef.current || literalText
+            ? null
+            : readCallbacks().contextRecords,
         );
       },
       onTransaction: ({ transaction }) => {

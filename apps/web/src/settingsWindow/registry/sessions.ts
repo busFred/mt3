@@ -154,11 +154,9 @@ export const SESSIONS_GROUP = {
               differs: "computer",
             },
             {
-              id: "composer-cut-takes-pictures",
-              name: msg("Cut and delete take pictures along"),
-              help: msg(
-                "Undo brings them back, and a cut picture comes along when you paste. Files, videos and links always go with the text.",
-              ),
+              id: "composer-cut-takes-attachments",
+              name: msg("Cut and delete take attachments along"),
+              help: msg("Undo brings them back, and what you cut comes along when you paste."),
               differs: "computer",
             },
             {
@@ -172,6 +170,27 @@ export const SESSIONS_GROUP = {
               id: "composer-cut-takes-unnamed-pictures",
               name: msg("Pictures without a label"),
               help: msg("They go when you select everything first, as with Ctrl+A."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-files",
+              name: msg("Files"),
+              help: msg("Off, a file stays in the box until you delete it on its own."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-videos",
+              name: msg("Videos"),
+              help: msg("Off, a video stays in the box until you delete it on its own."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-links",
+              name: msg("Links"),
+              help: msg("Web addresses, sessions, machines and pull requests."),
               differs: "computer",
               indent: true,
             },

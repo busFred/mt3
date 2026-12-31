@@ -115,8 +115,25 @@ const countText = (list: Json, of: "choice" | "action") => {
 
 const LOGS = "storageCleanup.logsAfterDays";
 const CAPTURES = "storageCleanup.browserArtifactsAfterDays";
+const CUT_PICTURES = "client.composerCutTakesPictures";
+const CUT_NAMED = "client.composerCutTakesNamedPictures";
+const CUT_UNNAMED = "client.composerCutTakesUnnamedPictures";
 const COLUMNS = "client.chatColumns";
 const COLUMNS_FIT = "client.chatColumnsFit";
+
+/** Who switched all pictures off in an older version sees both kinds off, and turns one on alone. */
+const cutPictures = (own: string, other: string): RowBinding => ({
+  setting: [CUT_PICTURES, own, other],
+  part: {
+    read: (whole) => record(whole)[CUT_PICTURES] !== false && record(whole)[own] !== false,
+    write: (whole, value) => ({
+      [CUT_PICTURES]: true,
+      [own]: value,
+      [other]: record(whole)[CUT_PICTURES] !== false && record(whole)[other] !== false,
+    }),
+  },
+  kind: SWITCH,
+});
 
 const SOUNDS = choice(
   ["bus-bell", msg("Bus bell")],
@@ -226,6 +243,8 @@ export const ROW_BINDINGS: Readonly<Partial<Record<SettingId, RowBinding>>> = {
     kind: choice([false, msg({ context: "files start expanded" })`Open`], [true, msg("Folded")]),
   },
 
+  "composer-cut-takes-named-pictures": cutPictures(CUT_NAMED, CUT_UNNAMED),
+  "composer-cut-takes-unnamed-pictures": cutPictures(CUT_UNNAMED, CUT_NAMED),
   "resize-image-attachments": { setting: "client.resizeImageAttachments", kind: SWITCH },
   "voice-raw-audio": { setting: "client.voiceRawAudio", kind: SWITCH },
   "speech-post-processing": { setting: "client.voiceCleanup", kind: SWITCH },
