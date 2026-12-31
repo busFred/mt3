@@ -1,6 +1,7 @@
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
+  HTML_RENDER_POINTER_SCRIPT,
   HTML_RENDER_SELECTION_SCRIPT,
   injectHtmlRenderBootstrap,
   readFilePreviewScroll,
@@ -16,6 +17,7 @@ import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { render } from "../../../test/render";
 
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+import { enlargePage } from "../media/hoverPreview";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 import { PreviewPositionKey } from "./previewPosition";
 
@@ -131,6 +133,80 @@ describe("HtmlRenderDocument", () => {
     expect(onCite).toHaveBeenCalledTimes(2);
     await userEvent.keyboard("{/u}");
     await vi.waitFor(() => expect(onCite).toHaveBeenCalledTimes(3));
+  });
+
+  it("grows under a resting pointer without losing what was typed, and not while in use", async () => {
+    const reported = vi.fn();
+    const listener = new AbortController();
+    using _listener = { [Symbol.dispose]: () => listener.abort() };
+    window.addEventListener("message", (event) => reported(event.data), {
+      signal: listener.signal,
+    });
+    // The page's wait ends when the test says so.
+    const html =
+      injectHtmlRenderBootstrap(`<!doctype html><html><body><input aria-label="Name"><p>Text</p><script>
+      const later = window.setTimeout;
+      let resting;
+      window.setTimeout = (run, ms, ...args) =>
+        ms === 700 ? ((resting = () => run(...args)), -1) : later(run, ms, ...args);
+      const stop = window.clearTimeout;
+      window.clearTimeout = (id) => (id === -1 ? (resting = undefined) : stop(id));
+      addEventListener("message", ({ data }) => {
+        if (data !== "Rest") return;
+        resting?.();
+        parent.postMessage("Rested on " + document.querySelector("input").value, "*");
+      });
+      parent.postMessage("Loaded", "*");
+    </script></body></html>`) + HTML_RENDER_POINTER_SCRIPT;
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <div style={{ height: 900 }}>
+        <button type="button">Outside</button>
+        <div style={{ height: 160, width: 300 }}>
+          <div data-testid="page" className="size-full">
+            <HtmlRenderDocument
+              src={src}
+              title="Form"
+              className="block size-full"
+              onPointer={() => enlargePage(screen.getByTestId("page").element() as HTMLElement)}
+            />
+          </div>
+        </div>
+      </div>,
+    );
+    const holder = screen.getByTestId("page").element();
+    const form = page.frameLocator(screen.getByTitle("Form"));
+    const outside = screen.getByRole("button", { name: "Outside" });
+    const rest = async (typed: string) => {
+      reported.mockClear();
+      (screen.getByTitle("Form").element() as HTMLIFrameElement).contentWindow?.postMessage(
+        "Rest",
+        "*",
+      );
+      await vi.waitFor(() => expect(reported).toHaveBeenCalledWith(`Rested on ${typed}`));
+    };
+    await vi.waitFor(() => expect(reported).toHaveBeenCalledWith("Loaded"));
+
+    await form.getByLabelText("Name").click();
+    await userEvent.keyboard("Ada");
+    await form.getByText("Text").hover();
+    await rest("Ada");
+    expect(holder.matches(":popover-open")).toBe(false);
+
+    await outside.hover();
+    await form.getByText("Text").hover();
+    await rest("Ada");
+    expect(holder.matches(":popover-open")).toBe(true);
+    expect(reported).not.toHaveBeenCalledWith("Loaded");
+    expect(holder.getBoundingClientRect().width).toBeGreaterThan(330);
+
+    await userEvent.keyboard(" L");
+    await page.elementLocator(document.body).hover({ position: { x: 2, y: 2 } });
+    await vi.waitFor(() => expect(holder.matches(":popover-open")).toBe(false));
+    expect(document.querySelector("[data-hover-preview-open]")).toBeNull();
+    expect(holder.getBoundingClientRect().width).toBe(300);
+    await rest("Ada L");
   });
 
   it("focuses the fullscreen document and closes on an unhandled Escape", async () => {

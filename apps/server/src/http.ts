@@ -16,6 +16,8 @@ import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_POINTER_PARAM,
+  HTML_RENDER_POINTER_SCRIPT,
   HTML_RENDER_SELECTION_PARAM,
   HTML_RENDER_SELECTION_SCRIPT,
 } from "@t3tools/shared/htmlRender";
@@ -934,8 +936,12 @@ export const layerAssetRoute = HttpRouter.add(
       {
         ...asset,
         htmlRenderScript:
-          (url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM)
+          (url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) ||
+          url.value.searchParams.has(HTML_RENDER_POINTER_PARAM)
             ? HTML_RENDER_ESCAPE_SCRIPT
+            : "") +
+          (url.value.searchParams.has(HTML_RENDER_POINTER_PARAM)
+            ? HTML_RENDER_POINTER_SCRIPT
             : "") +
           (url.value.searchParams.has(HTML_RENDER_SELECTION_PARAM)
             ? HTML_RENDER_SELECTION_SCRIPT

@@ -16,3 +16,8 @@ export const FILE_PREVIEW_SCROLL_METHOD = "t3/notifications/file-preview-scroll"
 export const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "t3/file-preview/restore-scroll";
 export const FILE_PREVIEW_SCROLL_RESTORED_METHOD = "t3/notifications/file-preview-scroll-restored";
 export const SELECTION_METHOD = "t3/notifications/selection";
+export const POINTER_METHOD = "t3/notifications/pointer";
+
+/** The pointer rests once it stayed within `REST_PX` for this long, on a picture as on a page. */
+export const REST_MS = 700;
+export const REST_PX = 6;

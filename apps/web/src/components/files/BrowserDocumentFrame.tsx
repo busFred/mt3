@@ -28,6 +28,7 @@ import {
   htmlRenderResult,
   readHtmlRenderContentSize,
   readHtmlRenderImageRequest,
+  readHtmlRenderPointer,
   readHtmlRenderSelection,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
@@ -57,6 +58,7 @@ import type { PdfViewState } from "./PdfViewer";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
+import { closeHoverPreview } from "~/components/media/hoverPreview";
 import { useHtmlRenderReveal } from "~/hooks/useHtmlRenderReveal";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { resolveShortcutCommand, shortcutConflictKey } from "~/keybindings";
@@ -386,6 +388,8 @@ export function HtmlRenderDocument(props: {
   /** The page has reported in and finished loading, so it is not an error or cut page. */
   readonly onComplete?: () => void;
   readonly onUnhandledEscape?: () => void;
+  /** Only a page loaded with `HTML_RENDER_POINTER_PARAM` reports it. */
+  readonly onPointer?: (state: "rest" | "wheel") => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
@@ -525,6 +529,11 @@ export function HtmlRenderDocument(props: {
       props.onContentHeight?.(followHeight(size.height, event.timeStamp), size);
       return;
     }
+    const pointer = readHtmlRenderPointer(event.data);
+    if (pointer !== undefined) {
+      props.onPointer?.(pointer);
+      return;
+    }
     const active = frame.ownerDocument.activeElement;
     if (props.onCite || props.onAskInSideChat) {
       const selected = readHtmlRenderSelection(event.data);
@@ -539,6 +548,7 @@ export function HtmlRenderDocument(props: {
     const key = readHtmlRenderKeyDown(event.data);
     // Escape does not grant transient user activation.
     if (key?.key === "Escape") {
+      closeHoverPreview();
       if (expandedImage === null) props.onUnhandledEscape?.();
       return;
     }
@@ -546,12 +556,14 @@ export function HtmlRenderDocument(props: {
     if (view.navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
+      closeHoverPreview();
       open(linkRequest.url, linkRequest);
       frame.contentWindow?.postMessage(htmlRenderResult(linkRequest.id), "*");
       return;
     }
     if (key !== undefined) {
       if (isShortcut(key)) {
+        closeHoverPreview();
         // A page can report any key. Focus the toolbar so Enter cannot activate a button.
         if (resolveShortcutCommand(key, keybindings) === "chat.citeSelection") {
           pendingCite.current = { chord: key, held: { ...key, modKey: false } };
@@ -566,6 +578,7 @@ export function HtmlRenderDocument(props: {
     }
     const imageRequest = readHtmlRenderImageRequest(event.data);
     if (imageRequest !== undefined) {
+      closeHoverPreview();
       setExpandedImage({ images: [...imageRequest.images], index: imageRequest.index });
     }
   });

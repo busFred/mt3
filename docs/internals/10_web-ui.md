@@ -206,6 +206,13 @@ A picture that people can enlarge takes `hoverPreviewProps`
 ([`hoverPreview.ts`](../../apps/web/src/components/media/hoverPreview.ts)); a click on the larger one is
 passed on to that element, so it must be the one that opens the viewer.
 
+A page grows itself (`enlargePage`), so what was typed is in both sizes and nothing loads again. It goes
+to the top layer where it stands, because an iframe that moves in the document reloads, and is scaled, so
+its layout and its place in the chat stay as they are. The app sees no pointer over a frame: a script that
+the server adds for `HTML_RENDER_POINTER_PARAM` reports the rest, and goes quiet once the reader clicks,
+types or scrolls, until the pointer has left. A machine with an older server sends no such script, so its
+pages open only by their button.
+
 ### Page columns
 
 Update pages and rendered Markdown tabs take the same splits
