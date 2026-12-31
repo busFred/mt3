@@ -1,4 +1,5 @@
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
+import { copyAssistantCitation } from "~/lib/copyCitation";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
@@ -513,6 +514,12 @@ export function HtmlRenderTimelinePage({
       >
         <HtmlRenderFrame
           onCite={selectionAction(ctx.onCiteAssistantText)}
+          onCopyCitation={
+            threadRef && ctx.onCiteAssistantText
+              ? (text, options) =>
+                  copyAssistantCitation(htmlRenderCitation(threadRef, row.id, text), options)
+              : undefined
+          }
           onAskInSideChat={selectionAction(ctx.onAskAssistantTextInSideChat)}
           key={row.htmlRender.attachmentId}
           environmentId={ctx.activeThreadEnvironmentId}

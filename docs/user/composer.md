@@ -93,6 +93,8 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 - **Web and desktop**: Select text in an assistant message, one of your own messages, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. In the [VS Code-like layout](./appearance.md#layout), right-click the selection instead. The label shows the first quoted words in gray, then your comment. Click the comment to change it right there, or click the pencil, double-click the label or `Ctrl`+click (macOS: `Cmd`+click) the gray words to open its box; click the gray words to jump back to the source. A comment with formatting or images is changed only in the box. The comment takes the same formatting, lists, `@` names and pasted images or files as your message, and its images count among those of the message. Drag its corner to resize it; this computer remembers the size, and a double-click on the corner brings the standard size back.
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. In an HTML preview in the chat, select text and tap the **Cite** button that appears. Tap a quote chip to edit its comment, remove it, or jump to the source.
 
+To cite in another session, choose **Copy as citation** below **Cite** on the web and desktop and paste it there: it becomes the same label, and your message here stays as it is. It works wherever you can cite or quote, also for files, PDFs, figures and update pages. Other programs paste the words themselves.
+
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
 
 ## Recall a sent prompt

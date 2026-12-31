@@ -63,6 +63,7 @@ import { useHtmlRenderReveal } from "~/hooks/useHtmlRenderReveal";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { resolveShortcutCommand, shortcutConflictKey } from "~/keybindings";
 import { normalizeModifierKey } from "~/shortcutModifierState";
+import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -374,6 +375,9 @@ export function HtmlRenderDocument(props: {
   readonly onSelectionHandled?: () => void;
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
   readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onCopyCitation?:
+    | ((text: string, options: CopyCitationOptions | undefined) => unknown)
+    | undefined;
   readonly src: string;
   readonly title: string;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
@@ -400,6 +404,13 @@ export function HtmlRenderDocument(props: {
   const tooLong = selection && selection.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const menuRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
+  const copyCitationButtonRef = useRef<HTMLButtonElement>(null);
+  const selectionButton = (command: KeybindingCommand | null) =>
+    command === "chat.citeSelection"
+      ? citeButtonRef
+      : command === "chat.copyCitation"
+        ? copyCitationButtonRef
+        : null;
   const pendingCite = useRef<{
     chord: NonNullable<ReturnType<typeof readHtmlRenderKeyDown>>;
     held: KeybindingShortcut;
@@ -449,7 +460,11 @@ export function HtmlRenderDocument(props: {
   });
   const canForward = (command: KeybindingCommand) =>
     HTML_RENDER_SHORTCUT_COMMANDS.has(command) ||
-    (command === "chat.citeSelection" && !!props.onCite && !!selection && !tooLong);
+    ((command === "chat.citeSelection"
+      ? !!props.onCite
+      : command === "chat.copyCitation" && !!props.onCopyCitation) &&
+      !!selection &&
+      !tooLong);
   const blocked = [...keybindings, ...(environmentKeybindings ?? [])]
     .filter((binding) => !canForward(binding.command))
     .map((binding) => resolve(binding.shortcut));
@@ -565,7 +580,7 @@ export function HtmlRenderDocument(props: {
       if (isShortcut(key)) {
         closeHoverPreview();
         // A page can report any key. Focus the toolbar so Enter cannot activate a button.
-        if (resolveShortcutCommand(key, keybindings) === "chat.citeSelection") {
+        if (selectionButton(resolveShortcutCommand(key, keybindings))) {
           pendingCite.current = { chord: key, held: { ...key, modKey: false } };
           menuRef.current?.focus({ preventScroll: true });
           return;
@@ -667,11 +682,11 @@ export function HtmlRenderDocument(props: {
             pendingCite.current = null;
             if (
               event.code === pending.chord.code &&
-              matchesKeybindingShortcutModifiers(event, pending.held, navigator.platform) &&
-              resolveShortcutCommand({ ...pending.chord, key: event.key }, keybindings) ===
-                "chat.citeSelection"
+              matchesKeybindingShortcutModifiers(event, pending.held, navigator.platform)
             )
-              citeButtonRef.current?.click();
+              selectionButton(
+                resolveShortcutCommand({ ...pending.chord, key: event.key }, keybindings),
+              )?.current?.click();
           }}
           className="absolute w-max max-w-full"
           onBlur={(event) => {
@@ -684,6 +699,15 @@ export function HtmlRenderDocument(props: {
           }}
           tooLong={!!tooLong}
           onCite={selectionAction(props.onCite)}
+          copyCitationButtonRef={copyCitationButtonRef}
+          onCopyCitation={
+            props.onCopyCitation &&
+            ((event) => {
+              // The key clicks with detail 0, like Enter does.
+              props.onCopyCitation?.(selection.text, { notifySuccess: event.detail === 0 });
+              setSelection(null);
+            })
+          }
           onAskInSideChat={selectionAction(props.onAskInSideChat)}
           dismiss={() => setSelection(null)}
         />

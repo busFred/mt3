@@ -17,5 +17,7 @@ export const ComposerContextClipboardFragment = Schema.Struct({
   records: Schema.Array(Schema.Unknown)
     .check(Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS))
     .pipe(Schema.decodeTo(ForwardCompatibleArray(ComposerContextRecord))),
+  /** What a message box pastes when the plain text beside it holds only the cited words. */
+  citation: Schema.optional(Schema.String),
 });
 export type ComposerContextClipboardFragment = typeof ComposerContextClipboardFragment.Type;

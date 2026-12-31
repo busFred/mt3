@@ -6,7 +6,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { textDirection } from "~/textDirection";
@@ -18,6 +18,7 @@ import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 export function HtmlRenderDialog(props: {
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
   readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onCopyCitation?: ComponentProps<typeof HtmlRenderDocument>["onCopyCitation"];
   readonly src: string;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
@@ -77,6 +78,7 @@ export function HtmlRenderDialog(props: {
                   onContentHeight={(height) => setContentHeight(height)}
                   {...(props.onComplete ? { onComplete: props.onComplete } : {})}
                   onCite={props.onCite}
+                  onCopyCitation={props.onCopyCitation}
                   onAskInSideChat={props.onAskInSideChat}
                   onSelectionHandled={props.onClose}
                   onUnhandledEscape={props.onClose}

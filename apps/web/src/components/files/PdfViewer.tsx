@@ -21,6 +21,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/in
 import { cn } from "~/lib/utils";
 import { resolveShortcutCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { observeResize } from "~/lib/observeResize";
 import {
   FileSurfaceAction,
@@ -275,14 +276,17 @@ function PdfPage(props: {
 
 function PdfQuoteBar({ viewer }: { viewer: HTMLElement | null }) {
   const quotePdf = useContext(PdfQuoteContext);
-  const quote = (focusComposer: boolean) => {
+  const quote = (focusComposer: boolean, copies?: CopyCitationOptions) => {
     const selection = viewer && readPdfSelection(viewer);
     if (!selection || !quotePdf) return false;
-    quotePdf(selection, focusComposer);
+    quotePdf(selection, focusComposer, copies);
+    if (copies) return true;
     viewer.ownerDocument.getSelection()?.removeAllRanges();
     return true;
   };
-  useRegisterFileQuote(quotePdf ? () => quote(false) : null);
+  useRegisterFileQuote(
+    quotePdf ? (copies) => quote(false, copies ? { notifySuccess: true } : undefined) : null,
+  );
   if (!quotePdf) return null;
   return (
     <FileSelectionToolbar
@@ -300,6 +304,7 @@ function PdfQuoteBar({ viewer }: { viewer: HTMLElement | null }) {
           : null;
       }}
       onQuote={() => void quote(true)}
+      onCopyCitation={() => void quote(false, {})}
     />
   );
 }

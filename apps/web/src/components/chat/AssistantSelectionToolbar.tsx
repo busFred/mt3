@@ -22,6 +22,7 @@ import {
   type AssistantCitationSourceAnchor,
   resolveAssistantCitationRange,
 } from "~/lib/assistantTextSelection";
+import { copyAssistantCitation, type CopyCitationOptions } from "~/lib/copyCitation";
 import { isEditableFocused } from "~/lib/editableFocus";
 import {
   isSelectionRectVisible,
@@ -103,6 +104,7 @@ export function AssistantSelectionToolbar({
   isWorking,
   threadRef,
   onCite,
+  onCopyCitation = copyAssistantCitation,
   getShortcutContext,
   onAskInSideChat,
   readFromHere,
@@ -112,6 +114,12 @@ export function AssistantSelectionToolbar({
   isWorking: boolean;
   threadRef: ScopedThreadRef;
   onCite?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
+  /** Offered wherever the text can be cited, without changing the message box. */
+  onCopyCitation?: (
+    citation: AssistantCitation,
+    options: CopyCitationOptions | undefined,
+    range: Range,
+  ) => unknown;
   getShortcutContext?: ((target?: EventTarget | null) => ShortcutMatchContext) | undefined;
   /** Starts a side chat whose unsent draft cites the selection; false keeps the selection. */
   onAskInSideChat?: (citation: AssistantCitation) => boolean;
@@ -207,7 +215,10 @@ export function AssistantSelectionToolbar({
       .show(
         [
           ...(onCite
-            ? [{ id: "cite", label: disabled ? gt`Shorten selection` : citeLabel, disabled }]
+            ? [
+                { id: "cite", label: disabled ? gt`Shorten selection` : citeLabel, disabled },
+                { id: "copy-citation", label: gt`Copy as citation`, disabled },
+              ]
             : []),
           ...(onAskInSideChat ? [{ id: "ask", label: askLabel, disabled }] : []),
           ...(readable ? [{ id: "read", label: readLabel }] : []),
@@ -233,6 +244,8 @@ export function AssistantSelectionToolbar({
         if (!current) return;
         if (action === "cite" || action === "ask") {
           applyQuote(action, { citation, sourceAnchor: { source, range: current, viewport } });
+        } else if (action === "copy-citation") {
+          onCopyCitation(citation, undefined, current);
         } else if (action === "read") {
           readFromHere?.read(citation.messageId, current.startContainer, current.startOffset);
           finish();
@@ -260,15 +273,22 @@ export function AssistantSelectionToolbar({
       const context = getShortcutContext?.(event.target) ?? {
         editableFocus: isEditableFocused(event.target),
       };
+      const command = resolveShortcutCommand(event, keybindings, { context });
       if (
-        resolveShortcutCommand(event, keybindings, { context }) === "chat.citeSelection" &&
+        (command === "chat.citeSelection" || command === "chat.copyCitation") &&
         // Screen readers can select reply text while focus stays in the composer.
         ((floating && !context.editableFocus) ||
           (viewport !== null && captureAssistantTextSelection(viewport, view.getSelection())))
       ) {
-        const quote = floating || !viewport ? null : captureQuote(viewport, threadRef);
         event.preventDefault();
         event.stopPropagation();
+        if (command === "chat.copyCitation") {
+          const copied = selection ?? (viewport && captureQuote(viewport, threadRef));
+          if (copied && copied.citation.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH)
+            onCopyCitation(copied.citation, { notifySuccess: true }, copied.sourceAnchor.range);
+          return;
+        }
+        const quote = floating || !viewport ? null : captureQuote(viewport, threadRef);
         if (quote) applyQuote("cite", quote);
         else citeButton?.click();
         return;

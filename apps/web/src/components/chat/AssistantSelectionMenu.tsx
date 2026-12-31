@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import { ClipboardCopyIcon, MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { use, type ComponentPropsWithRef, type MouseEventHandler, type Ref } from "react";
 import { HiddenThreadContext } from "./backgroundThread";
@@ -12,6 +12,8 @@ export function AssistantSelectionMenu({
   citeButtonRef,
   tooLong,
   onCite,
+  copyCitationButtonRef,
+  onCopyCitation,
   onAskInSideChat,
   onRead,
   dismiss,
@@ -19,6 +21,8 @@ export function AssistantSelectionMenu({
   citeButtonRef?: Ref<HTMLButtonElement>;
   tooLong: boolean;
   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
+  copyCitationButtonRef?: Ref<HTMLButtonElement>;
+  onCopyCitation?: MouseEventHandler<HTMLButtonElement> | undefined;
   onAskInSideChat: (() => void) | undefined;
   onRead?: (() => void) | undefined;
   dismiss: () => void;
@@ -58,6 +62,19 @@ export function AssistantSelectionMenu({
           {tooLong
             ? gt`Shorten selection`
             : gt({ context: "verb, button that quotes the selected text" })`Cite`}
+        </Button>
+      ) : null}
+      {onCopyCitation ? (
+        <Button
+          ref={copyCitationButtonRef}
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={tooLong}
+          onClick={onCopyCitation}
+        >
+          <ClipboardCopyIcon aria-hidden="true" />
+          {gt`Copy as citation`}
         </Button>
       ) : null}
       {onAskInSideChat ? (

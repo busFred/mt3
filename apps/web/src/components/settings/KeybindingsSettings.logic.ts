@@ -661,6 +661,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "chat.newWithoutProject": msg("Chat: New Without Project"),
   "chat.find": msg("Chat: Find"),
   "chat.citeSelection": msg("Chat: Cite Selection"),
+  "chat.copyCitation": msg("Chat: Copy as Citation"),
   "editor.openFavorite": msg("Editor: Open Favorite"),
   "file.quoteSelection": msg("File: Quote Selection"),
   "modelPicker.toggle": msg("Model Picker: Toggle"),

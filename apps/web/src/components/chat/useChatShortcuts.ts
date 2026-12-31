@@ -242,8 +242,9 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         (event.view?.document ?? document).querySelector(
           '[data-assistant-cite-action="enabled"]',
         ) !== null &&
-        resolveShortcutCommand(event, keybindings, { context: shortcutContext }) ===
-          "chat.citeSelection";
+        ["chat.citeSelection", "chat.copyCitation"].includes(
+          resolveShortcutCommand(event, keybindings, { context: shortcutContext }) ?? "",
+        );
       if (
         !claimsCiteSelection &&
         !shortcutContext.terminalFocus &&

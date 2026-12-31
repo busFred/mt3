@@ -99,6 +99,7 @@ import {
   workspaceRelativeFilePath,
 } from "@t3tools/shared/path";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { copyReviewComment, type CopyCitationOptions } from "~/lib/copyCitation";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
@@ -1405,26 +1406,30 @@ function EditableFileSurface({
       resolveMountedLineSelectionPlacement(shadowRoot, bounds, range);
     return placement ? { range, placement } : null;
   };
-  const addQuote = ({ startLine, endLine }: FileLineSelectionRange, focus: boolean) => {
-    addReviewComment(
-      composerDraftTarget,
-      buildFileReviewComment({
-        id: nextFileCommentId(),
-        filePath: relativePath,
-        startLine,
-        endLine,
-        text: "",
-        contents: currentContents(),
-      }),
-      { focus },
+  const quoteOf = ({ startLine, endLine }: FileLineSelectionRange, filePath: string) =>
+    buildFileReviewComment({
+      id: nextFileCommentId(),
+      filePath,
+      startLine,
+      endLine,
+      text: "",
+      contents: currentContents(),
+    });
+  const addQuote = (range: FileLineSelectionRange, focus: boolean) =>
+    addReviewComment(composerDraftTarget, quoteOf(range, relativePath), { focus });
+  const copyQuote = (range: FileLineSelectionRange, options?: CopyCitationOptions) =>
+    copyReviewComment(
+      // Another session reads from another folder.
+      quoteOf(range, resolvePathLinkTarget(relativePath, cwd)),
+      { environmentId },
+      options,
     );
-  };
   const quoteSelectedRange = (range: FileLineSelectionRange) => {
     addQuote(range, true);
     editorRef.current?.setSelections([]);
     surfaceRef.current?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
   };
-  useRegisterFileQuote(() => {
+  useRegisterFileQuote((copies) => {
     const editor = editorRef.current;
     const selections = editor?.getViewState().selections;
     const range = resolveEditorSelectedLineRange(
@@ -1433,6 +1438,10 @@ function EditableFileSurface({
     );
     const last = selections?.at(-1);
     if (!editor || !range || !last) return false;
+    if (copies) {
+      void copyQuote(range, { notifySuccess: true });
+      return true;
+    }
     addQuote(range, false);
     // Typing goes on from where the selection ended.
     const caret = last.direction === -1 ? last.start : last.end;
@@ -1556,6 +1565,7 @@ function EditableFileSurface({
           toolbarElementRef={toolbarElementRef}
           resolveSelection={resolveEditorSelection}
           onQuote={quoteSelectedRange}
+          onCopyCitation={(range) => void copyQuote(range)}
           onComment={commentSelectedRange}
         />
       </div>
@@ -1687,18 +1697,17 @@ function FilePreviewPanelContent({
   const draft = typeof composerDraftTarget === "string";
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const quoteReadOnlySelection = (filePath: string, selection: ReadOnlySourceQuoteSelection) => {
-    addReviewComment(
-      composerDraftTarget,
-      buildFileReviewComment({
-        id: nextFileCommentId(),
-        filePath,
-        startLine: selection.startLine,
-        endLine: selection.endLine,
-        text: "",
-        contents: selection.contents,
-      }),
-      { focus: selection.focusComposer },
-    );
+    const { startLine, endLine, contents, focusComposer, copies } = selection;
+    const quote = buildFileReviewComment({
+      id: nextFileCommentId(),
+      filePath: copies ? resolvePathLinkTarget(filePath, cwd) : filePath,
+      startLine,
+      endLine,
+      text: "",
+      contents,
+    });
+    if (copies) void copyReviewComment(quote, { environmentId }, copies);
+    else addReviewComment(composerDraftTarget, quote, { focus: focusComposer });
   };
   const gt = useGT();
   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
@@ -2175,15 +2184,18 @@ function FilePreviewPanelContent({
     if (
       previewPath === null ||
       event.nativeEvent.isComposing ||
-      isPanelTextField(event.nativeEvent) ||
-      resolveShortcutCommand(event.nativeEvent, keybindings, { context: FILE_SHORTCUT_CONTEXT }) !==
-        "file.quoteSelection"
-    ) {
+      isPanelTextField(event.nativeEvent)
+    )
       return;
-    }
+    const command = resolveShortcutCommand(event.nativeEvent, keybindings, {
+      context: FILE_SHORTCUT_CONTEXT,
+    });
+    const copies = command === "chat.copyCitation";
+    if (command !== "file.quoteSelection" && !copies) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat || quoteSelectionRef.current?.() || attachment !== undefined) return;
+    if (event.repeat || quoteSelectionRef.current?.(copies)) return;
+    if (copies || attachment !== undefined) return;
     addFileMention(previewPath);
   };
 

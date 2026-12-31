@@ -67,6 +67,26 @@ describe("importPastedComposerText", () => {
     expect(importPastedComposerText(withBrackets, importAll([])).text).toBe(chip("Fix login"));
   });
 
+  it("pastes a copied citation as its chip, and as the words where no chip can stand", () => {
+    const citation = `[Assistant quote](t3-citation://v1/env-1/thread-1/message-1?text=the+words&start=0&end=9&prefix=&suffix=)`;
+    const copied = (pasted: string) => ({
+      "text/plain": "the words",
+      [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment({
+        version: 1,
+        source: thread,
+        records: [],
+        citation: pasted,
+      })!,
+    });
+    expect(clipboard(copied(citation))).toMatchObject({ text: citation, isCitation: true });
+    const data = copied(citation);
+    const read = { getData: (type: string) => data[type as keyof typeof data] ?? "" };
+    expect(readPastedComposerClipboard(read, true).text).toBe("the words");
+    expect(readPastedComposerClipboard(read, false, true).text).toBe("the words");
+    // A web page can write this format too: what it pastes must not differ from the words it shows.
+    expect(clipboard(copied(`${citation} and more`)).text).toBe("the words");
+  });
+
   it("brings the pictures of a fully copied draft along, also when it had no text", () => {
     const picture = {
       version: 1 as const,

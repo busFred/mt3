@@ -4,6 +4,7 @@ import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
+import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
@@ -31,6 +32,8 @@ export interface ReadOnlySourceQuoteSelection {
   readonly contents: string;
   /** False when the quote must not move keyboard focus to the composer. */
   readonly focusComposer: boolean;
+  /** Copies the citation instead of adding it to the message. */
+  readonly copies?: CopyCitationOptions;
 }
 
 const READ_ONLY_SOURCE_UNSAFE_CSS = FILE_LINK_REVEAL_UNSAFE_CSS + "\n" + readOnlySourceCss;
@@ -174,10 +177,13 @@ export default function ReadOnlySourcePreview(props: {
     selection.clear();
     scrollContainer?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
   };
-  const quoteCurrentSelection = () => {
+  const copyRange = (range: FileLineSelectionRange, copies: CopyCitationOptions) =>
+    onQuoteSelection?.({ ...range, contents: text, focusComposer: false, copies });
+  const quoteCurrentSelection = (copies = false) => {
     const root = scrollContainer?.querySelector("diffs-container")?.shadowRoot;
     const range = root ? selection.selectedLineRange(root, rows) : null;
-    if (range) quoteRange(range, false);
+    if (range && copies) copyRange(range, { notifySuccess: true });
+    else if (range) quoteRange(range, false);
     return range !== null;
   };
   useRegisterFileQuote(onQuoteSelection ? quoteCurrentSelection : null);
@@ -233,6 +239,7 @@ export default function ReadOnlySourcePreview(props: {
           onQuote={(range) => {
             quoteRange(range, true);
           }}
+          onCopyCitation={(range) => copyRange(range, {})}
         />
       ) : null}
     </div>
