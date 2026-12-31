@@ -225,7 +225,7 @@ const checksSettlingPauses = Effect.fn("ThreadToolkit.checksSettlingPauses")(
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("Could not list the checks a settled thread pauses", { cause }).pipe(
-      Effect.as({}),
+      Effect.as({ pausedScheduledTasksUnknown: true as const }),
     ),
   ),
 );

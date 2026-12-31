@@ -20,7 +20,9 @@ export interface T3CodeOrchestrationOptions {
 /** When an agent may stop for an answer; Muse gets it alone, without the orchestration sections. */
 export const T3_CODE_QUESTION_INSTRUCTIONS = `### Questions to the user
 
-Before you ask, decide how critical the answer is. If you can't safely go on without it, such as before deleting something, ask and wait. Otherwise call \`ask_user\`, which doesn't wait: say what you assume meanwhile, go on, and correct course when the answer comes. Unless you are a subagent, never leave a question only in your reply. Approvals stay as they are. A side chat the user asked for or picked on a card: \`open_side_chat\`.`;
+Subagents: put questions in your result and skip the rest.
+
+If going on can't be undone, or is the user's to allow (delete, publish, spend), ask and wait. Otherwise call \`ask_user\`, which doesn't wait, and go on with an assumption. Until the user answers, call it your assumption, in replies, pages and handoffs too; likewise what a subagent assumed. When they answer, correct all that was built on it. Answer a subagent's question only from the user's words, else ask them. Never leave a question only in your reply.`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (

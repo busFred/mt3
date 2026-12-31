@@ -303,7 +303,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Message a thread whose modes are within yours; if `readOnly`, message its parent. `mode:'auto'` steers a running turn, starts an idle subagent, or reaches any other idle thread within minutes, in one turn with others. `urgent` starts it at once: only to stop or cancel running work, for a safety block, or a question that blocks work right now. `later`: a report nobody must act on now. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. Except `later`, a send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "Message a thread whose modes are within yours; if `readOnly`, message its parent. `mode:'auto'` steers a running turn, starts an idle subagent, or reaches any other idle thread at once or within minutes (`heldUntil`), in one turn with others. `urgent` starts it at once: only to stop or cancel running work, for a safety block, or a question that blocks work right now. `later`: a report nobody must act on now. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. Except `later`, a send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,
@@ -355,7 +355,7 @@ const ThreadForceStopTool = Tool.make("t3_thread_force_stop", {
 
 const ThreadSendOnceTool = Tool.make("t3_thread_send_once", {
   description:
-    "Send a program's message to a thread. Nothing is sent while the thread waits for the user, or for a `key` that was sent before.",
+    "Send a program's message to a thread. Nothing is sent while the thread waits for the user, or got this `key` before.",
   parameters: OrchestratorMcpThreadSendOnceInput,
   success: OrchestratorMcpThreadSendOnceResult,
   failure: OrchestratorMcpFailure,

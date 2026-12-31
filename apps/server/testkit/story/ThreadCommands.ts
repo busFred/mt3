@@ -811,6 +811,34 @@ export const Thread = {
     }),
   }),
 
+  /** What `ask_user` records when its agent takes a card of `askWithoutWaiting` back. */
+  withdrawQuestion: (threadId: ThreadId, requestId: string, reason: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `user_input_request.withdraw (${requestId})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "user_input_request.withdraw",
+        commandId: ctx.nextCommandId("withdraw"),
+        threadId: tid,
+        turnItemId: TurnItemId.make(`item:${requestId}`),
+        reason,
+      }),
+  }),
+
+  reopenQuestion: (threadId: ThreadId, requestId: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.user-input.reopen (${requestId})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.user-input.reopen",
+        commandId: ctx.nextCommandId("reopen"),
+        threadId: tid,
+        requestId: RuntimeRequestId.make(requestId),
+      }),
+  }),
+
   respond: (
     threadId: ThreadId,
     requestId: string,

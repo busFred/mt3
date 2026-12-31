@@ -3166,14 +3166,15 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await expect.element(search).not.toBeInTheDocument();
 });
 
-/** A question the agent stands still for. */
-function askQuestion(thread: FakeThread, id: string) {
+/** A question the agent stands still for, or the end of one that its agent took back. */
+function askQuestion(thread: FakeThread, id: string, withdrawnReason?: string) {
+  const isOpen = withdrawnReason === undefined;
   const item = thread.items[0]!;
   const at = item.updatedAt;
   const requestId = RuntimeRequestId.make(id);
   const nodeId = NodeId.make(id);
   pushThreadEvent({
-    id: EventId.make(`item-${id}`),
+    id: EventId.make(`item-${id}-${isOpen}`),
     type: "turn-item.updated",
     threadId: thread.id,
     occurredAt: at,
@@ -3182,8 +3183,9 @@ function askQuestion(thread: FakeThread, id: string) {
       id: TurnItemId.make(id),
       nodeId,
       ordinal: 9,
-      status: "waiting",
-      completedAt: null,
+      status: isOpen ? "waiting" : "cancelled",
+      completedAt: isOpen ? null : at,
+      ...(isOpen ? {} : { withdrawnReason }),
       type: "user_input_request",
       requestId,
       questions: [
@@ -3197,7 +3199,7 @@ function askQuestion(thread: FakeThread, id: string) {
     } as never,
   } as never);
   pushThreadEvent({
-    id: EventId.make(`request-${id}`),
+    id: EventId.make(`request-${id}-${isOpen}`),
     type: "runtime-request.updated",
     threadId: thread.id,
     occurredAt: at,
@@ -3207,10 +3209,10 @@ function askQuestion(thread: FakeThread, id: string) {
       providerTurnId: null,
       nativeRequestRef: null,
       kind: "user_input",
-      status: "pending",
+      status: isOpen ? "pending" : "resolved",
       responseCapability: { type: "live", providerSessionId: "session" },
       createdAt: at,
-      resolvedAt: null,
+      resolvedAt: isOpen ? null : at,
     },
   } as never);
 }
@@ -3260,6 +3262,26 @@ it("a question never takes the message box from a message or from another answer
   await expect
     .element(page.getByRole("button", { name: "Question Color?" }))
     .toHaveAttribute("aria-expanded", "false");
+});
+
+it("a question its agent took back leaves the message box and says why in the chat", async () => {
+  const history = threadWithHistory("withdrawn", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [run] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  askQuestion(thread, "Color");
+  const fold = page.getByRole("button", { name: "Fold the question" });
+  await expect.element(fold).toBeVisible();
+
+  askQuestion(thread, "Color", "The export was dropped.");
+  await expect
+    .element(page.getByText("The agent withdrew this question: The export was dropped."))
+    .toBeVisible();
+  expect(fold.query()).toBeNull();
+  act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
+  await expect.element(page.getByText("Withdrawn", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("The export was dropped.")).toBeVisible();
 });
 
 it("the icons of the message box never overlap, however narrow it is", async () => {

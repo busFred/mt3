@@ -2432,6 +2432,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       answeredBy: Schema.optional(OrchestrationV2ThreadReference),
       responseMode: Schema.optional(Schema.Literal("message")),
       context: Schema.optional(OrchestrationV2QuestionContext),
+      /** Why its agent took the card back; absent on a card that the user dismissed. */
+      withdrawnReason: Schema.optional(Schema.String),
     }),
     Schema.Struct({
       ...base,
@@ -4390,6 +4392,8 @@ export const OrchestrationV2Command = Schema.Union([
 export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
+const WithdrawnCard = Schema.Struct({ turnItemId: TurnItemId, reason: TrimmedNonEmptyString });
+
 const OrchestrationV2InternalCommand = Schema.Union([
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
@@ -4683,6 +4687,15 @@ const OrchestrationV2InternalCommand = Schema.Union([
     turnItemId: TurnItemId,
     questions: Schema.NonEmptyArray(OrchestrationV2UserInputQuestion),
     context: Schema.optional(OrchestrationV2QuestionContext),
+    /** The open card whose place this one takes. */
+    replaces: Schema.optional(WithdrawnCard),
+  }),
+  /** Closes an open card its agent does not wait on, as a dismissal does, and says why. */
+  Schema.Struct({
+    type: Schema.Literal("user_input_request.withdraw"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    ...WithdrawnCard.fields,
   }),
   /** Replaces the context of an open card its agent does not wait on. */
   Schema.Struct({

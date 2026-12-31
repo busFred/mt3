@@ -19,6 +19,7 @@ import {
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
@@ -133,6 +134,7 @@ import {
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { answerMessageId } from "@t3tools/shared/agentText";
 import { threadSectionOf } from "@t3tools/contracts/threadTags";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -1532,7 +1534,10 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 
 const COMMAND_PREFIX = "$ ";
 
-function turnItemText(item: OrchestrationV2TurnItem): string | null {
+function turnItemText(
+  item: OrchestrationV2TurnItem,
+  answeredBy?: OrchestrationV2ConversationMessage["createdBy"],
+): string | null {
   switch (item.type) {
     case "notification":
       return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
@@ -1548,12 +1553,21 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
         .filter((line): line is string => line !== undefined)
         .join("\n");
     case "user_input_request": {
+      const contextText = (parts = item.context) =>
+        parts
+          ?.map((part) => (part.type === "markdown" ? part.markdown : `[Page: ${part.title}]`))
+          .join("\n\n");
+      const questions = item.questions.map(({ context, ...question }) =>
+        context === undefined ? question : { ...question, context: contextText(context) },
+      );
       if (item.questionAnswer === undefined) {
-        const context = [item, ...item.questions]
-          .flatMap((shown) => shown.context ?? [])
-          .map((part) => (part.type === "markdown" ? part.markdown : `[Page: ${part.title}]`));
-        const questions = item.questions.map(({ context: _shown, ...question }) => question);
-        return [...context, jsonText(questions)].join("\n\n");
+        const withdrawn =
+          item.withdrawnReason === undefined
+            ? undefined
+            : `Withdrawn by its agent: ${item.withdrawnReason}`;
+        return [withdrawn, contextText(), jsonText(questions)]
+          .filter((part) => part !== undefined)
+          .join("\n\n");
       }
       const attachmentsByQuestionId = Object.fromEntries(
         Object.entries(item.questionAnswer.attachmentsByQuestionId).flatMap(
@@ -1576,8 +1590,10 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       );
       return jsonText({
         answers: item.questionAnswer.answers,
+        answeredBy: item.answeredBy ?? answeredBy ?? "unknown",
         ...(Object.keys(attachmentsByQuestionId).length === 0 ? {} : { attachmentsByQuestionId }),
-        questions: item.questions,
+        questions,
+        ...(item.context === undefined ? {} : { context: contextText() }),
       });
     }
     case "file_change":
@@ -1684,7 +1700,15 @@ function timelineItem(input: {
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
 }): OrchestratorMcpThreadTimelineItem {
   const { item } = input.row;
-  const itemText = turnItemText(item);
+  const messageOf = (messageId: string) =>
+    input.messagesByThreadId
+      .get(input.row.sourceThreadId)
+      ?.find((candidate) => candidate.id === messageId);
+  const answerId = item.type === "user_input_request" ? answerMessageId(item) : undefined;
+  const itemText = turnItemText(
+    item,
+    answerId === undefined ? undefined : messageOf(answerId)?.createdBy,
+  );
   const text =
     itemText === null ? null : withoutWebhookUrlToken(itemText + input.pastedTextSources);
   const offset = textPageStart(text, input.textOffset ?? 0);
@@ -1696,12 +1720,7 @@ function timelineItem(input: {
     input.row.item.type === "user_message" || input.row.item.type === "assistant_message"
       ? input.row.item.messageId
       : null;
-  const message =
-    messageId === null
-      ? undefined
-      : input.messagesByThreadId
-          .get(input.row.sourceThreadId)
-          ?.find((candidate) => candidate.id === messageId);
+  const message = messageId === null ? undefined : messageOf(messageId);
   const activity = input.row.item;
   const description =
     offset === 0 && activity.type === "command_execution" && activity.description !== undefined
@@ -4633,9 +4652,16 @@ const make = Effect.gen(function* () {
       }
       const messageIdsByThread = new Map<ThreadId, Array<MessageId>>();
       for (const row of timeline.items) {
-        if (row.item.type !== "user_message" && row.item.type !== "assistant_message") continue;
+        const { item } = row;
+        const messageId =
+          item.type === "user_message" || item.type === "assistant_message"
+            ? item.messageId
+            : item.type === "user_input_request"
+              ? answerMessageId(item)
+              : undefined;
+        if (messageId === undefined) continue;
         const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
-        ids.push(row.item.messageId);
+        ids.push(MessageId.make(messageId));
         messageIdsByThread.set(row.sourceThreadId, ids);
       }
       const sourceMessages = yield* Effect.forEach(

@@ -985,6 +985,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "link_request.record":
     case "user_input_request.record":
     case "user_input_request.context.replace":
+    case "user_input_request.withdraw":
     case "feedback_request.record":
     case "handoff_request.record":
       return command.threadId;
@@ -15111,6 +15112,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      withdrawnReason?: string,
     ) {
       const context = yield* projectionStore
         .getRuntimeResponseContext(command.threadId, command.requestId)
@@ -15131,7 +15133,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Runtime request ${command.requestId} is ${runtimeRequest.status}.`,
+          cause:
+            context.item?.type === "user_input_request" &&
+            context.item.withdrawnReason !== undefined
+              ? "The agent withdrew this question before your answer arrived. The answer was not sent."
+              : `Runtime request ${command.requestId} is ${runtimeRequest.status}.`,
         });
       }
       if (runtimeRequest.responseCapability.type === "not_resumable") {
@@ -15477,6 +15483,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ...(command.answeredBy === undefined ? {} : { answeredBy: command.answeredBy }),
                 }
               : {}),
+            ...(approvalTurnItem.type === "user_input_request" && withdrawnReason !== undefined
+              ? { withdrawnReason }
+              : {}),
             status: resolvedNodeStatus,
             completedAt: now,
             updatedAt: now,
@@ -15663,7 +15672,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "This question has already been answered.",
+          cause:
+            request?.decision === "cancel"
+              ? "This question is closed already."
+              : "This question has already been answered.",
         });
       }
       if (request.kind !== "user_input" || request.responseCapability.type !== "message") {
@@ -15686,6 +15698,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     },
   );
+
+  const withdrawQuestion = Effect.fn("Orchestrator.withdrawQuestion")(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "user_input_request.record" | "user_input_request.withdraw" }
+    >,
+    card: { readonly turnItemId: TurnItemId; readonly reason: string },
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { commandId, threadId } = command;
+    const item = yield* projectionStore
+      .getTurnItem({ threadId, itemId: card.turnItemId })
+      .pipe(mapDispatchError(command));
+    const isCard = item?.type === "user_input_request" && item.responseMode === "message";
+    if (!isCard || item.status !== "waiting") {
+      return yield* new OrchestratorDispatchError({
+        commandId,
+        commandType: command.type,
+        cause: !isCard
+          ? "This thread has no card with that itemId."
+          : item.questionAnswer === undefined
+            ? "That card is closed already, without an answer. Nothing changed."
+            : "That card is answered already. Nothing changed; its answer comes as a message, if you don't have it yet.",
+      });
+    }
+    yield* dispatchRuntimeRequestRespond(
+      {
+        type: "runtime-request.respond",
+        commandId,
+        threadId,
+        requestId: item.requestId,
+        decision: "cancel",
+      },
+      events,
+      effects,
+      card.reason,
+    );
+  });
 
   /** The question stands open again under a new id, to be answered by a message. */
   const emitReopenedQuestion = Effect.fn("Orchestrator.emitReopenedQuestion")(function* (input: {
@@ -15714,7 +15765,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       answerUploadIds: _answerUploadIds,
       ...closed
     } = request;
-    const { questionAnswer: _questionAnswer, answeredBy: _answeredBy, ...asked } = item;
+    const {
+      questionAnswer: _questionAnswer,
+      answeredBy: _answeredBy,
+      withdrawnReason: _withdrawnReason,
+      ...asked
+    } = item;
     const requestId = reopenedRequestId(request.id, command.commandId);
     yield* emitEvent({
       ...base,
@@ -21584,7 +21640,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchLinkRequestRecord(command, events, effects);
         break;
       case "user_input_request.record":
+        if (command.replaces !== undefined)
+          yield* withdrawQuestion(command, command.replaces, events, effects);
         yield* dispatchUserInputRequestRecord(command, events);
+        break;
+      case "user_input_request.withdraw":
+        yield* withdrawQuestion(command, command, events, effects);
         break;
       case "user_input_request.context.replace":
         yield* dispatchUserInputContextReplace(command, events);

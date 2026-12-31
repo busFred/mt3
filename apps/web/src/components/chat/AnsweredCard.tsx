@@ -478,7 +478,9 @@ export function FrozenQuestionCard(props: {
       frozen={{
         answered:
           card === null
-            ? gt`not answered`
+            ? item?.withdrawnReason === undefined
+              ? gt`not answered`
+              : gt`withdrawn by the agent: ${{ reason: item.withdrawnReason }}`
             : answeredBy === null
               ? gt`answered ${{ time }}`
               : gt`answered ${{ time }} by ${{ name: answeredBy }}`,
