@@ -1402,7 +1402,8 @@ queue, in the VS Code-like layout. The arrow right of Send, Ctrl+S and the comma
 message, now or with a time; "Send at" has one box for date and time that also works by typing. Ctrl+S in
 an empty box opens the bar. The pencil takes a draft off the list, with its time, until Ctrl+S puts it
 back, so a half-corrected text never goes out. When the connection breaks in that moment, the draft gets its time back at the next
-connection, and a message says so if the time has passed (`draftTakenTimes.ts`). It goes out as an ordinary message behind a running turn,
+connection, but only if nobody opened, changed or sent it meanwhile, so nothing goes out twice; whenever a time is lost,
+a message says so (`packages/shared/src/draftOpening.ts`, `draftTakenTimes.ts`). It goes out as an ordinary message behind a running turn,
 with the model the session has then. A failed save leaves the message box as it was; one that could not
 go out stays, in red, without its time. **No agent sees a draft or can make one,** on purpose. A new
 session without a first message, a server without `sessionDrafts` and the other layouts keep the list of
@@ -1411,7 +1412,7 @@ this computer on Ctrl+S. Expect passing tests and one line:
 ```bash
 vp test run apps/web/src/components/chat/DraftsControl.browser.test.tsx apps/web/src/components/chat/draftTime.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'could not be saved'
-vp test run apps/server/src/sessionDrafts/SessionDraftService.test.ts
+vp test run apps/server/src/sessionDrafts/SessionDraftService.test.ts apps/server/src/sessionDrafts/SessionDraftOrders.test.ts
 vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'before it is sent'
 grep -n '<SendOptions' apps/web/src/components/chat/ChatComposer.tsx
 ```
