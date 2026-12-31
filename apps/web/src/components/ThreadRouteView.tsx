@@ -27,7 +27,11 @@ import { useClientSettings } from "../hooks/useSettings";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { paneWindowIdOf, useThreadPopout } from "../threadPopoutStore";
 import { useOwnerWindow } from "../lib/ownerWindow";
-import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
+import {
+  useAnyEnvironmentHiding,
+  useArchivedThreadInView,
+  useQuietThreadShell,
+} from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
@@ -175,17 +179,35 @@ export function ThreadRouteView({
   const hidingAnywhere = useAnyEnvironmentHiding();
   const draftRedirectShell = useQuietThreadShell(draftRedirect ?? null);
   const hiddenByTagFilter = serverThreadRef !== null && hiddenKeys.has(threadKey(serverThreadRef));
+  const closesArchived = useClientSettings((settings) => settings.closeTabOnArchive);
+  const keepsArchived = pane && !closesArchived;
+  const [listedKey, setListedKey] = useState<string | null>(null);
+  const serverThreadKey = serverThreadRef === null ? null : scopedThreadKey(serverThreadRef);
+  if (serverThreadShell !== null && listedKey !== serverThreadKey) setListedKey(serverThreadKey);
+  // The list can drop a thread before its own detail says that it was archived, with its tags.
+  const awaitsArchive =
+    keepsArchived &&
+    unlistedThread !== null &&
+    unlistedThread.deletedAt === null &&
+    (unlistedThread.archivedAt === null
+      ? listedKey === serverThreadKey
+      : unlistedThreadDetail.status !== "live");
+  const isArchivedInView = useArchivedThreadInView(
+    keepsArchived && unlistedThreadDetail.status === "live" ? unlistedThreadRef : null,
+    unlistedThread,
+  );
   // Cached detail can predate a tag or an archive, so while hiding an off-shell thread opens only
-  // as the child of a loaded, visible parent (lineage never changes); anything else stays closed.
+  // as the child of a loaded, visible parent (lineage never changes) or as an archived one whose
+  // live detail has no hidden tag; anything else stays closed.
   const offShellBlocked =
     hidingAnywhere &&
     unlistedThreadRef !== null &&
+    !isArchivedInView &&
     !(
       unlistedParentKey !== null &&
       unlistedParentShell !== null &&
       !hiddenKeys.has(unlistedParentKey)
     );
-  const closesArchived = useClientSettings((settings) => settings.closeTabOnArchive);
   const renderState = resolveThreadRouteRenderState({
     bootstrapComplete,
     serverThreadExists: serverThreadShell !== null,
@@ -193,7 +215,7 @@ export function ThreadRouteView({
     unlistedThreadDetail,
     draftThreadExists: draftThread !== null,
     environmentUnreachable,
-    keepsArchived: pane && !closesArchived,
+    keepsArchived,
   });
   const loadFailure = useThreadLoadFailure(
     unlistedThreadRef,
@@ -295,7 +317,8 @@ export function ThreadRouteView({
     view = <ThreadLoadFailedState error={loadFailure} />;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
-    if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
+    if (bootstrapComplete && unlistedThread !== null && !awaitsArchive)
+      redirect = <Navigate to="/" replace />;
   } else if (poppedOut) {
     view = (
       <>
