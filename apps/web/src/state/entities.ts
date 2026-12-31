@@ -322,12 +322,13 @@ export function useArchivedThreadInView(
   const liveRefs = useAtomValue(
     ref === null ? EMPTY_THREAD_REFS_ATOM : environmentThreadShells.threadRefsAtom,
   );
+  const hidingAnywhere = useAnyEnvironmentHiding();
   if (ref === null || thread === null || thread.archivedAt === null) return false;
   return !hiddenThreadKeys(
     [{ environmentId: ref.environmentId, threads: [thread], hiddenTags }],
     hiddenKeys,
     new Set(liveRefs.map(threadKey)),
-    true,
+    hidingAnywhere,
   ).has(threadKey(ref));
 }
 
