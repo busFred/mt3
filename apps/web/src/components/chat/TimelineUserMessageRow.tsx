@@ -51,9 +51,9 @@ import {
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
+import { useFingerRoom } from "~/lib/fingerRoom";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useClientSettings, useLayoutMode } from "~/hooks/useSettings";
 import { linkPastedSecretReferences } from "@t3tools/client-runtime/secret-request";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
@@ -699,7 +699,7 @@ function UserTimelineRow({
   const gt = useGT();
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
-  const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const coarsePointer = useFingerRoom();
   const inEditorLayout = useClientSettings((settings) => settings.layoutMode === "vscode");
   const sender = messageSenderReference(row.message);
   const senderRef =

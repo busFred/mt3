@@ -1551,6 +1551,8 @@ export interface DesktopBridge {
    * the system does not tell. Absent in older versions.
    */
   isInLaptopPosition?: () => Promise<boolean | null>;
+  /** The laptop may have been folded or opened. Can come without a change. Only on Windows. */
+  onLaptopPositionChange?: (listener: () => void) => () => void;
   /** Hears the main window, or only the thread pop-out `threadPopoutName`. */
   onWindowFullscreenStateChange: (
     listener: (fullscreen: boolean) => void,
