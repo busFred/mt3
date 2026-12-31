@@ -1,5 +1,8 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
+import {
+  buildDocJson,
+  serializeEditorDoc,
+} from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import type { Editor } from "@tiptap/core";
 import { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
@@ -11,6 +14,7 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { updateClientSettings } from "../../hooks/useSettings";
 import { ComposerContextActionsContext } from "../composerContextActions";
+import { applyComposerFormat } from "./composerFormatCommands";
 import {
   ComposerPromptEditorTiptap,
   type ComposerPromptEditorHandle,
@@ -213,6 +217,30 @@ it("keeps a file whose name is the beginning of the text that replaces it", asyn
   expect(box.text()).toBe("@notes.md @notes.md.bak");
   await userEvent.keyboard("{Control>}z{/Control}");
   expect(box.text()).toBe("see @notes.md now");
+});
+
+it("takes a file out of the text only when its own line becomes code", async () => {
+  await updateClientSettings({ composerCutTakesFiles: false, composerCutTakesLinks: true });
+  const value = "- see @notes.md, now\n- @notes.md";
+  await using box = await mountBox(value);
+  await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
+  const build = (markdown: string) => buildDocJson(markdown, () => null);
+  await userEvent.keyboard("{Control>}a{/Control}");
+  await act(() => applyComposerFormat(box.editor, "codeBlock", build));
+  expect(box.text()).toBe(`\`\`\`\n${value}\n\`\`\``);
+
+  await act(() => box.editor.commands.setContent(build("see @notes.md now")));
+  await userEvent.keyboard("{Control>}a{/Control}");
+  const code = (text: string) => ({ type: "codeBlock", content: [{ type: "text", text }] });
+  await act(() =>
+    box.editor.commands.insertContent([
+      code("@notes.md.bak\ncat @notes.md"),
+      { type: "paragraph", content: [{ type: "text", text: "after" }] },
+    ]),
+  );
+  expect(box.text()).toMatch(/^@notes\.md /u);
+  expect(box.text()).toContain("cat @notes.md");
 });
 
 it("draws a pasted link at once, with room to go on typing", async () => {

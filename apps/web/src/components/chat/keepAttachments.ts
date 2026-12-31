@@ -1,5 +1,10 @@
 import { placedLinks } from "@t3tools/client-runtime/composer-editor/links";
-import { serializeSelection } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
+import {
+  flatToMarkdown,
+  pmToFlat,
+  serializeEditorDoc,
+  serializeSelection,
+} from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { videoMimeType } from "@t3tools/shared/video";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Fragment, Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -76,14 +81,35 @@ function attachmentsIn(
     }));
 }
 
-/** Turning text into code writes its chips out, so they are not gone. */
-function codeIn(doc: ProseMirrorNode): string {
-  const code: string[] = [];
+/** The lines of the code blocks, each with how often it stands there. */
+function codeLinesIn(doc: ProseMirrorNode): Map<string, number> {
+  const lines = new Map<string, number>();
   doc.descendants((node) => {
-    if (node.type.spec.code) code.push(node.textContent);
-    return !node.type.spec.code;
+    if (!node.type.spec.code) return true;
+    for (const line of node.textContent.split("\n")) lines.set(line, (lines.get(line) ?? 0) + 1);
+    return false;
   });
-  return code.join("\n");
+  return lines;
+}
+
+/** Whether a change turned the line of an attachment into code, which writes the attachment out. */
+function becomesCode(before: ProseMirrorNode, after: ProseMirrorNode) {
+  const old = codeLinesIn(before);
+  const added = codeLinesIn(after);
+  const map = serializeEditorDoc(before);
+  const seen = new Map<number, boolean>();
+  return ({ from }: KeptAttachment): boolean => {
+    const at = flatToMarkdown(map, pmToFlat(map, from));
+    const start = map.value.lastIndexOf("\n", at - 1) + 1;
+    const known = seen.get(start);
+    if (known !== undefined) return known;
+    const line = map.value.slice(start).split("\n", 1)[0]!;
+    const left = (added.get(line) ?? 0) - (old.get(line) ?? 0);
+    // Each new line of code stands for one line of the text.
+    if (left > 0) added.set(line, added.get(line)! - 1);
+    seen.set(start, left > 0);
+    return left > 0;
+  };
 }
 
 const textIn = (doc: ProseMirrorNode, from: number, to: number) =>
@@ -106,8 +132,6 @@ function isRemovedAlone(tr: Transaction, { from, to }: KeptAttachment): boolean 
   return staysInLine && deleted.join("\n") === textIn(tr.docs[0]!, from, to);
 }
 
-const countOf = (text: string, part: string) => text.split(part).length - 1;
-
 /** What a change of marked text takes away although the settings say that it stays. */
 function attachmentsToKeep(
   tr: Transaction,
@@ -124,15 +148,20 @@ function attachmentsToKeep(
   if (marked.length === 0) return [];
   const inAll = (doc: ProseMirrorNode) => {
     const all = attachmentsIn(doc, [{ from: 0, to: doc.content.size }], kinds, records);
-    const code = codeIn(doc);
-    return (source: string) =>
-      all.filter((attachment) => attachment.source === source).length + countOf(code, source);
+    return (source: string) => all.filter((attachment) => attachment.source === source).length;
   };
   const [countBefore, countAfter] = [inAll(before.doc), inAll(tr.doc)];
   const missing = new Map(
     marked.map(({ source }) => [source, countBefore(source) - countAfter(source)]),
   );
-  return marked.filter((attachment) => {
+  const isWrittenOut = becomesCode(before.doc, tr.doc);
+  const gone: KeptAttachment[] = [];
+  for (const attachment of marked) {
+    if (isWrittenOut(attachment))
+      missing.set(attachment.source, missing.get(attachment.source)! - 1);
+    else gone.push(attachment);
+  }
+  return gone.filter((attachment) => {
     const left = missing.get(attachment.source)!;
     if (left <= 0) return false;
     missing.set(attachment.source, left - 1);
