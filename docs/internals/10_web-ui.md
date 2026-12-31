@@ -257,7 +257,8 @@ paragraph itself and writes them into the page React has drawn. That is safe onl
   They must agree, or the agent mends the wrong figure.
 - Agents get a short text for bars and lines, and `figure_guide` for the rest. A rule changed in `figure.ts`
   changes `FIGURE_GUIDE` too. Before you shorten either, run the `figures` cases of the `mcp-tool-use` eval:
-  without the sentence on `html_preview`, agents draw their charts there again.
+  without the sentence on `html_preview`, agents draw their charts there again. For the same reason upstream's
+  call for a chart in `orchestrationInstructions.ts` is left out while figures are on.
 - Phones and older apps show the block's text, so it must read as a table or a short list. A new setting
   must not take a line that a caption or a name of an older block can hold: old answers are read again.
 - A block names a file, the client reads it with `projects.readFile` on the session's machine, under the

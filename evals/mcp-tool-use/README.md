@@ -392,7 +392,7 @@ After the change, the first reference to a file is an absolute link. The remaini
 
 ## Figures cases
 
-`cases/figures.ndjson` checks the ` ```figure ` blocks in an agent's final answer: bars and lines from T3's short text alone, and `figure_guide` before a map, several plots in one figure or a status of work. The control needs no figure. `expect.figures.kinds` lists the kinds in order as `readFigure` reads them, `waiting` for a figure whose numbers come from a file, and fails on anything `figureProblems` finds. T3's text about figures is in every case's prompt, as in the app.
+`cases/figures.ndjson` checks the ` ```figure ` blocks in an agent's final answer: bars and lines from T3's short text alone, and `figure_guide` before a map, several plots in one figure or a status of work. One control needs no figure, the other a page through `html_preview`. `expect.figures.kinds` lists the kinds in order as `readFigure` reads them, `waiting` for a figure whose numbers come from a file, and fails on anything `figureProblems` finds. T3's text about figures is in every case's prompt, as in the app.
 
 ```sh
 pnpm mcp-tool-use --cases mcp-tool-use/cases/figures.ndjson --model gpt-6-luna --effort low --shell-model gpt-6-luna --samples 5 --out runs/figures
@@ -412,6 +412,8 @@ Right figures without a problem, 5 samples: all rules in every session's text �
 | figure-plain-question | 5/5 → 5/5  | 5/5 → 5/5 |
 
 Opus read the guide in every map, several-plots and status run and in no other. Luna's remaining failures are charts through `html_preview` (3 of 5 bar runs) and a status written as bars without the guide.
+
+Without upstream's "Answer data with a trend or comparison with a chart", Luna's bar runs with an `html_preview` chart went from 8 to 1 of 23. It now reads the guide in some bar runs, which `figure-bars` counts as a failure. The mock-up went to `html_preview` in 4 of 4 runs with either text.
 
 ## PR tools vs raw CLIs
 
