@@ -49,6 +49,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
+import { refreshArchivedThreadsForEnvironment } from "~/lib/archivedThreadsState";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
@@ -5345,6 +5346,63 @@ it.each([
     await userEvent.click(unarchive);
     await vi.waitFor(() =>
       expect(dispatchedCommands().map(({ type }) => type)).toContain("thread.unarchive"),
+    );
+  },
+);
+
+it.each([
+  { filter: "off", tags: ["secret"], hideTaggedThreads: false, id: "kept-off" },
+  { filter: "on", tags: ["other"], hideTaggedThreads: true, id: "kept-on" },
+  { filter: "on for its tag", tags: ["secret"], hideTaggedThreads: true, id: "kept-secret" },
+])(
+  "names the tab of an archived session after a restart, with the tag filter $filter",
+  async ({ tags, hideTaggedThreads, id }) => {
+    const name = id === "kept-secret" ? "Thread" : `Thread ${id}`;
+    const kept = { ...threadWithHistory(id, 1), archived: true as const, tags };
+    const other = threadWithHistory("thread-other", 1);
+    using _environment = installFakeEnvironment([kept, other], {
+      settings: { hideTaggedThreads, hiddenThreadTags: ["secret"] },
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      layoutMode: "vscode",
+      closeTabOnArchive: false,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await page.viewport(1300, 800);
+    const [shown, behind] = [other.id, kept.id].map((threadId) => ({
+      kind: "server" as const,
+      threadRef: scopeThreadRef(ENVIRONMENT_ID, threadId),
+    }));
+    useChatPaneStore.setState({
+      layout: {
+        ...EMPTY_CHAT_PANE_LAYOUT,
+        root: {
+          id: 1,
+          tabs: [shown!, behind!],
+          activeTabKey: `server:${ENVIRONMENT_ID}:${other.id}`,
+          previewTabKey: null,
+        },
+      },
+      windows: [],
+      pageColumns: {},
+    });
+    // Another test's archive is still remembered.
+    refreshArchivedThreadsForEnvironment(ENVIRONMENT_ID);
+    await using _editor = await openEditorWindow(`/${ENVIRONMENT_ID}/${other.id}`);
+    const tabs = () =>
+      Array.from(
+        document.querySelectorAll('[role="tablist"][aria-label="Open tabs"] [role="tab"]'),
+        (tab) => ({
+          name: tab.querySelector(".truncate")?.textContent,
+          hasProjectIcon: tab.textContent.startsWith("RR"),
+        }),
+      );
+    await vi.waitFor(() =>
+      expect(tabs()).toEqual([
+        { name: "Thread thread-other", hasProjectIcon: true },
+        { name, hasProjectIcon: name !== "Thread" },
+      ]),
     );
   },
 );

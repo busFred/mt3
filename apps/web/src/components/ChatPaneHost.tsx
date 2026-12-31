@@ -155,6 +155,7 @@ import { useUiStateStore } from "../uiStateStore";
 import { previewEnvironment } from "../state/preview";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
+import { useUnlistedThread } from "../state/unlistedThread";
 import { environmentThreadShells } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { revealPaneWindow } from "../threadPopoutStore";
@@ -237,8 +238,9 @@ function usePaneTabTitle(target: PaneTab) {
     ref ? environmentThreadShells.quietThreadShellAtom(ref) : EMPTY_CHAT_PANE_ATOM,
     (shell) => shell?.title,
   );
+  const unlisted = useUnlistedThread(ref);
   if (!isChatTab(target)) return toolTitle;
-  return title ?? (target.kind === "draft" ? gt`New thread` : gt`Thread`);
+  return title ?? unlisted?.title ?? (target.kind === "draft" ? gt`New thread` : gt`Thread`);
 }
 
 function PaneTabIcon({ tab }: { tab: PaneTab }) {
@@ -251,8 +253,12 @@ function ChatTabIcon({ tab }: { tab: ThreadRouteTarget }) {
   const draft = useComposerDraftStore((store) =>
     tab.kind === "draft" ? store.getDraftSession(tab.draftId) : null,
   );
-  const owner = shell ?? draft;
-  const project = useProject(owner ? scopeProjectRef(owner.environmentId, owner.projectId) : null);
+  const unlisted = useUnlistedThread(ref);
+  const environmentId = ref?.environmentId ?? draft?.environmentId;
+  const projectId = (shell ?? draft ?? unlisted)?.projectId;
+  const project = useProject(
+    environmentId && projectId ? scopeProjectRef(environmentId, projectId) : null,
+  );
   const grouping = useClientSettings(selectProjectGroupingSettings);
   const fallbacks = useProjectIconFallbacks(project, grouping);
   if (shell?.lineage.sideChat) return <MessageSquareIcon aria-hidden className="size-3.5" />;

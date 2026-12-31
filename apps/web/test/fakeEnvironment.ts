@@ -154,6 +154,7 @@ let otherSettings: ServerConfig["settings"] | undefined;
 // A server only leaves threads out of the shell when it serves their families.
 const serverConfig = (environmentId: EnvironmentId): ServerConfig => ({
   ...baseServerConfig,
+  threadLinkMetadata: true,
   ...(environmentId !== ENVIRONMENT_ID && otherSettings
     ? {
         settings: otherSettings,
@@ -579,6 +580,26 @@ const handlers: Record<string, RpcHandler> = {
       },
     );
   },
+  [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: (input: {
+    readonly threadIds: ReadonlyArray<ThreadId>;
+  }) =>
+    Effect.succeed(
+      Object.fromEntries(
+        threads
+          .filter((thread) => input.threadIds.includes(thread.id) && !thread.deleted)
+          .map((thread) => [
+            thread.id,
+            { title: thread.title, projectId: shellOf(thread).projectId },
+          ]),
+      ),
+    ),
+  [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: () =>
+    Effect.succeed({
+      schemaVersion: 1,
+      snapshotSequence: sequence,
+      projects,
+      threads: threads.filter((thread) => thread.archived).map(shellOf),
+    }),
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) => {
     const rootOf = (thread: FakeThread) => parentOf(thread) ?? thread.id;
     const requested = threads.find((candidate) => candidate.id === input.threadId);
@@ -788,7 +809,6 @@ export function replaceThreads(next: ReadonlyArray<FakeThread>): void {
   publishSnapshots();
 }
 
-/** Answers the oldest unanswered command with the server's rejection. */
 /** Tells the open thread that it was archived. The list hears of it on its own, first or later. */
 export function pushThreadArchived(thread: FakeThread): void {
   pushThreadEvent({
@@ -808,6 +828,7 @@ export function pushThreadEvent(event: OrchestrationV2DomainEvent): void {
   Effect.runSync(Queue.offer(subscriber, { kind: "event", sequence, event }));
 }
 
+/** Answers the oldest unanswered command with the server's rejection. */
 export async function rejectPendingCommand(message: string): Promise<void> {
   const pending = pendingDispatches.shift();
   if (!pending) throw new Error("No pending command");
