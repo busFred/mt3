@@ -152,6 +152,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
 it("widens the header icon buttons' touch targets without covering each other", async () => {
   const touch = async (enabled: boolean) => {
     await cdp().send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
+    document.documentElement.toggleAttribute("data-finger-room", enabled);
   };
   await touch(true);
   await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
