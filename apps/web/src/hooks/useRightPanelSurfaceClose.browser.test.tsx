@@ -39,6 +39,7 @@ vi.mock("../state/session", () => ({
 }));
 vi.mock("../state/entities", () => ({
   useThreadWorkspace: () => null,
+  useThreadArchived: () => false,
   useProject: () => null,
   readThreadShell: (ref: ScopedThreadRef) => fixture.shells.get(ref.threadId) ?? null,
   waitForThreadShellRemoval: async () => true,

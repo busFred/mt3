@@ -5416,3 +5416,23 @@ it("never shows an archived session with a tag that is hidden", async () => {
   );
   await expect.element(page.getByText("thread-secret: question 0")).not.toBeInTheDocument();
 });
+
+it("keeps the tab of a side chat that is archived with its parent", async () => {
+  const [other, parent] = ["other", "parent"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  const side = { ...threadWithHistory("side", 1), sideChatOf: parent.id };
+  await using app = await openChats([other, parent, side]);
+  act(() => __setClientSettingsForTests({ ...getClientSettings(), closeTabOnArchive: false }));
+  await app.show(side, "pinned");
+  const { openSideChatInTab } = await import("~/chatPaneActions");
+  act(() => openSideChatInTab(scopeThreadRef(ENVIRONMENT_ID, side.id), 0));
+  await vi.waitFor(() => expect(app.groupTabs()).toContain("side*"));
+
+  replaceThreads([other, { ...parent, archived: true }, { ...side, archived: true }]);
+  act(() => pushThreadArchived(side));
+  await expect.element(page.getByRole("button", { name: "Unarchive" })).toBeVisible();
+  await expect.element(page.getByText(`Answer 0 for ${side.id}.`)).toBeVisible();
+  expect(JSON.stringify(useChatPaneStore.getState().layout.root)).toContain(side.id);
+});
