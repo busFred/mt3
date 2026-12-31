@@ -133,7 +133,7 @@ function measureSound(buffer: AudioBuffer, own: boolean): LoadedSound {
 
 /** Its key among the loaded sounds, and how to load it. An own file that is not here is the default. */
 function soundSource(sound: Exclude<NotificationSound, "none">, kind: NotificationKind) {
-  const own = sound === "own" ? readOwnSound() : null;
+  const own = sound === "own" ? readOwnSound(kind) : null;
   if (own) {
     return {
       key: own.id,
@@ -238,14 +238,14 @@ export async function tryNotificationSound(kind: NotificationKind) {
   trial = startSound(audioContext, loaded, volume);
 }
 
-/** Keeps a file as the user's own sound. False when it is not a sound this browser can play. */
-export async function chooseOwnSound(file: File): Promise<boolean> {
+/** Keeps a file as the user's own sound of a kind. False when this browser cannot play it. */
+export async function chooseOwnSound(kind: NotificationKind, file: File): Promise<boolean> {
   unlockNotificationAudio();
   if (!audioContext || file.size > OWN_SOUND_MAX_BYTES) return false;
   const data = await file.arrayBuffer();
   // Decoding takes the buffer it is given.
   const decoded = await audioContext.decodeAudioData(data.slice(0)).catch(() => null);
   if (!decoded) return false;
-  await saveOwnSound(file.name, data);
+  await saveOwnSound(kind, file.name, data);
   return true;
 }

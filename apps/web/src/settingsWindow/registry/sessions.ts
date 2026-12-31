@@ -401,6 +401,13 @@ export const SESSIONS_GROUP = {
             },
             { id: "notify-needs-you-sound", name: msg("Sound"), differs: "computer" },
             {
+              id: "notify-needs-you-file",
+              name: msg("My own file"),
+              help: msg("MP3, WAV or OGG. Silence at the start and end is cut off."),
+              indent: true,
+              keywords: [msg("My own sound")],
+            },
+            {
               id: "notify-needs-you-volume",
               name: msg("Volume"),
               differs: "computer",
@@ -415,6 +422,13 @@ export const SESSIONS_GROUP = {
             { id: "notify-finished", name: msg("Show an alert"), differs: "computer" },
             { id: "notify-finished-sound", name: msg("Sound"), differs: "computer" },
             {
+              id: "notify-finished-file",
+              name: msg("My own file"),
+              help: msg("MP3, WAV or OGG. Silence at the start and end is cut off."),
+              indent: true,
+              keywords: [msg("My own sound")],
+            },
+            {
               id: "notify-finished-volume",
               name: msg("Volume"),
               differs: "computer",
@@ -426,11 +440,6 @@ export const SESSIONS_GROUP = {
           id: "notifications-sounds",
           name: msg("Sounds"),
           settings: [
-            {
-              id: "notify-own-sound",
-              name: msg("My own sound"),
-              help: msg("MP3, WAV or OGG. Silence at the start and end is cut off."),
-            },
             {
               id: "notify-even-loudness",
               name: msg("Make all sounds equally loud"),
