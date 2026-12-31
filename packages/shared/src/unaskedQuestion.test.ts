@@ -64,12 +64,19 @@ describe("endsWithQuestion", () => {
     question: "Should I back up the database before deleting it?",
     options: ["Back it up", "Delete it without a backup"],
   };
+  const ICON: QuestionOnCard = {
+    question: "Both icons fit the button. Which one do you prefer?",
+    options: ["Sun", "Moon"],
+  };
+  const VIEW: QuestionOnCard = { question: "What do you think?", options: [] };
   const SECRET: QuestionOnCard = { names: "GitHub token enter paste sign log secret" };
-  const CARDS = [MERGE, NAME, BACKUP, SECRET];
+  const CARDS = [MERGE, NAME, BACKUP, ICON, VIEW, SECRET];
 
   it.each([
     ["the same question", "Your card waits.\n\nShould I merge PR 12 into main?"],
     ["the last of its sentences", "So: which name should the button get?"],
+    ["its own words, though they name nothing", "Both are drawn.\n\n**Which one do you prefer?**"],
+    ["a short one in its own words", "The draft is ready. What do you think?"],
     ["its options", "Should I merge it, or wait for the Windows run?"],
     ["its options as a list", "Which one?\n\n- Merge it\n- Wait for the Windows run"],
     ["a question that points at it", "Can you answer the question on the card?"],
@@ -89,6 +96,7 @@ describe("endsWithQuestion", () => {
     ["words of two cards", "Should the button wait?"],
     ["an offer in the sentence before", "I could close the issue too. Want me to do that?"],
     ["options of its own", "Two icons fit:\n\n1. A bell\n2. A flag\n\nWhich one do you want?"],
+    ["its words with options of its own", "- A star\n- A heart\n\nWhich one do you prefer?"],
     ["one of two", "Should I merge PR 12 into main? And should I close the issue?"],
   ])("is on no card: %s", (_name, reply) => {
     expect(endsWithQuestion(reply, CARDS)).toBe(true);
