@@ -121,10 +121,14 @@ it("draws a pasted link at once, with room to go on typing", async () => {
   expect(box.text()).toBe(`${WEB} next`);
   // A redraw from the words just typed can put the caret back.
   await expect
-    .poll(async () => {
-      await userEvent.keyboard("{Home}");
-      return [box.editor.state.selection.from, box.chips()];
-    })
+    .poll(
+      async () => {
+        await userEvent.keyboard("{Home}");
+        return [box.editor.state.selection.from, box.chips()];
+      },
+      // One key took over a second on a busy computer.
+      { timeout: 15_000 },
+    )
     .toEqual([1, []]);
   await userEvent.keyboard("x ");
   expect(box.text()).toBe(`x ${WEB} next`);
