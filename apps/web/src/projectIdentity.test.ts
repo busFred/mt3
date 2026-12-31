@@ -56,6 +56,15 @@ it("moves a project off a color the user gives to another one", () => {
   expect(next["myt3code"]).not.toBe("pink");
 });
 
+it("shares a used color with a project of another name first", () => {
+  const twins = [project("test8", 1, "/a"), project("test8", 20, "/b")];
+  const others = Array.from({ length: 16 }, (_, index) => project(`p${index}`, index + 2));
+  const show = openColors();
+  const [first, second] = show(...twins, ...others);
+  expect(second).not.toBe(first);
+  expect(show(...twins, ...others).slice(0, 2)).toEqual([first, second]);
+});
+
 /** The app over several starts, with what it saves. */
 function openColors() {
   let saved: ProjectColors = {};

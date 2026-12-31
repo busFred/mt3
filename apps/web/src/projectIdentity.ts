@@ -66,6 +66,7 @@ interface KnownProject extends PlacedProject {
 
 /** Between a name and what tells two projects with that name apart. */
 const TWIN_SEPARATOR = "\0";
+const nameOfKey = (key: string) => key.split(TWIN_SEPARATOR, 1)[0]!;
 const folderIdentity = (project: PlacedProject) =>
   `folder:${normalizeProjectPathForComparison(project.workspaceRoot).replaceAll("\\", "/")}`;
 const projectPlace = (project: Pick<PlacedProject, "environmentId" | "workspaceRoot">) =>
@@ -128,10 +129,9 @@ export function projectColorKeys(
 }
 
 /**
- * Gives each project a color no other has until every color is used. A project keeps the color it
- * has in `saved`, also while its machine is away, unless the user gave that color to another one.
- * Of different projects with one name, the oldest keeps the color of the name. Returns `saved`
- * itself when nothing changed.
+ * Gives each project a color no other has until all are used, then one no other of its name has. It
+ * keeps the color in `saved`, also while its machine is away, unless the user gave that to another.
+ * Of projects with one name the oldest has the name's color. Unchanged, `saved` itself comes back.
  */
 export function assignProjectColors(
   projects: ReadonlyArray<KnownProject>,
@@ -153,7 +153,7 @@ export function assignProjectColors(
   }
   const savedColor = (key: string): ProjectIconColor | undefined => {
     if (saved[key]) return saved[key];
-    const name = key.split(TWIN_SEPARATOR, 1)[0]!;
+    const name = nameOfKey(key);
     const isTaken = Object.entries(saved).some(
       ([other, color]) => other.startsWith(name + TWIN_SEPARATOR) && color === saved[name],
     );
@@ -177,20 +177,26 @@ export function assignProjectColors(
     else waiting.push(key);
   }
   const isOfShownName = (key: string) =>
-    oldestTwins.has(key) ||
-    (key.includes(TWIN_SEPARATOR) && titles.has(key.split(TWIN_SEPARATOR, 1)[0]!));
+    oldestTwins.has(key) || (key.includes(TWIN_SEPARATOR) && titles.has(nameOfKey(key)));
   const away = Object.entries(saved).filter(
     ([key, color]) => !titles.has(key) && !used.has(color) && !isOfShownName(key),
   );
   const usedOrAway = new Set([...used, ...away.map(([, color]) => color)]);
   for (const key of waiting) {
     const own = projectColor(titles.get(key)!);
+    const twinColors = new Set(
+      [...next, ...away].flatMap(([other, color]) =>
+        nameOfKey(other) === nameOfKey(key) ? [color] : [],
+      ),
+    );
+    const unlikeTwins = COLORS.filter((color) => !twinColors.has(color));
+    const shareable = unlikeTwins.length > 0 ? unlikeTwins : COLORS;
     const color =
       (own !== "gray" && !usedOrAway.has(own) ? own : undefined) ??
       freeColor(usedOrAway) ??
       freeColor(used) ??
-      saved[key] ??
-      COLORS.toSorted((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0]!;
+      shareable.find((color) => color === saved[key]) ??
+      shareable.toSorted((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0]!;
     take(key, color);
     usedOrAway.add(color);
   }
