@@ -51,6 +51,7 @@ export default function SessionsSettleAndArchive() {
       <Section id="settle-close-tab">
         <SwitchRow id="close-tab-on-settle" setting="closeTabOnSettle" />
         <SwitchRow id="close-tab-on-snooze" setting="closeTabOnSnooze" />
+        <SwitchRow id="close-tab-on-archive" setting="closeTabOnArchive" />
       </Section>
       <Section id="settle-ask-before">
         <SwitchRow id="unpin-confirmation" setting="confirmThreadUnpin" />

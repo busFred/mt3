@@ -35,7 +35,7 @@ import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
-import { closeDoneSessionTab, closesSessionTab } from "../doneSessionTab";
+import { closeDoneSessionTab, closesSessionTab, keepsArchivedSessionTab } from "../doneSessionTab";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
@@ -554,8 +554,9 @@ export function useThreadActions() {
     const inFront =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
-    // Closing its tab shows the next one; there is no need for a new session.
-    const shouldNavigateToDraft = inFront && !closesSessionTab("archive");
+    // Closing its tab shows the next one, and a kept tab shows it still; neither needs a new session.
+    const shouldNavigateToDraft =
+      inFront && !closesSessionTab("archive") && !keepsArchivedSessionTab();
     let navigatedDuringArchive = false;
     // The missing-thread redirect can replace this entry before the reply arrives; any other
     // history action while the archive is pending is the user's own choice, which must win.

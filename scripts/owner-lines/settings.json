@@ -171,6 +171,7 @@
   "sessions-settle/archive-confirmation",
   "sessions-settle/auto-settle-inactive-threads",
   "sessions-settle/auto-settle-merged-threads",
+  "sessions-settle/close-tab-on-archive",
   "sessions-settle/close-tab-on-settle",
   "sessions-settle/close-tab-on-snooze",
   "sessions-settle/days-before-auto-settle",

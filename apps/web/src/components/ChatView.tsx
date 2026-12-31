@@ -454,6 +454,7 @@ import { AddMediaToChatContext } from "./media/MediaActions";
 import type { AttachPreviewFile } from "./media/mediaContent";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
+import { ArchivedSessionBar } from "./chat/ArchivedSessionBar";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
@@ -2258,7 +2259,8 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const isArchived = serverThread !== null && serverThread.archivedAt !== null;
+  const composerMounted = !showProviderSubagentBar && !isArchived;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -4941,6 +4943,12 @@ export default function ChatView(props: ChatViewProps) {
                                     />
                                   ) : null
                                 }
+                              />
+                            ) : null}
+                            {isArchived && !showProviderSubagentBar ? (
+                              <ArchivedSessionBar
+                                thread={serverThread}
+                                canUnarchive={canOperateThread}
                               />
                             ) : null}
                             {!composerMounted ? null : (

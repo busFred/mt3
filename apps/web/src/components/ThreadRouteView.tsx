@@ -23,6 +23,7 @@ import { SidebarInset } from "./ui/sidebar";
 import type { DraftId } from "../composerDraftStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
+import { useClientSettings } from "../hooks/useSettings";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { paneWindowIdOf, useThreadPopout } from "../threadPopoutStore";
 import { useOwnerWindow } from "../lib/ownerWindow";
@@ -184,6 +185,7 @@ export function ThreadRouteView({
       unlistedParentShell !== null &&
       !hiddenKeys.has(unlistedParentKey)
     );
+  const closesArchived = useClientSettings((settings) => settings.closeTabOnArchive);
   const renderState = resolveThreadRouteRenderState({
     bootstrapComplete,
     serverThreadExists: serverThreadShell !== null,
@@ -191,6 +193,7 @@ export function ThreadRouteView({
     unlistedThreadDetail,
     draftThreadExists: draftThread !== null,
     environmentUnreachable,
+    keepsArchived: pane && !closesArchived,
   });
   const loadFailure = useThreadLoadFailure(
     unlistedThreadRef,

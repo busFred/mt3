@@ -304,15 +304,19 @@ export const SESSIONS_GROUP = {
             {
               id: "close-tab-on-settle",
               name: msg("Settling"),
-              help: msg(
-                "Only when you settle it yourself. Undo brings the tab back. Archiving always closes the tab.",
-              ),
+              help: msg("Only when you settle it yourself. Undo brings the tab back."),
               differs: "computer",
             },
             {
               id: "close-tab-on-snooze",
               name: msg("Snoozing"),
               help: msg("Only when you snooze it yourself. Undo brings the tab back."),
+              differs: "computer",
+            },
+            {
+              id: "close-tab-on-archive",
+              name: msg("Archiving"),
+              help: msg("Off, the tab still shows the session, with a button to unarchive it."),
               differs: "computer",
             },
           ],

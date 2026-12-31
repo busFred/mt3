@@ -14,6 +14,8 @@ export function useThreadGone(
   threadRef: ScopedThreadRef,
   /** Also asks about a thread that was never listed, as an older settled one is not. */
   asksUnlisted: boolean,
+  /** An archived thread is not gone for a tab that goes on showing it. */
+  keepsArchived = false,
 ): { readonly missing: boolean; readonly hidden: boolean } {
   const shell = useQuietThreadShell(threadRef);
   const status = useEnvironmentShellStatus(threadRef.environmentId);
@@ -35,6 +37,7 @@ export function useThreadGone(
       serverThreadDeleted: shell?.deletedAt != null,
       unlistedThreadDetail: detail,
       draftThreadExists: hasDraft,
+      keepsArchived,
     }) === "missing";
   return { missing, hidden };
 }

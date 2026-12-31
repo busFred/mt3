@@ -927,6 +927,7 @@ const shareableClientSettings = Struct.pick(ClientSettingsFields.fields, [
   "composerCutTakesLinks",
   "closeTabOnSettle",
   "closeTabOnSnooze",
+  "closeTabOnArchive",
   "confirmQuit",
   "confirmTerminalClose",
   "confirmThreadArchive",

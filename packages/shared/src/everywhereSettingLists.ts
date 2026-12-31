@@ -209,6 +209,7 @@ export const CLIENT_SETTING_TRAVEL = {
   longWaitMinutes: "shared",
   closeTabOnSettle: "shared",
   closeTabOnSnooze: "shared",
+  closeTabOnArchive: "shared",
   confirmThreadArchive: "shared",
   confirmTerminalClose: "shared",
   confirmThreadDelete: "shared",
