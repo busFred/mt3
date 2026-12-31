@@ -412,7 +412,7 @@ it.effect("an approval is for one task, thread and folder, with its file as it w
     const args = { scheduledTaskId: task.id, gateScript: "sh check.sh" };
     const approve = Effect.gen(function* () {
       const asked = yield* save(threadScope, args);
-      expect(asked.question).toContain("T3 Code stops it if check.sh changes.");
+      expect(asked.question).toContain("If check.sh changes, the script no longer runs");
       expect(asked.question).toContain("can later change any other file");
       yield* sessions.answerApprovalRequests(callerId, asked.question!, true);
       return { action: "accept", state: asked.state };
@@ -575,7 +575,7 @@ it.effect("a script a person declined is not saved", () =>
     yield* sessions.showsApprovalRequests(codex);
     const { state } = yield* save(threadScope, create());
     const declined = yield* save(threadScope, create(), { action: "decline", state });
-    expect(declined.refusal).toContain("declined");
+    expect(declined.refusal).toContain("not approved");
     expect(yield* tasks).toEqual([]);
   }).pipe(withTools()),
 );

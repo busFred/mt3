@@ -391,7 +391,7 @@ const GATE_SCRIPT_IN_SETTINGS =
 const gateFileNote = (watched: string | null) =>
   watched === null
     ? "The agent can later change files the script runs, without asking again."
-    : `T3 Code stops it if ${watched} changes. The agent can later change any other file it runs, without asking again.`;
+    : `If ${watched} changes, the script no longer runs, which counts as "could not run". The agent can later change any other file it runs, without asking again.`;
 
 const gateScriptRefusals = {
   declined: "This gate script was not approved. Nothing was saved. Do not ask again.",
