@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { isLostTransportCause } from "@t3tools/client-runtime/rpc";
 import {
@@ -7,6 +8,7 @@ import {
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { SessionDraft, SessionDraftId } from "@t3tools/contracts/sessionDrafts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { BookmarkIcon, Clock3Icon, PencilIcon, SendHorizontalIcon, XIcon } from "lucide-react";
@@ -28,6 +30,11 @@ import { HarmButton } from "./SecondClick";
 import { SendTimePopup } from "./SendTimePicker";
 
 export const DRAFTS_OPEN_STORAGE_KEY = "t3code:drafts-open:v1";
+
+/** Drafts whose time is off because this computer is opening them, which is no fault to show here. */
+export const openingDraftsAtom = Atom.make<ReadonlySet<SessionDraftId>>(
+  new Set<SessionDraftId>(),
+).pipe(Atom.keepAlive, Atom.withLabel("web-opening-drafts"));
 
 function nextSendAt(drafts: ReadonlyArray<SessionDraft>): string | null {
   return drafts.reduce<string | null>(
@@ -64,6 +71,7 @@ export function DraftsControl(props: {
   const sendNow = useAtomCommand(sessionDraftEnvironment.sendNow, { reportFailure: false });
   const remove = useAtomCommand(sessionDraftEnvironment.remove, { reportFailure: false });
   const setTime = useAtomCommand(sessionDraftEnvironment.setTime, { reportFailure: false });
+  const opening = useAtomValue(openingDraftsAtom);
   const [busyId, setBusyId] = useState<SessionDraftId | null>(null);
 
   const run = async <A, E>(
@@ -95,7 +103,9 @@ export function DraftsControl(props: {
 
   return (
     <DraftsBar
-      drafts={list?.drafts ?? []}
+      drafts={(list?.drafts ?? []).map((draft) =>
+        opening.has(draft.id) ? { ...draft, error: null } : draft,
+      )}
       disabled={!props.isConnected || busyId !== null}
       timestampFormat={props.timestampFormat}
       editBlockedReason={props.editBlockedReason}

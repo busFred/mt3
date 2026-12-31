@@ -130,20 +130,16 @@ everything, so a failure can leave a message in two places, never in none:
 
 - Saving clears the box only if nothing in it changed since. If the answer got lost, the same text goes
   out again under the same id, which the server answers with the draft it has.
-- The pencil follows one rule, in [`draftOpening.ts`](../../packages/shared/src/draftOpening.ts). The text
-  goes into a box only right after the server confirmed that this opening is still the last change. The
-  time goes back only if the server still names the opening that took it and the text is in no box. A time
-  never goes away without a message.
-- So it claims the draft with an id of its own, which takes the time off, also from a draft without one. A
-  revision does not say who took a time off. The claim is in the server's memory, bound to the revision;
-  an older server knows none, so there a message says that the time is gone.
-- Once the files are here it claims again, because fetching them takes time in which another computer can
-  open the draft. Then it fills the box, waits until this computer stores it, and removes the draft.
-- The time is always in one entry of the browser storage: by draft until the box has the text, by session
-  after that. It moves in one write that never needs more room. Without room for the first note the time
-  stays on. `DraftTimesCoordinator` settles notes after a cut or a restart, one tab at a time.
-- `SessionDraftOrders.test.ts` runs two computers through every order of these events against the real
-  service. Change the rule there and in `draftOpening.ts`, not at a caller.
+- The pencil takes the draft's time off first, so it is not sent while its files move. It then fills the
+  box, waits until this computer stores all of it with its time, and removes the draft with the revision it
+  opened. Whatever is missing by then, such as a file that no longer fitted, keeps the draft on the list.
+- A time that is off never goes back by itself, not even after a clear refusal: after a cut nobody knows
+  whether the text is in a box somewhere, also on another computer. So everything that can be known, such
+  as room for the files, is checked before. The reason, with the time, goes into the draft's `error` in the
+  same write, so every computer shows it, also one with an older app. An older server ignores the
+  `reason`; there only the message of the app tells it.
+- The computer that opens a draft hides that `error` until the opening ends (`openingDraftsAtom`).
+- The time waits in browser storage until the box is empty.
 - `/fork`, `/side`, `/btw` and `/usage-limits` act in the app, so they are refused here: the server would
   send them to the agent as text.
 - Ctrl+S has one owner, `useComposerStash`. It asks `saveOrShowDrafts` first and stashes on this computer

@@ -1,6 +1,7 @@
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { isLostTransportCause } from "@t3tools/client-runtime/rpc";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { mSource, getMessages, msg, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -750,7 +751,10 @@ export async function loadAttachmentFile(input: {
       },
     },
   });
-  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  if (result._tag === "Failure") {
+    if (isLostTransportCause(result.cause)) throw new Error(m(msg("The connection broke.")));
+    throw squashAtomCommandFailure(result);
+  }
   const url = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
   if (url === null) throw new Error(m(msg("The environment returned an invalid attachment URL.")));
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });

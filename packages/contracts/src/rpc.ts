@@ -561,7 +561,6 @@ import {
   SessionDraftSendNowInput,
   SessionDraftSendNowResult,
   SessionDraftSetTimeInput,
-  SessionDraftSetTimeResult,
   SessionUnsent,
   SessionUnsentOpenInput,
   SessionUnsentOpenResult,
@@ -3073,7 +3072,7 @@ const WsSessionDraftsOpenRpc = Rpc.make(WS_METHODS.sessionDraftsOpen, {
 
 const WsSessionDraftsSetTimeRpc = Rpc.make(WS_METHODS.sessionDraftsSetTime, {
   payload: SessionDraftSetTimeInput,
-  success: SessionDraftSetTimeResult,
+  success: SessionDraft,
   error: SessionDraftRpcError,
 });
 

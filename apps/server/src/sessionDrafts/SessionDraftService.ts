@@ -2,10 +2,10 @@ import {
   SESSION_DRAFTS_MAX,
   SESSION_PINS_MAX,
   SessionDraftError,
-  SessionDraftId,
 } from "@t3tools/contracts/sessionDrafts";
 import type {
   SessionDraft,
+  SessionDraftId,
   SessionDraftListResult,
   SessionDraftOpenInput,
   SessionDraftOpenResult,
@@ -15,7 +15,6 @@ import type {
   SessionDraftSendNowInput,
   SessionDraftSendNowResult,
   SessionDraftSetTimeInput,
-  SessionDraftSetTimeResult,
   SessionUnsent,
   SessionUnsentOpenInput,
   SessionUnsentOpenResult,
@@ -96,7 +95,7 @@ export class SessionDraftService extends Context.Service<
     readonly setTime: (
       input: SessionDraftSetTimeInput,
       sender: DraftSender,
-    ) => Effect.Effect<SessionDraftSetTimeResult, SessionDraftError>;
+    ) => Effect.Effect<SessionDraft, SessionDraftError>;
     /** Sends it as if typed now: it waits behind a running turn. */
     readonly sendNow: (
       input: SessionDraftSendNowInput,
@@ -233,9 +232,6 @@ const make = Effect.gen(function* () {
     Effect.andThen(PubSub.publish(changes, undefined)),
     Effect.asVoid,
   );
-
-  /** Who opened a draft for editing. It counts only while the draft has the same revision. */
-  const claims = new Map<SessionDraftId, { readonly claim: string; readonly revision: number }>();
 
   const draftsDir = path.join(stateDir, "drafts");
   const folderOf = (id: string) => path.join(draftsDir, id);
@@ -449,12 +445,7 @@ const make = Effect.gen(function* () {
     function* ({ threadId, id }) {
       const row = yield* read(threadId, id);
       if (row === undefined || row.sendingAt !== null) return yield* changedElsewhere();
-      const claimed = claims.get(id);
-      return {
-        draft: toDraft(row),
-        ...(yield* withFreshUploads(row, row.id)),
-        ...(claimed?.revision === row.revision ? { claim: claimed.claim } : {}),
-      };
+      return { draft: toDraft(row), ...(yield* withFreshUploads(row, row.id)) };
     },
     (effect, input) => locks.withLock(input.threadId, effect),
   );
@@ -468,7 +459,6 @@ const make = Effect.gen(function* () {
         RETURNING draft_id
       `.pipe(Effect.mapError((cause) => failed("Could not remove the draft.", cause)));
       if (removed.length === 0) return yield* changedElsewhere();
-      claims.delete(id);
       yield* removeFolder(id);
       yield* notifyChanged;
       return { id };
@@ -558,30 +548,26 @@ const make = Effect.gen(function* () {
   const setTime: SessionDraftService["Service"]["setTime"] = Effect.fn(
     "SessionDraftService.setTime",
   )(
-    function* ({ threadId, id, revision, claim, ...input }, sender) {
+    function* ({ threadId, id, revision, ...input }, sender) {
       const sendAt = yield* parseSendAt(input.sendAt);
       const row = yield* read(threadId, id);
       if (row === undefined) return yield* changedElsewhere();
       if (sendAt !== null) yield* refuseSignOut(row, sender);
-      // Opening it for editing is no answer to why it did not go out.
-      const error = claim === undefined ? null : row.error;
+      const error = sendAt === null ? (input.reason ?? null) : null;
       const [updated] = yield* sql<ListRow>`
         UPDATE session_drafts SET send_at = ${sendAt}, error = ${error}, revision = revision + 1
         WHERE draft_id = ${id} AND revision = ${revision} AND sending_at IS NULL
         RETURNING ${listColumns}
       `.pipe(Effect.mapError((cause) => failed("Could not save the draft's time.", cause)));
       if (updated === undefined) return yield* changedElsewhere();
-      if (claim === undefined) claims.delete(id);
-      else claims.set(id, { claim, revision: updated.revision });
       yield* notifyChanged;
-      return { ...toDraft(updated), ...(claim === undefined ? {} : { claim }) };
+      return toDraft(updated);
     },
     (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
   );
 
   const removeSent = (id: SessionDraftId) =>
     sql`DELETE FROM session_drafts WHERE draft_id = ${id}`.pipe(
-      Effect.tap(Effect.sync(() => claims.delete(id))),
       Effect.andThen(removeFolder(id)),
       Effect.andThen(notifyChanged),
       Effect.uninterruptible,
@@ -749,7 +735,6 @@ const make = Effect.gen(function* () {
       yield* sql`DELETE FROM session_pins WHERE thread_id = ${threadId}`.pipe(
         Effect.mapError((cause) => failed("Could not delete the session's pins.", cause)),
       );
-      for (const { id } of removed) claims.delete(SessionDraftId.make(id));
       if (removed.length + unsent.length === 0) return;
       yield* Effect.forEach([...removed, ...unsent], ({ id }) => removeFolder(id), {
         discard: true,
