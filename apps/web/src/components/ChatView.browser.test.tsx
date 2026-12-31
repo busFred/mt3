@@ -146,6 +146,7 @@ import {
   PROJECT_ID,
   answerRpc,
   dispatchedCommands,
+  dropConnection,
   installFakeEnvironment,
   pushThreadEvent,
   rejectPendingCommand,
@@ -3892,6 +3893,13 @@ it("the keys of a table stay in it, and Ctrl+Enter in a label sends the message"
     );
 });
 
+/** Looking at the app connects it at once instead of after its waiting time. */
+const reconnected = (check: () => void) =>
+  vi.waitFor(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    check();
+  }, SLOW_MACHINE);
+
 it("a draft that could not be saved leaves the message box as it was", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("draft-save-fails", 1);
@@ -3901,6 +3909,7 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   const saves: SessionDraftSaveInput[] = [];
   using _save = answerRpc(WS_METHODS.sessionDraftsSave, (input: SessionDraftSaveInput) => {
     saves.push(input);
+    if (saves.length === 2) return Effect.never;
     return saves.length === 1
       ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
       : Effect.succeed({
@@ -3914,12 +3923,17 @@ it("a draft that could not be saved leaves the message box as it was", async () 
           createdAt: "2026-03-17T19:12:28.000Z",
         });
   });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  let connections = 0;
+  using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, () => {
+    connections += 1;
+    return Stream.concat(Stream.succeed({ drafts: [] }), Stream.never);
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
   await insertText("Idea for later");
@@ -3943,11 +3957,21 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   expect(box()?.files.map(({ id }) => id)).toEqual(["draft-file"]);
 
   await userEvent.keyboard("{Control>}s{/Control}");
+  await vi.waitFor(() => expect(saves).toHaveLength(2));
+  dropConnection()[Symbol.dispose]();
+  await expect
+    .element(page.getByText("The connection broke, so the draft may be saved already.").first())
+    .toBeVisible();
+  expect(box()?.prompt).toContain("Idea for later");
+
+  await reconnected(() => expect(connections).toBeGreaterThan(1));
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Control>}s{/Control}");
   await vi.waitFor(() => expect(box()?.prompt ?? "").toBe(""));
   expect(box()?.files ?? []).toEqual([]);
-  // The first try may have reached the server, so the second must not add another draft.
-  expect(saves.map(({ id }) => id)).toEqual([saves[0]!.id, saves[0]!.id]);
-  expect(saves[1]).toMatchObject({
+  // Each try may have reached the server, so the next must not add another draft.
+  expect(new Set(saves.map(({ id }) => id)).size).toBe(1);
+  expect(saves.at(-1)).toMatchObject({
     text: expect.stringContaining("Idea for later"),
     attachments: [{ id: "upload-1" }],
     sendAt: null,
@@ -4068,6 +4092,119 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
     box()?.images.map(({ id }) => id),
   );
+});
+
+it.each([
+  { cut: "the answer to taking its time away", lost: "answer" },
+  { cut: "that answer, and the app is closed before the connection is back", lost: "answer" },
+  { cut: "the request to take its time away", lost: "request" },
+  { cut: "its text, with its time away", lost: "open" },
+  { cut: "that answer, and its time passes meanwhile", lost: "answer" },
+  { cut: "the answer to removing it, with its text in the box", lost: "remove" },
+])("a timed draft opened for editing when the connection loses $cut", async ({ cut, lost }) => {
+  await page.viewport(1400, 900);
+  const id = `draft-cut-${lost}-${cut.length}`;
+  const thread = threadWithHistory(id, 1);
+  using _environment = installFakeEnvironment([thread], { sessionDrafts: true });
+  const isPast = cut.includes("passes");
+  const sendAt = isPast ? "2020-01-01T12:00:00.000Z" : "2099-01-01T12:00:00.000Z";
+  let draft: SessionDraft = {
+    id: SessionDraftId.make(id),
+    preview: "Goes out later",
+    fileCount: 0,
+    sendAt,
+    isSending: false,
+    error: null,
+    revision: 1,
+    createdAt: "2026-03-17T19:12:28.000Z",
+  };
+  const calls: string[] = [];
+  const lastCall = lost === "remove" || lost === "open" ? lost : "take";
+  const changed = Effect.fail(new SessionDraftError({ message: "It changed.", reason: "changed" }));
+  let connections = 0;
+  using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, () =>
+    Stream.concat(
+      Stream.sync(() => {
+        connections += 1;
+        return { drafts: [draft] };
+      }),
+      Stream.never,
+    ),
+  );
+  using _time = answerRpc(WS_METHODS.sessionDraftsSetTime, (input: SessionDraftSetTimeInput) =>
+    Effect.suspend(() => {
+      calls.push(input.sendAt === null ? "take" : "give back");
+      const isCut = calls.length === 1 && (lost === "answer" || lost === "request");
+      if (isCut && lost === "request") return Effect.never;
+      if (input.revision !== draft.revision) return changed;
+      draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
+      return isCut ? Effect.never : Effect.succeed(draft);
+    }),
+  );
+  using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () =>
+    Effect.suspend(() => {
+      calls.push("open");
+      return lost === "open" && calls.length === 2
+        ? Effect.never
+        : Effect.succeed({ draft, text: "Goes out later", attachments: [] });
+    }),
+  );
+  using _remove = answerRpc(WS_METHODS.sessionDraftsRemove, () =>
+    Effect.suspend(() => {
+      calls.push("remove");
+      return Effect.never;
+    }),
+  );
+  localStorage.setItem(DRAFTS_OPEN_STORAGE_KEY, "true");
+  onTestFinished(() => localStorage.removeItem(DRAFTS_OPEN_STORAGE_KEY));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const start = () => openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
+  {
+    await using _app = await start();
+    await expect.element(page.getByText(`Answer 0 for ${id}.`)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Edit draft" }));
+    await vi.waitFor(() => expect(calls.at(-1)).toBe(lastCall));
+    dropConnection()[Symbol.dispose]();
+    if (cut.includes("closed")) {
+      // Nothing is on screen any more that could say it.
+    } else if (lost === "remove") {
+      await expect.element(page.getByText(/may still be on the list/).first()).toBeVisible();
+    } else {
+      await expect.element(page.getByText("Could not open the draft").first()).toBeVisible();
+    }
+    expect(document.body.textContent).not.toContain("All fibers interrupted");
+    if (!cut.includes("closed")) await settles();
+  }
+  if (cut.includes("closed")) {
+    await using _app = await start();
+    await settles();
+  }
+
+  async function settles() {
+    if ((lost === "answer" || lost === "open") && !isPast) {
+      await reconnected(() => expect(draft.sendAt).toBe(sendAt));
+      expect(calls.filter((call) => call === "give back")).toHaveLength(1);
+      return;
+    }
+    await reconnected(() => expect(connections).toBeGreaterThan(1));
+    if (isPast) {
+      await expect.element(page.getByText("A draft lost its time").first()).toBeVisible();
+    }
+    await vi.waitFor(() =>
+      expect(localStorage.getItem("t3code:draft-taken-times:v1") ?? "{}").toBe("{}"),
+    );
+    expect(calls).not.toContain("give back");
+    expect(draft.sendAt).toBe(lost === "request" ? sendAt : null);
+    if (lost === "remove") {
+      const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+      const box = useComposerDraftStore.getState().getComposerDraft(target);
+      expect(box?.prompt).toContain("Goes out later");
+    }
+  }
 });
 
 it("lists the servers, tasks and to-do list of a session on another machine that was never opened", async () => {

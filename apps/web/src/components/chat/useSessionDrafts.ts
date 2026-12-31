@@ -1,6 +1,6 @@
 import {
   type AtomCommandResult,
-  isAtomCommandInterrupted,
+  isAtomCommandOutcomeUnknown,
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -42,7 +42,6 @@ import {
   getUploadedAttachments,
   readAttachmentUpload,
   releaseDraftAttachments,
-  releasePersistedAttachmentUpload,
   retryAttachmentUpload,
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
@@ -62,7 +61,15 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { draftSendState, prepareTurnAttachments, restoreMessageToDraft } from "./chatViewSend";
 import { serializeComposerImages } from "./composerImagePersistence";
 import { composerDraftContentChanged } from "./composerSend.logic";
-import { DRAFTS_OPEN_STORAGE_KEY, draftErrorText } from "./DraftsControl";
+import { DRAFTS_OPEN_STORAGE_KEY, draftErrorText, isAnswerLost } from "./DraftsControl";
+import {
+  forgetTakenTime,
+  noteTakenTime,
+  putTimeBack,
+  readTakenTime,
+  releaseOpenedFiles,
+  withDraftTime,
+} from "./draftTakenTimes";
 import { isAhead } from "./draftTime";
 import { hasPendingKeys } from "./pendingKeys";
 import { liveAttachmentCapabilities, withReplyReference } from "./useComposerSend";
@@ -115,13 +122,7 @@ function arePicturesStored(box: ComposerThreadDraftState | null, besides: Readon
   );
 }
 
-/**
- * @public Used by its test.
- *
- * Puts a draft in the box, and takes it off the list only once this computer holds all of it. Its
- * time goes first: moving the files can take longer than that, and it must not be sent meanwhile.
- */
-export async function moveDraftToBox(input: {
+interface DraftMove {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly draftTarget: ScopedThreadRef;
@@ -134,30 +135,53 @@ export async function moveDraftToBox(input: {
   readonly remove: (revision: number) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly createAssetUrl: Parameters<typeof restoreMessageToDraft>[0]["createAssetUrl"];
   readonly onInBox: (prompt: string, kept: (typeof KeptTimes.Type)[string] | null) => void;
-}): Promise<void> {
+}
+
+/**
+ * Its time goes first: moving the files can take longer than that, and it must not be sent
+ * meanwhile. A note of the time stays until the box has the text, so a cut loses neither.
+ */
+async function fillBox(input: DraftMove) {
   const m = await getMessages();
   const { environmentId, threadId, draftTarget } = input;
+  const { id, revision } = input.draft;
   const box = () => useComposerDraftStore.getState().getComposerDraft(draftTarget);
-  const { sendAt } = input.draft;
-  const untimed = sendAt === null ? null : await input.setTime(input.draft.revision, null);
-  if (untimed?._tag === "Failure") throw squashAtomCommandFailure(untimed);
+  // An earlier try may have been cut off with the time taken away.
+  const noted = readTakenTime(id);
+  const sendAt = input.draft.sendAt ?? (noted?.revision === revision ? noted.sendAt : null);
+  const failure = (result: AsyncResult.Failure<unknown, unknown>) =>
+    !isAnswerLost(result)
+      ? squashAtomCommandFailure(result)
+      : new Error(
+          isAhead(sendAt, new Date())
+            ? m(msg("The connection broke. The draft gets its time back once it is connected."))
+            : m(msg("The connection broke. Try again once it is connected.")),
+        );
+  if (input.draft.sendAt !== null) {
+    noteTakenTime(id, {
+      environmentId,
+      threadId,
+      revision: revision + 1,
+      sendAt: input.draft.sendAt,
+    });
+    const untimed = await input.setTime(revision, null);
+    if (untimed._tag === "Failure") {
+      if (!isAtomCommandOutcomeUnknown(untimed)) forgetTakenTime(id);
+      throw failure(untimed);
+    }
+  }
   const giveUp = async (error: unknown): Promise<never> => {
-    // Once its time is over it stays without one: it would go out at once.
-    if (untimed !== null && isAhead(sendAt, new Date()))
-      await input.setTime(untimed.value.revision, sendAt);
+    await putTimeBack(id);
     throw error;
   };
   const opened = await input.open();
-  if (opened._tag === "Failure") return giveUp(squashAtomCommandFailure(opened));
+  if (opened._tag === "Failure") return giveUp(failure(opened));
   const { draft, text, attachments, context } = opened.value;
-  const releaseCopies = () => {
-    for (const { id } of attachments) {
-      releasePersistedAttachmentUpload({ id, environmentId, attachmentId: id });
-    }
-  };
+  const releaseCopies = () => releaseOpenedFiles(environmentId, attachments);
   // Another computer gave it a time meanwhile, and the server may send it any moment.
   if (draft.sendAt !== null) {
     releaseCopies();
+    forgetTakenTime(id);
     throw new Error(m(msg("The draft was given a new time meanwhile. Open it again to edit it.")));
   }
   const heldIds = new Set([...(box()?.images ?? []), ...(box()?.files ?? [])].map(({ id }) => id));
@@ -182,6 +206,18 @@ export async function moveDraftToBox(input: {
           textBefore: restored.prompt === restored.promptBefore ? null : restored.promptBefore,
         },
   );
+  // The box keeps the time from here on, also over a restart.
+  flushComposerDrafts();
+  forgetTakenTime(id);
+  return { draft, heldIds };
+}
+
+/** Puts a draft in the box, and takes it off the list only once this computer holds all of it. */
+async function moveDraftToBox(input: DraftMove): Promise<void> {
+  const m = await getMessages();
+  const { environmentId, draftTarget } = input;
+  const box = () => useComposerDraftStore.getState().getComposerDraft(draftTarget);
+  const { draft, heldIds } = await withDraftTime(input.draft.id, () => fillBox(input));
   const images = (box()?.images ?? []).filter(({ id }) => !heldIds.has(id));
   const files = [...images, ...(box()?.files ?? []).filter(({ id }) => !heldIds.has(id))];
   for (const image of files) startAttachmentUpload({ environmentId, image, draftTarget });
@@ -203,7 +239,9 @@ export async function moveDraftToBox(input: {
       description:
         removed === null
           ? m(msg("This computer could not store all of it yet, so the list keeps its copy."))
-          : draftErrorText(squashAtomCommandFailure(removed), m),
+          : isAnswerLost(removed)
+            ? m(msg("The connection broke before the answer came."))
+            : draftErrorText(squashAtomCommandFailure(removed), m),
     }),
   );
 }
@@ -403,7 +441,7 @@ export function useSessionDrafts(input: {
         })),
       });
       unsettledSaves.set(routeThreadKey, { id, box });
-      const result = await saveCommand({
+      return saveCommand({
         environmentId,
         input: {
           threadId,
@@ -414,16 +452,16 @@ export function useSessionDrafts(input: {
           ...(context ? { context } : {}),
         },
       });
-      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      return result.value;
     }).finally(() => {
       sendInFlightRef.current = false;
       setSavingKey(null);
       releaseDraftAttachments(machineFiles.value.copies);
     });
-    if (saved._tag === "Failure") {
-      if (isAtomCommandInterrupted(saved)) return false;
-      return refuse(m(msg("Draft not saved")), draftErrorText(squashAtomCommandFailure(saved), m));
+    const answer = saved._tag === "Failure" ? saved : saved.value;
+    if (answer._tag === "Failure") {
+      return isAnswerLost(answer)
+        ? refuse(m(msg("The connection broke, so the draft may be saved already.")))
+        : refuse(m(msg("Draft not saved")), draftErrorText(squashAtomCommandFailure(answer), m));
     }
     unsettledSaves.delete(routeThreadKey);
     if (boxChanged()) {
@@ -443,12 +481,14 @@ export function useSessionDrafts(input: {
       }
     }
     // An earlier try with this id got through with another time.
-    if (saved.value.sendAt !== null || sendAt !== null) {
-      const { revision } = saved.value;
-      const savedAt = saved.value.sendAt === null ? null : Date.parse(saved.value.sendAt);
+    if (answer.value.sendAt !== null || sendAt !== null) {
+      const { revision } = answer.value;
+      const savedAt = answer.value.sendAt === null ? null : Date.parse(answer.value.sendAt);
       if (savedAt !== (sendAt === null ? null : Date.parse(sendAt))) {
         const timed = await setTime({ environmentId, input: { threadId, id, revision, sendAt } });
-        if (timed._tag === "Failure") {
+        if (isAnswerLost(timed)) {
+          refuse(m(msg("The connection broke. Check the time of the draft in the list.")));
+        } else if (timed._tag === "Failure") {
           refuse(
             m(msg("Draft saved without its new time")),
             draftErrorText(squashAtomCommandFailure(timed), m),
@@ -511,7 +551,7 @@ export function useSessionDrafts(input: {
         },
       }),
     );
-    if (moved._tag === "Success" || isAtomCommandInterrupted(moved)) return;
+    if (moved._tag === "Success") return;
     toastManager.add({
       type: "error",
       title: m(msg("Could not open the draft")),
