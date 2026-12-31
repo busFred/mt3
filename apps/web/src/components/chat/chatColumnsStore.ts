@@ -1,4 +1,10 @@
-import { ChatColumns, ChatLineWidth } from "@t3tools/contracts/settings";
+import {
+  ChatColumns,
+  ChatColumnsWhenNarrow,
+  ChatLineWidth,
+  ChatMinLineWidth,
+  type ClientSettings,
+} from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 
@@ -18,8 +24,20 @@ const ChatColumnsChoice = Schema.Struct({
   fit: Schema.Boolean,
   /** Null follows the chat width setting. */
   lineWidth: Schema.NullOr(ChatLineWidth),
+  /** Missing where it is that of the settings, or of the chat it follows. */
+  minLineWidth: Schema.optionalKey(ChatMinLineWidth),
+  whenNarrow: Schema.optionalKey(ChatColumnsWhenNarrow),
 });
 type ChatColumnsChoice = typeof ChatColumnsChoice.Type;
+type FullChoice = Required<ChatColumnsChoice>;
+
+const settingsChoice = (settings: ClientSettings): FullChoice => ({
+  columns: settings.chatColumns,
+  fit: settings.chatColumnsFit,
+  lineWidth: settings.chatLineWidth,
+  minLineWidth: settings.chatMinLineWidth,
+  whenNarrow: settings.chatColumnsWhenNarrow,
+});
 
 const SavedChoices = Schema.Record(Schema.String, ChatColumnsChoice);
 
@@ -57,18 +75,15 @@ export function useChatColumnsRequest(
   chatKey: string,
   follows: string | null = null,
 ): ChatColumnsRequest {
-  const own = useChatColumnsStore(
-    ({ choices }) => choices[chatKey] ?? (follows === null ? undefined : choices[follows]),
+  const own = useChatColumnsStore(({ choices }) => choices[chatKey]);
+  const followed = useChatColumnsStore(({ choices }) =>
+    follows === null ? undefined : choices[follows],
   );
-  const columns = useClientSettings((settings) => settings.chatColumns);
-  const fit = useClientSettings((settings) => settings.chatColumnsFit);
-  const lineWidth = useClientSettings((settings) => settings.chatLineWidth);
-  const minLineWidth = useClientSettings((settings) => settings.chatMinLineWidth);
-  const whenNarrow = useClientSettings((settings) => settings.chatColumnsWhenNarrow);
+  const choice = useClientSettings(settingsChoice);
   const fill = useClientSettings((settings) => settings.chatColumnsFill);
   const filledNow = useFilledColumnsStore((state) => state[chatKey] ?? null);
   const filled = fill || chatKey.startsWith(PAGE_KEY_PREFIX) ? filledNow : null;
-  return { ...(own ?? { columns, fit, lineWidth }), minLineWidth, whenNarrow, filled };
+  return { ...choice, ...followed, ...own, filled };
 }
 
 export const useHasOwnChatColumns = (chatKey: string) =>
@@ -77,26 +92,32 @@ export const useHasOwnChatColumns = (chatKey: string) =>
 /** Gives one chat its own columns, or none when they are what it `follows`. */
 export function setOwnChatColumns(
   chatKey: string,
-  choice: ChatColumnsChoice,
+  choice: FullChoice,
   follows: string | null = null,
 ) {
   const { [chatKey]: _, ...others } = useChatColumnsStore.getState().choices;
-  const settings = getClientSettings();
-  const followed = (follows === null ? undefined : others[follows]) ?? {
-    columns: settings.chatColumns,
-    fit: settings.chatColumnsFit,
-    lineWidth: settings.chatLineWidth,
+  const followed: FullChoice = {
+    ...settingsChoice(getClientSettings()),
+    ...(follows === null ? undefined : others[follows]),
+  };
+  const { minLineWidth, whenNarrow, ...own } = choice;
+  const kept: ChatColumnsChoice = {
+    ...own,
+    ...(minLineWidth === followed.minLineWidth ? {} : { minLineWidth }),
+    ...(whenNarrow === followed.whenNarrow ? {} : { whenNarrow }),
   };
   const same =
     choice.columns === followed.columns &&
     choice.fit === followed.fit &&
-    choice.lineWidth === followed.lineWidth;
+    choice.lineWidth === followed.lineWidth &&
+    kept.minLineWidth === undefined &&
+    kept.whenNarrow === undefined;
   saveChoices(
     same
       ? others
       : Object.fromEntries([
           ...Object.entries(others).slice(1 - MAX_SAVED_CHATS),
-          [chatKey, choice] as const,
+          [chatKey, kept] as const,
         ]),
   );
 }
@@ -107,14 +128,16 @@ export function resetOwnChatColumns(chatKey: string) {
 }
 
 /** Changes the settings, and with them every chat, also those with columns of their own. */
-export function setEveryChatColumns({ columns, fit, lineWidth }: ChatColumnsChoice) {
+export function setEveryChatColumns(choice: FullChoice) {
   const { choices } = useChatColumnsStore.getState();
   saveChoices(
     Object.fromEntries(Object.entries(choices).filter(([key]) => key.startsWith(PAGE_KEY_PREFIX))),
   );
   void updateClientSettings({
-    chatColumns: columns,
-    chatColumnsFit: fit,
-    chatLineWidth: lineWidth,
+    chatColumns: choice.columns,
+    chatColumnsFit: choice.fit,
+    chatLineWidth: choice.lineWidth,
+    chatMinLineWidth: choice.minLineWidth,
+    chatColumnsWhenNarrow: choice.whenNarrow,
   });
 }

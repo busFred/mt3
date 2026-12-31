@@ -116,7 +116,7 @@ The **Chat Pane** keyboard commands use `mod+Alt+Shift`. Add `U` for **New Side 
 
 ## Message columns
 
-On web and desktop, a wide chat can show its messages in columns, like a newspaper. Select the columns button below the composer (for example **2 × 65**: two columns, 65 characters per line) to set the number of columns and the line width. It changes only that tab; choose **Every chat** there to change them all, or **Reset** to go back to your settings.
+On web and desktop, a wide chat can show its messages in columns, like a newspaper. Select the columns button below the composer (for example **2 × 65**: two columns, 65 characters per line) to set the number of columns, the line width, and what happens when it gets too narrow for them: keep them, go to one, or drop one at a time, with the shortest line that still counts as enough room. It changes only that tab; choose **Every chat** there to change them all, or **Reset** to go back to your settings.
 
 - Read down a column, then continue at the top of the next. The newest message is at the bottom of the last column, and all columns scroll together. When a picture moves to the column before, the last column's text starts at its top and the free space is below the newest message. Scrolling up stops when the first message is at the top of the first column.
 - Pictures, pages, diagrams and videos are not split between two columns. One stands whole in the column that would show more of it, and is at most about half a column high; a higher page or diagram scrolls inside, and its button opens it large. The other column says where it is; select that line to bring it there.
