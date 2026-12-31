@@ -17,6 +17,7 @@ import {
 } from "../projectIdentity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
+import { liveShellEnvironmentIdsAtom } from "./shell";
 
 const STORAGE_KEY = "t3code:project-colors:v1";
 const SavedColors = Schema.Record(Schema.String, ProjectIconColor);
@@ -31,9 +32,12 @@ const projectColorsAtom = Atom.make((get): KnownProjectColors => {
   const projects = get(environmentProjects.projectsAtom).filter(
     (project) => project.isScratch !== true,
   );
-  if (projects.length === 0) return { colors: saved, keys: new Map() };
   const heard = readLocalStorageValue(REPOSITORIES_STORAGE_KEY, NO_REPOSITORIES, SavedRepositories);
-  const repositories = rememberProjectRepositories(projects, heard);
+  const repositories = rememberProjectRepositories(
+    projects,
+    heard,
+    get(liveShellEnvironmentIdsAtom),
+  );
   if (repositories !== heard)
     writeLocalStorageValue(
       REPOSITORIES_STORAGE_KEY,
@@ -41,6 +45,7 @@ const projectColorsAtom = Atom.make((get): KnownProjectColors => {
       NO_REPOSITORIES,
       SavedRepositories,
     );
+  if (projects.length === 0) return { colors: saved, keys: new Map() };
   const keys = projectColorKeys(projects, repositories, saved);
   const colors = assignProjectColors(projects, keys, saved);
   if (colors !== saved) writeLocalStorageValue(STORAGE_KEY, colors, NO_COLORS, SavedColors);

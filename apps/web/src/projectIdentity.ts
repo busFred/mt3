@@ -77,20 +77,32 @@ export type ProjectRepositories = Readonly<Record<string, string>>;
 
 /**
  * A server that just started says for a moment that a project has no repository, so what it said
- * before stays. Returns `saved` itself when nothing changed.
+ * before stays while the project does. The places of a machine that is not in `connected` stay too.
+ * Returns `saved` itself when nothing changed.
  */
 export function rememberProjectRepositories(
   projects: ReadonlyArray<KnownProject>,
   saved: ProjectRepositories,
+  connected: ReadonlySet<EnvironmentId>,
 ): ProjectRepositories {
   const heard = projects.flatMap((project) =>
     project.repositoryIdentity
       ? [[projectPlace(project), repositoryGroupingKeyOf(project.repositoryIdentity)] as const]
       : [],
   );
-  return heard.every(([place, repository]) => saved[place] === repository)
+  const places = new Set(projects.map(projectPlace));
+  const ofConnected = [...connected].map((id) => `[${JSON.stringify(id)},`);
+  const gone = new Set(
+    Object.keys(saved).filter(
+      (place) => !places.has(place) && ofConnected.some((start) => place.startsWith(start)),
+    ),
+  );
+  return gone.size === 0 && heard.every(([place, repository]) => saved[place] === repository)
     ? saved
-    : { ...saved, ...Object.fromEntries(heard) };
+    : Object.fromEntries([
+        ...Object.entries(saved).filter(([place]) => !gone.has(place)),
+        ...heard,
+      ]);
 }
 
 /**
