@@ -70,6 +70,7 @@ import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import { tellLaptopPositionChanges } from "../electron/WindowsLaptopPosition.ts";
 import {
   closeDecision,
   closeDialogChoices,
@@ -1335,6 +1336,7 @@ export const make = Effect.gen(function* () {
       installContextMenu(appWindow, appWindow.webContents);
       appWindow.webContents.setWindowOpenHandler(openWebLink);
       appWindow.webContents.on("before-input-event", appShortcuts);
+      if (environment.platform === "win32") tellLaptopPositionChanges(appWindow);
     };
     window.webContents.on("did-create-window", (popout, { frameName, options }) => {
       threadPopouts.set(frameName, popout);
@@ -1548,6 +1550,7 @@ export const make = Effect.gen(function* () {
     window.on("restore", sendHiddenState);
     if (environment.platform === "win32") {
       returnToDisplayAfterRestore(window, readPersistableState);
+      tellLaptopPositionChanges(window);
     }
     window.on("hide", sendHiddenState);
     window.on("show", sendHiddenState);

@@ -59,6 +59,7 @@ export const STARTS_IN_TRAY_CHANNEL = "desktop:starts-in-tray";
 export const IS_QUITTING_CHANNEL = "desktop:is-quitting";
 export const GET_WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:get-window-fullscreen-state";
 export const IS_IN_LAPTOP_POSITION_CHANNEL = "desktop:is-in-laptop-position";
+export const LAPTOP_POSITION_CHANGE_CHANNEL = "desktop:laptop-position-change";
 export const WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:window-fullscreen-state";
 export const WINDOW_HIDDEN_STATE_CHANNEL = "desktop:window-hidden-state";
 export const SYNC_HTML_FULLSCREEN_CHANNEL = "desktop:sync-html-fullscreen";

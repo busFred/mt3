@@ -39,10 +39,17 @@
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
 @custom-variant wco (&:is(.wco, .wco *));
 
-/* Room for a finger, only where lib/fingerRoom.ts says so: `pointer: coarse` alone can stay true
-   after a folded laptop is a laptop again, and also while its mouse is in use. */
+/* Room for a finger, only where lib/fingerRoom.ts says so: the media query `pointer: coarse` can
+   miss that a laptop was folded, or that it is a laptop again. */
 @custom-variant finger {
   &:is([data-finger-room] *) {
+    @slot;
+  }
+}
+
+/* Replaces Tailwind's own, so that all sizes change at the same moment, and none on a touch. */
+@custom-variant pointer-coarse {
+  &:where([data-finger-room] *) {
     @slot;
   }
 }

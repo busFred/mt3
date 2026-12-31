@@ -470,6 +470,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true,
   getWindowZoomFactor: () => webFrame.getZoomFactor(),
   isInLaptopPosition: () => ipcRenderer.invoke(IpcChannels.IS_IN_LAPTOP_POSITION_CHANNEL),
+  onLaptopPositionChange: (listener) => {
+    const wrappedListener = () => listener();
+    ipcRenderer.on(IpcChannels.LAPTOP_POSITION_CHANGE_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.LAPTOP_POSITION_CHANGE_CHANNEL, wrappedListener);
+    };
+  },
   onWindowFullscreenStateChange: (listener, threadPopoutName) => {
     const wrappedListener = (
       _event: Electron.IpcRendererEvent,
