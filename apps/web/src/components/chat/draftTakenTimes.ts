@@ -34,11 +34,16 @@ const NONE: typeof TakenTimes.Type = {};
 
 const readAll = () => readLocalStorageValue(STORAGE_KEY, NONE, TakenTimes);
 const update = (change: (times: typeof TakenTimes.Type) => typeof TakenTimes.Type) =>
-  writeLocalStorageValue(STORAGE_KEY, change, NONE, TakenTimes, { keepRejected: true });
+  writeLocalStorageValue(STORAGE_KEY, change, NONE, TakenTimes);
 
 const readTakenTime = (id: SessionDraftId) => readAll()[id];
-export const noteTakenTime = (id: SessionDraftId, taken: typeof TakenTime.Type) =>
+
+/** False when the browser did not store it: a restart would lose the time. */
+export function noteTakenTime(id: SessionDraftId, taken: typeof TakenTime.Type): boolean {
   update((times) => ({ ...times, [id]: taken }));
+  return readTakenTime(id)?.claim === taken.claim;
+}
+
 export const forgetTakenTime = (id: SessionDraftId) => update(Record.remove(id));
 
 const pageLocks = new Map<string, Promise<unknown>>();

@@ -35,7 +35,11 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { useLayoutMode } from "../../hooks/useSettings";
-import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import {
+  hasRejectedLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "../../hooks/useLocalStorage";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   awaitAttachmentUploads,
@@ -155,7 +159,11 @@ async function fillBox(input: DraftMove) {
   // An earlier try may have been cut off with the time taken away.
   if (!(await restoreTakenTime(id))) throw brokenWithTime();
   const claim = randomUUID();
-  if (sendAt !== null) noteTakenTime(id, { environmentId, threadId, claim, sendAt });
+  if (sendAt !== null && !noteTakenTime(id, { environmentId, threadId, claim, sendAt })) {
+    throw new Error(
+      m(msg("This computer has no room to note the time, so the draft stays on the list with it.")),
+    );
+  }
   const claimed = await input.claim(claim);
   if (claimed._tag === "Failure") {
     if (!isAtomCommandOutcomeUnknown(claimed)) forgetTakenTime(id);
@@ -187,6 +195,8 @@ async function fillBox(input: DraftMove) {
   });
   releaseCopies();
   if (restored.error !== null) return giveUp(new Error(restored.error));
+  // The box keeps the time from here on, also over a restart. The note makes room for it.
+  forgetTakenTime(id);
   input.onInBox(
     restored.prompt,
     sendAt === null
@@ -197,9 +207,7 @@ async function fillBox(input: DraftMove) {
           textBefore: restored.prompt === restored.promptBefore ? null : restored.promptBefore,
         },
   );
-  // The box keeps the time from here on, also over a restart.
   flushComposerDrafts();
-  forgetTakenTime(id);
   return { draft, heldIds };
 }
 
@@ -219,6 +227,7 @@ async function moveDraftToBox(input: DraftMove): Promise<void> {
     .appendPersistedAttachments(draftTarget, images, await serializeComposerImages(images, []));
   const isHeld =
     flushComposerDrafts() &&
+    !hasRejectedLocalStorageValue(KEPT_TIMES_STORAGE_KEY) &&
     arePicturesStored(box(), heldIds) &&
     getUploadedAttachments({ environmentId, images: files }) !== null;
   const removed = isHeld ? await input.remove(draft.revision) : null;
@@ -532,7 +541,13 @@ export function useSessionDrafts(input: {
         createAssetUrl: input.createAssetUrl,
         onInBox: (prompt, opened) => {
           if (opened !== null) {
-            setKeptTimes((times) => ({ ...times, [routeThreadKey]: opened }));
+            writeLocalStorageValue(
+              KEPT_TIMES_STORAGE_KEY,
+              (times) => ({ ...times, [routeThreadKey]: opened }),
+              NO_KEPT_TIMES,
+              KeptTimes,
+              { keepRejected: true },
+            );
           }
           if (input.currentRouteThreadKeyRef.current !== routeThreadKey || !showsBox()) return;
           promptRef.current = prompt;

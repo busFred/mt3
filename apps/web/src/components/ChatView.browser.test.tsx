@@ -4067,6 +4067,21 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   (document.activeElement as HTMLElement).blur();
   await expect.element(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
   const edit = page.getByRole("button", { name: "Edit draft" });
+  {
+    const { setItem } = Storage.prototype;
+    using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key.includes("taken-times")) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    });
+    await userEvent.click(edit);
+    await expect.element(page.getByText(/no room to note the time/).first()).toBeVisible();
+    expect(calls).toEqual([]);
+  }
+
   await userEvent.click(edit);
   await expect.element(page.getByText("The disk is full.").first()).toBeVisible();
   expect(calls).toEqual([["time", 1, null], "open", ["time", 2, "2099-01-01T12:00:00.000Z"]]);
