@@ -186,9 +186,8 @@ The second way is WebDAV on the server's own port ([`folders/`](../../apps/serve
   not know those files.
 - **A save goes to a `.<id>.t3-part` file beside the target, then replaces it by a rename.** The file is noted in
   `folder-uploads` of the state directory before it exists, and the next start removes the noted ones and no others.
-- **On Windows an existing file is filled instead.** Node's rename there gives the file the rights of the new one and
-  drops its other streams, and Node lacks `ReplaceFile`, which would keep them. The complete upload waits in
-  `folder-uploads`; after a crash in the middle, the next start finishes the copy from there.
+- **On Windows too, though there a rename loses rights set by hand on that one file and its other streams** (such as
+  the mark "from the internet"). Accepted: the new file inherits the folder's rights, and a rename never mixes texts.
 - **All changes wait in one queue for the last check and the replacement.** The same file can be reached through
   several opened folders, and a folder above it can be renamed, so a queue per file would let one save undo another.
   A folder into which an upload runs is neither moved nor deleted.

@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- exclusive creates, syncs and link-aware stats are missing from Effect's FileSystem
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
+import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
@@ -11,7 +11,6 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -34,7 +33,6 @@ import {
   isServedPath,
   partialFileName,
   rawUrlPath,
-  UPLOAD_ID,
 } from "./folderPaths.ts";
 
 const METHODS = "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY";
@@ -116,18 +114,6 @@ const etagOf = (stat: NodeFS.BigIntStats) => `"${mediaFileRevision(stat)}"`;
 const stampOf = (stat: NodeFS.BigIntStats | null) => (stat === null ? null : etagOf(stat));
 const modeOf = (stat: NodeFS.BigIntStats) => Number(stat.mode & 0o7777n);
 
-const Note = Schema.fromJsonString(
-  Schema.Struct({
-    partial: Schema.String,
-    /** The existing file that is being filled from the complete partial file. */
-    target: Schema.optionalKey(Schema.String),
-    /** How a failed attempt left the target. Whoever changed it since then has the last word. */
-    left: Schema.optionalKey(Schema.String),
-  }),
-);
-const encodeNote = Schema.encodeSync(Note);
-const decodeNote = Schema.decodeUnknownOption(Note);
-
 const PRIVATE_HEADERS = {
   "cache-control": "private, no-store, no-transform",
   // A file is a download, never a page on this server's own origin.
@@ -198,102 +184,36 @@ const makeHandler = Effect.gen(function* () {
 
   // Each partial file is noted before it exists, so the next start removes those and no others.
   const running = new Set<string>();
-  const unfinished = new Set<string>();
   const removePartial = async (id: string, partial: string) => {
     await NodeFSP.rm(partial, { recursive: true, force: true });
     await NodeFSP.rm(path.join(notesDir, id), { force: true });
   };
-  const replaceNote = async (id: string, note: typeof Note.Type) => {
-    const draft = path.join(notesDir, `${id}.new`);
-    await NodeFSP.writeFile(draft, encodeNote(note), { flush: true });
-    await NodeFSP.rename(draft, path.join(notesDir, id));
-  };
-  const fill = async (target: NodeFSP.FileHandle, partial: string, onStart = () => {}) => {
-    const { size } = await NodeFSP.stat(partial);
-    const { size: oldSize } = await target.stat();
-    // Takes the space first: with a full disk, no old byte is gone yet.
-    if (size > oldSize) {
-      await target.truncate(size).catch(async (cause) => {
-        await target.truncate(oldSize);
-        throw cause;
-      });
-    }
-    onStart();
-    await NodeFSP.writeFile(target, NodeFS.createReadStream(partial));
-    await target.truncate(size);
-    await target.sync();
-  };
-  /**
-   * Puts a complete partial file in its place. On Windows a rename would give an existing file the
-   * rights of the new one and drop its other streams, so there it is filled instead. A stop in the
-   * middle is made good at the next start, from the partial file.
-   */
-  const place = async (partial: string, to: string, replaced: NodeFS.BigIntStats | null) => {
-    if (replaced === null || platform !== "win32") return NodeFSP.rename(partial, to);
-    const id = path.basename(partial).slice(1, 37);
-    // Fails while another program does not let anybody write to it.
-    const target = await NodeFSP.open(to, "r+");
-    try {
-      await replaceNote(id, { partial, target: to })
-        .then(() => fill(target, partial, () => unfinished.add(id)))
-        .finally(() => target.close());
-      unfinished.delete(id);
-    } catch (cause) {
-      if (unfinished.has(id)) {
-        const left = etagOf(await NodeFSP.lstat(to, { bigint: true }));
-        await replaceNote(id, { partial, target: to, left });
-      }
-      throw cause;
-    }
-  };
-  const finishLeftover = async (id: string) => {
-    const note = Option.getOrNull(
-      decodeNote(await NodeFSP.readFile(path.join(notesDir, id), "utf8")),
-    );
-    if (note === null || path.basename(note.partial) !== partialFileName(id)) return;
-    // A folder that is away, such as an unplugged disk, keeps its note for the next start.
-    await NodeFSP.stat(path.dirname(note.target ?? note.partial));
-    const found =
-      note.target === undefined
-        ? null
-        : await NodeFSP.lstat(note.target, { bigint: true }).catch(() => null);
-    if (
-      note.target !== undefined &&
-      found !== null &&
-      (note.left ?? etagOf(found)) === etagOf(found)
-    ) {
-      const target = await NodeFSP.open(note.target, "r+");
-      await fill(target, note.partial).finally(() => target.close());
-    }
-    await removePartial(id, note.partial);
-  };
   const removeLeftovers = Effect.promise(async () => {
     for (const id of await NodeFSP.readdir(notesDir).catch(() => [])) {
-      if (UPLOAD_ID.test(id)) await finishLeftover(id).catch(() => undefined);
+      const partial = await NodeFSP.readFile(path.join(notesDir, id), "utf8").catch(() => "");
+      if (path.basename(partial) !== partialFileName(id) || running.has(partial)) continue;
+      // A folder that is away, such as an unplugged disk, keeps its note for the next start.
+      if (await NodeFSP.stat(path.dirname(partial)).catch(() => null))
+        await removePartial(id, partial).catch(() => undefined);
     }
   });
-  const withPartial = <A, E, R>(
-    to: string,
-    replaced: NodeFS.BigIntStats | null,
-    use: (partial: string) => Effect.Effect<A, E, R>,
-  ) => {
+  /** Beside the target, so that it gets the folder's rights and one rename puts it in its place. */
+  const withPartial = <A, E, R>(to: string, use: (partial: string) => Effect.Effect<A, E, R>) => {
     const id = NodeCrypto.randomUUID();
-    // Only the user reads the state folder, while a new file has the rights of the folder it is in.
-    const parent = replaced !== null && platform === "win32" ? notesDir : path.dirname(to);
-    const partial = path.join(parent, partialFileName(id));
+    const partial = path.join(path.dirname(to), partialFileName(id));
     return Effect.acquireUseRelease(
       changes.withPermit(
         io(async () => {
           await NodeFSP.mkdir(notesDir, { recursive: true });
-          await NodeFSP.writeFile(path.join(notesDir, id), encodeNote({ partial }));
+          await NodeFSP.writeFile(path.join(notesDir, id), partial);
           running.add(partial);
         }),
       ),
       () => use(partial),
       () =>
         Effect.promise(async () => {
+          await removePartial(id, partial).catch(() => undefined);
           running.delete(partial);
-          if (!unfinished.has(id)) await removePartial(id, partial).catch(() => undefined);
         }),
     );
   };
@@ -431,7 +351,7 @@ const makeHandler = Effect.gen(function* () {
       : HttpServerResponse.stream(body.pipe(Stream.interruptWhen(untilEnded(folder))), options);
   });
 
-  /** Writes the request's body to a new file, with the mode of the one it will replace. */
+  /** Writes the request's body to a new file, with the owner and mode of the one it will replace. */
   const receive = Effect.fnUntraced(function* (
     { request, folder }: Target,
     partial: string,
@@ -457,7 +377,11 @@ const makeHandler = Effect.gen(function* () {
           yield* Effect.raceFirst(body, untilEnded(folder));
           if (!incoming.complete) return yield* cutOff;
           yield* io(async () => {
-            if (replaced !== null) await handle.chmod(modeOf(replaced));
+            if (replaced !== null) {
+              // Only root may give a file away. The mode comes last, as this can drop bits of it.
+              await handle.chown(Number(replaced.uid), Number(replaced.gid)).catch(() => undefined);
+              await handle.chmod(modeOf(replaced));
+            }
             await handle.sync();
           });
         }),
@@ -481,7 +405,6 @@ const makeHandler = Effect.gen(function* () {
     const { real, stat } = yield* check;
     return yield* withPartial(
       real,
-      stat,
       Effect.fnUntraced(function* (partial) {
         yield* receive(target, partial, stat);
         return yield* commit(
@@ -491,7 +414,7 @@ const makeHandler = Effect.gen(function* () {
             if (now.real !== real) return yield* parentMissing;
             // Someone there saved it during the upload, and nobody has seen that text here.
             if (stampOf(now.stat) !== stampOf(stat)) return yield* changedThere;
-            yield* io(() => place(partial, real, stat));
+            yield* io(() => NodeFSP.rename(partial, real));
             return reply(now.stat === null ? 201 : 204, { etag: etagOf(yield* lstat(real)) });
           }),
         );
@@ -527,7 +450,7 @@ const makeHandler = Effect.gen(function* () {
 
   const transfer = Effect.fnUntraced(function* ({ request, folder, names }: Target) {
     const isMove = request.method === "MOVE";
-    const { destination = "", overwrite } = request.headers;
+    const { destination = "", overwrite, depth } = request.headers;
     const base = `${FOLDER_ROUTE_PREFIX}/${folder.token}/`;
     const target = rawUrlPath(destination);
     if (!target.startsWith(base)) return yield* outside;
@@ -543,6 +466,9 @@ const makeHandler = Effect.gen(function* () {
       const isFolder = from.stat.isDirectory();
       if (!isFolder && !from.stat.isFile()) return yield* outside;
       if (holdsServerFiles(path, from.real, folder.internal)) return yield* outside;
+      if (isFolder && !isMove && depth === "0") {
+        return yield* refusal(403, "A folder is copied with all that is in it");
+      }
       yield* checkConditions(request, from);
       if (isMove) yield* checkNoneSaving(from);
       const to = yield* locate(folder, targets, parentMissing);
@@ -579,7 +505,6 @@ const makeHandler = Effect.gen(function* () {
     const { from, to, replaced } = yield* check;
     return yield* withPartial(
       to,
-      replaced,
       Effect.fnUntraced(function* (partial) {
         yield* io(async () => {
           await NodeFSP.cp(from, partial, {
@@ -596,7 +521,7 @@ const makeHandler = Effect.gen(function* () {
           const now = yield* check;
           if (now.to !== to) return yield* parentMissing;
           if (stampOf(now.replaced) !== stampOf(replaced)) return yield* changedThere;
-          yield* io(() => place(partial, to, replaced));
+          yield* io(() => NodeFSP.rename(partial, to));
           return reply(replaced === null ? 201 : 204);
         });
         return yield* commit(folder, placing);
