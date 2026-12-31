@@ -26,8 +26,8 @@ Threads don't require a project. Pick **No project** (or press `mod+shift+n` on 
 
 In the VS Code-like layout, `Cmd/Ctrl+Enter` sends in the current tab. Use `Cmd/Ctrl+Alt+Enter` to send and open a new draft.
 
-- **Background start** (native layout): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.
-- **Send and go to next** (native layout): Press the same shortcut in an existing idle thread to send and open the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`.
+- **Background start** (Native layout): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.
+- **Send and go to next** (Native layout): Press the same shortcut in an existing idle thread to send and open the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`.
 - **Same prompt, multiple models** (web/desktop, Git projects): `Shift`-click models in a new thread's model picker to select several. Sending starts a separate thread and worktree for each model.
 
 ## Move a thread on the same machine
@@ -45,7 +45,7 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
-- **Tabs** (VS Code-like layout): Settling a session closes its tab, and the next tab shows. Snoozing keeps the tab. Change both in **Settings → Sessions → Settle and archive → Close the tab after**. Only your own click or shortcut closes a tab, not a session that settles by itself. Archiving always closes the tab. **Undo** opens the tab again.
+- **Tabs** (VS Code-like layout): Settling a session closes its tab, and the next tab shows. Snoozing keeps the tab, and archiving closes it. Change each in **Settings → Sessions → Settle and archive → Close the tab after**. Only your own click or shortcut closes a tab, not a session that settles by itself. With **Archiving** off, the tab still shows an archived session, to read, and **Unarchive** in place of the message box brings it back. **Undo** opens the tab again.
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Sessions → New sessions → Title instructions** (choose **⋯** there to make them different for a project).
 
@@ -154,7 +154,7 @@ Uncommitted edits stay behind in the old folder; you are asked first when there 
 
 The VS Code-like layout has [windows with several tabs](./appearance.md#use-several-windows) instead, and needs no setting for them.
 
-This is for T3 Code's own layout in the desktop app. Settings no longer have a switch for it, so it works only if you turned it on in an earlier version. Choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.
+This is for the Native layout in the desktop app. Settings no longer have a switch for it, so it works only if you turned it on in an earlier version. Choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.
 
 - A pop-out shows one thread with its thread details, terminal, and right panel. Files, diffs, pull requests, and commands you open or run there stay in that window. It has no thread list.
 - To bring a thread back, choose **Return to main window** from the pop-out's title menu, or **Bring back here** in the main window. Closing the pop-out also returns the thread, and leaves the main window where it is. A running turn and open terminals continue.

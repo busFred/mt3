@@ -154,11 +154,9 @@ export const SESSIONS_GROUP = {
               differs: "computer",
             },
             {
-              id: "composer-cut-takes-pictures",
-              name: msg("Cut and delete take pictures along"),
-              help: msg(
-                "Undo brings them back, and a cut picture comes along when you paste. Files, videos and links always go with the text.",
-              ),
+              id: "composer-cut-takes-attachments",
+              name: msg("Cut and delete take attachments along"),
+              help: msg("Undo brings them back, and what you cut comes along when you paste."),
               differs: "computer",
             },
             {
@@ -172,6 +170,27 @@ export const SESSIONS_GROUP = {
               id: "composer-cut-takes-unnamed-pictures",
               name: msg("Pictures without a label"),
               help: msg("They go when you select everything first, as with Ctrl+A."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-files",
+              name: msg("Files"),
+              help: msg("Off, a file stays in the box until you delete it on its own."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-videos",
+              name: msg("Videos"),
+              help: msg("Off, a video stays in the box until you delete it on its own."),
+              differs: "computer",
+              indent: true,
+            },
+            {
+              id: "composer-cut-takes-links",
+              name: msg("Links"),
+              help: msg("Web addresses, sessions, machines and pull requests."),
               differs: "computer",
               indent: true,
             },
@@ -285,15 +304,19 @@ export const SESSIONS_GROUP = {
             {
               id: "close-tab-on-settle",
               name: msg("Settling"),
-              help: msg(
-                "Only when you settle it yourself. Undo brings the tab back. Archiving always closes the tab.",
-              ),
+              help: msg("Only when you settle it yourself. Undo brings the tab back."),
               differs: "computer",
             },
             {
               id: "close-tab-on-snooze",
               name: msg("Snoozing"),
               help: msg("Only when you snooze it yourself. Undo brings the tab back."),
+              differs: "computer",
+            },
+            {
+              id: "close-tab-on-archive",
+              name: msg("Archiving"),
+              help: msg("Off, the tab still shows the session, with a button to unarchive it."),
               differs: "computer",
             },
           ],
@@ -378,6 +401,13 @@ export const SESSIONS_GROUP = {
             },
             { id: "notify-needs-you-sound", name: msg("Sound"), differs: "computer" },
             {
+              id: "notify-needs-you-file",
+              name: msg("My own file"),
+              help: msg("MP3, WAV or OGG. Silence at the start and end is cut off."),
+              indent: true,
+              keywords: [msg("My own sound")],
+            },
+            {
               id: "notify-needs-you-volume",
               name: msg("Volume"),
               differs: "computer",
@@ -392,6 +422,13 @@ export const SESSIONS_GROUP = {
             { id: "notify-finished", name: msg("Show an alert"), differs: "computer" },
             { id: "notify-finished-sound", name: msg("Sound"), differs: "computer" },
             {
+              id: "notify-finished-file",
+              name: msg("My own file"),
+              help: msg("MP3, WAV or OGG. Silence at the start and end is cut off."),
+              indent: true,
+              keywords: [msg("My own sound")],
+            },
+            {
               id: "notify-finished-volume",
               name: msg("Volume"),
               differs: "computer",
@@ -403,11 +440,6 @@ export const SESSIONS_GROUP = {
           id: "notifications-sounds",
           name: msg("Sounds"),
           settings: [
-            {
-              id: "notify-own-sound",
-              name: msg("My own sound"),
-              help: msg("MP3, WAV or OGG. Silence at the start and end is cut off."),
-            },
             {
               id: "notify-even-loudness",
               name: msg("Make all sounds equally loud"),

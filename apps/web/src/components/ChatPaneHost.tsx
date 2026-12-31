@@ -719,7 +719,7 @@ function ToolPaneTab({
 }
 
 /**
- * Closes a thread's tabs once it is archived or deleted, and its tools once it is hidden. The chat
+ * Closes a thread's tabs once it is deleted, or archived unless the settings keep those, and its tools once it is hidden. The chat
  * on screen leaves its route first, so it closes itself.
  */
 function TabOwnerWatch({
@@ -733,7 +733,8 @@ function TabOwnerWatch({
 }) {
   const router = useRouter();
   // Its detail loads when its tab shows, not before.
-  const { missing, hidden } = useThreadGone(threadRef, hasTools);
+  const closesArchived = useClientSettings((settings) => settings.closeTabOnArchive);
+  const { missing, hidden } = useThreadGone(threadRef, hasTools, !closesArchived);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the tabs of a thread the server no longer has
   useEffect(() => {
     if (missing) closeMissingChatTab(router, { kind: "server", threadRef }, true, windowId);

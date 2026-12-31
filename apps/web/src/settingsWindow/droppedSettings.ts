@@ -5,9 +5,9 @@
  */
 export const DROPPED_SETTINGS: Readonly<Record<string, string>> = {
   "thread-details-items": "The card is off in the VS Code-like layout.",
-  "sidebar-row-layout": "T3 Code's own layout only.",
-  "boring-sidebar": "T3 Code's own layout only.",
-  "boring-sidebar-multiline": "T3 Code's own layout only.",
+  "sidebar-row-layout": "The Native layout only.",
+  "boring-sidebar": "The Native layout only.",
+  "boring-sidebar-multiline": "The Native layout only.",
   "shared-panel-width": "Does nothing in the VS Code-like layout.",
   "composer-context": "The VS Code-like layout always shows it.",
   "thread-popout-windows": "The VS Code-like layout always has it.",

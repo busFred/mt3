@@ -20,7 +20,7 @@ To replace the desktop interface with your own build or try live edits, see [Cus
 
 ## Layout
 
-On web and desktop, choose **Settings → Advanced → Experiments → Layout → VS Code** to switch to a sessions list with nested chats. Each group can hold tabs from any session. There is no right panel: files, diffs, terminals, browsers, and other tools open as tabs beside your chats. Choose **VS Code Modern** in the theme picker to match VS Code's colors in light or dark mode.
+On web and desktop, choose **Settings → Advanced → Experiments → Layout → VS Code-like** to switch to a sessions list with nested chats. Each group can hold tabs from any session. There is no right panel: files, diffs, terminals, browsers, and other tools open as tabs beside your chats. Choose **VS Code Modern** in the theme picker to match VS Code's colors in light or dark mode.
 
 The chat header shows changes, linked pull requests and issues, and machine load. The machine, folder, and branch are below the composer. In a started thread, click the folder to [move the thread](./thread-sidebar.md#move-a-thread-between-the-project-folder-and-a-worktree) or copy the path. Double-click the title to rename the thread. The **⋯** button opens the project in an editor or file manager (**Open with**, your preferred one first), finds text in the thread, and has every action of the thread. Whatever does not fit in a narrow header moves into the same menu. Check context use in the composer or hover over **Usage** in the sidebar to see subscription limits.
 
@@ -116,14 +116,14 @@ The **Chat Pane** keyboard commands use `mod+Alt+Shift`. Add `U` for **New Side 
 
 ## Message columns
 
-On web and desktop, a wide chat can show its messages in columns, like a newspaper. Select the columns button below the composer (for example **2 × 65**: two columns, 65 characters per line) to set the number of columns and the line width. It changes only that tab; choose **Every chat** there to change them all, or **Reset** to go back to your settings.
+On web and desktop, a wide chat can show its messages in columns, like a newspaper. Select the columns button below the composer (for example **2 × 65**: two columns, 65 characters per line) to set the number of columns, the line width, and what happens when it gets too narrow for them: keep them, go to one, or drop one at a time, with the shortest line that still counts as enough room. It changes only that tab; choose **Every chat** there to change them all, or **Reset** to go back to your settings.
 
 - Read down a column, then continue at the top of the next. The newest message is at the bottom of the last column, and all columns scroll together. When a picture moves to the column before, the last column's text starts at its top and the free space is below the newest message. Scrolling up stops when the first message is at the top of the first column.
 - Pictures, pages, diagrams and videos are not split between two columns. One stands whole in the column that would show more of it, and is at most about half a column high; a higher page or diagram scrolls inside, and its button opens it large. The other column says where it is; select that line to bring it there.
 - A picture or diagram that is shown small or cut appears larger while the pointer rests on it. Move away, scroll or press `Escape` to close it; click to open it in the viewer. This also works with one column, in question cards and on attachments in the composer.
 - If a chat is too narrow, it keeps its columns and shortens its lines, down to 40 characters. Below that it drops one column at a time, and the columns come back when there is room. Point at the button to see how many you chose and how many fit. In **Settings → Look → Chat** you can have it go straight to one column or take away one at a time instead, as soon as a line would be shorter than 70 characters. That number is a setting too. Each split pane decides for itself.
 - To go back to the standard width, clear **Line width** in **Settings → Look → Chat**.
-- The button is part of the [composer context](#composer-context). T3 Code's own layout may hide it in a started thread.
+- The button is part of the [composer context](#composer-context). The Native layout may hide it in a started thread.
 
 ## Composer context
 
@@ -239,7 +239,7 @@ Agents can keep pages about the topics of a session, so that you don't have to s
 - **Updates** at the top of a chat lists its pages. The arrow at the left of a page shows its sections; click one to open the page there.
 - Drag a page to change the order, or use `Alt+Up` and `Alt+Down`. Right-click it to open it to the side, settle it, mark it unread, copy its link or delete it.
 - **Settle** puts a page away. It comes back when an agent changes it.
-- Select text on a page and right-click it to cite it in your message. A pasted link opens the page too, also in T3 Code's own layout.
+- Select text on a page and right-click it to cite it in your message. A pasted link opens the page too, also in the Native layout.
 
 ## Motion
 

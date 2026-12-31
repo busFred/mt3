@@ -115,6 +115,7 @@ function previewProjectIcon(input: ProjectFaviconProps): ReactNode {
       className={input.className}
       icon={input.fallbackIcon ?? FolderCodeIcon}
       projectName={input.monogramTitle ?? input.project.title}
+      project={input.project}
     />
   );
 }
@@ -196,6 +197,7 @@ function AutomaticProjectFavicon(input: ProjectFaviconProps) {
         className={input.className}
         icon={FallbackIcon}
         projectName={monogramTitle}
+        project={project}
       />
     );
   }
@@ -213,6 +215,7 @@ function AutomaticProjectFavicon(input: ProjectFaviconProps) {
       className={input.className}
       fallbackIcon={FallbackIcon}
       fallbackProjectName={monogramTitle}
+      project={project}
       // An icon too large to cache inline loads from a signed URL that expires.
       onRemoteLoadError={() => refreshProjectFaviconUrl(target)}
     />
@@ -221,10 +224,11 @@ function AutomaticProjectFavicon(input: ProjectFaviconProps) {
 
 function AutomaticProjectMonogram(props: {
   readonly title: string;
+  readonly project?: ProjectFaviconProject | undefined;
   readonly className?: string | undefined;
 }) {
   const identity = deriveProjectIdentity(props.title);
-  const color = useProjectIconColor(props.title) ?? identity.color;
+  const color = useProjectIconColor(props.title, props.project) ?? identity.color;
   return <ProjectMonogram text={identity.monogram} color={color} className={props.className} />;
 }
 
@@ -233,14 +237,16 @@ function ProjectFaviconFallback({
   icon: Icon,
   emoji,
   projectName,
+  project,
 }: {
   readonly className?: string | undefined;
   readonly icon: ComponentType<{ className?: string }>;
   readonly emoji?: string | undefined;
   readonly projectName?: string | undefined;
+  readonly project?: ProjectFaviconProject | undefined;
 }) {
   if (projectName && projectName.trim().length > 0) {
-    return <AutomaticProjectMonogram title={projectName} className={className} />;
+    return <AutomaticProjectMonogram title={projectName} project={project} className={className} />;
   }
 
   if (emoji) {
@@ -265,12 +271,14 @@ function ProjectFaviconImage({
   className,
   fallbackIcon: FallbackIcon,
   fallbackProjectName,
+  project,
   onRemoteLoadError,
 }: {
   readonly src: string;
   readonly className?: string | undefined;
   readonly fallbackIcon: ComponentType<{ className?: string }>;
   readonly fallbackProjectName?: string | undefined;
+  readonly project: ProjectFaviconProject;
   readonly onRemoteLoadError: () => void;
 }) {
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(() =>
@@ -293,6 +301,7 @@ function ProjectFaviconImage({
           className={className}
           icon={FallbackIcon}
           projectName={fallbackProjectName}
+          project={project}
         />
       ) : null}
       {displayedSrc ? (

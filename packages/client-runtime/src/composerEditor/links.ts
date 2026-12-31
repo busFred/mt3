@@ -108,7 +108,7 @@ function parseBlockLinks(block: ProseMirrorNode): ReadonlyArray<BlockLink> {
   });
 }
 
-function placedLinks(doc: ProseMirrorNode): PlacedLink[] {
+export function placedLinks(doc: ProseMirrorNode): PlacedLink[] {
   const placed: PlacedLink[] = [];
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;

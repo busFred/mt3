@@ -783,6 +783,8 @@ export const ClientSettingsFields = Schema.Struct({
   /** The user's own Settle or Snooze also closes the session's tab. */
   closeTabOnSettle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   closeTabOnSnooze: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Off keeps the tab of an archived session, also one that an agent or another app archived. */
+  closeTabOnArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmTerminalClose: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -871,7 +873,11 @@ export const ClientSettingsFields = Schema.Struct({
   questionOpensAs: Schema.Literals(["row", "card", "window"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("card")),
   ),
-  /** Cutting or deleting text takes along the pictures that belong to it. */
+  /** Cutting or deleting text takes along the attachments that belong to it. */
+  composerCutTakesAttachments: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  /** Off keeps every picture, whatever the two below say. Older versions had it as a row. */
   composerCutTakesPictures: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Of those: the ones whose label was in the text. */
   composerCutTakesNamedPictures: Schema.Boolean.pipe(
@@ -881,6 +887,10 @@ export const ClientSettingsFields = Schema.Struct({
   composerCutTakesUnnamedPictures: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
+  composerCutTakesFiles: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  composerCutTakesVideos: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Web addresses, and chips that lead to a session, a machine or a pull request. */
+  composerCutTakesLinks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** How the tray icon says that sessions wait: all of it in the color, or a dot at its corner. */
   trayIconMark: Schema.Literals(["icon", "dot"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("icon")),

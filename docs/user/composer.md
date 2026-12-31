@@ -230,7 +230,7 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
-- To view reported context usage in T3 Code's own layout, right-click the thread details card and turn on **Context window**. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
+- To view reported context usage in the Native layout, right-click the thread details card and turn on **Context window**. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
 ## Goals
 
@@ -252,7 +252,7 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 - **Narrow the `@` list**: The row on top of the list shows only **Files**, **Sessions**, **Projects** or **Models**. While the list is open, `Left` and `Right` go through that row and `Up` and `Down` through the list; `Esc` closes it and gives the arrows back to the text. Typing does the same: `@:file`, `@:session`, `@:project` or `@:model`, a space, then what you look for. `@:` lists the filters.
 - **Files of another machine (`@`)**: On web and desktop, choose the machine at the right end of that row, or type `@:file{` and pick it. The list then searches the folder of the same project on that machine. See [below](#files-of-another-machine).
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
-- **Cut and delete**: On web and desktop, an image goes when you cut or delete its chip. Images without a chip go when you select everything first, such as with `Ctrl+A`. Undo brings them back, also after a click on an image's **×**, and pasting a cut draft elsewhere brings its images and files along. To keep the images in the draft instead, change **Settings → Sessions → Sending messages → Cut and delete take pictures along**.
+- **Cut and delete**: On web and desktop, an image goes when you cut or delete its chip. Images without a chip go when you select everything first, such as with `Ctrl+A`. Undo brings them back, also after a click on an image's **×**, and pasting a cut draft elsewhere brings its images and files along. Files, videos and links go with the text you mark. To keep some of these instead, change **Settings → Sessions → Sending messages → Cut and delete take attachments along**, for all of them or for each kind. An image then stays above the message box; a file, video or link stays in the text until you delete it on its own.
 
 ### Files of another machine
 

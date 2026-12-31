@@ -185,9 +185,10 @@ describe("threadRoutes", () => {
 
       const projection = makeThreadProjectionFixture();
       const removedAt = DateTime.makeUnsafe("2026-01-02T00:00:00Z");
-      expect(
+      const show = (keepsArchived: boolean) =>
         resolveThreadRouteRenderState({
           ...route,
+          keepsArchived,
           unlistedThreadDetail:
             outcome === "missing"
               ? { ...EMPTY_ENVIRONMENT_THREAD_STATE, status: "deleted" }
@@ -203,8 +204,9 @@ describe("threadRoutes", () => {
                     },
                   }),
                 },
-        }),
-      ).toBe("missing");
+        });
+      expect(show(false)).toBe("missing");
+      expect(show(true)).toBe(outcome === "archived" ? "ready" : "missing");
     },
   );
 

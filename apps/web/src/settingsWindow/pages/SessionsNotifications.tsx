@@ -17,15 +17,16 @@ export default function SessionsNotifications() {
       <Section id="notifications-needs-you">
         <NotificationAlertRow kind="input" />
         <NotificationSoundRow kind="input" />
+        <OwnSoundRow kind="input" />
         <NotificationVolumeRow kind="input" />
       </Section>
       <Section id="notifications-finished">
         <NotificationAlertRow kind="completion" />
         <NotificationSoundRow kind="completion" />
+        <OwnSoundRow kind="completion" />
         <NotificationVolumeRow kind="completion" />
       </Section>
       <Section id="notifications-sounds">
-        <OwnSoundRow />
         <EvenLoudnessRow />
       </Section>
       <Section id="notifications-in-app">

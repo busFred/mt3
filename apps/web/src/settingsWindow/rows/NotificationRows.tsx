@@ -7,9 +7,8 @@ import { useRef, useState } from "react";
 import { useScopedSettings } from "~/components/settings/useScopedSettings";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { notificationChoices, type NotificationKind } from "~/notificationSettings";
-import { OWN_SOUND_STORAGE_KEY, OwnSound } from "~/ownNotificationSound";
+import { useOwnSound } from "~/ownNotificationSound";
 import { chooseOwnSound, tryNotificationSound } from "~/threadNotifications";
 
 import { SwitchRow, useSettingValue } from "../rows";
@@ -25,11 +24,13 @@ const ROWS = {
   input: {
     alert: { id: "notify-needs-you", setting: "notifyNeedsYouAlert" },
     sound: { id: "notify-needs-you-sound", setting: "notifyNeedsYouSound" },
+    file: { id: "notify-needs-you-file" },
     volume: { id: "notify-needs-you-volume", setting: "notifyNeedsYouVolume" },
   },
   completion: {
     alert: { id: "notify-finished", setting: "notifyFinishedAlert" },
     sound: { id: "notify-finished-sound", setting: "notifyFinishedSound" },
+    file: { id: "notify-finished-file" },
     volume: { id: "notify-finished-volume", setting: "notifyFinishedVolume" },
   },
 } as const;
@@ -71,11 +72,11 @@ export function NotificationAlertRow({ kind }: KindRow) {
 }
 
 /** A hidden file input. `pick` opens it; `onKept` runs once the file is stored. */
-function useOwnSoundPicker(onKept?: () => void) {
+function useOwnSoundPicker(kind: NotificationKind, onKept?: () => void) {
   const gt = useGT();
   const inputRef = useRef<HTMLInputElement>(null);
   const keep = async (file: File) => {
-    const kept = await settlePromise(() => chooseOwnSound(file));
+    const kept = await settlePromise(() => chooseOwnSound(kind, file));
     if (kept._tag === "Success" && kept.value) {
       onKept?.();
       return;
@@ -111,10 +112,10 @@ function useOwnSoundPicker(onKept?: () => void) {
 export function NotificationSoundRow({ kind }: KindRow) {
   const gt = useGT();
   const { sound } = useChoice(kind);
-  const [own] = useLocalStorage(OWN_SOUND_STORAGE_KEY, null, OwnSound);
+  const own = useOwnSound(kind);
   const { set } = useSettingValue(ROWS[kind].sound.setting);
   const save = (next: NotificationSound) => set(next);
-  const picker = useOwnSoundPicker(() => save("own"));
+  const picker = useOwnSoundPicker(kind, () => save("own"));
   const play = async () => {
     const played = await settlePromise(() => tryNotificationSound(kind));
     if (played._tag === "Failure")
@@ -164,12 +165,15 @@ export function NotificationVolumeRow({ kind }: KindRow) {
   );
 }
 
-export function OwnSoundRow() {
-  const [own] = useLocalStorage(OWN_SOUND_STORAGE_KEY, null, OwnSound);
-  const picker = useOwnSoundPicker();
+/** Only while the kind plays the user's own file. */
+export function OwnSoundRow({ kind }: KindRow) {
+  const { sound } = useChoice(kind);
+  const own = useOwnSound(kind);
+  const picker = useOwnSoundPicker(kind);
+  if (sound !== "own") return null;
   return (
     <Row
-      id="notify-own-sound"
+      id={ROWS[kind].file.id}
       control={
         <>
           {own ? (

@@ -52,7 +52,7 @@ export default function SessionsSendingMessages() {
         <SwitchRow id="composer-formatting-buttons" setting="composerFormattingButtons" />
         <SwitchRow id="composer-list-assist" setting="composerListAssist" />
         <SwitchRow id="composer-describe-pictures" setting="composerDescribePictures" />
-        <CutTakesPicturesRows />
+        <CutTakesRows />
         <SwitchRow id="skills-in-slash-menu" setting="showSkillsInSlashMenu" />
         <SwitchRow id="stop-second-click" setting="stopNeedsSecondClick" />
         <EverywhereRow id="resize-image-attachments" />
@@ -82,21 +82,18 @@ export default function SessionsSendingMessages() {
   );
 }
 
-function CutTakesPicturesRows() {
-  const { value, mixed } = useSettingValue("composerCutTakesPictures");
+function CutTakesRows() {
+  const { value, mixed } = useSettingValue("composerCutTakesAttachments");
   return (
     <>
-      <SwitchRow id="composer-cut-takes-pictures" setting="composerCutTakesPictures" />
+      <SwitchRow id="composer-cut-takes-attachments" setting="composerCutTakesAttachments" />
       {value || mixed ? (
         <>
-          <SwitchRow
-            id="composer-cut-takes-named-pictures"
-            setting="composerCutTakesNamedPictures"
-          />
-          <SwitchRow
-            id="composer-cut-takes-unnamed-pictures"
-            setting="composerCutTakesUnnamedPictures"
-          />
+          <EverywhereRow id="composer-cut-takes-named-pictures" />
+          <EverywhereRow id="composer-cut-takes-unnamed-pictures" />
+          <SwitchRow id="composer-cut-takes-files" setting="composerCutTakesFiles" />
+          <SwitchRow id="composer-cut-takes-videos" setting="composerCutTakesVideos" />
+          <SwitchRow id="composer-cut-takes-links" setting="composerCutTakesLinks" />
         </>
       ) : null}
     </>

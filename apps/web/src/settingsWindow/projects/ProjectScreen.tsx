@@ -246,6 +246,7 @@ function IconRow({ group, canEdit, filesOf, pickOutside, setIcon }: ProjectView)
           <ProjectIconPickerDialog
             current={icon}
             projectName={group.title}
+            project={group}
             open
             onOpenChange={(open) => setPicking(open ? "icon" : null)}
             onSelect={(projectIcon) => setIcon?.({ faviconPath: null, projectIcon })}

@@ -721,6 +721,7 @@ function ProjectDetail({
           <ProjectIconPickerDialog
             current={projectIcon}
             projectName={group.title}
+            project={group}
             open
             onOpenChange={setIconPickerOpen}
             onSelect={(icon) => void setProjectIcon({ faviconPath: null, projectIcon: icon })}

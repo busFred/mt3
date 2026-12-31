@@ -1,9 +1,12 @@
 import {
   CHAT_LINE_WIDTH_STEP,
+  HIGHEST_CHAT_MIN_LINE_WIDTH,
+  LOWEST_CHAT_MIN_LINE_WIDTH,
   MAX_CHAT_COLUMNS,
   MAX_CHAT_LINE_WIDTH,
   MIN_CHAT_LINE_WIDTH,
   type ChatColumnsButtonScope,
+  type ChatColumnsWhenNarrow,
 } from "@t3tools/contracts/settings";
 import { part, plural, T, useGT } from "gt-react";
 import { Columns2Icon, MinusIcon, PlusIcon } from "lucide-react";
@@ -13,6 +16,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useChatCanvas } from "./ChatCanvasContext";
@@ -89,7 +93,12 @@ export function ColumnsControl({
   if (maxCount === 1 && maxChars <= MIN_CHAT_LINE_WIDTH && !(request.columns > 1)) return null;
 
   const scope = page ? "tab" : (pickedScope ?? defaultScope);
-  const change = (next: { readonly columns?: number; readonly lineWidth?: number }) => {
+  const change = (next: {
+    readonly columns?: number;
+    readonly lineWidth?: number;
+    readonly minLineWidth?: number;
+    readonly whenNarrow?: ChatColumnsWhenNarrow;
+  }) => {
     const choice = {
       columns:
         next.columns === undefined
@@ -97,6 +106,8 @@ export function ColumnsControl({
           : Math.min(MAX_CHAT_COLUMNS, next.columns + (isBesidePage ? 1 : 0)),
       lineWidth: next.lineWidth ?? request.lineWidth,
       fit: next.columns === undefined && request.fit,
+      minLineWidth: next.minLineWidth ?? request.minLineWidth,
+      whenNarrow: next.whenNarrow ?? request.whenNarrow,
     };
     if (scope === "tab") setOwnChatColumns(chatKey, choice, page?.follows);
     else setEveryChatColumns(choice);
@@ -107,6 +118,21 @@ export function ColumnsControl({
   // A chat width preset can sit between two steps, or past the slider's end.
   const stepDown = Math.ceil(chars / CHAT_LINE_WIDTH_STEP - 1) * CHAT_LINE_WIDTH_STEP;
   const stepUp = Math.floor(chars / CHAT_LINE_WIDTH_STEP + 1) * CHAT_LINE_WIDTH_STEP;
+  const { minLineWidth } = request;
+  // Settings take any number, so one can sit between two steps.
+  const minStep = (direction: 1 | -1) => {
+    const steps = minLineWidth / CHAT_LINE_WIDTH_STEP;
+    const next = direction === 1 ? Math.floor(steps + 1) : Math.ceil(steps - 1);
+    return Math.max(
+      LOWEST_CHAT_MIN_LINE_WIDTH,
+      Math.min(HIGHEST_CHAT_MIN_LINE_WIDTH, next * CHAT_LINE_WIDTH_STEP),
+    );
+  };
+  const whenNarrowNames = {
+    keep: gt`Keep my columns`,
+    one: gt`Go to 1 column`,
+    fewer: gt`Reduce by 1 column`,
+  };
   const progress =
     (Math.max(MIN_CHAT_LINE_WIDTH, Math.min(MAX_CHAT_LINE_WIDTH, chars)) - MIN_CHAT_LINE_WIDTH) /
     (MAX_CHAT_LINE_WIDTH - MIN_CHAT_LINE_WIDTH);
@@ -205,6 +231,46 @@ export function ColumnsControl({
                 <PlusIcon />
               </StepButton>
             </div>
+            <div className="flex items-center justify-between gap-2">
+              <T>When narrow</T>
+              <Select
+                value={request.whenNarrow}
+                onValueChange={(whenNarrow) => whenNarrow && change({ whenNarrow })}
+              >
+                <SelectTrigger size="xs" className="w-auto" aria-label={gt`When narrow`}>
+                  <SelectValue>{whenNarrowNames[request.whenNarrow]}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {(["keep", "one", "fewer"] as const).map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {whenNarrowNames[value]}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+            {request.whenNarrow === "keep" ? null : (
+              <div className="flex items-center justify-between gap-2">
+                <T>Shortest line</T>
+                <div className="flex items-center gap-1">
+                  <StepButton
+                    label={gt`Allow shorter lines`}
+                    disabled={minLineWidth <= LOWEST_CHAT_MIN_LINE_WIDTH}
+                    onClick={() => change({ minLineWidth: minStep(-1) })}
+                  >
+                    <MinusIcon />
+                  </StepButton>
+                  <output className="w-8 text-center tabular-nums">{minLineWidth}</output>
+                  <StepButton
+                    label={gt`Allow only longer lines`}
+                    disabled={minLineWidth >= HIGHEST_CHAT_MIN_LINE_WIDTH}
+                    onClick={() => change({ minLineWidth: minStep(1) })}
+                  >
+                    <PlusIcon />
+                  </StepButton>
+                </div>
+              </div>
+            )}
             {shown < count ? (
               <p role="status" className="text-xs text-muted-foreground">
                 {page

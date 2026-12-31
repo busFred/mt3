@@ -1,3 +1,4 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { deriveProjectIdentity } from "../../projectIdentity";
 import { readProjectColor } from "../../state/projectColors";
 import { textDirection } from "~/textDirection";
@@ -39,6 +40,8 @@ const OPTION_CLASS_NAME =
 const SELECTED_OPTION_CLASS_NAME = "bg-accent ring-1 ring-inset ring-border";
 const GRID_CLASS_NAME = "grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-0.5";
 
+type ProjectPlace = Pick<EnvironmentProject, "environmentId" | "workspaceRoot">;
+
 export interface ProjectIconDraft {
   readonly mode: ProjectIconOverride["kind"];
   readonly iconName: string;
@@ -50,6 +53,7 @@ export interface ProjectIconDraft {
 export function initialProjectIconDraft(
   current: ProjectIconOverride | null | undefined,
   name: string,
+  project?: ProjectPlace,
 ): ProjectIconDraft {
   const automatic = deriveProjectIdentity(name);
   return {
@@ -58,7 +62,7 @@ export function initialProjectIconDraft(
     color:
       current && current.kind !== "emoji"
         ? current.color
-        : (readProjectColor(name) ?? automatic.color),
+        : (readProjectColor(name, project) ?? automatic.color),
     letters: current?.kind === "monogram" ? current.text : automatic.monogram,
     emoji: current?.kind === "emoji" ? current.emoji : "💻",
   };
@@ -439,12 +443,14 @@ export function ProjectIconPicker({
 export function ProjectIconPickerDialog({
   current,
   projectName,
+  project,
   open,
   onOpenChange,
   onSelect,
 }: {
   readonly current: ProjectIconOverride | null;
   readonly projectName: string;
+  readonly project: ProjectPlace;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSelect: (icon: ProjectIconOverride) => void;
@@ -456,6 +462,7 @@ export function ProjectIconPickerDialog({
         <ProjectIconPickerBody
           current={current}
           projectName={projectName}
+          project={project}
           onClose={() => onOpenChange(false)}
           onSelect={onSelect}
         />
@@ -467,16 +474,18 @@ export function ProjectIconPickerDialog({
 function ProjectIconPickerBody({
   current,
   projectName,
+  project,
   onClose,
   onSelect,
 }: {
   readonly current: ProjectIconOverride | null;
   readonly projectName: string;
+  readonly project: ProjectPlace;
   readonly onClose: () => void;
   readonly onSelect: (icon: ProjectIconOverride) => void;
 }) {
   const gt = useGT();
-  const [draft, setDraft] = useState(() => initialProjectIconDraft(current, projectName));
+  const [draft, setDraft] = useState(() => initialProjectIconDraft(current, projectName, project));
   const icon = projectIconFromDraft(draft);
   const shown = icon ?? {
     kind: "monogram",

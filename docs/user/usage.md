@@ -66,7 +66,7 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 
 - **Names**: Right-click an account and pick **Rename…**, or use the pencil beside its name. The name replaces the e-mail address everywhere on all your machines; point at it to see the address. An empty name brings the address back. For an account signed in on a machine this is its name in **Settings → Agents / Providers → Accounts and models**. A machine with an older T3 Code keeps the name it has there; point at the account to see which.
 - **From the tray**: **Usage limits**, in the window or menu at the desktop app's tray icon, opens this view.
-- **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or, in T3 Code's own layout, right-click the thread details card and turn on **Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
+- **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or, in the Native layout, right-click the thread details card and turn on **Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
 - **Reset credits**: Banked Codex/Claude reset credits show as a ticket with their number beside the account. Click it, then **Use reset** (Claude resets unavailable on macOS Keychain logins).
 - **Provider notes**:
   - **OpenCode**: OpenCode 2 servers with usage reporting show Go allowances and Console budgets for the connected workspace. Local servers can also report Go usage from a Go API key (`OPENCODE_API_KEY`).

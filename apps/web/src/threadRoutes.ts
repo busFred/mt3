@@ -38,6 +38,8 @@ export function resolveThreadRouteRenderState(input: {
   draftThreadExists: boolean;
   /** The app has no enabled connection to the thread's environment, so its shell never goes live. */
   environmentUnreachable?: boolean;
+  /** The user wants the tab of an archived thread to go on showing it. */
+  keepsArchived?: boolean;
 }): ThreadRouteRenderState {
   if (input.draftThreadExists || (input.serverThreadExists && !input.serverThreadDeleted)) {
     return "ready";
@@ -50,7 +52,7 @@ export function resolveThreadRouteRenderState(input: {
     !input.serverThreadExists &&
     input.unlistedThreadDetail.status !== "deleted" &&
     saved?.deletedAt === null &&
-    saved.archivedAt === null
+    (input.keepsArchived || saved.archivedAt === null)
   ) {
     return "ready";
   }
@@ -68,7 +70,8 @@ export function resolveThreadRouteRenderState(input: {
   if (projection === null) {
     return Option.isSome(input.unlistedThreadDetail.error) ? "failed" : "loading";
   }
-  return projection.thread.deletedAt !== null || projection.thread.archivedAt !== null
+  return projection.thread.deletedAt !== null ||
+    (projection.thread.archivedAt !== null && !input.keepsArchived)
     ? "missing"
     : "ready";
 }

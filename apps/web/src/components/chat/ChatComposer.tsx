@@ -2028,9 +2028,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
+  const cutTakesPictures =
+    settings.composerCutTakesAttachments && settings.composerCutTakesPictures;
   const cutTakes = {
-    named: settings.composerCutTakesPictures && settings.composerCutTakesNamedPictures,
-    unnamed: settings.composerCutTakesPictures && settings.composerCutTakesUnnamedPictures,
+    named: cutTakesPictures && settings.composerCutTakesNamedPictures,
+    unnamed: cutTakesPictures && settings.composerCutTakesUnnamedPictures,
   };
   const queuedAttachmentBindings = (activeEditingQueuedAttachments ?? []).map(
     ({ attachment, contextIds }) => ({ attachment, contextIds: contextIds ?? [] }),
