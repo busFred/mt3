@@ -88,7 +88,10 @@ import {
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
-import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
+import {
+  ASK_USER_SHOWING,
+  MessageToolkit,
+} from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { UpdatesToolkit } from "../../apps/server/src/mcp/toolkits/updates/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
@@ -145,6 +148,7 @@ import {
 const MODELS = {
   "claude-sonnet-5-5": "Sonnet 5.5",
   "claude-opus-5-5": "Opus 5.5",
+  "claude-opus-5-6": "Opus 5.6",
   "claude-haiku-5-5": "Haiku 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
   "gpt-6.3-astra": "GPT-6.3 Astra",
@@ -162,6 +166,7 @@ export const PRICES = {
   "claude-sonnet-5-5": { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
   "claude-opus-5-5": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+  "claude-opus-5-6": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
 };
 type PricedModel = keyof typeof PRICES;
 /** GPT models that can play the shell through CLIProxyAPI, when no Anthropic key is at hand. */
@@ -224,7 +229,7 @@ const PriorToolCall = Schema.Struct({
   input: Schema.Unknown,
   /**
    * For a device tool or t3_background_wait, `"default"` runs the call on the world's devices or
-   * background tasks for T3's result.
+   * background tasks for T3's result. For ask_user it is T3's answer to a card that is showing.
    */
   result: Schema.Unknown,
   /** Repository-relative file whose current contents supply this tool result. */
@@ -1131,6 +1136,8 @@ type Sample = {
   sidebarRowLayout?: StoredSidebarRowLayout;
 };
 
+const ASK_USER_RESULT = { itemId: "turn-item:ask-user:1", message: ASK_USER_SHOWING };
+
 const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
 
 export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
@@ -1433,7 +1440,9 @@ export const buildMessages = (sample: Sample) => {
       const replayed =
         normalizeToolName(tool.name) === "orchestrator_capabilities"
           ? capabilities(sample, result)
-          : (sample.priorResults.get(prior) ?? result);
+          : tool.name === `${T3_PREFIX}ask_user` && result === "default"
+            ? ASK_USER_RESULT
+            : (sample.priorResults.get(prior) ?? result);
       const answer = toolResult(id, replayed);
       const failed = sample.priorErrors.has(prior) || FAILED_OUTPUT.test(valueText(replayed));
       push("user", failed ? { ...answer, is_error: true } : answer);

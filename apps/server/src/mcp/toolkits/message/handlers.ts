@@ -16,7 +16,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { dispatchFailure, newCommandId, readThread } from "../../threadAccess.ts";
 import { htmlRenderFailure, pageSource } from "../html/handlers.ts";
 import { splitQuestionContext, isContextOfSeveralQuestions } from "./questionContext.ts";
-import { MessageToolkit } from "./tools.ts";
+import { ASK_USER_SHOWING, MessageToolkit } from "./tools.ts";
 
 const SIDE_CHAT_TITLE_MAX = 80;
 
@@ -167,7 +167,7 @@ const handlers = {
         .pipe(Effect.mapError(dispatchFailure));
       return {
         itemId,
-        message: "The card is showing. Carry on with your assumption; don't wait or ask again.",
+        message: ASK_USER_SHOWING,
       };
     }),
   ),

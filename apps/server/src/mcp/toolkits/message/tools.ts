@@ -58,6 +58,10 @@ const cardText = (field: string, maxLength: number) =>
   );
 const CONTEXT_MAX_LENGTH = 8_000;
 
+/** What the agent reads once its card is up. */
+export const ASK_USER_SHOWING =
+  "The card is showing. Carry on with your assumption; don't wait or ask again.";
+
 const AskUserTool = Tool.make("ask_user", {
   description:
     "Show the user a question card without waiting. Write it for someone who opens it the next morning and remembers nothing: `context` says what this is about, what you found, what each choice means and what happens without an answer. Put the pictures and tables they need there, never point at a message. Question: one or two plain sentences. Options: a few words. Returns at once: go on with your assumption. The answer comes later as a message that repeats the question; a dismissed card sends nothing. If you cannot safely go on without the answer, use your blocking question tool instead. Not for subagents: put the question in your result.",
