@@ -37,7 +37,8 @@ export type FileSelectionPlacement = Pick<
 >;
 
 export interface ResolvedFileSelection {
-  readonly range: FileLineSelectionRange;
+  /** Called only when an action needs the lines. */
+  readonly readRange: () => FileLineSelectionRange | null;
   readonly placement: FileSelectionPlacement;
 }
 
@@ -239,7 +240,7 @@ export function FileSelectionToolbar({
 
   const handleQuote = () => {
     // A keystroke can change the selection before the pending refresh replaces this snapshot.
-    const range = resolveSelection()?.range;
+    const range = resolveSelection()?.readRange();
     dismiss();
     if (!range) return;
     onQuote(range);
@@ -247,7 +248,7 @@ export function FileSelectionToolbar({
   };
 
   const handle = (action: ((range: FileLineSelectionRange) => void) | undefined) => () => {
-    const range = resolveSelection()?.range;
+    const range = resolveSelection()?.readRange();
     dismiss();
     if (range) action?.(range);
   };

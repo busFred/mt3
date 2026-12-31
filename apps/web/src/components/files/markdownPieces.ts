@@ -1,6 +1,6 @@
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
-import type { ElementContent, Nodes, Root, RootContent } from "hast";
+import type { Element, ElementContent, Nodes, Root, RootContent } from "hast";
 
 import {
   decodeMarkdownFragmentId,
@@ -27,6 +27,14 @@ const HEADING = /^h[1-6]$/;
 const isBlockTag = (tagName: string) => tagName !== "br" && THREAD_FIND_BLOCK_TAGS.has(tagName);
 const isBlock = (node: Nodes) => node.type === "element" && isBlockTag(node.tagName);
 
+export interface RenderedTextBlock {
+  /** Without the text of the blocks in it. */
+  readonly text: string;
+  readonly isNote: boolean;
+  /** How many of the next blocks stand in this one; its own text can go on after them. */
+  readonly inside: number;
+}
+
 export interface MarkdownPiece {
   /** Some of the file's top-level blocks. Positions in it are offsets into `source`. */
   readonly tree: Root;
@@ -36,6 +44,11 @@ export interface MarkdownPiece {
   readonly start: number;
   /** `tree`, with what find matches in its math. */
   readonly findTree: Root;
+  /**
+   * The elements of `tree` that hold text themselves. Their `data-markdown-block` counts them, so
+   * an edit elsewhere in the file leaves a piece as it is.
+   */
+  readonly textBlocks: readonly RenderedTextBlock[];
   /** Every id in `tree`, in order, as they are before `renderedMarkdownFragmentId`. */
   readonly ids: readonly string[];
   /** How many algorithms and figures the file has before this piece, for their numbers. */
@@ -120,7 +133,43 @@ function plainText(node: Nodes): string {
   return node.children.map(plainText).join("");
 }
 
-type Content = Pick<MarkdownPiece, "tree" | "source" | "start">;
+function ownText(node: Element): string {
+  if (node.tagName === "pre") return plainText(node);
+  const { dataFootnoteRef, dataFootnoteBackref } = node.properties;
+  // The number of a note and the arrow back are not in the file.
+  if (dataFootnoteRef !== undefined || dataFootnoteBackref !== undefined) return "";
+  return node.children
+    .map((child) => {
+      if (child.type !== "element" || typeof child.properties.dataThreadFindMath === "string")
+        return plainText(child);
+      return isBlock(child) ? "" : ownText(child);
+    })
+    .join("");
+}
+
+function numberTextBlocks(tree: Root): readonly RenderedTextBlock[] {
+  const blocks: RenderedTextBlock[] = [];
+  const visit = (node: Nodes, isNote: boolean) => {
+    if (node.type !== "element" && node.type !== "root") return;
+    let inNote = isNote;
+    let own: number | null = null;
+    if (node.type === "element") {
+      inNote ||= node.properties.dataFootnotes !== undefined;
+      const text = isBlock(node) ? ownText(node) : "";
+      if (text.trim() !== "") {
+        own = blocks.push({ text, isNote: inNote, inside: 0 }) - 1;
+        node.properties.dataMarkdownBlock = own;
+      }
+      if (node.tagName === "pre") return;
+    }
+    for (const child of node.children) visit(child, inNote);
+    if (own !== null) blocks[own] = { ...blocks[own]!, inside: blocks.length - own - 1 };
+  };
+  visit(tree, false);
+  return blocks;
+}
+
+type Content = Pick<MarkdownPiece, "tree" | "source" | "start" | "textBlocks">;
 
 function toContent(tree: Root, file: string): Content {
   const positioned: Nodes[] = [];
@@ -150,7 +199,7 @@ function toContent(tree: Root, file: string): Content {
       end: point(position!.end.offset!),
     };
   }
-  return { tree, source: file.slice(start, end), start };
+  return { tree, source: file.slice(start, end), start, textBlocks: numberTextBlocks(tree) };
 }
 
 function treeIds(node: Nodes): string[] {
@@ -192,6 +241,9 @@ class LazyPiece implements MarkdownPiece {
   }
   get start() {
     return this.#built.start;
+  }
+  get textBlocks() {
+    return this.#built.textBlocks;
   }
   get findTree() {
     return (this.#findTree ??= this.#read(true).tree);

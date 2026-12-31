@@ -300,7 +300,10 @@ function PdfQuoteBar({ viewer }: { viewer: HTMLElement | null }) {
             Array.from(selection.range.getClientRects()),
           );
         return placement
-          ? { range: { startLine: selection.startPage, endLine: selection.endPage }, placement }
+          ? {
+              readRange: () => ({ startLine: selection.startPage, endLine: selection.endPage }),
+              placement,
+            }
           : null;
       }}
       onQuote={() => void quote(true)}

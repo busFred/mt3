@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import { isMarkdownFileLinkLabel } from "@t3tools/shared/markdownLinks";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
 import type { Nodes, Root } from "hast";
 import { use, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
@@ -15,18 +16,107 @@ import { pageColumnsKey } from "~/components/chat/chatColumnsStore";
 import { PageColumnsSlotContext, usePageColumns } from "~/components/pageColumns/usePageColumns";
 import { Spinner } from "~/components/ui/spinner";
 import { type MarkdownFileLinkMeta, normalizeMarkdownLinkHrefKey } from "~/markdown-links";
+import { useClientSettings } from "~/hooks/useSettings";
+import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
 import { FILE_FLOW_CLASS, FILE_LANE, fileLaneStyle } from "./fileColumns";
+import {
+  type FileLineSelectionRange,
+  FileSelectionToolbar,
+  resolveVisibleSelectionPlacement,
+} from "./FileSelectionToolbar";
+import { useRegisterFileQuote } from "./fileQuoteAction";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { countLineBreaks } from "./fullFileText";
 import { findMarkdownFragment, type MarkdownPiece } from "./markdownPieces";
+import { markdownSourceLines, selectedSourceLines } from "./markdownSourceLines";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
+import type { ReadOnlySourceQuoteSelection } from "./ReadOnlySourcePreview";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 
 const ESTIMATED_LINE_PX = 24;
 const DRAW_DISTANCE_PX = 800;
+
+const sourceLinesByPieces = new WeakMap<
+  readonly MarkdownPiece[],
+  ReturnType<typeof markdownSourceLines>
+>();
+
+/** Quotes words marked in the rendered file as the lines of the file they come from. */
+function MarkdownQuoteBar(props: {
+  readonly container: HTMLElement | null;
+  readonly scroller: HTMLElement | null;
+  readonly fileKey: string;
+  readonly text: string;
+  readonly pieces: readonly MarkdownPiece[];
+  readonly onQuoteSelection: (selection: ReadOnlySourceQuoteSelection) => void;
+}) {
+  const { container, pieces, text } = props;
+  const math = useClientSettings((settings) => settings.mathRenderingEnabled);
+  const readLines = () => {
+    let lines = sourceLinesByPieces.get(pieces);
+    if (!lines) {
+      lines = markdownSourceLines(maskMarkdownFrontmatter(text), pieces, math);
+      sourceLinesByPieces.set(pieces, lines);
+    }
+    return lines;
+  };
+  const selectedRange = () => {
+    const selection = container?.ownerDocument.getSelection();
+    if (!container || !selection || selection.isCollapsed || selection.rangeCount !== 1)
+      return null;
+    const range = selection.getRangeAt(0);
+    return container.contains(range.commonAncestorContainer) && range.toString().trim() !== ""
+      ? range
+      : null;
+  };
+  const selectedLines = () => {
+    const range = selectedRange();
+    return range && selectedSourceLines(range, readLines);
+  };
+  const quote = (
+    lines: FileLineSelectionRange,
+    focusComposer: boolean,
+    copies?: CopyCitationOptions,
+  ) => {
+    props.onQuoteSelection({
+      ...lines,
+      contents: text,
+      focusComposer,
+      ...(copies ? { copies } : {}),
+    });
+    if (!copies) container?.ownerDocument.getSelection()?.removeAllRanges();
+  };
+  useRegisterFileQuote((copies) => {
+    const lines = selectedLines();
+    if (lines) quote(lines, false, copies ? { notifySuccess: true } : undefined);
+    return lines !== null;
+  });
+  return (
+    <FileSelectionToolbar
+      container={container}
+      resetKey={props.fileKey}
+      resolveSelection={() => {
+        const range = selectedRange();
+        const bounds = (props.scroller ?? container)?.getBoundingClientRect();
+        const placement =
+          range &&
+          bounds &&
+          resolveVisibleSelectionPlacement(bounds, Array.from(range.getClientRects()));
+        return placement
+          ? {
+              readRange: selectedLines,
+              placement,
+            }
+          : null;
+      }}
+      onQuote={(lines) => quote(lines, true)}
+      onCopyCitation={(lines) => quote(lines, false, {})}
+    />
+  );
+}
 
 const LIST_CONTENT_SELECTOR = ":scope > .legend-list-content-container";
 
@@ -242,6 +332,7 @@ export function ChunkedMarkdown(props: {
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
+  readonly onQuoteSelection?: ((selection: ReadOnlySourceQuoteSelection) => void) | undefined;
 }) {
   const { text, pieces } = props;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -456,6 +547,16 @@ export function ChunkedMarkdown(props: {
         </div>
       )}
       {columns.notes}
+      {props.onQuoteSelection && !props.loading ? (
+        <MarkdownQuoteBar
+          container={container}
+          scroller={scroller}
+          fileKey={positionKey}
+          text={text}
+          pieces={pieces}
+          onQuoteSelection={props.onQuoteSelection}
+        />
+      ) : null}
       {columnsSlot ? createPortal(columns.control, columnsSlot) : null}
     </div>
   );

@@ -170,7 +170,7 @@ export default function ReadOnlySourcePreview(props: {
     }
     const resolvedPlacement =
       placement ?? resolveMountedLineSelectionPlacement(shadowRoot, bounds, range);
-    return resolvedPlacement ? { range, placement: resolvedPlacement } : null;
+    return resolvedPlacement ? { readRange: () => range, placement: resolvedPlacement } : null;
   };
   const quoteRange = (range: FileLineSelectionRange, focusComposer: boolean) => {
     onQuoteSelection?.({ ...range, contents: text, focusComposer });

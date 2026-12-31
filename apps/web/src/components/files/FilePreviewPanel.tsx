@@ -1404,7 +1404,7 @@ function EditableFileSurface({
     const placement =
       resolveVisibleSelectionPlacement(bounds, overlayRects) ??
       resolveMountedLineSelectionPlacement(shadowRoot, bounds, range);
-    return placement ? { range, placement } : null;
+    return placement ? { readRange: () => range, placement } : null;
   };
   const quoteOf = ({ startLine, endLine }: FileLineSelectionRange, filePath: string) =>
     buildFileReviewComment({
@@ -1582,6 +1582,7 @@ function RenderedMarkdownSurface({
   workspaceMutationId,
   readOnly,
   onPendingChange,
+  onQuoteSelection,
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
@@ -1595,6 +1596,7 @@ function RenderedMarkdownSurface({
   threadRef: ScopedThreadRef;
   readOnly: boolean;
   workspaceMutationId: string | null;
+  onQuoteSelection: (selection: ReadOnlySourceQuoteSelection) => void;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1620,6 +1622,7 @@ function RenderedMarkdownSurface({
       threadRef={threadRef}
       workspaceMutationId={workspaceMutationId}
       onTaskListChange={onTaskListChange}
+      onQuoteSelection={onQuoteSelection}
     />
   );
 }
@@ -2676,6 +2679,7 @@ function FilePreviewPanelContent({
                 workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
                 readOnly={file.data.truncated || file.data.readOnly === true || !isWritable}
                 onPendingChange={handlePendingChange}
+                onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
               />
             ) : tableDelimiter && renderTable ? (
               <DelimitedTablePreview
