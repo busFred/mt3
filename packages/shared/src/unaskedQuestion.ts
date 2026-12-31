@@ -58,6 +58,11 @@ const NAMES_CARD = /\bcards?\b|\bquestions? above\b/i;
 const sentencesThatAsk = (block: string) =>
   block.split(SENTENCE_END).filter((sentence) => QUESTION.test(sentence));
 
+const allWords = (text: string) => (text.toLowerCase().match(WORDS) ?? []).join(" ");
+const isRepeated = (sentence: string, card: QuestionOnCard) =>
+  "question" in card &&
+  sentencesThatAsk(ownWords(card.question)).some((asks) => allWords(asks) === allWords(sentence));
+
 /** Whether `asked` is nothing but options of one card, and more than one of them. */
 function namesOptions(asked: ReadonlyArray<string>, options: ReadonlyArray<string>) {
   let rest = ` ${asked.join(" ")} `;
@@ -130,6 +135,7 @@ export function endsWithQuestion(
     const asked = subjects(sentence);
     const named = asked.some((word) => !POINTING.has(word)) ? asked : listed;
     if (named.length > 0) return !cards.some((card) => isOnCard(named, card));
+    if (cards.some((card) => isRepeated(sentence, card))) return false;
     return !(NAMES_CARD.test(sentence) || (cardIsNamed && /\bwhich\b/i.test(sentence)));
   });
 }
