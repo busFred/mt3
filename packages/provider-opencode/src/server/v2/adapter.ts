@@ -5870,6 +5870,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           agentFeedback: mcpAvailable ? (turnInput.agentFeedback ?? "off") : "off",
           pseudocode: turnInput.pseudocode,
           figures: turnInput.figures,
+          figureGuide: mcpAvailable,
           harness: "OpenCode",
           model: turnInput.modelSelection.model,
           reasoningEffort: variant,

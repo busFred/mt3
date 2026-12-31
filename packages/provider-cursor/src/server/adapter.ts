@@ -3173,6 +3173,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             agentFeedback: mcpServers === undefined ? "off" : (turnInput.agentFeedback ?? "off"),
             pseudocode: turnInput.pseudocode,
             figures: turnInput.figures,
+            figureGuide: mcpServers !== undefined,
             harness: "Cursor",
             model: turnInput.modelSelection.model,
             reasoningEffort: cursorSdkReasoningEffort(

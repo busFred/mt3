@@ -4092,6 +4092,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
               pseudocode: turn.pseudocode,
               figures: turn.figures,
+              figureGuide: hasT3Mcp,
               runtimePolicy: turn.runtimePolicy,
             }),
           ]

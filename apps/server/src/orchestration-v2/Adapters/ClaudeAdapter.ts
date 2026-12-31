@@ -3220,6 +3220,7 @@ export function makeClaudeQueryOptions(input: {
           agentFeedback,
           pseudocode: input.pseudocode,
           figures: input.figures,
+          figureGuide: input.mcpServers?.[CLAUDE_T3_MCP_SERVER] !== undefined,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
         }) +
           CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS +
@@ -3357,6 +3358,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__ask_user",
   "mcp__t3-code__t3_update_write",
   "mcp__t3-code__t3_update_read",
+  "mcp__t3-code__figure_guide",
   "mcp__t3-code__t3_submit_output",
 ];
 

@@ -3,6 +3,7 @@ import { figureProblems } from "@t3tools/shared/figure";
 
 import {
   buildRuntimeInstructions,
+  FIGURE_GUIDE,
   FIGURE_INSTRUCTIONS,
   PSEUDOCODE_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
@@ -23,6 +24,13 @@ describe("buildRuntimeInstructions", () => {
       ),
       off,
     );
+    const withoutTools = buildRuntimeInstructions({
+      harness: "Codex",
+      figures: true,
+      figureGuide: false,
+    });
+    assert.include(withoutTools, FIGURE_GUIDE);
+    assert.notInclude(withoutTools, "figure_guide");
     assert.equal(
       buildRuntimeInstructions({ harness: "Codex", pseudocode: true }).replace(
         ` ${PSEUDOCODE_INSTRUCTIONS}`,
@@ -32,8 +40,9 @@ describe("buildRuntimeInstructions", () => {
     );
   });
 
-  it("shows agents a figure block that is drawn, with words around it", () => {
-    assert.deepEqual(figureProblems(FIGURE_INSTRUCTIONS.replace("<figures>", "**Figures**")), []);
+  it("shows agents figure blocks that are drawn, with words around them", () => {
+    assert.deepEqual(figureProblems(FIGURE_INSTRUCTIONS), []);
+    assert.deepEqual(figureProblems(`**Figures**\n${FIGURE_GUIDE}`), []);
   });
 
   it("lists a multi-folder thread's folders and leaves single-folder text unchanged", () => {

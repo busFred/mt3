@@ -504,7 +504,9 @@ vp test run packages/shared/src/pseudocode.test.ts packages/shared/src/latexAlgo
 white, serif, patterns instead of colors), also in dark themes, while `figuresAndUpdatesEnabled` is on, which
 it is from the start. The phones show the block's text, so it must read as a table. A refused block shows its
 text with the reason, and the agent hears of it once, with the next message; no turn starts by itself. Off,
-agents' instructions stay as they are to the byte. Expect passing tests:
+agents' instructions stay as they are to the byte. Every session reads only a short text, enough for bars and lines,
+and gets the other rules from the tool `figure_guide` ("Yes, send it (Recommended)", 2026-12-30); a session without
+T3 Code's tools reads them all. Expect passing tests:
 
 ```bash
 vp test run packages/shared/src/figure.test.ts packages/shared/src/figureDrawing.test.ts packages/provider-core/src/server/runtimeInstructions.test.ts apps/server/stories/FigureNotes.story.ts

@@ -2283,6 +2283,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
               pseudocode,
               figures,
+              figureGuide: mcp !== undefined,
               runtimePolicy: policy,
             }),
           ]

@@ -476,6 +476,7 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenOutsideUserThreads,
   McpInvocationContext.hiddenWithoutBackgroundWait,
   McpInvocationContext.hiddenWhileUpdatesOff,
+  McpInvocationContext.hiddenWhileFiguresOff,
 ]);
 
 /**
