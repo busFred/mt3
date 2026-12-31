@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { MessageId, type RunId } from "@t3tools/contracts/baseSchemas";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { endsWithQuestion } from "@t3tools/shared/unaskedQuestion";
+import { endsWithQuestion, type QuestionOnCard } from "@t3tools/shared/unaskedQuestion";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,25 +37,26 @@ const CARD_TYPES = [
   "proposed_plan",
 ] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
 
-/** The words of each question on a card, with what a reply says when it points at such a card. */
-function askedOnCard(item: OrchestrationV2TurnItem): ReadonlyArray<string> {
+/** Free text of the other cards stays out: it also names things that the card does not ask. */
+function askedOnCard(item: OrchestrationV2TurnItem): ReadonlyArray<QuestionOnCard> {
   switch (item.type) {
     case "user_input_request":
-      return item.questions.map(({ header, question, options }) =>
-        [header, question, ...options.flatMap((o) => [o.label, o.description])].join(" "),
-      );
+      return item.questions.map(({ question, options }) => ({
+        question,
+        options: options.map((option) => option.label),
+      }));
     case "secret_request": {
       const fields = item.fields?.map((field) => field.label) ?? [];
-      return [[item.label, item.reason, ...fields, "enter paste sign log secret"].join(" ")];
+      return [{ names: [item.label, ...fields, "enter paste sign log secret"].join(" ") }];
     }
     case "link_request":
-      return [[item.label, item.hint, item.url, item.reason, "link connect machine"].join(" ")];
+      return [{ names: [item.label, item.hint, item.url, "link connect machine"].join(" ") }];
     case "handoff_request":
-      return [[item.label, item.continuationPrompt, "move continue thread machine"].join(" ")];
+      return [{ names: [item.label, "move continue thread machine"].join(" ") }];
     case "feedback_request":
-      return [[item.preview.subject, "send feedback report T3 team"].join(" ")];
+      return [{ names: "send feedback report T3 team" }];
     case "proposed_plan":
-      return [`${item.markdown} plan go ahead start build implement look good right`];
+      return [{ names: "plan go ahead start build implement look good right" }];
     default:
       return [];
   }

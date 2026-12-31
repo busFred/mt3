@@ -32,32 +32,62 @@ function ownWords(markdown: string): string {
 
 const SENTENCE_END = /(?<=[.!?？؟:…][)*_\]]*)\s+|\n(?=\s*(?:[-*+•]|\d{1,3}[.)])\s)/u;
 
-/** Words that say nothing about what is asked, also those that only point at a card. */
-const EMPTY_WORDS = new Set(
-  `a about above after again all already also am an and any are as ask asked at be before below but by can
-  card cards choice choose could decide decision did do does don first for from had has have here how i if
-  in into is it its just know let like ll look me my need no not now of ok on one ones option options
-  or our pick please prefer question questions re s should shall so still t tell than that the their
-  them then there these they think this those to too up us ve want was way we were what when where
-  which who why will with would yes you your answer answered waiting waits`.split(/\s+/),
-);
+/** A question that a card asks, or for a card that asks in no words, those a reply uses for it. */
+export type QuestionOnCard =
+  | { readonly question: string; readonly options: ReadonlyArray<string> }
+  | { readonly names: string };
 
-function subjects(text: string): ReadonlySet<string> {
-  const words = text.toLowerCase().match(WORDS) ?? [];
-  return new Set(
-    words
-      .filter((word) => !EMPTY_WORDS.has(word))
-      .map((word) => word.replace(/(?<=..)(?:ing|ed|e)?s?$/, "")),
-  );
+/** Words that change nothing about what is asked. "Before", "not" or "into" do. */
+const SMALL_WORDS = new Set(
+  `a also am an and are be can could d did do does had has have i is it its just know let like ll may
+  me might my need now ok or our please re s shall should so still t that the then these this those
+  to too us ve want was we were will with would you your`.split(/\s+/),
+);
+const subjects = (text: string): ReadonlyArray<string> =>
+  (text.toLowerCase().match(WORDS) ?? [])
+    .filter((word) => !SMALL_WORDS.has(word))
+    .map((word) => word.replace(/(?<=..)(?:ing|ed|e)?s?$/, ""));
+
+/** Words of a question that only points at something asked elsewhere. */
+const POINTING = new Set(
+  subjects(`above answer asked at below card choice choose decide decision for from here in of on one ones
+  option options pick prefer question questions take tell think waiting waits what which`),
+);
+const NAMES_CARD = /\bcards?\b|\bquestions? above\b/i;
+
+const sentencesThatAsk = (block: string) =>
+  block.split(SENTENCE_END).filter((sentence) => QUESTION.test(sentence));
+
+/** Whether `asked` is nothing but options of one card, and more than one of them. */
+function namesOptions(asked: ReadonlyArray<string>, options: ReadonlyArray<string>) {
+  let rest = ` ${asked.join(" ")} `;
+  let found = 0;
+  for (const option of options
+    .map((label) => ` ${subjects(label).join(" ")} `)
+    .sort((left, right) => right.length - left.length)) {
+    if (option.trim() === "" || !rest.includes(option)) continue;
+    rest = rest.replace(option, " ");
+    found += 1;
+  }
+  return found > 1 && rest.trim() === "";
 }
 
-/** By words alone: most of what the question names stands on one card, and every number does. */
-function isOnCard(asked: ReadonlySet<string>, cards: ReadonlyArray<ReadonlySet<string>>) {
-  const words = [...asked];
-  return cards.some((card) => {
-    const missing = words.filter((word) => !card.has(word));
-    return missing.length * 3 <= words.length && !missing.some((word) => /\d/.test(word));
-  });
+/**
+ * Only the same words in the same order, or the card's options, count as the same question: "close
+ * PR 12" shares most words with "merge PR 12". A question in other words gets a needless reminder.
+ */
+function isOnCard(asked: ReadonlyArray<string>, card: QuestionOnCard) {
+  if ("names" in card) {
+    const names = new Set(subjects(card.names));
+    return asked.every((word) => names.has(word));
+  }
+  const text = ownWords(card.question);
+  const asks = sentencesThatAsk(text);
+  return (
+    (asks.length > 0 ? asks : [text]).some(
+      (sentence) => subjects(sentence).join(" ") === asked.join(" "),
+    ) || namesOptions(asked, card.options)
+  );
 }
 
 /**
@@ -67,8 +97,7 @@ function isOnCard(asked: ReadonlySet<string>, cards: ReadonlyArray<ReadonlySet<s
  */
 export function endsWithQuestion(
   markdown: string,
-  /** The words of each question that has a card. */
-  cards: ReadonlyArray<string> = [],
+  cards: ReadonlyArray<QuestionOnCard> = [],
 ): boolean {
   const blocks = ownWords(markdown)
     .split(/\n[ \t]*\n/)
@@ -84,7 +113,7 @@ export function endsWithQuestion(
     .filter((block) => QUESTION.test(block));
   if (cards.length === 0 || questions.length === 0) return questions.length > 0;
 
-  // "Which one?" asks about the options listed around it. Without any it means the card.
+  // "Which one?" asks about the options listed around it, or about a card that is named beside it.
   let options = start;
   while (options > 0 && isListPart(blocks[options - 1]!)) options -= 1;
   const listed = subjects(
@@ -93,12 +122,14 @@ export function endsWithQuestion(
       .join("\n")
       .split("\n")
       .filter((line) => LIST_ITEM.test(line) && !QUESTION.test(line))
+      .map((line) => line.replace(LIST_ITEM, ""))
       .join("\n"),
   );
-  const onCards = cards.map(subjects);
-  return questions
-    .flatMap((block) => block.split(SENTENCE_END))
-    .filter((sentence) => QUESTION.test(sentence))
-    .map(subjects)
-    .some((asked) => !isOnCard(asked.size === 0 ? listed : asked, onCards));
+  const cardIsNamed = NAMES_CARD.test(last.join("\n"));
+  return questions.flatMap(sentencesThatAsk).some((sentence) => {
+    const asked = subjects(sentence);
+    const named = asked.some((word) => !POINTING.has(word)) ? asked : listed;
+    if (named.length > 0) return !cards.some((card) => isOnCard(named, card));
+    return !(NAMES_CARD.test(sentence) || (cardIsNamed && /\bwhich\b/i.test(sentence)));
+  });
 }

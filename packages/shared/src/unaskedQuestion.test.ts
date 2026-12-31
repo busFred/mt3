@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { endsWithQuestion } from "./unaskedQuestion.ts";
+import { endsWithQuestion, type QuestionOnCard } from "./unaskedQuestion.ts";
 
 describe("endsWithQuestion", () => {
   it.each([
@@ -52,26 +52,45 @@ describe("endsWithQuestion", () => {
     expect(endsWithQuestion(reply)).toBe(false);
   });
 
-  const MERGE = "Merge Merge PR 12 into main now? Merge it Wait for the Windows run";
-  const NAME = "Name Which name should the button get? Ask on a card Remind the agent";
+  const MERGE: QuestionOnCard = {
+    question: "Merge PR 12 into main now?",
+    options: ["Merge it", "Wait for the Windows run"],
+  };
+  const NAME: QuestionOnCard = {
+    question: "`Ask on a card` fits best. Which name should the button get?",
+    options: ["Ask on a card", "Remind the agent"],
+  };
+  const BACKUP: QuestionOnCard = {
+    question: "Should I back up the database before deleting it?",
+    options: ["Back it up", "Delete it without a backup"],
+  };
+  const SECRET: QuestionOnCard = { names: "GitHub token enter paste sign log secret" };
+  const CARDS = [MERGE, NAME, BACKUP, SECRET];
 
   it.each([
     ["the same question", "Your card waits.\n\nShould I merge PR 12 into main?"],
-    ["the same one in other forms", "Shall I wait for the Windows runs before merging?"],
-    ["a question that only points at the card", "Merged the rest.\n\nWhich one do you want?"],
-    ["the options of the card again", "Which one?\n\n- Merge it\n- Wait for Windows"],
-    ["the last of two cards", "Is `Remind the agent` the right name for the button?"],
+    ["the last of its sentences", "So: which name should the button get?"],
+    ["its options", "Should I merge it, or wait for the Windows run?"],
+    ["its options as a list", "Which one?\n\n- Merge it\n- Wait for the Windows run"],
+    ["a question that points at it", "Can you answer the question on the card?"],
+    ["a short one beside a word about it", "The card is above. Which one do you want?"],
+    ["what another kind of card asks for", "Could you paste the GitHub token?"],
   ])("is on a card: %s", (_name, reply) => {
-    expect(endsWithQuestion(reply, [MERGE, NAME])).toBe(false);
+    expect(endsWithQuestion(reply, CARDS)).toBe(false);
   });
 
   it.each([
     ["another subject", "The merge waits for your card.\n\nShould I delete the old branch?"],
     ["another number", "Should I merge PR 13 into main?"],
+    ["another step for the same thing", "Should I close PR 12?"],
+    ["a part of what the card asks", "Should I delete the database?"],
+    ["the other order", "Should I merge main into PR 12?"],
+    ["one option by itself", "Should I delete it without a backup?"],
     ["words of two cards", "Should the button wait?"],
+    ["an offer in the sentence before", "I could close the issue too. Want me to do that?"],
     ["options of its own", "Two icons fit:\n\n1. A bell\n2. A flag\n\nWhich one do you want?"],
-    ["one of two", "Should I merge PR 12 now? And should I close the issue?"],
+    ["one of two", "Should I merge PR 12 into main? And should I close the issue?"],
   ])("is on no card: %s", (_name, reply) => {
-    expect(endsWithQuestion(reply, [MERGE, NAME])).toBe(true);
+    expect(endsWithQuestion(reply, CARDS)).toBe(true);
   });
 });
