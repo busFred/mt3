@@ -534,6 +534,8 @@ function Active({
                 ...(event.runtimeUrl === undefined
                   ? {}
                   : {
+                      // A capture by its shortcut leaves this window behind the captured one.
+                      timeout: 0,
                       actionProps: {
                         children: m(msg("Get it from Microsoft")),
                         onClick: () => void bridge.openExternal(event.runtimeUrl!),
