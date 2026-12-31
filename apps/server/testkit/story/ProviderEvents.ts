@@ -408,7 +408,11 @@ export const ProviderEvents = {
 
   userInputRequest: (
     threadId: ThreadId,
-    input: { readonly id: string; readonly responseMode?: "live" | "message" },
+    input: {
+      readonly id: string;
+      readonly responseMode?: "live" | "message";
+      readonly question?: string;
+    },
   ) =>
     builder(
       threadId,
@@ -444,7 +448,10 @@ export const ProviderEvents = {
                 status: "waiting",
                 title: null,
                 requestId,
-                questions: [],
+                questions:
+                  input.question === undefined
+                    ? []
+                    : [{ id: input.id, header: "Next", question: input.question, options: [] }],
                 responseMode: "message",
                 startedAt: now,
                 completedAt: null,

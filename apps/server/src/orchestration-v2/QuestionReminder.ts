@@ -1,4 +1,5 @@
 import {
+  isBlockingRuntimeRequest,
   isDelegatedAppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -18,7 +19,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 export const QUESTION_REMINDER_TEXT =
-  "Your reply asks the user something, and nobody is told about it. Ask it with a question card: one that waits if you cannot go on, otherwise `ask_user` with the context they need. If you cannot go on and have no card that waits, show `ask_user` and stop before that step. If it is no question to the user, or you were told never to ask the user, change nothing because of this reminder. Handle other messages here as usual, then end the turn.";
+  "Your reply asks the user something that no card asks, and nobody is told about it. Ask it with a question card: one that waits if you cannot go on, otherwise `ask_user` with the context they need. If you cannot go on and have no card that waits, show `ask_user` and stop before that step. If it is no question to the user, a card already asks it, or you were told never to ask the user, change nothing because of this reminder. Handle other messages here as usual, then end the turn.";
 
 const MESSAGE_PREFIX = "message:question-reminder:";
 const reminderMessageId = (runId: RunId) => MessageId.make(`${MESSAGE_PREFIX}${runId}`);
@@ -35,7 +36,30 @@ const CARD_TYPES = [
   "feedback_request",
   "proposed_plan",
 ] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
-const isCard = (item: OrchestrationV2TurnItem) => CARD_TYPES.some((type) => type === item.type);
+
+/** The words of each question on a card, with what a reply says when it points at such a card. */
+function askedOnCard(item: OrchestrationV2TurnItem): ReadonlyArray<string> {
+  switch (item.type) {
+    case "user_input_request":
+      return item.questions.map(({ header, question, options }) =>
+        [header, question, ...options.flatMap((o) => [o.label, o.description])].join(" "),
+      );
+    case "secret_request": {
+      const fields = item.fields?.map((field) => field.label) ?? [];
+      return [[item.label, item.reason, ...fields, "enter paste sign log secret"].join(" ")];
+    }
+    case "link_request":
+      return [[item.label, item.hint, item.url, item.reason, "link connect machine"].join(" ")];
+    case "handoff_request":
+      return [[item.label, item.continuationPrompt, "move continue thread machine"].join(" ")];
+    case "feedback_request":
+      return [[item.preview.subject, "send feedback report T3 team"].join(" ")];
+    case "proposed_plan":
+      return [`${item.markdown} plan go ahead start build implement look good right`];
+    default:
+      return [];
+  }
+}
 
 /** Whether a run answered a reminder: its own, one that joined it, or one it goes on from. */
 function answersReminder(runs: ReadonlyArray<OrchestrationV2Run>, source: OrchestrationV2Run) {
@@ -101,7 +125,6 @@ export const planQuestionReminder = Effect.fn("QuestionReminder.plan")(function*
   if (isDelegatedAppThread(thread) || thread.lineage.workflowStep === true) return undefined;
   let last: Extract<OrchestrationV2TurnItem, { type: "assistant_message" }> | undefined;
   for (const item of turnItems) {
-    if (isCard(item)) return undefined;
     if (
       item.type === "assistant_message" &&
       item.parentItemId === null &&
@@ -110,7 +133,10 @@ export const planQuestionReminder = Effect.fn("QuestionReminder.plan")(function*
     )
       last = item;
   }
-  if (last === undefined || !endsWithQuestion(last.text)) return undefined;
+  if (last === undefined) return undefined;
+  const reply = last.text;
+  const cards = turnItems.flatMap(askedOnCard);
+  if (!endsWithQuestion(reply, cards)) return undefined;
 
   const { providerInstanceId, providerThreadId, modelSelection, threadId } = run;
   if (providerThreadId === null) return undefined;
@@ -129,8 +155,8 @@ export const planQuestionReminder = Effect.fn("QuestionReminder.plan")(function*
       thread.deletedAt !== null ||
       thread.settledOverride === "settled" ||
       (thread.handoff !== undefined && thread.handoff.state !== "failed") ||
-      runtimeRequests.length > 0 ||
-      turnItems.length > 0 ||
+      runtimeRequests.some(isBlockingRuntimeRequest) ||
+      !endsWithQuestion(reply, [...cards, ...turnItems.flatMap(askedOnCard)]) ||
       answersReminder(runs, run)
     )
       return [];

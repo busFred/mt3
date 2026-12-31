@@ -4,6 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_POINTER_PARAM,
   HTML_RENDER_SELECTION_PARAM,
   htmlRenderFileName,
   htmlRenderFitHeight,
@@ -11,12 +12,13 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
 import { observeResize } from "~/lib/observeResize";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { enlargePage, wheelOnPage } from "../media/hoverPreview";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { readRenderHeights, rememberRenderHeight, renderHeightKey } from "./htmlRenderHeights";
@@ -28,7 +30,7 @@ const MIN_URL_LIFE_MS = 5 * 60_000;
 function previewSrc(url: string, fullscreen: boolean) {
   const src = new URL(url, window.location.href);
   src.searchParams.set(HTML_RENDER_SELECTION_PARAM, "");
-  if (fullscreen) src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+  src.searchParams.set(fullscreen ? HTML_RENDER_FULLSCREEN_PARAM : HTML_RENDER_POINTER_PARAM, "");
   return src.href;
 }
 
@@ -88,6 +90,7 @@ export function HtmlRenderFrame(props: {
     setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
   }
   const src = loaded?.src ?? null;
+  const pageRef = useRef<HTMLDivElement>(null);
   const failed = loaded === null && assetUrl._tag === "Failure";
   const refresh = useAssetUrlRefresh(props.environmentId, resource);
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
@@ -111,25 +114,32 @@ export function HtmlRenderFrame(props: {
     >
       {src !== null ? (
         <>
-          <HtmlRenderDocument
-            src={previewSrc(src, false)}
-            title={title}
-            threadRef={props.threadRef}
-            onAskInSideChat={props.onAskInSideChat}
-            onCite={props.onCite}
-            className="block size-full"
-            containScroll
-            awaitingHeight={knownHeight === undefined}
-            onContentHeight={(displayHeight, measured) => {
-              // Older published pages only send a height.
-              rememberRenderHeight(
-                renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
-                measured.height,
-              );
-              setContentHeight(displayHeight);
-            }}
-            onFullscreenChange={onFullscreenChange}
-          />
+          <div ref={pageRef} className="size-full">
+            <HtmlRenderDocument
+              src={previewSrc(src, false)}
+              title={title}
+              threadRef={props.threadRef}
+              onAskInSideChat={props.onAskInSideChat}
+              onCite={props.onCite}
+              className="block size-full"
+              containScroll
+              awaitingHeight={knownHeight === undefined}
+              onContentHeight={(displayHeight, measured) => {
+                // Older published pages only send a height.
+                rememberRenderHeight(
+                  renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
+                  measured.height,
+                );
+                setContentHeight(displayHeight);
+              }}
+              onFullscreenChange={onFullscreenChange}
+              onPointer={(state) => {
+                if (pageRef.current === null) return;
+                if (state === "rest") enlargePage(pageRef.current);
+                else wheelOnPage(pageRef.current);
+              }}
+            />
+          </div>
           <div className="absolute end-2 top-2 flex gap-1">
             <SharedTooltipTrigger
               render={

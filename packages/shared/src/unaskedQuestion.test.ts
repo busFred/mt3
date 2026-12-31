@@ -51,4 +51,27 @@ describe("endsWithQuestion", () => {
   ])("does not ask: %s", (_name, reply) => {
     expect(endsWithQuestion(reply)).toBe(false);
   });
+
+  const MERGE = "Merge Merge PR 12 into main now? Merge it Wait for the Windows run";
+  const NAME = "Name Which name should the button get? Ask on a card Remind the agent";
+
+  it.each([
+    ["the same question", "Your card waits.\n\nShould I merge PR 12 into main?"],
+    ["the same one in other forms", "Shall I wait for the Windows runs before merging?"],
+    ["a question that only points at the card", "Merged the rest.\n\nWhich one do you want?"],
+    ["the options of the card again", "Which one?\n\n- Merge it\n- Wait for Windows"],
+    ["the last of two cards", "Is `Remind the agent` the right name for the button?"],
+  ])("is on a card: %s", (_name, reply) => {
+    expect(endsWithQuestion(reply, [MERGE, NAME])).toBe(false);
+  });
+
+  it.each([
+    ["another subject", "The merge waits for your card.\n\nShould I delete the old branch?"],
+    ["another number", "Should I merge PR 13 into main?"],
+    ["words of two cards", "Should the button wait?"],
+    ["options of its own", "Two icons fit:\n\n1. A bell\n2. A flag\n\nWhich one do you want?"],
+    ["one of two", "Should I merge PR 12 now? And should I close the issue?"],
+  ])("is on no card: %s", (_name, reply) => {
+    expect(endsWithQuestion(reply, [MERGE, NAME])).toBe(true);
+  });
 });

@@ -12,6 +12,7 @@ import {
   SHORTCUTS_METHOD,
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
+  POINTER_METHOD,
   SELECTION_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
@@ -25,10 +26,13 @@ import {
   bootstrap,
   escape,
   nativeOpenImage,
+  pointer,
   selection,
   filePreviewScroll,
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
+
+export { REST_MS, REST_PX } from "./htmlRender/protocol.ts";
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;
@@ -631,6 +635,20 @@ export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
     method: FILE_PREVIEW_RESTORE_SCROLL_METHOD,
     params: { x: scroll.x, y: scroll.y },
   } as const;
+}
+
+export const HTML_RENDER_POINTER_PARAM = "t3-pointer";
+/** Served on request, so pages published earlier report the pointer too. */
+export const HTML_RENDER_POINTER_SCRIPT = `<script>${pointer}</script>`;
+
+/** `rest`: the pointer rests on the page. `wheel`: a wheel turned there and nothing scrolled. */
+export function readHtmlRenderPointer(data: unknown): "rest" | "wheel" | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== POINTER_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { state } = params as Record<string, unknown>;
+  return state === "rest" || state === "wheel" ? state : undefined;
 }
 
 export const HTML_RENDER_SELECTION_PARAM = "t3-selection";

@@ -157,6 +157,10 @@ with waiting results. It is dropped once the user writes, and recovery starts it
 it, because nobody would resume it. Its message id marks it, so the answer to it, also after a
 restart or in a joined turn, is never reminded again.
 
+Whether a card asks it is decided by words alone, without a model (`endsWithQuestion`): most words of
+the question must stand on one card of this turn or on one that is still open. A question in other
+words than its card gets a needless reminder, whose text then tells the agent to change nothing.
+
 ## Drafts kept on a session
 
 A draft is a message a person keeps on a session, with or without a time
