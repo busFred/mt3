@@ -92,6 +92,8 @@ export function useRemoteFolder(environmentId: EnvironmentId | null) {
         return ssh === null
           ? gt`${{ machine }} does not give out this folder`
           : gt`${{ machine }} does not answer over SSH and does not give out this folder`;
+      case "offline":
+        return gt`${{ machine }} does not answer`;
       default:
         return gt`${{ machine }} does not answer over SSH`;
     }
