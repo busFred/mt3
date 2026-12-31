@@ -719,8 +719,8 @@ function ToolPaneTab({
 }
 
 /**
- * Closes a thread's tabs once it is deleted, or archived unless the settings keep those, and its tools once it is hidden. The chat
- * on screen leaves its route first, so it closes itself.
+ * Closes a thread's tabs once it is deleted, or archived unless the settings keep those, and its
+ * tools once it is hidden. The chat on screen leaves its route first, so it closes itself.
  */
 function TabOwnerWatch({
   threadRef,
