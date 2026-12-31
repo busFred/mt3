@@ -47,9 +47,14 @@
   }
 }
 
-/* Replaces Tailwind's own, so that all sizes change at the same moment, and none on a touch. */
+/* These two replace Tailwind's own, so that all sizes change at the same moment, none on a touch. */
 @custom-variant pointer-coarse {
   &:where([data-finger-room] *) {
+    @slot;
+  }
+}
+@custom-variant pointer-fine {
+  &:where(:root:not([data-finger-room]) *) {
     @slot;
   }
 }

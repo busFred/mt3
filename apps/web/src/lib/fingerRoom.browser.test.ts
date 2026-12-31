@@ -13,8 +13,10 @@ function start(
   stack: DisposableStack,
   coarse: boolean,
   isInLaptopPosition: () => Promise<boolean | null>,
+  { knowsThatItFolds = false } = {},
 ) {
   let changed = () => {};
+  if (!knowsThatItFolds) localStorage.removeItem("t3code:laptop-folds:v1");
   const saved = window.desktopBridge;
   stack.defer(() => void Object.assign(window, { desktopBridge: saved }));
   Object.assign(window, {
@@ -79,4 +81,15 @@ it("changes the sizes at the flip and not at the first touch after it", async ()
   laptop = true;
   flip();
   await vi.waitFor(() => expect(roomy()).toBe(false));
+});
+
+it("has room at once in a window that opens on the folded laptop", async () => {
+  using stack = new DisposableStack();
+  {
+    using before = new DisposableStack();
+    start(before, false, async () => true);
+    await vi.waitFor(() => expect(localStorage.getItem("t3code:laptop-folds:v1")).toBe("true"));
+  }
+  start(stack, false, async () => false, { knowsThatItFolds: true });
+  await vi.waitFor(() => expect(roomy()).toBe(true));
 });

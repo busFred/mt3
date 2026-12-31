@@ -1,6 +1,11 @@
+import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 
+import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
+
 const FINGER_ROOM_ATTRIBUTE = "data-finger-room";
+/** Once seen, so an app or window that opens on the folded laptop knows it too. */
+const FOLDS_STORAGE_KEY = "t3code:laptop-folds:v1";
 /** Windows can still give the old position at the moment it reports a change. */
 const POSITION_SETTLED_MS = 1000;
 
@@ -16,8 +21,6 @@ export function trackFingerRoom(): () => void {
   const root = document.documentElement;
   const coarse = window.matchMedia("(pointer: coarse)");
   const bridge = window.desktopBridge;
-  /** It can fold, so from here on its position is known without the media query. */
-  let folds = false;
   let settledTimer: number | undefined;
 
   const show = (tablet: boolean) => {
@@ -27,7 +30,9 @@ export function trackFingerRoom(): () => void {
   };
   const check = async () => {
     const laptop = await bridge?.isInLaptopPosition?.().catch(() => null);
-    if (laptop) folds = true;
+    // Windows says "no laptop" on a desktop computer too, so that counts only where it ever said yes.
+    const folds = readLocalStorageValue(FOLDS_STORAGE_KEY, false, Schema.Boolean);
+    if (laptop && !folds) writeLocalStorageValue(FOLDS_STORAGE_KEY, true, false, Schema.Boolean);
     show(!laptop && (coarse.matches || (folds && laptop === false)));
   };
   const checkSettled = () => {
@@ -45,11 +50,13 @@ export function trackFingerRoom(): () => void {
   coarse.addEventListener("change", onPosition);
   const stopBridge = bridge?.onLaptopPositionChange?.(onPosition);
   // Flipped while the computer slept.
+  const stopResume = bridge?.onSystemResume?.(onPosition);
   window.addEventListener("focus", checkSettled);
   return () => {
     window.clearTimeout(settledTimer);
     coarse.removeEventListener("change", onPosition);
     stopBridge?.();
+    stopResume?.();
     window.removeEventListener("focus", checkSettled);
     show(false);
   };
