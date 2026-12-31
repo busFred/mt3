@@ -272,15 +272,17 @@ T3 Code restarts. Sessions that are working are interrupted.`,
           status={
             setup.background === "unknown"
               ? unknown
-              : isUnused
-                ? setup.server === "app"
-                  ? gt`It is set up but not in use: T3 Code runs its own server this time. Restart T3 Code to use it.`
-                  : gt`It is set up but not in use: T3 Code is connected to another server.`
-                : wasThere
-                  ? gt`It was set up before, so T3 Code leaves it as it is.`
-                  : isLinux
-                    ? gt`Also starts it when the computer starts.`
-                    : gt`Agents go on when you close the window.`
+              : busy === "background" && setup.background === false && setup.service === false
+                ? gt`Downloading the background service. T3 Code restarts when it is ready.`
+                : isUnused
+                  ? setup.server === "app"
+                    ? gt`It is set up but not in use: T3 Code runs its own server this time. Restart T3 Code to use it.`
+                    : gt`It is set up but not in use: T3 Code is connected to another server.`
+                  : wasThere
+                    ? gt`It was set up before, so T3 Code leaves it as it is.`
+                    : isLinux
+                      ? gt`Also starts it when the computer starts.`
+                      : gt`Agents go on when you close the window.`
           }
           note={note("background")}
           control={
