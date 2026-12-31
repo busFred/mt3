@@ -461,6 +461,10 @@ export function useSessionDrafts(input: {
         : refuse(m(msg("Draft not saved")), draftErrorText(squashAtomCommandFailure(answer), m));
     }
     unsettledSaves.delete(routeThreadKey);
+    if (wantedSendAt === undefined && keptSendAt !== null && sendAt === null) {
+      const time = formatDraftTime(keptSendAt, input.timestampFormat);
+      refuse(m(msg`Draft saved without a time, because ${{ time }} has passed.`));
+    }
     if (boxChanged()) {
       toastManager.add({
         type: "info",

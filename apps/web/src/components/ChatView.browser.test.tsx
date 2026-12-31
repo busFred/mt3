@@ -3967,8 +3967,18 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   expect(box()?.prompt).toContain("Idea for later");
 
   await reconnected(() => expect(connections).toBeGreaterThan(1));
+  // The text came from a draft whose time is over by now.
+  const key = "t3code:draft-kept-times:v2";
+  const kept = { sendAt: "2020-01-01T12:00:00.000Z", textBefore: null };
+  localStorage.setItem(key, JSON.stringify({ [scopedThreadKey(threadRef)]: kept }));
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key })));
   await userEvent.click(editor);
   await userEvent.keyboard("{Control>}s{/Control}");
+  await expect
+    .element(
+      page.getByText(/^Draft saved without a time, because 2020-01-01 .* has passed\.$/).first(),
+    )
+    .toBeVisible();
   await vi.waitFor(() => expect(box()?.prompt ?? "").toBe(""));
   expect(box()?.files ?? []).toEqual([]);
   // Each try may have reached the server, so the next must not add another draft.
