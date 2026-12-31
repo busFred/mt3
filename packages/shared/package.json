@@ -243,7 +243,8 @@
     "./bootServiceUnitPath": "./src/bootServiceUnitPath.ts",
     "./linuxAppImage": "./src/linuxAppImage.ts",
     "./linuxBrowserHost": "./src/linuxBrowserHost.ts",
-    "./desktopCliShim": "./src/desktopCliShim.ts"
+    "./desktopCliShim": "./src/desktopCliShim.ts",
+    "./draftOpening": "./src/draftOpening.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",

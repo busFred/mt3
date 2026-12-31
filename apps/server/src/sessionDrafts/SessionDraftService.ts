@@ -15,6 +15,7 @@ import type {
   SessionDraftSendNowInput,
   SessionDraftSendNowResult,
   SessionDraftSetTimeInput,
+  SessionDraftSetTimeResult,
   SessionUnsent,
   SessionUnsentOpenInput,
   SessionUnsentOpenResult,
@@ -95,7 +96,7 @@ export class SessionDraftService extends Context.Service<
     readonly setTime: (
       input: SessionDraftSetTimeInput,
       sender: DraftSender,
-    ) => Effect.Effect<SessionDraft, SessionDraftError>;
+    ) => Effect.Effect<SessionDraftSetTimeResult, SessionDraftError>;
     /** Sends it as if typed now: it waits behind a running turn. */
     readonly sendNow: (
       input: SessionDraftSendNowInput,
@@ -573,7 +574,7 @@ const make = Effect.gen(function* () {
       if (claim === undefined) claims.delete(id);
       else claims.set(id, { claim, revision: updated.revision });
       yield* notifyChanged;
-      return toDraft(updated);
+      return { ...toDraft(updated), ...(claim === undefined ? {} : { claim }) };
     },
     (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
   );
