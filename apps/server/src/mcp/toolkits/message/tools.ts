@@ -60,11 +60,11 @@ const CONTEXT_MAX_LENGTH = 8_000;
 
 /** What the agent reads once its card is up. */
 export const ASK_USER_SHOWING =
-  "The card is showing. Go on; your assumption stays one until they answer. Don't wait or ask again.";
+  "The card is showing. Go on. Until they answer, say wherever it comes up that you assumed it. Don't wait or ask again.";
 
 const AskUserTool = Tool.make("ask_user", {
   description:
-    "Show the user a question card without waiting. Write it for someone who opens it the next morning and remembers nothing: `context` says what this is about, what you found, what each choice means and what happens without an answer. Put the pictures and tables they need there, never point at a message. Question: one or two sentences. Options: a few words. The answer comes later as a message that repeats the question. A dismissed card sends nothing, and that is not a yes. To wait for the answer, use your blocking question tool; without one, end your turn. Not for subagents: put the question in your result.",
+    "Show the user a question card without waiting. Write it for someone who opens it the next morning and remembers nothing: `context` says what this is about, what you found, what each choice means and what happens without an answer. Put the pictures and tables they need there, never point at a message. Question: one or two sentences. Options: a few words. The answer comes later as a message repeating the question. A dismissed card sends nothing, and that is not a yes. To wait for the answer, use your blocking question tool; without one, end your turn. Not for subagents: put the question in your result.",
   parameters: Schema.Struct({
     context: Schema.optional(cardText("context", CONTEXT_MAX_LENGTH)).annotate({
       description:
