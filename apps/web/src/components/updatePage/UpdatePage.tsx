@@ -19,8 +19,15 @@ import {
 
 import { useClientSettings, useLayoutMode } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import {
+  type AssistantTextSelector,
+  resolveAssistantCitationRange,
+} from "~/lib/assistantTextSelection";
+import { copyCitedText, copyReviewComment } from "~/lib/copyCitation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { cn } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { buildUpdateReviewComment } from "~/reviewCommentContext";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
 import { textDirection } from "~/textDirection";
@@ -36,7 +43,8 @@ import ChatMarkdown from "../ChatMarkdown";
 import { AssistantSelectionToolbar } from "../chat/AssistantSelectionToolbar";
 import { pageColumnsKey } from "../chat/chatColumnsStore";
 import { useFiguresAndUpdatesEnabled } from "../chat/figuresAndUpdatesEnabled";
-import { CardCiteContext } from "../chat/figureContexts";
+import { highlightCitedWords } from "../chat/citationHighlight";
+import { CardCiteContext, CopyFigureCitationContext } from "../chat/figureContexts";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { usePseudocodeEnabled } from "../chat/pseudocodeEnabled";
 import { usePageColumns } from "../pageColumns/usePageColumns";
@@ -65,6 +73,8 @@ import { useUpdatePageActions } from "./useUpdatePageActions";
 const TEXT_HEADING_LEVEL = 2;
 /** Above a section after a jump to it. */
 const JUMP_MARGIN_PX = 16;
+/** Above cited words, so a heading over them stays in sight. */
+const WORDS_MARGIN_PX = 96;
 
 const pageFlows = (content: HTMLElement) =>
   content.querySelectorAll(":scope > [data-columns-flow]");
@@ -113,7 +123,10 @@ export default function UpdatePage({
   const { canChange, setSettled } = useUpdatePageActions(threadRef);
   const appendToComposer = useAppendToComposer();
   const canQuote = useCanAppendToComposer();
-  const isChatHidden = use(DetachedComposerDraftContext) !== null;
+  const detachedDraft = use(DetachedComposerDraftContext);
+  const isChatHidden = detachedDraft !== null;
+  const draftTarget = detachedDraft ?? threadRef;
+  const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const timestampFormat = useClientSettings(dateTimeFormatOf);
   const now = Date.parse(`${useNowMinute(false)}:00Z`);
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
@@ -141,24 +154,44 @@ export default function UpdatePage({
   const asOf = page
     ? gt`As of ${{ time: formatDateTimeTimestamp(page.updatedAt, timestampFormat) }}`
     : "";
+  const sectionElements = () => [
+    ...(sectionsRef.current?.querySelectorAll<HTMLElement>("[data-update-section]") ?? []),
+  ];
   const jumpTo = (id: string) => {
-    const section = [...(sectionsRef.current?.children ?? [])].find(
-      (element) => element.getAttribute("data-update-section") === id,
-    );
+    const section = sectionElements().find((element) => element.dataset.updateSection === id);
     if (section) columns.controller.scrollToElement(section, JUMP_MARGIN_PX);
   };
-  const { askedSection, done } = useAskedSection(threadRef, pageId);
+  const showWords = (id: string | null, words: AssistantTextSelector) => {
+    const article = content?.querySelector<HTMLElement>("article");
+    const section = sectionElements().find((element) => element.dataset.updateSection === id);
+    if (!article) return;
+    // Words that stand on the page more than once can still stand once in their section.
+    const range =
+      resolveAssistantCitationRange(article, words) ??
+      (section && resolveAssistantCitationRange(section, words));
+    const place = range?.startContainer.parentElement ?? section ?? article;
+    columns.controller.scrollToElement(place, range ? WORDS_MARGIN_PX : JUMP_MARGIN_PX);
+    if (range) highlightCitedWords(article, range);
+    else
+      toastManager.add({
+        type: "warning",
+        title: gt`The quoted text has changed`,
+        description: gt`Showing where it stood. The saved quote is unchanged.`,
+      });
+  };
+  const { asked, done } = useAskedSection(threadRef, pageId);
   const isRead = page !== null && viewport !== null && (row?.revision ?? 0) <= page.revision;
-  const showAsked = useEffectEvent((id: string) => {
-    jumpTo(id);
+  const showAsked = useEffectEvent(() => {
+    if (asked?.words) showWords(asked.sectionId, asked.words);
+    else if (asked?.sectionId) jumpTo(asked.sectionId);
     done();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page, whose text has to be laid out first
   useEffect(() => {
-    if (!visible || !isRead || askedSection === null) return;
-    const frame = view.requestAnimationFrame(() => showAsked(askedSection));
+    if (!visible || !isRead || asked === null) return;
+    const frame = view.requestAnimationFrame(() => showAsked());
     return () => view.cancelAnimationFrame(frame);
-  }, [visible, isRead, askedSection, view]);
+  }, [visible, isRead, asked, view]);
   const showEarlier = (id: string, version: SessionUpdateVersion | null) => {
     setEarlier((shown) => ({ ...shown, [id]: version }));
     // Above the section the reader stands in: the new text goes under the same heading.
@@ -196,13 +229,40 @@ export default function UpdatePage({
     return <PageNotice>{gt`Opening the page…`}</PageNotice>;
   };
   const notice = readNotice();
-  const quote = ({ text, comment }: AssistantCitation) => {
-    const link = formatUpdateLink({ ...threadRef, pageId }, pageName);
-    const added = appendToComposer(updatePageQuote(link, text, comment), { focus: true }) ?? false;
-    if (!added) toastManager.add({ type: "error", title: gt`Unable to add to chat` });
-    else if (isChatHidden || besideChat === "covers")
+  const tellOfHiddenDraft = () => {
+    if (isChatHidden || besideChat === "covers")
       toastManager.add({ type: "success", title: gt`Added to this chat's draft` });
+  };
+  const figureQuote = ({ text, comment }: AssistantCitation) =>
+    updatePageQuote(formatUpdateLink({ ...threadRef, pageId }, pageName), text, comment);
+  const quoteFigure = (citation: AssistantCitation) => {
+    const added = appendToComposer(figureQuote(citation), { focus: true }) ?? false;
+    if (added) tellOfHiddenDraft();
+    else toastManager.add({ type: "error", title: gt`Unable to add to chat` });
     return added;
+  };
+  const citedWords = (selector: AssistantCitation, range: Range, updatedAt: string) => {
+    const shown = new Set(
+      sectionElements()
+        .filter((element) => range.intersectsNode(element))
+        .map((element) => element.dataset.updateSection),
+    );
+    return buildUpdateReviewComment({
+      id: randomUUID(),
+      link: { ...threadRef, pageId },
+      pageName,
+      selector,
+      sections: (page?.sections ?? [])
+        .filter(({ id }) => shown.has(id))
+        .map((section) => {
+          const { heading, writtenAt } = earlier[section.id] ?? {
+            heading: section.heading,
+            writtenAt: section.updatedAt,
+          };
+          return { id: section.id, heading, writtenAt };
+        }),
+      pageUpdatedAt: updatedAt,
+    });
   };
   const before = numbersBefore(
     page?.sections.map((section) => (earlier[section.id] ?? section).text) ?? [],
@@ -320,7 +380,24 @@ export default function UpdatePage({
               isWorking={false}
               threadRef={threadRef}
               floating={false}
-              {...(canQuote ? { onCite: quote } : {})}
+              onCopyCitation={(citation, options, range) =>
+                void copyReviewComment(
+                  citedWords(citation, range, page.updatedAt),
+                  threadRef,
+                  options,
+                )
+              }
+              {...(canQuote
+                ? {
+                    onCite: (citation, { range }) => {
+                      addReviewComment(draftTarget, citedWords(citation, range, page.updatedAt), {
+                        focus: true,
+                      });
+                      tellOfHiddenDraft();
+                      return true;
+                    },
+                  }
+                : {})}
             />
             <div
               ref={setContent}
@@ -452,15 +529,21 @@ export default function UpdatePage({
                             } as CSSProperties
                           }
                         >
-                          <CardCiteContext value={canQuote ? quote : null}>
-                            <ChatMarkdown
-                              text={text}
-                              cwd={cwd}
-                              threadRef={threadRef}
-                              previewMarkdownFences
-                              lineBreaks={shouldPreserveAssistantLineBreaks(text)}
-                              headingLevelOffset={TEXT_HEADING_LEVEL}
-                            />
+                          <CardCiteContext value={canQuote ? quoteFigure : null}>
+                            <CopyFigureCitationContext
+                              value={(citation, options) =>
+                                copyCitedText(figureQuote(citation), options)
+                              }
+                            >
+                              <ChatMarkdown
+                                text={text}
+                                cwd={cwd}
+                                threadRef={threadRef}
+                                previewMarkdownFences
+                                lineBreaks={shouldPreserveAssistantLineBreaks(text)}
+                                headingLevelOffset={TEXT_HEADING_LEVEL}
+                              />
+                            </CopyFigureCitationContext>
                           </CardCiteContext>
                         </div>
                       </section>

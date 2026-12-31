@@ -239,7 +239,7 @@ Agents can keep pages about the topics of a session, so that you don't have to s
 - **Updates** at the top of a chat lists its pages. The arrow at the left of a page shows its sections; click one to open the page there.
 - Drag a page to change the order, or use `Alt+Up` and `Alt+Down`. Right-click it to open it to the side, settle it, mark it unread, copy its link or delete it.
 - **Settle** puts a page away. It comes back when an agent changes it.
-- Select text on a page and right-click it to cite it in your message. A pasted link opens the page too, also in the Native layout.
+- Select text on a page and right-click it to cite it in your message. The label names the page and its section, and a click on it opens the page at those words. A pasted link opens the page too, also in the Native layout.
 
 ## Motion
 

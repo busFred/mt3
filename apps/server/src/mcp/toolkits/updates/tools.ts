@@ -1,3 +1,4 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { SESSION_UPDATE_NAME_MAX, SessionUpdateMark } from "@t3tools/contracts/sessionUpdates";
 import * as Schema from "effect/Schema";
@@ -70,11 +71,12 @@ const pageFacts = {
 const UpdateReadTool = Tool.make("t3_update_read", {
   ...shared,
   description:
-    "List this session's update pages, or read one. `asOf`: its last change, in UTC. `settled`: the user put the page away; a change opens it again.",
+    "List a session's update pages, or read one. `asOf`: its last change, in UTC. `settled`: the user put the page away; a change opens it again.",
   parameters: Schema.Struct({
     page: Schema.optional(Schema.String).annotate({
       description: "The page's name. Leave it out for the list.",
     }),
+    threadId: Schema.optional(ThreadId).annotate({ description: "Default: this session." }),
   }),
   success: Schema.Struct({
     pages: Schema.optional(Schema.Array(Schema.Struct(pageFacts))),

@@ -11,6 +11,7 @@ import {
   type KnownComposerContextRecord,
 } from "@t3tools/contracts/composerContext";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { parseUpdateCitationSectionId } from "@t3tools/shared/updateLinks";
 import { fileQuotePreview } from "@t3tools/client-runtime/user-message";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -68,6 +69,7 @@ import {
   skillPopoverDescription,
 } from "./SkillInlineText";
 import { preloadChunk, trackRequiredChunkLoad } from "../../lib/chunkReloadGuard";
+import { useUpdateCitation } from "../updatePage/useUpdateCitation";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { userMessageFileLabel } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -94,9 +96,58 @@ function FileQuoteCard(props: {
   const theme = useRenderedAppearance();
   const language = getFiletypeFromFileName(props.record.filePath);
   const { lines, code } = fileQuotePreview(props.record);
-  const isPdfText = /^pages? /.test(props.record.rangeLabel);
+  const opensPage = useUpdateCitation(props.record);
+  const isPlainText =
+    /^pages? /.test(props.record.rangeLabel) ||
+    parseUpdateCitationSectionId(props.record.sectionId) !== null;
   const plain = lines.map((line) => <span key={line.number}>{line.text}</span>);
 
+  const card = (
+    <>
+      <CitationCardTitle>{props.label}</CitationCardTitle>
+      <span
+        dir="ltr"
+        className={cn(
+          "mt-0.5 text-left font-mono text-xs",
+          isPlainText ? "block" : fileToolResultGridClassName,
+        )}
+      >
+        {isPlainText ? null : (
+          <span
+            aria-hidden
+            className={cn(fileToolResultLineNumberClassName, "whitespace-pre opacity-80")}
+          >
+            {lines.map((line) => line.number).join("\n")}
+          </span>
+        )}
+        <span className="min-w-0 opacity-90 saturate-65 *:block *:min-h-lh *:truncate *:whitespace-pre">
+          {code && language !== "text" ? (
+            <RenderErrorBoundary fallback={plain} resetKeys={[code, language, theme]}>
+              <Suspense fallback={plain}>
+                <HighlightedTokens code={code} language={language} theme={theme} />
+              </Suspense>
+            </RenderErrorBoundary>
+          ) : (
+            plain
+          )}
+        </span>
+      </span>
+    </>
+  );
+  const className = cn(citationCardClassName, "w-full cursor-pointer");
+  if (opensPage) {
+    return (
+      <button
+        type="button"
+        aria-label={gt`Open the cited page, ${{ label: props.label }}`}
+        data-markdown-copy={props.copyMarkdown}
+        className={className}
+        {...opensPage}
+      >
+        {card}
+      </button>
+    );
+  }
   return (
     <Popover>
       <PopoverTrigger
@@ -104,38 +155,9 @@ function FileQuoteCard(props: {
         data-markdown-copy={props.copyMarkdown}
         onPointerEnter={preloadUserMessageReviewCommentCard}
         onFocus={preloadUserMessageReviewCommentCard}
-        render={
-          <button type="button" className={cn(citationCardClassName, "w-full cursor-pointer")} />
-        }
+        render={<button type="button" className={className} />}
       >
-        <CitationCardTitle>{props.label}</CitationCardTitle>
-        <span
-          dir="ltr"
-          className={cn(
-            "mt-0.5 text-left font-mono text-xs",
-            isPdfText ? "block" : fileToolResultGridClassName,
-          )}
-        >
-          {isPdfText ? null : (
-            <span
-              aria-hidden
-              className={cn(fileToolResultLineNumberClassName, "whitespace-pre opacity-80")}
-            >
-              {lines.map((line) => line.number).join("\n")}
-            </span>
-          )}
-          <span className="min-w-0 opacity-90 saturate-65 *:block *:min-h-lh *:truncate *:whitespace-pre">
-            {code && language !== "text" ? (
-              <RenderErrorBoundary fallback={plain} resetKeys={[code, language, theme]}>
-                <Suspense fallback={plain}>
-                  <HighlightedTokens code={code} language={language} theme={theme} />
-                </Suspense>
-              </RenderErrorBoundary>
-            ) : (
-              plain
-            )}
-          </span>
-        </span>
+        {card}
       </PopoverTrigger>
       <PopoverPopup side="top" width="lg" padding="compact">
         <PopoverTitle className="sr-only">{props.title}</PopoverTitle>

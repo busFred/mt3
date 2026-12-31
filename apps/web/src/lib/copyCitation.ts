@@ -27,10 +27,10 @@ const proseHtml = (words: string) =>
 async function writeCitation(
   words: string,
   isProse: boolean,
-  fragment: ComposerContextClipboardFragment,
+  fragment: ComposerContextClipboardFragment | null,
   options: CopyCitationOptions | undefined,
 ): Promise<void> {
-  const encoded = encodeComposerContextFragment(fragment);
+  const encoded = fragment && encodeComposerContextFragment(fragment);
   try {
     const didCopy = await writeTextToClipboard(
       words,
@@ -93,3 +93,7 @@ export function copyReviewComment(
     options,
   );
 }
+
+/** Copies a citation that is text itself, such as a figure of an update page. */
+export const copyCitedText = (text: string, options?: CopyCitationOptions): Promise<void> =>
+  writeCitation(text, true, null, options);
