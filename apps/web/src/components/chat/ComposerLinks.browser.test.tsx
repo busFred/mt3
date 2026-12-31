@@ -200,6 +200,8 @@ it("turns the marked words into a link when an address is pasted over them", asy
   await mark("of it");
   await box.paste("https://o.example");
   expect(box.text()).toBe(first.replace("of it", "[of it](https://o.example)"));
+  // Tiptap gives the box the focus in the next frame.
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   await userEvent.keyboard("{Control>}z{/Control}");
   expect(box.text()).toBe(first);
   // Words that hold a link already are replaced, as before.
