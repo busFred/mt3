@@ -1,7 +1,7 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
-import { openEntryOnly, sessionEntries } from "./sessionEntries.logic";
+import { sessionEntries } from "./sessionEntries.logic";
 
 const session = (id: string, group?: string, machine = "here") => ({
   environmentId: EnvironmentId.make(machine),
@@ -31,13 +31,4 @@ it("lists a group once, where its first session stands, and keeps its place whil
     ["group", "first,second", ""],
     ["session", "alone", "alone"],
   ]);
-});
-
-it("keeps only the open session of a folded section, with its group", () => {
-  const entries = sessionEntries(threads, new Set());
-  expect(ids(openEntryOnly(entries, "there:second"))).toEqual([
-    ["group", "first,second", "second"],
-  ]);
-  expect(openEntryOnly(entries, "here:second")).toEqual([]);
-  expect(openEntryOnly(entries, null)).toEqual([]);
 });

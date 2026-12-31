@@ -31,7 +31,11 @@ import {
   SidebarDot,
   type SidebarStatusDot,
 } from "./SidebarStatusDot";
-import { sidebarHeadingClassName, sidebarProjectGroundClassName } from "./SidebarSectionLine";
+import {
+  SIDEBAR_HOLDS_OPEN_CLASS_NAME,
+  sidebarHeadingClassName,
+  sidebarProjectGroundClassName,
+} from "./SidebarSectionLine";
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
@@ -116,8 +120,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   draggedProject: SidebarProjectSnapshot | undefined;
   onDropProject: (group: SidebarProjectSnapshot) => void;
   sessionCount?: number | undefined;
-  /** Whether rows stand below it. Closed, it still lists the open session. */
+  /** Whether rows stand below it. */
   hasRows?: boolean | undefined;
+  /** Closed, with the open session inside. Only the VS Code-like layout says so. */
+  holdsOpen: boolean;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
@@ -189,7 +195,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       className={cn(
         "group/project-folder",
         sessions
-          ? sidebarHeadingClassName("project", props.hasRows === true)
+          ? cn(
+              sidebarHeadingClassName("project", props.hasRows === true),
+              props.holdsOpen && "sidebar-row-open-light-ink",
+            )
           : "relative mt-2 list-none first:mt-0",
       )}
     >
@@ -198,7 +207,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         className={cn(
           "pointer-events-none absolute inset-0",
           sessions
-            ? sidebarProjectGroundClassName(accentColor)
+            ? cn(
+                sidebarProjectGroundClassName(accentColor),
+                props.holdsOpen && SIDEBAR_HOLDS_OPEN_CLASS_NAME,
+              )
             : cn(
                 "rounded-(--control-radius)",
                 group.isScratch
@@ -226,6 +238,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             data-sidebar-row={rowId}
             data-project-folder={group.projectKey}
             aria-expanded={!collapsed}
+            aria-current={props.holdsOpen ? "true" : undefined}
             draggable={!!props.onDragProject}
             onDragStart={(event) => {
               event.dataTransfer.setData(PROJECT_DRAG_TYPE, "");
@@ -265,7 +278,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               );
             }}
             className={cn(
-              "relative flex w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
+              "relative flex w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 px-(--sidebar-row-content-inset) text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
+              !props.holdsOpen && "hover:bg-sidebar-row-hover",
               sessions
                 ? cn("h-7 gap-1.5 ps-1.5", rowDot ? "pe-11" : "pe-7")
                 : "h-8 rounded-(--control-radius)",

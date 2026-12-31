@@ -3,7 +3,7 @@ import { T, useGT } from "gt-react";
 import { ChevronDownIcon, CopyMinusIcon, CopyPlusIcon, FolderPlusIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { sidebarHeadingClassName } from "./SidebarSectionLine";
+import { SIDEBAR_HOLDS_OPEN_CLASS_NAME, sidebarHeadingClassName } from "./SidebarSectionLine";
 import { SidebarDot, type SidebarStatusDot } from "./SidebarStatusDot";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 import { useSessionsDot } from "./useSessionsDot";
@@ -15,6 +15,8 @@ export function SidebarProjectsHeading(props: {
   expanded: boolean;
   onToggle: () => void;
   hasRows: boolean;
+  /** Folded, with the open session inside. */
+  holdsOpen: boolean;
   /** Between the arrow and the name, as while the rows are folded away. */
   mark: ReactNode;
   onAddProject: () => void;
@@ -25,15 +27,25 @@ export function SidebarProjectsHeading(props: {
   const gt = useGT();
   const empty = props.count === 0;
   return (
-    <li className={cn(sidebarHeadingClassName("section", props.hasRows), "flex h-7.5 shrink-0")}>
+    <li
+      className={cn(
+        sidebarHeadingClassName("section", props.hasRows),
+        "flex h-7.5 shrink-0",
+        props.holdsOpen && SIDEBAR_HOLDS_OPEN_CLASS_NAME,
+      )}
+    >
       <h2 className="flex min-w-0 flex-1">
         <button
           type="button"
           data-sidebar-row="projects"
           aria-expanded={empty ? undefined : props.expanded}
+          aria-current={props.holdsOpen ? "true" : undefined}
           disabled={empty}
           onClick={props.onToggle}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 ps-1.5 text-start text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none"
+          className={cn(
+            "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 ps-1.5 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none",
+            !props.holdsOpen && "hover:bg-sidebar-row-hover",
+          )}
         >
           <ChevronDownIcon
             aria-hidden

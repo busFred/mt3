@@ -38,6 +38,7 @@ import {
   type useSessionShelfPreferences,
 } from "./sessionShelves";
 import {
+  SIDEBAR_HOLDS_OPEN_CLASS_NAME,
   sidebarHeadingClassName,
   sidebarProjectGroundClassName,
   SidebarProjectStrip,
@@ -71,8 +72,8 @@ export function SessionShelfBar(props: {
   preferences: Preferences;
   count: number | null;
   expanded: boolean;
-  /** Lists the children of a closed shelf too: the row of the open session. */
-  keepsRows?: boolean;
+  /** Closed, with the open session inside. */
+  holdsOpen?: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
@@ -85,9 +86,13 @@ export function SessionShelfBar(props: {
         data-sidebar-row={`shelf:${shelf}`}
         data-testid={`sidebar-${shelf}-shelf-toggle`}
         aria-expanded={expanded}
+        aria-current={props.holdsOpen ? "true" : undefined}
         onClick={props.onToggle}
         onContextMenu={preferences.onContextMenu}
-        className="flex h-[calc(1.75rem-1px)] shrink-0 cursor-pointer items-center gap-1.5 px-1.5 text-xs text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex h-[calc(1.75rem-1px)] shrink-0 cursor-pointer items-center gap-1.5 px-1.5 text-xs text-sidebar-foreground outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+          props.holdsOpen ? SIDEBAR_HOLDS_OPEN_CLASS_NAME : "hover:bg-sidebar-row-hover",
+        )}
       >
         <Icon aria-hidden className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-start">
@@ -104,7 +109,7 @@ export function SessionShelfBar(props: {
           )}
         />
       </button>
-      {expanded || props.keepsRows ? (
+      {expanded ? (
         <ul
           role="presentation"
           className="flex min-h-0 flex-col gap-px overflow-x-hidden overflow-y-auto overscroll-contain pb-px [overflow-anchor:none]"
@@ -126,6 +131,8 @@ function ShelfFolder(props: {
   shelf: SessionShelf;
   folder: Folder;
   preferences: Preferences;
+  /** Closed, with the open session inside. */
+  holdsOpen?: boolean;
   children: ReactNode;
 }) {
   const { rowId, group, collapsed, count } = props.folder;
@@ -135,6 +142,7 @@ function ShelfFolder(props: {
         className={cn(
           sidebarHeadingClassName("project", !collapsed),
           sidebarProjectGroundClassName(undefined),
+          props.holdsOpen && SIDEBAR_HOLDS_OPEN_CLASS_NAME,
         )}
       >
         <button
@@ -142,8 +150,12 @@ function ShelfFolder(props: {
           data-sidebar-row={rowId}
           data-sidebar-parent={`shelf:${props.shelf}`}
           aria-expanded={!collapsed}
+          aria-current={props.holdsOpen ? "true" : undefined}
           onClick={() => props.preferences.toggleFolder(rowId)}
-          className="flex h-6 w-full cursor-pointer items-center gap-1.5 px-1.5 text-xs outline-none hover:bg-sidebar-row-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          className={cn(
+            "flex h-6 w-full cursor-pointer items-center gap-1.5 px-1.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+            !props.holdsOpen && "hover:bg-sidebar-row-hover",
+          )}
         >
           <ChevronDownIcon
             aria-hidden
@@ -329,6 +341,8 @@ export function SidebarProjectShelf(props: {
   group: SidebarProjectSnapshot;
   color: ProjectIconColor | undefined;
   parentRow: string;
+  /** Closed, with the open session inside. */
+  holdsOpen: boolean;
   preferences: Preferences;
   onToggle: (line: ProjectShelf) => void;
   children: ReactNode;
@@ -345,9 +359,13 @@ export function SidebarProjectShelf(props: {
           data-sidebar-row={line.rowId}
           data-sidebar-parent={props.parentRow}
           aria-expanded={line.expanded}
+          aria-current={props.holdsOpen ? "true" : undefined}
           onClick={() => props.onToggle(line)}
           onContextMenu={preferences.onContextMenu}
-          className="flex h-7.5 w-full cursor-pointer items-center gap-1.5 ps-1.5 pe-2.5 pb-0.5 text-sm text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className={cn(
+            "flex h-7.5 w-full cursor-pointer items-center gap-1.5 ps-1.5 pe-2.5 pb-0.5 text-sm text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            props.holdsOpen ? SIDEBAR_HOLDS_OPEN_CLASS_NAME : "hover:bg-sidebar-row-hover",
+          )}
         >
           <ChevronDownIcon
             aria-hidden
@@ -500,6 +518,8 @@ export function SidebarSessionShelves(props: {
   archive: ArchiveScope;
   renderFolder: (folder: Folder, section: "settled" | "snoozed") => ReactNode;
   moreSettled: ReactNode;
+  /** The folded row around the open session, by its `data-sidebar-row`. */
+  foldedOpenRow: string | null;
   /** Lists only what no project of the list holds, so an empty shelf has no bar. */
   onlyFilled: boolean;
   /** A shelf above the others, in a workspace. */
@@ -515,7 +535,7 @@ export function SidebarSessionShelves(props: {
           preferences={preferences}
           count={working.count}
           expanded={working.expanded}
-          keepsRows={working.rows.length > 0}
+          holdsOpen={props.foldedOpenRow === "shelf:working"}
           onToggle={working.onToggle}
         >
           {working.rows}
@@ -533,6 +553,7 @@ export function SidebarSessionShelves(props: {
             preferences={preferences}
             count={section.count}
             expanded={section.expanded}
+            holdsOpen={props.foldedOpenRow === `shelf:${shelf}`}
             onToggle={section.onToggle}
           >
             {section.folders.map((folder) => (
@@ -540,6 +561,7 @@ export function SidebarSessionShelves(props: {
                 key={folder.rowId}
                 preferences={preferences}
                 folder={folder}
+                holdsOpen={props.foldedOpenRow === folder.rowId}
                 shelf={shelf}
               >
                 {props.renderFolder(folder, shelf)}

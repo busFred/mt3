@@ -16,8 +16,9 @@ import { useUpdatePageActions } from "../updatePage/useUpdatePageActions";
 import { useUpdatePageMenu } from "../updatePage/useUpdatePageMenu";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { useSidebar } from "../ui/sidebar";
+import { useIsClickedRow } from "./clickedRow";
 import { hidePinnedRowDrag, showPinnedRowDrag } from "./pinnedRowDrag";
-import { SIDEBAR_CHILD_ROW_CLASS_NAME, SIDEBAR_ROW_OPEN_CLASS_NAME } from "./SidebarSectionLine";
+import { SIDEBAR_CHILD_ROW_CLASS_NAME, sidebarOpenRowClassName } from "./SidebarSectionLine";
 import { SidebarRowTitle } from "./SidebarStatusDot";
 
 const ROW = "data-update-row";
@@ -92,6 +93,8 @@ export function SidebarUpdateRow({
   const active = useSyncExternalStore(subscribeChatPanes, () =>
     updatePageInFront(windowId, threadRef, row.id),
   );
+  const rowKey = `${groupKey}:${row.id}`;
+  const isClicked = useIsClickedRow(rowKey, active);
   // As a session's own row: a click shows a preview, Alt opens to the side, the others keep it.
   const open = (event: MouseEvent) => {
     if (event.type === "auxclick" && event.button !== 1) return;
@@ -104,7 +107,7 @@ export function SidebarUpdateRow({
     <div {...(onMove ? { [ROW]: row.id } : {})} className="data-[pin-lifted]:opacity-35">
       <button
         type="button"
-        data-sidebar-row={`${groupKey}:${row.id}`}
+        data-sidebar-row={rowKey}
         data-sidebar-parent={groupKey}
         aria-current={active ? "page" : undefined}
         aria-keyshortcuts={onMove ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
@@ -125,7 +128,7 @@ export function SidebarUpdateRow({
           }
           openContextMenuFromKeyboard(event);
         }}
-        className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, active && SIDEBAR_ROW_OPEN_CLASS_NAME)}
+        className={cn(SIDEBAR_CHILD_ROW_CLASS_NAME, active && sidebarOpenRowClassName(isClicked))}
       >
         <SidebarRowTitle end={row.mark ? <UpdateMark mark={row.mark} /> : null}>
           <span className={cn("block", row.mark && "font-semibold")} dir={textDirection(row.name)}>

@@ -628,8 +628,8 @@ git grep -nE 'rounded(-[a-z]+)?-\[[0-9.]+(rem|px|%)\]' -- 'apps/web/src/**/*.tsx
 
 **One list, in this order, each part under a thin bar with its count:** **Needs attention** (sessions
 that wait for the owner), **Drafts**, **Pinned**, **Groups**, the section **Workspaces**, then the
-heading **Projects** with its buttons, a band like the one of Workspaces. A click on a bar folds its part, remembered per device; folded, it still
-lists the open session and shows a dot while something waits. An empty part has no bar. Workspaces open and close
+heading **Projects** with its buttons, a band like the one of Workspaces. A click on a bar folds its part, remembered per device; folded, it
+lists nothing and shows a dot while something waits. An empty part has no bar. Workspaces open and close
 like a project, remembered per device; closed, the dot of the most urgent one stands beside the word. The
 section is not there where there are no workspaces to offer (a workspace's own window, a browser). Each
 waiting session is moved to the top, also a pinned one or one in a closed project, listed only there: in
@@ -755,16 +755,37 @@ grep -n 'await onNamed' apps/web/src/threadPopoutStore.ts
 grep -n 'bg-sidebar-section sidebar-divider-ink' apps/web/src/workspaces/WorkspaceList.tsx
 ```
 
-<!-- list: Session list | The open session is VS Code's blue with white text -->
+<!-- list: Session list | The open session is strong blue after a click on it in the list, and light blue otherwise -->
 
-**The open session's row is VS Code's blue with white text,** in every theme, and starts at the line it
-hangs on: the project's, or its section's inside another session, so the color shows the depth. An
-unfolded session has a line under it like any other row. Expect three lines:
+**"if i click on the empty area, instead of the strong blue highlighting, it could reduce it down to a lighter blue
+sort of thing unless i am actually having my mouse click the session" (2026-12-30, chosen from a mock-up).** A click
+on a session in the list, or Enter on it, makes its row VS Code's blue with white text, in every theme. The next
+click anywhere else, also in another window of the app, makes it light blue with the normal text and dots. A session
+opened by its tab, the search, a link or a shortcut is light blue from the start. The focus and the keyboard change
+nothing, since opening a session puts the focus into the message box, and neither does a right click on a row. A row
+that waits keeps its yellow or red with its outline. The color starts at the line the row hangs on, so it shows the
+depth, and an unfolded session has a line under it like any other row. A click renders only the rows that change
+color. Expect a passing test and three lines:
 
 ```bash
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t "strong blue by a click")
 grep -n 'sidebar-row-open: #3b61ba' apps/web/src/index.css
-grep -n 'SIDEBAR_ROW_OPEN_CLASS_NAME =' apps/web/src/components/sidebar/SidebarSectionLine.tsx
+grep -n 'sidebar-row-open-light: light-dark(#b7c4ee' apps/web/src/index.css
 grep -n '"pointer-events-none z-10 self-end border-b' apps/web/src/components/sidebar/SidebarSessionChildren.tsx
+```
+
+<!-- list: Session list | What is folded stays folded, and turns light blue while the open session is inside -->
+
+**"even with a tab opened, the group still collapse even if it is still open. same for projects and the rest of
+stuff" (2026-12-30, chosen from a mock-up).** A folded group, project, section or line (Working, Snoozed, Settled) no
+longer lists the open session below it, and opening a session inside leaves it folded. The outermost folded one turns
+light blue instead, never strong blue: only one row at a time has the color. So does a session that is folded around
+an open side chat, subagent or session of its sections, or the folded heading inside it. A session that waits
+still stands under Needs attention. The hidden session keeps its place in the order, so that settling it and the
+shortcuts for the next session go on from there. Expect passing tests:
+
+```bash
+(cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t "below what is folded|colors the folded headings|own place while its group is folded")
 ```
 
 <!-- list: Session list | ✓ Headings are darker, and a strip at the left shows what belongs to what; every level is indented the same -->
@@ -1568,9 +1589,8 @@ git grep -n 'look-terminal' -- apps/web/src/settingsWindow/pages/index.ts
 
 **The "Working" row stays off for the owner** (2026-12-27), through its setting `sidebarWorkingShelfEnabled`; never
 turn it on again for them. The app itself starts with it on. It is then a fixed row at the bottom of the list in the
-VS Code-like layout, never a heading inside the projects, where it scrolled away. It stays with a count of 0, and
-closed it still lists the open session. The rows' right-click menu turns it off, which puts its sessions back into
-their projects. Expect one line each:
+VS Code-like layout, never a heading inside the projects, where it scrolled away. It stays with a count of 0. The rows'
+right-click menu turns it off, which puts its sessions back into their projects. Expect one line each:
 
 ```bash
 grep -n 'shelf="working"' apps/web/src/components/sidebar/SidebarSessionShelves.tsx
@@ -2159,8 +2179,8 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'one thread in 
 <!-- list: Session list | Projects can be folded, so that the sessions have the room -->
 
 **2026-12-29: Projects can be folded** by the arrow of its heading, which shows how many there are. The
-order stays Workspaces, then Projects. Folded, the sessions have the room of the projects. The heading then
-shows the dot of the most urgent session inside. Opening a session inside opens Projects again. Kept per
+order stays Workspaces, then Projects. Folded, the sessions have the room of the projects, and the heading
+shows the dot of the most urgent session inside. It stays folded until the owner unfolds it. Kept per
 device. Expect a passing test:
 
 ```bash

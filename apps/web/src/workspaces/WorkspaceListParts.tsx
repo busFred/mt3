@@ -24,10 +24,12 @@ import { AwayProjectIcon } from "./WorkspaceDialog";
 export function HiddenShelf({
   workspaceId,
   threads,
+  openThreadKey,
   preferences,
 }: {
   readonly workspaceId: WorkspaceId;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly openThreadKey: string | null;
   readonly preferences: SessionShelfPreferences;
 }) {
   const gt = useGT();
@@ -40,6 +42,13 @@ export function HiddenShelf({
       preferences={preferences}
       count={threads.length}
       expanded={expanded}
+      holdsOpen={
+        !expanded &&
+        threads.some(
+          (thread) =>
+            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === openThreadKey,
+        )
+      }
       onToggle={() => setExpanded((value) => !value)}
     >
       {threads.map((thread) => {
