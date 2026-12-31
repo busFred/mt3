@@ -4024,11 +4024,12 @@ it("a draft opened for editing loses its time first and arrives whole after the 
       return Effect.fail(new SessionDraftError({ message: "It changed.", reason: "changed" }));
     draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
     publish();
-    return Effect.succeed(draft);
+    return Effect.succeed({ ...draft, claim: input.claim });
   });
   using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () => {
     calls.push("open");
     if (scheduledElsewhere) {
+      scheduledElsewhere = false;
       draft = { ...draft, sendAt: "2099-02-02T12:00:00.000Z", revision: draft.revision + 1 };
       publish();
     }
@@ -4075,7 +4076,7 @@ it("a draft opened for editing loses its time first and arrives whole after the 
       key,
       value,
     ) {
-      if (key.includes("taken-times")) throw new DOMException("full", "QuotaExceededError");
+      if (key.includes("kept-times")) throw new DOMException("full", "QuotaExceededError");
       setItem.call(this, key, value);
     });
     await userEvent.click(edit);
@@ -4091,23 +4092,58 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   openFails = false;
   scheduledElsewhere = true;
   await userEvent.click(edit);
-  await expect.element(page.getByText(/given a new time meanwhile/).first()).toBeVisible();
+  await expect
+    .element(page.getByText(/opened, changed or sent on another computer/).first())
+    .toBeVisible();
   const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
-  expect(calls).toEqual([["time", 3, null], "open"]);
+  expect(calls).toEqual([["time", 3, null], "open", "open"]);
   expect(box()?.images ?? []).toEqual([]);
 
   calls.length = 0;
-  scheduledElsewhere = false;
+  // Its time is off the list from here on. Storage that cannot grow must hold it after each write.
+  const { sendAt } = draft;
+  const long = "Words that are in the box already. ".repeat(20);
+  act(() => useComposerDraftStore.getState().setPrompt(threadRef, long));
+  const { setItem } = Storage.prototype;
+  const timeAfterWrites: boolean[] = [];
+  using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    this: Storage,
+    key,
+    value,
+  ) {
+    const before = this.getItem(key) ?? "";
+    if (before.includes("draft:") && value.length > before.length)
+      throw new DOMException("full", "QuotaExceededError");
+    setItem.call(this, key, value);
+    if (calls.length > 0)
+      timeAfterWrites.push(Object.values(localStorage).some((item) => item.includes(sendAt!)));
+  });
   await userEvent.click(edit);
   await vi.waitFor(() => expect(box()?.images).toHaveLength(1));
+  // As after a crash before that box was stored: the list has the draft, without its time.
+  const otherKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, other.id));
+  const kept = JSON.parse(localStorage.getItem("t3code:draft-kept-times:v2")!) as object;
+  const unstored = { sendAt, textBefore: null, isUnstored: true };
+  expect(Object.values(kept)).toEqual([unstored]);
+  localStorage.setItem(
+    "t3code:draft-kept-times:v2",
+    JSON.stringify({ ...kept, [otherKey]: unstored }),
+  );
   app.router.history.push(`/${ENVIRONMENT_ID}/${other.id}`);
   await expect.element(page.getByText("Answer 0 for draft-other.")).toBeVisible();
+  await expect.element(page.getByText("A draft lost its time").first()).toBeVisible();
   uploads.resolve();
-  await vi.waitFor(() => expect(calls).toHaveLength(3));
-  expect(calls).toEqual([["time", 5, null], "open", ["remove", 6]]);
+  await vi.waitFor(() => expect(calls).toHaveLength(4));
+  // The second one asks whether the draft is still the same once its files are here.
+  expect(calls).toEqual([["time", 5, null], "open", ["time", 6, null], ["remove", 7]]);
   expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
     box()?.images.map(({ id }) => id),
   );
+  expect(timeAfterWrites.length).toBeGreaterThan(2);
+  expect(timeAfterWrites).not.toContain(false);
+  expect(Object.values(JSON.parse(localStorage.getItem("t3code:draft-kept-times:v2")!))).toEqual([
+    { sendAt, textBefore: null },
+  ]);
 });
 
 it.each([
@@ -4164,7 +4200,7 @@ it.each([
       if (input.revision !== draft.revision) return changed;
       draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
       ({ claim } = input);
-      return isCut ? Effect.never : Effect.succeed(draft);
+      return isCut ? Effect.never : Effect.succeed({ ...draft, claim });
     }),
   );
   using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () =>
@@ -4231,7 +4267,7 @@ it.each([
       await expect.element(page.getByText("A draft lost its time").first()).toBeVisible();
     }
     await vi.waitFor(() =>
-      expect(localStorage.getItem("t3code:draft-taken-times:v1") ?? "{}").toBe("{}"),
+      expect(localStorage.getItem("t3code:draft-kept-times:v2") ?? "").not.toContain("draft:"),
     );
     expect(calls).not.toContain("give back");
     expect(draft.sendAt).toBe(lost === "request" && !isElsewhere ? sendAt : null);

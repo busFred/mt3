@@ -2,10 +2,10 @@ import {
   SESSION_DRAFTS_MAX,
   SESSION_PINS_MAX,
   SessionDraftError,
+  SessionDraftId,
 } from "@t3tools/contracts/sessionDrafts";
 import type {
   SessionDraft,
-  SessionDraftId,
   SessionDraftListResult,
   SessionDraftOpenInput,
   SessionDraftOpenResult,
@@ -15,6 +15,7 @@ import type {
   SessionDraftSendNowInput,
   SessionDraftSendNowResult,
   SessionDraftSetTimeInput,
+  SessionDraftSetTimeResult,
   SessionUnsent,
   SessionUnsentOpenInput,
   SessionUnsentOpenResult,
@@ -95,7 +96,7 @@ export class SessionDraftService extends Context.Service<
     readonly setTime: (
       input: SessionDraftSetTimeInput,
       sender: DraftSender,
-    ) => Effect.Effect<SessionDraft, SessionDraftError>;
+    ) => Effect.Effect<SessionDraftSetTimeResult, SessionDraftError>;
     /** Sends it as if typed now: it waits behind a running turn. */
     readonly sendNow: (
       input: SessionDraftSendNowInput,
@@ -573,13 +574,14 @@ const make = Effect.gen(function* () {
       if (claim === undefined) claims.delete(id);
       else claims.set(id, { claim, revision: updated.revision });
       yield* notifyChanged;
-      return toDraft(updated);
+      return { ...toDraft(updated), ...(claim === undefined ? {} : { claim }) };
     },
     (effect, input) => locks.withLock(input.threadId, effect.pipe(Effect.uninterruptible)),
   );
 
   const removeSent = (id: SessionDraftId) =>
     sql`DELETE FROM session_drafts WHERE draft_id = ${id}`.pipe(
+      Effect.tap(Effect.sync(() => claims.delete(id))),
       Effect.andThen(removeFolder(id)),
       Effect.andThen(notifyChanged),
       Effect.uninterruptible,
@@ -747,6 +749,7 @@ const make = Effect.gen(function* () {
       yield* sql`DELETE FROM session_pins WHERE thread_id = ${threadId}`.pipe(
         Effect.mapError((cause) => failed("Could not delete the session's pins.", cause)),
       );
+      for (const { id } of removed) claims.delete(SessionDraftId.make(id));
       if (removed.length + unsent.length === 0) return;
       yield* Effect.forEach([...removed, ...unsent], ({ id }) => removeFolder(id), {
         discard: true,

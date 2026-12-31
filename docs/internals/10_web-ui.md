@@ -130,16 +130,20 @@ everything, so a failure can leave a message in two places, never in none:
 
 - Saving clears the box only if nothing in it changed since. If the answer got lost, the same text goes
   out again under the same id, which the server answers with the draft it has.
-- The pencil takes the draft's time off first, so it is not sent while its files move. It then fills the
-  box, waits until this computer stores the files, and removes the draft with the revision it opened. The
-  time waits in browser storage until the box is empty, and goes back on the draft if opening it fails.
-- Until the box has the text, [`draftTakenTimes.ts`](../../apps/web/src/components/chat/draftTakenTimes.ts)
-  notes the time in browser storage; without room for that note the time stays on. After a cut or a
-  restart `DraftTimesCoordinator` asks the server for the draft. A lock per draft keeps a second tab from
-  doing that while the box fills.
-- A revision does not say who took a time off, so the pencil claims each draft with an id of its own, also
-  one without a time. The time goes back only while the server still names that id; it is in the server's
-  memory, bound to the revision. Otherwise, or when the time has passed, it stays off and a message says so.
+- The pencil follows one rule, in [`draftOpening.ts`](../../packages/shared/src/draftOpening.ts). The text
+  goes into a box only right after the server confirmed that this opening is still the last change. The
+  time goes back only if the server still names the opening that took it and the text is in no box. A time
+  never goes away without a message.
+- So it claims the draft with an id of its own, which takes the time off, also from a draft without one. A
+  revision does not say who took a time off. The claim is in the server's memory, bound to the revision;
+  an older server knows none, so there a message says that the time is gone.
+- Once the files are here it claims again, because fetching them takes time in which another computer can
+  open the draft. Then it fills the box, waits until this computer stores it, and removes the draft.
+- The time is always in one entry of the browser storage: by draft until the box has the text, by session
+  after that. It moves in one write that never needs more room. Without room for the first note the time
+  stays on. `DraftTimesCoordinator` settles notes after a cut or a restart, one tab at a time.
+- `SessionDraftOrders.test.ts` runs two computers through every order of these events against the real
+  service. Change the rule there and in `draftOpening.ts`, not at a caller.
 - `/fork`, `/side`, `/btw` and `/usage-limits` act in the app, so they are refused here: the server would
   send them to the agent as text.
 - Ctrl+S has one owner, `useComposerStash`. It asks `saveOrShowDrafts` first and stashes on this computer

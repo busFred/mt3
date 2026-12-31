@@ -115,6 +115,13 @@ export const SessionDraftSetTimeInput = Schema.Struct({
 });
 export type SessionDraftSetTimeInput = typeof SessionDraftSetTimeInput.Type;
 
+export const SessionDraftSetTimeResult = Schema.Struct({
+  ...SessionDraft.fields,
+  /** The one it was asked to keep. A server that knows no claims leaves it out. */
+  claim: Schema.optionalKey(Schema.String),
+});
+export type SessionDraftSetTimeResult = typeof SessionDraftSetTimeResult.Type;
+
 export const SessionDraftSendNowInput = Schema.Struct(seenDraft);
 export type SessionDraftSendNowInput = typeof SessionDraftSendNowInput.Type;
 
