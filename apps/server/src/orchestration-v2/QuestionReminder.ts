@@ -18,7 +18,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 export const QUESTION_REMINDER_TEXT =
-  "Your reply asks the user something, and nobody is told about it. Ask it with a question card: blocking if you cannot go on, otherwise `ask_user` with the context they need. If it is no question to the user, or you were told never to ask the user, end the turn without changing anything.";
+  "Your reply asks the user something, and nobody is told about it. Ask it with a question card: one that waits if you cannot go on, otherwise `ask_user` with the context they need. Have you no card that waits, show `ask_user` and stop there. If it is no question to the user, or you were told never to ask the user, ignore this reminder: change nothing because of it, and end the turn unless another message here needs work.";
 
 const MESSAGE_PREFIX = "message:question-reminder:";
 const reminderMessageId = (runId: RunId) => MessageId.make(`${MESSAGE_PREFIX}${runId}`);

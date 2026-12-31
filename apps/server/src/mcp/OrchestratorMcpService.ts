@@ -394,7 +394,7 @@ const gateFileNote = (watched: string | null) =>
     : `T3 Code stops it if ${watched} changes. The agent can later change any other file it runs, without asking again.`;
 
 const gateScriptRefusals = {
-  declined: "The user declined this gate script. Nothing was saved. Do not ask again.",
+  declined: "This gate script was not approved. Nothing was saved. Do not ask again.",
   unconfirmed:
     "T3 Code has no approval from the user for this gate script. Nothing was saved. Call again to ask.",
   unavailable: `Only an agent in Full access may set or move a gate script by itself, and T3 Code cannot ask the user for this caller. Nothing was saved. ${GATE_SCRIPT_IN_SETTINGS}`,
@@ -3110,7 +3110,7 @@ const make = Effect.gen(function* () {
       if (!fullAccess && approved !== state) {
         return yield* new GateScriptUnapproved({
           state,
-          message: `Let the scheduled task ${quoted(input.title)} run this gate script before each timed run? It runs on this computer in ${quoted(place.folder)}, outside the agent's sandbox and without asking again. The run starts only if it exits 0. ${gateFileNote(place.digest == null ? null : gateFile(script))}\n\n${script}`,
+          message: `Let the scheduled task ${quoted(input.title)} run this gate script before each timed run? It runs on this computer in ${quoted(place.folder)}, outside the agent's sandbox and without asking again. The run starts if it exits 0. It also starts when the script could not run, or took over 60 seconds, for the fourth time in a row. ${gateFileNote(place.digest == null ? null : gateFile(script))}\n\n${script}`,
         });
       }
       return yield* scheduledTasks.upsert({ ...input, gateScript: script }, gate);
@@ -4883,7 +4883,7 @@ const make = Effect.gen(function* () {
         ...(isRunHeldForLater(result.run) && result.run.heldUntil !== undefined
           ? {
               heldUntil: DateTime.formatIso(result.run.heldUntil),
-              note: "Held until `heldUntil`, or until something else wakes the thread. Lost if the thread is archived first. Do not wait for it.",
+              note: "Held until `heldUntil`, or until something else wakes the thread. Lost if the thread is archived first, or settled if you sent it as `later`. Do not wait for it.",
             }
           : {}),
       } satisfies OrchestratorMcpThreadSendResult;
