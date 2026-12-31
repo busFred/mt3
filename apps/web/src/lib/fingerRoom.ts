@@ -32,7 +32,10 @@ export function trackFingerRoom(): () => void {
     const laptop = await bridge?.isInLaptopPosition?.().catch(() => null);
     // Windows says "no laptop" on a desktop computer too, so that counts only where it ever said yes.
     const folds = readLocalStorageValue(FOLDS_STORAGE_KEY, false, Schema.Boolean);
-    if (laptop && !folds) writeLocalStorageValue(FOLDS_STORAGE_KEY, true, false, Schema.Boolean);
+    if (laptop && !folds)
+      writeLocalStorageValue(FOLDS_STORAGE_KEY, true, false, Schema.Boolean, {
+        keepRejected: true,
+      });
     show(!laptop && (coarse.matches || (folds && laptop === false)));
   };
   const checkSettled = () => {
