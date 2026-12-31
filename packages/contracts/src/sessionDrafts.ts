@@ -100,6 +100,8 @@ export const SessionDraftOpenResult = Schema.Struct({
   text: Schema.String,
   context: Schema.optionalKey(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),
+  /** Of the last opening for editing. Absent after any other change and after a server start. */
+  claim: Schema.optionalKey(Schema.String),
 });
 export type SessionDraftOpenResult = typeof SessionDraftOpenResult.Type;
 
@@ -108,6 +110,8 @@ const seenDraft = { threadId: ThreadId, id: SessionDraftId, revision: PositiveIn
 export const SessionDraftSetTimeInput = Schema.Struct({
   ...seenDraft,
   sendAt: Schema.NullOr(IsoDateTime),
+  /** Sent without a time by an app that opens the draft for editing, with a new id each time. */
+  claim: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type SessionDraftSetTimeInput = typeof SessionDraftSetTimeInput.Type;
 

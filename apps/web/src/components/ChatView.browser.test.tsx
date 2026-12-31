@@ -4067,6 +4067,21 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   (document.activeElement as HTMLElement).blur();
   await expect.element(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
   const edit = page.getByRole("button", { name: "Edit draft" });
+  {
+    const { setItem } = Storage.prototype;
+    using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key.includes("taken-times")) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    });
+    await userEvent.click(edit);
+    await expect.element(page.getByText(/no room to note the time/).first()).toBeVisible();
+    expect(calls).toEqual([]);
+  }
+
   await userEvent.click(edit);
   await expect.element(page.getByText("The disk is full.").first()).toBeVisible();
   expect(calls).toEqual([["time", 1, null], "open", ["time", 2, "2099-01-01T12:00:00.000Z"]]);
@@ -4097,17 +4112,25 @@ it("a draft opened for editing loses its time first and arrives whole after the 
 it.each([
   { cut: "the answer to taking its time away", lost: "answer" },
   { cut: "that answer, and the app is closed before the connection is back", lost: "answer" },
+  { cut: "that answer, and another computer opens it meanwhile", lost: "answer" },
   { cut: "the request to take its time away", lost: "request" },
+  { cut: "that request, and another computer takes its time off", lost: "request" },
   { cut: "its text, with its time away", lost: "open" },
   { cut: "that answer, and its time passes meanwhile", lost: "answer" },
   { cut: "the answer to removing it, with its text in the box", lost: "remove" },
-])("a timed draft opened for editing when the connection loses $cut", async ({ cut, lost }) => {
+  { cut: "that answer for a draft without a time", lost: "remove" },
+])("a draft opened for editing when the connection loses $cut", async ({ cut, lost }) => {
   await page.viewport(1400, 900);
   const id = `draft-cut-${lost}-${cut.length}`;
   const thread = threadWithHistory(id, 1);
   using _environment = installFakeEnvironment([thread], { sessionDrafts: true });
   const isPast = cut.includes("passes");
-  const sendAt = isPast ? "2020-01-01T12:00:00.000Z" : "2099-01-01T12:00:00.000Z";
+  const isElsewhere = cut.includes("another computer");
+  const sendAt = cut.includes("without a time")
+    ? null
+    : isPast
+      ? "2020-01-01T12:00:00.000Z"
+      : "2099-01-01T12:00:00.000Z";
   let draft: SessionDraft = {
     id: SessionDraftId.make(id),
     preview: "Goes out later",
@@ -4118,6 +4141,7 @@ it.each([
     revision: 1,
     createdAt: "2026-03-17T19:12:28.000Z",
   };
+  let claim: string | undefined;
   const calls: string[] = [];
   const lastCall = lost === "remove" || lost === "open" ? lost : "take";
   const changed = Effect.fail(new SessionDraftError({ message: "It changed.", reason: "changed" }));
@@ -4138,6 +4162,7 @@ it.each([
       if (isCut && lost === "request") return Effect.never;
       if (input.revision !== draft.revision) return changed;
       draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
+      ({ claim } = input);
       return isCut ? Effect.never : Effect.succeed(draft);
     }),
   );
@@ -4146,7 +4171,12 @@ it.each([
       calls.push("open");
       return lost === "open" && calls.length === 2
         ? Effect.never
-        : Effect.succeed({ draft, text: "Goes out later", attachments: [] });
+        : Effect.succeed({
+            draft,
+            text: "Goes out later",
+            attachments: [],
+            ...(claim === undefined ? {} : { claim }),
+          });
     }),
   );
   using _remove = answerRpc(WS_METHODS.sessionDraftsRemove, () =>
@@ -4168,6 +4198,11 @@ it.each([
     await expect.element(page.getByText(`Answer 0 for ${id}.`)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Edit draft" }));
     await vi.waitFor(() => expect(calls.at(-1)).toBe(lastCall));
+    if (lost !== "request") expect(claim).toBeTruthy();
+    if (isElsewhere) {
+      draft = { ...draft, sendAt: null, revision: draft.revision + 1 };
+      claim = lost === "answer" ? "other-computer" : undefined;
+    }
     dropConnection()[Symbol.dispose]();
     if (cut.includes("closed")) {
       // Nothing is on screen any more that could say it.
@@ -4185,20 +4220,20 @@ it.each([
   }
 
   async function settles() {
-    if ((lost === "answer" || lost === "open") && !isPast) {
+    if ((lost === "answer" || lost === "open") && !isPast && !isElsewhere) {
       await reconnected(() => expect(draft.sendAt).toBe(sendAt));
       expect(calls.filter((call) => call === "give back")).toHaveLength(1);
       return;
     }
     await reconnected(() => expect(connections).toBeGreaterThan(1));
-    if (isPast) {
+    if (isPast || isElsewhere) {
       await expect.element(page.getByText("A draft lost its time").first()).toBeVisible();
     }
     await vi.waitFor(() =>
       expect(localStorage.getItem("t3code:draft-taken-times:v1") ?? "{}").toBe("{}"),
     );
     expect(calls).not.toContain("give back");
-    expect(draft.sendAt).toBe(lost === "request" ? sendAt : null);
+    expect(draft.sendAt).toBe(lost === "request" && !isElsewhere ? sendAt : null);
     if (lost === "remove") {
       const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
       const box = useComposerDraftStore.getState().getComposerDraft(target);

@@ -233,6 +233,9 @@ const make = Effect.gen(function* () {
     Effect.asVoid,
   );
 
+  /** Who opened a draft for editing. It counts only while the draft has the same revision. */
+  const claims = new Map<SessionDraftId, { readonly claim: string; readonly revision: number }>();
+
   const draftsDir = path.join(stateDir, "drafts");
   const folderOf = (id: string) => path.join(draftsDir, id);
   const removeFolder = (id: string) =>
@@ -445,7 +448,12 @@ const make = Effect.gen(function* () {
     function* ({ threadId, id }) {
       const row = yield* read(threadId, id);
       if (row === undefined || row.sendingAt !== null) return yield* changedElsewhere();
-      return { draft: toDraft(row), ...(yield* withFreshUploads(row, row.id)) };
+      const claimed = claims.get(id);
+      return {
+        draft: toDraft(row),
+        ...(yield* withFreshUploads(row, row.id)),
+        ...(claimed?.revision === row.revision ? { claim: claimed.claim } : {}),
+      };
     },
     (effect, input) => locks.withLock(input.threadId, effect),
   );
@@ -459,6 +467,7 @@ const make = Effect.gen(function* () {
         RETURNING draft_id
       `.pipe(Effect.mapError((cause) => failed("Could not remove the draft.", cause)));
       if (removed.length === 0) return yield* changedElsewhere();
+      claims.delete(id);
       yield* removeFolder(id);
       yield* notifyChanged;
       return { id };
@@ -548,17 +557,21 @@ const make = Effect.gen(function* () {
   const setTime: SessionDraftService["Service"]["setTime"] = Effect.fn(
     "SessionDraftService.setTime",
   )(
-    function* ({ threadId, id, revision, ...input }, sender) {
+    function* ({ threadId, id, revision, claim, ...input }, sender) {
       const sendAt = yield* parseSendAt(input.sendAt);
       const row = yield* read(threadId, id);
       if (row === undefined) return yield* changedElsewhere();
       if (sendAt !== null) yield* refuseSignOut(row, sender);
+      // Opening it for editing is no answer to why it did not go out.
+      const error = claim === undefined ? null : row.error;
       const [updated] = yield* sql<ListRow>`
-        UPDATE session_drafts SET send_at = ${sendAt}, error = NULL, revision = revision + 1
+        UPDATE session_drafts SET send_at = ${sendAt}, error = ${error}, revision = revision + 1
         WHERE draft_id = ${id} AND revision = ${revision} AND sending_at IS NULL
         RETURNING ${listColumns}
       `.pipe(Effect.mapError((cause) => failed("Could not save the draft's time.", cause)));
       if (updated === undefined) return yield* changedElsewhere();
+      if (claim === undefined) claims.delete(id);
+      else claims.set(id, { claim, revision: updated.revision });
       yield* notifyChanged;
       return toDraft(updated);
     },

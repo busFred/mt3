@@ -134,9 +134,12 @@ everything, so a failure can leave a message in two places, never in none:
   box, waits until this computer stores the files, and removes the draft with the revision it opened. The
   time waits in browser storage until the box is empty, and goes back on the draft if opening it fails.
 - Until the box has the text, [`draftTakenTimes.ts`](../../apps/web/src/components/chat/draftTakenTimes.ts)
-  notes the time in browser storage. After a cut or a restart `DraftTimesCoordinator` asks the server for
-  the draft and puts the time back only on the revision without it. A lock per draft keeps a second tab
-  from doing that while the box fills. A time that passed meanwhile stays off, and a message says so.
+  notes the time in browser storage; without room for that note the time stays on. After a cut or a
+  restart `DraftTimesCoordinator` asks the server for the draft. A lock per draft keeps a second tab from
+  doing that while the box fills.
+- A revision does not say who took a time off, so the pencil claims each draft with an id of its own, also
+  one without a time. The time goes back only while the server still names that id; it is in the server's
+  memory, bound to the revision. Otherwise, or when the time has passed, it stays off and a message says so.
 - `/fork`, `/side`, `/btw` and `/usage-limits` act in the app, so they are refused here: the server would
   send them to the agent as text.
 - Ctrl+S has one owner, `useComposerStash`. It asks `saveOrShowDrafts` first and stashes on this computer
