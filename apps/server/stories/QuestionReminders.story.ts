@@ -56,7 +56,13 @@ describe("Spec: A question needs a card", () => {
       const thread = Thread.ref(`remind-card-${card}`);
       return Story.make({ ...REMINDS, name: `remind-card-${card}` })(
         Story.runningTurn(thread, "check it"),
-        Story.emit(Provider.userInputRequest(thread, { id: "ask", responseMode: "message" })),
+        Story.emit(
+          Provider.userInputRequest(thread, {
+            id: "ask",
+            responseMode: "message",
+            question: "Merge it now?",
+          }),
+        ),
         ...(card === "open"
           ? [
               ...endsWith(thread, "I go on meanwhile."),
@@ -69,6 +75,24 @@ describe("Spec: A question needs a card", () => {
       );
     },
   );
+
+  it.effect("sends the agent back for a second question that is not on the card", () => {
+    const thread = Thread.ref("remind-second");
+    return Story.make({ ...REMINDS, name: "remind-second" })(
+      Story.runningTurn(thread, "check it"),
+      Story.emit(
+        Provider.userInputRequest(thread, {
+          id: "ask",
+          responseMode: "message",
+          question: "Merge it now?",
+        }),
+      ),
+      ...endsWith(thread, "The merge waits for your card.\n\nShould I delete the old branch?"),
+      Story.turnStarts(thread, REMINDER),
+      ...endsWith(thread, "The card is above.\n\nShould I delete the old branch?"),
+      Story.runs(thread, ["completed", "completed"]),
+    );
+  });
 
   it.effect("never sends back a subagent", () => {
     const parent = Thread.ref("remind-parent");
