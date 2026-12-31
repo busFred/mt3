@@ -21,10 +21,18 @@ const NO_ROWS: readonly string[] = [];
 function moveInto(slot: HTMLElement, element: HTMLElement) {
   if (element.parentElement === slot) return;
   if ("moveBefore" in slot && element.isConnected && slot.isConnected) {
+    // The browser scrolls to a focused button that it moves, wherever the reader is by then.
+    const places: Array<readonly [Element, number, number]> = [];
+    if (element.contains(element.ownerDocument.activeElement))
+      for (let node = slot.parentElement; node; node = node.parentElement)
+        places.push([node, node.scrollLeft, node.scrollTop]);
     (slot as HTMLElement & { moveBefore: (node: Node, child: Node | null) => void }).moveBefore(
       element,
       null,
     );
+    for (const [node, left, top] of places)
+      if (node.scrollLeft !== left || node.scrollTop !== top)
+        node.scrollTo({ left, top, behavior: "instant" });
   } else slot.append(element);
 }
 
