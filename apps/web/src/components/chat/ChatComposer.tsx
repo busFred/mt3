@@ -4360,6 +4360,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return { start: cursor, end: cursor };
   };
 
+  const importPasteBesideBox = (paste: PastedComposerClipboard) => {
+    // As in the editor: what was there before the paste, or on its way, does not leave with its undo.
+    const before = new Set<string>([
+      ...composerContextRecords.keys(),
+      ...collectInlineContextIds(promptRef.current),
+    ]);
+    const imported = importPastedComposerText(paste, importContextFragment);
+    return { ...imported, pictureIds: imported.pictureIds.filter((id) => !before.has(id)) };
+  };
+
   const insertComposerText = (
     text: string,
     /** A number is an expanded prompt offset. */
@@ -4381,7 +4391,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return false;
     }
     if (options?.clipboardPaste) {
-      const imported = importPastedComposerText(options.clipboardPaste, importContextFragment);
+      const imported = importPasteBesideBox(options.clipboardPaste);
       text = imported.text;
       composerEditorRef.current?.notePictures(imported.pictureIds, true);
     }
@@ -4936,10 +4946,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (!canStorePastedSecrets) return false;
     setPendingKeys((current) => appendPendingKeys(current, paste.secrets), attachmentTargetKey);
-    const { text: remaining, pictureIds } = importPastedComposerText(
-      { ...clipboard, text: paste.text },
-      importContextFragment,
-    );
+    const { text: remaining, pictureIds } = importPasteBesideBox({
+      ...clipboard,
+      text: paste.text,
+    });
     const replaces = selection && (remaining || selection.start !== selection.end);
     const fillsCode =
       !replaces && remaining && composerEditorRef.current?.pasteAtCodeBlockEnd(remaining);
@@ -5526,7 +5536,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (routed.handled) return true;
     const paste = routed.paste;
     if (paste.text === "" && paste.context?.records.length) {
-      const { pictureIds } = importPastedComposerText(paste, importContextFragment);
+      const { pictureIds } = importPasteBesideBox(paste);
       composerEditorRef.current?.notePictures(pictureIds, false);
       focusComposer();
       return true;

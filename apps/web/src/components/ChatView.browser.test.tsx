@@ -48,10 +48,13 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
+import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
-  formatComposerContextReference,
   PICTURE_WORDS_MAX_CHARS,
+  formatComposerContextReference,
+  replaceComposerContextReferences,
+  toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { formatUpdateLink } from "@t3tools/shared/updateLinks";
 import type * as Context from "effect/Context";
@@ -199,7 +202,7 @@ function acceptAttachmentUploads(): Disposable {
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
 /** Holds every call to `method` until `release`, then ends it with `end`, until disposed. */
-class LaunchRefused extends Schema.TaggedError<LaunchRefused>()("LaunchRefused", {}) {}
+class RequestRefused extends Schema.TaggedError<RequestRefused>()("RequestRefused", {}) {}
 
 function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
   let release = () => {};
@@ -308,7 +311,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
   );
   using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
     ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(new LaunchRefused()),
+    Effect.fail(new RequestRefused()),
   );
   const draftId = DraftId.make("draft-git-status-pending");
   useComposerDraftStore
@@ -517,7 +520,7 @@ it.each(["image only", "text with an image"] as const)(
     // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
     using launch = holdRpc(
       ORCHESTRATION_V2_WS_METHODS.launchThread,
-      Effect.fail(new LaunchRefused()),
+      Effect.fail(new RequestRefused()),
     );
     await using _app = await openApp(`/draft/${draftId}`);
     using _uploads = acceptAttachmentUploads();
@@ -5435,4 +5438,235 @@ it("keeps the tab of a side chat that is archived with its parent", async () => 
   await expect.element(page.getByRole("button", { name: "Unarchive" })).toBeVisible();
   await expect.element(page.getByText(`Answer 0 for ${side.id}.`)).toBeVisible();
   expect(JSON.stringify(useChatPaneStore.getState().layout.root)).toContain(side.id);
+});
+
+const video = (name: string) => new File([name], name, { type: "video/mp4" });
+
+/** The message box of a session, its text with each attachment as `<name>`, and cut and paste. */
+function messageBoxOf(thread: FakeThread, environmentId = ENVIRONMENT_ID) {
+  const box = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  const draft = () =>
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(environmentId, thread.id));
+  const send = (type: "cut" | "paste", clipboardData: DataTransfer) =>
+    box
+      .element()
+      .dispatchEvent(new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }));
+  return {
+    box,
+    draft,
+    /** What the draft holds, where a name counts only with the bytes behind it. */
+    content: () => {
+      const held = new Map(
+        [...(draft()?.images ?? []), ...(draft()?.files ?? [])].map((attachment) => [
+          toKindScopedComposerContextId(attachment.type, attachment.id) as string,
+          attachment.file?.name,
+        ]),
+      );
+      const text = replaceComposerContextReferences(draft()?.prompt ?? "", ({ contextId, label }) =>
+        held.get(contextId) === undefined ? `<no ${label}>` : `<${held.get(contextId)}>`,
+      );
+      return { text: text.trim(), attachments: held.size };
+    },
+    write: async (parts: ReadonlyArray<string | File>) => {
+      await userEvent.click(box);
+      for (const part of parts) {
+        if (typeof part === "string") {
+          await insertText(part);
+          continue;
+        }
+        dropFiles(box.element(), [part]);
+        await vi.waitFor(() => expect(draft()?.prompt).toContain(part.name));
+      }
+    },
+    cut: async () => {
+      const clipboard = new DataTransfer();
+      await userEvent.click(box);
+      await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+      send("cut", clipboard);
+      await vi.waitFor(() => expect(draft()?.prompt ?? "").toBe(""));
+      return clipboard;
+    },
+    paste: async (clipboard: DataTransfer) => {
+      await userEvent.click(box);
+      send("paste", clipboard);
+    },
+  };
+}
+
+// Counts on through the file, as the app remembers what it asked about an id.
+let differentUploads = 0;
+/** As `acceptAttachmentUploads`, with an id of its own for each upload, as a server gives them. */
+function acceptDifferentUploads(): Disposable {
+  const all = acceptAttachmentUploads();
+  const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
+    Effect.sync(() => {
+      differentUploads += 1;
+      return { attachmentId: `own-${differentUploads}`, relativeUrl: "/upload", expiresAt: 0 };
+    }),
+  );
+  return {
+    [Symbol.dispose]: () => {
+      mint[Symbol.dispose]();
+      all[Symbol.dispose]();
+    },
+  };
+}
+
+it.each([
+  { what: "a file", files: () => [pdf("one.pdf")], elsewhere: false },
+  { what: "a video", files: () => [video("two.mp4")], elsewhere: false },
+  { what: "a picture", files: async () => [await pictureFile("three.png", 4)], elsewhere: false },
+  {
+    what: "all three",
+    files: async () => [pdf("one.pdf"), video("two.mp4"), await pictureFile("three.png", 4)],
+    elsewhere: false,
+  },
+  {
+    what: "all three for another computer",
+    files: async () => [pdf("one.pdf"), video("two.mp4"), await pictureFile("three.png", 4)],
+    elsewhere: true,
+  },
+])("text cut with $what arrives whole in another session", async ({ what, files, elsewhere }) => {
+  const id = what.replaceAll(" ", "-");
+  const [source, target] = ["source", "target"].map((name) =>
+    threadWithHistory(`${name}-${id}`, 1),
+  ) as [FakeThread, FakeThread];
+  const other = EnvironmentId.make("environment-render-paste");
+  const targetRef = scopeThreadRef(elsewhere ? other : ENVIRONMENT_ID, target.id);
+  const start = `${quoteOf(scopeThreadRef(ENVIRONMENT_ID, source.id))} says [docs](https://docs.test/a) and @notes.md, compare `;
+  useComposerDraftStore.getState().setPrompt(scopeThreadRef(ENVIRONMENT_ID, source.id), start);
+  await using app = await openChats([source, target]);
+  await using stack = new AsyncDisposableStack();
+  if (elsewhere) stack.use(await connectMachine(other, "Other"));
+  using _uploads = acceptDifferentUploads();
+
+  const attached = await files();
+  const parts = attached.flatMap((file, index) => [file, [" then ", " with ", " more "][index]!]);
+  const from = messageBoxOf(source);
+  await from.write([...parts, "and tell me more"]);
+  const holds = (box: typeof from, text: string, attachments: number) =>
+    vi.waitFor(() => expect(box.content()).toEqual({ text, attachments }), SLOW_MACHINE);
+  await vi.waitFor(() => expect(from.content().attachments).toBe(attached.length), SLOW_MACHINE);
+  const { text } = from.content();
+  expect(text.replace(/\s+/gu, " ")).toBe(
+    [start, ...parts, "and tell me more"]
+      .map((part) => (typeof part === "string" ? part : `<${part.name}>`))
+      .join("")
+      .replace(/\s+/gu, " "),
+  );
+  const clipboard = await from.cut();
+  // What the first session does next takes nothing away from what was cut.
+  await insertText("Go on");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(from.draft()?.prompt ?? "").toBe(""));
+
+  await app.router.navigate({ to: `/${targetRef.environmentId}/${target.id}` });
+  const to = messageBoxOf(target, targetRef.environmentId);
+  await to.paste(clipboard);
+  await holds(to, text, attached.length);
+  await undo();
+  await holds(to, "", 0);
+  await redo();
+  await holds(to, text, attached.length);
+  await undo();
+  await holds(to, "", 0);
+  await to.paste(clipboard);
+  await to.paste(clipboard);
+  await holds(to, text + text, attached.length);
+  await undo();
+  await holds(to, text, attached.length);
+  await userEvent.keyboard("{ControlOrMeta>}{End}{/ControlOrMeta}{Enter}");
+  await vi.waitFor(
+    () =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({
+          type: "message.dispatch",
+          threadId: target.id,
+          attachments: expect.toSatisfy(
+            (sent: ReadonlyArray<{ readonly name: string }>) =>
+              sent
+                .map(({ name }) => name)
+                .toSorted()
+                .join() ===
+              attached
+                .map(({ name }) => name)
+                .toSorted()
+                .join(),
+          ),
+        }),
+      ),
+    SLOW_MACHINE,
+  );
+
+  await app.show(source, "pinned");
+  await from.paste(clipboard);
+  await holds(from, text, attached.length);
+});
+
+it("undoing a paste beside the box keeps the picture of the paste before it", async () => {
+  const [source, target] = ["source-beside", "target-beside"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread];
+  await using app = await openChats([source, target]);
+  using _uploads = acceptDifferentUploads();
+  const from = messageBoxOf(source);
+  await from.write(["Compare ", await pictureFile("three.png", 4), " today"]);
+  await vi.waitFor(() => expect(from.content().attachments).toBe(1), SLOW_MACHINE);
+  const { text } = from.content();
+  const clipboard = await from.cut();
+
+  await app.show(target, "pinned");
+  const to = messageBoxOf(target);
+  const pasteBeside = () => {
+    to.box.element().blur();
+    document.body.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }),
+    );
+  };
+  const holds = (held: string, attachments: number) =>
+    vi.waitFor(() => expect(to.content()).toEqual({ text: held, attachments }), SLOW_MACHINE);
+  pasteBeside();
+  await holds(text, 1);
+  await userEvent.click(to.box);
+  await undo();
+  await holds("", 0);
+  await to.paste(clipboard);
+  await holds(text, 1);
+  pasteBeside();
+  await vi.waitFor(() => expect(to.content().text.split("<three.png>")).toHaveLength(3));
+  await userEvent.click(to.box);
+  await undo();
+  await holds(text, 1);
+});
+
+it("pastes all words when their attachments are gone, and says so", async () => {
+  const [source, target] = ["source-gone", "target-gone"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread];
+  await using app = await openChats([source, target]);
+  using _uploads = acceptDifferentUploads();
+  const from = messageBoxOf(source);
+  await from.write([
+    "Compare ",
+    pdf("one.pdf"),
+    " with ",
+    await pictureFile("three.png", 4),
+    " today",
+  ]);
+  await vi.waitFor(() => expect(from.content().attachments).toBe(2), SLOW_MACHINE);
+  const { text } = from.content();
+  const clipboard = await from.cut();
+  // As after a restart: only the server could still have them.
+  rememberCopiedComposerAttachments(ENVIRONMENT_ID, new Map());
+  using _gone = answerRpc(WS_METHODS.assetsCreateUrl, () => Effect.fail(new RequestRefused()));
+
+  await app.show(target, "pinned");
+  const to = messageBoxOf(target);
+  await to.paste(clipboard);
+  for (const name of ["one.pdf", "three.png"])
+    await expect.element(page.getByText(`Couldn't bring ${name} into this message`)).toBeVisible();
+  expect(to.content()).toEqual({
+    text: text.replaceAll("<", "<no "),
+    attachments: 0,
+  });
 });

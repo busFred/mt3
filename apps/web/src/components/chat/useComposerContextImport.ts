@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/attachments";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import type { RefObject } from "react";
+import { type RefObject, useRef } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -95,6 +95,11 @@ const isUnreachable = Schema.is(
   Schema.Union([ConnectionTransientError, ConnectionBlockedError, EnvironmentRpcUnavailableError]),
 );
 
+/** The attachment each imported file came from, so that another paste of it finds the draft's own. */
+const importedFrom = new WeakMap<File, string>();
+const attachmentSource = (environmentId: EnvironmentId, attachmentId: string) =>
+  JSON.stringify([environmentId, attachmentId]);
+
 async function downloadAttachmentBlob(url: string): Promise<Blob | null> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
@@ -123,7 +128,11 @@ export function useComposerContextImport(input: {
   readonly pendingThreadImportsRef: RefObject<Map<string, number>>;
   readonly addComposerFilesToDraft: (
     files: ComposerFileAttachment[],
-    options?: { readonly allowDuplicates?: boolean; readonly addition?: AttachmentAddition },
+    options?: {
+      readonly allowDuplicates?: boolean;
+      readonly addition?: AttachmentAddition;
+      readonly appendReference?: boolean;
+    },
   ) => {
     readonly committedIds: ReadonlyArray<string>;
   };
@@ -172,6 +181,8 @@ export function useComposerContextImport(input: {
   const loadThreadTranscript = useAtomCommand(orchestrationEnvironment.threadTranscript, {
     reportFailure: false,
   });
+  /** The ids of attachments that are on their way, by the draft and what they come from. */
+  const arriving = useRef(new Map<string, string>());
   const countReservedAttachments = () => {
     const questionRequest = pendingUserInputs[0];
     const otherQuestionKeys =
@@ -262,6 +273,7 @@ export function useComposerContextImport(input: {
       file = new File([blob], record.name, { type: record.mimeType || blob.type });
       if (record.kind === "image") await readComposerImageBytes(file);
     }
+    importedFrom.set(file, attachmentSource(sourceEnvironmentId, record.attachmentId));
     const stagedImage: ComposerImageAttachment | null =
       record.kind === "image"
         ? {
@@ -385,7 +397,8 @@ export function useComposerContextImport(input: {
     } else {
       const { committedIds } = addComposerFilesToDraft(
         [{ type: "file", id: localId, ...metadata, file }],
-        { allowDuplicates: heldDifferentBytes, addition },
+        // A paste puts its labels in with its text. One added here would redraw the box under it.
+        { allowDuplicates: heldDifferentBytes, addition, appendReference: false },
       );
       if (!committedIds.includes(localId))
         fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
@@ -620,14 +633,29 @@ export function useComposerContextImport(input: {
             rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, held.id));
             break;
           }
-          const localId = dependentAttachmentLocalIds.get(record.contextId) ?? randomUUID();
+          const dependentId = dependentAttachmentLocalIds.get(record.contextId);
+          const isNamed = dependentId === undefined && !unnamed.has(record.contextId);
+          const source = attachmentSource(sourceEnvironmentId, record.attachmentId);
+          const arrivingKey = `${attachmentTargetKey}\n${source}`;
+          // Pointing a label at the one that is there later would be an undo step of its own.
+          const present = isNamed
+            ? (arriving.current.get(arrivingKey) ??
+              getComposerDraft(attachmentDraftTarget)?.[
+                record.kind === "image" ? "images" : "files"
+              ].find(({ file }) => file !== null && importedFrom.get(file) === source)?.id)
+            : undefined;
+          const localId = present ?? dependentId ?? randomUUID();
           rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, localId));
+          if (present !== undefined) break;
+          if (isNamed) arriving.current.set(arrivingKey, localId);
           void importAttachmentRecord(
             record,
             localId,
             sourceEnvironmentId,
             unnamed.has(record.contextId),
-          );
+          ).finally(() => {
+            if (arriving.current.get(arrivingKey) === localId) arriving.current.delete(arrivingKey);
+          });
           break;
         }
         default:
