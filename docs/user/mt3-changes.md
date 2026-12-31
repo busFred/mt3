@@ -21,6 +21,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - No agent icons in the rows, so titles have the room
 - ✓ A session opens only with its arrow or "Expand all", and stays as you left it after a restart
 - A hint never covers the thing it explains
+- Different projects with the same name have different colors
 - ✓ A hidden list slides out over the chat when the mouse rests on its strip
 - Every project has its own color
 - A "Working" row at the bottom, which can be turned off
@@ -40,7 +41,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 ## Tabs and windows
 
 - Tabs are in the title bar; the search belongs to the window
-- Settling a session closes its tab
+- Settling or archiving a session closes its tab, unless you switch that off
 - Pull requests and issues are tabs
 - Tabs have the colors of your VS Code theme
 - Pages reach the window's right edge on Windows
@@ -55,6 +56,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - A tab or session dragged to the large blue field in the center opens in a new window
 - Only the top row of a window moves it
 - ✓ No tab disappears, also not in a small window
+- The two layouts are called Native and VS Code-like
 - Closing a pulled-out window asks what becomes of its tabs
 - A session's title bar has the same gray as the row above the message box
 - A session that waits stays in the row of tabs as a small icon, when its tab is closed or the session list is hidden
@@ -116,6 +118,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Undo brings a picture and its label back together
 - The comment on a quote can hold pictures and files too
 - ✓ Typed text is never lost, also when a question comes in
+- You choose which attachments go along when you cut or delete text
 - Alt+Enter sends and closes the tab
 - Each tab has its own height of the box
 - The buttons of the message box never overlap; in a narrow window the icons stay longest
@@ -147,6 +150,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 
 ## Questions from agents
 
+- A side chat tells you at once when the main session has a fact wrong
 - An agent never asks without a question card
 - A card explains itself, also the next morning
 - A card is never closed by accident, and can still be answered later

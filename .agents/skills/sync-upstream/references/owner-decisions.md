@@ -338,10 +338,12 @@ git grep -nE 'createPortal\(tabBar, titleBar\)|hasSearch \? <SearchButton' -- ap
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat'
 ```
 
-<!-- list: Tabs and windows | Settling a session closes its tab -->
+<!-- list: Tabs and windows | Settling or archiving a session closes its tab, unless you switch that off -->
 
-**Settling a session closes its tab** (`closeTabOnSettle`, on), snoozing keeps it (`closeTabOnSnooze`, off), and
-archiving always closes it, without opening a new session. Only the user's own action does this, never an automatic
+**"when i settle a thread, auto close the tab; i guess similar for snoozed, setle, and archvie; snoozed default off, the
+rest two default on"** (2026-12-27). A switch each: `closeTabOnSettle` and `closeTabOnArchive` on, `closeTabOnSnooze` off;
+none opens a new session. The tab of an archived session that stays can be read and has **Unarchive** in place of the
+message box; it also stays when somebody else archived the session. Only the user's own action does this, never an automatic
 one or an agent's. Undo brings the tab back. Expect three lines:
 
 ```bash
@@ -953,6 +955,16 @@ grep -n 'isQuitting: ' apps/desktop/src/preload.ts
 grep -n 'resumeShownTab' apps/web/src/routes/_chat.index.tsx
 ```
 
+<!-- list: Questions from agents | A side chat tells you at once when the main session has a fact wrong -->
+
+**"If it finds that the main thread has a fact wrong, it asks you right away."** (the agent's sentence, answered "yes",
+2026-12-23), and it asks on a card about decisions and corrections to report. Never without either. The text is in
+`makeSideChatContext`; after a change to it run the `side-chats` cases of `evals/mcp-tool-use`. Expect one line:
+
+```bash
+grep -c 'has a fact wrong, ask the user right away' apps/server/src/orchestration-v2/ContextHandoffService.ts
+```
+
 <!-- list: Chat | Side chats can be settled or become a session -->
 
 **Side chats** (settle, turn into a session), **sections by label, question cards that don't block,
@@ -995,7 +1007,8 @@ vp test run apps/server/stories/HeldResults.story.ts apps/server/stories/JoinedW
 <!-- list: Questions from agents | An agent never asks without a question card -->
 
 **No question without a card:** an agent whose reply asks the user something, with no card for it, is
-sent back once, in the write that ends the turn, so the thread is never announced as finished twice.
+sent back once, in the write that ends the turn, so the thread is never announced as finished twice. A card
+for another question does not count: the words of the question must stand on one (`unaskedQuestion.ts`).
 Never for subagents, and never twice for one turn. Expect one `succeed(true)` and passing tests:
 
 ```bash
@@ -1385,7 +1398,8 @@ grep -ciE 'clear|remove|MenuItemDetail' apps/web/src/components/chat/SendQueueTo
 queue, in the VS Code-like layout. The arrow right of Send, Ctrl+S and the command palette save the
 message, now or with a time; "Send at" has one box for date and time that also works by typing. Ctrl+S in
 an empty box opens the bar. The pencil takes a draft off the list, with its time, until Ctrl+S puts it
-back, so a half-corrected text never goes out. It goes out as an ordinary message behind a running turn,
+back, so a half-corrected text never goes out. When the connection breaks in that moment, the draft gets its time back at the next
+connection, and a message says so if the time has passed (`draftTakenTimes.ts`). It goes out as an ordinary message behind a running turn,
 with the model the session has then. A failed save leaves the message box as it was; one that could not
 go out stays, in red, without its time. **No agent sees a draft or can make one,** on purpose. A new
 session without a first message, a server without `sessionDrafts` and the other layouts keep the list of
@@ -1397,6 +1411,35 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'could not be s
 vp test run apps/server/src/sessionDrafts/SessionDraftService.test.ts
 vp test run apps/server/src/mcp/toolkits/core.test.ts -t 'before it is sent'
 grep -n '<SendOptions' apps/web/src/components/chat/ChatComposer.tsx
+```
+
+<!-- list: Message box | You choose which attachments go along when you cut or delete text -->
+
+**"perhaps this is also soemthing that gets a configurable in settings for each of the type of attachement that could be
+leftover after cut and dleete"** (2026-12-27). One switch for all and one each for named pictures, other pictures, files,
+videos and links (`composerCutTakes…`), all on. What stays keeps its chip in the text; pictures stay above the box.
+Deleting one attachment alone always works. Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerLinks.browser.test.tsx
+```
+
+<!-- list: Session list | Different projects with the same name have different colors -->
+
+**"unique project colors"** (design of 2026-12-24). A project's color hangs on its name. Of different projects with one name
+the oldest keeps it, and each other one gets the free color least like the others, by its repository or folder. One
+project on several computers has one color, and a color set by hand wins. Expect passing tests:
+
+```bash
+vp test run apps/web/src/projectIdentity.test.ts
+```
+
+<!-- list: Tabs and windows | The two layouts are called Native and VS Code-like -->
+
+**"layout has native and vscode-like instead of classic and agents."** (2026-12-14). Expect both names:
+
+```bash
+grep -nE 'label: gt`(Native|VS Code-like)`' apps/web/src/settingsWindow/pages/AdvancedExperiments.tsx
 ```
 
 <!-- list: Queue, drafts and waiting | What you typed and did not send is on your other computers too -->
@@ -1486,6 +1529,8 @@ vp test run apps/web/src/projectIdentity.test.ts
 **Message columns** stay when a chat gets narrow, and the columns button changes only its own tab.
 A column has at least 40 characters (`LOWEST_CHAT_MIN_LINE_WIDTH`): below that a chat shows one column
 fewer at a time, and they come back by themselves. The number the owner asked for is never overwritten.
+"Shortest line" and "When narrow" can differ per tab too, in the small window of the columns button: "customization like
+that shoul dbe able to get overriden in a window like this" (2026-12-23).
 Expect `"keep"` and `"tab"` as the defaults, and passing tests:
 
 ```bash
@@ -1567,7 +1612,10 @@ vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t 'k
 **A picture or diagram shows larger while the pointer rests on it** (0.7 s): in the chat, question cards,
 queued messages and the message box, small ones too: those grow above their real size, up to 3 times and
 480 px on the longer side. Only when that shows nothing larger does nothing open. It never fades or moves
-the chat, and nothing opens on touch or over a page, whose button to open it large is always visible.
+the chat, and nothing opens on touch. **"similarly for other elements such as an interactive embedded webview"**
+(2026-12-25): a page in the chat grows the same way, up to 1144 px wide, and is the same live page, so it never
+reloads or loses what was typed. Not while somebody works in it: after a click, a key or scrolling it stays small until
+the mouse has left it. Its button to open it large is always visible.
 Expect two lines, then every file that shows such a picture:
 
 ```bash
@@ -1690,11 +1738,13 @@ vp test run apps/web/src/components/ProviderUpdateLaunchNotification.logic.test.
 <!-- list: Settings, usage and sound | "Needs you" and "finished" have their own sounds -->
 
 **Notifications:** "needs you" and "finishes" each have their own alert, sound and volume. The bus bell
-rings for "needs you" unless the user chose otherwise. Expect both sounds and passing tests:
+rings for "needs you" unless the user chose otherwise. Each keeps a sound file of the user's own; the one file
+of versions up to rev.15 stays for both until each has another. Expect both sounds and passing tests:
 
 ```bash
 git ls-files 'apps/web/src/assets/notification-*.mp3' | grep -cE 'bus-bell|meow'
 vp test run apps/web/src/notificationSettings.test.ts apps/web/src/lib/soundLevels.test.ts
+vp test run apps/web/src/ownNotificationSound.browser.test.ts
 ```
 
 <!-- list: Settings, usage and sound | Shortcuts are those of VS Code, and your own come first -->
