@@ -1231,13 +1231,17 @@ export const DesktopCopyFileInputSchema = Schema.Struct({
 export type DesktopCopyFileInput = typeof DesktopCopyFileInputSchema.Type;
 
 export const DesktopRemoteFolderInputSchema = Schema.Struct({
-  /** As `ssh` takes it: a host name, an address or an alias of this computer. */
-  host: Schema.String,
+  /** As `ssh` takes it: a host name, an address or an alias of this computer. Absent without SSH. */
+  host: Schema.optionalKey(Schema.String),
   username: Schema.optionalKey(Schema.String),
   port: Schema.optionalKey(Schema.Number),
   path: Schema.String,
   /** Opens the folder the file is in. */
   isFile: Schema.Boolean,
+  /** The folder as T3 Code there hands it out (WebDAV). Given, it is opened without SSH. */
+  webAddress: Schema.optionalKey(Schema.String),
+  /** `webAddress` follows when SSH is silent, so its port gets one second to answer. */
+  hasOtherWay: Schema.optionalKey(Schema.Boolean),
 });
 export type DesktopRemoteFolderInput = typeof DesktopRemoteFolderInputSchema.Type;
 
@@ -1270,7 +1274,7 @@ export const DesktopVsCodeThemeSchema = Schema.Struct({
 });
 export type DesktopVsCodeTheme = typeof DesktopVsCodeThemeSchema.Type;
 
-/** `refused`: the host, user or path has something no address may have. */
+/** `refused`: the host, user, path or address has something no address may have. */
 export const DesktopRemoteFolderResultSchema = Schema.Literals([
   "opened",
   "no-answer",

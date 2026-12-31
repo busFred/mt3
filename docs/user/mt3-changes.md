@@ -176,7 +176,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - One list of machines; only you decide which are yours
 - Only you send skills to your machines
 - One switch keeps your skills the same on every machine
-- A folder of another machine opens in your file manager
+- A folder of another machine opens in your file manager, also without SSH there
 - "Set up this computer" does the setup by your click
 - mt3 can start when you sign in
 - Long lists use the height of the window

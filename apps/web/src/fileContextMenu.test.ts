@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
     environment: { platform: { os: "linux" } },
   },
   remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
+  handsOutFolders: false,
   openInEditor: vi.fn(async () => ({ _tag: "Success" })),
   openRemoteEditorUrl: vi.fn(async (_url: string) => true),
   openRemoteFolder: vi.fn(async (_path: string, _isFile: boolean) => undefined),
@@ -41,7 +42,7 @@ vi.mock(import("./remoteOpen"), async (original) => ({
 
 vi.mock("./remoteFolder", () => ({
   useRemoteFolder: () =>
-    state.remoteOpen.state.mode === "remote-links"
+    state.remoteOpen.state.mode === "remote-links" || state.handsOutFolders
       ? { open: state.openRemoteFolder, missing: "Needs WinSCP" }
       : null,
 }));
@@ -65,6 +66,20 @@ describe("useFileContextMenu", () => {
     await menu.activate("open", BASE_TARGET);
     await menu.activate("editor:vscode", BASE_TARGET);
     expect(state.openInEditor).not.toHaveBeenCalled();
+  });
+
+  it("opens the folder of a machine without SSH that hands it out itself", async () => {
+    state.remoteOpen = { state: { mode: "remote-unavailable" }, isResolved: true };
+    state.handsOutFolders = true;
+    state.openRemoteFolder.mockClear();
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+    state.handsOutFolders = false;
+
+    expect(menu.buildItems(BASE_TARGET)[0]?.children?.map(({ id }) => id)).toContain(
+      "editor:file-manager",
+    );
+    await menu.activate("editor:file-manager", BASE_TARGET);
+    expect(state.openRemoteFolder.mock.calls).toEqual([["/workspace/project/src/index.ts", true]]);
   });
 
   it("opens files over SSH remote links instead of on the server host", async () => {

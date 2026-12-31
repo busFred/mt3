@@ -157,7 +157,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   );
   const remoteFolder = useRemoteFolder(environmentId);
   const capabilities: FileContextMenuCapabilities = {
-    ...(remoteFolder && mode === "remote-links" ? { remoteFileManager: remoteFolder } : {}),
+    ...(remoteFolder && mode !== null ? { remoteFileManager: remoteFolder } : {}),
     revealLabel,
     canOpenDefault: isLocalExec && availableEditors.includes("file-manager"),
     editorIds: availableEditors,

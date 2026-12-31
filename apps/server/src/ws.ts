@@ -55,7 +55,11 @@ import {
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@t3tools/contracts/environment";
-import { type FilesystemBrowseFailure, FilesystemBrowseError } from "@t3tools/contracts/filesystem";
+import {
+  type FilesystemBrowseFailure,
+  FilesystemBrowseError,
+  FilesystemFolderAddressError,
+} from "@t3tools/contracts/filesystem";
 import {
   GitCommandError,
   type GitActionProgressEvent,
@@ -340,6 +344,7 @@ import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
+import * as FolderAddress from "./folders/FolderAddress.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -3542,6 +3547,7 @@ const layerWsRpc = (
         const projectStore = yield* ProjectStore.ProjectStoreV2;
         const projectService = yield* ProjectService.ProjectService;
         const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const folderAddress = yield* FolderAddress.FolderAddress;
         const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
         const worktrees = yield* WorktreeMcpService.WorktreeMcpService;
         const threadSearch = yield* ThreadSearch.ThreadSearch;
@@ -4978,6 +4984,15 @@ const layerWsRpc = (
             ),
           [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
           [WS_METHODS.filesystemGetMetadata]: (input) => workspaceFileSystem.getMetadata(input),
+          [WS_METHODS.filesystemCreateFolderAddress]: ({ path }) =>
+            // The folder's own requests are refused over a relay too, so its address would be useless.
+            directFileAttachments === undefined
+              ? new FilesystemFolderAddressError({
+                  message: "Folders open over a direct connection only.",
+                })
+              : folderAddress
+                  .issue(currentSessionId, path)
+                  .pipe(Effect.map((relativeUrl) => ({ relativeUrl }))),
           [WS_METHODS.filesystemBrowse]: (input) =>
             workspaceEntries.browse(input).pipe(
               Effect.mapError(

@@ -188,7 +188,8 @@ through `/api/preview/tunnel` on the environment's own origin:
 
 ## Folders of another machine in a file window
 
-[`RemoteFolder.ts`](../../apps/desktop/src/shell/RemoteFolder.ts) opens `sftp://` addresses. The traps:
+[`RemoteFolder.ts`](../../apps/desktop/src/shell/RemoteFolder.ts) opens `sftp://` addresses where SSH answers, and
+otherwise the address under which the server there hands the folder out. The traps of the first way:
 
 - `xdg-open`, `gio open` and Electron's `openExternal` fail on Linux for a host that is not mounted yet: they
   look for a program registered for `sftp`, and no file manager registers. So the default file manager is
@@ -198,6 +199,34 @@ through `/api/preview/tunnel` on the environment's own origin:
   cannot go through another host.
 - The port check runs once per click and is skipped for a way over another host, which it cannot test.
 - Agents cannot open file windows: not supported for any provider. It is a view for a person at the screen.
+
+The second way is WebDAV on the server's own port ([`folders/`](../../apps/server/src/folders)):
+
+- **The address is a key and lands in lists of recent files.** It is signed, names one folder and one session, and
+  every request asks whether that session still lives and holds `terminal:operate`. It has no end of its own, or
+  file windows would collect dead entries. Its requests are neither traced nor logged: `Destination` holds it too.
+- **The route answers before the CORS layer.** That layer's answer to `OPTIONS` has no `DAV` header, and GVfs then
+  says "Not a WebDAV enabled share". Pages of other sites get no permission from it, so browsers keep them out.
+- **Every name is found step by step and checked as the real path**, so links, 8.3 names and letter case are resolved
+  before the check. On Windows no link is followed: resolving one that leads to a share sends the user's sign-in there.
+- **Folders that hold the server's own files are not moved, copied or deleted**: in another place the check would
+  not know those files.
+- **A save goes to a `.<id>.t3-part` file beside the target, then replaces it by a rename.** The file is noted in
+  `folder-uploads` of the state directory before it exists, and the next start removes the noted ones and no others.
+- **On Windows too, though there a rename loses rights set by hand on that one file and its other streams** (such as
+  the mark "from the internet"). Accepted: the new file inherits the folder's rights, and a rename never mixes texts.
+- **All changes wait in one queue for the last check and the replacement.** The same file can be reached through
+  several opened folders, and a folder above it can be renamed, so a queue per file would let one save undo another.
+  A folder into which an upload runs is neither moved nor deleted.
+- **A file's version has the time of its last change (`ctime`)**: programs set the modification time back.
+- **A folder never replaces or merges with one that is there**, though WebDAV allows it: that deletes files.
+- **SSH comes first, and the address is asked for only when SSH is silent**, so a slow server never holds up SSH. SSH
+  gets one second then, because Windows' firewall drops the attempt silently.
+- **Not over a forward of our own SSH connection.** SSH answers there anyway, the local port changes, and after the
+  app ends another program could take the port and be sent the key. The server cannot tell such a forward from a
+  program on its own machine, so this is decided in [`remoteFolder.ts`](../../apps/web/src/remoteFolder.ts).
+- KDE calls WebDAV `webdav://`, GVfs `dav://` and WinSCP `http://`. The opened folder has a `displayname`, or the
+  file window would show the key as its title.
 
 ## Links and files in the computer's own browsers
 
