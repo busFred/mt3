@@ -1031,6 +1031,35 @@ git grep -n '<DismissQuestionButton' -- apps/web/src/components/chat
 grep -n 'questionReopen: true' apps/server/src/environment/ServerEnvironment.ts
 ```
 
+<!-- list: Questions from agents | An agent can take back its own card, and you see why -->
+
+**"i guess those are question card you never get a chance to cancel?"** (2026-12-30, about a card that was overtaken).
+`ask_user` takes a card back with `itemId` and `withdraw`, the reason; with new `questions` a new card takes its place in
+the same step. The chat then says "Withdrawn", the question and why, with **Answer after all** as on a dismissed card. For
+every list, count and the phones it is a dismissal (`withdrawnReason` on the card's item is all that is new), so older
+apps and servers go on. Who is first wins: an answer that came first stays and reaches the agent; one that comes after
+the withdrawal is refused, and the words stay with the question (on the phone in its message box). Expect passing tests:
+
+```bash
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'its agent took back|an answer that came first'
+vp test run apps/server/src/mcp/toolkits/core.test.ts -t "stores a card's context"
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'its agent took back')
+```
+
+<!-- list: Questions from agents | What an agent assumes never counts as your decision -->
+
+**"Yes, send it (Recommended)"** (2026-12-30, on the card about repairing the texts for agents, after two reviews). An
+open or dismissed card decides nothing: agents call their assumption that, in replies, update pages and handoffs, and a
+helper's too. A helper marks what it assumed, and its question is answered from the owner's words or goes to the owner.
+Each question of a card shows its own assumption. A thread read later says who answered a card. The rule stands once, in
+`T3_CODE_QUESTION_INSTRUCTIONS`; **"the part shiped wiht upstream t3code leave it as is unless it interferes with features
+in our fork"**. After a change to these texts, run the `questions` cases of `evals/mcp-tool-use`. Expect one line each:
+
+```bash
+grep -n 'Decided is only what the user said' packages/provider-core/src/server/orchestrationInstructions.ts
+grep -n 'as your assumption, not confirmed by the user' apps/server/src/mcp/delegatedTaskModes.ts
+```
+
 <!-- list: Questions from agents | A card has its own title bar -->
 
 **A question card has a title bar of its own** in the VS Code-like layout: darker than the bars above it

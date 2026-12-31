@@ -3269,19 +3269,17 @@ it("a question its agent took back leaves the message box and says why in the ch
   const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
   const thread = { ...history, runs: [run] };
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await loadVscodeLayout();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
   askQuestion(thread, "Color");
-  const fold = page.getByRole("button", { name: "Fold the question" });
-  await expect.element(fold).toBeVisible();
+  const option = page.getByRole("button", { name: /^Yes/ });
+  await expect.element(option).toBeVisible();
 
   askQuestion(thread, "Color", "The export was dropped.");
-  await expect
-    .element(page.getByText("The agent withdrew this question: The export was dropped."))
-    .toBeVisible();
-  expect(fold.query()).toBeNull();
-  act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
   await expect.element(page.getByText("Withdrawn", { exact: true })).toBeVisible();
   await expect.element(page.getByText("The export was dropped.")).toBeVisible();
+  expect(option.query()).toBeNull();
 });
 
 it("the icons of the message box never overlap, however narrow it is", async () => {

@@ -20,9 +20,9 @@ export interface T3CodeOrchestrationOptions {
 /** When an agent may stop for an answer; Muse gets it alone, without the orchestration sections. */
 export const T3_CODE_QUESTION_INSTRUCTIONS = `### Questions to the user
 
-Subagents: put questions in your result and skip the rest.
+Subagents: questions go in your result; skip the rest.
 
-If going on can't be undone, or is the user's to allow (delete, publish, spend), ask and wait. Otherwise call \`ask_user\`, which doesn't wait, and go on with an assumption. Until the user answers, call it your assumption, in replies, pages and handoffs too; likewise what a subagent assumed. When they answer, correct all that was built on it. Answer a subagent's question only from the user's words, else ask them. Never leave a question only in your reply.`;
+If going on can't be undone, or is the user's to allow (delete, publish, spend), ask and wait. Otherwise call \`ask_user\` and go on with an assumption. Decided is only what the user said. Call the rest an assumption, in replies, pages and handoffs too: yours until the user answers, and a subagent's guess. When they answer, correct all that was built on it. Withdraw a card once it is overtaken. Answer a subagent's question only from the user's words, else ask them. Never leave a question only in your reply.`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (

@@ -789,6 +789,7 @@ export const Thread = {
     requestId: string,
     question: Omit<OrchestrationV2UserInputQuestion, "id" | "header">,
     context?: ReadonlyArray<OrchestrationV2QuestionContextPart>,
+    replaces?: { readonly requestId: string; readonly reason: string },
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `user_input_request.record (${requestId})`,
@@ -807,6 +808,14 @@ export const Thread = {
         turnItemId: TurnItemId.make(`item:${requestId}`),
         questions: [{ ...question, id: "0", header: "Question" }],
         ...(context === undefined ? {} : { context }),
+        ...(replaces === undefined
+          ? {}
+          : {
+              replaces: {
+                turnItemId: TurnItemId.make(`item:${replaces.requestId}`),
+                reason: replaces.reason,
+              },
+            }),
       };
     }),
   }),

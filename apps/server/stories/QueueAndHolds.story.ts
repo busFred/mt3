@@ -614,12 +614,29 @@ describe("Spec: Queue and Holds", () => {
   it.effect("an answer that came first keeps its card, and its agent hears of it", () => {
     const story = Story.make({ name: "queue-withdrawn-late" });
     const t1 = Thread.ref("queue-withdrawn-late");
+    const color = { question: "Color?", options: [] };
+    const cards = (p: Parameters<Parameters<typeof Story.projection>[1]>[0]) =>
+      p.turnItems.flatMap((item) =>
+        item.type === "user_input_request"
+          ? [`${item.requestId}: ${item.withdrawnReason ?? item.status}`]
+          : [],
+      );
     return story(
       Story.runningTurn(t1, "first"),
-      Story.when(Thread.askWithoutWaiting(t1, "ask", { question: "Color?", options: [] })),
+      Story.when(Thread.askWithoutWaiting(t1, "old", color)),
+      Story.when(
+        Thread.askWithoutWaiting(t1, "ask", color, undefined, { requestId: "old", reason: "Why" }),
+      ),
+      Story.projection(t1, (p) => assert.deepEqual(cards(p), ["old: Why", "ask: waiting"])),
       Story.when(Thread.respond(t1, "ask", { answers: { "0": "Blue" }, afterTurn: true })),
       Story.when(Thread.withdrawQuestion(t1, "ask", "Overtaken.")),
       Story.rejected("OrchestratorDispatchError", /answered already/),
+      // Nor does a new card appear beside the answered one.
+      Story.when(
+        Thread.askWithoutWaiting(t1, "new", color, undefined, { requestId: "ask", reason: "Why" }),
+      ),
+      Story.rejected("OrchestratorDispatchError", /answered already/),
+      Story.projection(t1, (p) => assert.deepEqual(cards(p), ["old: Why", "ask: completed"])),
       Story.emit(Provider.turnCompleted(t1)),
       Story.turnStarts(t1, /^Blue/),
     );
