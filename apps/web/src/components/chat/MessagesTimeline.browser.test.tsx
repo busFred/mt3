@@ -3416,6 +3416,16 @@ it("keeps a page whole in one column and running, wherever the seam between two 
   expect(await frameAt(-80, false)).toBe(running);
   // Leaving over the top of the first column, it keeps running while its row is mounted.
   expect(await frameAt(200, true)).toBe(running);
+  // A button of it that was clicked does not bring the reader back when the page moves.
+  await frameAt(80, true);
+  running
+    .closest("[data-timeline-row-id]")!
+    .querySelector<HTMLElement>('button[aria-label="Open full screen"]')!
+    .focus({ preventScroll: true });
+  scroller.scrollTop += 1400;
+  const place = scroller.scrollTop;
+  await vi.waitFor(() => expect(frames("running.html").map(inLeadingColumn)).toEqual([false]));
+  expect(Math.abs(scroller.scrollTop - place)).toBeLessThan(50);
   expect(loads).toBe(1);
 
   const appColumns = () =>
