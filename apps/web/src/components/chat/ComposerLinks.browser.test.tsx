@@ -119,6 +119,7 @@ it("leaves links and files standing when the settings say that they stay", async
   const value = `see ${WEB} and\n\n@notes.md and https://example.com ok`;
   await using box = await mountBox(value);
   await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   await userEvent.keyboard("{Control>}a{/Control}{Delete}");
   expect(box.text()).toBe(`${WEB} https://example.com `);
   await userEvent.keyboard("{Control>}z{/Control}");
@@ -147,6 +148,7 @@ it("keeps files in each marked cell, also the only one in its cell", async () =>
   await updateClientSettings({ composerCutTakesFiles: false });
   await using box = await mountBox("| @notes.md | words |\n| --- | --- |\n| 1 | 2 |\n");
   await act(() => box.editor.commands.focus());
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   const mark = (from: number, to: number) =>
     act(() =>
       box.editor.view.dispatch(
@@ -181,6 +183,7 @@ it.each([
   });
   await using box = await mountBox(value);
   await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   await userEvent.keyboard("{Control>}a{/Control}");
   const take = (type: "copy" | "cut") => {
     const clipboardData = new DataTransfer();
@@ -204,6 +207,7 @@ it("keeps a file whose name is the beginning of the text that replaces it", asyn
   await updateClientSettings({ composerCutTakesFiles: false, composerCutTakesLinks: true });
   await using box = await mountBox("see @notes.md now");
   await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   await userEvent.keyboard("{Control>}a{/Control}");
   await act(() => box.editor.commands.insertContent("@notes.md.bak"));
   expect(box.text()).toBe("@notes.md @notes.md.bak");
