@@ -243,7 +243,7 @@ import {
   newLineOutOfList,
 } from "./chat/composerFormatCommands";
 import type { ComposerDraftContextRecords } from "./composerContextPresentation";
-import { keepAttachments } from "./chat/keepAttachments";
+import { keepAttachments, markedWithoutKept } from "./chat/keepAttachments";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export interface ComposerPromptEditorHandle {
@@ -3224,13 +3224,13 @@ function ComposerPromptEditorTiptapInner(
     if (!editor || (cut && !editor.isEditable) || isInOwnWindow(event)) return;
     if (isInLabelWords(event.target)) return;
     const clipboardData = event.clipboardData;
-    const { from, to } = editor.state.selection;
-    if (from === to) return;
-    const { selection } = editor.state;
+    if (editor.state.selection.empty) return;
+    const { doc, selection } =
+      cut && !literalText ? markedWithoutKept(editor.state, contextRecords) : editor.state;
     const text =
       selection instanceof CellSelection
         ? serializeTableCells(selection)
-        : serializeSelection(editor.state.doc, from, to);
+        : serializeSelection(doc, selection.from, selection.to);
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
     const everything = editor.state.selection instanceof AllSelection;
     const fragment = contextIds.length > 0 || everything ? build?.(contextIds, everything) : null;

@@ -148,6 +148,7 @@ import {
   dispatchedCommands,
   dropConnection,
   installFakeEnvironment,
+  pushThreadArchived,
   pushThreadEvent,
   rejectPendingCommand,
   replaceThreads,
@@ -5305,4 +5306,77 @@ it("copies a text model's saved key to another machine that has the same text mo
   await app.router.navigate(screen("elsewhere"));
   await expect.element(page.getByRole("heading", { name: "Elsewhere" })).toBeVisible();
   expect(page.getByRole("button", { name: /to your other machines/ }).query()).toBeNull();
+});
+
+it.each([
+  { filter: "off", hideTaggedThreads: false },
+  { filter: "on", hideTaggedThreads: true },
+])(
+  "keeps an archived session's tab to read, starting nothing, with the tag filter $filter",
+  async ({ hideTaggedThreads }) => {
+    const history = threadWithHistory("thread-archived", 1);
+    const [question, answer] = history.items;
+    const thread = {
+      ...history,
+      items: [question!, { ...answer!, text: "Run this:\n\n```sh\nls\n```" } as typeof answer & {}],
+    };
+    using _environment = installFakeEnvironment([thread, threadWithHistory("thread-other", 1)], {
+      acceptCommands: true,
+      settings: { hideTaggedThreads, hiddenThreadTags: ["secret"] },
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      layoutMode: "vscode",
+      closeTabOnArchive: false,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await page.viewport(1300, 800);
+    useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
+    await using _editor = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const run = page.getByRole("button", { name: "Run in terminal" });
+    await expect.element(run).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(document.querySelector(`[data-thread-item$="${thread.id}"]`)).not.toBeNull(),
+    );
+
+    replaceThreads([{ ...thread, archived: true }, threadWithHistory("thread-other", 1)]);
+    // The list hears of it first.
+    await vi.waitFor(() =>
+      expect(document.querySelector(`[data-thread-item$="${thread.id}"]`)).toBeNull(),
+    );
+    pushThreadArchived(thread);
+    const unarchive = page.getByRole("button", { name: "Unarchive" });
+    await expect.element(unarchive).toBeVisible();
+    await expect.element(run).not.toBeInTheDocument();
+    await userEvent.click(unarchive);
+    await vi.waitFor(() =>
+      expect(dispatchedCommands().map(({ type }) => type)).toContain("thread.unarchive"),
+    );
+  },
+);
+
+it("never shows an archived session with a tag that is hidden", async () => {
+  const thread = {
+    ...threadWithHistory("thread-secret", 1),
+    archived: true as const,
+    tags: ["secret"],
+  };
+  using _environment = installFakeEnvironment([thread, threadWithHistory("thread-other", 1)], {
+    settings: { hideTaggedThreads: true, hiddenThreadTags: ["secret"] },
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    closeTabOnArchive: false,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
+  await using editor = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect
+    .poll(() => editor.router.state.location.pathname, { timeout: 15_000 })
+    .not.toContain(thread.id);
+  await vi.waitFor(() =>
+    expect(JSON.stringify(useChatPaneStore.getState().layout.root)).not.toContain(thread.id),
+  );
+  await expect.element(page.getByText("thread-secret: question 0")).not.toBeInTheDocument();
 });

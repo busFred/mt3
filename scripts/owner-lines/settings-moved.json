@@ -1,1 +1,4 @@
-{}
+{
+  "sessions-messages/composer-cut-takes-pictures": "The switch covers files, videos and links as well now, as composer-cut-takes-attachments.",
+  "sessions-notifications/notify-own-sound": "Each of the two alerts has a file of its own now: notify-needs-you-file and notify-finished-file."
+}

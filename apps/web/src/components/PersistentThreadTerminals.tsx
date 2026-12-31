@@ -200,7 +200,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   const closeTerminal = useStableCallback((id: string) => {
     const { threadRef: owner, terminalId } = drawerTerminalOf(terminalUiState, threadRef, id);
     // The tab of a machine that is away closes too; its shell is then listed as still running.
-    if (owner === threadRef && !terminalActions.canWrite()) return;
+    if (owner === threadRef && !canOperateTerminal) return;
     terminalActions.closeTerminalSession(terminalId, owner);
     storeCloseTerminal(threadRef, id);
     if (visible) focusActiveDrawerTerminal(threadRef);

@@ -15,6 +15,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   EMPTY_THREAD_HISTORY_META,
+  hiddenThreadKeys,
   type EnvironmentThreadStatus,
   type ThreadHistoryMeta,
   type ThreadSyncError,
@@ -33,6 +34,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RemoteTaskChild,
+  OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -287,6 +289,46 @@ export function useThreadWorkspace(ref: ScopedThreadRef | null) {
   return useAtomValue(
     ref === null ? EMPTY_THREAD_WORKSPACE_ATOM : environmentThreadShells.threadWorkspaceAtom(ref),
   );
+}
+
+const threadArchivedAtom = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => {
+    // Lists leave an archived thread out, so its own detail says it.
+    if (get(environmentThreadShells.quietThreadShellAtom(ref)) !== null) return false;
+    const thread = get(environmentThreadDetails.quietThreadAtom(ref))?.projection.thread;
+    return thread !== undefined && thread.archivedAt !== null;
+  }).pipe(Atom.withLabel(`web-thread-archived:${key}`));
+});
+const NO_HIDDEN_TAGS_ATOM = Atom.make<ReadonlyArray<string> | null>(null).pipe(
+  Atom.withLabel("web-hidden-thread-tags:none"),
+);
+const NOT_ARCHIVED_ATOM = Atom.make(false).pipe(Atom.withLabel("web-thread-archived:none"));
+
+/** Whether an open thread is archived. A tab can go on showing it, but nothing may start in it. */
+export function useThreadArchived(ref: ScopedThreadRef | null): boolean {
+  return useAtomValue(ref === null ? NOT_ARCHIVED_ATOM : threadArchivedAtom(threadKey(ref)));
+}
+
+/** Whether `thread`, the live detail of an archived `ref`, passes the tag filter of its machine. */
+export function useArchivedThreadInView(
+  ref: ScopedThreadRef | null,
+  thread: OrchestrationV2ThreadProjection["thread"] | null,
+): boolean {
+  const hiddenTags = useAtomValue(
+    ref === null ? NO_HIDDEN_TAGS_ATOM : serverEnvironment.hiddenThreadTagsAtom(ref.environmentId),
+  );
+  const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
+  const liveRefs = useAtomValue(
+    ref === null ? EMPTY_THREAD_REFS_ATOM : environmentThreadShells.threadRefsAtom,
+  );
+  if (ref === null || thread === null || thread.archivedAt === null) return false;
+  return !hiddenThreadKeys(
+    [{ environmentId: ref.environmentId, threads: [thread], hiddenTags }],
+    hiddenKeys,
+    new Set(liveRefs.map(threadKey)),
+    true,
+  ).has(threadKey(ref));
 }
 
 const EMPTY_THREAD_ISSUES: ReadonlyArray<ThreadIssueLink> = Object.freeze([]);

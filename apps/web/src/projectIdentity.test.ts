@@ -56,12 +56,21 @@ it("moves a project off a color the user gives to another one", () => {
   expect(next["myt3code"]).not.toBe("pink");
 });
 
+it("shares a used color with a project of another name first", () => {
+  const twins = [project("test8", 1, "/a"), project("test8", 20, "/b")];
+  const others = Array.from({ length: 16 }, (_, index) => project(`p${index}`, index + 2));
+  const show = openColors();
+  const [first, second] = show(...twins, ...others);
+  expect(second).not.toBe(first);
+  expect(show(...twins, ...others).slice(0, 2)).toEqual([first, second]);
+});
+
 /** The app over several starts, with what it saves. */
 function openColors() {
   let saved: ProjectColors = {};
   let repositories = {};
   return (...projects: ReadonlyArray<Known>) => {
-    repositories = rememberProjectRepositories(projects, repositories);
+    repositories = rememberProjectRepositories(projects, repositories, new Set());
     const keys = projectColorKeys(projects, repositories, saved);
     saved = assign(projects, keys, saved);
     expect(assign(projects, projectColorKeys(projects, repositories, saved), saved)).toBe(saved);
@@ -97,4 +106,19 @@ it("keeps one color for a project whose server does not know its repository yet"
   show(starting, there);
   expect(show(here, there)).toEqual(["pink", "pink"]);
   expect(show(starting, there)).toEqual(["pink", "pink"]);
+});
+
+it("forgets the repository of a place its connected machine no longer has", () => {
+  const app = inRepository(project("app", 1, "/app"), "a/app");
+  const away = inRepository(project("app", 1, "/app", "two"), "a/app");
+  const connected = new Set([app.environmentId]);
+  const saved = rememberProjectRepositories([app, away], {}, connected);
+  expect(Object.values(saved)).toHaveLength(2);
+
+  const starting = project("app", 1, "/app");
+  expect(rememberProjectRepositories([starting], saved, connected)).toBe(saved);
+  expect(rememberProjectRepositories([], saved, new Set())).toBe(saved);
+  expect(rememberProjectRepositories([], saved, connected)).toEqual(
+    rememberProjectRepositories([away], {}, new Set()),
+  );
 });

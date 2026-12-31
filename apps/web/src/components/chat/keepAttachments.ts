@@ -1,13 +1,9 @@
 import { placedLinks } from "@t3tools/client-runtime/composer-editor/links";
-import {
-  serializeEditorDoc,
-  serializeSelection,
-} from "@t3tools/client-runtime/composer-editor/rich-text-doc";
+import { serializeSelection } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { videoMimeType } from "@t3tools/shared/video";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Fragment, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { type EditorState, Selection, type Transaction } from "@tiptap/pm/state";
-import { ReplaceStep } from "@tiptap/pm/transform";
 
 import { getClientSettings } from "../../hooks/useSettings";
 import { isPullRequestSummaryContext } from "../../lib/composerContextRecords";
@@ -54,19 +50,21 @@ function chipKind(
   }
 }
 
+/** The chips and links of these kinds in part of a text. */
 function attachmentsIn(
-  { doc, selection }: EditorState,
+  doc: ProseMirrorNode,
+  ranges: ReadonlyArray<{ readonly from: number; readonly to: number }>,
   kinds: ReadonlySet<AttachmentKind>,
   records: ComposerDraftContextRecords,
 ): KeptAttachment[] {
   const places: Array<{ from: number; to: number }> = [];
   const links = kinds.has("link") ? placedLinks(doc) : [];
-  for (const { $from, $to } of selection.ranges) {
-    doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+  for (const range of ranges) {
+    doc.nodesBetween(range.from, range.to, (node, pos) => {
       const kind = chipKind(node, records);
       if (kind && kinds.has(kind)) places.push({ from: pos, to: pos + node.nodeSize });
     });
-    places.push(...links.filter(({ from, to }) => from >= $from.pos && to <= $to.pos));
+    places.push(...links.filter(({ from, to }) => from >= range.from && to <= range.to));
   }
   return places
     .toSorted((a, b) => a.from - b.from)
@@ -78,25 +76,83 @@ function attachmentsIn(
     }));
 }
 
-/** A step that deletes only the attachment, with blanks, is the user removing just that one. */
-function isRemovedAlone(tr: Transaction, { from, to }: KeptAttachment): boolean {
-  return tr.steps.some((step, index) => {
-    if (!(step instanceof ReplaceStep)) return false;
-    const doc = tr.docs[index]!;
-    const before = tr.mapping.slice(0, index);
-    const [start, end] = [before.map(from), before.map(to, -1)];
-    if (
-      step.from > start ||
-      step.to < end ||
-      !doc.resolve(step.from).sameParent(doc.resolve(step.to))
-    )
-      return false;
-    const around = (a: number, b: number) => doc.textBetween(a, b, "", "\uFFFC");
-    return `${around(step.from, start)}${around(end, step.to)}`.trim() === "";
+/** Turning text into code writes its chips out, so they are not gone. */
+function codeIn(doc: ProseMirrorNode): string {
+  const code: string[] = [];
+  doc.descendants((node) => {
+    if (node.type.spec.code) code.push(node.textContent);
+    return !node.type.spec.code;
   });
+  return code.join("\n");
+}
+
+const textIn = (doc: ProseMirrorNode, from: number, to: number) =>
+  doc.textBetween(from, to, "\n", "\uFFFC").trim();
+
+/** Whether the change deletes nothing but this, with blanks: then the user means just that one. */
+function isRemovedAlone(tr: Transaction, { from, to }: KeptAttachment): boolean {
+  const deleted: string[] = [];
+  let staysInLine = true;
+  tr.steps.forEach((step, index) => {
+    const doc = tr.docs[index]!;
+    step.getMap().forEach((start, end) => {
+      if (start === end) return;
+      const text = textIn(doc, start, end);
+      if (text !== "") deleted.push(text);
+      // All of the text, or a cell of a table, was marked and not the chip.
+      if (!doc.resolve(start).parent.inlineContent) staysInLine = false;
+    });
+  });
+  return staysInLine && deleted.join("\n") === textIn(tr.docs[0]!, from, to);
 }
 
 const countOf = (text: string, part: string) => text.split(part).length - 1;
+
+/** What a change of marked text takes away although the settings say that it stays. */
+function attachmentsToKeep(
+  tr: Transaction,
+  before: EditorState,
+  records: ComposerDraftContextRecords,
+): KeptAttachment[] {
+  const kinds = kindsThatStay();
+  if (kinds.size === 0) return [];
+  const ranges = before.selection.ranges.map(({ $from, $to }) => ({
+    from: $from.pos,
+    to: $to.pos,
+  }));
+  const marked = attachmentsIn(before.doc, ranges, kinds, records);
+  if (marked.length === 0) return [];
+  const inAll = (doc: ProseMirrorNode) => {
+    const all = attachmentsIn(doc, [{ from: 0, to: doc.content.size }], kinds, records);
+    const code = codeIn(doc);
+    return (source: string) =>
+      all.filter((attachment) => attachment.source === source).length + countOf(code, source);
+  };
+  const [countBefore, countAfter] = [inAll(before.doc), inAll(tr.doc)];
+  const missing = new Map(
+    marked.map(({ source }) => [source, countBefore(source) - countAfter(source)]),
+  );
+  return marked.filter((attachment) => {
+    const left = missing.get(attachment.source)!;
+    if (left <= 0) return false;
+    missing.set(attachment.source, left - 1);
+    return !isRemovedAlone(tr, attachment);
+  });
+}
+
+/** The marked text that a cut takes to the clipboard: without what stays in the box. */
+export function markedWithoutKept(state: EditorState, records: ComposerDraftContextRecords) {
+  const { tr } = state;
+  for (const { from, to } of attachmentsToKeep(
+    state.tr.deleteSelection(),
+    state,
+    records,
+  ).reverse()) {
+    const isBeforeBlank = /^\s/u.test(tr.doc.resolve(to).nodeAfter?.text ?? "");
+    tr.delete(from, isBeforeBlank && to < state.selection.to ? to + 1 : to);
+  }
+  return { doc: tr.doc, selection: tr.selection };
+}
 
 /** Puts back what a cut, a deletion or typing over marked text took and the settings say stays. */
 export function keepAttachments(
@@ -105,24 +161,9 @@ export function keepAttachments(
   records: ComposerDraftContextRecords,
 ): void {
   if (!tr.docChanged || before.selection.empty || isHistoryTransaction(tr)) return;
-  const kinds = kindsThatStay();
-  if (kinds.size === 0) return;
-  const marked = attachmentsIn(before, kinds, records);
-  if (marked.length === 0) return;
-  const textBefore = serializeEditorDoc(before.doc).value;
-  const textAfter = serializeEditorDoc(tr.doc).value;
-  const missing = new Map(
-    marked.map(({ source }) => [source, countOf(textBefore, source) - countOf(textAfter, source)]),
-  );
-  const steps = tr.steps.length;
-  const kept = marked.filter((attachment) => {
-    const left = missing.get(attachment.source)!;
-    if (left <= 0) return false;
-    missing.set(attachment.source, left - 1);
-    return !isRemovedAlone(tr, attachment);
-  });
+  const kept = attachmentsToKeep(tr, before, records);
   const { schema } = tr.doc.type;
-  const change = tr.mapping.slice(0, steps);
+  const change = tr.mapping.slice(0, tr.steps.length);
   // From the last to the first, so that each lands in front of the ones behind it.
   for (const { from, content } of kept.reverse()) {
     let at = Selection.near(tr.doc.resolve(change.map(from, -1))).from;

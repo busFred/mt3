@@ -17,7 +17,7 @@ import { PlayIcon } from "lucide-react";
 import { useLayoutMode } from "../hooks/useSettings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { commandForProjectScript, runThreadProjectScript } from "../projectScripts";
-import { useProject } from "../state/entities";
+import { useProject, useThreadArchived } from "../state/entities";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import {
@@ -60,7 +60,10 @@ export function useCommandPaletteProjectScriptItem(
     ) ?? DEFAULT_RESOLVED_KEYBINDINGS;
   const canRun = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const vscodeLayout = useLayoutMode() === "vscode";
-  if (!vscodeLayout || !activeThread || !project || !canRun) return null;
+  const isArchived = useThreadArchived(
+    activeThread && scopeThreadRef(activeThread.environmentId, activeThread.id),
+  );
+  if (!vscodeLayout || !activeThread || !project || !canRun || isArchived) return null;
   const scripts = resolveProjectScripts(settings ?? DEFAULT_SERVER_SETTINGS, project);
   if (scripts.length === 0) return null;
   const threadKey = scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id));

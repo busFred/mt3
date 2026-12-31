@@ -224,7 +224,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const { settleThread, pinThread, confirmAndUnpinThread, markThreadUnread } = useThreadActions();
   const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
-  const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
+  const triageDenied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
+  const canTriageThread = !triageDenied && activeThread?.archivedAt == null;
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,

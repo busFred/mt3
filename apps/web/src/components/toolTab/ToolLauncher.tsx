@@ -47,6 +47,7 @@ import {
   useQuietThreadProjection,
   useThreadCheckpointSummaries,
   useThreadHasSubagents,
+  useThreadArchived,
 } from "../../state/entities";
 import {
   useConnectedEnvironmentIds,
@@ -128,6 +129,7 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
   const addBrowser = useAddBrowserTab(threadRef);
   const terminalActions = useThreadTerminalActions(owner);
+  const isArchived = useThreadArchived(owner);
   const isRepo = useAtomValue(
     workspaceRoot === undefined
       ? NO_CHAT_GIT_STATUS_ATOM
@@ -233,7 +235,7 @@ function useToolLauncher(paneId: number, owner: ScopedThreadRef | null) {
     },
     browserAvailable:
       owner !== null && canOperatePreview && (isPreviewSupportedInRuntime() || serverBrowser),
-    terminalAvailable: ownMachine !== undefined,
+    terminalAvailable: ownMachine !== undefined && !isArchived,
     filesAvailable: project !== null,
     diffAvailable:
       project !== null &&

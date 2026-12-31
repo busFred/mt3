@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import type { Editor } from "@tiptap/core";
 import { EditorState } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import { createRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -118,6 +119,7 @@ it("leaves links and files standing when the settings say that they stay", async
   const value = `see ${WEB} and\n\n@notes.md and https://example.com ok`;
   await using box = await mountBox(value);
   await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   await userEvent.keyboard("{Control>}a{/Control}{Delete}");
   expect(box.text()).toBe(`${WEB} https://example.com `);
   await userEvent.keyboard("{Control>}z{/Control}");
@@ -140,6 +142,77 @@ it("leaves links and files standing when the settings say that they stay", async
   await updateClientSettings({ composerCutTakesAttachments: true, composerCutTakesLinks: true });
   await userEvent.keyboard("{Control>}a{/Control}{Delete}");
   expect(box.text()).toBe("");
+});
+
+it("keeps files in each marked cell, also the only one in its cell", async () => {
+  await updateClientSettings({ composerCutTakesFiles: false });
+  await using box = await mountBox("| @notes.md | words |\n| --- | --- |\n| 1 | 2 |\n");
+  await act(() => box.editor.commands.focus());
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
+  const mark = (from: number, to: number) =>
+    act(() =>
+      box.editor.view.dispatch(
+        box.editor.state.tr.setSelection(CellSelection.create(box.editor.state.doc, from, to)),
+      ),
+    );
+  const cells: number[] = [];
+  box.editor.state.doc.descendants((node, pos) => {
+    if (/^table(?:Cell|Header)$/u.test(node.type.name)) cells.push(pos);
+  });
+  await mark(cells[0]!, cells[1]!);
+  await userEvent.keyboard("{Delete}");
+  expect(box.text()).toBe("| @notes.md  |  |\n| --- | --- |\n| 1 | 2 |\n");
+});
+
+it.each([
+  {
+    settings: { composerCutTakesFiles: false },
+    value: "see @notes.md or words",
+    clip: "see or words",
+  },
+  {
+    settings: { composerCutTakesLinks: false },
+    value: `see ${WEB} or @notes.md`,
+    clip: "see or @notes.md",
+  },
+])("a cut leaves what stays out of the clipboard: $clip", async ({ settings, value, clip }) => {
+  await updateClientSettings({
+    composerCutTakesFiles: true,
+    composerCutTakesLinks: true,
+    ...settings,
+  });
+  await using box = await mountBox(value);
+  await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard("{Control>}a{/Control}");
+  const take = (type: "copy" | "cut") => {
+    const clipboardData = new DataTransfer();
+    box.editor.view.dom.dispatchEvent(
+      new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }),
+    );
+    return clipboardData.getData("text/plain");
+  };
+  expect(take("copy")).toBe(value);
+  let cut = "";
+  await act(() => {
+    cut = take("cut");
+  });
+  expect(cut).toBe(clip);
+  const kept = box.text().trim();
+  expect(value).toContain(kept);
+  expect(kept).not.toBe("");
+});
+
+it("keeps a file whose name is the beginning of the text that replaces it", async () => {
+  await updateClientSettings({ composerCutTakesFiles: false, composerCutTakesLinks: true });
+  await using box = await mountBox("see @notes.md now");
+  await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard("{Control>}a{/Control}");
+  await act(() => box.editor.commands.insertContent("@notes.md.bak"));
+  expect(box.text()).toBe("@notes.md @notes.md.bak");
+  await userEvent.keyboard("{Control>}z{/Control}");
+  expect(box.text()).toBe("see @notes.md now");
 });
 
 it("draws a pasted link at once, with room to go on typing", async () => {

@@ -50,7 +50,12 @@ import { readLocalApi } from "../localApi";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { usePaginatedBranches } from "../state/queries";
 import { useProjectClone } from "../state/projectClones";
-import { readThreadShell, useProject, useQuietThreadShell } from "../state/entities";
+import {
+  readThreadShell,
+  useProject,
+  useQuietThreadShell,
+  useThreadArchived,
+} from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { threadEnvironment, useBranchPullRequestLinkedElsewhere } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -158,7 +163,9 @@ export function BranchToolbarBranchSelector({
   const namesBranchInTooltip = useLayoutMode() === "vscode" && displayMode === "toolbar";
   const composerFloatingLayerProps = useComposerMenuProps();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
-  const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const mayOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const isArchived = useThreadArchived(scopeThreadRef(environmentId, threadId));
+  const canOperateThread = mayOperateThread && !isArchived;
   const updateThreadMetadata = useAtomCommand(
     threadEnvironment.updateMetadata,
     "thread metadata update",
