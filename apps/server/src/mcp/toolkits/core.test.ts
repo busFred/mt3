@@ -466,7 +466,7 @@ it.effect("an agent cannot answer a question its own thread asked", () =>
       );
     expect(declaredFailure(result)).toMatchObject({
       code: "capability_denied",
-      message: expect.stringContaining("this thread asked"),
+      message: expect.stringContaining("your own thread"),
     });
   }).pipe(
     Effect.provide(

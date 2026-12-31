@@ -1058,7 +1058,8 @@ open or dismissed card decides nothing: agents call their assumption that, in re
 helper's too. A helper marks what it assumed. Its question is answered from the owner's words, the code or the docs; only
 a choice that is the owner's goes to the owner.
 Each question of a card shows its own assumption. A thread read later says who answered a card. The rule stands once, in
-`T3_CODE_QUESTION_INSTRUCTIONS`; **"the part shiped wiht upstream t3code leave it as is unless it interferes with features
+`T3_CODE_QUESTION_INSTRUCTIONS`, and upstream's notice of a helper's question (`DelegatedTaskQuestionReactor.ts`,
+`remoteQuestion.ts`) says the same; **"the part shiped wiht upstream t3code leave it as is unless it interferes with features
 in our fork"**. After a change to these texts, run the `questions` cases of `evals/mcp-tool-use`. Expect one line each:
 
 ```bash

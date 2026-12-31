@@ -962,6 +962,7 @@ export const layerWithOptions = (
               Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
               Effect.orElseSucceed(() => false),
             );
+            const { figures } = yield* instructionSettings;
             const existing = yield* mcpSessions.read(threadId);
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -996,6 +997,7 @@ export const layerWithOptions = (
                 yield* Effect.gen(function* () {
                   yield* mcpSessions.set({
                     ...existing,
+                    figures,
                     mcpProject,
                     ...gatewayHooks(threadId, routedFingerprint),
                     tools: yield* routeThroughGateway(existing, tools),
@@ -1030,6 +1032,7 @@ export const layerWithOptions = (
             });
             yield* mcpSessions.set({
               ...credential.config,
+              figures,
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),

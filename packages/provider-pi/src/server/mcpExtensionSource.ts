@@ -3,15 +3,20 @@ import * as NodeFS from "node:fs";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  t3CodeOrchestrationInstructions,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  FIGURE_INSTRUCTIONS,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { SKILL_TRAILING_PUNCTUATION } from "@t3tools/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
 export const T3_MCP_BROWSER_TOOLS_ENV = "T3_MCP_BROWSER_TOOLS";
+export const T3_MCP_FIGURES_ENV = "T3_MCP_FIGURES";
 
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
@@ -105,9 +110,16 @@ export const piMcpConfig = {
   RUNTIME_MODE_ENV: T3_PI_RUNTIME_MODE_ENV,
   EXTENSION_PATH_ENV: T3_PI_MCP_EXTENSION_PATH_ENV,
   BROWSER_TOOLS_ENV: T3_MCP_BROWSER_TOOLS_ENV,
+  FIGURES_ENV: T3_MCP_FIGURES_ENV,
   BROWSER_INSTRUCTIONS: T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
   ORCHESTRATION_INSTRUCTIONS: T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
   DELEGATE_ONLY_INSTRUCTIONS: t3CodeOrchestrationSections(false).join("\n\n"),
+  // The same two while figures are on.
+  FIGURES_ORCHESTRATION_INSTRUCTIONS: t3CodeOrchestrationInstructions({ figures: true }).trim(),
+  FIGURES_DELEGATE_ONLY_INSTRUCTIONS: t3CodeOrchestrationSections(false, { figures: true }).join(
+    "\n\n",
+  ),
+  FIGURE_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
   SERVICE_TIER_COMMAND: PI_T3_SERVICE_TIER_COMMAND,
   PREPARED_COMPACTION_COMMAND: PI_T3_PREPARED_COMPACTION_COMMAND,

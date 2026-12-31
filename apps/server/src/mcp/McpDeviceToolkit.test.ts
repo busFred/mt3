@@ -364,7 +364,7 @@ it.effect("registers the device tools and returns the screenshot as image conten
       expect(denied.content).toEqual([
         {
           type: "text",
-          text: "Agent device access is turned off for this environment. Ask the user to turn on Use devices and Agents can use devices in Settings; it applies when the agent session next starts, such as in a new thread.",
+          text: "Agent device access is turned off for this environment. Ask the user to turn on Use devices in Settings and the switch below it for agents; it applies when the agent session next starts, such as in a new thread.",
         },
       ]);
     }),

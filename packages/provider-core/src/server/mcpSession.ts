@@ -70,6 +70,8 @@ export interface McpProviderSessionConfig {
   /** Omit preview_* instructions when the user withholds agent browser access. */
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
+  /** Figures were on when this session was prepared, for a harness that reads its text only at the start. */
+  readonly figures?: boolean;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */
   readonly hasPendingWake?: Effect.Effect<boolean>;

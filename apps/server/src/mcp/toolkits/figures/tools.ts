@@ -8,7 +8,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const FigureGuideTool = Tool.make("figure_guide", {
   description:
-    "Read the rules for ```figure blocks that your instructions leave out, with examples: a map or heatmap, points, a histogram, boxes, a status of work, several plots in one figure, a table from a file. Call it before you write one of these, once per session. Lines and bars do not need it.",
+    "Read the rules for ```figure blocks that your instructions leave out: a map or heatmap, points, a histogram, boxes, a status of work, several plots in one figure, a table from a file. Call it before you write one of these, once per session. A single plot of lines or bars with its table in the block does not need it.",
   success: Schema.Struct({ guide: Schema.String }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",

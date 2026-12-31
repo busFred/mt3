@@ -52,7 +52,7 @@ export const layer = McpToolAccess.toLayer(UpdatesToolkit, {
           written.outcome === "unchanged"
             ? "The page says this already, so nothing changed."
             : written.isReopened
-              ? `The user had settled this page. It is open again, marked as changed. ${sayWhatIsNew}`
+              ? `The user had settled this page. It is open again. ${sayWhatIsNew}`
               : sayWhatIsNew,
       };
     }),

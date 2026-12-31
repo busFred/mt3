@@ -13,7 +13,7 @@ export const PSEUDOCODE_INSTRUCTIONS =
   "LaTeX algorithm environments in a ```pseudocode fence are drawn as typeset pseudocode.";
 
 /** The whole rules, as `figure_guide` returns them. */
-export const FIGURE_GUIDE = `A \`\`\`figure block is drawn as a plain paper figure. Use one for a status, a report or a comparison with several numbers or pieces of work, never for a yes/no or a single number. Numbers are given, read or measured; mark a guess with ~. Never a figure alone: a heading or bold line above, a sentence on what it means below. Caption, table (columns two or more spaces apart, also after the longest cell, - for a missing value), then settings and what each column after the first means, never a row:
+export const FIGURE_GUIDE = `A \`\`\`figure block is drawn as a plain paper figure. Use one for a status, a report or a comparison with several numbers or pieces of work, never for a yes/no or a single number. Numbers are given, read or measured; mark a guess with ~. Never a figure alone: a heading or bold line above, a sentence on what it means below. Caption, table (columns two or more spaces apart, also after the longest cell, - for a missing value), then settings and what each column after the first (at most 8) means, never a row:
 \`\`\`figure
 Time to open. Lower is better. Average of 3 starts; ranges: fastest and slowest.
 
@@ -27,7 +27,7 @@ Runs: 3
 Full: reads every file
 Parts: reads only what is on screen
 \`\`\`
-Kind is lines, bars, points, histogram, boxes, map or work. Runs is for lines, bars and points; for the others the caption says it. Axis says what the values are, never the first column, and ends with the unit in brackets, or (count) or (no unit). A spread stands in the value's cell as above, not in columns of its own. Points: the first column is x, each other one the y of a method. In a histogram or boxes a column is a method and a row a run, numbered in the first column; give every run, the app works out the rest and draws the runs beside the boxes. A histogram has one method; compare two as panels. File can replace any table but that of a work list. A work list has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, no Axis, and stands alone, never as a panel:
+Kind is lines, bars, points, histogram, boxes, map or work. Runs is for lines, bars and points; for the others the caption says it. Axis says what the values are, never the first column, and ends with the unit in brackets, or (count) or (no unit). A spread stands in the value's cell as above, not in columns of its own. Points: the first column is x, each other one the y of a method. In a histogram or boxes a column is a method and a row a run, numbered in the first column; give every run, the app works out the rest and draws the runs beside the boxes. A histogram has one method; compare two as panels. File (.csv, .tsv or .txt, at most 1 MB) can replace any table but that of a work list. A table has at most 2,000 lines. A work list has the columns Work, State (done, running, waiting, needs you, failed, paused), Done (5 of 8) and Since, and no Axis; here you explain lines, not columns. It stands alone, never as a panel:
 \`\`\`figure
 The import at 10:30.
 
@@ -38,7 +38,7 @@ Switch  needs you  -       -
 
 Kind: work
 \`\`\`
-A map is a grid, the top row first, that your script writes to a file, up to 512 by 512, never retyped. It holds plain numbers, or - for a missing one, and no ~:
+A map is a grid, the top row first, that your script writes to a file, up to 512 by 512 and 1 MB, so round the numbers, never retyped. It holds plain numbers, or - for a missing one, and no ~:
 \`\`\`figure
 Share after one hour; crosses: the tests.
 
@@ -50,11 +50,11 @@ Columns: Pixel column
 Contours: 0.2, 0.5
 Mark Test 1: 10 21, 23 11
 \`\`\`
-A mark has its column, then its row. Only where they help: \`Log: x and y\` for lines and points, \`Ranges: band\` for lines, \`Goal: 0.01\` not for a histogram or map, \`Colors: blue\` (viridis, gray, blue to red) for a map; readers can change them, so the caption names no color.
+A mark has its column, then its row. Only where they help: \`Log: x and y\` for lines and points, \`Ranges: band\` for lines, \`Goal: 0.01\` for lines, bars, points and boxes, \`Colors: blue\` (viridis, gray, blue to red) for a map; readers can change them, so the caption names no color.
 Several plots in one figure: the caption and shared settings at the top, then \`(a) Title\` with its own table or File and settings, \`(b) Title\` and so on. A figure replaces the chart through \`html_preview\`, unless the user asks for that one or a figure cannot draw it. In a main session, \`t3_update_write\`, if you have it, keeps a page on a topic the user will come back to.`;
 
 export const FIGURE_INSTRUCTIONS = `<figures>
-A \`\`\`figure block in your answer is drawn as a plain paper figure. Write one when a chart, plot or status is wanted, or to compare several numbers, never for a yes/no or a single number. \`html_preview\` and image files are for charts only when the user names them or a figure cannot draw it. Numbers are given, read or measured; mark a guess with ~. A bold line, then the block: caption, table (columns two or more spaces apart, also after the longest cell, - for a missing value), settings and what each column after the first means, never a row. Below it, always a sentence on what it means:
+A \`\`\`figure block in your answer is drawn as a plain paper figure. Write one when a chart, plot or status is wanted, or to compare several numbers, never for a yes/no or a single number. \`html_preview\` and image files are for charts only when the user names them or a figure cannot draw it. Numbers are given, read or measured; mark a guess with ~. A bold line, then the block: caption, table (columns two or more spaces apart, also after the longest cell, - for a missing value), settings and what each column after the first (at most 8) means, never a row. Below it, always a sentence on what it means:
 **Reading parts is faster**
 \`\`\`figure
 Time to open. Lower is better. Average of 3 starts; ranges: fastest and slowest.
@@ -68,7 +68,7 @@ Axis: Time (seconds)
 Full: reads every file
 Parts: reads only what is on screen
 \`\`\`
-With 3,000 files, parts open in about a quarter of the time.
+With 3,000 files, parts should need about a quarter of the time; their 1.2 is a guess.
 
 Kind is lines or bars; write both from this text alone. A spread stands in the value's cell, as above. Lines can have \`Log: x\`, \`Log: y\` or \`Log: x and y\`. Axis says what the values are and ends with the unit in brackets, or (count) or (no unit). A map or heatmap, points, a histogram, boxes, a status of work, several plots in one figure and a table from a file are figures too, by rules not given here: call \`figure_guide\` first.
 </figures>`;

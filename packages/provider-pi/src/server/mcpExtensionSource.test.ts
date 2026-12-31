@@ -6,7 +6,10 @@ import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  FIGURE_INSTRUCTIONS,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
   PI_T3_COMPACTION_EXTENSION_SOURCE,
@@ -133,6 +136,23 @@ describe("Pi orchestration prompt section", () => {
     bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
     await start();
     assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
+  });
+
+  it("carries the text on figures only while they are on", async () => {
+    const promptWith = async (figures: boolean) => {
+      const bridge = await loadMcpBridge({ figures });
+      return (await bridge.handlers.get("before_agent_start")!(
+        { systemPrompt: "base" },
+        { ui: { notify: assert.fail } },
+      ))!.systemPrompt;
+    };
+    const chart = "Answer data with a trend or comparison with a chart";
+    const on = await promptWith(true);
+    assert.include(on, FIGURE_INSTRUCTIONS);
+    assert.notInclude(on, chart);
+    const off = await promptWith(false);
+    assert.notInclude(off, "figure_guide");
+    assert.include(off, chart);
   });
 });
 

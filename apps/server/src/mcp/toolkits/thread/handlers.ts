@@ -172,7 +172,9 @@ const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
       code: "invalid_request",
       message:
         request.status === "resolved"
-          ? "The user-input request was already answered."
+          ? request.decision === "cancel"
+            ? "The user-input request was closed without an answer."
+            : "The user-input request was already answered."
           : `The user-input request is no longer pending (${request.status}).`,
     });
   return { ...context, request, item };
@@ -200,7 +202,7 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
           new OrchestratorMcpFailure({
             code: "capability_denied",
             message:
-              "Thread groups is off on this machine. The user can turn it on in its Settings.",
+              "Session groups is off on this machine. The user can turn it on in Settings → Advanced.",
           }),
         ),
   ),
@@ -413,7 +415,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
             message:
-              "Only the user answers a question this thread asked. Go on with your assumption, or wait for the answer.",
+              "You cannot answer a question of your own thread. Go on with your assumption, or wait for the answer.",
           });
         }
         const answeredBy = McpInvocationContext.callerThread(
