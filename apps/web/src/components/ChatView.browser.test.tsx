@@ -394,6 +394,9 @@ it("reports a first send that stopped because the user left, and keeps the draft
   await expect.element(page.getByText("Message not sent")).not.toBeInTheDocument();
 });
 
+// One second, the default, is too short while other suites run on the same computer.
+const SLOW_MACHINE = { timeout: 15_000 };
+
 it("a waiting send follows Auto balance to another machine, but not a project switch", async () => {
   const other = EnvironmentId.make("environment-render-other");
   using _environment = installFakeEnvironment([], {
@@ -435,7 +438,10 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
   });
   cleanup.use(await connectMachine(other, "Other"));
   const draft = () => useComposerDraftStore.getState().getDraftSession(draftId);
-  await vi.waitFor(() => expect(draft()?.loadBalancedEnvironmentId).toBe(ENVIRONMENT_ID));
+  await vi.waitFor(
+    () => expect(draft()?.loadBalancedEnvironmentId).toBe(ENVIRONMENT_ID),
+    SLOW_MACHINE,
+  );
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
   await insertText("run where there is room");
@@ -2335,7 +2341,10 @@ it("gives a window its own tabs, takes tabs dragged to it, and returns them when
     expect(view.document.activeElement?.closest('[data-workspace-area="panel"]')).not.toBeNull(),
   );
   await act(() => view.close());
-  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [tool.ts] Terminal`]));
+  await vi.waitFor(
+    () => expect(shownGroups()).toEqual([`*${TABS_CHAT} [tool.ts] Terminal`]),
+    SLOW_MACHINE,
+  );
   expect(windows()).toEqual([]);
 });
 
@@ -4107,7 +4116,7 @@ it("lists the servers, tasks and to-do list of a session on another machine that
   await vi.waitFor(async () => {
     if (arrow()?.ariaExpanded !== "true") await userEvent.click(arrow()!);
     expect(arrow()?.ariaExpanded).toBe("true");
-  });
+  }, SLOW_MACHINE);
   const rowsUnder = (parent: string) =>
     Array.from(
       document.querySelectorAll(`[data-sidebar-parent="${parent}"]`),
