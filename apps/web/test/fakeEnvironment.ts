@@ -591,12 +591,24 @@ const handlers: Record<string, RpcHandler> = {
   [WS_METHODS.subscribeServerConfig]: (_input, environmentId) => subscribeConfig(environmentId),
 };
 
+const isCall = (answer: unknown): answer is Effect.Effect<unknown, Error> =>
+  Effect.isEffect(answer);
+
+/** A lost connection interrupts the calls that wait for their answer. */
+const untilDropped = (answer: Effect.Effect<unknown, Error>) =>
+  Effect.suspend(() =>
+    Effect.raceFirst(answer, Deferred.await(dropped).pipe(Effect.catch(() => Effect.interrupt))),
+  );
+
 // Unanswered calls stay pending, like a server that has not replied yet.
 const clientOf = (environmentId: EnvironmentId) =>
   new Proxy(handlers, {
     get: (target, method: string) => (input: never) => {
       const handler = target[method];
-      if (handler) return handler(input, environmentId);
+      if (handler) {
+        const answer = handler(input, environmentId);
+        return isCall(answer) ? untilDropped(answer) : answer;
+      }
       const rpc = WsRpcGroup.requests.get(method);
       return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
     },

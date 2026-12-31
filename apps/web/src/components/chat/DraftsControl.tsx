@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { isLostTransportCause } from "@t3tools/client-runtime/rpc";
 import {
   type AtomCommandResult,
-  isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -43,6 +43,10 @@ export function draftErrorText(error: unknown, m: MessageResolver): string {
     : m(msg("An error occurred."));
 }
 
+/** The connection broke before the answer came, so nobody knows whether the server did it. */
+export const isAnswerLost = (result: AtomCommandResult<unknown, unknown>) =>
+  result._tag === "Failure" && isLostTransportCause(result.cause);
+
 /** The session's drafts above the message box, kept current while another computer changes them. */
 export function DraftsControl(props: {
   readonly environmentId: EnvironmentId;
@@ -74,7 +78,14 @@ export function DraftsControl(props: {
     setBusyId(id);
     const result = await command({ threadId, id, revision });
     setBusyId(null);
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    if (result._tag !== "Failure") return;
+    if (isAnswerLost(result)) {
+      toastManager.add({
+        type: "warning",
+        title: messages(msg("The connection broke, so it may be done already.")),
+      });
+      return;
+    }
     toastManager.add({
       type: "error",
       title: failureTitle,

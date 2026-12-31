@@ -62,7 +62,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { draftSendState, prepareTurnAttachments, restoreMessageToDraft } from "./chatViewSend";
 import { serializeComposerImages } from "./composerImagePersistence";
 import { composerDraftContentChanged } from "./composerSend.logic";
-import { DRAFTS_OPEN_STORAGE_KEY, draftErrorText } from "./DraftsControl";
+import { DRAFTS_OPEN_STORAGE_KEY, draftErrorText, isAnswerLost } from "./DraftsControl";
 import { isAhead } from "./draftTime";
 import { hasPendingKeys } from "./pendingKeys";
 import { liveAttachmentCapabilities, withReplyReference } from "./useComposerSend";
@@ -403,7 +403,7 @@ export function useSessionDrafts(input: {
         })),
       });
       unsettledSaves.set(routeThreadKey, { id, box });
-      const result = await saveCommand({
+      return saveCommand({
         environmentId,
         input: {
           threadId,
@@ -414,16 +414,16 @@ export function useSessionDrafts(input: {
           ...(context ? { context } : {}),
         },
       });
-      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      return result.value;
     }).finally(() => {
       sendInFlightRef.current = false;
       setSavingKey(null);
       releaseDraftAttachments(machineFiles.value.copies);
     });
-    if (saved._tag === "Failure") {
-      if (isAtomCommandInterrupted(saved)) return false;
-      return refuse(m(msg("Draft not saved")), draftErrorText(squashAtomCommandFailure(saved), m));
+    const answer = saved._tag === "Failure" ? saved : saved.value;
+    if (answer._tag === "Failure") {
+      return isAnswerLost(answer)
+        ? refuse(m(msg("The connection broke, so the draft may be saved already.")))
+        : refuse(m(msg("Draft not saved")), draftErrorText(squashAtomCommandFailure(answer), m));
     }
     unsettledSaves.delete(routeThreadKey);
     if (boxChanged()) {
@@ -443,12 +443,14 @@ export function useSessionDrafts(input: {
       }
     }
     // An earlier try with this id got through with another time.
-    if (saved.value.sendAt !== null || sendAt !== null) {
-      const { revision } = saved.value;
-      const savedAt = saved.value.sendAt === null ? null : Date.parse(saved.value.sendAt);
+    if (answer.value.sendAt !== null || sendAt !== null) {
+      const { revision } = answer.value;
+      const savedAt = answer.value.sendAt === null ? null : Date.parse(answer.value.sendAt);
       if (savedAt !== (sendAt === null ? null : Date.parse(sendAt))) {
         const timed = await setTime({ environmentId, input: { threadId, id, revision, sendAt } });
-        if (timed._tag === "Failure") {
+        if (isAnswerLost(timed)) {
+          refuse(m(msg("The connection broke. Check the time of the draft in the list.")));
+        } else if (timed._tag === "Failure") {
           refuse(
             m(msg("Draft saved without its new time")),
             draftErrorText(squashAtomCommandFailure(timed), m),

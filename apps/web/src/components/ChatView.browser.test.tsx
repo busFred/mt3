@@ -146,6 +146,7 @@ import {
   PROJECT_ID,
   answerRpc,
   dispatchedCommands,
+  dropConnection,
   installFakeEnvironment,
   pushThreadEvent,
   rejectPendingCommand,
@@ -3892,6 +3893,13 @@ it("the keys of a table stay in it, and Ctrl+Enter in a label sends the message"
     );
 });
 
+/** Looking at the app connects it at once instead of after its waiting time. */
+const reconnected = (check: () => void) =>
+  vi.waitFor(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    check();
+  }, SLOW_MACHINE);
+
 it("a draft that could not be saved leaves the message box as it was", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("draft-save-fails", 1);
@@ -3901,6 +3909,7 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   const saves: SessionDraftSaveInput[] = [];
   using _save = answerRpc(WS_METHODS.sessionDraftsSave, (input: SessionDraftSaveInput) => {
     saves.push(input);
+    if (saves.length === 2) return Effect.never;
     return saves.length === 1
       ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
       : Effect.succeed({
@@ -3914,12 +3923,17 @@ it("a draft that could not be saved leaves the message box as it was", async () 
           createdAt: "2026-03-17T19:12:28.000Z",
         });
   });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  let connections = 0;
+  using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, () => {
+    connections += 1;
+    return Stream.concat(Stream.succeed({ drafts: [] }), Stream.never);
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
   await insertText("Idea for later");
@@ -3943,11 +3957,21 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   expect(box()?.files.map(({ id }) => id)).toEqual(["draft-file"]);
 
   await userEvent.keyboard("{Control>}s{/Control}");
+  await vi.waitFor(() => expect(saves).toHaveLength(2));
+  dropConnection()[Symbol.dispose]();
+  await expect
+    .element(page.getByText("The connection broke, so the draft may be saved already.").first())
+    .toBeVisible();
+  expect(box()?.prompt).toContain("Idea for later");
+
+  await reconnected(() => expect(connections).toBeGreaterThan(1));
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Control>}s{/Control}");
   await vi.waitFor(() => expect(box()?.prompt ?? "").toBe(""));
   expect(box()?.files ?? []).toEqual([]);
-  // The first try may have reached the server, so the second must not add another draft.
-  expect(saves.map(({ id }) => id)).toEqual([saves[0]!.id, saves[0]!.id]);
-  expect(saves[1]).toMatchObject({
+  // Each try may have reached the server, so the next must not add another draft.
+  expect(new Set(saves.map(({ id }) => id)).size).toBe(1);
+  expect(saves.at(-1)).toMatchObject({
     text: expect.stringContaining("Idea for later"),
     attachments: [{ id: "upload-1" }],
     sendAt: null,
