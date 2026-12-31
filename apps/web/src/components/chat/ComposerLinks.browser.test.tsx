@@ -162,6 +162,44 @@ it("keeps files in each marked cell, also the only one in its cell", async () =>
   expect(box.text()).toBe("| @notes.md  |  |\n| --- | --- |\n| 1 | 2 |\n");
 });
 
+it.each([
+  {
+    settings: { composerCutTakesFiles: false },
+    value: "see @notes.md or words",
+    clip: "see or words",
+  },
+  {
+    settings: { composerCutTakesLinks: false },
+    value: `see ${WEB} or @notes.md`,
+    clip: "see or @notes.md",
+  },
+])("a cut leaves what stays out of the clipboard: $clip", async ({ settings, value, clip }) => {
+  await updateClientSettings({
+    composerCutTakesFiles: true,
+    composerCutTakesLinks: true,
+    ...settings,
+  });
+  await using box = await mountBox(value);
+  await act(() => box.editor.commands.focus("end"));
+  await userEvent.keyboard("{Control>}a{/Control}");
+  const take = (type: "copy" | "cut") => {
+    const clipboardData = new DataTransfer();
+    box.editor.view.dom.dispatchEvent(
+      new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }),
+    );
+    return clipboardData.getData("text/plain");
+  };
+  expect(take("copy")).toBe(value);
+  let cut = "";
+  await act(() => {
+    cut = take("cut");
+  });
+  expect(cut).toBe(clip);
+  const kept = box.text().trim();
+  expect(value).toContain(kept);
+  expect(kept).not.toBe("");
+});
+
 it("keeps a file whose name is the beginning of the text that replaces it", async () => {
   await updateClientSettings({ composerCutTakesFiles: false, composerCutTakesLinks: true });
   await using box = await mountBox("see @notes.md now");

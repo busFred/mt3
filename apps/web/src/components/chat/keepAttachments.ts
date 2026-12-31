@@ -140,6 +140,20 @@ function attachmentsToKeep(
   });
 }
 
+/** The marked text that a cut takes to the clipboard: without what stays in the box. */
+export function markedWithoutKept(state: EditorState, records: ComposerDraftContextRecords) {
+  const { tr } = state;
+  for (const { from, to } of attachmentsToKeep(
+    state.tr.deleteSelection(),
+    state,
+    records,
+  ).reverse()) {
+    const isBeforeBlank = /^\s/u.test(tr.doc.resolve(to).nodeAfter?.text ?? "");
+    tr.delete(from, isBeforeBlank && to < state.selection.to ? to + 1 : to);
+  }
+  return { doc: tr.doc, selection: tr.selection };
+}
+
 /** Puts back what a cut, a deletion or typing over marked text took and the settings say stays. */
 export function keepAttachments(
   tr: Transaction,
