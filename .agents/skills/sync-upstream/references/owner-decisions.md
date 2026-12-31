@@ -36,8 +36,8 @@ rest on the row (`HintRow`), like classic Windows hints. There is no info icon t
 one (`InfoTip`). Rows get higher only for a finger: larger in tablet mode, as before in laptop mode (owner, 2026-12-29).
 Only the flip changes a size, never a touch or a mouse (owner, 2026-12-31: "i flip my screen and i still see button
 width and text jumping around when i touch my screen"): `fingerRoom.ts` asks Windows for the position when Windows says
-that it changed, because the media query `pointer: coarse` can miss a flip in both directions. The variants `finger` and
-`pointer-coarse` both follow it. The main window grows by one fifth in tablet mode, except its text
+that it changed, because the media query `pointer: coarse` can miss a flip in both directions. The variants `finger`,
+`pointer-coarse` and `pointer-fine` all follow it, so no style asks the media query (the last line expects nothing). The main window grows by one fifth in tablet mode, except its text
 (`--spacing: 0.3rem` instead of `0.25rem`); heights written in plain rem do not follow it. Only what is true right
 now, such as a problem or an address, stays visible (`Row` has `status` for that and `help` for the rest). The window
 opens 840 px wide (`SETTINGS_WINDOW_SIZE`). Rows stand at the left in a column of 35 rem, so a wider window does not
@@ -50,6 +50,7 @@ ls apps/web/src/components/HintRow.tsx apps/web/src/components/ui/info-tip.tsx a
 grep -n 'SETTINGS_WINDOW_SIZE = { width: 840' apps/desktop/src/window/SettingsWindow.ts
 grep -n -e '--spacing: 0.3rem;' apps/web/src/index.css
 vp test run apps/web/src/lib/fingerRoom.browser.test.ts
+git grep -nE '@media ?\(pointer' -- apps/web/src
 ```
 
 <!-- list: Machines and updates | One list of machines; only you decide which are yours -->
