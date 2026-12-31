@@ -1912,11 +1912,14 @@ function ComposerPromptEditorTiptapInner(
 
   const capturedPastes = useRef(new WeakMap<ClipboardEvent, PastedComposerClipboard>());
 
-  const importPasted = (paste: PastedComposerClipboard) => {
+  const importPasted = (view: EditorView, paste: PastedComposerClipboard) => {
     const { importContextFragment, movesPastedFiles, contextRecords } = readCallbacks();
     const imported = importPastedComposerText(paste, importContextFragment, movesPastedFiles);
-    // What was there before the paste does not leave with its undo.
-    const pictureIds = imported.pictureIds.filter((id) => !contextRecords.has(id));
+    // What was there before the paste, or on its way, does not leave with its undo.
+    const named = new Set<string>(serializeEditorDoc(view.state.doc).contextIds);
+    const pictureIds = imported.pictureIds.filter(
+      (id) => !contextRecords.has(id) && !named.has(id),
+    );
     return { ...imported, pictureIds };
   };
 
@@ -1929,7 +1932,7 @@ function ComposerPromptEditorTiptapInner(
     const { text: pastedText } = paste;
     if (!pastedText) {
       if (!paste.context?.records.length) return false;
-      const { pictureIds } = importPasted(paste);
+      const { pictureIds } = importPasted(view, paste);
       view.dispatch(moveDraftPictures(view.state.tr, { pictureIds, joins: true }));
       return true;
     }
@@ -1970,7 +1973,7 @@ function ComposerPromptEditorTiptapInner(
       );
       return true;
     }
-    const imported = importPasted(paste);
+    const imported = importPasted(view, paste);
     let { text } = imported;
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>
