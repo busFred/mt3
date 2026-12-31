@@ -17,7 +17,7 @@ export const ADVANCED_GROUP = {
             {
               id: "layout-mode",
               name: msg("Layout"),
-              help: msg("T3 Code's own layout has fewer features in this version."),
+              help: msg("Native is T3 Code's own, with fewer features in this version."),
               differs: "computer",
             },
             {

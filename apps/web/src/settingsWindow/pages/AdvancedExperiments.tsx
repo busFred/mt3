@@ -17,8 +17,8 @@ export default function AdvancedExperiments() {
           id="layout-mode"
           setting="layoutMode"
           options={[
-            { value: "vscode", label: gt`VS Code` },
-            { value: "native", label: gt`T3 Code` },
+            { value: "vscode", label: gt`VS Code-like` },
+            { value: "native", label: gt`Native` },
           ]}
         />
         <SelectRow

@@ -13,18 +13,18 @@ Most of what you find here is the work of the T3 Code team and its contributors.
 
 Compared with official T3 Code 0.1.18.
 
-| Area                      | In this fork                                                                                                                                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Layout**                | A second, VS Code-like layout: chats, files, diffs, terminals and browser pages are tabs that you split, drag and move to windows of their own. T3 Code's own layout is still there and is the default. |
-| **Reading**               | Wide chats can show messages in several columns. LaTeX algorithms are drawn. Words marked in a PDF can point to their line in the LaTeX source beside it.                                               |
-| **Session list**          | What waits for you is on top. Projects, unsent drafts and pinned sessions have sections, and a session that waits too long can turn red.                                                                |
-| **Workspaces**            | Projects and sessions you group get a window, a color and a list of their own.                                                                                                                          |
-| **Several computers**     | Confirm which machines are yours, and they share settings, shortcuts, workspaces and unsent text. Set the update of all of them off from one window. Open folders and terminals of another machine.     |
-| **Questions from agents** | A card with pages, notes per option, pictures and a window of its own. Your half-written message is kept beside it.                                                                                     |
-| **Updates**               | Agents keep a page per topic of a session, with figures. The list says which are new or changed, and a page marks what changed in it.                                                                   |
-| **Messages**              | Drafts, sending at a set time, sending queued messages together, tables, and formatting buttons in the message box.                                                                                     |
-| **Tray icon**             | Shows what waits, by workspace.                                                                                                                                                                         |
-| **Settings**              | A window of its own, with search, and with a value of its own for a project or a computer where you want one.                                                                                           |
+| Area                      | In this fork                                                                                                                                                                                                         |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Layout**                | A second, VS Code-like layout: chats, files, diffs, terminals and browser pages are tabs that you split, drag and move to windows of their own. T3 Code's own layout, **Native**, is still there and is the default. |
+| **Reading**               | Wide chats can show messages in several columns. LaTeX algorithms are drawn. Words marked in a PDF can point to their line in the LaTeX source beside it.                                                            |
+| **Session list**          | What waits for you is on top. Projects, unsent drafts and pinned sessions have sections, and a session that waits too long can turn red.                                                                             |
+| **Workspaces**            | Projects and sessions you group get a window, a color and a list of their own.                                                                                                                                       |
+| **Several computers**     | Confirm which machines are yours, and they share settings, shortcuts, workspaces and unsent text. Set the update of all of them off from one window. Open folders and terminals of another machine.                  |
+| **Questions from agents** | A card with pages, notes per option, pictures and a window of its own. Your half-written message is kept beside it.                                                                                                  |
+| **Updates**               | Agents keep a page per topic of a session, with figures. The list says which are new or changed, and a page marks what changed in it.                                                                                |
+| **Messages**              | Drafts, sending at a set time, sending queued messages together, tables, and formatting buttons in the message box.                                                                                                  |
+| **Tray icon**             | Shows what waits, by workspace.                                                                                                                                                                                      |
+| **Settings**              | A window of its own, with search, and with a value of its own for a project or a computer where you want one.                                                                                                        |
 
 Every single change, one line each: [What mt3 adds to T3 Code and changes in it](docs/user/mt3-changes.md).
 

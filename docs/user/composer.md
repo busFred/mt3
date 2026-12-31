@@ -230,7 +230,7 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
-- To view reported context usage in T3 Code's own layout, right-click the thread details card and turn on **Context window**. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
+- To view reported context usage in the Native layout, right-click the thread details card and turn on **Context window**. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
 ## Goals
 

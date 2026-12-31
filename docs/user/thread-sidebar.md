@@ -26,8 +26,8 @@ Threads don't require a project. Pick **No project** (or press `mod+shift+n` on 
 
 In the VS Code-like layout, `Cmd/Ctrl+Enter` sends in the current tab. Use `Cmd/Ctrl+Alt+Enter` to send and open a new draft.
 
-- **Background start** (native layout): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.
-- **Send and go to next** (native layout): Press the same shortcut in an existing idle thread to send and open the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`.
+- **Background start** (Native layout): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.
+- **Send and go to next** (Native layout): Press the same shortcut in an existing idle thread to send and open the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`.
 - **Same prompt, multiple models** (web/desktop, Git projects): `Shift`-click models in a new thread's model picker to select several. Sending starts a separate thread and worktree for each model.
 
 ## Move a thread on the same machine
@@ -154,7 +154,7 @@ Uncommitted edits stay behind in the old folder; you are asked first when there 
 
 The VS Code-like layout has [windows with several tabs](./appearance.md#use-several-windows) instead, and needs no setting for them.
 
-This is for T3 Code's own layout in the desktop app. Settings no longer have a switch for it, so it works only if you turned it on in an earlier version. Choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.
+This is for the Native layout in the desktop app. Settings no longer have a switch for it, so it works only if you turned it on in an earlier version. Choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.
 
 - A pop-out shows one thread with its thread details, terminal, and right panel. Files, diffs, pull requests, and commands you open or run there stay in that window. It has no thread list.
 - To bring a thread back, choose **Return to main window** from the pop-out's title menu, or **Bring back here** in the main window. Closing the pop-out also returns the thread, and leaves the main window where it is. A running turn and open terminals continue.
