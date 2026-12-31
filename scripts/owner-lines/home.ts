@@ -54,6 +54,9 @@ const CLIENT_SETTINGS = {
   layoutMode: "vscode",
   notificationMode: "off",
   inAppNotificationsEnabled: false,
+  // The rows for a file of one's own show only with these.
+  notifyNeedsYouSound: "own",
+  notifyFinishedSound: "own",
   panelAnimationDurationMs: 0,
   confirmQuit: "direct",
   onboardingCompletedAt: "2026-01-01T00:00:00.000Z",

@@ -27,8 +27,10 @@ export async function settingsOf(desk: Desk) {
     // A part that loads later comes in within a few pictures.
     await desk.comes(async () => {
       await at.waitForTimeout(150);
+      // Asked before the rows, which take the place of the skeleton in one step.
+      const isLoading = (await at.locator("main [data-slot=skeleton]").count()) > 0;
       const now = await rows();
-      const isSame = now.length === last.length;
+      const isSame = !isLoading && now.length === last.length;
       last = now;
       return isSame;
     }, 5_000);
