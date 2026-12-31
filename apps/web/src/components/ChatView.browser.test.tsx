@@ -5301,6 +5301,42 @@ it.each([
   await holds(from, text, attached.length);
 });
 
+it("undoing a paste beside the box keeps the picture of the paste before it", async () => {
+  const [source, target] = ["source-beside", "target-beside"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread];
+  await using app = await openChats([source, target]);
+  using _uploads = acceptDifferentUploads();
+  const from = messageBoxOf(source);
+  await from.write(["Compare ", await pictureFile("three.png", 4), " today"]);
+  await vi.waitFor(() => expect(from.content().attachments).toBe(1), SLOW_MACHINE);
+  const { text } = from.content();
+  const clipboard = await from.cut();
+
+  await app.show(target, "pinned");
+  const to = messageBoxOf(target);
+  const pasteBeside = () => {
+    to.box.element().blur();
+    document.body.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }),
+    );
+  };
+  const holds = (held: string, attachments: number) =>
+    vi.waitFor(() => expect(to.content()).toEqual({ text: held, attachments }), SLOW_MACHINE);
+  pasteBeside();
+  await holds(text, 1);
+  await userEvent.click(to.box);
+  await undo();
+  await holds("", 0);
+  await to.paste(clipboard);
+  await holds(text, 1);
+  pasteBeside();
+  await vi.waitFor(() => expect(to.content().text.split("<three.png>")).toHaveLength(3));
+  await userEvent.click(to.box);
+  await undo();
+  await holds(text, 1);
+});
+
 it("pastes all words when their attachments are gone, and says so", async () => {
   const [source, target] = ["source-gone", "target-gone"].map((name) =>
     threadWithHistory(name, 1),
