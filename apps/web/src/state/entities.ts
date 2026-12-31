@@ -289,6 +289,22 @@ export function useThreadWorkspace(ref: ScopedThreadRef | null) {
   );
 }
 
+const threadArchivedAtom = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => {
+    // Lists leave an archived thread out, so its own detail says it.
+    if (get(environmentThreadShells.quietThreadShellAtom(ref)) !== null) return false;
+    const thread = get(environmentThreadDetails.quietThreadAtom(ref))?.projection.thread;
+    return thread !== undefined && thread.archivedAt !== null;
+  }).pipe(Atom.withLabel(`web-thread-archived:${key}`));
+});
+const NOT_ARCHIVED_ATOM = Atom.make(false).pipe(Atom.withLabel("web-thread-archived:none"));
+
+/** Whether an open thread is archived. A tab can go on showing it, but nothing may start in it. */
+export function useThreadArchived(ref: ScopedThreadRef | null): boolean {
+  return useAtomValue(ref === null ? NOT_ARCHIVED_ATOM : threadArchivedAtom(threadKey(ref)));
+}
+
 const EMPTY_THREAD_ISSUES: ReadonlyArray<ThreadIssueLink> = Object.freeze([]);
 
 // Shell rebuilds can hand back an equal `issues` in a new array, so compare structurally.

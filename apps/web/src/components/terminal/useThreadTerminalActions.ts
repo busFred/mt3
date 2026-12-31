@@ -5,7 +5,7 @@ import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime"
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { useProject, useThreadWorkspace } from "../../state/entities";
+import { useProject, useThreadArchived, useThreadWorkspace } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -36,8 +36,11 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         : null;
   const project = useProject(projectRef);
   const threadWorktreePath = serverWorkspace?.worktreePath ?? draftThread?.worktreePath ?? null;
+  const isArchived = useThreadArchived(threadRef);
   const canWrite = () =>
-    threadRef !== null && readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
+    threadRef !== null &&
+    !isArchived &&
+    readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
 
   const defaultLaunchLocation = (): TerminalLaunchLocation | null =>
     project

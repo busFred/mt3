@@ -4,6 +4,7 @@
 import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
   EnvironmentId,
+  EventId,
   MessageId,
   NodeId,
   PlanId,
@@ -261,6 +262,9 @@ export interface FakeThread {
   readonly asks?: true | typeof AT;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
+  /** Makes this an archived thread, which the shell leaves out as well. */
+  readonly archived?: true;
+  readonly tags?: ReadonlyArray<string>;
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -323,6 +327,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
+    ...(thread.tags === undefined ? {} : { tags: [...thread.tags] }),
     ...(thread.todo === undefined
       ? {}
       : {
@@ -402,7 +407,8 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       creationSource: shell.creationSource,
       createdAt: AT,
       updatedAt: AT,
-      archivedAt: null,
+      archivedAt: thread.archived ? AT : null,
+      ...(shell.tags === undefined ? {} : { tags: shell.tags }),
       settledOverride: shell.settledOverride,
       settledAt: shell.settledAt,
       lastVisitedAt: AT,
@@ -468,7 +474,9 @@ const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
     schemaVersion: 1,
     snapshotSequence: sequence,
     projects,
-    threads: threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf),
+    threads: threads
+      .filter((thread) => !thread.olderSettled && !thread.deleted && !thread.archived)
+      .map(shellOf),
     archivedThreads: [],
   },
 });
@@ -577,7 +585,9 @@ const handlers: Record<string, RpcHandler> = {
     return Effect.succeed({
       snapshotSequence: sequence,
       threads: requested
-        ? threads.filter((thread) => rootOf(thread) === rootOf(requested)).map(shellOf)
+        ? threads
+            .filter((thread) => rootOf(thread) === rootOf(requested) && !thread.archived)
+            .map(shellOf)
         : [],
     });
   },
@@ -779,6 +789,17 @@ export function replaceThreads(next: ReadonlyArray<FakeThread>): void {
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */
+/** Tells the open thread that it was archived. The list hears of it on its own, first or later. */
+export function pushThreadArchived(thread: FakeThread): void {
+  pushThreadEvent({
+    id: EventId.make(`${thread.id}-archived`),
+    type: "thread.archived",
+    threadId: thread.id,
+    occurredAt: AT,
+    payload: projectionOf({ ...thread, archived: true }).thread,
+  });
+}
+
 /** Delivers a live event to the open thread's subscription, as the server streams one. */
 export function pushThreadEvent(event: OrchestrationV2DomainEvent): void {
   const subscriber = threadSubscribers.get(event.threadId);

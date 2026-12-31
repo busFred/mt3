@@ -148,6 +148,7 @@ import {
   dispatchedCommands,
   dropConnection,
   installFakeEnvironment,
+  pushThreadArchived,
   pushThreadEvent,
   rejectPendingCommand,
   replaceThreads,
@@ -5270,4 +5271,36 @@ it("copies a text model's saved key to another machine that has the same text mo
   await app.router.navigate(screen("elsewhere"));
   await expect.element(page.getByRole("heading", { name: "Elsewhere" })).toBeVisible();
   expect(page.getByRole("button", { name: /to your other machines/ }).query()).toBeNull();
+});
+
+it("keeps an archived session's tab to read, and starts nothing there", async () => {
+  const history = threadWithHistory("thread-archived", 1);
+  const [question, answer] = history.items;
+  const thread = {
+    ...history,
+    items: [question!, { ...answer!, text: "Run this:\n\n```sh\nls\n```" } as typeof answer & {}],
+  };
+  using _environment = installFakeEnvironment([thread, threadWithHistory("thread-other", 1)], {
+    acceptCommands: true,
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    closeTabOnArchive: false,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1300, 800);
+  await using _editor = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const run = page.getByRole("button", { name: "Run in terminal" });
+  await expect.element(run).toBeInTheDocument();
+
+  replaceThreads([{ ...thread, archived: true }, threadWithHistory("thread-other", 1)]);
+  pushThreadArchived(thread);
+  const unarchive = page.getByRole("button", { name: "Unarchive" });
+  await expect.element(unarchive).toBeVisible();
+  await expect.element(run).not.toBeInTheDocument();
+  await userEvent.click(unarchive);
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map(({ type }) => type)).toContain("thread.unarchive"),
+  );
 });

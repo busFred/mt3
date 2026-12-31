@@ -704,8 +704,8 @@ export default function ChatView(props: ChatViewProps) {
   // A side chat beside its chat leaves out what that chat's title row shows already.
   const besideChat = paneSlots?.besideChat ?? null;
   const besideWorktreePath = useQuietThreadShellSelector(besideChat, selectShellWorktreePath);
-  const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const mayOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const mayOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
@@ -792,6 +792,10 @@ export default function ChatView(props: ChatViewProps) {
           runtime: serverRunState.runtime,
           ...fallbackRowCounts,
         });
+  // An archived session can still be read here, but nothing starts in it.
+  const isArchived = serverThread !== null && serverThread.archivedAt !== null;
+  const canOperateThread = mayOperateThread && !isArchived;
+  const canOperateTerminal = mayOperateTerminal && !isArchived;
   const serverPendingRequests = useThreadStructureValue(
     routeThreadDetailRef,
     selectPendingRequests,
@@ -2259,7 +2263,6 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const isArchived = serverThread !== null && serverThread.archivedAt !== null;
   const composerMounted = !showProviderSubagentBar && !isArchived;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
@@ -3756,7 +3759,7 @@ export default function ChatView(props: ChatViewProps) {
       composerDraftTarget,
       setThreadError,
     });
-  const canForkInView = !embedded || sideThreadKind === "side-chat";
+  const canForkInView = !isArchived && (!embedded || sideThreadKind === "side-chat");
   const forkEnabled = Boolean(
     activeThread &&
     canRunThreadCommand &&
@@ -4723,7 +4726,7 @@ export default function ChatView(props: ChatViewProps) {
                         ? { onAskAssistantTextInSideChat: askInSideChatStable }
                         : {})}
                       onReplyToResponse={replyToResponseStable}
-                      {...(activeProject && !runsOutsideHostCheckout
+                      {...(activeProject && !runsOutsideHostCheckout && !isArchived
                         ? {
                             onRunShellCommand:
                               parentPanel?.runShellCommand ?? runShellCommandStable,
@@ -4760,7 +4763,7 @@ export default function ChatView(props: ChatViewProps) {
                       }
                       worktreeSetup={worktreeSetup}
                       onCancelWorktreeSetup={onCancelWorktreeSetupStable}
-                      retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
+                      {...(isArchived ? {} : { retryableWorkspacePreparationRunIds })}
                       onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
                       onReopenUserInput={
                         canOperateThread && canReopenQuestions ? onReopenUserInputStable : null
@@ -4948,7 +4951,7 @@ export default function ChatView(props: ChatViewProps) {
                             {isArchived && !showProviderSubagentBar ? (
                               <ArchivedSessionBar
                                 thread={serverThread}
-                                canUnarchive={canOperateThread}
+                                canUnarchive={mayOperateThread}
                               />
                             ) : null}
                             {!composerMounted ? null : (
