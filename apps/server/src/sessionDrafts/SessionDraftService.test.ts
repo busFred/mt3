@@ -288,6 +288,35 @@ it.effect("names who opened a draft last until it is changed", () =>
   }).pipe(Effect.provide(makeLayer())),
 );
 
+it.effect.each(["sent", "removed", "deleted with its session"])(
+  "forgets who opened a draft that was %s",
+  (how) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = yield* createThread("gone");
+      const draft = { threadId, id: SessionDraftId.make("gone") };
+      yield* onServer(
+        Effect.gen(function* () {
+          const drafts = yield* SessionDraftService.SessionDraftService;
+          const input = { ...draft, text: "Mine", attachments: [], sendAt: null };
+          const saved = yield* drafts.save(input);
+          const { revision, claim } = yield* drafts.setTime(
+            { ...draft, revision: saved.revision, sendAt: null, claim: "first" },
+            person,
+          );
+          assert.strictEqual(claim, "first");
+          if (how === "sent") yield* drafts.sendNow({ ...draft, revision }, person);
+          else if (how === "removed") yield* drafts.remove({ ...draft, revision });
+          else yield* drafts.deleteForThread(threadId);
+          // A save repeated after a lost answer brings the same id back.
+          yield* drafts.save(input);
+          yield* sql`UPDATE session_drafts SET revision = ${revision}`;
+          assert.isUndefined((yield* drafts.open(draft)).claim);
+        }),
+      );
+    }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect("does not send twice when the server stops between sending and deleting", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

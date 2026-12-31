@@ -2,10 +2,10 @@ import {
   SESSION_DRAFTS_MAX,
   SESSION_PINS_MAX,
   SessionDraftError,
+  SessionDraftId,
 } from "@t3tools/contracts/sessionDrafts";
 import type {
   SessionDraft,
-  SessionDraftId,
   SessionDraftListResult,
   SessionDraftOpenInput,
   SessionDraftOpenResult,
@@ -581,6 +581,7 @@ const make = Effect.gen(function* () {
 
   const removeSent = (id: SessionDraftId) =>
     sql`DELETE FROM session_drafts WHERE draft_id = ${id}`.pipe(
+      Effect.tap(Effect.sync(() => claims.delete(id))),
       Effect.andThen(removeFolder(id)),
       Effect.andThen(notifyChanged),
       Effect.uninterruptible,
@@ -748,6 +749,7 @@ const make = Effect.gen(function* () {
       yield* sql`DELETE FROM session_pins WHERE thread_id = ${threadId}`.pipe(
         Effect.mapError((cause) => failed("Could not delete the session's pins.", cause)),
       );
+      for (const { id } of removed) claims.delete(SessionDraftId.make(id));
       if (removed.length + unsent.length === 0) return;
       yield* Effect.forEach([...removed, ...unsent], ({ id }) => removeFolder(id), {
         discard: true,
