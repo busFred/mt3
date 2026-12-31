@@ -5,10 +5,10 @@ description: Move the busFred/mt3 fork onto a new upstream T3 Code release, from
 
 # Sync upstream
 
-Notes are read and written only with `python3 -I ~/.claude/skills/orchestra/scripts/own_list.py`
-(here `own_list.py`), never with `bd` directly. First read `own_list.py recall fork-sync-policy`,
-`own_list.py recall release-timing` and the note of the newest release, which
-`own_list.py memories release-` finds. Where they disagree with this file, this file wins.
+Notes stand in the list in `.beads` of the owner's main checkout; run `bd` there, never `bd init`.
+First read `bd recall fork-sync-policy`,
+`bd recall release-timing` and the note of the newest release, which
+`bd memories release-` finds. Where they disagree with this file, this file wins.
 
 Invoking this skill approves the local work only. Pushing, tagging and publishing wait for the
 owner's yes in step 8. Write to the owner in short, plain sentences.
@@ -108,6 +108,6 @@ a mockup made from the real app and the owner's OK before it is built.
    - `fork-dev` and `build/fork-release`: `--force-with-lease=<branch>:<its current commit>`.
 5. Follow the `fork-release` skill for the tag, the release and the extension.
 6. Move the local `fork-dev` to the new history, run `vp i`, delete `refs/tmp/*` and the worktrees
-   you made, and save what this sync taught with `own_list.py remember "<fact>" --key <name>`.
+   you made, and save what this sync taught with `bd remember "<fact>" --key <name>`.
 
 Install nothing on the owner's machines unless asked.

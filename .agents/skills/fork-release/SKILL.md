@@ -9,9 +9,9 @@ Publishing is outward-facing. Release only the version the owner named, and publ
 extension on the Marketplace only with the version and channel the owner named. On GitHub every
 finished change to the extension is released without asking again (owner, 2026-12-29).
 
-Notes are read and written only with `python3 -I ~/.claude/skills/orchestra/scripts/own_list.py`
-(here `own_list.py`), never with `bd` directly. First read `own_list.py recall fork-sync-policy`
-and the note of the newest release, which `own_list.py memories release-` finds.
+Notes stand in the list in `.beads` of the owner's main checkout; run `bd` there, never `bd init`.
+First read `bd recall fork-sync-policy`
+and the note of the newest release, which `bd memories release-` finds.
 
 ## What goes into a release, and when
 
@@ -84,7 +84,7 @@ Watch the run with a background `until` loop on `gh run view <id> --json status,
 
 **After it publishes:** `gh workflow disable release.yml` and `release-desktop.yml`,
 check `gh release view <tag>` (stable, not draft), and save the commit, contents, review and
-anything that went wrong with `own_list.py remember "<text>" --key release-<version>`.
+anything that went wrong with `bd remember "<text>" --key release-<version>`.
 
 ## Extension follow-up (extensions/t3-vscode)
 
