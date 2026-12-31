@@ -66,8 +66,8 @@ import {
   forgetTakenTime,
   noteTakenTime,
   putTimeBack,
-  readTakenTime,
   releaseOpenedFiles,
+  restoreTakenTime,
   withDraftTime,
 } from "./draftTakenTimes";
 import { isAhead } from "./draftTime";
@@ -128,50 +128,41 @@ interface DraftMove {
   readonly draftTarget: ScopedThreadRef;
   readonly draft: SessionDraft;
   readonly open: () => Promise<AtomCommandResult<SessionDraftOpenResult, unknown>>;
-  readonly setTime: (
-    revision: number,
-    sendAt: string | null,
-  ) => Promise<AtomCommandResult<SessionDraft, unknown>>;
+  /** Takes its time off, and tells the server which opening did it. */
+  readonly claim: (claim: string) => Promise<AtomCommandResult<SessionDraft, unknown>>;
   readonly remove: (revision: number) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly createAssetUrl: Parameters<typeof restoreMessageToDraft>[0]["createAssetUrl"];
   readonly onInBox: (prompt: string, kept: (typeof KeptTimes.Type)[string] | null) => void;
 }
 
 /**
- * Its time goes first: moving the files can take longer than that, and it must not be sent
- * meanwhile. A note of the time stays until the box has the text, so a cut loses neither.
+ * It is claimed first, which takes its time off: moving the files can take longer than that, and it
+ * must not be sent meanwhile. A note of the time stays until the box has the text.
  */
 async function fillBox(input: DraftMove) {
   const m = await getMessages();
   const { environmentId, threadId, draftTarget } = input;
-  const { id, revision } = input.draft;
+  const { id, sendAt } = input.draft;
   const box = () => useComposerDraftStore.getState().getComposerDraft(draftTarget);
-  // An earlier try may have been cut off with the time taken away.
-  const noted = readTakenTime(id);
-  const sendAt = input.draft.sendAt ?? (noted?.revision === revision ? noted.sendAt : null);
+  const brokenWithTime = () =>
+    new Error(m(msg("The connection broke. The draft gets its time back once it is connected.")));
   const failure = (result: AsyncResult.Failure<unknown, unknown>) =>
     !isAnswerLost(result)
       ? squashAtomCommandFailure(result)
-      : new Error(
-          isAhead(sendAt, new Date())
-            ? m(msg("The connection broke. The draft gets its time back once it is connected."))
-            : m(msg("The connection broke. Try again once it is connected.")),
-        );
-  if (input.draft.sendAt !== null) {
-    noteTakenTime(id, {
-      environmentId,
-      threadId,
-      revision: revision + 1,
-      sendAt: input.draft.sendAt,
-    });
-    const untimed = await input.setTime(revision, null);
-    if (untimed._tag === "Failure") {
-      if (!isAtomCommandOutcomeUnknown(untimed)) forgetTakenTime(id);
-      throw failure(untimed);
-    }
+      : isAhead(sendAt, new Date())
+        ? brokenWithTime()
+        : new Error(m(msg("The connection broke. Try again once it is connected.")));
+  // An earlier try may have been cut off with the time taken away.
+  if (!(await restoreTakenTime(id))) throw brokenWithTime();
+  const claim = randomUUID();
+  if (sendAt !== null) noteTakenTime(id, { environmentId, threadId, claim, sendAt });
+  const claimed = await input.claim(claim);
+  if (claimed._tag === "Failure") {
+    if (!isAtomCommandOutcomeUnknown(claimed)) forgetTakenTime(id);
+    throw failure(claimed);
   }
   const giveUp = async (error: unknown): Promise<never> => {
-    await putTimeBack(id);
+    await putTimeBack(id, claimed.value.revision);
     throw error;
   };
   const opened = await input.open();
@@ -532,8 +523,11 @@ export function useSessionDrafts(input: {
         draftTarget,
         draft,
         open: () => open({ environmentId, input: { threadId, id } }),
-        setTime: (revision, sendAt) =>
-          setTime({ environmentId, input: { threadId, id, revision, sendAt } }),
+        claim: (claim) =>
+          setTime({
+            environmentId,
+            input: { threadId, id, revision: draft.revision, sendAt: null, claim },
+          }),
         remove: (revision) => remove({ environmentId, input: { threadId, id, revision } }),
         createAssetUrl: input.createAssetUrl,
         onInBox: (prompt, opened) => {

@@ -252,6 +252,42 @@ it.effect("sends each due draft once in a turn of its own, also when the server 
   }).pipe(Effect.provide(makeLayer())),
 );
 
+it.effect("names who opened a draft last until it is changed", () =>
+  Effect.gen(function* () {
+    const threadId = yield* createThread("claims");
+    const id = SessionDraftId.make("claims");
+    const sendAt = yield* inHours(1);
+    const last = yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        const change = (revision: number, time: string | null, claim?: string) =>
+          drafts.setTime(
+            { threadId, id, revision, sendAt: time, ...(claim ? { claim } : {}) },
+            person,
+          );
+        const claimOf = Effect.map(drafts.open({ threadId, id }), ({ claim }) => claim);
+        const saved = yield* drafts.save({ threadId, id, text: "Mine", attachments: [], sendAt });
+        const first = yield* change(saved.revision, null, "first");
+        assert.strictEqual(yield* claimOf, "first");
+        const second = yield* change(first.revision, null, "second");
+        assert.strictEqual(yield* claimOf, "second");
+        const byHand = yield* change(second.revision, null);
+        assert.isUndefined(yield* claimOf);
+        yield* change(byHand.revision, null, "third");
+        return yield* claimOf;
+      }),
+    );
+    assert.strictEqual(last, "third");
+    // Only the memory of this server start knows it.
+    yield* onServer(
+      Effect.gen(function* () {
+        const drafts = yield* SessionDraftService.SessionDraftService;
+        assert.isUndefined((yield* drafts.open({ threadId, id })).claim);
+      }),
+    );
+  }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect("does not send twice when the server stops between sending and deleting", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
