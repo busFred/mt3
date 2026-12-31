@@ -57,6 +57,7 @@ export const addedInstructions = Effect.fn("addedInstructions")(function* (
           hasT3Mcp: true,
           hasBrowserTools: true,
           hasDeviceTools: true,
+          figures: settings.figures,
         },
       });
       return [

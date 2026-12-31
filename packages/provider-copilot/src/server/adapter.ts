@@ -2276,6 +2276,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               mcp !== undefined,
               mcp?.capabilities?.has("device") === true,
               mcp?.capabilities?.has("preview") === true,
+              figures,
             ),
             mcp === undefined ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
             buildRuntimeInstructions({
@@ -2283,6 +2284,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
               pseudocode,
               figures,
+              figureGuide: mcp !== undefined,
               runtimePolicy: policy,
             }),
           ]

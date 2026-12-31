@@ -390,6 +390,31 @@ Passes per case, main's runtime text (3 samples) → this branch's "Link every o
 
 After the change, the first reference to a file is an absolute link. The remaining failures come from two other kinds of span. Some repeat the file later as relative inline code (Sonnet's other-checkout failures). Others quote values rather than cite files, such as `main` set to `src/index.ts` or the import `./ws`. Chat still turns those spans into pills.
 
+## Figures cases
+
+`cases/figures.ndjson` checks the ` ```figure ` blocks in an agent's final answer: bars and lines from T3's short text alone, and `figure_guide` before a map, several plots in one figure or a status of work. One control needs no figure, the other a page through `html_preview`. `expect.figures.kinds` lists the kinds in order as `readFigure` reads them, `waiting` for a figure whose numbers come from a file, and fails on anything `figureProblems` finds. T3's text about figures is in every case's prompt, as in the app.
+
+```sh
+pnpm mcp-tool-use --cases mcp-tool-use/cases/figures.ndjson --model gpt-6-luna --effort low --shell-model gpt-6-luna --samples 5 --out runs/figures
+```
+
+### Results
+
+Right figures without a problem, 5 samples: all rules in every session's text → the short text with `figure_guide`. Luna ran in this eval at low effort. Opus ran the same tasks in a real T3 Code server at medium effort.
+
+| Case                  | GPT-6 Luna | Opus 5.6  |
+| --------------------- | ---------- | --------- |
+| figure-bars           | 0/5 → 2/5  | 4/5 → 5/5 |
+| figure-lines-ranges   | 0/5 → 4/5  | 5/5 → 5/5 |
+| figure-map-from-file  | 0/5 → 3/5  | 5/5 → 5/5 |
+| figure-several-plots  | 0/5 → 5/5  | 5/5 → 5/5 |
+| figure-work-status    | 1/5 → 2/5  | 5/5 → 5/5 |
+| figure-plain-question | 5/5 → 5/5  | 5/5 → 5/5 |
+
+Opus read the guide in every map, several-plots and status run and in no other. Luna's remaining failures are charts through `html_preview` (3 of 5 bar runs) and a status written as bars without the guide.
+
+Without upstream's "Answer data with a trend or comparison with a chart", Luna's bar runs with an `html_preview` chart went from 8 to 1 of 23. It now reads the guide in some bar runs, which `figure-bars` counts as a failure. The mock-up went to `html_preview` in 4 of 4 runs with either text.
+
 ## PR tools vs raw CLIs
 
 `cases/pr-tools-vs-cli.ndjson` asks whether T3's PR, CI and issue tools pay for the context they add. Each case is a forge task from a real failure in 2026-09/11 Claude and Codex sessions. `--arm raw` removes those tools and the `<pull_request_linking>` instructions, so the agent has only `gh`, `cafe` and the shell. `--arm tools` (the default) is T3 as shipped. Run both arms on the same model and compare:

@@ -62,7 +62,10 @@ import {
 } from "@t3tools/shared/sidebarRowLayout";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  FIGURE_GUIDE,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { SourceControlRateLimitPausedError } from "../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
 import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
@@ -78,6 +81,7 @@ import {
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
+import { FiguresToolkit } from "../../apps/server/src/mcp/toolkits/figures/tools.ts";
 import {
   automaticFeedbackNote,
   FEEDBACK_AWAITING_APPROVAL_NOTE,
@@ -113,6 +117,7 @@ import { PULL_REQUEST_ENDED_CLOSING } from "../../apps/server/src/orchestration-
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
+import { FiguresExpect, gradeFigures } from "./figure-grading.ts";
 import {
   AGENT_DEVICE_SHELL,
   deviceFailure,
@@ -306,6 +311,8 @@ const McpToolUseExpect = Schema.Struct({
    * files request_secret returned were read. See `SecretExpect` in secret-grading.ts.
    */
   secret: Schema.optional(SecretExpect),
+  /** The figures of the final answer, as the app reads them. */
+  figures: Schema.optional(FiguresExpect),
   /** File pills in the final answer resolve against the thread cwd to `world.files` entries. */
   fileLinks: Schema.optional(FileLinksExpect),
 });
@@ -590,6 +597,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   HtmlToolkit,
   MessageToolkit,
   UpdatesToolkit,
+  FiguresToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
@@ -648,6 +656,7 @@ const hiddenFromSubagents = new Set([
   ...enabledWhen(McpInvocationContext.hiddenOutsideUserThreads),
 ]);
 const defaultAgentFeedback = DEFAULT_SERVER_SETTINGS.agentFeedback.mode;
+const figures = DEFAULT_SERVER_SETTINGS.figuresAndUpdatesEnabled;
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
@@ -702,6 +711,7 @@ const claudeQueryOptions = (
     cwd: null,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
     agentFeedback,
+    figures,
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
     // The evals serve every toolkit, the Home Screen widgets behind their flag included.
@@ -763,7 +773,7 @@ const t3ContextReport = (model: Model) => {
   const descriptions = t3Tools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
   const schemas = JSON.stringify(t3Tools).length;
   return [
-    `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model, agentFeedback: defaultAgentFeedback }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
+    `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model, agentFeedback: defaultAgentFeedback, figures }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
     `tool descriptions ${size(descriptions)}`,
     `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
   ].join(", ");
@@ -947,6 +957,7 @@ const buildCodexBase = (
       model: options.model,
       reasoningEffort: effort,
       agentFeedback: options.agentFeedback ?? defaultAgentFeedback,
+      figures,
     },
     {
       browser: options.browserAccess ?? true,
@@ -2729,6 +2740,9 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     const refused = productRefusal(sample, name, input);
     if (refused !== undefined) return failed(refused);
   }
+  if (isT3Name(call.name) && name === "figure_guide") {
+    return toolResult(call.id, { guide: FIGURE_GUIDE });
+  }
   if (isT3Name(call.name) && name === "t3_feedback" && (mock === undefined || mock === "default")) {
     const decoded = decodeFeedbackInput(input);
     if (Result.isFailure(decoded)) return failed(decoded.failure.message);
@@ -3107,6 +3121,9 @@ export const gradeSample = (
       run.cwd,
       worldFiles,
     ),
+  );
+  checks.push(
+    ...gradeFigures(expect.figures, run.stopReason === "end_turn" ? run.finalText : undefined),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
   return checks;

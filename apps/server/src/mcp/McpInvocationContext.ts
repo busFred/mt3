@@ -304,6 +304,13 @@ export const hiddenWhileUpdatesOff = (): boolean => {
   return scope?.thread !== undefined && scope.thread.subagent !== true && scope.updates === true;
 };
 
+/** `hiddenFromOutsideClients`, and hidden while figures are off. A subagent draws figures too. */
+export const hiddenWhileFiguresOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread !== undefined && scope.updates === true;
+};
+
 /** `McpSchema.EnabledWhen` for agent feedback tools, for every client including `t3 feedback`. */
 export const hiddenWhileFeedbackOff = (): boolean => {
   const fiber = Fiber.getCurrent();

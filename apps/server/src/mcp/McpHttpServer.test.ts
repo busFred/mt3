@@ -1421,7 +1421,7 @@ it.effect("refuses only linked agents while agents on other machines are switche
 );
 
 it.effect(
-  "offers feedback and update tools only while on, and update tools to no outside client or subagent",
+  "offers feedback, figure and update tools only while on, and update tools to no outside client or subagent",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1453,6 +1453,7 @@ it.effect(
           Layer.mergeAll(
             McpHttpServer.toolkitRegistration(FeedbackToolkit, FeedbackHandlers.layer),
             McpHttpServer.layerUpdatesToolkit,
+            McpHttpServer.layerFiguresToolkit,
             McpHttpServer.layerToolSearch,
           ),
         ).pipe(
@@ -1550,8 +1551,9 @@ it.effect(
           "t3_feedback",
           "t3_update_write",
           "t3_update_read",
+          "figure_guide",
         ]);
-        expect(yield* listed(childToken)).toEqual(["t3_feedback"]);
+        expect(yield* listed(childToken)).toEqual(["t3_feedback", "figure_guide"]);
 
         yield* settings.updateSettings({
           agentFeedback: { mode: "off" },
