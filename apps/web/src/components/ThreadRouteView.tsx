@@ -215,7 +215,8 @@ export function ThreadRouteView({
     unlistedThreadDetail,
     draftThreadExists: draftThread !== null,
     environmentUnreachable,
-    keepsArchived,
+    // One with a hidden tag counts as gone, so its tab closes.
+    keepsArchived: keepsArchived && (unlistedThreadDetail.status !== "live" || isArchivedInView),
   });
   const loadFailure = useThreadLoadFailure(
     unlistedThreadRef,
@@ -316,8 +317,9 @@ export function ThreadRouteView({
   } else if (loadFailure !== null) {
     view = <ThreadLoadFailedState error={loadFailure} />;
   } else if (offShellBlocked) {
-    // Before the shell bootstraps, a listed visible thread can still look off-shell.
-    if (bootstrapComplete && unlistedThread !== null && !awaitsArchive)
+    // Before the shell bootstraps, a listed visible thread can still look off-shell. A missing one
+    // closes its tab above; going to the start page as well would open that tab again, forever.
+    if (bootstrapComplete && unlistedThread !== null && !awaitsArchive && renderState !== "missing")
       redirect = <Navigate to="/" replace />;
   } else if (poppedOut) {
     view = (

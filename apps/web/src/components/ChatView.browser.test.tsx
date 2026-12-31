@@ -5296,6 +5296,7 @@ it.each([
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     });
     await page.viewport(1300, 800);
+    useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
     await using _editor = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
     const run = page.getByRole("button", { name: "Run in terminal" });
     await expect.element(run).toBeInTheDocument();
@@ -5334,9 +5335,13 @@ it("never shows an archived session with a tag that is hidden", async () => {
     closeTabOnArchive: false,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
   await using editor = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect
     .poll(() => editor.router.state.location.pathname, { timeout: 15_000 })
     .not.toContain(thread.id);
+  await vi.waitFor(() =>
+    expect(JSON.stringify(useChatPaneStore.getState().layout.root)).not.toContain(thread.id),
+  );
   await expect.element(page.getByText("thread-secret: question 0")).not.toBeInTheDocument();
 });
