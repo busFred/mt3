@@ -3272,6 +3272,7 @@ it("a question its agent took back leaves the message box and says why in the ch
   await loadVscodeLayout();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   askQuestion(thread, "Color");
   const option = page.getByRole("button", { name: /^Yes/ });
   await expect.element(option).toBeVisible();
@@ -3308,6 +3309,7 @@ it("the icons of the message box never overlap, however narrow it is", async () 
   await loadVscodeLayout();
   stack.use(await openApp(`/${ENVIRONMENT_ID}/${thread.id}`));
   act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   askQuestion(thread, "Color");
   await expect.element(page.getByRole("button", { name: /^Yes/ })).toBeVisible();
   const footer = document.querySelector<HTMLElement>("[data-chat-composer-footer]")!;
@@ -4033,12 +4035,13 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   );
   localStorage.setItem(DRAFTS_OPEN_STORAGE_KEY, "true");
   onTestFinished(() => localStorage.removeItem(DRAFTS_OPEN_STORAGE_KEY));
+  await loadVscodeLayout();
   await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    layoutMode: "vscode",
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
+  act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
+  // The new layout waits until the message box has no focus: a click would set it off and miss.
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  (document.activeElement as HTMLElement).blur();
+  await expect.element(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
   const edit = page.getByRole("button", { name: "Edit draft" });
   await userEvent.click(edit);
   await expect.element(page.getByText("The disk is full.").first()).toBeVisible();
