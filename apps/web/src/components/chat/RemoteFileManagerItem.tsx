@@ -1,5 +1,4 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { useGT } from "gt-react";
 import { FolderClosedIcon } from "lucide-react";
 
 import { useRemoteFolder } from "../../remoteFolder";
@@ -15,7 +14,6 @@ export function RemoteFileManagerItem({
   readonly path: string | null;
   readonly isFile: boolean;
 }) {
-  const gt = useGT();
   const folder = useRemoteFolder(environmentId);
   if (folder === null) return null;
   return (
@@ -26,7 +24,7 @@ export function RemoteFileManagerItem({
       }}
     >
       <FolderClosedIcon aria-hidden="true" />
-      <MenuItemLabel>{gt`File manager`}</MenuItemLabel>
+      <MenuItemLabel>{folder.name}</MenuItemLabel>
       {folder.missing === null ? null : <MenuItemDetail>{folder.missing}</MenuItemDetail>}
     </MenuItem>
   );

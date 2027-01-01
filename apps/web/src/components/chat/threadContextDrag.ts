@@ -268,14 +268,14 @@ function findPagesArea(element: Element | null | undefined, chatKey: string): HT
     : findPagesArea(area.parentElement, chatKey);
 }
 
-/** The key of the chat that a page or a side chat can stand beside. */
+/** The key of the chat that a tab can stand beside. */
 function columnChatKey(tab: PaneTab | null, origin: DragOrigin): string | null {
   // A chat dragged out of the list goes to a group or a message box.
   const chat = tab && origin !== "list" ? loadedVscodeLayout()?.columnChatOf(tab) : null;
   return chat ? scopedThreadKey(chat) : null;
 }
 
-/** A page goes back to its own chat: onto the tabs beside it, or else over the chat's end half. */
+/** A tab goes back to its own chat: onto the tabs beside it, or else over the chat's end half. */
 function findChatPagesTarget(
   { x }: WindowPoint,
   element: Element | undefined,
@@ -291,7 +291,7 @@ function findChatPagesTarget(
     if (place) return { marker: place.marker, chatPages: { index: place.index } };
     return { marker: null, chatPages: origin === "column" ? "stays" : {} };
   }
-  if (area.querySelector("[data-chat-pages]")) return null;
+  if (area.querySelector("[data-chat-pages]:not([data-chat-pages-strip])")) return null;
   const { left, width } = area.getBoundingClientRect();
   const isEnd =
     getComputedStyle(area).direction === "rtl" ? x < left + width / 2 : x > left + width / 2;

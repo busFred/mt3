@@ -46,13 +46,12 @@ export interface ChatCanvasMeasurements {
   readonly detailsCardWidth: number;
   readonly composerHeight: number;
   readonly timelineGutter: number;
+  /** A letter of a message, on average. 0 until it is measured. */
+  readonly charWidth: number;
   /** The find bar's box in canvas coordinates while it is shown. */
   readonly findBar: CanvasEdges | null;
   /** Absent where the chat cannot split into columns, such as a new thread's centered composer. */
-  readonly columns?: {
-    readonly request: ChatColumnsRequest;
-    readonly charWidth: number;
-  };
+  readonly columns?: ChatColumnsRequest;
 }
 
 interface ChatCanvasStoreState {
@@ -82,6 +81,7 @@ const INITIAL_MEASUREMENTS: ChatCanvasMeasurements = {
   detailsCardWidth: 280,
   composerHeight: 0,
   timelineGutter: 0,
+  charWidth: 0,
   findBar: null,
 };
 
@@ -104,13 +104,13 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.detailsCardWidth === b.detailsCardWidth &&
   a.composerHeight === b.composerHeight &&
   a.timelineGutter === b.timelineGutter &&
-  a.columns?.charWidth === b.columns?.charWidth &&
-  a.columns?.request.columns === b.columns?.request.columns &&
-  a.columns?.request.fit === b.columns?.request.fit &&
-  a.columns?.request.lineWidth === b.columns?.request.lineWidth &&
-  a.columns?.request.minLineWidth === b.columns?.request.minLineWidth &&
-  a.columns?.request.whenNarrow === b.columns?.request.whenNarrow &&
-  a.columns?.request.filled === b.columns?.request.filled &&
+  a.charWidth === b.charWidth &&
+  a.columns?.columns === b.columns?.columns &&
+  a.columns?.fit === b.columns?.fit &&
+  a.columns?.lineWidth === b.columns?.lineWidth &&
+  a.columns?.minLineWidth === b.columns?.minLineWidth &&
+  a.columns?.whenNarrow === b.columns?.whenNarrow &&
+  a.columns?.filled === b.columns?.filled &&
   sameEdges(a.findBar, b.findBar);
 
 /**
@@ -281,13 +281,18 @@ export function resolveChatCanvasModel({
 
 /** The columns this pane shows, and the canvas layout that makes room for them. */
 function resolveCanvasColumns(
-  { columns: input, maxChatWidth, width: canvasWidth, padding }: ChatCanvasMeasurements,
+  {
+    columns: request,
+    charWidth,
+    maxChatWidth,
+    width: canvasWidth,
+    padding,
+  }: ChatCanvasMeasurements,
   resolveLayout: (maxChatWidth: number) => ReturnType<typeof resolveChatCanvasLayout>,
 ) {
-  if (!input || canvasWidth === 0 || !(input.charWidth > 0)) return null;
-  const { request } = input;
+  if (!request || canvasWidth === 0 || !(charWidth > 0)) return null;
   const resolve = (available: number) =>
-    resolveChatColumns({ ...input, available, presetWidth: maxChatWidth });
+    resolveChatColumns({ request, charWidth, available, presetWidth: maxChatWidth });
   const available = resolveLayout(canvasWidth).chat.width;
   const roomiest = resolve(available);
   const span = spanWidth(roomiest.count, roomiest.width);

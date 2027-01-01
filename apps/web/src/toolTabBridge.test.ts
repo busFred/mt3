@@ -11,9 +11,11 @@ import {
   openPaneTab,
   openPaneWindow,
   type PaneLayouts,
+  readChatPages,
   splitChatPane,
   type ToolTab,
 } from "./chatPaneLayout.logic";
+import { columnTabId } from "./pageColumn.logic";
 import type { RightPanelSurface, ThreadRightPanelState } from "./rightPanelStore";
 import {
   followPanelChange,
@@ -23,6 +25,7 @@ import {
   placeSavedPanel,
 } from "./toolTabBridge";
 
+const inGroups = { besideChat: false, isColumnTaken: () => false };
 const threadRef = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("a"));
 const chatA = { kind: "server", threadRef } as const;
 const chatB = {
@@ -300,6 +303,7 @@ it("keeps each tool in the window that has it, and opens new ones in their chat'
         closing: false,
       },
       {
+        ...inGroups,
         sizeOf: () => size,
         isTyping: () => false,
         windowInUse: 1,
@@ -336,6 +340,109 @@ it("keeps each tool in the window that has it, and opens new ones in their chat'
   // A page cannot leave the main window, whichever window asked.
   const withPage = change(withFile, ["diff", "file:p.ts"], ["diff", "browser:1"], "browser:1");
   expect(shown(withPage)[0]).toEqual(["1*: b diff [browser:1]"]);
+});
+
+describe("tools beside their chat", () => {
+  const none = panel([], null);
+  const mainOnly: PaneLayouts = { layout: oneChat, windows: [] };
+  const column = (layouts: PaneLayouts) => {
+    const pages = readChatPages(layouts, 0, threadRef);
+    return (
+      pages &&
+      [
+        pages.isBehind ? "[chat]" : "chat",
+        ...pages.pages.map(columnTabId).map((id) => {
+          const name = `${id === pages.previewId ? "~" : ""}${id.replace("tool::", "")}`;
+          return id === pages.shownId ? `[${name}]` : name;
+        }),
+      ].join(" ")
+    );
+  };
+  const follow = (
+    layouts: PaneLayouts,
+    change: Partial<PanelChange> & Pick<PanelChange, "before" | "after">,
+    context: Partial<Parameters<typeof followPanelChangeInWindows>[2]> = {},
+  ) =>
+    followPanelChangeInWindows(
+      layouts,
+      { threadRef, byUser: true, closing: false, ...change },
+      {
+        ...inGroups,
+        besideChat: true,
+        sizeOf: () => size,
+        isTyping: () => false,
+        windowInUse: 0,
+        askedPaneId: null,
+        unseen: () => false,
+        ownerChatKeys: new Set([chatTabKey(chatA)]),
+        holdsFiles: () => false,
+        ...context,
+      },
+    );
+  const withDiff = follow(mainOnly, { before: none, after: panel(["diff"], "diff") }).layouts;
+
+  it("opens, previews and closes a user's tools there, and says where one was", () => {
+    expect([show(withDiff.layout), column(withDiff)]).toEqual([["1*: [a]"], "chat [diff]"]);
+    const previewed = follow(withDiff, {
+      before: panel(["diff"], "diff"),
+      after: panel(["diff", "file:p.ts"], "file:p.ts"),
+    });
+    expect(column(previewed.layouts)).toBe("chat diff [~file:p.ts]");
+    // The store puts the next preview in the same place.
+    const next = follow(previewed.layouts, {
+      before: panel(["diff", "file:p.ts"], "file:p.ts"),
+      after: panel(["diff", "file:a.ts"], "file:a.ts"),
+    });
+    expect(column(next.layouts)).toBe("chat diff [file:a.ts]");
+    const closed = follow(next.layouts, {
+      before: panel(["diff", "file:a.ts"], "file:a.ts"),
+      after: panel(["diff"], "diff"),
+      closing: true,
+    });
+    expect(column(closed.layouts)).toBe("chat [diff]");
+    expect(closed.closedBeside).toMatchObject([{ tab: tool("file:a.ts"), index: 1 }]);
+  });
+
+  it("leaves to the groups what was asked for there, has a tab there, or has no chat in front", () => {
+    const change = { before: panel(["diff"], "diff"), after: panel(["diff", "files"], "files") };
+    const apart = { layout: beside("diff"), windows: [] };
+    expect(show(follow(apart, change, { askedPaneId: 2 }).layouts.layout)).toEqual([
+      "1: [a]",
+      "2*: diff [files]",
+    ]);
+    const inTool = { layout: focused(beside("diff"), "diff"), windows: [] };
+    expect(show(follow(inTool, change).layouts.layout)).toEqual(["1: [a]", "2*: diff [files]"]);
+    const again = { before: panel(["diff"], "diff", false), after: panel(["diff"], "diff") };
+    expect(show(follow(apart, again).layouts.layout)).toEqual(["1: [a]", "2*: [diff]"]);
+    const other = { layout: openChatTab(oneChat, chatB, "pinned"), windows: [] };
+    const elsewhere = follow(other, { before: none, after: panel(["diff"], "diff") }).layouts;
+    expect([column(elsewhere), show(elsewhere.layout).join().includes("[diff]")]).toEqual([
+      null,
+      true,
+    ]);
+    const terminal = { before: none, after: panel(["terminal:t"], "terminal:t") };
+    expect(column(follow(mainOnly, terminal).layouts)).toBeNull();
+  });
+
+  it("shows an agent's tool beside the chat, and only adds it while the user is in the column", () => {
+    const byAgent = { byUser: false };
+    const first = follow(mainOnly, { ...byAgent, before: none, after: panel(["diff"], "diff") });
+    expect(column(first.layouts)).toBe("[chat] [diff]");
+    const more = {
+      ...byAgent,
+      before: panel(["diff"], "diff"),
+      after: panel(["diff", "browser:1"], "browser:1"),
+    };
+    expect(column(follow(withDiff, more).layouts)).toBe("[chat] diff [browser:1]");
+    const taken = follow(withDiff, more, { isColumnTaken: () => true });
+    expect([column(taken.layouts), taken.behind]).toEqual([
+      "chat [diff] browser:1",
+      [tool("browser:1")],
+    ]);
+    // What a sync adds takes no room from the chat.
+    const synced = { ...byAgent, before: none, after: panel(["browser:1"], "browser:1", false) };
+    expect(show(follow(mainOnly, synced).layouts.layout)).toEqual(["1*: [a] browser:1"]);
+  });
 });
 
 it("places an older version's open panel right of the chat, which keeps the focus", () => {

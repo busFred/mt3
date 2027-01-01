@@ -325,30 +325,47 @@ paragraph itself and writes them into the page React has drawn. That is safe onl
 - Opening a page clears its mark on the server, so only a visible tab may do it. A page that changes in
   the background is opened when the reader comes back.
 - What was read and how far is kept outside React: only the front tab of a pane is mounted.
-- In the VS Code-like layout a page is in one place of a space: a tab of its own, or the column at the right
-  of its chat. The columns are `pageColumns` in the pane layout, by space and chat, not tabs of a group:
-  `keepChatPages` drops a page there once it has a tab, and the column once its chat has none. Open pages
+- In the VS Code-like layout a page is in one place of a space: a tab of its own, or beside its chat. Open pages
   through `openUpdatePage` in `chatPaneActions.ts`, which also follows the setting for the click.
-- A side chat stands in the same column (`sideChat` instead of a page's `id`). The chat in use is then not the
-  group's open tab: ask `paneTabInUse`, and `findTabPlace` for where a chat is. `isBehind` says which of the two
-  is in use, also when both have room, and the URL names that one. The column is drawn inside the chat's own
-  element, so `contains` on a chat's root also finds the side chat (`data-column-chat`).
-- A preview must not take work away: `keepChatPages` turns a previewed chat into a normal tab once something
-  beside it is no preview. A key belongs to a side chat only while it is the shown tab (`isShown`).
-- Versions before side chats drop a column they cannot read, so `savedPageColumn` writes its pages where they
-  read and the whole column in `withSideChats`.
-- The column takes the place of the chat's last column, and the chat's chosen number stays as it is. Code that
-  writes that number while a page is beside the chat adds the column back (`isBesidePage`).
-- In a chat too narrow for two columns, only one of the two is there: the page is not mounted behind the chat,
-  and the chat stays mounted but inert below the page, because its message box holds a draft.
 - A new link scheme of the app must pass three places, and is dropped without a word by the first two:
   the protocols in `packages/shared/src/markdownHast.ts`, `markdownUrlTransform.ts`, and the link in
   `ChatMarkdown.tsx`.
 
+## Beside a chat
+
+Update pages, side chats and a session's tools share the column at the right of their chat
+([`pageColumn.logic.ts`](../../apps/web/src/pageColumn.logic.ts)). The columns are `pageColumns` in the pane
+layout, by space and chat, and not tabs of a group.
+
+- A page names itself, a side chat its thread (`sideChat`), and a tool a surface of `rightPanelStore`
+  (`surfaceId`). `columnPaneTab` says what each would be as a tab of a group. A new kind of tab needs a field of
+  its own in `savedPageColumn`: an older version drops a whole column with a tab it cannot read.
+- `keepChatPages` runs after every change of the layout. It drops a tab here once it has one in a group, and the
+  column once its chat has no tab. So a move out only adds the tab to a group, and a move in has to close that one.
+  Page and side chat have one place in each space, a tool one at all, as its surface is shared.
+- Which tool goes where is decided in `followPanelChangeInColumns` of the bridge below. It looks for the chat in
+  front where the tool was asked for; without one, and from a tool that has a tab in a group, the groups take it.
+- `isBehind` is the one answer to "chat or column?". Beside a side chat it says which of the two is in use, also
+  when both have room, and the URL names that one: ask `paneTabInUse`, and `findTabPlace` for where a tab is. A tool of
+  that side chat counts as the side chat there (`sideTabInUse`), or a key would act on the chat next to it. In a
+  chat too narrow for both it says which one shows. Only the mounted chat knows that it is too narrow, so code
+  outside React asks `isColumnCover` ([`columnCover.ts`](../../apps/web/src/columnCover.ts)).
+- In such a chat the strip stays above the chat, whose room is less by the strip whichever tab shows, so a switch
+  lays out nothing anew. The tab is not mounted behind the chat, and the chat stays mounted but inert below the
+  tab, because its message box holds a draft.
+- The column is drawn inside the chat's own element, so `contains` on a chat's root also finds what is in it
+  (`data-chat-pages`, `data-column-chat`).
+- A preview must not take work away: `keepChatPages` turns a previewed chat into a normal tab once something
+  beside it is no preview. A key belongs to a side chat only while it is the shown tab (`isShown`).
+- Before its first message a chat is a draft, whose tab does not name its thread. The column notes it in `draft`.
+- A browser page stays in the main window. When its chat moves to another one, it becomes a tab of a group.
+- The column takes the place of the chat's last column, and the chat's chosen number stays as it is. Code that
+  writes that number while the column is beside the chat adds it back (`isBesidePage`).
+
 ## Tool tabs in the VS Code-like layout
 
-The right panel's tools are tabs in chat groups there. A tool tab in the pane layout only points at a
-surface by thread and id. `rightPanelStore` owns the surface: opening, deduplicating, reconciling and
+The right panel's tools are tabs there, [beside their chat](#beside-a-chat) or in a group. A tool tab in the pane
+layout only points at a surface by thread and id. `rightPanelStore` owns the surface: opening, deduplicating, reconciling and
 closing it go through that store, in either layout.
 
 [`toolTabBridge.ts`](../../apps/web/src/toolTabBridge.ts) is the only writer between the two. It

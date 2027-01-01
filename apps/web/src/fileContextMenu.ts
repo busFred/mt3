@@ -69,7 +69,9 @@ export interface FileContextMenuCapabilities {
   readonly canOpenDefault: boolean;
   readonly editorIds: ReadonlyArray<EditorId>;
   /** Set when this computer opens the other machine's folders; says what is missing for it. */
-  readonly remoteFileManager?: { readonly missing: string | null } | undefined;
+  readonly remoteFileManager?:
+    | { readonly name: string; readonly missing: string | null }
+    | undefined;
 }
 
 function buildFileContextMenuItems(input: {
@@ -113,7 +115,7 @@ function buildFileContextMenuItems(input: {
           ? [
               {
                 id: "editor:file-manager" as const,
-                label: input.resolve(msg("File manager")),
+                label: remoteFileManager.name,
                 ...(remoteFileManager.missing === null
                   ? {}
                   : { detail: remoteFileManager.missing }),

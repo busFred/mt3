@@ -55,12 +55,14 @@ import {
   type ChatPaneLayout,
   type PaneLayouts,
   type ToolTab,
+  columnPlaces,
   columnSideChats,
   findTabPlace,
-  openSideChatBeside,
+  moveDraftColumn,
+  openBesideChat,
   paneTabInUse,
   putChatInFront,
-  takeSideChatOut,
+  takeOutOfColumn,
 } from "./chatPaneLayout.logic";
 import { createMemoryStorage } from "./lib/storage";
 import { columnTabId, openColumnPage, type PageColumn } from "./pageColumn.logic";
@@ -671,6 +673,7 @@ describe("chat pane layout", () => {
 
   it("keeps a side chat beside its chat or in a tab, once in each space, also over a restart", () => {
     const side = b.threadRef.threadId;
+    const chatA = { chat: a, threadRef: a.threadRef };
     const reload = (layouts: PaneLayouts) =>
       normalizePaneLayouts(JSON.parse(JSON.stringify(savedPaneLayouts(layouts))));
     const inUse = (layouts: PaneLayouts, windowId = 0) =>
@@ -682,7 +685,7 @@ describe("chat pane layout", () => {
       a.threadRef,
       page,
     );
-    const beside = openSideChatBeside(apart, a, side, 0, { mode: "pinned" });
+    const beside = openBesideChat(apart, chatA, b, 0, { mode: "pinned" });
     expect(tabsOf(beside.layout)).toEqual([[a]]);
     expect(readChatPages(beside, 0, a.threadRef)?.pages.map(columnTabId)).toEqual([
       "one",
@@ -692,7 +695,7 @@ describe("chat pane layout", () => {
     expect(reload(beside).pageColumns).toEqual(beside.pageColumns);
     expect(inUse(putChatInFront(beside, 0, a.threadRef))).toEqual(a);
 
-    const out = takeSideChatOut(beside, b, 0);
+    const out = takeOutOfColumn(beside, b, 0);
     expect([tabsOf(out.layout), inUse(out)]).toEqual([[[a, b]], b]);
     expect(readChatPages(out, 0, a.threadRef)?.pages).toEqual(page.pages);
     const pulledOut = keepChatPages(openPaneWindow(beside, b, null));
@@ -720,9 +723,74 @@ describe("chat pane layout", () => {
     const opened = openWorkspaceWindows(beside, "w1");
     const homeId = opened.windows[0]!.id;
     expect(findTabPlace(opened, b, homeId)).toBeUndefined();
-    const both = openSideChatBeside(opened, a, side, homeId, { mode: "pinned" });
+    const both = openBesideChat(opened, chatA, b, homeId, { mode: "pinned" });
     expect([inUse(both, homeId), findTabPlace(both, b, homeId)]).toEqual([b, homeId]);
     expect(columnSideChats(reload(both)).map(({ windowId }) => windowId)).toEqual([0, homeId]);
+  });
+
+  it("has a tool in one place at all: a group, or beside one chat in one space", () => {
+    const chatA = { chat: a, threadRef: a.threadRef };
+    const pinned = { mode: "pinned" } as const;
+    const held = (layouts: PaneLayouts, windowId: number) =>
+      readChatPages(layouts, windowId, a.threadRef)?.pages.map(columnTabId) ?? [];
+    const opened = openWorkspaceWindows(
+      { layout: openPaneTab(initial, file, { paneId: 1 }), windows: [] },
+      "w1",
+    );
+    const homeId = opened.windows[0]!.id;
+
+    const beside = keepChatPages(openBesideChat(opened, chatA, file, 0, pinned));
+    expect(tabsOf(beside.layout)).toEqual([[a]]);
+    expect([held(beside, 0), findTabPlace(beside, file, homeId)]).toEqual([
+      ["tool::file:src/a.ts "],
+      0,
+    ]);
+    const moved = keepChatPages(openBesideChat(beside, chatA, file, homeId, pinned));
+    expect([held(moved, 0), held(moved, homeId)]).toEqual([[], ["tool::file:src/a.ts "]]);
+    const inGroup = setWindowPaneLayout(
+      moved,
+      0,
+      openPaneTab(moved.layout, file, { paneId: moved.layout.focusedPaneId }),
+    );
+    expect(held(keepChatPages(inGroup), homeId)).toEqual([]);
+
+    // A browser page cannot leave the main window with its chat.
+    const page = tool("browser:1");
+    const both = openBesideChat(
+      openBesideChat(mainOnly, chatA, page, 0, pinned),
+      chatA,
+      file,
+      0,
+      pinned,
+    );
+    const pulledOut = keepChatPages(openPaneWindow(both, a, null));
+    expect(held(pulledOut, pulledOut.windows[0]!.id)).toEqual(["tool::file:src/a.ts "]);
+    expect(tabsOf(pulledOut.layout).flat()).toContainEqual(page);
+  });
+
+  it("keeps what stands beside a draft as its first message makes it a session", () => {
+    const draftTab = { kind: "draft", draftId: DraftId.make("new") } as const;
+    const files = tool("files");
+    const draft = { chat: draftTab, threadRef: a.threadRef };
+    const layouts = openBesideChat(
+      { layout: openChatTab(EMPTY_CHAT_PANE_LAYOUT, draftTab, "pinned"), windows: [] },
+      draft,
+      files,
+      0,
+      { mode: "pinned" },
+    );
+    const places = (now: PaneLayouts) =>
+      columnPlaces(keepChatPages(now)).map(({ chat, tab }) => [chat, tab]);
+    expect(places(layouts)).toEqual([[draftTab, files]]);
+    const sent = (now: PaneLayouts, threadRef: typeof a.threadRef) => ({
+      ...now,
+      layout: reconcilePromotedChatPanes(now.layout, () => threadRef),
+    });
+    expect(places(sent(layouts, a.threadRef))).toEqual([[a, files]]);
+    // Its thread can have been made elsewhere.
+    expect(places(sent(moveDraftColumn(layouts, a.threadRef, b.threadRef), b.threadRef))).toEqual([
+      [b, { ...files, threadRef: b.threadRef }],
+    ]);
   });
 
   it("leaves a waiting chat as a small tab until it is opened, also after a restart", () => {

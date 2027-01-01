@@ -114,6 +114,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   const isEditorUnavailable = (editor: EditorId | null) =>
     editor === "file-manager" && fileManagerAction === "unavailable";
 
+  const isHeader = displayMode === "header";
   const openInEditor = async (
     editorId: EditorId | null,
     rememberEditor = true,
@@ -155,10 +156,16 @@ export const OpenInPicker = memo(function OpenInPicker({
   const backgroundThread = use(BackgroundThreadContext);
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
-  const listedOptions =
-    inMenu && primaryOption
-      ? [primaryOption, ...options.filter((option) => option !== primaryOption)]
-      : options;
+  const firstOption = isHeader
+    ? options.find(({ value }) => value === "file-manager")
+    : inMenu
+      ? primaryOption
+      : null;
+  const listedOptions = firstOption
+    ? [firstOption, ...options.filter((option) => option !== firstOption)]
+    : options;
+  // A click in these menus opens; in the others it chooses what the button beside it opens.
+  const opensOnClick = inMenu || isHeader;
   const primaryLabel =
     displayMode !== "toolbar"
       ? primaryOption
@@ -177,69 +184,61 @@ export const OpenInPicker = memo(function OpenInPicker({
           : gt`Open from a computer to edit on this machine`
         : null;
 
+  const remoteFileManagerItem = (
+    <RemoteFileManagerItem
+      environmentId={environmentId}
+      path={openInCwd}
+      isFile={openInCwdIsFile}
+    />
+  );
   const editorItems = (
     <>
+      {isHeader ? remoteFileManagerItem : null}
       {unavailableReason !== null ? (
-        <>
-          <MenuItem disabled>{unavailableReason}</MenuItem>
-          <RemoteFileManagerItem
-            environmentId={environmentId}
-            path={openInCwd}
-            isFile={openInCwdIsFile}
-          />
-        </>
+        <MenuItem disabled>{unavailableReason}</MenuItem>
+      ) : options.length === 0 ? (
+        <MenuItem disabled>
+          <T>No installed editors found</T>
+        </MenuItem>
       ) : (
-        <>
-          {options.length === 0 && (
-            <MenuItem disabled>
-              <T>No installed editors found</T>
-            </MenuItem>
-          )}
-          {listedOptions.map(({ label, Icon, value, kind }) => (
-            <MenuItem
-              disabled={!openInCwd || !canOpenEditor || (inMenu && isEditorUnavailable(value))}
-              key={value}
-              onClick={() => {
-                if (inMenu) {
-                  // Opening the folder once does not make the file manager the preferred editor.
-                  void openInEditor(value, displayMode !== "header" || value !== "file-manager");
-                } else {
-                  setPreferredEditor(value);
-                }
-              }}
-            >
-              <Icon aria-hidden="true" className={getOpenInIconClass(kind)} />
-              <MenuItemLabel>{label}</MenuItemLabel>
-              {value === preferredEditor && openFavoriteEditorShortcutLabel && (
-                <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
-              )}
-            </MenuItem>
-          ))}
-          <RemoteFileManagerItem
-            environmentId={environmentId}
-            path={openInCwd}
-            isFile={openInCwdIsFile}
-          />
-          {remote.mode === "remote-links" && !remoteHintSeen && (
-            <MenuItem disabled>
-              {environmentLabel !== null
-                ? gt`Opens over SSH. Needs your key on ${{ environment: environmentLabel }}`
-                : gt`Opens over SSH. Needs your key on this machine`}
-            </MenuItem>
-          )}
-        </>
+        listedOptions.map(({ label, Icon, value, kind }) => (
+          <MenuItem
+            disabled={!openInCwd || !canOpenEditor || (opensOnClick && isEditorUnavailable(value))}
+            key={value}
+            onClick={() => {
+              if (opensOnClick) {
+                // Opening the folder once does not make the file manager the preferred editor.
+                void openInEditor(value, !isHeader || value !== "file-manager");
+              } else {
+                setPreferredEditor(value);
+              }
+            }}
+          >
+            <Icon aria-hidden="true" className={getOpenInIconClass(kind)} />
+            <MenuItemLabel>{label}</MenuItemLabel>
+            {value === preferredEditor && openFavoriteEditorShortcutLabel && (
+              <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
+            )}
+          </MenuItem>
+        ))
+      )}
+      {isHeader ? null : remoteFileManagerItem}
+      {unavailableReason === null && remote.mode === "remote-links" && !remoteHintSeen && (
+        <MenuItem disabled>
+          {environmentLabel !== null
+            ? gt`Opens over SSH. Needs your key on ${{ environment: environmentLabel }}`
+            : gt`Opens over SSH. Needs your key on this machine`}
+        </MenuItem>
       )}
     </>
   );
+  const menuLabel = isHeader ? gt`Open folder with` : gt`Choose editor`;
   if (inMenu) {
     return (
       <MenuSub>
         <MenuSubTrigger disabled={isHostEditorDenied}>
-          {/* The header's menu goes on with the thread's own entries, which have no icons. */}
-          {displayMode === "header" ? null : <SquareArrowOutUpRightIcon className="size-4" />}
-          <MenuItemLabel>
-            <T>Open with</T>
-          </MenuItemLabel>
+          <SquareArrowOutUpRightIcon className="size-4" />
+          <MenuItemLabel>{isHeader ? menuLabel : gt`Open with`}</MenuItemLabel>
         </MenuSubTrigger>
         <MenuSubPopup>{editorItems}</MenuSubPopup>
       </MenuSub>
@@ -253,10 +252,11 @@ export const OpenInPicker = memo(function OpenInPicker({
       aria-label={primaryControlLabel}
       // Tooltip replaces the button data-slot, so toolbar theming needs a separate hook.
       data-toolbar-control=""
-      size={isPanel ? "sm" : displayMode === "header" ? "icon-xs" : "xs"}
-      variant={displayMode === "toolbar" ? "outline" : "ghost"}
+      size={isPanel ? "sm" : "xs"}
+      variant={isPanel ? "ghost" : "outline"}
       part="primary"
       panel={isPanel}
+      className={isHeader ? "hidden" : undefined}
       disabled={
         !preferredEditor || !openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)
       }
@@ -296,6 +296,50 @@ export const OpenInPicker = memo(function OpenInPicker({
     </ThreadDetailsControl>
   );
 
+  const menu = (
+    <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+      <SharedTooltipTrigger
+        render={
+          <MenuTrigger
+            disabled={isHostEditorDenied}
+            render={
+              <ThreadDetailsControl
+                aria-label={menuLabel}
+                data-toolbar-control=""
+                size={isPanel ? "sm" : "icon-xs"}
+                variant={isPanel || isHeader ? "ghost" : "outline"}
+                part="secondary"
+                panel={isPanel}
+              />
+            }
+          />
+        }
+        label={menuLabel}
+      >
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
+        />
+      </SharedTooltipTrigger>
+      <MenuPopup
+        align="end"
+        {...(isPanel ? { anchor: panelAnchorRef } : {})}
+        className={isPanel ? "w-(--anchor-width)" : undefined}
+      >
+        {editorItems}
+      </MenuPopup>
+    </Menu>
+  );
+  if (isHeader) {
+    return (
+      <>
+        {/* Hidden, not left out: the shortcut presses it. */}
+        {primaryControl}
+        {menu}
+      </>
+    );
+  }
+
   return (
     <ActionGroup
       aria-label={gt`Open in editor`}
@@ -304,61 +348,13 @@ export const OpenInPicker = memo(function OpenInPicker({
         ? { className: THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, ref: panelAnchorRef }
         : {})}
     >
-      <SharedTooltipTrigger
-        render={primaryControl}
-        label={
-          displayMode === "header" && openInCwd ? (
-            <>
-              {primaryControlLabel}
-              <br />
-              {openInCwd}
-            </>
-          ) : (
-            primaryControlLabel
-          )
-        }
-      />
+      <SharedTooltipTrigger render={primaryControl} label={primaryControlLabel} />
       {isPanel ? (
         <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-      ) : displayMode === "header" ? null : (
+      ) : (
         <GroupSeparator {...(!compact ? { className: "hidden @3xl/header-actions:block" } : {})} />
       )}
-      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-        <SharedTooltipTrigger
-          render={
-            <MenuTrigger
-              disabled={isHostEditorDenied}
-              render={
-                <ThreadDetailsControl
-                  aria-label={gt`Choose editor`}
-                  data-toolbar-control=""
-                  size={isPanel ? "sm" : "icon-xs"}
-                  variant={displayMode === "toolbar" ? "outline" : "ghost"}
-                  part="secondary"
-                  panel={isPanel}
-                />
-              }
-            />
-          }
-          label={
-            <>
-              <T>Choose editor</T>
-            </>
-          }
-        >
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
-          />
-        </SharedTooltipTrigger>
-        <MenuPopup
-          align="end"
-          {...(isPanel ? { anchor: panelAnchorRef } : {})}
-          className={isPanel ? "w-(--anchor-width)" : undefined}
-        >
-          {editorItems}
-        </MenuPopup>
-      </Menu>
+      {menu}
     </ActionGroup>
   );
 });

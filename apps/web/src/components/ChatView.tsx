@@ -132,7 +132,7 @@ import { cn, newMessageId } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { projectScriptIdFromCommand, registerProjectScriptRunner } from "~/projectScripts";
 import { isInSideChatPane, type SideChatParentPanel, openSideThread } from "~/lib/sideChatPane";
-import { shownSideChat, unusedHalf } from "~/pageColumn.logic";
+import { shownSideTab, unusedHalf } from "~/pageColumn.logic";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   lockSelectionDuringTimelineDrag,
@@ -541,7 +541,7 @@ import { useOpenAgentSideChats } from "./chat/useOpenAgentSideChats";
 import { useThreadDetailsTaskFolder } from "./chat/ThreadDetailsPanel";
 import ProjectScriptsControl, { useProjectScriptEditor } from "./ProjectScriptsControl";
 import { ThreadDetailsContext } from "./chat/ThreadDetailsUsage";
-import { ChatHeaderActions } from "./chat/ChatHeaderActions";
+import { ChatFilesButton, ChatHeaderActions } from "./chat/ChatHeaderActions";
 import { OpenInPicker } from "./chat/OpenInPicker";
 import { DraftsControl } from "./chat/DraftsControl";
 import { OtherUnsentText } from "./chat/OtherUnsentText";
@@ -1455,12 +1455,10 @@ export default function ChatView(props: ChatViewProps) {
     store: chatCanvasStore,
     isOpen: chatPages !== null || droppedPageTitle !== null,
   });
-  const showsPages =
-    chatPages !== null &&
-    pagesPlace !== null &&
-    !(pagesPlace === PAGES_COVER && chatPages.isBehind);
+  const showsPages = chatPages !== null && pagesPlace !== null;
+  const isUnderStrip = showsPages && pagesPlace === PAGES_COVER;
   const chatInUseProps =
-    paneLayout && shownSideChat(chatPages) !== null
+    paneLayout && shownSideTab(chatPages) !== null
       ? paneLayout.chatInUseProps(routeThreadRef, view)
       : null;
   const pagesStyle =
@@ -2250,12 +2248,8 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread &&
     // The shell is there before the messages that lock the workspace.
     (workspaceLocked || activeThreadShell?.latestRun != null);
-  const showsHeaderChanges =
-    vscodeLayout &&
-    !embedded &&
-    activeProject !== null &&
-    !activeProject.isScratch &&
-    folderIsCheckout;
+  const hasProjectFolder = activeProject !== null && !activeProject.isScratch;
+  const showsHeaderChanges = vscodeLayout && !embedded && hasProjectFolder && folderIsCheckout;
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
     isGitRepo ||
@@ -4580,6 +4574,30 @@ export default function ChatView(props: ChatViewProps) {
                         />
                       ) : null
                     }
+                    files={
+                      hasProjectFolder && gitCwd ? (
+                        <ChatFilesButton
+                          folder={gitCwd}
+                          onOpenFiles={addFilesSurfaceStable}
+                          openIn={
+                            showOpenInPicker ? (
+                              <OpenInPicker
+                                compact
+                                displayMode="header"
+                                environmentId={detailsEnvironmentId}
+                                openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                                  keybindings,
+                                  "editor.openFavorite",
+                                )}
+                                availableEditors={availableEditors}
+                                openInCwd={gitCwd}
+                                enableShortcut={openInShortcutEnabled}
+                              />
+                            ) : null
+                          }
+                        />
+                      ) : null
+                    }
                     scripts={
                       // An open editor stays, to say so when another window removes its action.
                       activeProject &&
@@ -4594,22 +4612,6 @@ export default function ChatView(props: ChatViewProps) {
                           onUpdateScript={updateProjectScriptStable}
                           onDeleteScript={deleteProjectScriptStable}
                           editor={headerScriptEditor}
-                        />
-                      ) : null
-                    }
-                    openIn={
-                      showOpenInPicker ? (
-                        <OpenInPicker
-                          compact
-                          displayMode="header"
-                          environmentId={detailsEnvironmentId}
-                          openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
-                            keybindings,
-                            "editor.openFavorite",
-                          )}
-                          availableEditors={availableEditors}
-                          openInCwd={gitCwd}
-                          enableShortcut={openInShortcutEnabled}
                         />
                       ) : null
                     }
@@ -4632,7 +4634,8 @@ export default function ChatView(props: ChatViewProps) {
         <div
           ref={setPagesArea}
           {...(paneSlots ? { [CHAT_PAGES_AREA_ATTRIBUTE]: routeThreadKey } : {})}
-          className="relative flex min-h-0 min-w-0 flex-1"
+          // The strip keeps its room whichever tab shows, so the chat never changes its size.
+          className={cn("relative flex min-h-0 min-w-0 flex-1", isUnderStrip && "pt-8")}
         >
           <ThreadFindCanvas
             findOptions={{
@@ -4652,7 +4655,7 @@ export default function ChatView(props: ChatViewProps) {
             composerOverlayElement={isDraftHeroState ? null : composerOverlayElement}
             columnsEnabled={!isDraftHeroState}
             isBesidePage={pagesStyle !== undefined}
-            isCovered={showsPages && pagesPlace === PAGES_COVER}
+            isCovered={isUnderStrip && chatPages.isBehind !== true}
             data-chat-workspace-drop-target="true"
             {...chatInUseProps}
             onDragEnter={workspaceFileDropHandlers.onDragEnter}
@@ -5389,6 +5392,11 @@ export default function ChatView(props: ChatViewProps) {
           {paneLayout && showsPages ? (
             <paneLayout.ChatPages
               threadRef={routeThreadRef}
+              chat={
+                routeKind === "server"
+                  ? { kind: "server", threadRef: routeThreadRef }
+                  : { kind: "draft", draftId: props.draftId }
+              }
               pages={chatPages}
               cwd={activeWorkspaceRoot}
               visible={paneSlots?.visible === true}

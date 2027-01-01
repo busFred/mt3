@@ -519,7 +519,7 @@ export const WaitMinutes = Schema.Int.check(
 export const ChatColumnsButtonScope = Schema.Literals(["tab", "every"]);
 export type ChatColumnsButtonScope = typeof ChatColumnsButtonScope.Type;
 
-/** Where a click opens an update page: beside its session's chat, or as a tab of its own. */
+/** Where what belongs to a session opens, such as a file or an update page: beside its chat, or as a tab of its own. */
 export const UpdatePageClick = Schema.Literals(["chat", "tab"]);
 export type UpdatePageClick = typeof UpdatePageClick.Type;
 

@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 
 import { toastManager } from "./components/ui/toast";
+import { isWindowsPlatform } from "./lib/utils";
 import { useRemoteOpenState } from "./remoteOpen";
 import { openComputerSetup } from "./settingsWindow/openComputerSetup";
 import { useEnvironmentLabel } from "./state/environments";
@@ -138,6 +139,11 @@ export function useRemoteFolder(environmentId: EnvironmentId | null) {
   };
   return {
     open,
+    /** The program that opens it. On Windows the desktop app is only ever ready with WinSCP. */
+    name:
+      fileManager === "ready" && isWindowsPlatform(navigator.platform)
+        ? "WinSCP"
+        : gt`File manager`,
     /** What has to be installed first. */
     missing:
       fileManager === "needs-winscp"

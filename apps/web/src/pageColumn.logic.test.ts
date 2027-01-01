@@ -3,6 +3,7 @@ import { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
 import { expect, it } from "vite-plus/test";
 
 import {
+  addColumnTab,
   closeColumnPage,
   columnTabId,
   keepColumnPage,
@@ -83,6 +84,37 @@ it("saves the pages of a column with side chats as a version without them reads 
   const { withSideChats: _new, ...known } = saved;
   expect(known).toEqual({ ...pages, shownId: "b" });
   expect(readPageColumn(known)).toEqual(known);
+});
+
+it("saves a column with tools so that each older version reads the tabs it knows", () => {
+  const file = { surfaceId: "file:a.ts" };
+  const pages = openColumnPage(null, page("a"));
+  const withSideChat = openColumnPage(pages, sideChat("x"));
+  const column = openColumnPage(withSideChat, file);
+  const saved = JSON.parse(JSON.stringify(savedPageColumn(column)));
+  expect(readPageColumn(saved)).toEqual(column);
+  const { withTools: _tools, ...beforeTools } = saved;
+  expect(readPageColumn(beforeTools)).toEqual({ ...withSideChat, shownId: "side-chat:x" });
+  const { withSideChats: _sideChats, ...beforeSideChats } = beforeTools;
+  expect(readPageColumn(beforeSideChats)).toEqual(pages);
+  // Only a tool: the older version has no column, and keeps the tab of the chat.
+  const { withTools, ...rest } = savedPageColumn(openColumnPage(null, file)) as Record<
+    string,
+    unknown
+  >;
+  expect([rest, readPageColumn({ withTools })]).toEqual([{}, openColumnPage(null, file)]);
+});
+
+it("adds an agent's tab without taking the chat's or the shown tab's place", () => {
+  const file = { surfaceId: "file:a.ts" };
+  const first = addColumnTab(null, file, { preview: false, show: true });
+  expect([show(first), first.isBehind]).toEqual(["tool::file:a.ts*", true]);
+  const a = openColumnPage(null, page("a"));
+  expect(addColumnTab(a, file, { preview: false, show: false })).toMatchObject({ shownId: "a" });
+  expect(addColumnTab(a, file, { preview: false, show: true })).toMatchObject({
+    shownId: "tool::file:a.ts",
+    isBehind: true,
+  });
 });
 
 it("leaves out a saved column it cannot read", () => {

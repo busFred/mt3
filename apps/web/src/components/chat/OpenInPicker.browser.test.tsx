@@ -418,6 +418,7 @@ describe("another machine's folder", () => {
     });
     await using fixture = await setup();
     const { renderPicker, byLabel, menuItems, click } = fixture;
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
     state.remote = { mode: "remote-unavailable" };
     state.connection = {
       httpBaseUrl: "http://100.64.0.7:3773/",
@@ -427,7 +428,7 @@ describe("another machine's folder", () => {
     const path = "C:\\Users\\me\\app";
     await renderPicker(editors, false, { openInCwd: path });
     await click(byLabel("Choose editor"));
-    const entry = () => menuItems().find((item) => item.textContent.startsWith("File manager"));
+    const entry = () => menuItems().find((item) => /^(WinSCP|File manager)/.test(item.textContent));
     await vi.waitFor(() => expect(entry()).toBeDefined());
     await click(entry()!);
     await vi.waitFor(() =>
@@ -438,6 +439,9 @@ describe("another machine's folder", () => {
       }),
     );
     expect(state.run).toHaveBeenCalledExactlyOnceWith({ environmentId: selected, input: { path } });
+    await click(byLabel("Choose editor"));
+    await vi.waitFor(() => expect(entry()?.textContent).toBe("WinSCP"));
+    await click(byLabel("Choose editor"));
 
     // Where SSH answers, a server that never does holds up nothing. Where it is silent, both come.
     state.remote = { mode: "remote-links", host: { kind: "ssh-alias", host: "work" } };

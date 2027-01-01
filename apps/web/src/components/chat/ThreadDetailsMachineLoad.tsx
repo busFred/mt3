@@ -5,17 +5,21 @@ import {
   summarizeHostStorage,
 } from "@t3tools/client-runtime/host-storage";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type {
-  HostPressureLevel,
-  HostResourcesSnapshot,
+import {
+  type HostPressureLevel,
+  type HostResourcesSnapshot,
+  worstHostPressureLevel,
 } from "@t3tools/contracts/resourceTelemetry";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
+import { GaugeIcon } from "lucide-react";
 import { use, useState, useSyncExternalStore } from "react";
 
 import { cn } from "../../lib/utils";
 import { useEnvironment } from "../../state/environments";
+import { ToolbarMenuContext } from "../ToolbarOverflow";
+import { Button } from "../ui/button";
 import { MenuGroup, MenuGroupLabel, MenuItem, MenuItemDetail, MenuItemLabel } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatBytes } from "../../lib/formatBytes";
@@ -23,7 +27,6 @@ import { environmentHostPressureAtom, environmentPresentations } from "../../sta
 import { serverEnvironment } from "../../state/server";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { ThreadHeaderVisible } from "./ThreadHeaderVisible";
 import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
@@ -154,14 +157,8 @@ function DiskTooltip({
   );
 }
 
-/** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
-export function ThreadDetailsMachineLoad({
-  environmentId,
-  display = "panel",
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly display?: "panel" | "header" | "menu";
-}) {
+/** The load of a machine, read only while `isShown`. A sample is null until a current one is there. */
+function useMachineLoad(environmentId: EnvironmentId, isShown: boolean) {
   const gt = useGT();
   const hiddenThread = use(HiddenThreadContext);
   const documentVisible = useSyncExternalStore(
@@ -169,97 +166,99 @@ export function ThreadDetailsMachineLoad({
     readDocumentVisible,
     readServerDocumentVisible,
   );
-  const pollingActive = !hiddenThread && documentVisible;
+  const pollingActive = isShown && !hiddenThread && documentVisible;
   const result = useAtomValue(
     pollingActive
       ? serverEnvironment.liveHostResources({ environmentId, input: {} })
       : IDLE_HOST_RESOURCES_ATOM,
   );
-  const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
-    pressures.get(environmentId),
-  );
   const connected = useAtomValue(
     environmentPresentations.presentationsAtom,
     (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
+  );
+  const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
+    connected ? pressures.get(environmentId) : undefined,
   );
   // A reconnecting query keeps its last sample, also briefly after it reconnects. Live gauges
   // stay hidden until a sample newer than the one held when the connection dropped arrives.
   const sample = result._tag === "Success" ? result.value : null;
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
-  if (!connected || sample === null || sample === staleSample) {
-    // A menu row that vanished would leave the menu empty.
-    return display === "menu" ? (
-      <MenuItem disabled>
-        <MenuItemLabel>{gt`Machine load`}</MenuItemLabel>
-        <MenuItemDetail>{gt`Unavailable`}</MenuItemDetail>
-      </MenuItem>
-    ) : null;
-  }
-  const snapshot = sample;
-  const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
-  const storage = summarizeHostStorage(snapshot);
-  const cpuTone = toneOf(pressure?.cpu);
+  const snapshot = connected && sample !== staleSample ? sample : null;
+  const storage = snapshot === null ? null : summarizeHostStorage(snapshot);
+  const unavailable = gt`Unavailable`;
+  const isReading = connected && snapshot === null && result._tag !== "Failure";
+  const unread = isReading ? "…" : unavailable;
+  const cpuFill =
+    snapshot === null || snapshot.cpuUtilization === null
+      ? null
+      : percentOf(snapshot.cpuUtilization);
+  const usedMemory =
+    snapshot === null ? 0 : snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const ioTone = toneOf(pressure?.io);
+  return {
+    connected,
+    pressure,
+    snapshot,
+    storage,
+    cpu: {
+      label: gt({ context: "machine load row label" })`CPU`,
+      fill: cpuFill,
+      value: snapshot === null ? unread : cpuFill === null ? unavailable : `${cpuFill}%`,
+      tone: toneOf(pressure?.cpu),
+    },
+    memory: {
+      label: gt({ context: "machine load row label" })`Memory`,
+      fill:
+        snapshot !== null && snapshot.totalMemoryBytes > 0
+          ? percentOf(usedMemory / snapshot.totalMemoryBytes)
+          : null,
+      value:
+        snapshot === null
+          ? unread
+          : `${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`,
+      tone: toneOf(pressure?.memory),
+    },
+    disk: {
+      label: gt({ context: "machine load row label" })`Disk`,
+      fill: storage?.primary.usedPercent ?? null,
+      value:
+        snapshot === null
+          ? unread
+          : storage
+            ? `${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`
+            : unavailable,
+      tone: toneOf(pressure?.disk),
+    },
+    /** Null while nothing waits for the disk. */
+    io:
+      ioTone === null
+        ? null
+        : {
+            label: gt({ context: "machine load row label" })`Disk I/O`,
+            fill: null,
+            value:
+              ioTone === "error"
+                ? gt({ context: "disk I/O wait time" })`High wait time`
+                : gt({ context: "disk I/O wait time" })`Elevated wait time`,
+            tone: ioTone,
+          },
+  };
+}
+
+/** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
+export function ThreadDetailsMachineLoad({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const { pressure, snapshot, storage, cpu, memory, disk, io } = useMachineLoad(
+    environmentId,
+    true,
+  );
+  if (snapshot === null) return null;
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
-  const cpuFill = snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization);
-  const cpu = {
-    label: gt({ context: "machine load row label" })`CPU`,
-    fill: cpuFill,
-    value: cpuFill === null ? gt`Unavailable` : `${cpuFill}%`,
-    tone: cpuTone,
-  };
-  const memory = {
-    label: gt({ context: "machine load row label" })`Memory`,
-    fill: snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null,
-    value: `${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`,
-    tone: toneOf(pressure?.memory),
-  };
-  const disk = {
-    label: gt({ context: "machine load row label" })`Disk`,
-    fill: storage?.primary.usedPercent ?? null,
-    value: storage
-      ? `${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`
-      : gt`Unavailable`,
-    tone: toneOf(pressure?.disk),
-  };
-  if (display === "menu") {
-    return (
-      <MenuGroup>
-        <MenuGroupLabel>{gt`Machine load`}</MenuGroupLabel>
-        {[cpu, memory, disk].map(({ label, value, tone }) => (
-          <MenuItem key={label} closeOnClick={false}>
-            <MenuItemLabel>{label}</MenuItemLabel>
-            <MenuItemDetail>
-              <span
-                className={
-                  tone === "error"
-                    ? "text-error-foreground"
-                    : tone === "warning"
-                      ? "text-warning-foreground"
-                      : undefined
-                }
-              >
-                {value}
-              </span>
-            </MenuItemDetail>
-          </MenuItem>
-        ))}
-      </MenuGroup>
-    );
-  }
-  if (display === "header") {
-    return (
-      <HeaderMachineLoad
-        environmentId={environmentId}
-        meters={[
-          cpu,
-          { ...memory, shortLabel: gt({ context: "abbreviated machine memory label" })`Mem` },
-          disk,
-        ]}
-      />
-    );
-  }
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
@@ -273,7 +272,7 @@ export function ThreadDetailsMachineLoad({
           muted
           tooltip={
             <span className="text-foreground">
-              {cpuTone === null
+              {cpu.tone === null
                 ? gt`${plural(
                     { count: snapshot.cpuCount },
                     {
@@ -310,85 +309,101 @@ export function ThreadDetailsMachineLoad({
             }
           />
         ) : null}
-        {ioTone !== null ? (
-          <UsageRow
-            label={gt({ context: "machine load row label" })`Disk I/O`}
-            fill={null}
-            tone={ioTone}
-            value={
-              ioTone === "error"
-                ? gt({ context: "disk I/O wait time" })`High wait time`
-                : gt({ context: "disk I/O wait time" })`Elevated wait time`
-            }
-            description={[ioDetail]}
-            tooltip={ioDetail}
-          />
-        ) : null}
+        {io !== null ? <UsageRow {...io} description={[ioDetail]} tooltip={ioDetail} /> : null}
       </div>
     </ThreadDetailsSection>
   );
 }
 
-export function ThreadHeaderMachineLoad({ environmentId }: { environmentId: EnvironmentId }) {
+const LEVEL_MARK_CLASS_NAME = {
+  severe: "bg-red-700 text-white",
+  elevated: "bg-amber-700 text-white",
+  none: null,
+} satisfies Record<HostPressureLevel, string | null>;
+
+function LoadValue({ value, tone }: { readonly value: string; readonly tone: UsageTone }) {
   return (
-    <ThreadHeaderVisible>
-      <ThreadDetailsMachineLoad environmentId={environmentId} display="header" />
-    </ThreadHeaderVisible>
+    <span
+      className={cn(
+        tone === "error" && "text-error-foreground",
+        tone === "warning" && "text-warning-foreground",
+      )}
+    >
+      {value}
+    </span>
   );
 }
 
-function HeaderMachineLoad({
-  environmentId,
-  meters,
-}: {
-  environmentId: EnvironmentId;
-  meters: readonly {
-    label: string;
-    shortLabel?: string;
-    fill: number | null;
-    value: string;
-    tone: UsageTone;
-  }[];
-}) {
+/** The load of the chat's machine as one button, whose hint has the numbers. */
+export function MachineLoadButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const inMenu = use(ToolbarMenuContext) !== null;
+  const [open, setOpen] = useState(false);
+  // The hint comes after a rest of the pointer, by which time the numbers are there.
+  const [isPointed, setIsPointed] = useState(false);
+  const { connected, pressure, cpu, memory, disk, io } = useMachineLoad(
+    environmentId,
+    inMenu || open || isPointed,
+  );
   const machineName = useEnvironment(environmentId)?.label;
+  const label = gt`Machine load`;
+  const meters = [cpu, memory, disk, ...(io === null ? [] : [io])];
+  if (inMenu) {
+    return (
+      <MenuGroup>
+        <MenuGroupLabel>{label}</MenuGroupLabel>
+        {meters.map((meter) => (
+          <MenuItem key={meter.label} closeOnClick={false}>
+            <MenuItemLabel>{meter.label}</MenuItemLabel>
+            <MenuItemDetail>
+              <LoadValue {...meter} />
+            </MenuItemDetail>
+          </MenuItem>
+        ))}
+      </MenuGroup>
+    );
+  }
+  const level = pressure === undefined ? "none" : worstHostPressureLevel(pressure);
   return (
-    <Tooltip>
+    <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger
+        closeOnClick={false}
         render={
-          <span
-            role="img"
-            tabIndex={0}
-            className="flex items-center gap-2 text-xs text-muted-foreground"
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            data-toolbar-control=""
+            // A finger rests on nothing, so a tap shows the hint as well.
+            onClick={() => setOpen(true)}
+            onPointerEnter={() => setIsPointed(true)}
+            onPointerLeave={() => setIsPointed(false)}
           />
         }
-        aria-label={gt`Machine load`}
+        aria-label={label}
       >
-        {meters.map(({ label, shortLabel, fill, tone }) => (
-          <span key={label} className="flex items-center gap-1 whitespace-nowrap" aria-hidden>
-            {shortLabel ?? label}
-            <span className="h-1 w-6 bg-muted-foreground/25 forced-colors:outline">
-              <span
-                className={cn(
-                  "block h-full forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : "bg-muted-foreground",
-                )}
-                style={{ width: `${fill ?? 0}%` }}
-              />
-            </span>
-          </span>
-        ))}
+        <span
+          data-level={level}
+          className={cn(
+            "flex size-5 items-center justify-center rounded-(--control-radius)",
+            level !== "none" && "forced-colors:outline",
+            LEVEL_MARK_CLASS_NAME[level],
+          )}
+        >
+          <GaugeIcon className={cn("size-3.5", level !== "none" && "text-white")} />
+        </span>
       </TooltipTrigger>
       <TooltipPopup side="bottom">
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 tabular-nums">
           {machineName ? <span className="font-medium">{machineName}</span> : null}
-          {meters.map(({ label, value }) => (
-            <span key={label}>{gt`${{ label }}: ${{ value }}`}</span>
-          ))}
+          {connected ? (
+            meters.map((meter) => (
+              <span key={meter.label}>
+                {meter.label}: <LoadValue {...meter} />
+              </span>
+            ))
+          ) : (
+            <span>{gt`Unavailable`}</span>
+          )}
         </div>
       </TooltipPopup>
     </Tooltip>

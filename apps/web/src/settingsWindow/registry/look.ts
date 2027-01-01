@@ -380,10 +380,14 @@ export const LOOK_GROUP = {
             },
             {
               id: "update-page-click",
-              name: msg("Opening an update or side chat"),
-              help: msg("Its own menu has both."),
+              name: msg("Files, changes, pages and side chats open"),
+              help: msg("The arrow above them, or dragging, moves one to the other place."),
               differs: "computer",
-              keywords: [msg("clicking updates report status page side chat session column tab")],
+              keywords: [
+                msg(
+                  "clicking updates report status page side chat session column tab diff picture pdf browser",
+                ),
+              ],
             },
             {
               id: "unused-half-shade",

@@ -304,20 +304,46 @@ git grep -nE 'busFred/mt3' -- apps/web/src packages/shared/src ':!*.test.*'
 git grep -nE 'pingdotgg/t3code|t3\.codes/download' -- apps/web/src apps/desktop/src packages/shared/src ':!*.test.*'
 ```
 
+<!-- list: Tabs and windows | A session's title bar has a Files button, and its machine's load is one small button -->
+
+**"ther eisn't an easy way to browse files associated with a project that i am currently looking at i always hae to us
+ethe plus ... rather than a quick button in the session title bar to open it"** (owner, 2027-01-01). The title bar of a
+session has, in the VS Code-like layout and in this order: Updates, the changes, Files with its arrow, the machine's
+load, ⋯. Nothing else stands between the changes and the load; linked items and project scripts follow the load.
+
+- Files is an icon only and opens the "Files" tab beside the chat. Its arrow opens the folder in another program, the
+  file manager first, then the editors with the shortcut; "Open with" is no longer in the ⋯ menu. The words: "i would
+  just try to use icon to indicate it's open in-app file explorer; howeve,r there could also hav ean option ilke like of
+  a dropdwon menu to open it with something liek file explorer or winscp;". The row names the program that opens.
+- The load is one button in every width, never meters: "in space constraint view, i wouldn't show those machine workload
+  status kind of auxiliary infomration; show them in information hover button or something, but not clutter the session
+  title bar with not curicial information and sav eit for more commonly used button with practical functioanalities.",
+  and on the card "Should the title bar of a session look like this?": "One button always", with the note "i would move
+  the files button to between git diff and the perfomrance meter icon". It is filled orange or red under load, and its
+  numbers are read only for the hint.
+- A session without a project has no Files button. Files is the last to leave for the ⋯ menu, and only when that
+  button itself would be cut off.
+
+Expect passing tests, then none:
+
+```bash
+vp test run apps/web/src/components/chat/ChatHeader.browser.test.tsx
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "files from its title bar"
+git grep -n 'display="header"' -- apps/web/src
+```
+
 <!-- list: Session list | Pin, snooze and settle are in the right-click menu -->
 
 **VS Code-like layout:** pin, snooze and settle only in the right-click menu of session rows; status
 only as a dot at the end of the row, right before the time; the arrow of a session's items on the left, before the title, as a strip over the whole height of the entry that never opens the session or starts a drag; the same step to the right for every level, project, session, heading, "Settled" below a heading, and row, with each line under its arrow (numbers in `sessionRowStart.ts`); no agent icon and no machine names in the list; tools as tabs, not a side panel;
 separate windows with tabs; message columns; a tight chat header with the folder beside its branch and one ⋯
-button (no VS Code button), whose menu has one **Open with** entry for all editors, the preferred one
-first with the shortcut, and no "Open in <editor>" above it; one shared menu for rows, tabs, ⋯ and side chats; Cite and Ask in side chat
+button (no VS Code button; the editors are in the menu beside Files in the title bar); one shared menu for rows, tabs, ⋯ and side chats; Cite and Ask in side chat
 only in the right-click menu, never a floating bar. Expect `!props.sessionRow &&` under both constants, a
 `null` for session rows, passing tests, and the look confirmed in step 6 of the skill:
 
 ```bash
 F=apps/web/src/components/sidebar/SidebarThreadRow.tsx
 grep -nE -A1 'const (showPin|hoverControlRenders) =$' $F
-grep -c 'Open with' apps/web/src/components/chat/OpenInPicker.tsx
 grep -nE 'props.sessionRow \? null : (outline|hostPressureIcon)|dot=\{' $F
 vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/toolTabBridge.test.ts apps/web/src/components/chat/canvasStore.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat|gives a window its own tabs'
@@ -2449,15 +2475,13 @@ the opposite: all that the pointer did not pass. Expect a passing test:
 **2026-12-29: "have some way of sharing one of its column to switch between update pages associated with that
 session"** (approved as pictures). In the VS Code-like layout a page opens at the right of its session's chat,
 in a column with a tab bar "just like session tab bar". The column takes the chat's last one; a chat with one
-column gets a second, and in a narrow chat the page covers it and "Updates" switches. The message box stays
+column gets a second, and a narrow chat shows one of the two (the entry "Chat tab" below). The message box stays
 under the chat, so a question goes to the right session. "Updates" in the chat's title bar opens a small list
 that starts with the open pages, without a title. "Settled" and "Archive" are bars at its bottom like "Needs
 attention", but in the lighter gray of a project, and closed at first. **Archive** is new, for settled pages: only in
 that list, and "Open again" or an agent's change takes a page back; agents have no tool for it, as for settling.
 A page is in one place per window space. It leaves the column by the arrow, its menu or dragging, and comes back
-with "Back to its chat" or by dragging its tab onto the right half of its chat. **Settings > Look > Chat >
-Opening an update or side chat** is "Open with its chat" or "Open in new tab"; the page's menu always has both. Expect
-passing tests:
+with "Open with session" or by dragging its tab onto the right half of its chat. Expect passing tests:
 
 ```bash
 vp test run apps/web/src/pageColumn.logic.test.ts
@@ -2474,12 +2498,11 @@ already an update page opened, the side chat opens next to the update page." (20
 layout a side chat is a tab in the last column of its chat, whichever way it is started or opened. It is a whole
 chat there, with its own message box; keys and menus act on the chat that has the keyboard. The ways out and back
 are those of a page: the arrow, "Open in new tab" and "Back to its chat" in its menu, and dragging. One that has a
-tab of its own is shown there and not moved. A narrow chat shows one of the two, and "Updates" switches, or "Side
-chats" while the session has no page. Closing the tab does not end the side chat. One that waits for the user
+tab of its own is shown there and not moved. Closing the tab does not end the side chat. One that waits for the user
 shrinks to its icon in the row of its chat, as every waiting tab does, also when its chat closes; a click opens it
 beside its chat again. Work beside a previewed chat, sent or only written, keeps that chat's tab. Settling closes
-the side chat's tab if the setting closes tabs, and one that becomes a session gets a tab of its own. The setting for
-pages counts for side chats too: "Opening an update or side chat". Subagents open as before. **"these in
+the side chat's tab if the setting closes tabs, and one that becomes a session gets a tab of its own. Subagents open as
+before. **"these in
 the side chat opened within a session doens't need to show twice... instead you could have a tag in front of the
 section title noting it is a side chat", "but should still show it if later it get popped out as its own tab" (2026-12-30):** beside
 its chat, its title row has the tag "Side chat" and its title, without the project; changes and machine stand in its "…"
@@ -2490,6 +2513,34 @@ vp test run apps/web/src/pageColumn.logic.test.ts -t 'side chat'
 vp test run apps/web/src/chatPaneLayout.logic.test.ts -t 'side chat beside its chat'
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'side chat as a tab next to|takes a side chat out|previewed chat for the work|side chat that waits|key to the chat with the focus')
 grep -n 'isBesideChat={besideChat !== null}$' apps/web/src/components/ChatView.tsx | head -1
+```
+
+<!-- list: Tabs and windows | What belongs to a session opens at its right, and a narrow chat has a Chat tab to get back to it -->
+
+**"if previously i am in a view [chat with its update page beside it] and i drag another tab to the side, there isn't a
+way fo rme to see the original thread's chat ... is now only having one tab with the update shown but not the original
+thread ... it woudl be nice if the orignal thread becomes one of the tab parallel to the update page ... in addition, i
+want things of the same project open to the session's right pside by default and allow it to get popped out into the
+primary tab (the upper oen) when th euser needed." (2027-01-01).** Two cards, the same day. "When a page covers its chat,
+how do you want to get back to the chat?": "A: a Chat tab (Recommended)". "What should open at the right of the session by
+default?": "Everything but other sessions (Recommended)": files, changes, pictures, PDFs, browser pages, side chats and
+update pages; other sessions stay main tabs and terminals stay at the bottom; the arrow at the top right of the column,
+or dragging, moves a tab up into the main row.
+
+- The tab "Chat" stands first, only while the column covers the chat, and has no close button. The strip stays above the
+  chat. With room again both stand side by side. "Updates" in the title bar always opens its list.
+- A tool opens beside its chat when that chat is in front where it was asked for. Otherwise, and from a tool that has a tab
+  in a group, it opens in the group. What is open in either place is shown there, never opened twice.
+- What an agent opens stands beside the chat without covering what the user is in.
+- **Settings > Look > Chat > Files, changes, pages and side chats open** says "Beside the chat" or "As tabs of their own",
+  for all of it. Tabs that were open before this stay where they are.
+
+Expect passing tests:
+
+```bash
+vp test run apps/web/src/pageColumn.logic.test.ts apps/web/src/chatPaneLayout.logic.test.ts -t 'tools so that each older|one place at all|beside a draft'
+vp test run apps/web/src/toolTabBridge.test.ts -t 'tools beside their chat'
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'opens what belongs to a session|gives a chat its column back|has a Chat tab only')
 ```
 
 <!-- list: Tabs and windows | Of a chat and the side chat beside it, the half you are not using is darker; a setting says how much -->

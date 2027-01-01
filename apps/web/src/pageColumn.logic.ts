@@ -1,4 +1,5 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -10,19 +11,33 @@ const PageTab = Schema.Struct({ id: SessionUpdateId, name: Schema.String });
 type PageTab = typeof PageTab.Type;
 
 const SideChatTab = Schema.Struct({ sideChat: ThreadId });
-type ColumnTab = PageTab | typeof SideChatTab.Type;
+type SideChatTab = typeof SideChatTab.Type;
+
+const ToolColumnTab = Schema.Struct({
+  surfaceId: Schema.NonEmptyString,
+  /** The side chat whose tool it is. Without one it is the tool of the chat itself. */
+  sideChatId: Schema.optionalKey(ThreadId),
+});
+export type ToolColumnTab = typeof ToolColumnTab.Type;
+export type ColumnTab = PageTab | SideChatTab | ToolColumnTab;
 
 export const isPageTab = (tab: ColumnTab): tab is PageTab => "id" in tab;
+export const isSideChatTab = (tab: ColumnTab): tab is SideChatTab => "sideChat" in tab;
+export const isToolTab = (tab: ColumnTab): tab is ToolColumnTab => "surfaceId" in tab;
 
 /** The id of a side chat among the tabs of its chat's column. */
 export const sideChatTabId = (threadId: ThreadId) => `side-chat:${threadId}`;
 
 export const columnTabId = (tab: ColumnTab): string =>
-  isPageTab(tab) ? tab.id : sideChatTabId(tab.sideChat);
+  isPageTab(tab)
+    ? tab.id
+    : isSideChatTab(tab)
+      ? sideChatTabId(tab.sideChat)
+      : `tool:${tab.sideChatId ?? ""}:${tab.surfaceId}`;
 
-/** The update pages and side chats a chat's tab holds at its right. It is never without a tab. */
+/** The tabs a chat's tab holds at its right. It is never without one. */
 const PageColumn = Schema.Struct({
-  pages: Schema.NonEmptyArray(Schema.Union([PageTab, SideChatTab])),
+  pages: Schema.NonEmptyArray(Schema.Union([PageTab, SideChatTab, ToolColumnTab])),
   shownId: Schema.String,
   /** The tab the next preview of its kind takes the place of. */
   previewId: Schema.NullOr(Schema.String),
@@ -31,31 +46,49 @@ const PageColumn = Schema.Struct({
    * chat it says which of the two is in use, which is then also the one that stays in a narrow chat.
    */
   isBehind: Schema.optionalKey(Schema.Literal(true)),
+  /** Set until the first message makes the chat a session: the draft that has the tab. */
+  draft: Schema.optionalKey(Schema.Struct({ id: Schema.String, threadRef: ScopedThreadRef })),
 });
 export type PageColumn = typeof PageColumn.Type;
 
 const decodeColumn = Schema.decodeUnknownOption(PageColumn);
-const decodeWithSideChats = Schema.decodeUnknownOption(
-  Schema.Struct({ withSideChats: Schema.Unknown }),
+const decodeWhole = Schema.decodeUnknownOption(
+  Schema.Struct({
+    withTools: Schema.optionalKey(Schema.Unknown),
+    withSideChats: Schema.optionalKey(Schema.Unknown),
+  }),
 );
 
-/**
- * A column as it is stored. Versions before side chats drop a column that holds one, so its pages
- * stand alone where those versions read, with the whole column in a field they pass over.
- */
-export function savedPageColumn(column: PageColumn) {
-  const pages = column.pages.reduce<PageColumn | null>(
-    (left, tab) =>
-      left === null || isPageTab(tab) ? left : closeColumnPage(left, columnTabId(tab)),
+/** The column with only the tabs that `keeps`. Null without one. */
+export const keepColumnTabs = (
+  column: PageColumn,
+  keeps: (tab: ColumnTab) => boolean,
+): PageColumn | null =>
+  column.pages.reduce<PageColumn | null>(
+    (left, tab) => (left === null || keeps(tab) ? left : closeColumnPage(left, columnTabId(tab))),
     column,
   );
-  return pages === null || pages === column ? column : { ...pages, withSideChats: column };
+
+/**
+ * A column as it is stored. A version drops a column with a kind of tab it does not know, so each
+ * kind added since stands in a field of its own, next to what the versions before it can read.
+ */
+export function savedPageColumn(column: PageColumn) {
+  const pages = keepColumnTabs(column, isPageTab);
+  if (pages === column) return column;
+  const withSideChats = keepColumnTabs(column, (tab) => !isToolTab(tab));
+  const readable = pages ?? withSideChats;
+  return {
+    ...readable,
+    ...(withSideChats?.pages.length === readable?.pages.length ? {} : { withSideChats }),
+    ...(withSideChats === column ? {} : { withTools: column }),
+  };
 }
 
 /** A saved column, or null for one that cannot be read. */
 export function readPageColumn(saved: unknown): PageColumn | null {
-  const whole = Option.getOrNull(decodeWithSideChats(saved));
-  return (whole && readColumn(whole.withSideChats)) ?? readColumn(saved);
+  const whole = Option.getOrNull(decodeWhole(saved));
+  return readColumn(whole?.withTools) ?? readColumn(whole?.withSideChats) ?? readColumn(saved);
 }
 
 function readColumn(saved: unknown): PageColumn | null {
@@ -68,6 +101,9 @@ function readColumn(saved: unknown): PageColumn | null {
     ? column
     : null;
 }
+
+const kindOf = (tab: ColumnTab) =>
+  isPageTab(tab) ? "page" : isSideChatTab(tab) ? "side-chat" : "tool";
 
 /** Shows a tab, at `index` or where it is; a new one comes last, or takes the preview's place. */
 export function openColumnPage(
@@ -88,7 +124,7 @@ export function openColumnPage(
       : opened;
   // As in a group, only like replaces like: a side chat opens next to a page, not in its place.
   const previewAt = pages.findIndex(
-    (other) => columnTabId(other) === column?.previewId && isPageTab(other) === isPageTab(tab),
+    (other) => columnTabId(other) === column?.previewId && kindOf(other) === kindOf(tab),
   );
   const isPreview = from === -1 ? preview : preview && column?.previewId === id;
   let next: ColumnTab[];
@@ -105,6 +141,37 @@ export function openColumnPage(
     pages: next as [ColumnTab, ...ColumnTab[]],
     shownId: id,
     previewId,
+    ...(column?.draft ? { draft: column.draft } : {}),
+  };
+}
+
+/** Adds a tab, or shows the one that is there, and leaves in front what the user is in. */
+export function addColumnTab(
+  column: PageColumn | null,
+  tab: ColumnTab,
+  { preview, show }: { readonly preview: boolean; readonly show: boolean },
+): PageColumn {
+  const next = openColumnPage(column, tab, { preview });
+  if (column === null || show) return { ...next, isBehind: true };
+  const shownId = next.pages.some((other) => columnTabId(other) === column.shownId)
+    ? column.shownId
+    : next.shownId;
+  return { ...next, shownId, ...(column.isBehind ? { isBehind: true } : {}) };
+}
+
+/** Puts `tab` where the tab `id` is, or only closes that one if the column has `tab` already. */
+export function replaceColumnTab(column: PageColumn, id: string, tab: ColumnTab): PageColumn {
+  const nextId = columnTabId(tab);
+  const swap = (other: string) => (other === id ? nextId : other);
+  const isThere = column.pages.some((other) => columnTabId(other) === nextId);
+  const pages = column.pages.flatMap((other) =>
+    columnTabId(other) !== id ? [other] : isThere ? [] : [tab],
+  );
+  return {
+    ...column,
+    pages: pages as [ColumnTab, ...ColumnTab[]],
+    shownId: swap(column.shownId),
+    previewId: column.previewId && swap(column.previewId),
   };
 }
 
@@ -140,10 +207,21 @@ export function closeColumnPage(column: PageColumn, id: string): PageColumn | nu
   };
 }
 
+/** The shown tab if the keys act on a side chat there: that chat itself, or a tool of it. */
+export function shownSideTab(column: PageColumn | null): SideChatTab | ToolColumnTab | null {
+  const shown = column?.pages.find((tab) => columnTabId(tab) === column.shownId);
+  if (!shown || isPageTab(shown)) return null;
+  return isSideChatTab(shown) || shown.sideChatId !== undefined ? shown : null;
+}
+
+/** The same while the user is in it, and not in the chat beside it. */
+export const sideTabInUse = (column: PageColumn | null) =>
+  column?.isBehind ? null : shownSideTab(column);
+
 /** The side chat the column shows, whether or not the user is in it. */
 export function shownSideChat(column: PageColumn | null): ThreadId | null {
-  const shown = column?.pages.find((tab) => columnTabId(tab) === column.shownId);
-  return shown && !isPageTab(shown) ? shown.sideChat : null;
+  const shown = shownSideTab(column);
+  return shown && isSideChatTab(shown) ? shown.sideChat : null;
 }
 
 /** The side chat that is in use in place of its chat. */

@@ -39,6 +39,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 
 ## Tabs and windows
 
+- A session's title bar has a Files button, and its machine's load is one small button
 - Tabs are in the title bar; the search belongs to the window
 - Settling or archiving a session closes its tab, unless you switch that off
 - Pull requests and issues are tabs
@@ -61,6 +62,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - A session that waits stays in the row of tabs as a small icon, when its tab is closed or the session list is hidden
 - An update page stands in the last column of its chat, or in a tab or window of its own
 - A side chat opens beside its chat, next to the open update pages, and can be a tab of its own
+- What belongs to a session opens at its right, and a narrow chat has a Chat tab to get back to it
 - Of a chat and the side chat beside it, the half you are not using is darker; a setting says how much
 - The Updates list of a chat shows the sections of each page, and opens a page at the one you click
 

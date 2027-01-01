@@ -6,7 +6,7 @@ import appCss from "~/index.css?inline";
 import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 import { FileSurfaceAction } from "../files/fileSurfaceChrome";
-import { ChatHeaderActions } from "./ChatHeaderActions";
+import { ChatFilesButton, ChatHeaderActions } from "./ChatHeaderActions";
 import { OpenInPicker } from "./OpenInPicker";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
@@ -148,14 +148,20 @@ it("keeps the title readable in a narrow group and everything else in one menu",
                 <PlayIcon />
               </FileSurfaceAction>
             }
-            openIn={
-              <OpenInPicker
-                compact
-                displayMode="header"
-                environmentId={environmentId}
-                openFavoriteEditorShortcutLabel="Ctrl+O"
-                availableEditors={["vscode", "file-manager"]}
-                openInCwd="/workspace"
+            files={
+              <ChatFilesButton
+                folder="/workspace"
+                onOpenFiles={() => {}}
+                openIn={
+                  <OpenInPicker
+                    compact
+                    displayMode="header"
+                    environmentId={environmentId}
+                    openFavoriteEditorShortcutLabel="Ctrl+O"
+                    availableEditors={["vscode", "file-manager"]}
+                    openInCwd="/workspace"
+                  />
+                }
               />
             }
           />
@@ -164,11 +170,17 @@ it("keeps the title readable in a narrow group and everything else in one menu",
     </div>
   );
   await using screen = await render(at(900));
-  const actions = ["Changes", "Run tests"];
-  for (const name of actions) {
+  const staying = ["Files", "Open folder with"];
+  const actions = ["Changes", "Machine load", "Run tests"];
+  for (const name of [...staying, ...actions]) {
     await expect.element(screen.getByRole("button", { name })).toBeVisible();
   }
   const more = screen.getByRole("button", { name: "More actions" });
+  expect(
+    [...screen.container.querySelectorAll("[data-toolbar-overflow] button")]
+      .filter((button) => button.checkVisibility())
+      .map((button) => button.ariaLabel),
+  ).toEqual(["Changes", ...staying, "Machine load", "Run tests", "More actions"]);
   await expect
     .element(screen.getByRole("button", { name: "Open in VS Code" }))
     .not.toBeInTheDocument();
@@ -178,7 +190,7 @@ it("keeps the title readable in a narrow group and everything else in one menu",
       .elements()
       .map((row) => row.textContent);
   await more.click();
-  const always = ["Open with", "Find in threadCtrl+F", "Rename…"];
+  const always = ["Find in threadCtrl+F", "Rename…"];
   await vi.waitFor(() => expect(rowsOf()).toEqual(always));
   await page.getByRole("menuitem", { name: "Rename…" }).click();
   // The menu gives its focus back to its button first, which would have ended the rename.
@@ -188,7 +200,7 @@ it("keeps the title readable in a narrow group and everything else in one menu",
   // The pointer would otherwise rest where the narrow menu opens, and highlight a row there.
   await screen.getByRole("heading", { name: title }).hover();
 
-  await screen.rerender(at(280));
+  await screen.rerender(at(340));
   const row = screen.container.querySelector("[data-toolbar-overflow]")!.parentElement!;
   // The menu button was there before, and the row takes its new width a frame later.
   await vi.waitFor(() => expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth));
@@ -199,12 +211,31 @@ it("keeps the title readable in a narrow group and everything else in one menu",
   for (const name of actions) {
     await expect.element(screen.getByRole("button", { name })).not.toBeInTheDocument();
   }
+  for (const name of staying) {
+    await expect.element(screen.getByRole("button", { name })).toBeVisible();
+  }
   (more.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(rowsOf()).toEqual([...actions, ...always]));
+  await vi.waitFor(() =>
+    expect(rowsOf()).toEqual([
+      "Changes",
+      "CPUUnavailable",
+      "MemoryUnavailable",
+      "DiskUnavailable",
+      "Run tests",
+      ...always,
+    ]),
+  );
   await expect.element(page.getByRole("menuitem", { name: "Changes" })).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   expect(openChanges).toHaveBeenCalledOnce();
+
+  await screen.rerender(at(280));
+  await expect.element(screen.getByRole("button", { name: "Files" })).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth));
+  await more.click();
+  await vi.waitFor(() => expect(rowsOf().slice(1, 3)).toEqual(staying));
+  await userEvent.keyboard("{Escape}");
 
   await screen.rerender(at(900));
   await expect.element(screen.getByRole("button", { name: "Changes" })).toBeVisible();
