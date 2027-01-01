@@ -14,7 +14,8 @@ import type { PageColumn } from "../pageColumn.logic";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { SidebarTrigger, useSidebar } from "./ui/sidebar";
+import { SidebarTrigger, useSidebar, useSidebarVisibility } from "./ui/sidebar";
+import { useFrameBar } from "./frameBar/frameBarContext";
 import { observeResize } from "../lib/observeResize";
 import { useWorkspace } from "../workspaces/data";
 import { useWorkspaceWindow } from "../workspaces/windows";
@@ -63,32 +64,46 @@ export function titleBarStripStyle(
 function SidebarToggle({ name, fill }: { name: string | undefined; fill: string | undefined }) {
   const gt = useGT();
   const { open } = useSidebar();
+  const isListVisible = useSidebarVisibility();
+  const { fresh, update, status } = useFrameBar();
+  const failure = status?.failed ? status.label : null;
+  const hasNews = !isListVisible && (fresh > 0 || update.isReady || failure !== null);
   const shortcut = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
     "sidebar.toggle",
   );
   return (
-    <SharedTooltipTrigger
-      render={
-        <SidebarTrigger
-          variant="ghost"
-          fill={fill}
-          className="me-1.5"
-          aria-label={gt`Toggle main sidebar`}
-        />
-      }
-      label={
-        <>
-          {name === undefined || open ? null : (
-            <span className="block font-medium" dir="auto">
-              {name}
-            </span>
+    <span className="relative me-1.5 flex">
+      <SharedTooltipTrigger
+        render={<SidebarTrigger variant="ghost" fill={fill} aria-label={gt`Toggle main sidebar`} />}
+        label={
+          <>
+            {name === undefined || open ? null : (
+              <span className="block font-medium" dir="auto">
+                {name}
+              </span>
+            )}
+            {hasNews ? (
+              <span className="block">
+                {failure ?? gt`The bell or the gear below the list has news`}
+              </span>
+            ) : null}
+            {shortcut ? gt`Toggle main sidebar (${{ shortcut }})` : gt`Toggle main sidebar`}
+          </>
+        }
+        side="bottom"
+      />
+      {hasNews ? (
+        <span
+          aria-hidden
+          data-list-news=""
+          className={cn(
+            "pointer-events-none absolute top-0 right-0 size-2 forced-color-adjust-none",
+            failure === null ? "bg-notice" : "bg-destructive",
           )}
-          {shortcut ? gt`Toggle main sidebar (${{ shortcut }})` : gt`Toggle main sidebar`}
-        </>
-      }
-      side="bottom"
-    />
+        />
+      ) : null}
+    </span>
   );
 }
 

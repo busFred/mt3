@@ -9,14 +9,12 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   PanelBottomIcon,
-  PanelLeftIcon,
   PinIcon,
   SettingsIcon,
   SquareTerminalIcon,
 } from "lucide-react";
 import {
   type MouseEvent,
-  type PointerEvent,
   type ReactElement,
   type ReactNode,
   useState,
@@ -49,18 +47,10 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar, useSidebarMobile } from "../ui/sidebar";
 import { UsageLimitsHover } from "../usage/UsageLimitsHover";
 import { useFrameBar } from "./frameBarContext";
-import { useRestToPeek } from "./ListPeek";
 import { type ListButtonId, listButtonsInOrder } from "./listButtonOrder";
 import { NOTICE_ICONS } from "./NoticeRow";
-import { useWaitingCount } from "./waitingSessions";
 
-/** Where the buttons stand, which decides where their menus open. */
-type Along = "row" | "column";
-
-const popupPlace = (along: Along) =>
-  along === "row"
-    ? ({ side: "top", align: "start" } as const)
-    : ({ side: "right", align: "end" } as const);
+const POPUP_PLACE = { side: "top", align: "start" } as const;
 
 function useCloseMobileSidebar() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -77,20 +67,16 @@ const useIsCovered = (windowId: number) =>
 
 function CountMark({
   count,
-  isWaiting = false,
   className = "absolute end-0 top-0",
 }: {
   readonly count: number;
-  /** Sessions that wait for the user, in their yellow. */
-  readonly isWaiting?: boolean;
   readonly className?: string;
 }) {
   return count === 0 ? null : (
     <span
       aria-hidden
       className={cn(
-        "grid h-3.5 min-w-3.5 place-items-center px-0.5 text-3xs leading-none font-semibold forced-color-adjust-none",
-        isWaiting ? "bg-attention text-black" : "bg-notice text-white",
+        "grid h-3.5 min-w-3.5 place-items-center bg-notice px-0.5 text-3xs leading-none font-semibold text-white forced-color-adjust-none",
         className,
       )}
     >
@@ -101,22 +87,18 @@ function CountMark({
 
 function BarButton({
   label,
-  along,
   render,
   isActive = false,
   children,
   ...props
 }: {
   readonly label: string;
-  readonly along: Along;
   /** The part that opens a menu or a popup from it. */
   readonly render?: (button: ReactElement) => ReactElement;
   readonly isActive?: boolean;
   readonly children: ReactNode;
   readonly onClick?: () => void;
   readonly onContextMenu?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
-  readonly onPointerEnter?: (event: PointerEvent<HTMLElement>) => void;
-  readonly onPointerLeave?: () => void;
   readonly disabled?: boolean;
   readonly "aria-pressed"?: boolean;
 }) {
@@ -132,19 +114,15 @@ function BarButton({
   );
   return (
     // In a narrow list the buttons of the row give way evenly, so that the last one stays inside.
-    <SidebarMenuItem className={cn(along === "row" ? "min-w-6 shrink *:max-w-full" : "shrink-0")}>
-      <SharedTooltipTrigger
-        render={render ? render(button) : button}
-        label={label}
-        side={along === "row" ? "top" : "right"}
-      >
+    <SidebarMenuItem className={"min-w-6 shrink *:max-w-full"}>
+      <SharedTooltipTrigger render={render ? render(button) : button} label={label} side="top">
         {children}
       </SharedTooltipTrigger>
     </SidebarMenuItem>
   );
 }
 
-function GearMenu({ along }: { readonly along: Along }) {
+function GearMenu() {
   const gt = useGT();
   const navigate = useNavigate();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -160,14 +138,13 @@ function GearMenu({ along }: { readonly along: Along }) {
   return (
     <Menu open={popup === "gear"} onOpenChange={(open) => setPopup("gear", open)} modal={false}>
       <BarButton
-        along={along}
         label={isReady ? gt`Menu, an update is ready` : gt`Menu`}
         render={(button) => <MenuTrigger render={button} />}
       >
         <SettingsIcon />
         <CountMark count={isReady ? 1 : 0} />
       </BarButton>
-      <MenuPopup {...popupPlace(along)}>
+      <MenuPopup {...POPUP_PLACE}>
         <MenuItem
           onClick={() => {
             closeMobileSidebar();
@@ -211,7 +188,7 @@ function GearMenu({ along }: { readonly along: Along }) {
   );
 }
 
-function UsageButton({ along }: { readonly along: Along }) {
+function UsageButton() {
   const gt = useGT();
   const navigate = useNavigate();
   const { setPopup } = useFrameBar();
@@ -219,9 +196,8 @@ function UsageButton({ along }: { readonly along: Along }) {
   const [hidden] = useHiddenNavigationEntries();
   if (hidden.includes("usage")) return null;
   return (
-    <SidebarMenuItem className={cn(along === "row" ? "min-w-6 shrink *:max-w-full" : "shrink-0")}>
+    <SidebarMenuItem className={"min-w-6 shrink *:max-w-full"}>
       <UsageLimitsHover
-        side={along === "column" ? "right" : undefined}
         onOpenChange={(open) => setPopup("usage", open)}
         trigger={
           <SidebarMenuButton
@@ -241,7 +217,7 @@ function UsageButton({ along }: { readonly along: Along }) {
   );
 }
 
-function TasksButton({ along }: { readonly along: Along }) {
+function TasksButton() {
   const gt = useGT();
   const { windowId } = useFrameBar();
   const closeMobileSidebar = useCloseMobileSidebar();
@@ -252,7 +228,6 @@ function TasksButton({ along }: { readonly along: Along }) {
   const isPressed = isInFront && !isCovered;
   return (
     <BarButton
-      along={along}
       label={gt`Scheduled tasks`}
       isActive={isPressed}
       aria-pressed={isPressed}
@@ -318,20 +293,19 @@ function DismissedNotices() {
   );
 }
 
-function NoticeBell({ along }: { readonly along: Along }) {
+function NoticeBell() {
   const gt = useGT();
   const { notices, dismissed, dismissAll, fresh, popup, setPopup } = useFrameBar();
   return (
     <Popover open={popup === "bell"} onOpenChange={(open) => setPopup("bell", open)}>
       <BarButton
-        along={along}
         label={fresh === 0 ? gt`Notices` : gt`Notices, ${{ count: fresh }} new`}
         render={(button) => <PopoverTrigger render={button} />}
       >
         <BellIcon />
         <CountMark count={fresh} />
       </BarButton>
-      <PopoverPopup {...popupPlace(along)} padding="none" width="md" aria-label={gt`Notices`}>
+      <PopoverPopup {...POPUP_PLACE} padding="none" width="md" aria-label={gt`Notices`}>
         <div data-notices="">
           <div className="flex items-center gap-2 border-b border-border px-3 py-2">
             <h2 className="min-w-0 flex-1 text-sm font-semibold">
@@ -359,30 +333,6 @@ function NoticeBell({ along }: { readonly along: Along }) {
   );
 }
 
-/** Brings the hidden session list back: over the page while the mouse rests here, for good by a click. */
-export function ListButton({ along }: { readonly along: Along }) {
-  const gt = useGT();
-  const { setOpen } = useSidebar();
-  const rest = useRestToPeek();
-  const waiting = useWaitingCount();
-  const shortcut = shortcutLabelForCommand(
-    useAtomValue(primaryServerKeybindingsAtom),
-    "sidebar.toggle",
-  );
-  const name = shortcut ? gt`Show the session list (${{ shortcut }})` : gt`Show the session list`;
-  return (
-    <BarButton
-      along={along}
-      label={waiting === 0 ? name : gt`${{ name }}, ${{ count: waiting }} waiting for you`}
-      onClick={() => setOpen(true)}
-      {...rest}
-    >
-      <PanelLeftIcon />
-      <CountMark count={waiting} isWaiting />
-    </BarButton>
-  );
-}
-
 /** Whether the list has its own place, or slides over the page while the mouse is there. */
 export function PinListButton() {
   const gt = useGT();
@@ -390,7 +340,6 @@ export function PinListButton() {
   if (isMobile) return null;
   return (
     <BarButton
-      along="row"
       label={open ? gt`Slide the list away when the mouse leaves` : gt`Keep the list open`}
       isActive={open}
       aria-pressed={open}
@@ -408,7 +357,7 @@ export function PinListButton() {
  * Lists the machines a new terminal can start on. With no choice between machines it shows or hides
  * the terminals at the bottom of the window; they run on either way.
  */
-export function TerminalButton({ along }: { readonly along: Along }) {
+export function TerminalButton() {
   const gt = useGT();
   const { windowId } = useFrameBar();
   const closeMobileSidebar = useCloseMobileSidebar();
@@ -428,7 +377,6 @@ export function TerminalButton({ along }: { readonly along: Along }) {
     return (
       <Menu open={isMenuOpen} onOpenChange={setMenuOpen} modal={false}>
         <BarButton
-          along={along}
           label={gt`Terminal`}
           isActive={isShown}
           onContextMenu={(event) => {
@@ -444,7 +392,7 @@ export function TerminalButton({ along }: { readonly along: Along }) {
           chatRef={chatRef}
           machines={machines}
           onOpened={closeMobileSidebar}
-          {...popupPlace(along)}
+          {...POPUP_PLACE}
         >
           <MenuItem onClick={toggle}>
             <PanelBottomIcon aria-hidden />
@@ -460,7 +408,6 @@ export function TerminalButton({ along }: { readonly along: Along }) {
   const isUsable = canStart || state.terminalIds.length > 0;
   return (
     <BarButton
-      along={along}
       label={
         !isUsable
           ? gt`Terminal: open a chat of a project first`
@@ -486,13 +433,13 @@ const BUTTONS = {
 } satisfies Record<ListButtonId, unknown>;
 
 /** The buttons at the start of the bar: the terminal's stands apart at its end. */
-export function FrameBarButtons({ along }: { readonly along: Along }) {
+export function FrameBarButtons() {
   const order = useClientSettings((settings) => settings.listButtonOrder);
   return (
     <>
       {listButtonsInOrder(order).map((id) => {
         const Button = BUTTONS[id];
-        return <Button key={id} along={along} />;
+        return <Button key={id} />;
       })}
     </>
   );

@@ -12,7 +12,7 @@ import {
   resolveThreadSidebarMinimumWidth,
   THREAD_MAIN_CONTENT_MIN_WIDTH,
 } from "../components/threadSidebarWidth";
-import { FrameBarHandle } from "../components/frameBar/FrameBarHandle";
+import { ListPeek } from "../components/frameBar/ListPeek";
 import { FrameBarProvider } from "../components/frameBar/FrameBarProvider";
 import { TerminalBarColumn } from "../components/terminal/WindowTerminalBar";
 import { Sidebar, SidebarProvider, SidebarRail, useSidebar } from "../components/ui/sidebar";
@@ -90,10 +90,10 @@ export function WorkspaceFrame({
     >
       <title>{title}</title>
       <SidebarToggleKey />
-      <ChatPaneTitleBar tabsRef={setTabsSlot} name={named ? workspace?.name : undefined} />
-      <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background)">
-        <WindowThreadContext value={{ target }}>
-          <FrameBarProvider windowId={windowId}>
+      <FrameBarProvider windowId={windowId}>
+        <ChatPaneTitleBar tabsRef={setTabsSlot} name={named ? workspace?.name : undefined} />
+        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background)">
+          <WindowThreadContext value={{ target }}>
             <Sidebar
               side="left"
               collapsible="offcanvas"
@@ -115,15 +115,15 @@ export function WorkspaceFrame({
               <ThreadSidebar routeReveal={routeReveal} />
               <SidebarRail />
             </Sidebar>
-            <FrameBarHandle />
-          </FrameBarProvider>
-        </WindowThreadContext>
-        <ChatPaneTabsSlot value={tabsSlot}>
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <TerminalBarColumn windowId={windowId}>{children}</TerminalBarColumn>
-          </main>
-        </ChatPaneTabsSlot>
-      </div>
+            <ListPeek />
+          </WindowThreadContext>
+          <ChatPaneTabsSlot value={tabsSlot}>
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <TerminalBarColumn windowId={windowId}>{children}</TerminalBarColumn>
+            </main>
+          </ChatPaneTabsSlot>
+        </div>
+      </FrameBarProvider>
     </SidebarProvider>
   );
 }

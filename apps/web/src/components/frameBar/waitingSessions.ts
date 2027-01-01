@@ -56,11 +56,6 @@ export function useListWaiting(workspaceId: string | null, waits: readonly Wait[
   useEffect(() => () => listWaiting(workspaceId, NOBODY), [workspaceId]);
 }
 
-export function useWaitingCount(): number {
-  const id = windowOf(useWorkspaceWindow());
-  return useWaits(({ listed }) => listed[id]?.length ?? 0);
-}
-
 /** The keys of the sessions that wait in this window's list, one a line, without the closed ones. */
 export function useWaitingKeys(): string {
   const id = windowOf(useWorkspaceWindow());

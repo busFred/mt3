@@ -69,20 +69,20 @@ function BackButton() {
   );
 }
 
-/** The bar below the session list. While the list is hidden, the handle has its buttons. */
+/** The bar below the session list, and hidden with it. */
 export function FrameBarRow() {
   const isVisible = useSidebarVisibility();
   if (!isVisible) return <div className="h-8" />;
   return (
     <SidebarMenu className="flex-row items-center">
-      <FrameBarButtons along="row" />
+      <FrameBarButtons />
       <BackButton />
       <SidebarThreadUndoNotice />
       <StatusText />
       {/* Takes back one of the two gaps beside it. */}
       <li aria-hidden className="ms-auto -me-1" />
       <PinListButton />
-      <TerminalButton along="row" />
+      <TerminalButton />
     </SidebarMenu>
   );
 }

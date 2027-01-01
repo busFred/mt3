@@ -22,11 +22,10 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - ✓ A session opens only with its arrow or "Expand all", and stays as you left it after a restart
 - A hint never covers the thing it explains
 - Different projects with the same name have different colors
-- ✓ A hidden list slides out over the chat when the mouse rests on its strip
+- ✓ A hidden list slides out over the chat when the mouse rests on the left edge
 - Every project has its own color
 - A "Working" row at the bottom, which can be turned off
 - The bar below the list has settings, usage, tasks, notifications and terminal
-- With the list hidden, a small handle at the left edge has its buttons
 - A session lists its update pages
 - The project's dot stands left of its "+" and never moves
 - Workspaces and Projects stand at the bottom and grow upwards

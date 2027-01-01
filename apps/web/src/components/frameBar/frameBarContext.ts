@@ -37,7 +37,7 @@ export interface FrameBarState {
   /** How many of them the user has not seen. */
   readonly fresh: number;
   readonly status: FrameBarStatus | null;
-  /** One at a time, and the handle's bar stays while one is open. */
+  /** One at a time. */
   readonly popup: FrameBarPopup | null;
   readonly setPopup: (popup: FrameBarPopup, open: boolean) => void;
 }

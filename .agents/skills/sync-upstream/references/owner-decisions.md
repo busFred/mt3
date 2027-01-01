@@ -1470,16 +1470,19 @@ grep -n 'composer.sendAndCloseTab' packages/shared/src/keybindings.ts
 grep -n 'windowAtSend,' apps/web/src/components/chat/useComposerSend.ts
 ```
 
-<!-- list: Session list | ✓ A hidden list slides out over the chat when the mouse rests on its strip -->
+<!-- list: Session list | ✓ A hidden list slides out over the chat when the mouse rests on the left edge -->
 
-**A hidden session list slides out** when the mouse rests on its strip, over the chat and without moving
-it, and goes away when the mouse leaves. Its pin, and the strip's button, switch between the two at once.
-The strip shows how many sessions wait. **In a narrow window** the open tab always stays in view and
+**A hidden session list slides out** when the mouse rests on the window's left edge, over the chat and without moving
+it, and goes away when the mouse leaves. Its pin, and the list button in the title bar, switch between the two at
+once. The edge holds no button ("bottom left tiny little hover > button", 2027-01-01: not needed "anymore, as hover
+to the left automatically opens the side panel"). A mark on the list button says that the bell or the gear of a
+hidden list has something, in red after a failed update. **In a narrow window** the open tab always stays in view and
 waiting tabs shrink to their icons at the front. Expect passing tests and one line:
 
 ```bash
 vp test run apps/web/src/lib/keepTabInView.browser.test.ts apps/web/src/tabFront.logic.test.ts
-grep -rln '<ListPeek' apps/web/src
+grep -rln '<ListPeek\|<layout.ListPeek' apps/web/src
+git grep -l 'data-list-news=""' -- apps/web/src
 ```
 
 <!-- list: Machines and updates | The update command asks one question -->
@@ -1745,18 +1748,6 @@ grep -n 'isListInFront(MAIN_PANE_WINDOW' apps/web/src/chatPaneActions.ts
 vp test run apps/web/src/components/frameBar/offlineMachines.logic.test.ts
 grep -n 'data-dismiss-notice=""' apps/web/src/components/frameBar/NoticeRow.tsx
 grep -n 'quietBanner(' apps/web/src/components/chat/useSystemComposerBanners.tsx
-```
-
-<!-- list: Session list | With the list hidden, a small handle at the left edge has its buttons -->
-
-**With the session list hidden, a handle at the left edge of the window has those buttons.** It floats, so the
-tabs and the terminal's row keep the full width; it never covers that row, and the user drags it up and down
-along the edge (`data-frame-bar-track` in `index.css`). It unfolds when pointed at, focused or clicked, and its menus
-keep it open. A mark on it says that the bell or the gear has something, in red after a failed update. Main
-window and workspaces have one each. Expect these two files:
-
-```bash
-git grep -l '<layout.FrameBarHandle />\|<FrameBarHandle />' -- apps/web/src
 ```
 
 <!-- list: Machines and updates | Agent updates show in the bell, never as a bar -->

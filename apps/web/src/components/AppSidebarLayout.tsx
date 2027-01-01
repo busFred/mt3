@@ -544,7 +544,7 @@ export function AppSidebarLayout({
             <layout.ChatPaneTitleBar tabsRef={setTabsSlot} settingsOpen={settingsOpen} />
             <div className="relative flex min-h-0 flex-1 overflow-hidden bg-(--app-chrome-background)">
               {sidebar}
-              {settingsOpen ? null : <layout.FrameBarHandle />}
+              {settingsOpen ? null : <layout.ListPeek />}
               <layout.ChatPaneTabsSlot value={tabsSlot}>
                 <layout.TerminalBarColumn windowId={0}>{children}</layout.TerminalBarColumn>
               </layout.ChatPaneTabsSlot>

@@ -10,7 +10,7 @@ export {
 } from "./sidebar/SidebarSessionChildren";
 export { ChatPages, PageDropSpot } from "./updatePage/ChatPages";
 export { ChatUpdatesButton } from "./updatePage/ChatUpdates";
-export { FrameBarHandle } from "./frameBar/FrameBarHandle";
+export { ListPeek } from "./frameBar/ListPeek";
 export { FrameBarProvider } from "./frameBar/FrameBarProvider";
 export { FrameBarRow } from "./frameBar/FrameBarRow";
 export { TerminalDrawerTitleRow } from "./TerminalDrawerTitleRow";

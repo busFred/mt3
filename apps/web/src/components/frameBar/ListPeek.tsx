@@ -7,7 +7,7 @@ const REST_MS = 250;
 const LEAVE_MS = 400;
 
 /** Slides the hidden list over the page once the mouse rests, and forgets it when it only passes. */
-export function useRestToPeek() {
+function useRestToPeek() {
   const view = useOwnerWindow();
   const { setPeeking } = useSidebar();
   const timer = useRef(0);
