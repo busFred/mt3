@@ -82,6 +82,8 @@ function makeSession() {
     key: composerTargetKey(draftTarget),
     box: () => store().getComposerDraft(draftTarget)?.prompt ?? "",
     type: (text: string) => store().setPrompt(draftTarget, text),
+    setSynced: (content: string) =>
+      store().setSyncedUnsent(draftTarget, { revision: state.unsent?.revision ?? 0, content }),
     send: (options?: { readonly keepSavedUntil: Promise<unknown> }) =>
       store().clearComposerContent(draftTarget, options),
     addComment: (text: string, diff: string) =>
@@ -181,6 +183,24 @@ it("asks about a newer text when only the comment on a citation was changed here
   );
   await shown.keepMine();
   expect(session.state.saves).toBe(saves + 1);
+  shown.stop();
+});
+
+it.each([
+  ["an unchanged box", "Is this still true?", false],
+  ["a comment changed after the update", "Is it?", true],
+])("after the update to a fuller key, %s stays what it is", async (_, comment, isKept) => {
+  const session = makeSession();
+  session.type("Look at ");
+  session.addComment("Is this still true?", "the words");
+  session.write("Look at the words");
+  // What 0.1.18-rev.17 stored for this box: the ids of the comments, without their text.
+  session.setSynced("fbdc9babf785fe089e315687c896fd68");
+  const shown = session.show();
+  session.addComment(comment, "the words");
+  session.write("");
+  await later();
+  expect(session.box() !== "").toBe(isKept);
   shown.stop();
 });
 

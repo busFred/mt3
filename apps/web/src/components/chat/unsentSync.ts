@@ -25,7 +25,7 @@ import { buildMessageContext } from "../../lib/composerContextRecords";
 import { randomUUID } from "../../lib/utils";
 import { boundAttachmentIds } from "../ChatView.logic";
 import { prepareTurnAttachments, type restoreMessageToDraft } from "./chatViewSend";
-import { nextUnsentStep, NOTHING_SYNCED, unsentKey } from "./unsentText.logic";
+import { isSameUnsent, nextUnsentStep, NOTHING_SYNCED, unsentKey } from "./unsentText.logic";
 import { withReplyReference } from "./useComposerSend";
 
 const SAVE_AFTER_MS = 1_000;
@@ -389,11 +389,23 @@ export function startUnsentSync(target: UnsentBox, host: UnsentHost) {
       saveLater();
       return;
     }
-    const isUntouched = (box: ComposerThreadDraftState | null) =>
-      ["", (box?.synced ?? NOTHING_SYNCED).content, loadedKeys.get(key)].includes(unsentKey(box));
-    if (!loadSavedComposerDraft(draftTarget, isUntouched)) return;
+    const isUntouched = (box: ComposerThreadDraftState | null) => {
+      const now = unsentKey(box);
+      const { content } = box?.synced ?? NOTHING_SYNCED;
+      return now === "" || now === loadedKeys.get(key) || isSameUnsent(content, now);
+    };
+    const isLoaded = loadSavedComposerDraft(draftTarget, isUntouched);
+    completeKey();
+    if (!isLoaded) return;
     loadedKeys.set(key, boxKey());
     host.onBoxReplaced();
+  };
+  /** An older release stored no more than the ids of the comments. From here on a change shows. */
+  const completeKey = () => {
+    const synced = readBox(target)?.synced;
+    const now = boxKey();
+    if (synced && synced.content !== now && isSameUnsent(synced.content, now))
+      setSynced({ ...synced, content: now });
   };
   followOtherTabs();
   let lastBox = readBox(target);
