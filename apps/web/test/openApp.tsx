@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
 import { AppRoot } from "~/AppRoot";
+import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { releaseAttachmentUpload, useAttachmentUploadStore } from "~/lib/attachmentUploadQueue";
 import { getRouter } from "~/router";
@@ -18,6 +19,8 @@ export async function openApp(path: string, beforeRender?: (router: AppRouter) =
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
+  // A notice raised after an earlier test closed its app waits for the next one, over its buttons.
+  toastManager[" subscribe"](() => undefined)();
   const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
   await router.load();
   beforeRender?.(router);
