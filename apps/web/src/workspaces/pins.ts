@@ -5,6 +5,8 @@ import type {
 } from "@t3tools/client-runtime/state/models";
 import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
 import { areGroupPinsTakenOver, MAIN_WINDOW, takeOverGroupPins } from "@t3tools/shared/groupPins";
+import { withoutOwnWord } from "@t3tools/shared/everywhereMachines";
+import { mergeEverywhere } from "@t3tools/shared/everywhereSettings";
 import * as Atom from "effect/reactivity/Atom";
 
 import { placeThreadsInSections } from "../components/sidebar/threadSections.logic";
@@ -15,6 +17,7 @@ import {
   everywhereEntriesAtom,
   everywhereLoadedAtom,
 } from "../settingsWindow/everywhere/copyAtoms";
+import { mayBeOwnMachine } from "../state/ownMachines";
 import { serverEnvironment } from "../state/server";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { environmentThreadShells, threadFamilies } from "../state/threads";
@@ -26,7 +29,6 @@ import {
   readWorkspaces,
   subscribeWorkspaces,
   workspacesHaveRoom,
-  workspaceVersionAtom,
 } from "./data";
 import { workspaceThreads } from "./members";
 import type { Workspace, WorkspaceChange, WorkspaceId } from "./types";
@@ -148,18 +150,18 @@ export function editWorkspaceMembers(
 /** The machines whose groups still have no pins of their own; see `takeOverGroupPins`. */
 const dueMachinesAtom = Atom.make((get) => {
   if (!get(everywhereLoadedAtom)) return "";
-  get(workspaceVersionAtom);
-  const entries = get.once(everywhereEntriesAtom);
+  const entries = get(everywhereEntriesAtom);
   return [...get(liveShellEnvironmentIdsAtom)]
     .filter((environmentId) => {
-      // Another computer may have done it, and then the machine says so.
+      if (areGroupPinsTakenOver(entries, environmentId)) return false;
       const settings = get(serverEnvironment.configValueAtom(environmentId))?.settings;
+      // The lists leave a group out while its machine has groups off.
+      if (settings?.threadGroupsEnabled !== true) return false;
+      // Its entries can hold a workspace that is new here, or say that another computer did it.
+      const held = withoutOwnWord(settings.everywhere, environmentId);
       return (
-        // The lists leave a group out while its machine has groups off.
-        settings?.threadGroupsEnabled === true &&
-        [entries, settings.everywhere].every(
-          (held) => !areGroupPinsTakenOver(held, environmentId),
-        ) &&
+        (!mayBeOwnMachine(environmentId, get) ||
+          mergeEverywhere(entries, held, Date.now()) === entries) &&
         get(threadFamilies.snapshotAtom(environmentId)) !== null
       );
     })

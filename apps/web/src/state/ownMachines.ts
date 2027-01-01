@@ -176,3 +176,9 @@ export const isOwnMachine = (environmentId: EnvironmentId, get: Get = read): boo
   !isLeftOut(environmentId, get) &&
   isOwnerSession(get(environmentSession.sessionStateAtom(environmentId))) &&
   (get(localEnvironmentIdAtom) === environmentId || get(lookedAroundAtom));
+
+/** Also true until the machine has said what this app may do there: its settings may still be read. */
+export function mayBeOwnMachine(environmentId: EnvironmentId, get: Get = read): boolean {
+  const session = get(environmentSession.sessionStateAtom(environmentId));
+  return !isLeftOut(environmentId, get) && (session._tag !== "Success" || isOwnerSession(session));
+}

@@ -57,7 +57,7 @@ const fromRecord = (record: WorkspaceRecord): Workspace => ({
 });
 
 /** Changes only when a workspace does, though the entries also carry every setting. */
-export const workspaceVersionAtom = Atom.make((get) =>
+const workspaceVersionAtom = Atom.make((get) =>
   Object.entries(get(everywhereEntriesAtom))
     .filter(([key]) => isWorkspaceEntry(key))
     .map(([key, entry]) => `${key}\n${JSON.stringify(entry)}`)
