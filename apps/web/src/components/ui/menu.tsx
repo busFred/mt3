@@ -263,10 +263,33 @@ function MenuRadioItem({
   children,
   hideIndicator: _hideIndicator = false,
   closeOnClick = true,
+  variant = "default",
   ...props
 }: MenuPrimitive.RadioItem.Props & {
   hideIndicator?: boolean;
+  /** "tick" marks the chosen one with a tick in front, like a checkbox item. */
+  variant?: "default" | "tick";
 }) {
+  if (variant === "tick") {
+    return (
+      <MenuPrimitive.RadioItem
+        className={cn(
+          menuClasses.checkItem,
+          menuClasses.checkItemColumns,
+          className,
+          menuClasses.forcedColorsHighlight,
+        )}
+        data-slot="menu-radio-item"
+        closeOnClick={closeOnClick}
+        {...props}
+      >
+        <MenuRadioItemIndicator className="col-start-1">
+          <CheckIcon />
+        </MenuRadioItemIndicator>
+        <span className="col-start-2">{children}</span>
+      </MenuPrimitive.RadioItem>
+    );
+  }
   return (
     <MenuPrimitive.RadioItem
       className={cn(
@@ -303,13 +326,21 @@ function MenuRadioItemIndicator({
 function MenuGroupLabel({
   className,
   inset,
+  variant = "default",
   ...props
 }: MenuPrimitive.GroupLabel.Props & {
   inset?: boolean;
+  /** "heading" stands out over a group that is a setting, below items that act. */
+  variant?: "default" | "heading";
 }) {
   return (
     <MenuPrimitive.GroupLabel
-      className={cn(menuClasses.groupLabel, "data-inset:ps-9 sm:data-inset:ps-8", className)}
+      className={cn(
+        menuClasses.groupLabel,
+        "data-inset:ps-9 sm:data-inset:ps-8",
+        variant === "heading" && "font-semibold text-foreground",
+        className,
+      )}
       data-inset={inset}
       data-slot="menu-label"
       {...props}

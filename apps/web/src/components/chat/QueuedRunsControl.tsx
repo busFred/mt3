@@ -811,6 +811,7 @@ export function QueuedRunsControl({
                 hint={sendTogetherHint}
                 disabled={!canSendTogether || busyRunId !== null}
                 onSend={(choice) => void sendQueueTogether(choice)}
+                environmentId={props.environmentId}
               />
             </span>
           )}

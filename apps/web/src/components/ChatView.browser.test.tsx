@@ -784,6 +784,85 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
   expect(editor.element().textContent).toContain("Next draft");
 });
 
+it("the queue's menu shows how waiting messages go out, and saves another choice everywhere", async () => {
+  using _styles = appStyles();
+  await page.viewport(900, 640);
+  const history = threadWithHistory("queue-join", 1);
+  const queued = ["Use the new log for the chart", "Also add the wind speed"].map((text, index) => {
+    const id = MessageId.make(`queued-${index}`);
+    const run = {
+      ...history.runs[0]!,
+      id: RunId.make(`queued-run-${index}`),
+      ordinal: index + 2,
+      userMessageId: id,
+      status: "queued" as const,
+      startedAt: null,
+      completedAt: null,
+    };
+    const message = {
+      id,
+      threadId: history.id,
+      runId: run.id,
+      nodeId: null,
+      role: "user" as const,
+      text,
+      attachments: [],
+      streaming: false,
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      createdAt: run.requestedAt,
+      updatedAt: run.requestedAt,
+    };
+    return { run, message };
+  });
+  const thread = {
+    ...history,
+    runs: [...history.runs, ...queued.map(({ run }) => run)],
+    messages: queued.map(({ message }) => message),
+  };
+  const open = async () => {
+    await userEvent.click(page.getByRole("button", { name: "More ways to send" }));
+    await expect.element(page.getByRole("menuitem", { name: "Send all" })).toBeVisible();
+  };
+  const choices = () =>
+    page
+      .getByRole("menuitemradio")
+      .elements()
+      .map((item) => [item.textContent, item.getAttribute("aria-checked")]);
+  {
+    // A server from before the setting.
+    using _older = installFakeEnvironment([thread], { queue: "send-together" });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await open();
+    expect(choices()).toEqual([]);
+  }
+  using _environment = installFakeEnvironment([thread], {
+    queue: "join",
+    everywhereSettings: true,
+    settings: { joinQueuedMessages: "mine" },
+  });
+  const saved: unknown[] = [];
+  using _save = answerRpc(WS_METHODS.serverUpdateSettings, (input: unknown) => {
+    saved.push(input);
+    return Effect.succeed(DEFAULT_SERVER_SETTINGS);
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await open();
+  // Only one kind waits.
+  expect(page.getByRole("menuitem").elements()).toHaveLength(1);
+  expect(choices()).toEqual([
+    ["One by one", "false"],
+    ["Mine as one", "true"],
+    ["All as one", "false"],
+  ]);
+  await userEvent.click(page.getByRole("menuitemradio", { name: "All as one" }));
+  await vi.waitFor(() =>
+    expect(saved).toMatchObject([
+      { patch: { everywhere: { joinQueuedMessages: { value: "all" } } } },
+    ]),
+  );
+});
+
 it("a send leaves a queued message alone that was opened for an edit before it ended", async () => {
   const history = threadWithHistory("rejected-send-edit", 1);
   const queuedRun = {

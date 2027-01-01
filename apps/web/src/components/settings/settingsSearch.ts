@@ -573,6 +573,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("queue agent messages combine merge one turn coordinator send")],
   },
   {
+    id: "join-queued-messages",
+    title: msg("Your queued messages"),
+    to: "/settings/threads",
+    searchTerms: [msg("queue my messages combine merge one turn together all as one send ready")],
+  },
+  {
     id: "later-message-hold",
     title: msg("Wait for messages sent for later"),
     to: "/settings/threads",

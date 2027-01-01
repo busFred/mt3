@@ -22,6 +22,15 @@ export default function SessionsSendingMessages() {
           ]}
         />
         <SwitchRow id="batch-queued-agent-messages" setting="batchQueuedAgentMessages" />
+        <SelectRow
+          id="join-queued-messages"
+          setting="joinQueuedMessages"
+          options={[
+            { value: "one-by-one", label: gt`One by one` },
+            { value: "mine", label: gt`Mine as one` },
+            { value: "all", label: gt`All as one` },
+          ]}
+        />
         <SwitchRow id="hold-agent-messages" setting="holdAgentMessages" />
         <NumberRow
           id="later-message-hold"

@@ -90,7 +90,15 @@ export const SESSIONS_GROUP = {
             {
               id: "batch-queued-agent-messages",
               name: msg("Combine waiting messages"),
-              help: msg("Messages from other sessions become one turn. Your own keep their own."),
+              help: msg("Messages from other sessions become one turn. The next row is for yours."),
+              differs: "computer",
+            },
+            {
+              id: "join-queued-messages",
+              name: msg("When the agent is ready"),
+              help: msg(
+                "Whether your waiting messages go out as one. “All as one” takes agents' messages along, also with the row above off.",
+              ),
               differs: "computer",
             },
             {

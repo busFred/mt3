@@ -255,6 +255,7 @@
   "sessions-messages/composer-rich-text",
   "sessions-messages/follow-up-behavior",
   "sessions-messages/hold-agent-messages",
+  "sessions-messages/join-queued-messages",
   "sessions-messages/later-message-hold",
   "sessions-messages/prompt-suggestions",
   "sessions-messages/question-opens-as",

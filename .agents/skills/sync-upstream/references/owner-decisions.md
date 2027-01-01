@@ -1384,17 +1384,34 @@ grep -rn 'queuedRunEditHold: true\|\.queuedRunEditHold === true' apps/server/src
 
 <!-- list: Queue, drafts and waiting | One button sends the whole queue -->
 
-**One button sends the queue**: "Send all" at the top right of the queue, with an arrow for "Send mine" and
-"Send agents'" only when both kinds wait. The menu has these three plain lines and nothing else, no item
-deletes anything, nothing is called "clear", and the button does not stand above the first row's ✕. The chosen
-messages go out as one, in one server write. Each part says who wrote it, for the agent and in the chat. What is
-being edited stays. Expect passing tests, then `3` and `0`:
+**One button sends the queue, and one choice says how it goes out by itself.** "even if it's only just my
+messages, can i also have a way to have all my messages to send all at once when it is my turn? i'm not
+tlaking about steering, i'm tlaking about still wait until ehn agents would typically process the queue"
+(2027-01-01). Of the card's options: "A: choose once in the menu".
+
+"Send all" stands at the top right of the queue, not above the first row's ✕, and always has an arrow. Its
+menu has "Send all", with "Send mine" and "Send agents'" only when both kinds wait, then a line and the heading
+"When the agent is ready" with a tick at one of "One by one", "Mine as one" and "All as one". Nothing else
+stands there, no item deletes anything, and nothing is called "clear". The explanations are in the hints.
+
+- **Now:** the chosen messages go out as one, in one server write.
+- **When the agent is ready:** "One by one" is the standard and changes nothing. With the others the messages
+  join only as the turn starts, in the order of the queue; until then each row stays its own. The choice is
+  the setting "When the agent is ready" under Sending messages, the same on all machines. "All as one" also
+  takes agents' messages, subagents' results and T3 Code's notices, and none of them may get lost.
+- **Both:** each part says who wrote it, for the agent and in the chat. What is being edited stays. Commands
+  and whatever else needs its own turn go on their own. The joined turn counts as the person's.
+
+Expect passing tests, then `3`, `3`, `0` and one line:
 
 ```bash
 vp test run packages/shared/src/queuedSendTogether.test.ts
-vp test run apps/server/stories/QueueAndHolds.story.ts -t 'waiting messages as one|too long to go out'
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'waiting messages as one|too long to go out|Waiting messages that go out as one'
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "queue's menu"
 grep -cE '(all|mine|agents): gt`Send ' apps/web/src/components/chat/SendQueueTogether.tsx
+grep -cE 'label: gt`(One by one|Mine as one|All as one)`' apps/web/src/components/chat/SendQueueTogether.tsx
 grep -ciE 'clear|remove|MenuItemDetail' apps/web/src/components/chat/SendQueueTogether.tsx
+grep -A2 '  joinQueuedMessages: JoinQueuedMessages.pipe' packages/contracts/src/settings.ts | grep -o 'succeed("one-by-one" as const)'
 ```
 
 <!-- list: Queue, drafts and waiting | Drafts and timed messages belong to a session -->
