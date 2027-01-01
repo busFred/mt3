@@ -119,8 +119,18 @@ function WhenReadyChoices({ environmentId }: { readonly environmentId: Environme
           {joins.map(({ value, label, hint }) => (
             <SharedTooltipTrigger
               key={value}
-              render={<MenuRadioItem value={value} variant="tick" />}
-              label={hint}
+              render={
+                <MenuRadioItem
+                  value={value}
+                  variant="tick"
+                  className="data-disabled:pointer-events-auto"
+                />
+              }
+              label={
+                join.managedBy === undefined
+                  ? hint
+                  : gt`Managed by ${{ organization: join.managedBy }}.`
+              }
               side="left"
             >
               {label}
