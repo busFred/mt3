@@ -66,6 +66,7 @@ const MODEL = { instanceId: CODEX, model: "gpt-5.4" };
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
 // After the last visit, so the wake is unseen.
 const WOKE_AT = DateTime.makeUnsafe("2026-03-17T20:12:28.000Z");
+const FAR_AHEAD = DateTime.makeUnsafe("2999-01-01T00:00:00.000Z");
 
 const descriptor = {
   environmentId: ENVIRONMENT_ID,
@@ -258,6 +259,8 @@ export interface FakeThread {
   readonly olderSettled?: true;
   /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
   readonly woke?: true;
+  /** Makes this a thread that is snoozed for good. */
+  readonly snoozed?: true;
   readonly group?: { readonly id: string; readonly name: string };
   /** Pinned at this key. */
   readonly pinOrderKey?: string;
@@ -377,6 +380,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...(thread.snoozed ? { snoozedAt: AT, snoozedUntil: FAR_AHEAD } : {}),
     ...(thread.group ? { group: thread.group } : {}),
     ...(thread.pinOrderKey ? { pinnedAt: AT, pinOrderKey: thread.pinOrderKey } : {}),
   };

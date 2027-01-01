@@ -1,20 +1,23 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { areGroupPinsTakenOver, takeOverGroupPins } from "@t3tools/shared/groupPins";
+import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
+import { areGroupPinsTakenOver, MAIN_WINDOW, takeOverGroupPins } from "@t3tools/shared/groupPins";
+import { withoutOwnWord } from "@t3tools/shared/everywhereMachines";
+import { mergeEverywhere } from "@t3tools/shared/everywhereSettings";
 import * as Atom from "effect/reactivity/Atom";
 
-import { environmentCatalog } from "../connection/catalog";
+import { placeThreadsInSections } from "../components/sidebar/threadSections.logic";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readProjects, subscribeProjects } from "../state/entities";
+import { readDelegatedUnderParent, readProjects, subscribeProjects } from "../state/entities";
 import {
   everywhereEntriesAtom,
   everywhereLoadedAtom,
 } from "../settingsWindow/everywhere/copyAtoms";
+import { mayBeOwnMachine } from "../state/ownMachines";
 import { serverEnvironment } from "../state/server";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { environmentThreadShells, threadFamilies } from "../state/threads";
@@ -26,7 +29,6 @@ import {
   readWorkspaces,
   subscribeWorkspaces,
   workspacesHaveRoom,
-  workspaceVersionAtom,
 } from "./data";
 import { workspaceThreads } from "./members";
 import type { Workspace, WorkspaceChange, WorkspaceId } from "./types";
@@ -50,6 +52,17 @@ export function withWorkspacePin(
   shown.set(thread, next);
   return next;
 }
+
+/** The threads of the main window, or of a workspace with the pins they have there. */
+export const threadsOfWindow = (
+  workspace: Workspace | null,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+): ReadonlyArray<EnvironmentThreadShell> =>
+  workspace === null
+    ? threads
+    : workspaceThreads(workspace, threads, readProjects()).shown.map((thread) =>
+        withWorkspacePin(workspace, thread),
+      );
 
 /** Whether the main window's pin is one the workspace would get a copy of. Unread, it may be. */
 export const isCopiedPin = (
@@ -137,37 +150,47 @@ export function editWorkspaceMembers(
 /** The machines whose groups still have no pins of their own; see `takeOverGroupPins`. */
 const dueMachinesAtom = Atom.make((get) => {
   if (!get(everywhereLoadedAtom)) return "";
-  get(workspaceVersionAtom);
-  const entries = get.once(everywhereEntriesAtom);
+  const entries = get(everywhereEntriesAtom);
   return [...get(liveShellEnvironmentIdsAtom)]
     .filter((environmentId) => {
-      // Another computer may have done it, and then the machine says so.
+      if (areGroupPinsTakenOver(entries, environmentId)) return false;
       const settings = get(serverEnvironment.configValueAtom(environmentId))?.settings;
+      // The lists leave a group out while its machine has groups off.
+      if (settings?.threadGroupsEnabled !== true) return false;
+      // Its entries can hold a workspace that is new here, or say that another computer did it.
+      const held = withoutOwnWord(settings.everywhere, environmentId);
       return (
-        settings !== undefined &&
-        [entries, settings.everywhere].every(
-          (held) => !areGroupPinsTakenOver(held, environmentId),
-        ) &&
+        (!mayBeOwnMachine(environmentId, get) ||
+          mergeEverywhere(entries, held, Date.now()) === entries) &&
         get(threadFamilies.snapshotAtom(environmentId)) !== null
       );
     })
     .join("\n");
 }).pipe(Atom.withLabel("web-machines-without-group-pins"));
 
-/** As the machines sent them: the lists leave a group out while its machine has groups off. */
-const readSentSessions = () =>
-  [...enabledEnvironmentIds(appAtomRegistry.get(environmentCatalog.catalogValueAtom))].flatMap(
-    (environmentId) =>
-      (appAtomRegistry.get(threadFamilies.snapshotAtom(environmentId))?.threads ?? [])
-        .filter(({ archivedAt }) => archivedAt === null)
-        .map(({ id, group, pinnedAt, pinOrderKey }) => ({
-          environmentId,
-          id,
-          group,
-          pinnedAt,
-          pinOrderKey,
-        })),
+/** What each window lists in Pinned by the sessions' pins, as it did before groups had their own. */
+function pinnedBySessions() {
+  const threads = appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom);
+  const delegatedUnderParent = readDelegatedUnderParent();
+  const now = new Date().toISOString();
+  return new Map(
+    [null, ...readWorkspaces()].map((workspace) => {
+      const { threads: listed } = placeThreadsInSections({
+        threads: threadsOfWindow(workspace, threads),
+        delegatedUnderParent,
+        scopedProjectKeys: null,
+        allMachinesLoaded: true,
+        clockKey: 0,
+      });
+      const { pinnedThreads } = partitionThreadList({
+        threads: listed,
+        now,
+        delegatedUnderParent,
+      });
+      return [workspace?.id ?? MAIN_WINDOW, pinnedThreads] as const;
+    }),
   );
+}
 
 const COPY_DELAY_MS = 1_000;
 
@@ -188,8 +211,8 @@ export function startWorkspacePinCopy(): void {
     }
     const due = appAtomRegistry.get(dueMachinesAtom);
     if (due === "") return;
-    const sessions = readSentSessions();
-    changePinEntries((entries) => takeOverGroupPins(entries, due.split("\n"), sessions), {
+    const windows = pinnedBySessions();
+    changePinEntries((entries) => takeOverGroupPins(entries, due.split("\n"), windows), {
       quiet: true,
     });
   };

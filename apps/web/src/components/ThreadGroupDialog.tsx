@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { randomUUID } from "../lib/utils";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -99,8 +100,8 @@ export function useSetThreadGroups() {
   return async (changes: readonly GroupChange[]) => {
     const groups = new Map(changes.flatMap(({ group }) => (group ? [[group.id, group]] : [])));
     for (const group of groups.values()) {
-      const joining = changes.flatMap((change) =>
-        change.group?.id === group.id ? change.thread : [],
+      const joining = changes.flatMap(({ thread, group: to }) =>
+        to?.id === group.id ? scopeThreadRef(thread.environmentId, thread.id) : [],
       );
       // Without its place the group would leave Pinned with its session.
       if (!pinNewGroup(group, joining, m))

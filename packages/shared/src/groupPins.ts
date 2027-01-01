@@ -154,44 +154,38 @@ export const areGroupPinsTakenOver = (entries: EverywhereSettings, machineId: st
   entries[keyOf(MAIN_WINDOW, machineItem(machineId))] !== undefined;
 
 /**
- * Before groups had a pin, one stood in Pinned with any of its sessions. Once for each machine, its
- * groups get an entry for the place they had. `sessions` are all that are known and not archived.
+ * Before groups had a pin, one stood in Pinned with any of its sessions, where the first of them was.
+ * Once for each machine, its groups get an entry for the place they had. `windows` has what each one
+ * lists in Pinned by the sessions' pins, from top to bottom.
  */
 export function takeOverGroupPins(
   entries: EverywhereSettings,
   machineIds: ReadonlyArray<string>,
-  sessions: ReadonlyArray<
-    Session & {
-      readonly environmentId: string;
-      readonly group?: { readonly id: string } | null | undefined;
-    }
+  windows: ReadonlyMap<
+    string,
+    ReadonlyArray<
+      Omit<Session, "id"> & {
+        readonly environmentId: string;
+        readonly group?: { readonly id: string } | null | undefined;
+      }
+    >
   >,
 ): EverywhereSettings {
   const due = new Set(machineIds.filter((id) => !areGroupPinsTakenOver(entries, id)));
-  const groupIds = new Set(
-    sessions.flatMap(({ environmentId, group }) =>
-      group && due.has(environmentId) ? [group.id] : [],
-    ),
-  );
   let next = entries;
-  for (const groupId of groupIds) {
-    const members = sessions.filter(({ group }) => group?.id === groupId);
-    for (const { id, workspace } of windowsOf(entries)) {
-      const isPinned =
-        firstPlace(
-          workspace,
-          members.filter(({ environmentId }) => due.has(environmentId)),
-        ) !== undefined;
-      if (!isPinned) continue;
+  for (const [windowId, listed] of windows) {
+    const groupIds = new Set(
+      listed.flatMap(({ environmentId, group, pinnedAt }) =>
+        group && pinnedAt != null && due.has(environmentId) ? [group.id] : [],
+      ),
+    );
+    for (const groupId of groupIds) {
+      const orderKey = listed.find(({ group }) => group?.id === groupId)?.pinOrderKey ?? null;
+      const item = groupItem(groupId);
       next = changeWorkspace(
         next,
-        id,
-        {
-          kind: "pin",
-          item: groupItem(groupId),
-          orderKey: firstPlace(workspace, members) ?? null,
-          copiedFrom: BEFORE_ALL,
-        },
+        windowId,
+        { kind: "pin", item, orderKey, copiedFrom: BEFORE_ALL },
         0,
       );
     }

@@ -24,7 +24,13 @@ import {
   ownListChangesStore,
 } from "../settingsWindow/machines/machinesStore";
 import { mineQuestionAtom, settingsStayHereAtom } from "../settingsWindow/machines/otherMachines";
-import { countsAsMine, isOwnMachine, knowsRemovalsAtom, lookAround } from "./ownMachines";
+import {
+  countsAsMine,
+  isOwnMachine,
+  knowsRemovalsAtom,
+  lookAround,
+  mayBeOwnMachine,
+} from "./ownMachines";
 import { environmentPresentations } from "./presentation";
 import { localEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
@@ -133,6 +139,15 @@ it("shares nothing with others while a confirmed machine is still on its way at 
   // Not even in the list of saved machines yet.
   expect(isOwnMachine(x, app({ published: { local: {}, x: {} } }))).toBe(false);
   expect(isOwnMachine(x, app({ published: { local: {}, a: {}, x: {} } }))).toBe(true);
+});
+
+it("waits for what a machine holds only while it can still be the user's", () => {
+  const published = { local: {}, x: {} };
+  const onTheWay = app({ published, connecting: [a] });
+  expect([isOwnMachine(x, onTheWay), mayBeOwnMachine(x, onTheWay)]).toEqual([false, true]);
+  expect(mayBeOwnMachine(x, app({ published, scopes: [] }))).toBe(false);
+  mineStore.update(() => [local, a]);
+  expect(mayBeOwnMachine(x, app({ published }))).toBe(false);
 });
 
 it("looks around until all have answered or had 10 seconds, and again after losing them all", () => {

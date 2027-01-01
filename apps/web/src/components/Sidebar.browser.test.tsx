@@ -73,6 +73,7 @@ import {
   readPinnedGroups,
   readWorkspace,
 } from "../workspaces/data";
+import { withWorkspacePin } from "../workspaces/pins";
 import { WorkspaceWindowContext } from "../workspaces/windows";
 import Sidebar from "./Sidebar";
 import { openThreadGroupDialog, ThreadGroupDialogHost } from "./ThreadGroupDialog";
@@ -2525,6 +2526,27 @@ describe("session groups in the VS Code-like layout", () => {
     await vi.waitFor(() => expect(placeOfGroup()).toBeUndefined());
   });
 
+  it("gives a group made inside a workspace the place its session has in each window", async () => {
+    using _setup = await groupList(sessions([]));
+    commands(async () => done());
+    const threads = ["local:First figure", "local:Test run"];
+    const id = createWorkspace({ name: "Launch", projects: [], threads });
+    editWorkspace(id, { kind: "pinThread", threadKey: "local:Test run", orderKey: "c" });
+    await using _dialog = await render(<ThreadGroupDialogHost />);
+    const places = async (title: string) => {
+      const thread = readThreadShells().find((entry) => entry.title === title)!;
+      const inWorkspace = withWorkspacePin(readWorkspace(id)!, thread as EnvironmentThreadShell);
+      await act(() => openThreadGroupDialog({ kind: "add", threads: [inWorkspace] }));
+      const name = page.getByRole("textbox", { name: "Group name" });
+      await name.fill(title);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(name).not.toBeInTheDocument();
+      return [null, id].map((window) => [...readPinnedGroups(window).values()]);
+    };
+    expect(await places("Test run")).toEqual([[], ["c"]]);
+    expect(await places("First figure")).toEqual([["h"], ["c"]]);
+  });
+
   it("draws no list while it cannot know which groups are pinned", async () => {
     using _setup = await groupList(sessions([]));
     using _reading = { [Symbol.dispose]: () => appAtomRegistry.set(everywhereReadingAtom, false) };
@@ -2567,6 +2589,21 @@ describe("session groups in the VS Code-like layout", () => {
     await heading(screen, /^Shop launch/).toBeVisible();
     expect(listed(screen.container)).toEqual(between);
     await heading(screen, /^Groups/).not.toBeInTheDocument();
+  });
+
+  it("moves a group when another computer took it over at another place", async () => {
+    using _setup = await groupList(pinnedGroup({}));
+    // Computers date what they take over the same.
+    const takenOver = (orderKey: string) =>
+      appAtomRegistry.set(copyAtom, {
+        ...EMPTY_COPY,
+        entries: changeWorkspace({}, "main", { kind: "pin", item: "group/shop", orderKey }, 0),
+      });
+    takenOver("m");
+    await using screen = await render(list);
+    await vi.waitFor(() => expect(listed(screen.container)).toEqual(between));
+    await act(() => takenOver("z"));
+    expect(listed(screen.container)).toEqual(below);
   });
 
   it.each([

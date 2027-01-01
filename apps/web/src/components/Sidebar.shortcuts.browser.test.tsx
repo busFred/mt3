@@ -13,13 +13,17 @@ import {
 import { openApp } from "../../test/openApp";
 import { render } from "../../test/render";
 import { createMemoryHistory } from "@tanstack/react-router";
+import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { changeWorkspace, type WorkspaceEntryChange } from "@t3tools/shared/workspaces";
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { MAIN_PANE_WINDOW } from "~/chatPaneLayout.logic";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { everywhereLoadedAtom } from "~/settingsWindow/everywhere/copyAtoms";
+import { EMPTY_COPY } from "~/settingsWindow/everywhere/appCopy";
+import { copyAtom, everywhereLoadedAtom } from "~/settingsWindow/everywhere/copyAtoms";
+import { startEverywhereSettings } from "~/settingsWindow/everywhere/everywhereStore";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { readPinnedGroups } from "~/workspaces/data";
 import { startWorkspacePinCopy } from "~/workspaces/pins";
@@ -188,15 +192,14 @@ it("marks no row once every tab is closed, and a click beside the rows drops a s
   await vi.waitFor(() => expect(open()[0]).toBe(row(second.id)));
 });
 
-it("gives a group that is pinned by its session a pin of its own once its machine is here", async () => {
+const group = { id: "shop", name: "Shop launch" };
+const fork = { ...threadWithHistory("its-fork", 1), group };
+const takenOver = { ...threadWithHistory("taken-over", 1), group, pinOrderKey: "m" };
+
+/** The VS Code-like layout with its machine connected, before the app read its synced entries. */
+async function openGroupList() {
   const { loadVscodeLayout } = await import("~/vscodeLayout");
   await loadVscodeLayout();
-  const group = { id: "shop", name: "Shop launch" };
-  const fork = { ...threadWithHistory("its-fork", 1), group };
-  using _environment = installFakeEnvironment(
-    [{ ...threadWithHistory("taken-over", 1), group, pinOrderKey: "m" }, fork],
-    { settings: { threadGroupsEnabled: true } },
-  );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
@@ -206,18 +209,67 @@ it("gives a group that is pinned by its session a pin of its own once its machin
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${fork.id}`] }),
   );
   await router.load();
+  await using stack = new AsyncDisposableStack();
+  stack.defer(() => {
+    appAtomRegistry.set(everywhereLoadedAtom, false);
+    appAtomRegistry.set(copyAtom, EMPTY_COPY);
+    localStorage.clear();
+  });
   // The sessions of the tests before are gone once its own are here.
-  await using _app = await render(<AppRoot router={router} />, { router: false });
+  stack.use(await render(<AppRoot router={router} />, { router: false }));
   await vi.waitFor(() =>
     expect(document.querySelector('[data-sidebar-row="group:active:shop"]')).not.toBeNull(),
   );
-  using _loaded = {
-    [Symbol.dispose]: () => appAtomRegistry.set(everywhereLoadedAtom, false),
-  };
+  return stack.move();
+}
+
+it("gives a group that is pinned by its session a pin of its own once its machine is here", async () => {
+  using _environment = installFakeEnvironment(
+    [
+      takenOver,
+      fork,
+      // The list does not show these two, so their pins placed no group.
+      { ...threadWithHistory("asleep", 1), group, pinOrderKey: "b", snoozed: true },
+      {
+        ...threadWithHistory("asleep-alone", 1),
+        group: { id: "paper", name: "Paper" },
+        pinOrderKey: "c",
+        snoozed: true,
+      },
+    ],
+    { settings: { threadGroupsEnabled: true } },
+  );
+  await using _app = await openGroupList();
   appAtomRegistry.set(everywhereLoadedAtom, true);
   startWorkspacePinCopy();
   await vi.waitFor(() =>
     expect(document.querySelector('[data-sidebar-row="group:pinned:shop"]')).not.toBeNull(),
   );
   expect([...readPinnedGroups(null)]).toEqual([["shop", "m"]]);
+});
+
+it("gives a group its pin in a workspace that only its machine knew", async () => {
+  const item = `${ENVIRONMENT_ID}/${fork.id}`;
+  const changes: ReadonlyArray<WorkspaceEntryChange> = [
+    { kind: "name", name: "Launch" },
+    { kind: "copiesPinsBefore", time: null },
+    { kind: "thread", item },
+    { kind: "pin", item, orderKey: "k" },
+  ];
+  const everywhere = changes.reduce<EverywhereSettings>(
+    (entries, change) =>
+      changeWorkspace(entries, "one", change, Date.parse("2026-01-01T00:00:00.000Z")),
+    {},
+  );
+  using _environment = installFakeEnvironment([takenOver, fork], {
+    settings: { threadGroupsEnabled: true, everywhere },
+    everywhereSettings: true,
+  });
+  await using _app = await openGroupList();
+  appAtomRegistry.set(everywhereLoadedAtom, true);
+  startWorkspacePinCopy();
+  await Promise.resolve();
+  await startEverywhereSettings(Promise.resolve());
+  await vi.waitFor(() => expect([...readPinnedGroups(null)]).toEqual([["shop", "m"]]));
+  expect([...readPinnedGroups("one")]).toEqual([["shop", "k"]]);
 });
