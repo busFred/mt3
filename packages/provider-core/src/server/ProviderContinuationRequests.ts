@@ -10,6 +10,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 
+/** What a wake says when its provider sent no words of its own. */
+export const CONTINUATION_MESSAGE_TEXT = "Background task completed.";
+
 export interface ProviderContinuationRequest {
   readonly threadId: ThreadId;
   readonly providerThreadId: ProviderThreadId;

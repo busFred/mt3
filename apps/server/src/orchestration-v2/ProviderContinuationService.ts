@@ -18,8 +18,6 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { delegatedCompletionText, isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
 import { forkParked } from "../serverActivation.ts";
 
-const CONTINUATION_MESSAGE_TEXT = "Background task completed.";
-
 function currentDelegatedCompletionDelivery(
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns">,
   completion: NonNullable<
@@ -275,7 +273,7 @@ export const layer = Layer.effectDiscard(
             commandId,
             threadId: request.threadId,
             messageId,
-            text: request.detail ?? CONTINUATION_MESSAGE_TEXT,
+            text: request.detail ?? ProviderContinuationRequests.CONTINUATION_MESSAGE_TEXT,
             notification: request.notification ?? {
               source: { kind: "background_task" },
               outcome: "updated",

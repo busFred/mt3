@@ -8074,8 +8074,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // prompt. Claude keeps the notices it was refused on, so its next answer covers all of them.
         const owedWakes = new Map<
           MessageId,
-          { nativeThreadId: string; readonly text: string | null; answered: boolean }
+          { nativeThreadId: string; readonly text: string; answered: boolean }
         >();
+        // The wake a starting run is about to show. Only that run decides what becomes of it.
+        let startingWake: MessageId | null = null;
         // Claude closes a refused turn with an init and an empty result, which start no new wake.
         const closingRefusedWakes = new Set<string>();
         const allocateWakeMessageId = (threadId: ThreadId) =>
@@ -13055,6 +13057,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return;
           }
+          closingRefusedWakes.add(nativeThreadId);
+          const isOffered = latch.end === end;
+          // Its run replays the refusal, which then ends it like any refused turn.
+          if (isOffered && latch.messageId === startingWake) return;
           const text =
             [
               ...new Set(
@@ -13064,13 +13070,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     : [],
                 ),
               ),
-            ].join("\n") || null;
-          const isOffered = latch.end === end;
+            ].join("\n") || ProviderContinuationRequests.CONTINUATION_MESSAGE_TEXT;
           const messageId = isOffered
             ? latch.messageId
             : yield* allocateWakeMessageId(route.threadId);
           owedWakes.set(messageId, { nativeThreadId, text, answered: false });
-          closingRefusedWakes.add(nativeThreadId);
           const reports = isOffered ? undefined : yield* takeWakeReports(nativeThreadId);
           const notification = backgroundWorkNotification(
             [...(reports?.values() ?? [])].map((entry) => entry.report),
@@ -15599,6 +15603,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
               yield* liveQuery.query.close.pipe(Effect.ignore);
             }
+            if (terminalFailure?.class === "usage_limit") {
+              closingRefusedWakes.add(liveQuery.nativeThreadId);
+            }
             // What a run replays was said before the limit refused anything after it.
             if (
               status === "completed" &&
@@ -17522,7 +17529,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 message: {
                   ...message,
                   creationSource: "server",
-                  text: owed.text ?? message.text,
+                  text: owed.text,
                 },
               }
             : requested;
@@ -17534,7 +17541,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             modelCatalog = turnCatalog;
             const startedAt = yield* DateTime.now;
             const nativeThreadId = yield* getNativeThreadId(requested.providerThread);
-            const turnInput = withOwedWake(requested);
+            const turnInput = isClaudeProviderContinuationTurn(requested)
+              ? yield* sdkMessageLock.withPermits(1)(
+                  Effect.sync(() => {
+                    const decided = withOwedWake(requested);
+                    if (isClaudeProviderContinuationTurn(decided)) {
+                      startingWake = decided.message.messageId;
+                    }
+                    return decided;
+                  }),
+                )
+              : withOwedWake(requested);
             const nativeTurnId = `turn:${turnInput.attemptId}`;
             // Use fresh uuids: native sessions can outlive this database, and Claude skips previously recorded prompts.
             const promptUuid = isClaudeProviderContinuationTurn(turnInput)
@@ -17937,6 +17954,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 const nativeThreadId = context.nativeThreadId;
                 const buffered = (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [];
                 const latch = (yield* Ref.get(requestedContinuations)).get(nativeThreadId);
+                // Another answer already covered this run's notice; the buffer is a later wake's.
+                if (
+                  userMessage === null &&
+                  latch !== undefined &&
+                  latch.messageId !== turnInput.message.messageId
+                ) {
+                  const completedAt = yield* DateTime.now;
+                  yield* finalizeActiveTurn({ context, status: "completed", completedAt });
+                  return;
+                }
                 // This run carries the Monitor tag, which starts no delegated follow-up, so a wake
                 // buffered behind the Monitor event is left for a continuation of its own.
                 const ownEndIndex =
@@ -18126,6 +18153,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           (effect, turnInput) =>
             effect.pipe(
               Effect.scoped,
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (startingWake === turnInput.message.messageId) startingWake = null;
+                }),
+              ),
               Effect.onError(() =>
                 Ref.get(activeTurn).pipe(
                   Effect.flatMap((turn) =>

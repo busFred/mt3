@@ -369,7 +369,15 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     });
 
   const startWakeTurn = (text = "Background task completed.", opts: ClaudeTurnOptions = {}) =>
-    startTurn(text, { createdBy: "agent", creationSource: "provider", ...opts });
+    Effect.suspend(() => {
+      const messageId = continuationRequests.at(-1)?.messageId;
+      return startTurn(text, {
+        createdBy: "agent",
+        creationSource: "provider",
+        ...(messageId === undefined ? {} : { messageId }),
+        ...opts,
+      });
+    });
 
   const steerTurn = (
     turn: ProviderAdapter.ProviderAdapterTurnInput,
@@ -10811,6 +10819,84 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         yield* h.finishTurn("The second one failed.");
         assert.equal((yield* h.awaitTerminal(3)).status, "completed");
       }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("leaves the answer to the wake that Claude gave it for", () =>
+      Effect.gen(function* () {
+        const h = yield* waiting();
+        yield* wakes(h, wakeNotification, refusals["a plain 429"]);
+        yield* wakes(h, secondNotice, [wakeAssistant, wakeResult]);
+        const shows = () =>
+          h.harness
+            .eventsOf("message.updated")
+            .filter(({ message }) => message.text === WAKE_ASSISTANT_TEXT)
+            .map(({ message }) => message.runId);
+        yield* wakeRun(h, 0, 2);
+        assert.equal((yield* h.awaitTerminal(2)).status, "completed");
+        assert.deepEqual(shows(), []);
+        const answered = yield* wakeRun(h, 2, 3);
+        assert.equal((yield* h.awaitTerminal(3)).status, "completed");
+        assert.deepEqual([...new Set(shows())], [answered.runId]);
+        assert.lengthOf(h.claude.offers(), 1);
+        isQuiet(h);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("asks nothing again for an answered wake that came without words of its own", () =>
+      Effect.gen(function* () {
+        const h = yield* waiting();
+        for (const frame of [wakeTurnInit, ...refusals["a plain 429"]]) {
+          yield* h.claude.emitAndWait(frame);
+        }
+        yield* h.startTurn("Go on.", { providerTurnOrdinal: 2 });
+        yield* h.finishTurn("Done.");
+        yield* h.awaitTerminal(2);
+        const { detail, messageId } = h.continuationRequests.at(-1)!;
+        yield* h.startTurn(detail ?? "", {
+          providerTurnOrdinal: 3,
+          createdBy: "agent",
+          creationSource: "server",
+          ...(messageId === undefined ? {} : { messageId }),
+        });
+        assert.equal((yield* h.awaitTerminal(3)).status, "completed");
+        assert.lengthOf(h.claude.offers(), 2);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each(["starts", "waits for Claude"] as const)(
+      "refuses the run that %s when the refusal comes, and opens no other for it",
+      (moment) =>
+        Effect.gen(function* () {
+          const arrivals: Array<Effect.Effect<void>> = [];
+          const h = yield* makeClaudeHarness({
+            query: { onRenameSession: () => Effect.suspend(() => arrivals.pop() ?? Effect.void) },
+          });
+          yield* h.startTurn("Run it in the background.");
+          yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+          yield* h.awaitTerminal(1);
+          yield* h.claude.emitAndWait(wakeNotification);
+          yield* h.claude.emitAndWait(wakeTurnInit);
+          const refusal = Effect.forEach(
+            [
+              ...refusals["a plain 429"],
+              wakeTurnInit,
+              F.result({ result: "", numTurns: 0, origin: { kind: "task-notification" } }),
+            ],
+            (frame) => h.claude.emitAndWait(frame),
+            { discard: true },
+          );
+          if (moment === "starts") arrivals.push(refusal);
+          yield* h.startWakeTurn(WAKE_SUMMARY, {
+            providerTurnOrdinal: 2,
+            title: "Renamed",
+          });
+          assert.lengthOf(arrivals, 0);
+          if (moment === "waits for Claude") yield* refusal;
+          const refused = yield* h.awaitTerminal(2);
+          assert.equal(refused.status, "failed");
+          assert.equal(refused.failure?.class, "usage_limit");
+          assert.lengthOf(h.continuationRequests, 1);
+        }).pipe(Effect.provide(layerAdapterTest)),
     );
   });
 

@@ -1467,6 +1467,29 @@ describe("Spec: Threads behind a usage limit", () => {
     },
   );
 
+  it.effect("a helper reports the last answer when an earlier wake had nothing left to say", () => {
+    const [parent, child] = [Thread.ref("wakes-parent"), Thread.ref("wakes-child")];
+    return Story.make({ name: "helper-two-wakes" })(
+      ...delegates(parent, child),
+      Story.emit(
+        Provider.backgroundTasks(child, [{ taskId: "build", kind: "command", awaited: true }]),
+      ),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.when(Thread.queue(child, "FIRST_DONE", commandDone)),
+      Story.turnStarts(child, "FIRST_DONE"),
+      Story.when(Thread.queue(child, "SECOND_DONE", commandDone)),
+      Story.emit(Provider.backgroundTasks(child, [])),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.runs(parent, ["completed"]),
+      Story.turnStarts(child, "SECOND_DONE"),
+      Story.emit(Provider.assistantMessage(child, "DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.projection(parent, ({ subagents }) => assert.equal(subagents[0]?.result, "DONE")),
+    );
+  });
+
   it.effect.each(["lasting", "restarted"] as const)(
     "a finished command behind a limit wakes its thread once the login answers, on a %s server",
     (server) => {
