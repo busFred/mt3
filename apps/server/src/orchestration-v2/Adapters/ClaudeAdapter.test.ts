@@ -10724,6 +10724,8 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         ...(messageId === undefined ? {} : { messageId }),
       });
     };
+    const answer = (h: ClaudeHarness, text: string) =>
+      h.claude.emitAndWait(F.assistantText(text)).pipe(Effect.andThen(h.finishTurn(text)));
     const isQuiet = (h: ClaudeHarness) =>
       assert.isFalse(
         h.harness
@@ -10739,7 +10741,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           yield* wakeRun(h, 0, 2);
           assert.lengthOf(h.harness.terminals(), 1);
           assert.include(encodeJsonString(h.claude.offers()[1]), "Background sleep test");
-          yield* h.finishTurn("Both commands ended.");
+          yield* answer(h, "Both commands ended.");
           assert.equal((yield* h.awaitTerminal(2)).status, "completed");
           yield* wakeRun(h, 2, 3);
           assert.equal((yield* h.awaitTerminal(3)).status, "completed");
@@ -10770,7 +10772,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         yield* wakeRun(h, 2, 4);
         assert.lengthOf(h.harness.terminals(), 3);
         assert.include(encodeJsonString(h.claude.offers().at(-1)), "exit code 1");
-        yield* h.finishTurn("Both commands ended.");
+        yield* answer(h, "Both commands ended.");
         assert.equal((yield* h.awaitTerminal(4)).status, "completed");
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -10779,7 +10781,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       Effect.gen(function* () {
         const h = yield* refusedTwice("a proxy's 503 around a 429");
         yield* h.startTurn("Continue where you left off.", { providerTurnOrdinal: 2 });
-        yield* h.finishTurn("Both commands ended, and I went on.");
+        yield* answer(h, "Both commands ended, and I went on.");
         yield* h.awaitTerminal(2);
         yield* wakeRun(h, 0, 3);
         assert.equal((yield* h.awaitTerminal(3)).status, "completed");
@@ -10816,7 +10818,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           ...(messageId === undefined ? {} : { messageId }),
         });
         assert.lengthOf(h.claude.offers(), 2);
-        yield* h.finishTurn("The second one failed.");
+        yield* answer(h, "The second one failed.");
         assert.equal((yield* h.awaitTerminal(3)).status, "completed");
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -10849,7 +10851,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           yield* h.claude.emitAndWait(frame);
         }
         yield* h.startTurn("Go on.", { providerTurnOrdinal: 2 });
-        yield* h.finishTurn("Done.");
+        yield* answer(h, "Done.");
         yield* h.awaitTerminal(2);
         const { detail, messageId } = h.continuationRequests.at(-1)!;
         yield* h.startTurn(detail ?? "", {
@@ -10860,6 +10862,77 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         });
         assert.equal((yield* h.awaitTerminal(3)).status, "completed");
         assert.lengthOf(h.claude.offers(), 2);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each(["/compact", "/clear"] as const)("owes its notice also after %s", (command) =>
+      Effect.gen(function* () {
+        const h = yield* refusedTwice("a plain 429");
+        yield* h.startTurn(command, { providerTurnOrdinal: 2 });
+        if (command === "/clear") {
+          yield* h.claude.emitAndWait(F.init({ session_id: "cleared-session" }));
+          yield* answer(h, "A new conversation.");
+        } else {
+          yield* h.claude.emitAndWait(
+            F.assistantText("Compacted.", {
+              model: "<synthetic>",
+              localCommandSource: "<local-command-stdout>Compacted.</local-command-stdout>",
+            }),
+          );
+          yield* h.claude.emitAndWait(
+            F.result({ result: "", numTurns: 0, localCommand: "compact", terminalReason: null }),
+          );
+        }
+        assert.equal((yield* h.awaitTerminal(2)).status, "completed");
+        yield* wakeRun(h, 0, 3);
+        assert.lengthOf(h.harness.terminals(), 2);
+        assert.include(encodeJsonString(h.claude.offers().at(-1)), "Background sleep test");
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("keeps the work whose own notice still waits for Claude", () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const command = {
+          taskId: second.taskId,
+          toolUseId: second.toolUseId,
+          runId: "run-command",
+        };
+        yield* h.startTurn("Watch the monitor and run the command in the background.");
+        yield* h.claude.emitAll([
+          F.taskStarted({
+            taskId: WAKE_TASK_ID,
+            toolUseId: WAKE_TOOL_USE_ID,
+            description: WAKE_TASK_DESCRIPTION,
+            isBackgrounded: true,
+            taskType: "local_bash",
+            runId: "run-monitor",
+          }),
+          F.taskStarted({
+            ...command,
+            description: "Second",
+            isBackgrounded: true,
+            taskType: "local_bash",
+          }),
+          F.taskNotification({
+            taskId: WAKE_TASK_ID,
+            toolUseId: WAKE_TOOL_USE_ID,
+            summary: WAKE_SUMMARY,
+            runId: "run-monitor",
+          }),
+          F.taskNotification({ ...command, summary: second.summary }),
+          F.assistantText("Both run."),
+          turnOneResult,
+        ]);
+        yield* h.awaitTerminal(1);
+        for (const frame of [wakeTurnInit, ...refusals["a plain 429"]]) {
+          yield* h.claude.emitAndWait(frame);
+        }
+        assert.includeMembers(
+          h.publishedRoster().map((task) => task.taskId),
+          [second.taskId],
+        );
+        assert.isTrue(yield* h.hasPendingBackgroundWork);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 

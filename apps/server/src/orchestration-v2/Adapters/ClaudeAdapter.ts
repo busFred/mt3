@@ -4976,6 +4976,17 @@ function allowsClaudeOverage(info: {
   );
 }
 
+/** The model itself spoke, unlike a local command or an API error, which the CLI words as a reply. */
+function isClaudeModelReply(frame: SDKMessage): boolean {
+  return (
+    frame.type === "assistant" &&
+    frame.parent_tool_use_id === null &&
+    frame.error === undefined &&
+    Boolean(frame.message.model) &&
+    frame.message.model !== "<synthetic>"
+  );
+}
+
 /** Whether a usage limit refused this turn of Claude's own, `frames` up to its result, whole. */
 function isClaudeTurnRefused(frames: ReadonlyArray<SDKMessage>, endedAt: DateTime.Utc): boolean {
   const rejected = new Set<string>();
@@ -8071,10 +8082,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           >(),
         );
         // Wakes whose turn a usage limit refused, by the message that now carries their notice as a
-        // prompt. Claude keeps the notices it was refused on, so its next answer covers all of them.
+        // prompt. Claude keeps the notices it was refused on, so its next answer in the same native
+        // session covers all of them.
         const owedWakes = new Map<
           MessageId,
-          { nativeThreadId: string; readonly text: string; answered: boolean }
+          { readonly nativeThreadId: string; readonly text: string; answered: boolean }
         >();
         // The wake a starting run is about to show. Only that run decides what becomes of it.
         let startingWake: MessageId | null = null;
@@ -8163,9 +8175,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           moveMapKey(appliedSessionTitles, fromId, toId);
           moveMapKey(settledTurnByNativeThread, fromId, toId);
           moveMapKey(scheduledWakeupsByNativeThread, fromId, toId);
-          for (const wake of owedWakes.values()) {
-            if (wake.nativeThreadId === fromId) wake.nativeThreadId = toId;
-          }
           moveMapKey(modelLedgers, fromId, toId);
           moveMapKey(sessionCronsByNativeThread, fromId, toId);
           if (possibleEarlyWakeNativeThreads.delete(fromId)) {
@@ -13052,7 +13061,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (
             !isClaudeTurnRefused(wake, bufferedResultArrivals.get(end) ?? (yield* DateTime.now))
           ) {
-            if (terminalStatusFromResult(end) === "completed" && !end.is_error) {
+            if (
+              terminalStatusFromResult(end) === "completed" &&
+              !end.is_error &&
+              wake.some(isClaudeModelReply)
+            ) {
               markOwedWakesAnswered(nativeThreadId);
             }
             return;
@@ -13165,9 +13178,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             yield* clearOpaqueBackgroundTaskReplayTombstone(nativeThreadId, taskId);
           }
+          const end = retired.at(-1);
           yield* releaseHeldTurnNotifications(
             nativeThreadId,
-            undefined,
+            end?.type === "result" ? end : undefined,
             (yield* Ref.get(activeTurn))?.providerTurnId,
           );
           yield* endClaudeMonitorTasks((taskId) => retiredTaskIds.has(taskId));
@@ -15610,6 +15624,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (
               status === "completed" &&
               terminalFailure === null &&
+              context.rootModels.size > 0 &&
               !bufferedWakeSources.has(message)
             ) {
               markOwedWakesAnswered(liveQuery.nativeThreadId);
