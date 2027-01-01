@@ -30,6 +30,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { isRunBeingEdited } from "@t3tools/contracts/orchestrationV2";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  collectNamedContextReferences,
   machineFileCopyIds,
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
@@ -412,7 +413,9 @@ export function useQueuedRunEdit(input: {
     const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
-    const referenced = new Set(collectInlineContextIds(sentText));
+    const referenced = new Set<string>(
+      collectNamedContextReferences(sentText, context?.records).map(({ contextId }) => contextId),
+    );
     const records = (context?.records ?? []).filter((record) => referenced.has(record.contextId));
     // A reply shows above the composer while its message is edited, not as a chip in the text.
     // Only the reply the text still points at: a removed or replaced one stays behind as a record.

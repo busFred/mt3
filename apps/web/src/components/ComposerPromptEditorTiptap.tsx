@@ -175,6 +175,7 @@ import {
   collectInlineContextIds,
   type ComposerContextReference,
   formatInlineContextReference,
+  removeInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { sanitizeInlineContextLabel } from "@t3tools/shared/composerContextReferences";
 import type { ComposerLabelEdits } from "./chat/ComposerPictureChip";
@@ -3207,6 +3208,15 @@ function ComposerPromptEditorTiptapInner(
         if (!editor) return false;
         const pictureIds = pictureId === undefined ? [] : [pictureId];
         const tr = removeDraftLabels(editor.state.tr, contextIds, pictureIds);
+        for (const [contextId, entry] of readCallbacks().contextRecords) {
+          if (entry.kind !== "review-comment") continue;
+          const before = entry.record.text;
+          const after = contextIds.reduce(
+            (text, id) => removeInlineContextReference(text, id).prompt,
+            before,
+          );
+          commentOnCitation(tr, { contextId, before, after });
+        }
         if (!tr.docChanged) return false;
         editor.view.dispatch(markAsClipboardEdit(tr, "cut"));
         return true;

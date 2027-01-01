@@ -1388,6 +1388,16 @@ describe("rendered Markdown relative images", () => {
   );
 });
 
+/** The box for a comment on cited words, which opens with the cursor in it. */
+async function saveComment(words = "") {
+  const box = page.getByRole("dialog", { name: "Edit citation comment" });
+  const field = box.getByRole("textbox", { name: "Comment on selected text" });
+  await expect.element(field).toHaveFocus();
+  if (words) await userEvent.keyboard(words);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(box).not.toBeInTheDocument();
+}
+
 describe("rendered Markdown quoting", () => {
   const withAppCss = () => {
     const style = document.createElement("style");
@@ -1444,11 +1454,13 @@ foster words
     await expect.element(screen.getByText("foster words")).toBeVisible();
     for (const words of ["$100", "$1.00", "same remark", "foster words"]) {
       await markWords(screen.container, words);
-      await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+      await screen.getByRole("button", { name: "Cite selection in your message" }).click();
+      await saveComment();
     }
     // Notes stand in another order in the file, and far apart.
     await markWords(screen.container, "$100", "$1.00");
-    await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+    await screen.getByRole("button", { name: "Cite selection in your message" }).click();
+    await saveComment();
     const quotes = [...quoted(thread)];
     expect(quotes.pop()).toMatchObject({
       filePath: "docs/doubt.md",
@@ -1480,7 +1492,8 @@ foster words
     await userEvent.keyboard(
       isMacPlatform(navigator.platform) ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}",
     );
-    await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+    await screen.getByRole("button", { name: "Cite selection in your message" }).click();
+    await saveComment();
     expect(quoted(thread)).toMatchObject([{ rangeLabel: "L1 to L1999", diff: contents.trimEnd() }]);
   });
 
@@ -1559,7 +1572,8 @@ over two lines
       markWords(screen.container, from, to, nth);
     for (const [index, marked] of cases.entries()) {
       await mark(marked);
-      await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+      await screen.getByRole("button", { name: "Cite selection in your message" }).click();
+      await saveComment();
       expect([marked[0], drafts()[index]?.rangeLabel]).toEqual([marked[0], marked[2]]);
     }
     expect(drafts()[8]).toMatchObject({
@@ -1592,8 +1606,17 @@ over two lines
     await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
     await mark(cases[2]!);
     await choose("Cite");
-    await vi.waitFor(() => expect(drafts()).toHaveLength(cases.length + 1));
-    expect(drafts().at(-1)?.rangeLabel).toBe("L7");
+    await saveComment("Which three?");
+    expect(drafts()).toHaveLength(cases.length + 1);
+    expect(drafts().at(-1)).toMatchObject({ rangeLabel: "L7", text: "Which three?" });
+
+    const prompt = () => useComposerDraftStore.getState().getComposerDraft(thread)?.prompt;
+    const before = prompt();
+    await mark(cases[2]!);
+    await choose("Cite");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    expect(drafts()).toHaveLength(cases.length + 1);
+    expect(prompt()).toBe(before);
   });
 });
 
@@ -1645,13 +1668,14 @@ describe("source file highlight quoting", () => {
       const toolbar = document.querySelector("[data-file-selection-toolbar]");
       expect(toolbar).not.toBeNull();
       const button = toolbar!.querySelector<HTMLButtonElement>(
-        'button[aria-label="Quote selection in composer"]',
+        'button[aria-label="Cite selection in your message"]',
       );
       expect(button).not.toBeNull();
       return button!;
     });
 
     await userEvent.click(quoteButton);
+    await saveComment();
     await vi.waitFor(() => {
       const comments =
         useComposerDraftStore.getState().getComposerDraft(quoteThread)?.reviewComments ?? [];
@@ -1689,7 +1713,7 @@ describe("source file highlight quoting", () => {
       const annotation = screen.container.querySelector("[data-diff-comment-annotation]");
       expect(annotation).not.toBeNull();
       const button = Array.from(annotation!.querySelectorAll("button")).find(
-        (candidate) => candidate.textContent?.trim() === "Quote",
+        (candidate) => candidate.textContent?.trim() === "Cite",
       );
       expect(button).toBeDefined();
       return button!;
@@ -1914,76 +1938,79 @@ describe("quote shortcut", () => {
   it.each([
     { name: "the editor", relativePath: "src/sample.ts" },
     { name: "a read-only file outside the project", relativePath: "/etc/sample.ts" },
-  ])("quotes the selection, or mentions the whole file, from $name", async ({ relativePath }) => {
-    using _settings = setup();
-    const style = document.createElement("style");
-    style.textContent = appCss;
-    document.head.append(style);
-    using _style = { [Symbol.dispose]: () => style.remove() };
-    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
-    const thread = { environmentId, threadId: ThreadId.make(`quote-key:${relativePath}`) };
-    const contents = "const alpha = 1;\nconst beta = 2;\nconst gamma = 3;\n";
-    state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
-    const insertTextAtEnd = vi.fn(() => true);
+  ])(
+    "opens the comment on the selection, or mentions the whole file, from $name",
+    async ({ relativePath }) => {
+      using _settings = setup();
+      const style = document.createElement("style");
+      style.textContent = appCss;
+      document.head.append(style);
+      using _style = { [Symbol.dispose]: () => style.remove() };
+      await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+      const thread = { environmentId, threadId: ThreadId.make(`quote-key:${relativePath}`) };
+      const contents = "const alpha = 1;\nconst beta = 2;\nconst gamma = 3;\n";
+      state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
+      const insertTextAtEnd = vi.fn(() => true);
 
-    await using screen = await render(
-      <ComposerHandleContext value={{ current: { insertTextAtEnd } as never }}>
-        <div className="flex h-[500px] w-[800px] flex-col">
-          {filePreview(relativePath, null, null, thread, {
-            keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
-          })}
-        </div>
-      </ComposerHandleContext>,
-    );
-    const root = await vi.waitFor(() => {
-      const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
-      expect(shadowRoot?.querySelectorAll("[data-line]").length).toBeGreaterThanOrEqual(3);
-      return shadowRoot!;
-    });
-    const line = (number: number) => root.querySelector<HTMLElement>(`[data-line="${number}"]`)!;
-    const isEditor = !relativePath.startsWith("/");
-    if (isEditor) {
-      await vi.waitFor(() =>
-        expect(root.querySelector("[data-content]")?.getAttribute("contenteditable")).toBe("true"),
+      await using screen = await render(
+        <ComposerHandleContext value={{ current: { insertTextAtEnd } as never }}>
+          <div className="flex h-[500px] w-[800px] flex-col">
+            {filePreview(relativePath, null, null, thread, {
+              keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+            })}
+          </div>
+        </ComposerHandleContext>,
       );
-    } else {
-      await expect.element(screen.getByText("Outside project")).toBeVisible();
-    }
+      const root = await vi.waitFor(() => {
+        const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
+        expect(shadowRoot?.querySelectorAll("[data-line]").length).toBeGreaterThanOrEqual(3);
+        return shadowRoot!;
+      });
+      const line = (number: number) => root.querySelector<HTMLElement>(`[data-line="${number}"]`)!;
+      const isEditor = !relativePath.startsWith("/");
+      if (isEditor) {
+        await vi.waitFor(() =>
+          expect(root.querySelector("[data-content]")?.getAttribute("contenteditable")).toBe(
+            "true",
+          ),
+        );
+      } else {
+        await expect.element(screen.getByText("Outside project")).toBeVisible();
+      }
 
-    await userEvent.click(line(1));
-    await userEvent.keyboard("{Alt>}k{/Alt}");
-    await vi.waitFor(() => expect(insertTextAtEnd).toHaveBeenCalledTimes(1));
-    expect(insertTextAtEnd).toHaveBeenCalledWith(expect.stringContaining(relativePath), {
-      ensureLeadingBoundary: true,
-      focus: false,
-    });
+      await userEvent.click(line(1));
+      await userEvent.keyboard("{Alt>}k{/Alt}");
+      await vi.waitFor(() => expect(insertTextAtEnd).toHaveBeenCalledTimes(1));
+      expect(insertTextAtEnd).toHaveBeenCalledWith(expect.stringContaining(relativePath), {
+        ensureLeadingBoundary: true,
+        focus: false,
+      });
 
-    await userEvent.tripleClick(line(2));
-    await vi.waitFor(() =>
-      expect(document.querySelector("[data-file-selection-toolbar] kbd")?.textContent).toMatch(
-        /K$/,
-      ),
-    );
-    const focused = deepActiveElement();
-    await userEvent.keyboard("{Alt>}k{/Alt}");
-    await vi.waitFor(() =>
+      await userEvent.tripleClick(line(2));
+      await vi.waitFor(() =>
+        expect(document.querySelector("[data-file-selection-toolbar] kbd")?.textContent).toMatch(
+          /K$/,
+        ),
+      );
+      await userEvent.keyboard("{Alt>}k{/Alt}");
+      await vi.waitFor(() =>
+        expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
+      );
+      await saveComment("Why two?");
       expect(
         useComposerDraftStore.getState().getComposerDraft(thread)?.reviewComments,
       ).toMatchObject([
-        { filePath: relativePath, rangeLabel: "L2", text: "", diff: "const beta = 2;" },
-      ]),
-    );
-    expect(insertTextAtEnd).toHaveBeenCalledTimes(1);
-    expect(deepActiveElement()).toBe(focused);
-    await vi.waitFor(() =>
-      expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
-    );
-    if (isEditor) {
-      await userEvent.keyboard("x");
-      await vi.waitFor(() => expect(state.optimistic?.contents).toContain("x"));
-      expect(state.optimistic?.contents).toContain("const beta = 2;");
-    }
-  });
+        {
+          filePath: relativePath,
+          rangeLabel: "L2",
+          sectionTitle: "File comment",
+          text: "Why two?",
+          diff: "const beta = 2;",
+        },
+      ]);
+      expect(insertTextAtEnd).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("a narrow group", () => {

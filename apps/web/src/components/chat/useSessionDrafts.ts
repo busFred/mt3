@@ -372,6 +372,7 @@ export function useSessionDrafts(input: {
       readMachineFileCopies({
         environmentId,
         prompt,
+        reviewComments: contents.reviewComments,
         records: contents.environmentContexts,
         attachmentCount: contents.images.length + contents.files.length,
       }),

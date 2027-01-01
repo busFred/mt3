@@ -2,8 +2,9 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
-import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
+import { draftContextIds } from "../../lib/composerContextRecords";
+import type { ReviewCommentContext } from "../../reviewCommentContext";
 
 /** Compare user content, including edited image bytes, without treating upload metadata as an edit. */
 export function composerDraftContentChanged(
@@ -31,10 +32,11 @@ export function composerDraftContentChanged(
 /** Attached threads the prompt still links to; replacing linked text leaves stale records. */
 export function referencedThreadContexts(draft: {
   readonly prompt: string;
+  readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
 }): ReadonlyArray<ThreadContextRecord> {
   if (draft.threadContexts.length === 0) return [];
-  const referenced = new Set(collectInlineContextIds(draft.prompt));
+  const referenced = new Set(draftContextIds(draft.prompt, draft.reviewComments));
   return draft.threadContexts.filter((record) => referenced.has(record.contextId));
 }
 

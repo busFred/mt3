@@ -117,6 +117,7 @@ import {
   threadContextReference,
   environmentContextReference,
   imageContextReference,
+  draftContextIds,
   isPictureName,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
@@ -1114,7 +1115,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerFiles = attachmentDraft.files;
   const inlineFileIdSet = (() => {
     if (questionAttachmentTarget || composerFiles.length === 0) return new Set<string>();
-    const contextIds = new Set(collectInlineContextIds(prompt));
+    const contextIds = new Set(draftContextIds(prompt, composerDraft.reviewComments));
     return new Set(
       composerFiles
         .filter((file) => contextIds.has(toKindScopedComposerContextId("file", file.id)))
@@ -1760,7 +1761,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ]);
   const mentionablePictures = (text: string): MentionablePicture[] => {
     const labels = new Map(
-      [prompt, text]
+      [prompt, text, ...composerDraft.reviewComments.map((comment) => comment.text)]
         .flatMap((named) => collectNamedContextReferences(named))
         .map(({ contextId, label }) => [contextId, label]),
     );
@@ -1966,7 +1967,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const contextIdsInNotes = Object.values(optionNotes).flatMap(({ text }) =>
     collectInlineContextIds(text),
   );
-  /** What an open comment on a quote names, which the text gets when it is saved. */
+  /** What the text names, and the saved comments on the files and update pages it cites. */
+  const readSavedContextIds = (text = promptRef.current) => {
+    if (isLiteralPendingAnswer) return [];
+    const comments = new Map(
+      [
+        ...retainedContextPayloads.reviewComments.values(),
+        ...(getComposerDraft(composerDraftTarget)?.reviewComments ?? []),
+      ].map((comment) => [comment.id, comment]),
+    );
+    return draftContextIds(text, [...comments.values()]);
+  };
+  /** What an open comment on a quote names, which its citation gets when it is saved. */
   const readCommentContextIds = () =>
     (noteTarget?.ownBar && noteTarget.editorRef.current?.readSnapshot().contextIds) || [];
   /** As they are now: a picture that was just put in a note is not drawn yet. */
@@ -2069,6 +2081,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     everything = false,
   ): string | null => {
     const wanted = new Set(contextIds);
+    for (const comment of composerReviewComments) {
+      if (!wanted.has(reviewCommentContextId(comment.id))) continue;
+      for (const contextId of collectInlineContextIds(comment.text)) wanted.add(contextId);
+    }
     const addsUnnamed = everything && cutTakes.unnamed;
     if (addsUnnamed) {
       for (const image of standaloneComposerImages) {
@@ -2558,7 +2574,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           images: [...standaloneComposerImages, ...allPreparingComposerImages],
           queued: queuedAttachmentBindings,
           namedContextIds: new Set([
-            ...(isLiteralPendingAnswer ? [] : collectInlineContextIds(promptRef.current)),
+            ...readSavedContextIds(),
             ...contextIdsInNotes,
             ...readCommentContextIds(),
           ]),
@@ -2571,7 +2587,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const others = Object.values(readOptionNotes()).flatMap(({ text }) =>
       text === note ? [] : collectInlineContextIds(text),
     );
-    if (note !== undefined) others.push(...collectInlineContextIds(promptRef.current));
+    if (note !== undefined) others.push(...readSavedContextIds());
     const changes = movePictures({
       move: move.joins
         ? move
@@ -2605,6 +2621,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       before: promptRef.current,
       after: nextPrompt,
       history,
+      commentsBefore: draftContextIds(promptRef.current, composerReviewComments),
       named: cutTakes.named,
     };
     refreshWorkspaceSnapshotOnTyping();
@@ -2659,7 +2676,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setComposerCursor(nextCursor);
     updateTrigger();
-    keepNamedContext([...contextIds, ...readCommentContextIds()], change);
+    keepNamedContext(
+      [...contextIds, ...readSavedContextIds(nextPrompt), ...readCommentContextIds()],
+      change,
+    );
   };
   /** What the message carries follows what its text names. */
   const keepNamedContext = (contextIds: ReadonlyArray<string>, change?: ComposerTextChange) => {
@@ -2781,7 +2801,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reconcileAttachmentContextReferences({
           referencedContextIds: new Set([
             ...contextIds,
-            ...collectInlineContextIds(promptRef.current),
+            ...readSavedContextIds(),
             ...Object.values(optionNotes).flatMap(({ text }) =>
               text === before ? [] : collectInlineContextIds(text),
             ),
@@ -4454,6 +4474,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const retirePictures = (replaced: ReadonlyArray<string>) => {
     const inNotes = new Set<string>([
       ...Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
+      ...readSavedContextIds(),
       ...readCommentContextIds(),
     ]);
     const { images, queuedIds } = retireReplacedPictures({
@@ -4766,8 +4787,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         if (!note?.readSnapshot().contextIds.includes(contextId)) {
           // The label opens its window by itself once the comment that holds it is open.
+          const cited = composerReviewComments.find(({ text }) => text.includes(contextId));
+          const holder = cited
+            ? `[data-context-id="${CSS.escape(reviewCommentContextId(cited.id))}"]`
+            : `[data-assistant-citation-chip][data-markdown-copy*="${CSS.escape(contextId)}"]`;
           const quote = composerFormRef.current?.querySelector<HTMLElement>(
-            `[data-assistant-citation-chip][data-markdown-copy*="${CSS.escape(contextId)}"] [data-citation-comment-trigger]`,
+            `${holder} [data-citation-comment-trigger]`,
           );
           if (quote) quote.click();
           else nameImageInText(reference);
@@ -5286,7 +5311,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onDiscardNoteStable = useStableCallback(
     (...[text, pictureIds]: Parameters<OptionNoteTools["onDiscard"]>) => {
       onMovePicturesStable({ pictureIds, joins: false }, text);
-      if (!questionAttachmentTarget) keepNamedContext(collectInlineContextIds(promptRef.current));
+      if (!questionAttachmentTarget) keepNamedContext(readSavedContextIds());
     },
   );
   const addNoteRecordStable = useStableCallback(

@@ -40,6 +40,7 @@ import {
   previewAnnotationContextId,
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
+  draftContextIds,
   reviewCommentContextId,
   reviewCommentContextRecord,
   reviewCommentFromRecord,
@@ -54,10 +55,7 @@ import {
   holdQuestionAttachmentPreparation,
   questionAttachmentDraftId,
 } from "../../questionAttachments";
-import {
-  collectInlineContextIds,
-  formatInlineContextReference,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { elementContextToPreviewAnnotation } from "../../lib/elementContext";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { pendingDraftWork } from "./pendingDraftWork";
@@ -185,6 +183,7 @@ export function useComposerContextImport(input: {
     (store) => store.addTerminalContexts,
   );
   const addComposerDraftReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const updateReviewComment = useComposerDraftStore((store) => store.updateReviewComment);
   const addComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.addPreviewAnnotation,
   );
@@ -310,7 +309,7 @@ export function useComposerContextImport(input: {
       // An annotation can own a screenshot without a separate image chip.
       const draft = getComposerDraft(composerDraftTarget);
       const references = new Set<string>([
-        ...collectInlineContextIds(draft?.prompt ?? ""),
+        ...draftContextIds(draft?.prompt ?? "", draft?.reviewComments ?? []),
         ...readCommentContextIds(),
       ]);
       return (
@@ -676,6 +675,22 @@ export function useComposerContextImport(input: {
         default:
           break;
       }
+    }
+    // A comment that came along names the pictures and threads that came with it.
+    for (const record of records) {
+      const commentId = rewritten.get(record.contextId);
+      if (record.kind !== "review-comment" || commentId === undefined) continue;
+      const comment = getComposerDraft(composerDraftTarget)?.reviewComments.find(
+        ({ id }) => reviewCommentContextId(id) === commentId,
+      );
+      if (!comment?.text.includes("](t3-context:")) continue;
+      const text = replaceComposerContextReferences(comment.text, (occurrence) =>
+        formatInlineContextReference({
+          ...occurrence,
+          contextId: rewritten.get(occurrence.contextId) ?? occurrence.contextId,
+        }),
+      );
+      updateReviewComment(composerDraftTarget, comment.id, (now) => ({ ...now, text }));
     }
     return rewritten;
   };

@@ -4586,6 +4586,81 @@ it("highlights cited words of an update page only in the section they were cited
   await vi.waitFor(() => expect(highlighted()).toEqual(["Old result"]));
 });
 
+it("cites words of an update page with a comment, which its label opens and the message carries", async () => {
+  using _styles = appStyles();
+  using _uploads = acceptAttachmentUploads();
+  const memory = updateRow("Memory");
+  await using app = await openUpdates("updates-comment", [memory]);
+  app.updates.pages.set(memory.id, { sections: [updateSection("Result", "It uses less.")] });
+  await page.viewport(1900, 900);
+  await userEvent.click(app.heading);
+  await userEvent.click(page.getByRole("button", { name: /Memory$/ }));
+  const words = page.getByText("It uses less.");
+  await expect.element(words).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("updates-comment"));
+  const draft = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  const comments = () => draft()?.reviewComments.map(({ text }) => text) ?? [];
+  const box = page.getByRole("dialog", { name: "Edit citation comment" });
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  const cite = async () => {
+    await userEvent.tripleClick(words);
+    await userEvent.click(words, { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Cite", exact: true }));
+    await expect.element(comment).toHaveFocus();
+  };
+
+  await cite();
+  const [at, cited] = [box, words].map((place) => place.element().getBoundingClientRect());
+  expect(Math.abs(at!.top - cited!.bottom)).toBeLessThan(20);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(box).not.toBeInTheDocument();
+  expect([draft()?.prompt ?? "", comments()]).toEqual(["", []]);
+  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+
+  await cite();
+  await userEvent.keyboard("Less than what?{Enter}");
+  await vi.waitFor(() => expect(comments()).toEqual(["Less than what?"]));
+
+  await userEvent.click(page.getByRole("button", { name: /^Edit citation comment, Memory/ }));
+  await expect.element(comment).toHaveFocus();
+  await expect.element(comment).toHaveTextContent("Less than what?");
+  await userEvent.keyboard(" See ");
+  await pastePicture(comment.element(), "before.png", 4);
+  await vi.waitFor(() => expect(draft()?.images).toHaveLength(1));
+  await userEvent.keyboard("{Enter}");
+  await expect.element(box).not.toBeInTheDocument();
+  const full = `Less than what? See ![before.png](t3-context://v1/image/image_${draft()!.images[0]!.id})`;
+  expect(comments()).toEqual([full]);
+  await undo();
+  await vi.waitFor(() => expect(comments()).toEqual(["Less than what?"]));
+  expect(draft()?.images).toEqual([]);
+  await redo();
+  await vi.waitFor(() => expect(comments()).toEqual([full]));
+  await vi.waitFor(() => expect(draft()?.images).toHaveLength(1));
+
+  await userEvent.click(page.getByRole("button", { name: /^Edit citation comment, Memory/ }));
+  await expect.element(comment).toHaveFocus();
+  await userEvent.keyboard("?{ControlOrMeta>}{Enter}{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        attachments: [expect.objectContaining({ name: "before.png" })],
+        context: expect.objectContaining({
+          records: expect.arrayContaining([
+            expect.objectContaining({
+              kind: "review-comment",
+              filePath: "Memory",
+              diff: "It uses less.",
+              text: `${full}?`,
+            }),
+          ]),
+        }),
+      }),
+    ),
+  );
+});
+
 /** A chat with the page "Memory" beside it, and a side chat started there with "/side". */
 async function openSideChatBesidePage(name: string) {
   await using stack = new AsyncDisposableStack();

@@ -489,6 +489,18 @@ export function reviewCommentContextRecord(
 }
 
 // Stored in the record and read by the agent, so it stays English.
+/** What a message's text names, and the comments on the files and update pages it cites. */
+export function draftContextIds(
+  prompt: string,
+  reviewComments: ReadonlyArray<ReviewCommentContext>,
+): string[] {
+  const named = collectNamedContextReferences(
+    prompt,
+    reviewComments.map(reviewCommentContextRecord),
+  );
+  return [...new Set<string>(named.map(({ contextId }) => contextId))];
+}
+
 function previewAnnotationTargetSummary(annotation: PreviewAnnotationPayload): string {
   const parts: string[] = [];
   const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -720,7 +732,7 @@ export function selectedMessageContextFragment(input: {
   readonly messageId: MessageId;
 }): string | null {
   const selectedIds = new Set(
-    collectNamedContextReferences(input.markdown).map((occurrence) => occurrence.contextId),
+    collectNamedContextReferences(input.markdown, input.records).map(({ contextId }) => contextId),
   );
   const retainedIds = new Set(selectedIds);
   for (const record of input.records) {
