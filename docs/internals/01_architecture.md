@@ -158,6 +158,12 @@ ends the start, from the `joinedFrom` of the carrying message
 "cancelled" back to "queued": whoever reacts to the end of a run has to read the run again first. Startup
 recovery parts such a turn before it reads the thread, as its other decisions are about single messages.
 
+`agentHasTurn` in that file is the one answer to "did the agent get what was joined". It looks at the run's
+active attempt only. A refused try leaves its provider turn on an earlier attempt of the same run, so "any
+attempt" would take the refused try for the delivery of the next one. A steer that restarts the turn gives
+the run a new attempt and a new message, so the joined message is not asked about any more; the results in it
+count as delivered in the write of that steer.
+
 An agent's write to a queued message (`unlessEdited`) is refused inside the thread's lock while its edit
 is open. A person's save names the write it opened (`openedMessageUpdatedAt`), so of two edits of the same
 message the second does not replace the first unseen. The browser keeps that time beside the edit's saved draft.

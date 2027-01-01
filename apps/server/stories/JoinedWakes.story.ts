@@ -50,6 +50,26 @@ describe("Spec: One turn for everything that waits", () => {
     projection.subagents.map((task) => task.completionDelivery?.state);
   const both = /RESULT_ONE[\s\S]*RESULT_TWO/;
 
+  it.effect("a steer that restarts the joined turn leaves no result undelivered", () => {
+    const threads = refs("joined-steered");
+    const { parent } = threads;
+    const bothDelivered = Story.projection(parent, (projection) =>
+      assert.deepEqual(deliveries(projection), ["delivered", "delivered"]),
+    );
+    return Story.make({ name: "joined-steered", providers: waitsForTurnEnd })(
+      ...twoWaitingResults(threads),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.turnStarts(parent, both),
+      Story.when(Thread.restart(parent, "STEER")),
+      Story.turnInterrupts(parent),
+      bothDelivered,
+      Story.turnStarts(parent, /STEER$/),
+      Story.emit(Provider.turnCompleted(parent)),
+      bothDelivered,
+      Story.advance("10 minutes"),
+    );
+  });
+
   it.effect(
     "starts results, finished commands and agents' messages together, not the user's",
     () => {

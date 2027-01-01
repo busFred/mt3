@@ -1172,6 +1172,107 @@ describe("Spec: Waiting messages that go out as one when the agent is ready", ()
     },
   );
 
+  const restarts = { abortInFlightCalls: true };
+  it.effect.each(["Stop that keeps helpers", "Stop", "an interrupt", "a refusal"] as const)(
+    "%s ends a second start like a first one",
+    (end) => {
+      const name = `join-second-${end.toLowerCase().replaceAll(" ", "-")}`;
+      const { parent, direct, steps } = refusedOnce(name);
+      // Stop without the helpers drops the results they owe, also those in a row of their own.
+      const dropsResults = end === "Stop";
+      return Story.make({ name, ...onRefusal })(
+        ...steps,
+        ...loginAnswers(direct, "again"),
+        Story.call(Provider.startTurn, { threadId: parent, text: mixedMessage }),
+        end === "a refusal"
+          ? Story.fail(
+              Provider.startTurn,
+              Provider.startError("busy", { refusedBeforePrompt: true }),
+            )
+          : Story.when(
+              end === "an interrupt"
+                ? Thread.interrupt(parent)
+                : Thread.stop(parent, { keepHelpers: !dropsResults }),
+            ),
+        ...(end === "an interrupt"
+          ? []
+          : [
+              rows(parent, dropsResults ? ["OWN_ONE", "FROM_LEAD"] : ALL_ROWS.slice(0, 3)),
+              delivered(parent, dropsResults ? "disposed" : "claimed"),
+              Story.when(Thread.resumeQueue(parent)),
+            ]),
+        Story.turnStarts(
+          parent,
+          dropsResults
+            ? afterHistory("OWN_ONE", "FROM_LEAD")
+            : afterHistory("OWN_ONE", "RESULT", "FROM_LEAD"),
+        ),
+        ends(parent),
+        delivered(parent, dropsResults ? "disposed" : "delivered"),
+        Story.advance("10 minutes"),
+      );
+    },
+  );
+
+  it.effect.each(["the call", "the answer", "the first event"] as const)(
+    "a restart before %s of a second start puts every row back",
+    (before) => {
+      const name = `join-second-${before.replaceAll(" ", "-")}`;
+      const { parent, direct, steps } = refusedOnce(name);
+      return Story.make({ name, ...onRefusal })(
+        ...steps,
+        ...loginAnswers(direct, "again"),
+        Story.call(Provider.startTurn, { threadId: parent, text: mixedMessage }),
+        ...(before === "the first event" ? [Story.succeed(Provider.startTurn)] : []),
+        ...(before === "the call" ? [Story.reconcile("shutdown", restarts)] : []),
+        Story.reconcile("startup", restarts),
+        rows(parent, ALL_ROWS),
+        delivered(parent, "claimed"),
+        // Behind the limit the login's next answer sends what is not the person's, as always.
+        ...loginAnswers(direct, "once more"),
+        Story.turnStarts(parent, /^\[T3 Code: 2 queued[\s\S]*RESULT[\s\S]*FROM_LEAD$/),
+        ends(parent),
+        delivered(parent, "delivered"),
+        Story.when(Thread.resumeQueue(parent)),
+        Story.turnStarts(parent, "OWN_ONE\n\nOWN_TWO"),
+        ends(parent),
+        Story.advance("10 minutes"),
+      );
+    },
+  );
+
+  it.effect.each(["ends", "is stopped", "is restarted"] as const)(
+    "a joined turn the agent got after a refusal stays joined when it is steered and %s",
+    (end) => {
+      const { parent, direct, steps } = refusedOnce(`join-steered-${end.slice(-7)}`);
+      const nothingWaits = Story.projection(parent, ({ runs }) =>
+        assert.isEmpty(runs.filter((run) => run.status === "queued")),
+      );
+      return Story.make({ name: `join-steered-${end.slice(-7)}`, ...onRefusal })(
+        ...steps,
+        ...loginAnswers(direct, "again"),
+        Story.turnStarts(parent, mixedMessage),
+        Story.when(Thread.restart(parent, "STEER")),
+        Story.turnInterrupts(parent),
+        delivered(parent, "delivered"),
+        Story.call(Provider.startTurn, { threadId: parent, text: /STEER$/ }),
+        ...(end === "ends"
+          ? [
+              Story.succeed(Provider.startTurn),
+              Story.emit(Provider.turnRunning(parent)),
+              ends(parent),
+            ]
+          : end === "is stopped"
+            ? [Story.when(Thread.stop(parent, { keepHelpers: true }))]
+            : [Story.reconcile("startup", restarts)]),
+        nothingWaits,
+        delivered(parent, "delivered"),
+        Story.advance("10 minutes"),
+        nothingWaits,
+      );
+    },
+  );
+
   it.effect.each(["remove", "edit"] as const)(
     "%s of a person's message after a refused start leaves the helper's result alone",
     (change) => {
