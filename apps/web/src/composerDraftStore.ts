@@ -120,7 +120,11 @@ import {
   terminalContextReference,
   threadContextReference,
   draftEnvironmentContextRecord,
+  ensureDraftNames,
   environmentContextReference,
+  mapDraftTexts,
+  removeDraftNames,
+  renameDraftNames,
 } from "./lib/composerContextRecords";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
@@ -341,8 +345,22 @@ const composerPersistStorage: PersistStorage<ComposerPersistState> = {
   removeItem: (name) => composerDebouncedStorage.removeItem(name),
 };
 
+const openTexts = new Set<() => boolean>();
+
+/**
+ * For text typed in an open box that joins its draft only when the box closes. `save` puts it there
+ * as the page goes, by a reload or a restart of the app, before the drafts are written. False when
+ * it cannot, which asks the person first. Returns how to stop.
+ */
+export function saveOpenTextOnLeave(save: () => boolean): () => void {
+  openTexts.add(save);
+  return () => void openTexts.delete(save);
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("beforeunload", () => {
+  window.addEventListener("beforeunload", (event) => {
+    const saved = Array.from(openTexts, (save) => save());
+    if (!saved.every(Boolean)) event.preventDefault();
     composerDebouncedStorage.flush();
   });
 }
@@ -929,6 +947,8 @@ interface ComposerDraftStoreState {
     commentId: string,
     update: (comment: ReviewCommentContext) => ReviewCommentContext,
   ) => void;
+  /** Changes the text and the comments on cited files and pages alike. See `mapDraftTexts`. */
+  rewriteTexts: (threadRef: ComposerThreadTarget, map: (text: string) => string) => void;
   setContextInsertionHandler: (
     threadRef: ComposerThreadTarget,
     handler: ComposerContextInsertionHandler,
@@ -3056,14 +3076,16 @@ function toHydratedThreadDraft(
   const images = hydrateImagesFromPersisted(persistedDraft.attachments);
   const hydratedImageIds = new Set(images.map((image) => image.id));
 
+  const reviewComments = persistedDraft.reviewComments?.map((comment) => ({ ...comment })) ?? [];
+  const { prompt } = ensureDraftNames({ prompt: persistedDraft.prompt, reviewComments }, [
+    ...reviewComments.map(reviewCommentContextReference),
+    ...(persistedDraft.previewAnnotations ?? []).map(previewAnnotationContextReference),
+    ...(persistedDraft.threadContexts ?? []).map(threadContextReference),
+    ...(persistedDraft.environmentContexts ?? []).map(environmentContextReference),
+    ...files.map(fileContextReference),
+  ]);
   return {
-    prompt: ensureInlineContextReferences(persistedDraft.prompt, [
-      ...(persistedDraft.reviewComments ?? []).map(reviewCommentContextReference),
-      ...(persistedDraft.previewAnnotations ?? []).map(previewAnnotationContextReference),
-      ...(persistedDraft.threadContexts ?? []).map(threadContextReference),
-      ...(persistedDraft.environmentContexts ?? []).map(environmentContextReference),
-      ...files.map(fileContextReference),
-    ]),
+    prompt,
     images,
     files,
     nonPersistedImageIds: [],
@@ -3077,7 +3099,7 @@ function toHydratedThreadDraft(
       })) ?? [],
     previewAnnotations:
       persistedDraft.previewAnnotations?.map((annotation) => ({ ...annotation })) ?? [],
-    reviewComments: persistedDraft.reviewComments?.map((comment) => ({ ...comment })) ?? [],
+    reviewComments,
     threadContexts: persistedDraft.threadContexts?.map((record) => ({ ...record })) ?? [],
     environmentContexts: persistedDraft.environmentContexts?.map((record) => ({ ...record })) ?? [],
     replyTo: persistedDraft.replyTo ?? null,
@@ -3695,18 +3717,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const nextDraft: ComposerThreadDraftState = {
-              ...existing,
-              prompt: ensureInlineContextReferences(
-                existing.terminalContexts
-                  .filter((context) => !normalizedContexts.some((next) => next.id === context.id))
-                  .reduce(
-                    (prompt, context) =>
-                      removeInlineContextReference(
-                        prompt,
-                        terminalContextReference(context).contextId,
-                      ).prompt,
-                    existing.prompt,
-                  ),
+              ...ensureDraftNames(
+                removeDraftNames(
+                  existing,
+                  existing.terminalContexts
+                    .filter((context) => !normalizedContexts.some((next) => next.id === context.id))
+                    .map((context) => terminalContextReference(context).contextId),
+                ),
                 normalizedContexts.map(terminalContextReference),
               ),
               terminalContexts: normalizedContexts,
@@ -4042,11 +4059,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               return state;
             }
             const nextDraft: ComposerThreadDraftState = {
-              ...current,
-              prompt: removeInlineContextReference(
-                current.prompt,
-                toKindScopedComposerContextId("image", imageId),
-              ).prompt,
+              ...removeDraftNames(current, [toKindScopedComposerContextId("image", imageId)]),
               images: current.images.filter((image) => image.id !== imageId),
               nonPersistedImageIds: current.nonPersistedImageIds.filter((id) => id !== imageId),
               persistedAttachments: current.persistedAttachments.filter(
@@ -4150,29 +4163,25 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const committed = new Set([...accepted, ...replacements.values()]);
             committedIds = files.filter((file) => committed.has(file)).map((file) => file.id);
             const retained = existing.files.map((file) => replacements.get(file.id) ?? file);
-            const prompt =
-              replacements.size === 0
-                ? existing.prompt
-                : replaceComposerContextReferences(existing.prompt, (occurrence) => {
-                    const original = existing.files.find(
-                      (file) => fileContextReference(file).contextId === occurrence.contextId,
-                    );
-                    const replacement = original ? replacements.get(original.id) : undefined;
-                    return replacement
-                      ? formatInlineContextReference(fileContextReference(replacement))
-                      : occurrence.source;
-                  });
+            const renamed = renameDraftNames(
+              existing,
+              new Map(
+                [...replacements].map(([id, file]) => [
+                  toKindScopedComposerContextId("file", id),
+                  fileContextReference(file),
+                ]),
+              ),
+            );
             return {
               draftsByThreadKey: {
                 ...state.draftsByThreadKey,
                 [threadKey]: {
-                  ...existing,
-                  prompt: options?.appendReference
-                    ? ensureInlineContextReferences(
-                        prompt,
+                  ...(options?.appendReference
+                    ? ensureDraftNames(
+                        renamed,
                         [...accepted, ...replacements.values()].map(fileContextReference),
                       )
-                    : prompt,
+                    : renamed),
                   files: insertInAddedOrder(retained, accepted, options?.addition),
                 },
               },
@@ -4191,11 +4200,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               return state;
             }
             const nextDraft = {
-              ...current,
-              prompt: removeInlineContextReference(
-                current.prompt,
-                toKindScopedComposerContextId("file", fileId),
-              ).prompt,
+              ...removeDraftNames(current, [toKindScopedComposerContextId("file", fileId)]),
               files: current.files.filter((file) => file.id !== fileId),
             } satisfies ComposerThreadDraftState;
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
@@ -4406,16 +4411,14 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               draftsByThreadKey: {
                 ...state.draftsByThreadKey,
                 [threadKey]: {
-                  ...existing,
-                  prompt:
-                    placedAtCaret || options?.appendReference === false
-                      ? existing.prompt
-                      : ensureInlineContextReferences(
-                          existing.prompt,
-                          [...existing.terminalContexts, ...acceptedContexts].map(
-                            terminalContextReference,
-                          ),
+                  ...(placedAtCaret || options?.appendReference === false
+                    ? existing
+                    : ensureDraftNames(
+                        existing,
+                        [...existing.terminalContexts, ...acceptedContexts].map(
+                          terminalContextReference,
                         ),
+                      )),
                   terminalContexts: [...existing.terminalContexts, ...acceptedContexts],
                 },
               },
@@ -4433,11 +4436,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               return state;
             }
             const nextDraft: ComposerThreadDraftState = {
-              ...current,
-              prompt: removeInlineContextReference(
-                current.prompt,
-                toKindScopedComposerContextId("terminal", contextId),
-              ).prompt,
+              ...removeDraftNames(current, [toKindScopedComposerContextId("terminal", contextId)]),
               terminalContexts: current.terminalContexts.filter(
                 (context) => context.id !== contextId,
               ),
@@ -4462,12 +4461,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               return state;
             }
             const nextDraft: ComposerThreadDraftState = {
-              ...current,
-              prompt: current.terminalContexts.reduce(
-                (prompt, context) =>
-                  removeInlineContextReference(prompt, terminalContextReference(context).contextId)
-                    .prompt,
-                current.prompt,
+              ...removeDraftNames(
+                current,
+                current.terminalContexts.map(
+                  (context) => terminalContextReference(context).contextId,
+                ),
               ),
               terminalContexts: [],
             };
@@ -4523,19 +4521,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const retainedIds = new Set(annotations.map((annotation) => annotation.id));
-            let prompt = existing.prompt;
-            for (const previous of existing.previewAnnotations) {
-              if (retainedIds.has(previous.id)) continue;
-              prompt = removeInlineContextReference(
-                prompt,
-                previewAnnotationContextId(previous.id),
-              ).prompt;
-            }
-            prompt = ensureInlineContextReferences(
-              prompt,
-              annotations.map(previewAnnotationContextReference),
-            );
-            const nextDraft = { ...existing, prompt, previewAnnotations: [...annotations] };
+            const nextDraft = {
+              ...ensureDraftNames(
+                removeDraftNames(
+                  existing,
+                  existing.previewAnnotations
+                    .filter((previous) => !retainedIds.has(previous.id))
+                    .map((previous) => previewAnnotationContextId(previous.id)),
+                ),
+                annotations.map(previewAnnotationContextReference),
+              ),
+              previewAnnotations: [...annotations],
+            };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
             else nextDraftsByThreadKey[threadKey] = nextDraft;
@@ -4577,11 +4574,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             );
             if (previewAnnotations.length === current.previewAnnotations.length) return state;
             const nextDraft = {
-              ...current,
-              prompt: removeInlineContextReference(
-                current.prompt,
-                previewAnnotationContextId(annotationId),
-              ).prompt,
+              ...removeDraftNames(current, [previewAnnotationContextId(annotationId)]),
               previewAnnotations,
               images: current.images.filter((image) => image.id !== annotationId),
               persistedAttachments: current.persistedAttachments.filter(
@@ -4659,6 +4652,17 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               },
             };
           });
+        },
+        rewriteTexts: (threadRef, map) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef);
+          const current = threadKey ? get().draftsByThreadKey[threadKey] : undefined;
+          if (!threadKey || !current) return;
+          const next = mapDraftTexts(current, map);
+          get().setPrompt(threadRef, next.prompt);
+          for (const [index, comment] of next.reviewComments.entries()) {
+            if (comment !== current.reviewComments[index])
+              get().updateReviewComment(threadRef, comment.id, () => comment);
+          }
         },
         setContextInsertionHandler: (threadRef, insert, isInUse = () => true) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
@@ -4738,14 +4742,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               draftsByThreadKey: {
                 ...state.draftsByThreadKey,
                 [threadKey]: {
-                  ...existing,
-                  prompt:
-                    placedAtCaret || options?.appendReference === false
-                      ? existing.prompt
-                      : ensureInlineContextReferences(
-                          existing.prompt,
-                          accepted.map(threadContextReference),
-                        ),
+                  ...(placedAtCaret || options?.appendReference === false
+                    ? existing
+                    : ensureDraftNames(existing, accepted.map(threadContextReference))),
                   threadContexts: [...existing.threadContexts, ...accepted],
                 },
               },
@@ -4761,16 +4760,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const retainedIds = new Set(threadContexts.map((record) => record.contextId));
-            let prompt = existing.prompt;
-            for (const previous of existing.threadContexts) {
-              if (retainedIds.has(previous.contextId)) continue;
-              prompt = removeInlineContextReference(prompt, previous.contextId).prompt;
-            }
-            prompt = ensureInlineContextReferences(
-              prompt,
-              threadContexts.map(threadContextReference),
-            );
-            const nextDraft = { ...existing, prompt, threadContexts };
+            const nextDraft = {
+              ...ensureDraftNames(
+                removeDraftNames(
+                  existing,
+                  existing.threadContexts
+                    .filter((previous) => !retainedIds.has(previous.contextId))
+                    .map((previous) => previous.contextId),
+                ),
+                threadContexts.map(threadContextReference),
+              ),
+              threadContexts,
+            };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
             else nextDraftsByThreadKey[threadKey] = nextDraft;
@@ -4805,14 +4806,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               draftsByThreadKey: {
                 ...state.draftsByThreadKey,
                 [threadKey]: {
-                  ...existing,
-                  prompt:
-                    placedAtCaret || options?.appendReference === false
-                      ? existing.prompt
-                      : ensureInlineContextReferences(
-                          existing.prompt,
-                          accepted.map(environmentContextReference),
-                        ),
+                  ...(placedAtCaret || options?.appendReference === false
+                    ? existing
+                    : ensureDraftNames(existing, accepted.map(environmentContextReference))),
                   environmentContexts: [
                     ...existing.environmentContexts,
                     ...accepted.map(draftEnvironmentContextRecord),
@@ -4831,16 +4827,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const retainedIds = new Set(environmentContexts.map((record) => record.contextId));
-            let prompt = existing.prompt;
-            for (const previous of existing.environmentContexts) {
-              if (retainedIds.has(previous.contextId)) continue;
-              prompt = removeInlineContextReference(prompt, previous.contextId).prompt;
-            }
-            prompt = ensureInlineContextReferences(
-              prompt,
-              environmentContexts.map(environmentContextReference),
-            );
-            const nextDraft = { ...existing, prompt, environmentContexts };
+            const nextDraft = {
+              ...ensureDraftNames(
+                removeDraftNames(
+                  existing,
+                  existing.environmentContexts
+                    .filter((previous) => !retainedIds.has(previous.contextId))
+                    .map((previous) => previous.contextId),
+                ),
+                environmentContexts.map(environmentContextReference),
+              ),
+              environmentContexts,
+            };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
             else nextDraftsByThreadKey[threadKey] = nextDraft;

@@ -1,3 +1,4 @@
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { removeLocalStorageItem } from "./hooks/useLocalStorage";
@@ -15,12 +16,14 @@ import {
 function makeEntry(input: {
   id: string;
   prompt?: string;
+  records?: PromptStashEntry["records"];
   attachmentChars?: number;
 }): PromptStashEntry {
   return {
     id: input.id,
     createdAt: "2026-07-24T12:00:00.000Z",
     prompt: input.prompt ?? `prompt ${input.id}`,
+    ...(input.records && { records: input.records }),
     attachments:
       input.attachmentChars !== undefined
         ? [
@@ -414,6 +417,22 @@ describe("promptStashStore", () => {
           id: "pending-image",
           prompt:
             "Compare ![shot.png](t3-context://v1/image/image_img-1) with [Terminal 1](t3-context://v1/terminal/ctx-1) here",
+          records: [
+            {
+              version: 1,
+              kind: "review-comment",
+              contextId: ComposerContextId.make("review-comment_cited"),
+              label: "a.md L1",
+              sectionId: "file:a.md",
+              sectionTitle: "File comment",
+              filePath: "a.md",
+              startIndex: 0,
+              endIndex: 0,
+              rangeLabel: "L1",
+              text: "Like ![shot.png](t3-context://v1/image/image_img-1) here",
+              diff: "words",
+            },
+          ],
         }),
         pendingImageCount: 1,
       });
@@ -425,6 +444,7 @@ describe("promptStashStore", () => {
       const { entry } = afterReload.usePromptStashStore.getState().takeEntry("pending-image");
       expect(entry?.pendingImageCount).toBe(0);
       expect(entry?.prompt).toBe("Compare with [Terminal 1](t3-context://v1/terminal/ctx-1) here");
+      expect(entry?.records).toMatchObject([{ text: "Like here" }]);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

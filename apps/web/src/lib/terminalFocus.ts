@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isInsideComposerFloatingLayer } from "../components/chat/composerEventScope";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import {
   isDrawerTerminalShown,
@@ -164,6 +165,8 @@ export function focusTerminalOnNavigation(
 /** Whether a chat has the focus, and not the side chat that stands beside it in its own element. */
 function holdsFocus(root: HTMLElement): boolean {
   const active = root.ownerDocument.activeElement;
+  // An open box of its message stands outside of it. Its focus made this chat the one in use.
+  if (isInsideComposerFloatingLayer(active)) return true;
   const column = active?.closest("[data-column-chat]");
   return root.contains(active) && (column == null || column.contains(root));
 }

@@ -165,6 +165,25 @@ it("saves a pause in typing and follows another computer", async () => {
   shown.stop();
 });
 
+it("asks about a newer text when only the comment on a citation was changed here", async () => {
+  const session = makeSession();
+  const shown = session.show();
+  session.type("Look at ");
+  session.addComment("", "the words");
+  await later();
+  const { saves } = session.state;
+  session.addComment("Is this still true?", "the words");
+  session.write("From elsewhere");
+  await later();
+  expect(session.box()).toContain("notes.txt");
+  expect(shown.onOffer).toHaveBeenLastCalledWith(
+    expect.objectContaining({ content: { text: "From elsewhere", files: [] } }),
+  );
+  await shown.keepMine();
+  expect(session.state.saves).toBe(saves + 1);
+  shown.stop();
+});
+
 it("does not write the box of an older browser tab over newer text", async () => {
   const session = makeSession();
   // Both tabs opened with this text, and only the other one had the session on screen since.

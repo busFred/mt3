@@ -48,7 +48,11 @@ import {
   waitForRevertedMessage,
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
-import { type AttachmentChip, recallComposerMessage } from "./composerPromptHistory";
+import {
+  type AttachmentChip,
+  recallComposerComment,
+  recallComposerMessage,
+} from "./composerPromptHistory";
 import { joinUnsentTexts } from "@t3tools/shared/unsentTexts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { composerFilesHaveSameBytes } from "./composerAttachmentFiles";
@@ -494,13 +498,18 @@ export async function restoreMessageToDraft(input: {
         formatInlineContextReference(terminalContextReference(restored)),
       );
     }
-    // Diff comments go back as drafts; the store replaces by id, so a held id gets a fresh one.
+    // Comments on citations go back as drafts, naming what is in this draft now. The store replaces
+    // by id, so a held id gets a fresh one.
     const heldReviewComments = store.getComposerDraft(draftTarget)?.reviewComments ?? [];
     const reviewComments: ReviewCommentContext[] = [];
     for (const candidate of message.context?.records ?? []) {
       const record = asKnownContextRecord(candidate);
       if (record?.kind !== "review-comment") continue;
-      const imported = reviewCommentFromRecord(record);
+      const comment = reviewCommentFromRecord(record);
+      const imported = {
+        ...comment,
+        text: recallComposerComment(comment.text, message, attachmentChips),
+      };
       const kept = input.joinedFiles
         ? heldReviewComments.find((held) => isSameReviewComment(held, imported))
         : undefined;
@@ -527,6 +536,7 @@ export async function restoreMessageToDraft(input: {
       message,
       attachmentChips,
       input.isUnsent,
+      reviewComments.map(({ text }) => text),
     );
     // The reply shows above the composer, not in the text. One picked since then wins.
     const reply = records

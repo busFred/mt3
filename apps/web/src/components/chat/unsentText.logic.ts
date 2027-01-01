@@ -1,3 +1,4 @@
+import { canonicalizeJson } from "@t3tools/contracts/canonicalDigest";
 import type { SessionUnsent } from "@t3tools/contracts/sessionDrafts";
 import { sha256 } from "@noble/hashes/sha2";
 import * as Hex from "effect/encoding/Hex";
@@ -7,6 +8,7 @@ import {
   type ComposerThreadDraftState,
   type SyncedUnsent,
 } from "../../composerDraftStore";
+import { buildMessageContext } from "../../lib/composerContextRecords";
 import { composerImageFingerprint } from "./composerAttachmentFiles";
 
 export const NOTHING_SYNCED: SyncedUnsent = { revision: 0, content: "" };
@@ -18,12 +20,18 @@ export function unsentKey(box: ComposerThreadDraftState | null): string {
     id,
     sizeBytes,
   ];
+  // Compared as they are sent: the person writes in them, so the same id says nothing.
+  const { previewAnnotations, reviewComments } = box;
+  const written = buildMessageContext({ terminalContexts: [], previewAnnotations, reviewComments });
   const content = [
     box.prompt.trim(),
     // An edited picture keeps its id.
     box.images.map((image) => [...file(image), composerImageFingerprint(image.file)]),
     box.files.map(file),
-    [...box.terminalContexts, ...box.previewAnnotations, ...box.reviewComments].map(({ id }) => id),
+    [
+      ...box.terminalContexts.map(({ id }) => id),
+      ...(written?.records ?? []).map(canonicalizeJson),
+    ],
     [...box.threadContexts, ...box.environmentContexts].map(({ contextId }) => contextId),
     box.replyTo?.contextId,
   ];

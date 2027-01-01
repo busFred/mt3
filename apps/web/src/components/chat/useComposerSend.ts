@@ -109,6 +109,7 @@ import {
   asKnownContextRecord,
   buildMessageContext,
   copyableAttachmentContextRecord,
+  draftContextIds,
   previewAnnotationContextReference,
   responseContextReference,
   reviewCommentContextRecord,
@@ -1952,7 +1953,9 @@ export function useComposerSend(input: ComposerSendInput) {
         // A draft typed meanwhile keeps the composer, so the failed text stays reachable here.
         const hasText = sendSnapshot.draftText.trim().length > 0;
         // Its attachments copy as context records, so pasting the message brings them back.
-        const inlineContextIds = new Set(collectInlineContextIds(sendSnapshot.draftText));
+        const inlineContextIds = new Set(
+          draftContextIds(sendSnapshot.draftText, sendSnapshot.reviewComments),
+        );
         const failedRecords: ComposerContextRecord[] = [];
         const screenshotContextIds = new Set<string>();
         for (const candidate of outgoingMessageContext?.records ?? []) {

@@ -6,6 +6,7 @@ import {
   threadContextRecord,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 
 import {
   answerContextRecords,
@@ -27,6 +28,34 @@ describe("projectPendingUserInputAnswer", () => {
     },
     "Reference work",
   );
+
+  it("names the pictures and sessions of an answer in the comment on its citation", () => {
+    const comment = {
+      id: "cited",
+      sectionId: "file:notes.md",
+      sectionTitle: "File comment",
+      filePath: "notes.md",
+      startIndex: 2,
+      endIndex: 2,
+      rangeLabel: "L3",
+      text: `Like ${formatInlineContextReference({ kind: "image", contextId: toKindScopedComposerContextId("image", "one"), label: "this list" })} in ${formatInlineContextReference(record)}`,
+      diff: "words",
+    };
+    const records = answerContextRecords(
+      { threadContexts: [record], images: [{ id: "one", name: "shot.png" }] },
+      { reviewComments: [comment], previewAnnotations: [], terminalContexts: [] },
+    );
+    const cited = records.find(({ kind }) => kind === "review-comment")!;
+    expect(
+      projectPendingUserInputAnswer(
+        formatInlineContextReference(cited),
+        records,
+        record.environmentId,
+      ),
+    ).toContain(
+      `Like this list (attached image: "shot.png") in ${formatThreadLink(record, record.label)}`,
+    );
+  });
 
   // regression: #28022, #36293, #63149 review comment, preview annotation and terminal chips in an answer reached the agent as bare links
   it("sends thread draft chips with their full content", () => {

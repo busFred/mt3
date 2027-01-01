@@ -9,13 +9,12 @@ import {
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import {
   collectNamedContextReferences,
-  formatComposerContextReference,
-  replaceComposerContextReferences,
   threadLinkContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 
 import { pastedTableMarkdown } from "./pastedTable";
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
+import { renameImportedNames } from "~/lib/composerContextRecords";
 import { readThreadShell } from "~/state/entities";
 
 const threadTitle = (ref: ScopedThreadRef) => readThreadShell(ref)?.title;
@@ -59,7 +58,9 @@ export function readPastedComposerClipboard(
     (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
   if (source === null) return { text, context: null, hasCopiedContext: false };
   const pastedIds = new Set<string>(
-    collectNamedContextReferences(threads.text).map((occurrence) => occurrence.contextId),
+    collectNamedContextReferences(threads.text, literalText ? [] : copied?.records).map(
+      (occurrence) => occurrence.contextId,
+    ),
   );
   // Pictures that the copied text did not name came along because all of it was copied.
   const unnamed = new Set<string>(
@@ -132,7 +133,9 @@ export function importPastedComposerText(
     fragment && fragment.records.length > 0 ? importContextFragment?.(fragment, unnamed) : null;
   const pasted = new Set<string>([
     ...unnamed,
-    ...collectNamedContextReferences(pastedText).map(({ contextId }) => contextId),
+    ...collectNamedContextReferences(pastedText, fragment?.records).map(
+      ({ contextId }) => contextId,
+    ),
   ]);
   const pictureIds = (fragment?.records ?? []).flatMap(({ kind, contextId }) => {
     const moves = kind === "image" || (movesFiles && kind === "file");
@@ -146,16 +149,7 @@ export function importPastedComposerText(
     const id = rewrittenIds.get(contextId);
     return id ? ComposerContextId.make(id) : undefined;
   };
-  const text = replaceComposerContextReferences(pastedText, (occurrence) => {
-    const contextId = nextId(occurrence.contextId);
-    return contextId
-      ? formatComposerContextReference({
-          ...occurrence,
-          contextId,
-          kind: occurrence.kind === "element" ? "preview-annotation" : occurrence.kind,
-        })
-      : occurrence.source;
-  });
+  const text = renameImportedNames(pastedText, rewrittenIds);
   // A thread the import refused, on a machine this agent cannot read, stays the link it was.
   const linked = threadLinkContextReferences(text, fragment?.records ?? [], threadTitle, (record) =>
     nextId(record.contextId),
