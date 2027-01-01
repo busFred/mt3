@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
+import { composerFloatingLayerProps } from "../components/chat/composerEventScope";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 
@@ -156,6 +157,28 @@ describe("thread focus restoration", () => {
       expect(document.activeElement).toBe(expected);
     },
   );
+
+  it("leaves the focus in an open box of the message, which stands outside of the chat", () => {
+    using thread = mountThread("open-comment");
+    useTerminalUiStateStore.getState().setTerminalOpen(thread.ref, false);
+    const box = document.createElement("div");
+    for (const [name, value] of Object.entries(composerFloatingLayerProps))
+      box.setAttribute(name, value);
+    const comment = document.createElement("textarea");
+    box.append(comment);
+    document.body.append(box);
+    using _box = { [Symbol.dispose]: () => box.remove() };
+    // Its focus is what makes the chat the one in use, such as while a file stands in the other half.
+    comment.focus();
+    using _leave = {
+      [Symbol.dispose]: restoreFocusOnThreadEnter(thread.ref, {
+        root: thread.root,
+        focusComposer: () => thread.composer.focus(),
+        preserveFocus: true,
+      }),
+    };
+    expect(document.activeElement).toBe(comment);
+  });
 
   it("keeps an explicit terminal navigation request ahead of remembered composer focus", () => {
     using thread = mountThread("explicit-reveal");
