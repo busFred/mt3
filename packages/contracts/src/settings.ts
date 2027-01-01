@@ -144,6 +144,10 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
 const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 
+/** "mine": the person's own messages; "all": agents' and T3 Code's own notices too. */
+export const JoinQueuedMessages = Schema.Literals(["one-by-one", "mine", "all"]);
+export type JoinQueuedMessages = typeof JoinQueuedMessages.Type;
+
 const MIN_LATER_MESSAGE_HOLD_MINUTES = 1;
 const MAX_LATER_MESSAGE_HOLD_MINUTES = 60;
 const LaterMessageHoldMinutes = Schema.Number.check(
@@ -2083,6 +2087,10 @@ export const ServerSettings = Schema.Struct({
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Starts a thread's leading queued messages from other threads as one turn instead of one each. */
   batchQueuedAgentMessages: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** What a turn that starts from the queue takes with it, as one message. */
+  joinQueuedMessages: JoinQueuedMessages.pipe(
+    Schema.withDecodingDefault(Effect.succeed("one-by-one" as const)),
+  ),
   /** Whether other threads' ordinary messages wait at an idle thread too, not only `later` ones. */
   holdAgentMessages: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // 0 would keep apps up to 0.1.17-rev.3 from reading these settings, so off is `holdAgentMessages`.
@@ -2917,6 +2925,7 @@ export const ServerSettingsPatch = Schema.Struct({
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   batchQueuedAgentMessages: Schema.optionalKey(Schema.Boolean),
+  joinQueuedMessages: Schema.optionalKey(JoinQueuedMessages),
   holdAgentMessages: Schema.optionalKey(Schema.Boolean),
   laterMessageHoldMinutes: Schema.optionalKey(LaterMessageHoldMinutes),
   subagentResultHoldMinutes: Schema.optionalKey(SubagentResultHoldMinutes),

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ScheduledTaskId, RuntimeRequestId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
@@ -866,6 +867,307 @@ describe("Spec: Queue and Holds", () => {
       Story.call(Provider.steerTurn, { threadId: t1, text: /Blue\n\n> Which color\?/ }),
       Story.succeed(Provider.steerTurn),
       Story.runs(t1, ["running"]),
+    );
+  });
+});
+
+describe("Spec: Waiting messages that go out as one when the agent is ready", () => {
+  const fromLead = {
+    createdBy: "agent",
+    creationSource: "mcp",
+    senderThreadId: Thread.ref("lead"),
+  } as const;
+  const waitsForTurnEnd = {
+    codex: { driver: "codex", capabilities: { turns: { supportsActiveSteering: false } } },
+  } as const;
+  const parts = (...texts: ReadonlyArray<string>) =>
+    new RegExp(
+      `^\\[T3 Code: ${texts.length} queued messages that the user sent together[^\\n]*${texts
+        .map(
+          (text) => `\\n\\n\\[T3 Code: message (?:(?!\\n\\n\\[T3 Code: message)[\\s\\S])*${text}`,
+        )
+        .join("")}$`,
+    );
+  const ends = (threadId: ThreadId) => Story.emit(Provider.turnCompleted(threadId));
+  const deliveries = (projection: OrchestrationV2ThreadProjection) =>
+    projection.subagents.map((task) => task.completionDelivery?.state);
+  /** A subagent's result waits behind `OWN_ONE`, with more of the person's and an agent's message. */
+  const mixedQueue = (parent: ThreadId, child: ThreadId) => [
+    Story.runningTurn(parent, "one"),
+    Story.when(Thread.delegate(parent, "job", { as: child })),
+    Story.turnStarts(child),
+    ends(parent),
+    Story.when(Thread.send(parent, "two")),
+    Story.turnStarts(parent, "two"),
+    Story.when(Thread.queue(parent, "OWN_ONE")),
+    Story.advance("1 second"),
+    Story.emit(Provider.assistantMessage(child, "RESULT")),
+    ends(child),
+    Story.advance("1 second"),
+    Story.when(Thread.queue(parent, "FROM_LEAD", fromLead), Thread.queue(parent, "OWN_TWO")),
+    Story.runs(parent, ["completed", "running", "queued", "queued", "queued", "queued"]),
+  ];
+  const mixedMessage = parts("by the user\\.\\]\\nOWN_ONE", "RESULT", "FROM_LEAD", "OWN_TWO");
+
+  it.effect.each(["one-by-one", "mine"] as const)(
+    "sends a person's messages %s, and agents' in their turn",
+    (joinQueuedMessages) => {
+      const t1 = Thread.ref(`join-own-${joinQueuedMessages}`);
+      const agents = [
+        Story.turnStarts(t1, /^\[T3 Code: 2 queued[\s\S]*ALPHA[\s\S]*BRAVO$/),
+        ends(t1),
+      ];
+      return Story.make({
+        name: `join-own-${joinQueuedMessages}`,
+        settings: { joinQueuedMessages },
+      })(
+        Story.runningTurn(t1, "first"),
+        Story.when(
+          Thread.queue(t1, "ONE"),
+          Thread.queue(t1, "ALPHA", fromLead),
+          Thread.queue(t1, "BRAVO", fromLead),
+          Thread.queue(t1, "DROPPED"),
+          Thread.queue(t1, "TWO"),
+          Thread.queue(t1, "THREE"),
+        ),
+        // Until the turn starts every row is its own.
+        Story.when(Thread.cancelQueued(t1, 3)),
+        Story.when(Thread.reorderQueued(t1, 4, 3)),
+        Story.when(Thread.editQueued(t1, 0, { text: "EDITED" })),
+        Story.runs(t1, ["running", "queued", "queued", "queued", "cancelled", "queued", "queued"]),
+        ends(t1),
+        ...(joinQueuedMessages === "mine"
+          ? [
+              Story.turnStarts(t1, "EDITED\n\nTHREE\n\nTWO"),
+              Story.projection(t1, ({ runs, messages }) => {
+                const running = runs.find((run) => run.status === "running");
+                const carried = messages.find((message) => message.id === running?.userMessageId);
+                assert.equal(carried?.createdBy, "user");
+                assert.isUndefined(carried?.batchedMessageCount);
+                assert.lengthOf(
+                  runs.filter((run) => run.batchedIntoRunId === running?.id),
+                  2,
+                );
+              }),
+              ends(t1),
+              ...agents,
+            ]
+          : [
+              Story.turnStarts(t1, "EDITED"),
+              ends(t1),
+              ...agents,
+              ...["THREE", "TWO"].flatMap((text) => [Story.turnStarts(t1, text), ends(t1)]),
+            ]),
+      );
+    },
+  );
+
+  it.effect.each(["completed", "stopped", "refused"] as const)(
+    "takes a subagent's result along with a person's messages in a turn that is %s",
+    (end) => {
+      const name = `join-all-${end}`;
+      const [parent, child] = [Thread.ref(name), Thread.ref(`${name}-child`)];
+      return Story.make({
+        name,
+        providers: waitsForTurnEnd,
+        settings: { joinQueuedMessages: "all", batchQueuedAgentMessages: false },
+      })(
+        ...mixedQueue(parent, child),
+        ends(parent),
+        ...(end === "refused"
+          ? [
+              Story.call(Provider.startTurn, { threadId: parent, text: mixedMessage }),
+              Story.fail(
+                Provider.startTurn,
+                Provider.startError("busy", { refusedBeforePrompt: true }),
+              ),
+              Story.advance("1 minute"),
+              Story.turnStarts(parent, /RESULT/),
+              ends(parent),
+            ]
+          : [
+              Story.turnStarts(parent, mixedMessage),
+              Story.projection(parent, ({ runs, messages }) => {
+                const running = runs.find((run) => run.status === "running");
+                const carried = messages.find((message) => message.id === running?.userMessageId);
+                assert.equal(carried?.createdBy, "user");
+                assert.equal(carried?.batchedMessageCount, 4);
+                assert.isUndefined(running?.workStartedAt);
+              }),
+              ...(end === "stopped"
+                ? [Story.when(Thread.interrupt(parent)), Story.turnInterrupts(parent)]
+                : [ends(parent)]),
+            ]),
+        // Stop also ends what a turn was to tell, as for a result that starts its own.
+        Story.projection(parent, (projection) =>
+          assert.deepEqual(deliveries(projection), [end === "stopped" ? "disposed" : "delivered"]),
+        ),
+        // Nothing comes a second time.
+        Story.advance("10 minutes"),
+      );
+    },
+  );
+
+  it.effect.each(["starting", "running", "not continued"] as const)(
+    "a restart that cuts the joined turn while it is %s loses and repeats nothing",
+    (state) => {
+      const name = `join-all-restart-${state.replace(" ", "-")}`;
+      const [parent, child] = [Thread.ref(name), Thread.ref(`${name}-child`)];
+      return Story.make({
+        name,
+        providers: waitsForTurnEnd,
+        settings: { joinQueuedMessages: "all" },
+        continueThreadsAfterServerUpdate: state !== "not continued",
+      })(
+        ...mixedQueue(parent, child),
+        ends(parent),
+        ...(state === "starting"
+          ? [
+              Story.call(Provider.startTurn, { threadId: parent, text: mixedMessage }),
+              Story.reconcile("startup", { abortInFlightCalls: true }),
+              // As with any message of theirs that had not started, the person says when it goes on.
+              Story.when(Thread.resumeQueue(parent)),
+              Story.turnStarts(parent, mixedMessage),
+            ]
+          : [
+              Story.turnStarts(parent, mixedMessage),
+              Story.reconcile("startup"),
+              Story.turnStarts(
+                parent,
+                state === "running" ? /^Continue where you left off/ : /RESULT/,
+              ),
+            ]),
+        ends(parent),
+        Story.projection(parent, (projection) =>
+          assert.deepEqual(deliveries(projection), ["delivered"]),
+        ),
+        Story.advance("10 minutes"),
+      );
+    },
+  );
+
+  it.effect("puts a joined turn that the limit refused back whole", () => {
+    const [parent, child] = [Thread.ref("join-all-limit"), Thread.ref("join-all-limit-child")];
+    const direct = Thread.ref("join-all-limit-direct");
+    const limited = Story.emit(
+      Provider.turnFailed(parent, {
+        message: "Usage limit reached",
+        class: "usage_limit",
+        code: "usage_limit",
+        resetInMs: 5 * 24 * 60 * 60_000,
+      }),
+    );
+    return Story.make({
+      name: "join-all-limit",
+      providers: waitsForTurnEnd,
+      settings: { joinQueuedMessages: "all" },
+    })(
+      ...mixedQueue(parent, child),
+      limited,
+      Story.advance("1 second"),
+      Story.runningTurn(direct, "hello"),
+      Story.advance("1 second"),
+      ends(direct),
+      Story.advance("1 second"),
+      Story.turnStarts(parent, mixedMessage),
+      limited,
+      Story.projection(parent, (projection) =>
+        assert.deepEqual(deliveries(projection), ["claimed"]),
+      ),
+      Story.advance("10 minutes"),
+      Story.when(Thread.send(direct, "again")),
+      Story.turnStarts(direct, "again"),
+      Story.advance("1 second"),
+      ends(direct),
+      Story.advance("1 second"),
+      Story.turnStarts(parent, mixedMessage),
+      ends(parent),
+      Story.projection(parent, (projection) =>
+        assert.deepEqual(deliveries(projection), ["delivered"]),
+      ),
+      Story.advance("10 minutes"),
+    );
+  });
+
+  it.effect("a paused queue goes out as one when the person resumes it", () => {
+    const t1 = Thread.ref("join-resume");
+    return Story.make({ name: "join-resume", settings: { joinQueuedMessages: "all" } })(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.queue(t1, "ONE"), Thread.queue(t1, "ALPHA", fromLead)),
+      Story.when(Thread.stop(t1)),
+      Story.turnInterrupts(t1),
+      Story.runs(t1, ["interrupted", "queued:held", "queued:held"]),
+      Story.when(Thread.resumeQueue(t1)),
+      Story.turnStarts(t1, parts("ONE", "ALPHA")),
+      ends(t1),
+    );
+  });
+
+  it.effect("keeps back what is being edited, with the person's later ones", () => {
+    const t1 = Thread.ref("join-edit");
+    return Story.make({ name: "join-edit", settings: { joinQueuedMessages: "all" } })(
+      Story.runningTurn(t1, "first"),
+      Story.when(
+        Thread.queue(t1, "ONE"),
+        Thread.queue(t1, "EDITED"),
+        Thread.queue(t1, "ALPHA", fromLead),
+        Thread.queue(t1, "LATER"),
+      ),
+      Story.when(Thread.holdForEdit(t1, 1)),
+      ends(t1),
+      Story.turnStarts(t1, parts("ONE", "ALPHA")),
+      ends(t1),
+      Story.when(Thread.holdForEdit(t1, 0, false)),
+      Story.turnStarts(t1, "EDITED\n\nLATER"),
+      ends(t1),
+    );
+  });
+
+  it.effect.each(["mine", "all"] as const)(
+    "a message that needs its own turn parts the joined ones in order (%s)",
+    (joinQueuedMessages) => {
+      const t1 = Thread.ref(`join-parted-${joinQueuedMessages}`);
+      const other = { instanceId: ProviderInstanceId.make("codex"), model: "other-model" };
+      return Story.make({
+        name: `join-parted-${joinQueuedMessages}`,
+        settings: { joinQueuedMessages },
+      })(
+        Story.runningTurn(t1, "first"),
+        Story.when(
+          Thread.queue(t1, "ONE"),
+          Thread.queue(t1, "TWO"),
+          Thread.queue(t1, "/compact"),
+          Thread.queue(t1, "THREE"),
+          Thread.queue(t1, "FOUR"),
+          Thread.queue(t1, "FIVE", { modelSelection: other }),
+        ),
+        ends(t1),
+        Story.turnStarts(t1, "ONE\n\nTWO"),
+        ends(t1),
+        Story.call(Provider.compactThread, { threadId: t1, text: "/compact" }),
+        Story.succeed(Provider.compactThread),
+        Story.emit(Provider.turnRunning(t1)),
+        ends(t1),
+        Story.turnStarts(t1, "THREE\n\nFOUR"),
+        ends(t1),
+        Story.turnStarts(t1, "FIVE", { model: "other-model" }),
+      );
+    },
+  );
+
+  it.effect("sends what fits now and the rest in the next turn", () => {
+    const t1 = Thread.ref("join-too-long");
+    const long = (letter: string) => letter.repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS / 2 - 100);
+    return Story.make({ name: "join-too-long", settings: { joinQueuedMessages: "mine" } })(
+      Story.runningTurn(t1, "first"),
+      ...["a", "b", "c", "d", "e"].map((letter) => Story.when(Thread.queue(t1, long(letter)))),
+      ends(t1),
+      Story.turnStarts(t1, `${long("a")}\n\n${long("b")}`),
+      ends(t1),
+      Story.turnStarts(t1, `${long("c")}\n\n${long("d")}`),
+      ends(t1),
+      Story.turnStarts(t1, long("e")),
+      ends(t1),
     );
   });
 });

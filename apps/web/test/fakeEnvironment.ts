@@ -279,6 +279,8 @@ export interface FakeThread {
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  /** Only needed for queued runs; the timeline shows the items. */
+  readonly messages?: OrchestrationV2ThreadProjection["messages"];
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** The agent's to-do list, counted on the thread's row. */
   readonly todo?: ReadonlyArray<OrchestrationV2PlanStep>;
@@ -423,7 +425,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     providerThreads: [...(thread.providerThreads ?? [])],
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
-    messages: [],
+    messages: [...(thread.messages ?? [])],
     plans: thread.todo
       ? [
           {
@@ -726,6 +728,8 @@ export function installFakeEnvironment(
     readonly agentFiles?: boolean;
     /** Keeps drafts on a session. */
     readonly sessionDrafts?: boolean;
+    /** Sends waiting messages as one: now, or also when the agent is ready. */
+    readonly queue?: "send-together" | "join";
     /** Keeps the update pages of sessions. */
     readonly sessionUpdates?: boolean;
     /** Groups the project with its copy on another machine. */
@@ -750,6 +754,8 @@ export function installFakeEnvironment(
         ...(options?.everywhereSettings ? { everywhereSettings: true } : {}),
         ...(options?.agentFiles ? { agentFiles: true } : {}),
         ...(options?.sessionDrafts ? { sessionDrafts: true } : {}),
+        ...(options?.queue ? { queueSendTogether: true } : {}),
+        ...(options?.queue === "join" ? { queueJoin: true } : {}),
         ...(options?.sessionUpdates ? { sessionUpdates: true, sessionUpdateArchive: true } : {}),
       },
     },

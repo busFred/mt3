@@ -80,7 +80,7 @@ import {
 } from "./appCopy";
 import { copyAtom, everywhereLoadedAtom } from "./copyAtoms";
 import { isLocalKey, LOCAL_KEYS, type LocalKey, localSetting } from "./localSettings";
-import { commonValue, type EverywhereMachine } from "./scopes";
+import { commonValue, type EverywhereMachine, settingPlaces } from "./scopes";
 
 export { everywhereEntriesAtom, everywhereLoadedAtom } from "./copyAtoms";
 
@@ -497,6 +497,32 @@ export function setDifference(
   value: Json | undefined,
 ): void {
   setDifferences([{ setting, scope, value }]);
+}
+
+/**
+ * A server setting chosen outside the settings window, on `environmentId`: it applies everywhere,
+ * or to that machine when it has its own value. False when the machine is not the user's.
+ */
+export function setWhereItApplies(
+  environmentId: EnvironmentId,
+  setting: string,
+  value: Json,
+): boolean {
+  const { machines } = settingPlaces({
+    setting,
+    entries: readEntries(),
+    machines: appAtomRegistry.get(everywhereMachinesAtom),
+    projects: [],
+    hereId: thisMachineId(),
+  });
+  const machine = machines.find(({ id }) => id === environmentId);
+  if (machine === undefined) return false;
+  setDifference(
+    setting,
+    machine.value === undefined ? EVERYWHERE : { kind: "machine", id: environmentId },
+    value,
+  );
+  return true;
 }
 
 const withoutValue = (

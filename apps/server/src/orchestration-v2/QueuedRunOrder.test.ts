@@ -12,6 +12,7 @@ import {
   latestRun,
   messageSentTogether,
   queuedAgentMessageBatch,
+  queuedMessagesJoined,
   queuedRunsInDeliveryOrder,
 } from "./QueuedRunOrder.ts";
 
@@ -390,6 +391,57 @@ describe("queued agent message batch", () => {
     );
     expect(merged.notification).toBeUndefined();
     expect(merged.batchedSourceRunId).toBe("run:asked");
+  });
+
+  const own = { createdBy: "user", creationSource: "web", senderThreadId: undefined };
+  const result = { creationSource: "server", senderThreadId: undefined, delegatedCompletion };
+  it.each([
+    ["a guest's message", "ends", { message: { ...own, context: { guest: { name: "Dana" } } } }],
+    [
+      "an answer",
+      "ends",
+      {
+        message: { ...own, id: "async-answer:ask" },
+        run: { userMessageId: "async-answer:ask" },
+      },
+    ],
+    ["a command", "ends", { message: { ...own, text: "/compact" } }],
+    ["a fresh session", "ends", { message: own, run: { freshContext: true } }],
+    ["a message that owes a result", "ends", { message: own, run: { outputSchema: {} } }],
+    ["a scheduled prompt", "ends", { message: { ...own, scheduledTaskId: "scheduled:1" } }],
+    [
+      "another model",
+      "ends",
+      { message: own, run: { modelSelection: { instanceId: "codex", model: "other" } } },
+    ],
+    ["a message put ahead by a restart", "ends", { message: own, run: { queueStandalone: true } }],
+    ["a paused message", "is left out", { message: own, run: { queueHeld: true } }],
+    ["a message sent for later", "is left out", { run: { heldUntil: at("11:00:00") } }],
+    ["a provider's own wake", "is left out", { message: { notification } }],
+  ])("%s %s of the joined ones", (_name, effect, entry) => {
+    const entries: ReadonlyArray<{
+      readonly message?: Record<string, unknown>;
+      readonly run?: Record<string, unknown>;
+    }> = [{ message: own }, {}, entry, { message: own }, { message: result }];
+    const projection = {
+      thread,
+      turnItems: [],
+      messages: entries.map(({ message }, index) => agent(String(index), message)),
+    } as never as Parameters<typeof queuedMessagesJoined>[0];
+    const runs = entries.map(({ run }, index) =>
+      queued(String(index), index + 1, run),
+    ) as never as Parameters<typeof queuedMessagesJoined>[2];
+    const joined = (join: "mine" | "all") =>
+      queuedMessagesJoined(projection, runs[0]!.id, runs, join, {
+        modelSelection: (run) => run.modelSelection,
+        conversation: () => undefined,
+        isHeldForLater: () => false,
+        waitsItsTime: (run) => run.heldUntil !== undefined,
+      }).map(({ run }) => run.id);
+    const ends = effect === "ends";
+    // A result has no place to keep, so it never waits behind another message.
+    expect(joined("all")).toEqual(["run:0", "run:1", ...(ends ? [] : ["run:3"]), "run:4"]);
+    expect(joined("mine")).toEqual(ends ? [] : ["run:0", "run:3"]);
   });
 
   it("leaves a steer that fell back to the queue on its own", () => {

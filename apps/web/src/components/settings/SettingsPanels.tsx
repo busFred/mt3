@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
+  type JoinQueuedMessages,
   AgentFeedbackMode,
   IDLE_COMPACTION_MODES,
   globalIdleCompaction,
@@ -626,6 +627,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.batchQueuedAgentMessages !== DEFAULT_UNIFIED_SETTINGS.batchQueuedAgentMessages
       ? [gt`Batch queued messages from other threads`]
       : []),
+    ...(settings.joinQueuedMessages !== DEFAULT_UNIFIED_SETTINGS.joinQueuedMessages
+      ? [gt`Your queued messages`]
+      : []),
     ...(settings.laterMessageHoldMinutes !== DEFAULT_UNIFIED_SETTINGS.laterMessageHoldMinutes
       ? [gt`Wait for messages sent for later`]
       : []),
@@ -840,6 +844,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       batchQueuedAgentMessages: DEFAULT_UNIFIED_SETTINGS.batchQueuedAgentMessages,
+      joinQueuedMessages: DEFAULT_UNIFIED_SETTINGS.joinQueuedMessages,
       laterMessageHoldMinutes: DEFAULT_UNIFIED_SETTINGS.laterMessageHoldMinutes,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
@@ -2113,6 +2118,58 @@ export function DiffsSettingsPanel() {
   );
 }
 
+function JoinQueuedMessagesRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const isMixed = useScopedSettingsMixed(["joinQueuedMessages"]);
+  const updateSettings = useUpdateScopedSettings();
+  const labels: Record<JoinQueuedMessages, string> = {
+    "one-by-one": gt`One by one`,
+    mine: gt`Mine as one`,
+    all: gt`All as one`,
+  };
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("join-queued-messages")}
+      description={gt`How your waiting messages go out when the agent is ready. "All as one" takes messages from other threads along, also with the row above off.`}
+      settingKeys={["joinQueuedMessages"]}
+      resetAction={
+        settings.joinQueuedMessages !== DEFAULT_UNIFIED_SETTINGS.joinQueuedMessages ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset your queued messages to default`}
+            onClick={() =>
+              updateSettings({ joinQueuedMessages: DEFAULT_UNIFIED_SETTINGS.joinQueuedMessages })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={isMixed ? null : settings.joinQueuedMessages}
+          onValueChange={(value: JoinQueuedMessages | null) => {
+            if (value !== null) updateSettings({ joinQueuedMessages: value });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Your queued messages`}>
+            <SelectValue>
+              {(value: JoinQueuedMessages | null) => (value === null ? gt`Mixed` : labels[value])}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {(Object.keys(labels) as JoinQueuedMessages[]).map((value) => (
+              <SelectItem key={value} hideIndicator value={value}>
+                {labels[value]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 function PromptSuggestionsRow() {
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
@@ -2402,7 +2459,7 @@ export function ThreadsSettingsPanel() {
         <SettingsRow
           serverScoped
           {...setting("batch-queued-agent-messages")}
-          description={gt`Send waiting messages from other threads to the agent as one turn. Your own messages still get their own turn.`}
+          description={gt`Send waiting messages from other threads to the agent as one turn. The next row is for your own messages.`}
           settingKeys={["batchQueuedAgentMessages"]}
           resetAction={
             settings.batchQueuedAgentMessages !==
@@ -2428,6 +2485,7 @@ export function ThreadsSettingsPanel() {
             />
           }
         />
+        <JoinQueuedMessagesRow />
         <SettingsRow
           serverScoped
           {...setting("later-message-hold")}

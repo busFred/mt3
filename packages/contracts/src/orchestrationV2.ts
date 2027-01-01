@@ -1046,6 +1046,8 @@ export const OrchestrationV2Run = Schema.Struct({
   output: Schema.optional(OrchestrationV2RunOutput),
   /** Put ahead of its queue by a restart, a skipped compaction or a reorder, so it runs alone. */
   queueStandalone: Schema.optional(Schema.Boolean),
+  /** With `queueStandalone`: a person only moved it, so it still joins where `joinQueuedMessages` says so. */
+  queueMoved: Schema.optional(Schema.Literal(true)),
   /** Never ran: its message started with others as one turn in this run. */
   batchedIntoRunId: Schema.optional(RunId),
   /** While queued: someone has the message open for editing, so its text must not go out. */
