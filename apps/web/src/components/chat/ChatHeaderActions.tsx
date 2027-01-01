@@ -1,26 +1,36 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useState, type ReactNode, type Ref } from "react";
+import { useGT } from "gt-react";
+import { FolderTreeIcon } from "lucide-react";
+import { use, useState, type ReactNode, type Ref } from "react";
 
-import { ToolbarOverflow, type ToolbarItem } from "../ToolbarOverflow";
+import {
+  ToolbarMenuContext,
+  ToolbarMenuRow,
+  ToolbarOverflow,
+  type ToolbarItem,
+} from "../ToolbarOverflow";
+import { Button } from "../ui/button";
+import { Group } from "../ui/group";
 import { MenuItem, MenuItemLabel } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { GuestShareIndicator } from "./GuestShareControls";
-import { ThreadHeaderMachineLoad, ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
+import { MachineLoadButton } from "./ThreadDetailsMachineLoad";
 import { ThreadHeaderVisible } from "./ThreadHeaderVisible";
 import { ThreadMenuRows } from "./ThreadMenuRows";
 
-const LEAVE_ORDER = ["machine-load", "linked", "changes", "scripts", "guest-share"];
+const LEAVE_ORDER = ["machine-load", "linked", "changes", "scripts", "guest-share", "files"];
 
 /** What follows the title in the VS Code-like layout's chat header. */
 export function ChatHeaderActions({
   environmentId,
   sharedThreadRef,
   updates,
+  files,
   linkedItems,
   linkedItemsRef,
   changes,
   scripts,
-  openIn,
   isBesideChat,
   isInSameFolder,
 }: {
@@ -28,13 +38,13 @@ export function ChatHeaderActions({
   sharedThreadRef: ScopedThreadRef | null;
   /** Never leaves for the menu: in a narrow chat it goes between the chat and its page. */
   updates: ReactNode;
+  /** The last to leave, when the menu button itself would be cut off. */
+  files: ReactNode;
   /** The element the branch selector puts the thread's linked items in, and its ref. */
   linkedItems: HTMLElement | null;
   linkedItemsRef: Ref<HTMLDivElement>;
   changes: ReactNode;
   scripts: ReactNode;
-  /** Always in the ⋯ menu. */
-  openIn: ReactNode;
   /** A side chat beside its chat, whose own row shows the machine, and the changes of its folder. */
   isBesideChat: boolean;
   isInSameFolder: boolean;
@@ -55,23 +65,18 @@ export function ChatHeaderActions({
       menuOnly: isBesideChat && isInSameFolder,
     });
   }
+  if (files) items.push({ id: "files", content: files });
+  items.push({
+    id: "machine-load",
+    content: <MachineLoadButton environmentId={environmentId} />,
+    menuOnly: isBesideChat,
+  });
   items.push({
     id: "linked",
     slotRef: linkedItemsRef,
     menu: <LinkedItemsMenuRows badges={linkedItems} />,
   });
-  items.push({
-    id: "machine-load",
-    content: <ThreadHeaderMachineLoad environmentId={environmentId} />,
-    menu: <ThreadDetailsMachineLoad environmentId={environmentId} display="menu" />,
-    menuOnly: isBesideChat,
-  });
-  if (scripts) {
-    items.push({ id: "scripts", content: scripts });
-  }
-  if (openIn) {
-    items.push({ id: "open-in", content: openIn, menuOnly: true });
-  }
+  if (scripts) items.push({ id: "scripts", content: scripts });
   return (
     <ToolbarOverflow
       items={items}
@@ -81,6 +86,53 @@ export function ChatHeaderActions({
       className="[-webkit-app-region:no-drag]"
       onContextMenu={(event) => event.stopPropagation()}
     />
+  );
+}
+
+/** Opens the "Files" tab of the session's folder, and beside it the folder in another program. */
+export function ChatFilesButton({
+  folder,
+  openIn,
+  onOpenFiles,
+}: {
+  readonly folder: string;
+  readonly openIn: ReactNode;
+  readonly onOpenFiles: () => void;
+}) {
+  const gt = useGT();
+  const label = gt`Files`;
+  if (use(ToolbarMenuContext) !== null) {
+    return (
+      <>
+        <ToolbarMenuRow label={label} icon={<FolderTreeIcon />} onClick={onOpenFiles} />
+        {openIn}
+      </>
+    );
+  }
+  return (
+    <Group aria-label={label}>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            data-toolbar-control=""
+            aria-label={label}
+            onClick={onOpenFiles}
+          />
+        }
+        label={
+          <>
+            {label}
+            <br />
+            {folder}
+          </>
+        }
+      >
+        <FolderTreeIcon />
+      </SharedTooltipTrigger>
+      {openIn}
+    </Group>
   );
 }
 

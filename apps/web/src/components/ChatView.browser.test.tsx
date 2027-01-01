@@ -30,6 +30,7 @@ import {
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CALM_HOST_PRESSURE } from "@t3tools/contracts/resourceTelemetry";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   type SessionDraft,
@@ -1783,6 +1784,7 @@ async function openAppWithTools(
   others: ReadonlyArray<FakeThread> = [],
   /** In groups, as most of these tests are about those. */
   toolsOpen: ClientSettings["updatePageClick"] = "tab",
+  environment?: Parameters<typeof installFakeEnvironment>[1],
 ) {
   await using stack = new AsyncDisposableStack();
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
@@ -1815,6 +1817,7 @@ async function openAppWithTools(
       serverBrowser: true,
       acceptCommands: true,
       repositoryIdentity: REPOSITORY_IDENTITY,
+      ...environment,
     }),
   );
   stack.use(
@@ -2013,7 +2016,10 @@ function appStyles(): Disposable {
 }
 
 /** The app on a chat whose message links a file, sized so clicks reach every group. */
-async function openChatWithFileLink(toolsOpen: ClientSettings["updatePageClick"] = "tab") {
+async function openChatWithFileLink(
+  toolsOpen: ClientSettings["updatePageClick"] = "tab",
+  environment?: Parameters<typeof installFakeEnvironment>[1],
+) {
   await using stack = new AsyncDisposableStack();
   stack.use(appStyles());
   const history = threadWithHistory("thread-tabs", 1);
@@ -2027,7 +2033,7 @@ async function openChatWithFileLink(toolsOpen: ClientSettings["updatePageClick"]
   };
   const path = `/${ENVIRONMENT_ID}/${thread.id}`;
   // Clicks only reach what the test browser's own window shows.
-  const opened = await openAppWithTools(thread, path, 1120, [], toolsOpen);
+  const opened = await openAppWithTools(thread, path, 1120, [], toolsOpen, environment);
   stack.use(opened.app);
   const link = page.getByRole("link", { name: /tool\.ts/ });
   await vi.waitFor(() => expect(link.query()).not.toBeNull(), FIRST_DRAW);
@@ -2170,6 +2176,67 @@ it("has a Chat tab only while the column covers the chat", async () => {
   await page.viewport(1900, 900);
   await column("tool.ts*", "Diff");
   expect(chat().inert).toBe(false);
+});
+
+it("opens a session's files from its title bar, here or in another program, and says what the machine does", async () => {
+  const readLoad = vi.fn(() =>
+    Effect.succeed({
+      sampledAt: 0,
+      cpuUtilization: 0.9,
+      cpuCount: 8,
+      availableMemoryBytes: 8_000_000_000,
+      totalMemoryBytes: 16_000_000_000,
+    }),
+  );
+  using _load = answerRpc(WS_METHODS.serverGetHostResources, readLoad);
+  const openFolder = vi.fn((_input: unknown) => Effect.undefined);
+  using _open = answerRpc(WS_METHODS.shellOpenInEditor, openFolder);
+  const { app } = await openChatWithFileLink("chat", {
+    availableEditors: ["vscode", "file-manager"],
+    hostPressure: { ...CALM_HOST_PRESSURE, cpu: "severe" },
+  });
+  await using _app = app;
+  await page.viewport(1500, 900);
+  const bar = document.querySelector("[data-chat-header] [data-toolbar-overflow]")!;
+  const buttons = () =>
+    [...bar.querySelectorAll("button")]
+      .filter((button) => button.offsetWidth > 0)
+      .map((button) => button.ariaLabel);
+  await vi.waitFor(
+    () =>
+      expect(buttons()).toEqual([
+        expect.stringContaining("additions"),
+        "Files",
+        "Open folder with",
+        "Machine load",
+        "More actions",
+      ]),
+    FIRST_DRAW,
+  );
+  const files = page.getByRole("button", { name: "Files", exact: true });
+  await userEvent.click(files);
+  await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Files*"]), FIRST_DRAW);
+
+  await userEvent.click(page.getByRole("button", { name: "Open folder with" }));
+  const rows = page.getByRole("menuitem");
+  await vi.waitFor(() =>
+    expect(rows.elements().map((row) => row.textContent)).toEqual(["Files", "VS CodeCtrl+O"]),
+  );
+  await userEvent.click(rows.first());
+  await vi.waitFor(() =>
+    expect(openFolder.mock.lastCall?.[0]).toMatchObject({ editor: "file-manager" }),
+  );
+  // Opening the folder once leaves the shortcut with the editor.
+  await userEvent.keyboard("{Control>}o{/Control}");
+  await vi.waitFor(() => expect(openFolder.mock.lastCall?.[0]).toMatchObject({ editor: "vscode" }));
+
+  expect(readLoad).not.toHaveBeenCalled();
+  const load = page.getByRole("button", { name: "Machine load" });
+  expect(load.element().querySelector("[data-level]")).toHaveAttribute("data-level", "severe");
+  await userEvent.click(load);
+  await expect.element(load).toHaveAccessibleDescription(/CPU: 90%.*Memory: .*Disk: Unavailable/);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(load).not.toHaveAccessibleDescription(/CPU/);
 });
 
 it("shows pull requests as one tab, from the menu and from a link", async () => {

@@ -541,7 +541,7 @@ import { useOpenAgentSideChats } from "./chat/useOpenAgentSideChats";
 import { useThreadDetailsTaskFolder } from "./chat/ThreadDetailsPanel";
 import ProjectScriptsControl, { useProjectScriptEditor } from "./ProjectScriptsControl";
 import { ThreadDetailsContext } from "./chat/ThreadDetailsUsage";
-import { ChatHeaderActions } from "./chat/ChatHeaderActions";
+import { ChatFilesButton, ChatHeaderActions } from "./chat/ChatHeaderActions";
 import { OpenInPicker } from "./chat/OpenInPicker";
 import { DraftsControl } from "./chat/DraftsControl";
 import { OtherUnsentText } from "./chat/OtherUnsentText";
@@ -2248,12 +2248,8 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread &&
     // The shell is there before the messages that lock the workspace.
     (workspaceLocked || activeThreadShell?.latestRun != null);
-  const showsHeaderChanges =
-    vscodeLayout &&
-    !embedded &&
-    activeProject !== null &&
-    !activeProject.isScratch &&
-    folderIsCheckout;
+  const hasProjectFolder = activeProject !== null && !activeProject.isScratch;
+  const showsHeaderChanges = vscodeLayout && !embedded && hasProjectFolder && folderIsCheckout;
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
     isGitRepo ||
@@ -4578,6 +4574,30 @@ export default function ChatView(props: ChatViewProps) {
                         />
                       ) : null
                     }
+                    files={
+                      hasProjectFolder && gitCwd ? (
+                        <ChatFilesButton
+                          folder={gitCwd}
+                          onOpenFiles={addFilesSurfaceStable}
+                          openIn={
+                            showOpenInPicker ? (
+                              <OpenInPicker
+                                compact
+                                displayMode="header"
+                                environmentId={detailsEnvironmentId}
+                                openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                                  keybindings,
+                                  "editor.openFavorite",
+                                )}
+                                availableEditors={availableEditors}
+                                openInCwd={gitCwd}
+                                enableShortcut={openInShortcutEnabled}
+                              />
+                            ) : null
+                          }
+                        />
+                      ) : null
+                    }
                     scripts={
                       // An open editor stays, to say so when another window removes its action.
                       activeProject &&
@@ -4592,22 +4612,6 @@ export default function ChatView(props: ChatViewProps) {
                           onUpdateScript={updateProjectScriptStable}
                           onDeleteScript={deleteProjectScriptStable}
                           editor={headerScriptEditor}
-                        />
-                      ) : null
-                    }
-                    openIn={
-                      showOpenInPicker ? (
-                        <OpenInPicker
-                          compact
-                          displayMode="header"
-                          environmentId={detailsEnvironmentId}
-                          openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
-                            keybindings,
-                            "editor.openFavorite",
-                          )}
-                          availableEditors={availableEditors}
-                          openInCwd={gitCwd}
-                          enableShortcut={openInShortcutEnabled}
                         />
                       ) : null
                     }

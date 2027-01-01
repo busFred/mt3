@@ -734,6 +734,8 @@ export function installFakeEnvironment(
     readonly managedPolicy?: ServerConfig["managedPolicy"];
     /** Keeps the update pages of sessions. */
     readonly sessionUpdates?: boolean;
+    readonly availableEditors?: ServerConfig["availableEditors"];
+    readonly hostPressure?: ServerConfig["hostPressure"];
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
@@ -763,6 +765,8 @@ export function installFakeEnvironment(
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.managedPolicy ? { managedPolicy: options.managedPolicy } : {}),
+    ...(options?.availableEditors ? { availableEditors: options.availableEditors } : {}),
+    ...(options?.hostPressure ? { hostPressure: options.hostPressure } : {}),
   };
   otherSettings =
     options?.otherSettings && makeServerConfig([], false, options.otherSettings).settings;
