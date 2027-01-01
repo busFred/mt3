@@ -1,5 +1,6 @@
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -8,6 +9,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import type { ComposerImageAttachment } from "../../composerDraftStore";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "../../hooks/useSettings";
 import { imageContextReference } from "../../lib/composerContextRecords";
 import {
   ComposerContextActionsContext,
@@ -175,6 +180,30 @@ it.each([
   await markdown().toBe(`the X${label("my button xs")}! here ${label("button")}`);
   await caretKeys("{ArrowRight}", "a ", "{Escape}", "{Backspace}");
   await markdown().toBe(`the X! here ${label("button")}`);
+});
+
+it("opens the comment of a quote from its plain label in the VS Code-like layout", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" });
+  using _settings = { [Symbol.dispose]: () => __resetClientSettingsPersistenceForTests() };
+  const { MessageBox } = setup(`the ${quote()} here`);
+  await using _view = await render(<MessageBox />);
+  const uncommented = page.getByRole("button", { name: /^Add comment to citation, It costs/ });
+  const commented = page.getByRole("button", { name: /^Edit citation comment, It costs/ });
+  const field = page.getByRole("textbox", { name: "Comment on selected text" });
+  await userEvent.dblClick(uncommented);
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard("why{Enter}");
+  await markdown().toBe(`the ${quote("why")} here`);
+  await expect.element(field).not.toBeInTheDocument();
+  // The caret stands behind the label, from where Shift+Tab goes to it.
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await expect.element(commented).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(field).toHaveTextContent("why");
+  await userEvent.keyboard("{Escape}");
+  await undo();
+  await markdown().toBe(`the ${quote()} here`);
+  await expect.element(uncommented).toBeVisible();
 });
 
 it("takes pasted lines as words of a label, and gives an emptied picture its file name", async () => {
