@@ -8,6 +8,7 @@ import {
   ChartNoAxesColumnIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  PanelBottomIcon,
   PanelLeftIcon,
   PinIcon,
   SettingsIcon,
@@ -39,7 +40,7 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { isDrawerTerminalShown } from "../../terminalUiStateStore";
 import { dateTimeFormatOf, formatDayAwareTimestamp } from "../../timestampFormat";
 import { isSidebarUtilityPage } from "../sidebar/mainAppLocation";
-import { TerminalButtonMenu } from "../terminal/TerminalMachineMenu";
+import { DrawerMachinesPopup, useDrawerMachines } from "../terminal/TerminalMachineMenu";
 import { useTerminalBar } from "../terminal/useTerminalBar";
 import { InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
@@ -403,23 +404,63 @@ export function PinListButton() {
   );
 }
 
-/** Shows the terminals at the bottom of the window, or hides them; they run on either way. */
+/**
+ * Lists the machines a new terminal can start on. With no choice between machines it shows or hides
+ * the terminals at the bottom of the window; they run on either way.
+ */
 export function TerminalButton({ along }: { readonly along: Along }) {
   const gt = useGT();
   const { windowId } = useFrameBar();
   const closeMobileSidebar = useCloseMobileSidebar();
   const { barRef, chatRef, state, canStart } = useTerminalBar(windowId);
+  const machines = useDrawerMachines(chatRef);
+  const [isMenuOpen, setMenuOpen] = useState(false);
   const isShown = isDrawerTerminalShown(state);
   const shortcut = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
     "terminal.toggle",
   );
+  const toggle = () => {
+    closeMobileSidebar();
+    setTerminalBarOpen(windowId, !isShown);
+  };
+  if (machines.length > 0) {
+    return (
+      <Menu open={isMenuOpen} onOpenChange={setMenuOpen} modal={false}>
+        <BarButton
+          along={along}
+          label={gt`Terminal`}
+          isActive={isShown}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setMenuOpen(true);
+          }}
+          render={(button) => <MenuTrigger render={button} />}
+        >
+          <SquareTerminalIcon />
+        </BarButton>
+        <DrawerMachinesPopup
+          drawerRef={barRef}
+          chatRef={chatRef}
+          machines={machines}
+          onOpened={closeMobileSidebar}
+          {...popupPlace(along)}
+        >
+          <MenuItem onClick={toggle}>
+            <PanelBottomIcon aria-hidden />
+            {isShown ? <T>Hide the terminals</T> : <T>Show the terminals</T>}
+            {shortcut ? <MenuShortcut>{shortcut}</MenuShortcut> : null}
+          </MenuItem>
+          <MenuSeparator />
+        </DrawerMachinesPopup>
+      </Menu>
+    );
+  }
   const name = isShown ? gt`Hide the terminal` : gt`Show the terminal`;
   const isUsable = canStart || state.terminalIds.length > 0;
-  const button = (openMenu?: (event: MouseEvent<HTMLElement>) => void) => (
+  return (
     <BarButton
       along={along}
-      onContextMenu={openMenu}
       label={
         !isUsable
           ? gt`Terminal: open a chat of a project first`
@@ -430,25 +471,10 @@ export function TerminalButton({ along }: { readonly along: Along }) {
       isActive={isShown}
       aria-pressed={isShown}
       disabled={!isUsable}
-      onClick={() => {
-        closeMobileSidebar();
-        setTerminalBarOpen(windowId, !isShown);
-      }}
+      onClick={toggle}
     >
       <SquareTerminalIcon />
     </BarButton>
-  );
-  return canStart ? (
-    <TerminalButtonMenu
-      drawerRef={barRef}
-      chatRef={chatRef}
-      {...popupPlace(along)}
-      onOpened={closeMobileSidebar}
-    >
-      {button}
-    </TerminalButtonMenu>
-  ) : (
-    button()
   );
 }
 

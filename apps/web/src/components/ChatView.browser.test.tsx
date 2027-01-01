@@ -1975,6 +1975,39 @@ it("keeps the tabs and the composer of a 360px group in reach", async () => {
   });
 });
 
+it("lists the machines for a click on the terminal button, and shows or hides the bar from there", async () => {
+  const { app } = await openChatWithFileLink();
+  await using _app = app;
+  await using _other = await connectMachine(
+    EnvironmentId.make("environment-render-other"),
+    "Other",
+  );
+  using _attach = answerRpc(WS_METHODS.terminalAttach, () => Stream.never);
+  using _open = answerRpc(WS_METHODS.terminalOpen, () => Effect.never);
+  const button = page.getByRole("button", { name: "Terminal", exact: true });
+  const started = page
+    .getByRole("tablist", { name: "Terminals" })
+    .getByRole("tab", { name: "Terminal 1 · Render scenarios" });
+  const show = page.getByRole("menuitem", { name: /^Show the terminals/ });
+  const hide = page.getByRole("menuitem", { name: /^Hide the terminals/ });
+
+  await vi.waitFor(() => expect(button.query()).not.toBeNull(), FIRST_DRAW);
+  await userEvent.click(button);
+  const elsewhere = page.getByRole("menuitem", { name: /same project$/ });
+  await expect.element(elsewhere).toBeVisible();
+  // The click alone shows and starts nothing.
+  expect(started.query()).toBeNull();
+  await userEvent.click(elsewhere);
+  await expect.element(started).toBeVisible();
+
+  await userEvent.click(button);
+  await userEvent.click(hide);
+  await vi.waitFor(() => expect(started.query()).toBeNull());
+  await userEvent.click(button, { button: "right" });
+  await userEvent.click(show);
+  await expect.element(started).toBeVisible();
+});
+
 it("keeps a terminal on another machine, which belongs to no chat, as a tab until it is closed", async () => {
   const other = EnvironmentId.make("environment-render-other");
   const { app, editor, path, threadRef } = await openChatWithFileLink();

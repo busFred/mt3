@@ -75,13 +75,17 @@ export function DrawerMachinesPopup({
   chatRef,
   machines,
   onOpened,
+  children,
   ...place
 }: DrawerPlace & {
+  /** Lines above the machines. */
+  readonly children?: ReactNode;
   readonly machines: ReadonlyArray<TerminalMachine>;
   readonly onOpened?: (() => void) | undefined;
 } & Pick<Parameters<typeof MenuPopup>[0], "anchor" | "side" | "align">) {
   return (
     <MenuPopup {...place} className="max-w-md">
+      {children}
       <MenuGroup>
         <MenuGroupLabel>
           <T>New terminal on</T>
@@ -106,7 +110,7 @@ export function TerminalButtonMenu({
   readonly children: (
     openMenu: ((event: MouseEvent<HTMLElement>) => void) | undefined,
   ) => ReactNode;
-} & Omit<Parameters<typeof DrawerMachinesPopup>[0], "machines" | "anchor">) {
+} & Omit<Parameters<typeof DrawerMachinesPopup>[0], "machines" | "anchor" | "children">) {
   const machines = useDrawerMachines(popup.chatRef);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (

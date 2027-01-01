@@ -370,12 +370,14 @@ vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'pull requests 
 chat: the chat's machine first, then the others with the folder each starts in, those not connected listed
 but off, and last the terminal bar. A click on Terminal, or T, still opens one in the chat's folder. The tab names
 the machine. No thread is made for it, on any server. Such a terminal can also stand in the terminal bar: from
-the arrow beside "+" there, a right-click on the terminal button, or dropped on it. With one machine connected
-there is no arrow. Expect passing tests:
+the arrow beside "+" there, a click on the terminal button (owner, 2027-01-01: "open the menu when i click the
+terminal icon, instead of having to go through right click"), or dropped on it. The button's menu shows and hides
+the bar in its first line. With one machine connected there is no arrow, and the button shows and hides the bar. Expect passing tests:
 
 ```bash
 vp test run apps/web/src/components/terminal/terminalMachines.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'keeps a terminal on another machine'
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'click on the terminal button'
 ```
 
 <!-- list: Terminal | Each window has one terminal bar, which stays when you change tabs -->
@@ -1731,8 +1733,8 @@ its right, apart from its other button, and "Dismiss all" is at the top. Dismiss
 puts in the footer go into the bell, never into the row. The banner of an offline machine over the message
 box can be closed in this layout. The bell stays a bell while an update runs (owner, 2026-12-29: "there is already update in the
 settings menu, so i would drop the update button there"); its list and the gear's menu say how far it is.
-Only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button shows and hides the window's terminal
-bar; its shells run on. Expect passing tests and one line each:
+Only a failed one, or a restart that can be put off, stands in words in the row (owner 2026-12-23: no text for a running one). The terminal button opens a
+menu with the machines, and shows and hides the window's terminal bar; its shells run on. Expect passing tests and one line each:
 
 ```bash
 vp test run apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx -t 'bar below the session list'
