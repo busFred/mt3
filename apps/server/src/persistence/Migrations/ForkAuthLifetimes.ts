@@ -22,7 +22,6 @@ const missingParts = Effect.gen(function* () {
     readonly sessionUpdates: number;
     readonly sessionUpdateVersions: number;
     readonly archivedUpdates: number;
-    readonly groupPins: number;
   }>`
     SELECT
       (SELECT COUNT(*) FROM pragma_table_info('auth_pairing_links')
@@ -50,9 +49,7 @@ const missingParts = Effect.gen(function* () {
       (SELECT COUNT(*) FROM sqlite_master
         WHERE type = 'table' AND name = 'session_update_versions') AS "sessionUpdateVersions",
       (SELECT COUNT(*) FROM pragma_table_info('session_updates')
-        WHERE name = 'archived_at') AS "archivedUpdates",
-      (SELECT COUNT(*) FROM sqlite_master
-        WHERE type = 'table' AND name = 'group_pins_moved') AS "groupPins"
+        WHERE name = 'archived_at') AS "archivedUpdates"
   `;
   return {
     pairingLifetime: row?.pairingLifetime === 0,
@@ -68,7 +65,6 @@ const missingParts = Effect.gen(function* () {
     sessionUpdates: row?.sessionUpdates === 0,
     sessionUpdateVersions: row?.sessionUpdateVersions === 0,
     archivedUpdates: row?.archivedUpdates === 0,
-    groupPins: row?.groupPins === 0,
   };
 });
 
@@ -87,8 +83,7 @@ export const forkSchemaPending = missingParts.pipe(
       missing.sessionPins ||
       missing.sessionUpdates ||
       missing.sessionUpdateVersions ||
-      missing.archivedUpdates ||
-      missing.groupPins,
+      missing.archivedUpdates,
   ),
 );
 
@@ -201,35 +196,6 @@ export const applyForkSchema = Effect.gen(function* () {
         text TEXT NOT NULL,
         PRIMARY KEY (update_id, section_id, revision)
       )
-    `;
-  }
-  // A group was pinned through its sessions, at the smallest of their keys. Once, each member gets that
-  // pin as the group's own. The empty table marks it as done. Dated as the pin was, it loses against a
-  // change made on a machine that had this update before.
-  if (missing.groupPins) {
-    yield* sql`CREATE TABLE group_pins_moved (moved_at TEXT)`;
-    yield* sql`
-      WITH pins AS (
-        SELECT
-          json_extract(payload_json, '$.group.id') AS group_id,
-          MIN(json_extract(payload_json, '$.pinOrderKey')) AS order_key,
-          json_extract(payload_json, '$.pinnedAt') AS pinned_at
-        FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL AND archived_at IS NULL AND json_valid(payload_json)
-          AND json_extract(payload_json, '$.group.id') IS NOT NULL
-          AND json_extract(payload_json, '$.pinnedAt') IS NOT NULL
-          AND json_extract(payload_json, '$.pinOrderKey') IS NOT NULL
-        GROUP BY 1
-      )
-      UPDATE orchestration_v2_projection_threads
-      SET payload_json = json_set(
-        payload_json,
-        '$.group.pin',
-        json_object('at', pins.pinned_at, 'by', 'stored', 'orderKey', pins.order_key)
-      )
-      FROM pins
-      WHERE deleted_at IS NULL AND json_valid(payload_json)
-        AND json_extract(payload_json, '$.group.id') = pins.group_id
     `;
   }
   // The invite's pairing code lives in the secret store under `secret_name`.

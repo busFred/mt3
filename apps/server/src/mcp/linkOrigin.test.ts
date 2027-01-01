@@ -56,6 +56,7 @@ import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import { MAIN_WINDOW, readGroupPins } from "@t3tools/shared/groupPins";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -81,7 +82,7 @@ const makeTestLayer = () => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-link-origin-" }).pipe(
     Layer.provide(NodeServices.layer),
   );
-  const layerSettings = ServerSettings.layerTest();
+  const layerSettings = ServerSettings.layerTest({ threadGroupsEnabled: true });
   const layerEnvironment = Layer.succeed(
     ServerEnvironment.ServerEnvironment,
     ServerEnvironment.ServerEnvironment.of({
@@ -101,7 +102,7 @@ const makeTestLayer = () => {
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "link-origin" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false, threadGroupsEnabled: true },
+    { databaseLayer: layerDatabase, runEffectWorker: false, layerSettings },
   );
   const layerOrchestration = ThreadManagement.layer.pipe(
     Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
@@ -557,7 +558,10 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.equal(yield* groupOf(ungrouped), null);
       assert.equal(yield* groupOf(parent), null);
       let commands = 0;
-      const setGroup = (threadId: ThreadId, group: ThreadGroup | null) =>
+      const setGroup = (
+        threadId: ThreadId,
+        group: { readonly id: string; readonly name: string } | null,
+      ) =>
         orchestrator.dispatch({
           type: "thread.group.set",
           commandId: CommandId.make(`groups-test:${commands++}`),
@@ -594,15 +598,6 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       });
       assert.deepEqual(yield* groupOf(parent), { id: moved.id, name: "Shipped", icon });
 
-      // Where the group is pinned is not for agents: they neither see nor lose it.
-      const pin = { at: "2026-01-01T00:00:00.000Z", by: "x", orderKey: "m" };
-      yield* setGroup(parent, { id: moved.id, name: "Shipped", icon, pin });
-      yield* call(agent(true), "t3_thread_group", { action: "group", group: moved });
-      assert.deepEqual(yield* groupOf(parent), { ...moved, icon, pin });
-      assert.deepEqual((yield* listed(agent(true))).group, { ...moved, icon });
-      const tool = (yield* offered(agent(true))).find(({ name }) => name === "t3_thread_group");
-      assert.notInclude(JSON.stringify(tool), "orderKey");
-
       // An ungrouped parent joins a new group with its next launch. Earlier ones stay put.
       yield* setGroup(parent, null);
       yield* setGroup(first, group);
@@ -625,6 +620,22 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.deepEqual(yield* Effect.forEach(raced, groupOf), [shared, shared]);
       assert.deepEqual(yield* groupOf(later), fresh);
 
+      // A new group stands where its pinned session did.
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const placeOf = Effect.fnUntraced(function* (threadId: ThreadId) {
+        const { everywhere } = yield* settings.getSettings;
+        return readGroupPins(everywhere, MAIN_WINDOW).get((yield* groupOf(threadId))?.id ?? "");
+      });
+      assert.equal(yield* placeOf(parent), undefined);
+      yield* setGroup(parent, null);
+      yield* orchestrator.dispatch({
+        type: "thread.pin",
+        commandId: CommandId.make("pin:groups-parent"),
+        threadId: parent,
+        orderKey: "k",
+      });
+      const launched = yield* launch(agent(true), "Worker of a pinned session");
+      assert.equal(yield* placeOf(launched), "k");
       // A linked launch runs its group step once per launched thread, so its retry changes nothing.
       const threads = yield* ThreadManagement.ThreadManagementService;
       let joins = 0;

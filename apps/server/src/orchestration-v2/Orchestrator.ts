@@ -123,7 +123,6 @@ import { queuedSendAuthor } from "@t3tools/shared/queuedSendTogether";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
-import { newestGroupPin } from "@t3tools/shared/pinOrderKey";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import {
   citationCommentAuthorOf,
@@ -337,7 +336,7 @@ import {
   isForkableSourceRunStatus,
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
-import { canShareGroup, newGroupFor } from "./threadGroups.ts";
+import { canShareGroup, startGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
@@ -2670,23 +2669,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: thread.id, cause })),
     );
 
-  /** The group with the newest pin that it or a member on this machine carries. */
-  const withNewestPin = Effect.fn("Orchestrator.withNewestPin")(function* (
-    group: ThreadGroup,
-    own?: ThreadGroup | null,
-  ) {
-    const { threads } = yield* projectionStore.getShellSnapshot({
-      location: "active",
-      groupId: group.id,
-    });
-    const pin = newestGroupPin([
-      group,
-      own?.id === group.id ? own : undefined,
-      ...threads.map((member) => member.group),
-    ]);
-    return pin === undefined ? group : { ...group, pin };
-  });
-
   /**
    * A fork the user sees as its own thread stays with its source's group, and an ungrouped source
    * joins a new one with it. A fork of a thread listed under another does not: that thread's group
@@ -2700,8 +2682,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !(yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
     )
       return {};
-    if (source.group != null) return { group: yield* withNewestPin(source.group) };
-    const madeGroup = newGroupFor(source);
+    if (source.group != null) return { group: source.group };
+    const madeGroup = yield* startGroupFor(source, serverSettings);
     return { group: madeGroup, madeGroup };
   });
 
@@ -6094,7 +6076,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const group =
       command.group !== undefined &&
       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
-        ? yield* withNewestPin(command.group).pipe(mapDispatchError(command))
+        ? command.group
         : undefined;
     const thread: OrchestrationV2AppThread = {
       createdBy: command.createdBy,
@@ -6626,19 +6608,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "Group monograms must contain at most two characters.",
         });
       }
-      if (command.group !== null) {
-        const group = yield* withNewestPin(command.group, thread.group).pipe(
-          mapDispatchError(command),
-        );
-        command = { ...command, group };
-      }
-      const pin = command.group?.pin;
-      if (
-        sameThreadGroup(command.group, thread.group) &&
-        pin?.at === thread.group?.pin?.at &&
-        pin?.by === thread.group?.pin?.by
-      )
-        return;
+      if (sameThreadGroup(command.group, thread.group)) return;
     }
     if (
       command.type === "thread.metadata.update" &&
@@ -8629,7 +8599,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { group, madeGroup } =
       command.sideChat === true || sourceDeleted
         ? {}
-        : yield* groupForFork(sourceProjection.thread).pipe(mapDispatchError(command));
+        : yield* groupForFork(sourceProjection.thread);
     const { targetThread, transfer } = yield* threadForkService
       .plan({
         sourceProjection,
@@ -8722,9 +8692,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? null
           : yield* findThread(thread.lineage.parentThreadId);
       const { group, madeGroup } =
-        parent === null || parent.deletedAt !== null
-          ? {}
-          : yield* groupForFork(parent).pipe(mapDispatchError(command));
+        parent === null || parent.deletedAt !== null ? {} : yield* groupForFork(parent);
       const now = yield* DateTime.now;
       const { sideChat: _sideChat, ...lineage } = thread.lineage;
       const emitEvent = emit(events, command);

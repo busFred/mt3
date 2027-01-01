@@ -1,6 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { readGroupPins } from "@t3tools/shared/groupPins";
+import { changeWorkspace } from "@t3tools/shared/workspaces";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ServerSettings from "../src/serverSettings.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
   const story = Story.make({ name: "thread-fork", threadGroupsEnabled: true });
@@ -33,6 +40,45 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
       );
     },
   );
+
+  it.effect("keeps a pinned session's place for the group its fork makes", () => {
+    const source = Thread.ref("pinned-fork-source");
+    return Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const everywhere = changeWorkspace(
+        changeWorkspace({}, "one", { kind: "name", name: "One" }, 0),
+        "one",
+        { kind: "pin", item: `desk/${source}`, orderKey: "k" },
+        0,
+      );
+      yield* settings.updateSettings({ everywhere });
+      let group: ThreadGroup | null | undefined;
+      const layerSettings = Layer.succeed(ServerSettings.ServerSettingsService, settings);
+      yield* Story.make({ name: "pinned-fork", layerSettings })(
+        Story.runningTurn(source, "start"),
+        Story.emit(Provider.turnCompleted(source)),
+        Story.when(Thread.fork(source, Thread.ref("pinned-fork"))),
+        Story.projection(source, ({ thread }) => {
+          group = thread.group;
+        }),
+      );
+      const pins = readGroupPins((yield* settings.getSettings).everywhere, "one");
+      assert.deepEqual([...pins], [[group?.id, "k"]]);
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({
+          threadGroupsEnabled: true,
+          remindUnaskedQuestions: false,
+          providerInstances: {
+            [ProviderInstanceId.make("codex")]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+            },
+          },
+        }),
+      ),
+    );
+  });
 
   it.effect(
     "continues a portable fork with source history when the provider cannot fork natively",
