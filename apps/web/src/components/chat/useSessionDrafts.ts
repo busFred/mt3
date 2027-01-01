@@ -577,12 +577,25 @@ export function useSessionDrafts(input: {
         },
       }),
     );
-    // The list can show it a moment longer than the answer takes.
-    if (moved._tag === "Success" && moved.value.isOffTheList) return;
-    appAtomRegistry.update(
-      openingDraftsAtom,
-      (ids) => new Set([...ids].filter((opening) => opening !== id)),
-    );
+    const showReason = () =>
+      appAtomRegistry.update(
+        openingDraftsAtom,
+        (ids) => new Set([...ids].filter((opening) => opening !== id)),
+      );
+    if (moved._tag === "Success" && moved.value.isOffTheList) {
+      // The list can show it a moment longer than the answer takes.
+      const live = sessionDraftEnvironment.live({ environmentId, input: { threadId } });
+      const showOnceGone = () => {
+        const list = AsyncResult.getOrElse(appAtomRegistry.get(live), () => null);
+        if (list === null || list.drafts.some((listed) => listed.id === id)) return;
+        stop();
+        showReason();
+      };
+      const stop = appAtomRegistry.subscribe(live, showOnceGone);
+      showOnceGone();
+      return;
+    }
+    showReason();
     if (moved._tag === "Success") return;
     toastManager.add({
       type: "error",
