@@ -64,6 +64,7 @@ import {
   useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -136,6 +137,8 @@ import {
   selectionInOneCodeBlock,
 } from "@t3tools/client-runtime/composer-editor/code-block";
 import {
+  citationCommentChanges,
+  commentOnCitation,
   draftPictureMoves,
   type DraftPictureMove,
   moveDraftPictures,
@@ -195,6 +198,7 @@ import { FileTagChipContent } from "./chat/FileTagChip";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import type { AssistantCitationSpeechTarget } from "./chat/AssistantCitationCommentEditor";
+import type { CitationCommentControls } from "./chat/CitationCommentPopover";
 import { CitationCommentField } from "./chat/CitationCommentField";
 import { HiddenThreadContext } from "./chat/backgroundThread";
 import {
@@ -343,6 +347,8 @@ export interface ComposerPromptEditorProps {
   onCitationSubmitAndSend?: () => boolean;
   /** Saves unsaved citation text into draftKey's replacedValue when a rewrite or draft switch replaces the document. */
   onCitationDraftSave?: (replacedValue: string, savedValue: string, draftKey: string) => void;
+  /** The comments on cited files and update pages, which stand in the draft beside the text. */
+  citationComments?: CitationComments | undefined;
   /** Stored draft accessors so citation-comment dictation survives switching threads. */
   citationVoiceDraft?: ComposerCitationVoiceDraft | undefined;
   onPaste: (
@@ -352,12 +358,19 @@ export interface ComposerPromptEditorProps {
   editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
 }
 
+export interface CitationComments {
+  /** Null once the citation is gone. */
+  readonly read: (contextId: string) => string | null;
+  readonly save: (contextId: string, comment: string) => void;
+}
+
 export type ComposerCitationCommentRequest = {
   previousValue: string;
   value: string;
   citationStart: number;
   sourceAnchor: AssistantCitationSourceAnchor;
   insertedSpaces: CitationInsertedSpaces;
+  onKept?: (() => void) | undefined;
 };
 
 type ComposerCitationVoiceDraft = {
@@ -374,19 +387,22 @@ type OpenCitationComment = {
   key: string;
   sourceAnchor?: AssistantCitationSourceAnchor;
   removeOnCancel?: CitationInsertedSpaces;
+  onKept?: (() => void) | undefined;
   voiceIdentity?: AssistantCitationOccurrence | undefined;
 };
 
 const ComposerCitationCommentContext = createContext<{
   draftKey: string;
   citationVoiceDraft?: ComposerCitationVoiceDraft | undefined;
+  citationComments?: CitationComments | undefined;
   openComment: OpenCitationComment | null;
   onOpenChange: (
     citeKey: string,
     open: boolean,
     voiceIdentity?: AssistantCitationOccurrence | undefined,
   ) => void;
-  onDraftChange: (citeKey: string, comment: string) => void;
+  /** `save` keeps a comment that is not part of the text. */
+  onDraftChange: (citeKey: string, comment: string, save?: (comment: string) => void) => void;
   onSubmitAndSend: () => boolean;
 }>({
   draftKey: "",
@@ -406,6 +422,31 @@ function resolveCitationVoiceIdentityAtRun(
   return (
     findAssistantCitationOccurrence(map.value, run.mdStart + run.openLen, citation) ?? undefined
   );
+}
+
+/** The box that a new citation asked for, once its label stands in the text. */
+function requestedComment(
+  doc: ProseMirrorNode,
+  map: RichDocMap,
+  { citationStart, sourceAnchor, insertedSpaces, onKept }: ComposerCitationCommentRequest,
+): OpenCitationComment | null {
+  const target = map.runs.find((run) => run.kind === "token" && run.mdStart === citationStart);
+  const node = target && doc.nodeAt(target.pmPos);
+  if (!node) return null;
+  const { citeKey, citation, contextId } = node.attrs as {
+    citeKey?: string;
+    citation?: AssistantCitation;
+    contextId?: string;
+  };
+  const key = citeKey ?? contextId;
+  if (!key) return null;
+  return {
+    key,
+    sourceAnchor,
+    removeOnCancel: insertedSpaces,
+    onKept,
+    voiceIdentity: resolveCitationVoiceIdentityAtRun(map, target, citation),
+  };
 }
 
 function resolveAssistantCitationOccurrence(
@@ -760,7 +801,7 @@ const ComposerCitationExtension = Node.create({
             mousedown: (_view, event) =>
               event.target instanceof Element &&
               event.target.closest(
-                "[data-composer-citation-chip] :is(a[href], [data-citation-comment-trigger])",
+                "[data-composer-citation-chip] a[href], [data-citation-comment-trigger]",
               ) !== null,
           },
         },
@@ -791,12 +832,94 @@ function formattedCommentWords(comment: string): string | null {
   return blocks.map(wordsOf).join(" ").replace(/\s+/g, " ").trim();
 }
 
+/** What every label with a comment does: where its box opens, and where the cursor goes after it. */
+function useLabelCommentBox(
+  /** The first one is the label's own. A new citation is asked for by what it holds. */
+  keys: readonly [string, ...string[]],
+  editor: TiptapEditor,
+  getPos: () => number | undefined,
+) {
+  const { openComment, onOpenChange, onSubmitAndSend } = use(ComposerCitationCommentContext);
+  const target = openComment && keys.includes(openComment.key) ? openComment : null;
+  const sentRef = useRef(false);
+  const nodePos = () => getPos() ?? null;
+
+  const removeOnCancel = target?.removeOnCancel;
+  const onRemove = () => {
+    if (!removeOnCancel) return;
+    const pos = nodePos();
+    if (pos === null) return;
+    const { doc } = editor.state;
+    const current = doc.nodeAt(pos);
+    if (!current) return;
+    const end = pos + current.nodeSize;
+    const from = removeOnCancel.before && doc.textBetween(pos - 1, pos) === " " ? pos - 1 : pos;
+    const to = removeOnCancel.after && doc.textBetween(end, end + 1) === " " ? end + 1 : end;
+    // A read-only composer (dictation) can still receive a new citation, so Cancel must undo it.
+    editor.commands.deleteRange({ from, to });
+    // Or the box would open by itself when undo brings the quote back.
+    onOpenChange(target.key, false);
+    if (editor.isEditable) editor.view.focus();
+  };
+
+  const onRestoreFocus = () => {
+    const sent = sentRef.current;
+    sentRef.current = false;
+    if (!editor.isEditable) return;
+    const pos = nodePos();
+    const current = pos === null ? null : editor.state.doc.nodeAt(pos);
+    if (pos === null || !current?.isAtom) {
+      if (sent) editor.view.focus();
+      return;
+    }
+    // Tiptap's own focus command waits a frame, and the keys until then would be lost.
+    editor.view.focus();
+    const { tr } = editor.state;
+    tr.setSelection(TextSelection.create(tr.doc, caretBehindChip(tr.doc, pos)));
+    // The send's controlled rewrite may still be pending; emitting this caret move would restore the old prompt.
+    editor.view.dispatch(tr.setMeta(SILENT_SELECTION_META, sent));
+    revealCaretOnceDrawn(editor);
+  };
+
+  return {
+    target,
+    nodePos,
+    send: () => {
+      sentRef.current = onSubmitAndSend();
+      return true;
+    },
+    controls: {
+      Field: CitationCommentField,
+      open: target !== null,
+      sourceAnchor: target?.sourceAnchor,
+      ...(removeOnCancel ? { onCancel: onRemove } : {}),
+      onRestoreFocus,
+    },
+    onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (
+        !editor.isEditable ||
+        event.key !== "Tab" ||
+        event.shiftKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        !(event.target instanceof HTMLElement) ||
+        event.target.dataset.citationCommentTrigger === undefined
+      ) {
+        return;
+      }
+      event.preventDefault();
+      onRestoreFocus();
+    },
+  };
+}
+
 function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
   const commentContext = use(ComposerCitationCommentContext);
   const citation = node.attrs.citation as AssistantCitation;
   const citeKey = node.attrs.citeKey as string;
-  const commentTarget =
-    commentContext.openComment?.key === citeKey ? commentContext.openComment : null;
+  const box = useLabelCommentBox([citeKey], editor, getPos);
+  const { target: commentTarget, nodePos } = box;
   const citationVoiceDraft = commentContext.citationVoiceDraft;
   const voiceIdentity = commentTarget?.voiceIdentity;
   const speechTarget: AssistantCitationSpeechTarget | undefined =
@@ -840,11 +963,6 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
         }
       : undefined;
 
-  const nodePos = () => {
-    const pos = typeof getPos === "function" ? getPos() : null;
-    return typeof pos === "number" ? pos : null;
-  };
-
   const onSaveComment = (comment: string, pictureIds: ReadonlyArray<string>): boolean => {
     if (!editor.isEditable) return false;
     const pos = nodePos();
@@ -873,44 +991,6 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     return true;
   };
 
-  const removeOnCancel = commentTarget?.removeOnCancel;
-  const onRemove = () => {
-    if (!removeOnCancel) return;
-    const pos = nodePos();
-    if (pos === null) return;
-    const { doc } = editor.state;
-    const current = doc.nodeAt(pos);
-    if (!current) return;
-    const end = pos + current.nodeSize;
-    const from = removeOnCancel.before && doc.textBetween(pos - 1, pos) === " " ? pos - 1 : pos;
-    const to = removeOnCancel.after && doc.textBetween(end, end + 1) === " " ? end + 1 : end;
-    // A read-only composer (dictation) can still receive a new citation, so Cancel must undo it.
-    editor.commands.deleteRange({ from, to });
-    // Or the box would open by itself when undo brings the quote back.
-    commentContext.onOpenChange(citeKey, false);
-    if (editor.isEditable) editor.view.focus();
-  };
-
-  const sentRef = useRef(false);
-  const onRestoreFocus = () => {
-    const sent = sentRef.current;
-    sentRef.current = false;
-    if (!editor.isEditable) return;
-    const pos = nodePos();
-    const current = pos === null ? null : editor.state.doc.nodeAt(pos);
-    if (pos === null || current?.type.name !== "composer-citation") {
-      if (sent) editor.view.focus();
-      return;
-    }
-    // Tiptap's own focus command waits a frame, and the keys until then would be lost.
-    editor.view.focus();
-    const { tr } = editor.state;
-    tr.setSelection(TextSelection.create(tr.doc, caretBehindChip(tr.doc, pos)));
-    // The send's controlled rewrite may still be pending; emitting this caret move would restore the old prompt.
-    editor.view.dispatch(tr.setMeta(SILENT_SELECTION_META, sent));
-    revealCaretOnceDrawn(editor);
-  };
-
   return (
     <NodeViewWrapper
       as="span"
@@ -918,22 +998,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
       contentEditable={false}
       spellCheck={false}
       data-composer-citation-chip="true"
-      onKeyDown={(event: ReactKeyboardEvent<HTMLElement>) => {
-        if (
-          !editor.isEditable ||
-          event.key !== "Tab" ||
-          event.shiftKey ||
-          event.altKey ||
-          event.metaKey ||
-          event.ctrlKey ||
-          !(event.target instanceof HTMLElement) ||
-          event.target.dataset.citationCommentTrigger === undefined
-        ) {
-          return;
-        }
-        event.preventDefault();
-        onRestoreFocus();
-      }}
+      onKeyDown={box.onKeyDown}
     >
       <AssistantCitationChip
         citation={citation}
@@ -945,9 +1010,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
           }),
         }}
         commentEditor={{
-          Field: CitationCommentField,
-          open: commentTarget !== null,
-          sourceAnchor: commentTarget?.sourceAnchor,
+          ...box.controls,
           speechTarget,
           onOpenChange: (open) => {
             if (open && !editor.isEditable) return;
@@ -957,15 +1020,10 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
               open ? resolveAssistantCitationOccurrence(editor.state.doc, citeKey) : undefined,
             );
           },
-          ...(removeOnCancel ? { onCancel: onRemove } : {}),
           onSave: onSaveComment,
           onDraftChange: (comment) => commentContext.onDraftChange(citeKey, comment),
-          onSaveAndSend: (comment, newPictures) => {
-            if (!onSaveComment(comment, newPictures)) return false;
-            sentRef.current = commentContext.onSubmitAndSend();
-            return true;
-          },
-          onRestoreFocus,
+          onSaveAndSend: (comment, newPictures) =>
+            onSaveComment(comment, newPictures) && box.send(),
         }}
       />
     </NodeViewWrapper>
@@ -1018,6 +1076,75 @@ const labelledContextReference = (attrs: ComposerContextReference, words: string
   return { ...attrs, label, source: formatInlineContextReference({ ...attrs, label }) };
 };
 
+/** The box for the comment on cited words of a file or an update page. */
+function useCitationRecordComment({
+  contextId,
+  savedComment,
+  editor,
+  getPos,
+}: {
+  contextId: string;
+  savedComment: string;
+  editor: TiptapEditor;
+  getPos: () => number | undefined;
+}) {
+  const { draftKey, citationVoiceDraft, citationComments, onOpenChange, onDraftChange } = use(
+    ComposerCitationCommentContext,
+  );
+  // The same citation can stand in the text twice, and only the clicked one opens.
+  const ownKey = useId();
+  const box = useLabelCommentBox([ownKey, contextId], editor, getPos);
+  const key = box.target?.key ?? ownKey;
+  const onSave = (comment: string, pictureIds: ReadonlyArray<string>) => {
+    if (!editor.isEditable) return false;
+    const after = comment.trim();
+    const isSame = after === savedComment;
+    const tr = commentOnCitation(editor.state.tr, { contextId, before: savedComment, after });
+    // Only the files of an answer join without words.
+    moveDraftPictures(tr, {
+      pictureIds: isSame ? pictureIds.filter((id) => id.startsWith("file_")) : pictureIds,
+      joins: true,
+    });
+    if (tr.docChanged) editor.view.dispatch(tr);
+    return true;
+  };
+  const controls: CitationCommentControls | undefined = citationComments && {
+    ...box.controls,
+    speechTarget: {
+      ownerKey: JSON.stringify(["citation", citationVoiceDraft?.ownerScope ?? draftKey, contextId]),
+      label: citationVoiceDraft?.label,
+      persistentDraft: citationVoiceDraft && {
+        readStoredText: () => citationComments.read(contextId),
+        commitStoredText: (text) => {
+          if (text.trim().length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH)
+            throw new Error("Citation comment exceeds maximum length.");
+          citationComments.save(contextId, text);
+        },
+        open: citationVoiceDraft.open,
+      },
+    },
+    onOpenChange: (open) => {
+      if (open && !editor.isEditable) return;
+      onOpenChange(key, open);
+      if (!open) box.target?.onKept?.();
+    },
+    onSave,
+    onDraftChange: (comment) =>
+      onDraftChange(key, comment, (left) => {
+        if (left.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH)
+          citationComments.save(contextId, left);
+      }),
+    onSaveAndSend: (comment, pictureIds) => onSave(comment, pictureIds) && box.send(),
+  };
+  return {
+    chip: controls && {
+      controls,
+      words: formattedCommentWords(savedComment) ?? savedComment.replace(/\s+/g, " "),
+    },
+    onKeyDown: box.onKeyDown,
+  };
+}
+
 function ComposerContextReferenceNodeView({
   node,
   editor,
@@ -1028,6 +1155,13 @@ function ComposerContextReferenceNodeView({
   const { retirePicture } = use(ComposerContextActionsContext);
   const records = use(ComposerContextRecordsContext);
   const attrs = node.attrs as ComposerContextReference;
+  const record = records.get(attrs.contextId);
+  const comment = useCitationRecordComment({
+    contextId: attrs.contextId,
+    savedComment: record?.kind === "review-comment" ? record.record.text : "",
+    editor,
+    getPos,
+  });
   const edits: ComposerLabelEdits = {
     editable: () => editor.isEditable,
     inPlace: labelWordsEdits(editor, getPos, (current, words) => {
@@ -1094,6 +1228,7 @@ function ComposerContextReferenceNodeView({
       className={CHIP_NODE_SELECTION_CLASS_NAME}
       data-context-id={attrs.contextId}
       onKeyDown={(event: ReactKeyboardEvent<HTMLElement>) => {
+        comment.onKeyDown(event);
         // Paste and drop still add chips while dictation makes the editor read-only; a focused chip removes itself.
         if (
           editor.isEditable ||
@@ -1112,6 +1247,7 @@ function ComposerContextReferenceNodeView({
       <ComposerContextReferenceChip
         onRemove={deleteNode}
         edits={edits}
+        comment={comment.chip}
         kind={(node.attrs.kind as string) ?? ""}
         contextId={(node.attrs.contextId as string) ?? ""}
         label={(node.attrs.label as string) ?? ""}
@@ -1725,6 +1861,7 @@ function ComposerPromptEditorTiptapInner(
     onCitationSubmitAndSend,
     onCitationDraftSave,
     citationVoiceDraft,
+    citationComments,
     onPaste,
     editorRef,
     restoreFocusRef,
@@ -1740,6 +1877,7 @@ function ComposerPromptEditorTiptapInner(
   const readCallbacks = useStableCallback(() => ({
     readUnnamedPictures,
     onMovePictures,
+    citationComments,
     onChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
@@ -1780,7 +1918,11 @@ function ComposerPromptEditorTiptapInner(
   const finishCompositionWait = useRef<(() => void) | null>(null);
   const citationRequestRef = useRef<ComposerCitationCommentRequest | null>(null);
   const [openCitation, setOpenCitation] = useState<OpenCitationComment | null>(null);
-  const citationDraftRef = useRef<{ key: string; comment: string } | null>(null);
+  const citationDraftRef = useRef<{
+    key: string;
+    comment: string;
+    save?: ((comment: string) => void) | undefined;
+  } | null>(null);
   const [isEmpty, setIsEmpty] = useState(value.length === 0);
   const draftKey = props.answeringQuestion
     ? questionAnswerKey(props.draftKey ?? "")
@@ -1798,6 +1940,7 @@ function ComposerPromptEditorTiptapInner(
   const citationCommentActions = {
     draftKey,
     citationVoiceDraft,
+    citationComments,
     openComment: openCitation,
     onOpenChange: (
       nodeKey: string,
@@ -1813,8 +1956,8 @@ function ComposerPromptEditorTiptapInner(
         return current?.key === nodeKey ? null : current;
       });
     },
-    onDraftChange: (nodeKey: string, comment: string) => {
-      citationDraftRef.current = { key: nodeKey, comment };
+    onDraftChange: (nodeKey: string, comment: string, save?: (comment: string) => void) => {
+      citationDraftRef.current = { key: nodeKey, comment, save };
     },
     onSubmitAndSend: onCitationSubmitAndSend ?? (() => false),
   };
@@ -2356,7 +2499,7 @@ function ComposerPromptEditorTiptapInner(
                 ? view.state.doc.resolve($from.pos - 1)
                 : $from;
             const citation = $citationEnd.nodeBefore;
-            if (citation?.type.name === "composer-citation") {
+            if (citation?.isAtom) {
               const chip = view.nodeDOM($citationEnd.pos - citation.nodeSize);
               const commentButton =
                 chip instanceof HTMLElement
@@ -2590,6 +2733,8 @@ function ComposerPromptEditorTiptapInner(
       },
       onTransaction: ({ transaction }) => {
         for (const move of draftPictureMoves(transaction)) readCallbacks().onMovePictures?.(move);
+        for (const { contextId, after } of citationCommentChanges(transaction))
+          readCallbacks().citationComments?.save(contextId, after);
       },
       onUpdate: ({ editor: updated, transaction }) => {
         // Undo can restore a chip for a skill or model the environment no longer offers.
@@ -2714,6 +2859,7 @@ function ComposerPromptEditorTiptapInner(
     ): EditorState => {
       const draft = citationDraftRef.current;
       citationDraftRef.current = null;
+      draft?.save?.(draft.comment);
       const typed = typedPictureWords.get(current);
       typedPictureWords.delete(current);
       if (!onCitationDraftSave) return current.state;
@@ -2907,25 +3053,8 @@ function ComposerPromptEditorTiptapInner(
     }
     if (pendingCitation) {
       citationRequestRef.current = null;
-      const target = map.runs.find(
-        (run) =>
-          run.kind === "token" &&
-          run.nodeName === "composer-citation" &&
-          run.mdStart === pendingCitation.citationStart,
-      );
-      if (target) {
-        const node = editor.state.doc.nodeAt(target.pmPos);
-        const citeKey = (node?.attrs as { citeKey?: string } | undefined)?.citeKey;
-        const citation = (node?.attrs as { citation?: AssistantCitation } | undefined)?.citation;
-        if (citeKey) {
-          setOpenCitation({
-            key: citeKey,
-            sourceAnchor: pendingCitation.sourceAnchor,
-            removeOnCancel: pendingCitation.insertedSpaces,
-            voiceIdentity: resolveCitationVoiceIdentityAtRun(map, target, citation),
-          });
-        }
-      }
+      const requested = requestedComment(editor.state.doc, map, pendingCitation);
+      if (requested) setOpenCitation(requested);
     }
     queueMicrotask(() => {
       isApplyingControlledUpdateRef.current = false;
@@ -3166,25 +3295,10 @@ function ComposerPromptEditorTiptapInner(
         if (!editor) return;
         const map = serializeEditorDoc(editor.state.doc);
         if (map.value !== request.value) return;
-        const target = map.runs.find(
-          (run) =>
-            run.kind === "token" &&
-            run.nodeName === "composer-citation" &&
-            run.mdStart === request.citationStart,
-        );
-        if (!target) return;
-        const node = editor.state.doc.nodeAt(target.pmPos);
-        const citeKey = (node?.attrs as { citeKey?: string } | undefined)?.citeKey;
-        const citation = (node?.attrs as { citation?: AssistantCitation } | undefined)?.citation;
-        if (citeKey) {
-          citationRequestRef.current = null;
-          setOpenCitation({
-            key: citeKey,
-            sourceAnchor: request.sourceAnchor,
-            removeOnCancel: request.insertedSpaces,
-            voiceIdentity: resolveCitationVoiceIdentityAtRun(map, target, citation),
-          });
-        }
+        const requested = requestedComment(editor.state.doc, map, request);
+        if (!requested) return;
+        citationRequestRef.current = null;
+        setOpenCitation(requested);
       },
       readSnapshot,
       isCaretOnVisualEdge: (edge) => {

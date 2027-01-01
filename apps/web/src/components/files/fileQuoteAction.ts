@@ -1,6 +1,6 @@
 import { createContext, type RefObject, useContext, useImperativeHandle } from "react";
 
-/** Quotes or copies the selected lines and keeps focus in the file; false when nothing is selected. */
+/** Cites or copies the selected lines; false when nothing is selected. */
 export type QuoteFileSelection = (copies?: boolean) => boolean;
 
 export interface FileQuoteAction {
@@ -11,7 +11,7 @@ export interface FileQuoteAction {
 /** Lets the file panel's shortcut reach the source view it shows, however deep that is mounted. */
 export const FileQuoteActionContext = createContext<FileQuoteAction | null>(null);
 
-export function useRegisterFileQuote(quote: QuoteFileSelection | null): void {
+export function useRegisterFileQuote(quote: QuoteFileSelection): void {
   const action = useContext(FileQuoteActionContext);
-  useImperativeHandle(action?.quoteSelection ?? null, () => quote ?? (() => false));
+  useImperativeHandle(action?.quoteSelection ?? null, () => quote);
 }

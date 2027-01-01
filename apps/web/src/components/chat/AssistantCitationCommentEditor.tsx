@@ -1,7 +1,5 @@
-import {
-  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
-  type AssistantCitation,
-} from "@t3tools/contracts/assistantCitations";
+import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH } from "@t3tools/contracts/assistantCitations";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, Var } from "gt-react";
 import {
   use,
@@ -80,7 +78,8 @@ export type AssistantCitationSpeechTarget = {
 };
 
 export function AssistantCitationCommentEditor({
-  citation,
+  savedComment,
+  environmentId: citedEnvironmentId,
   Field,
   fieldRef,
   onResizeStart,
@@ -93,12 +92,13 @@ export function AssistantCitationCommentEditor({
   onVoiceSetupOpenChange,
   editorRef,
 }: {
-  citation: AssistantCitation;
+  savedComment: string | undefined;
+  environmentId: EnvironmentId;
   Field: ComponentType<CitationCommentFieldProps>;
   fieldRef: RefObject<CitationCommentFieldHandle | null>;
   onResizeStart: CitationCommentFieldProps["onResizeStart"];
   onResizeReset: () => void;
-  speechTarget?: AssistantCitationSpeechTarget | undefined;
+  speechTarget: AssistantCitationSpeechTarget;
   onSubmit: (comment: string) => boolean;
   onSubmitAndSend?: (comment: string) => boolean;
   onCancel: () => void;
@@ -108,7 +108,7 @@ export function AssistantCitationCommentEditor({
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const [comment, setComment] = useState(citation.comment ?? "");
+  const [comment, setComment] = useState(savedComment ?? "");
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -126,20 +126,11 @@ export function AssistantCitationCommentEditor({
     onDraftChange?.(text);
   };
   const speech = useTextFieldSpeech({
-    environmentId: environmentId ?? citation.environmentId,
+    environmentId: environmentId ?? citedEnvironmentId,
     projectId,
-    ownerKey:
-      speechTarget?.ownerKey ??
-      JSON.stringify([
-        "citation",
-        environmentId,
-        citation.threadId,
-        citation.messageId,
-        citation.start,
-        citation.end,
-      ]),
-    label: speechTarget?.label,
-    persistentDraft: speechTarget?.persistentDraft,
+    ownerKey: speechTarget.ownerKey,
+    label: speechTarget.label,
+    persistentDraft: speechTarget.persistentDraft,
     text: comment,
     field: { ref: fieldRef, areaRef },
     onTextChange: updateComment,
@@ -151,10 +142,7 @@ export function AssistantCitationCommentEditor({
     return () => onVoiceSetupOpenChange?.(false);
   }, [onVoiceSetupOpenChange, setupOpen]);
   const confirmDiscard = () => {
-    if (
-      !assistantCitationCommentChanged(comment, citation.comment) &&
-      !fieldRef.current?.hasNewFiles()
-    )
+    if (!assistantCitationCommentChanged(comment, savedComment) && !fieldRef.current?.hasNewFiles())
       return false;
     flushSync(() => setConfirmingDiscard(true));
     keepEditingRef.current?.focus();

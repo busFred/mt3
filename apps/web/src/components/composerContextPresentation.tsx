@@ -24,6 +24,7 @@ import { MessageCircleIcon, MousePointerClickIcon, QuoteIcon } from "lucide-reac
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
+import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerContextActionsContext } from "./composerContextActions";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
@@ -61,12 +62,7 @@ import {
   createContextPresentationRegistry,
   type ContextPresentationCapability,
 } from "./contextPresentationRegistry";
-import {
-  ContextChip as InlineContextChip,
-  type ContextChipKind,
-  ContextChipLabel,
-} from "./ContextChip";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import type { ContextChipKind } from "./ContextChip";
 import { useUpdateCitation } from "./updatePage/useUpdateCitation";
 import {
   ContextChipPopover,
@@ -77,6 +73,11 @@ import {
   UnresolvedChip,
 } from "./contextChipParts";
 import { type ComposerLabelEdits, ComposerPictureChip } from "./chat/ComposerPictureChip";
+import {
+  type CitationCommentControls,
+  CitationCommentLabel,
+  CitationCommentPopover,
+} from "./chat/CitationCommentPopover";
 import type { PreparingComposerImage } from "./chat/preparingComposerImages";
 
 export interface ComposerImageContextAttachment extends Omit<ComposerImageAttachment, "file"> {
@@ -395,34 +396,74 @@ function PullRequestContextChip(props: { record: ReviewCommentContext; kind: Con
   );
 }
 
+export interface CitationChipComment {
+  readonly controls: CitationCommentControls;
+  /** As people read it: without links and marks. */
+  readonly words: string;
+}
+
+/** Cited words of a file or an update page, with the box of their comment. */
+function CitationChip({
+  record,
+  comment,
+  environmentId,
+}: {
+  record: ReviewCommentContext;
+  comment: CitationChipComment;
+  environmentId: EnvironmentId;
+}) {
+  const messages = useMessages();
+  const actions = use(ComposerContextActionsContext);
+  const records = use(ComposerContextRecordsContext);
+  const page = useUpdateCitation(record);
+  const openFile = () => {
+    const attached = [...records.values()].find(
+      (entry) => entry.kind === "file" && entry.record.name === record.filePath,
+    );
+    if (attached?.kind === "file") actions.openFile(attached.record.id);
+    else
+      actions.openMention(
+        record.filePath,
+        /^L\d/.test(record.rangeLabel) ? record.startIndex + 1 : undefined,
+      );
+  };
+  return (
+    <CitationCommentPopover
+      {...comment.controls}
+      identity={record.id}
+      comment={record.text || undefined}
+      environmentId={environmentId}
+      {...(page && {
+        selector: page.citation,
+        findSource: (document: Document) =>
+          findAssistantCitationSourceAnchor(document, page.citation),
+      })}
+    >
+      <CitationCommentLabel
+        label={reviewCommentContextLabel(record, messages)}
+        words={record.diff.trim()}
+        comment={comment.words}
+        commentOpen={comment.controls.open}
+        openSource={page ? () => page.open("preview") : openFile}
+        onAuxClick={page?.handlers.onAuxClick}
+      />
+    </CitationCommentPopover>
+  );
+}
+
 function ReviewCommentContextChip(props: {
   record: ReviewCommentContext;
   isPullRequest: boolean;
   detailsMode: ContextPresentationCapability["details"];
   kind: ContextChipKind;
+  comment: CitationChipComment | undefined;
 }) {
   const messages = useMessages();
-  const gt = useGT();
   const isFileQuote = !props.isPullRequest && isFileQuoteReviewComment(props.record);
-  const opensPage = useUpdateCitation(props.record);
-  if (opensPage) {
-    const label = reviewCommentContextLabel(props.record, messages);
+  const { environmentId } = use(ComposerContextActionsContext);
+  if (props.comment && environmentId && isFileReviewSectionId(props.record.sectionId)) {
     return (
-      <SharedTooltipTrigger
-        render={
-          <InlineContextChip
-            kind={props.kind}
-            render={<button type="button" />}
-            aria-label={gt`Open the cited page, ${{ label }}`}
-            {...opensPage}
-          >
-            <QuoteIcon />
-            <ContextChipLabel>{label}</ContextChipLabel>
-          </InlineContextChip>
-        }
-        label={<span className="line-clamp-6">{props.record.diff}</span>}
-        className="whitespace-pre-wrap"
-      />
+      <CitationChip record={props.record} comment={props.comment} environmentId={environmentId} />
     );
   }
   return (
@@ -641,6 +682,7 @@ interface ComposerContextRenderContext {
   label: string;
   onRemove: (() => void) | undefined;
   edits?: ComposerLabelEdits | undefined;
+  comment?: CitationChipComment | undefined;
 }
 
 const composerContextPresentationRegistry = createContextPresentationRegistry<
@@ -723,6 +765,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
             isPullRequest={isPullRequest}
             detailsMode={definition.capabilities.details}
             kind={isPullRequest ? PULL_REQUEST_CHIP_KINDS[pullRequestState] : "review-comment"}
+            comment={context.comment}
           />
         );
       },
@@ -768,6 +811,8 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
 export function ComposerContextReferenceChip(props: {
   onRemove?: () => void;
   edits?: ComposerLabelEdits | undefined;
+  /** Opens the comment on cited words from their label. */
+  comment?: CitationChipComment | undefined;
   kind: string;
   contextId: string;
   label: string;
@@ -777,5 +822,6 @@ export function ComposerContextReferenceChip(props: {
     label: props.label,
     onRemove: props.onRemove,
     edits: props.edits,
+    comment: props.comment,
   });
 }

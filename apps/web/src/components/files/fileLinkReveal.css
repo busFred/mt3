@@ -39,3 +39,12 @@ diffs-container {
   ) !important;
   color: var(--diffs-selection-number-fg) !important;
 }
+
+/* The cited words while the box of their comment is open, as in index.css. */
+::highlight(t3-assistant-citation-comment) {
+  background-color: color-mix(
+    in oklab,
+    var(--assistant-citation-highlight-color) var(--assistant-citation-highlight-peak),
+    transparent
+  );
+}

@@ -238,7 +238,9 @@ import {
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
+  type ComposerContextInsertionHandler,
   type ComposerThreadTarget,
+  type NewCitationComment,
   DraftId,
   composerFileNeedsReattach,
   composerDraftHasNonPromptContent,
@@ -333,6 +335,7 @@ import {
   shouldUseCompactComposerFooter,
 } from "../composerFooterLayout";
 import {
+  type CitationComments,
   type ComposerCitationCommentRequest,
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap as ComposerPromptEditor,
@@ -427,7 +430,7 @@ import {
   useEnvironmentScope,
   usePreparedConnection,
 } from "../../state/session";
-import type { ReviewCommentContext } from "../../reviewCommentContext";
+import { type ReviewCommentContext, withReviewCommentText } from "../../reviewCommentContext";
 import { useComposerRestingTransition } from "./useComposerRestingTransition";
 import {
   ComposerCommandMenuLayer,
@@ -862,6 +865,29 @@ function createComposerCitationVoiceDraft(input: {
   };
 }
 
+/** Of one draft, also after the message box went on to another. */
+function citationCommentsIn(target: ComposerThreadTarget): CitationComments {
+  const find = (contextId: string) => {
+    const live = resolveLiveComposerDraftTarget(target);
+    const draft = live && useComposerDraftStore.getState().getComposerDraft(live);
+    const comment = draft?.reviewComments.find(
+      ({ id }) => reviewCommentContextId(id) === contextId,
+    );
+    return live && comment ? { live, comment } : null;
+  };
+  return {
+    read: (contextId) => find(contextId)?.comment.text ?? null,
+    save: (contextId, text) => {
+      const found = find(contextId);
+      if (!found) return;
+      const { live, comment } = found;
+      useComposerDraftStore
+        .getState()
+        .updateReviewComment(live, comment.id, (now) => withReviewCommentText(now, text));
+    },
+  };
+}
+
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   const gt = useGT();
   const m = useMessages();
@@ -1186,7 +1212,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
       });
     },
-    openMention: (path: string) => useRightPanelStore.getState().openFile(routeThreadRef, path),
+    openMention: (path: string, line?: number) =>
+      useRightPanelStore.getState().openFile(routeThreadRef, path, line),
     expandVideo: (fileId: string) => {
       const file = composerFiles.find((candidate) => candidate.id === fileId);
       if (file && isVideoAttachment(file)) {
@@ -1734,7 +1761,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const mentionablePictures = (text: string): MentionablePicture[] => {
     const labels = new Map(
       [prompt, text]
-        .flatMap(collectNamedContextReferences)
+        .flatMap((named) => collectNamedContextReferences(named))
         .map(({ contextId, label }) => [contextId, label]),
     );
     const pictures = [
@@ -2783,11 +2810,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       expandedCursorAfterReplace?: number;
       selectionAfterReplace?: { start: number; end: number };
       focusEditorAfterReplace?: boolean;
-      citationComment?: {
-        start: number;
-        sourceAnchor: AssistantCitationSourceAnchor;
-        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
-      };
+      citationComment?: Pick<
+        ComposerCitationCommentRequest,
+        "citationStart" | "sourceAnchor" | "insertedSpaces" | "onKept"
+      >;
     },
   ): boolean => {
     if (
@@ -2820,9 +2846,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerEditorRef.current?.requestCitationComment({
         previousValue: currentText,
         value: next.text,
-        citationStart: options.citationComment.start,
-        sourceAnchor: options.citationComment.sourceAnchor,
-        insertedSpaces: options.citationComment.insertedSpaces,
+        ...options.citationComment,
       });
     }
     promptRef.current = next.text;
@@ -3036,6 +3060,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     questionVoicePersistentDraft,
     openDraftRoute,
   });
+  const citationComments = citationCommentsIn(composerDraftTarget);
   const committedQuestionVoiceDraftRef = useRef<{
     readonly draftKey: string;
     readonly draft: VoiceInputPersistentDraft;
@@ -4377,7 +4402,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     position: "cursor" | "end" | number,
     options?: {
       ensureLeadingBoundary?: boolean;
-      citationCommentAnchor?: AssistantCitationSourceAnchor;
+      newComment?: NewCitationComment | undefined;
       reservedDraftKey?: string;
       clipboardPaste?: PastedComposerClipboard;
       focus?: boolean;
@@ -4387,7 +4412,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       text.length === 0 ||
       !acceptsComposerText ||
       (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey) ||
-      (options?.citationCommentAnchor && !composerEditorRef.current)
+      (options?.newComment && !composerEditorRef.current)
     ) {
       return false;
     }
@@ -4409,11 +4434,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       cursor,
       rangeEnd,
       `${boundary}${text}`,
-      options?.citationCommentAnchor
+      options?.newComment
         ? {
             citationComment: {
-              start: cursor + boundary.length,
-              sourceAnchor: options.citationCommentAnchor,
+              citationStart: cursor + boundary.length,
+              sourceAnchor: options.newComment.anchor,
+              onKept: options.newComment.onKept,
               insertedSpaces: { before: boundary !== "", after: rangeEnd === cursor },
             },
             focusEditorAfterReplace: false,
@@ -5275,11 +5301,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
-    options?: { readonly focus?: boolean | undefined },
+    options?: Parameters<ComposerContextInsertionHandler>[1],
   ): boolean =>
     insertComposerText(`${references.map(formatInlineContextReference).join(" ")} `, "cursor", {
       ensureLeadingBoundary: true,
       focus: options?.focus !== false,
+      newComment: options?.comment,
     });
   const insertContextReferencesAtCaretStable = useStableCallback(insertContextReferencesAtCaret);
   const setContextInsertionHandler = useComposerDraftStore(
@@ -5567,7 +5594,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       "cursor",
       {
         ensureLeadingBoundary: true,
-        ...(sourceAnchor ? { citationCommentAnchor: sourceAnchor } : {}),
+        newComment: sourceAnchor && { anchor: sourceAnchor },
       },
     );
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
@@ -5808,7 +5835,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         files: composerFilesRef.current,
         terminalContexts: composerTerminalContextsRef.current,
         previewAnnotations: composerPreviewAnnotations,
-        reviewComments: composerReviewComments,
+        // "Save and send" in the box of a comment sends before this draws the saved comment.
+        reviewComments:
+          getComposerDraft(composerDraftTarget)?.reviewComments ?? composerReviewComments,
         threadContexts: composerThreadContexts,
         environmentContexts: composerEnvironmentContexts,
         selectedPromptEffort,
@@ -6320,6 +6349,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onCitationSubmitAndSend={submitCitationAndSendStable}
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     citationVoiceDraft={citationVoiceDraft}
+                    citationComments={citationComments}
                     onPaste={onComposerPasteStable}
                     placeholder={
                       isComposerApprovalState

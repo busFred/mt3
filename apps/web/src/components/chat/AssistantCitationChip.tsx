@@ -10,45 +10,25 @@ import {
 } from "@t3tools/shared/assistantCitations";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessageCircleIcon, PencilIcon, QuoteIcon } from "lucide-react";
-import {
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  type ComponentType,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-} from "react";
-import {
-  findAssistantCitationSourceAnchor,
-  type AssistantCitationSourceAnchor,
-} from "~/lib/assistantTextSelection";
+import { PencilIcon } from "lucide-react";
+import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import {
   assistantCitationRoute,
   openAssistantCitation,
   useSideChatParentId,
 } from "../../lib/assistantCitationNavigation";
-import { useOwnerWindow } from "../../lib/ownerWindow";
-import { useNativeTitlebarHeight } from "../../lib/windowControlsOverlay";
 import { cn } from "~/lib/utils";
 import { useLayoutMode } from "~/hooks/useSettings";
-import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { ContextChip, ContextChipAction } from "../ContextChip";
+import { PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useCitationCommentSize } from "./citationCommentSize";
-import { movePopup } from "./movePopup";
 import {
-  AssistantCitationCommentEditor,
-  type AssistantCitationCommentEditorHandle,
-  type AssistantCitationSpeechTarget,
-  type CitationCommentFieldHandle,
-  type CitationCommentFieldProps,
-} from "./AssistantCitationCommentEditor";
-import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
-import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
-import { composerFloatingLayerProps } from "./composerEventScope";
-import { ComposerSurface } from "./ComposerSurface";
+  type CitationCommentControls,
+  CitationCommentLabel,
+  citationLabelParts,
+  CitationCommentPopover,
+} from "./CitationCommentPopover";
 import { LabelWords, type LabelWordsEdits, NO_BREAK, WordsCount } from "./LabelWords";
 import { textDirection } from "~/textDirection";
 
@@ -70,34 +50,6 @@ function useCitationSource(citation: AssistantCitation) {
     },
   };
   return { open, linkProps };
-}
-
-// Send is optional and both labels are translated. Measure Save before placing it under the click.
-function saveOffset(popup: HTMLElement | null) {
-  const save = popup?.querySelector("[data-citation-save]");
-  if (!popup || !save) return null;
-  const button = save.getBoundingClientRect();
-  const bounds = popup.getBoundingClientRect();
-  return {
-    x: bounds.right - button.left - button.width / 2,
-    y: bounds.bottom - button.top - button.height / 2,
-  };
-}
-
-/** Where the comment popup attaches; its in-view check must use the same rect. */
-function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitationSourceAnchor) {
-  const bounds = source.getBoundingClientRect();
-  if (clickedAt) {
-    return new DOMRect(bounds.left + clickedAt.x, bounds.top + clickedAt.y, 0, 0);
-  }
-  const rects = range.getClientRects();
-  const rect = rects.item(rects.length - 1) ?? range.getBoundingClientRect();
-  // Code blocks and tables scroll sideways inside the message, so the cited
-  // text can end in their hidden overflow. Base UI only shifts the popup while
-  // it still touches the anchor, so clamp the anchor to the message's width.
-  const left = Math.min(Math.max(rect.left, bounds.left), bounds.right);
-  const right = Math.max(Math.min(rect.right, bounds.right), left);
-  return new DOMRect(left, rect.top, right - left, rect.height);
 }
 
 const flat = (text: string) => text.replace(/\s+/g, " ");
@@ -267,112 +219,12 @@ export function AssistantCitationChip({
     /** The words of a comment with formatting or pictures, which only its window can change. */
     readonly formatted: string | null;
   };
-  commentEditor?: {
-    Field: ComponentType<CitationCommentFieldProps>;
-    open: boolean;
-    sourceAnchor?: AssistantCitationSourceAnchor | undefined;
-    speechTarget?: AssistantCitationSpeechTarget | undefined;
-    onOpenChange: (open: boolean) => void;
-    onCancel?: () => void;
-    /** `newPictures` joined the message with this comment. */
-    onSave: (comment: string, newPictures: ReadonlyArray<string>) => boolean;
-    onSaveAndSend?: (comment: string, newPictures: ReadonlyArray<string>) => boolean;
-    onDraftChange?: (comment: string) => void;
-    onRestoreFocus?: () => void;
-  };
+  commentEditor?: CitationCommentControls;
 }) {
   const gt = useGT();
-  const view = useOwnerWindow();
   const isPlainLabel = useLayoutMode() === "vscode";
   const source = useCitationSource(citation);
-  const commentFieldRef = useRef<CitationCommentFieldHandle>(null);
-  const commentPopupRef = useRef<HTMLDivElement>(null);
-  const draftCommentRef = useRef<string | null>(null);
-  const editorRef = useRef<AssistantCitationCommentEditorHandle>(null);
-  const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
-  const [unavailableSourceAnchor, setUnavailableSourceAnchor] =
-    useState<AssistantCitationSourceAnchor | null>(null);
   const commentOpen = commentEditor?.open ?? false;
-  // Where the user moved the popup. While its corner is pulled it stays put too, or it would grow
-  // away from the pointer.
-  const [pinnedAt, setPinnedAt] = useState<DOMRect | null>(null);
-  if (!commentOpen && pinnedAt) setPinnedAt(null);
-  const titleBarHeight = useNativeTitlebarHeight();
-  const commentSize = useCitationCommentSize();
-  const newPictures = () => editorRef.current?.newPictures() ?? [];
-  const sourceAnchor = commentEditor?.sourceAnchor;
-  const activeSourceAnchor = sourceAnchor === unavailableSourceAnchor ? undefined : sourceAnchor;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the uncommitted comment draft held in a ref once the parent closes the comment editor
-  useEffect(() => {
-    if (!commentOpen) draftCommentRef.current = null;
-  }, [commentOpen]);
-  const settleDraft = (reason: string): boolean => {
-    const dismissal = resolveAssistantCitationCommentDismissal({
-      reason,
-      draft: draftCommentRef.current,
-      savedComment: citation.comment,
-    });
-    if (dismissal.kind === "keep-open") return false;
-    const joined = newPictures();
-    if (dismissal.kind === "close" && joined.length === 0) return true;
-    const comment = dismissal.kind === "commit" ? dismissal.comment : (citation.comment ?? "");
-    return commentEditor?.onSave(comment, joined) ?? true;
-  };
-  // Closing unmounts the editor, which would discard its dictation, so it stays open until that lands.
-  const settleDraftOnClose = (reason: string): boolean => {
-    if (reason === "escape-key") {
-      if (editorRef.current?.confirmDiscard()) return false;
-      editorRef.current?.cancelDictation();
-      return settleDraft(reason);
-    }
-    const finishing = editorRef.current?.finish((comment) => {
-      draftCommentRef.current = comment;
-      if (settleDraft(reason)) commentEditor?.onOpenChange(false);
-    });
-    return !finishing && settleDraft(reason);
-  };
-  // The timeline virtualizes rows, so a vanished source is routine; the user may still be typing.
-  const onSourceUnavailable = useEffectEvent(() => {
-    if (sourceAnchor) setUnavailableSourceAnchor(sourceAnchor);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the cited DOM source while the comment editor is open and reacts when it disappears
-  useEffect(() => {
-    if (!commentOpen || sourceAnchor === unavailableSourceAnchor) return;
-    const anchor = sourceAnchor ?? findAssistantCitationSourceAnchor(view.document, citation);
-    if (!anchor) return;
-    const stopObserving = observeAssistantCitationCommentSource({
-      anchor,
-      citation,
-      onUnavailable: onSourceUnavailable,
-    });
-    if (!sourceAnchor) return stopObserving;
-    // Base UI hides the popup once its anchor scrolls out of view, leaving focus in an unseen editor.
-    const { viewport } = sourceAnchor;
-    const checkInView = () => {
-      const rect = resolveCommentAnchorRect(sourceAnchor);
-      const bounds = viewport.getBoundingClientRect();
-      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) onSourceUnavailable();
-    };
-    checkInView();
-    viewport.addEventListener("scroll", checkInView, { capture: true, passive: true });
-    return () => {
-      viewport.removeEventListener("scroll", checkInView, { capture: true });
-      stopObserving();
-    };
-  }, [citation, commentOpen, sourceAnchor, unavailableSourceAnchor, view]);
-  const popupAnchor = pinnedAt
-    ? { getBoundingClientRect: () => pinnedAt }
-    : activeSourceAnchor
-      ? {
-          // Cite can sit in the margin outside the clipped text column. Use the column itself
-          // so only its ancestors clip the click point and timeline scrolls still move the popup.
-          contextElement: activeSourceAnchor.clickedAt
-            ? (activeSourceAnchor.source.closest("[data-timeline-root]") ??
-              activeSourceAnchor.source)
-            : activeSourceAnchor.source,
-          getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
-        }
-      : undefined;
   const [editing, setEditing] = useState(false);
   const comment = citation.comment ?? "";
   const openComment = () => commentEditor?.onOpenChange(true);
@@ -393,50 +245,13 @@ export function AssistantCitationChip({
       {`“${quoted}”`}
     </Link>
   );
-  const plainLabel = (
-    <>
-      {comment ? <MessageCircleIcon aria-hidden="true" /> : <QuoteIcon aria-hidden="true" />}
-      <ContextChipLabel dir={textDirection(quoted)}>{quoted}</ContextChipLabel>
-    </>
-  );
-  const plainHint = (
-    <>
-      <span className="line-clamp-6">{`“${flat(citation.text)}”`}</span>
-      {comment ? (
-        <span className="mt-1 line-clamp-6" dir={textDirection(comment)}>
-          {commentWords?.formatted ?? flat(comment)}
-        </span>
-      ) : null}
-    </>
-  );
+  const cited = {
+    label: quoted,
+    words: flat(citation.text),
+    comment: commentWords?.formatted ?? flat(comment),
+  };
   const commentTrigger = isPlainLabel ? (
-    <SharedTooltipTrigger
-      render={
-        <PopoverTrigger
-          aria-label={
-            comment
-              ? gt`Edit citation comment, ${{ label: quoted }}`
-              : gt`Add comment to citation, ${{ label: quoted }}`
-          }
-          data-citation-comment-trigger="true"
-          onMouseDown={(event) => {
-            // The second press of a double click would take the focus from the comment again.
-            if (event.detail > 1) event.preventDefault();
-          }}
-          onClick={(event) => {
-            const opensSource = event.metaKey || event.ctrlKey;
-            // The second click of a double click would close what the first one opened.
-            if (opensSource || event.detail > 1) event.preventBaseUIHandler();
-            if (opensSource) source.open();
-          }}
-          render={<ContextChip kind="review-comment" render={<button type="button" />} />}
-        >
-          {plainLabel}
-        </PopoverTrigger>
-      }
-      label={plainHint}
-      disabled={commentOpen}
-    />
+    <CitationCommentLabel {...cited} commentOpen={commentOpen} openSource={source.open} />
   ) : (
     <PopoverTrigger
       aria-label={citation.comment ? gt`Edit citation comment` : gt`Add comment to citation`}
@@ -448,131 +263,19 @@ export function AssistantCitationChip({
     </PopoverTrigger>
   );
   const commentPopover = commentEditor ? (
-    <Popover
-      open={commentEditor.open && !voiceSetupOpen}
-      onOpenChange={(open, eventDetails) => {
-        if (!open && !settleDraftOnClose(eventDetails.reason)) {
-          eventDetails.cancel();
-          return;
-        }
-        commentEditor.onOpenChange(open);
-      }}
+    <CitationCommentPopover
+      {...commentEditor}
+      identity={serializeAssistantCitation(citation)}
+      comment={citation.comment}
+      environmentId={citation.environmentId}
+      selector={citation}
+      findSource={(document) => findAssistantCitationSourceAnchor(document, citation)}
     >
       {commentTrigger}
-      {commentEditor.open ? (
-        <PopoverPopup
-          // The editor stays mounted while its voice setup dialog replaces the popover.
-          keepMounted
-          {...composerFloatingLayerProps}
-          side={
-            pinnedAt || (activeSourceAnchor && !activeSourceAnchor.clickedAt) ? "bottom" : "top"
-          }
-          align={pinnedAt ? "start" : "end"}
-          alignOffset={
-            activeSourceAnchor?.clickedAt && !pinnedAt
-              ? () => -(saveOffset(commentPopupRef.current)?.x ?? 0)
-              : undefined
-          }
-          sideOffset={
-            pinnedAt
-              ? 0
-              : activeSourceAnchor?.clickedAt
-                ? ({ side, positioner }) => {
-                    const offset = saveOffset(commentPopupRef.current);
-                    if (!offset || side !== "top") return 4;
-                    // If the popup would shift sideways, keep the entire row clear of the pointer.
-                    const right = resolveCommentAnchorRect(activeSourceAnchor).right + offset.x;
-                    return right > view.innerWidth - 8 || right - positioner.width < 8
-                      ? 4
-                      : -offset.y;
-                  }
-                : undefined
-          }
-          anchor={popupAnchor}
-          // Moved to the lower edge, it goes up as its text grows, not to the other side.
-          collisionAvoidance={pinnedAt ? { side: "shift", align: "shift" } : undefined}
-          initialFocus={() => {
-            commentFieldRef.current?.focusAtEnd();
-            return false;
-          }}
-          finalFocus={
-            commentEditor.onRestoreFocus
-              ? () => {
-                  const { activeElement, body } = view.document;
-                  if (
-                    activeElement === body ||
-                    (activeElement !== null && commentPopupRef.current?.contains(activeElement))
-                  ) {
-                    // React drops focus events while it takes the popup away.
-                    queueMicrotask(() => commentEditor.onRestoreFocus?.());
-                  }
-                  return false;
-                }
-              : undefined
-          }
-          ref={commentPopupRef}
-          className="w-110 max-w-[calc(100vw-2rem)]"
-          style={commentSize.style}
-          aria-label={gt`Edit citation comment`}
-          padding="none"
-          variant="bare"
-          onPointerDown={(event) => {
-            event.stopPropagation();
-            if (event.currentTarget.contains(event.target as Node))
-              movePopup(event, titleBarHeight, setPinnedAt);
-          }}
-        >
-          <ComposerSurface.Shell className="max-w-none cursor-move touch-none">
-            <ComposerSurface.Host className="px-3 py-2 font-(family-name:--font-composer,var(--font-sans)) text-foreground">
-              <AssistantCitationCommentEditor
-                key={serializeAssistantCitation(citation)}
-                citation={citation}
-                Field={commentEditor.Field}
-                fieldRef={commentFieldRef}
-                onResizeStart={(event, text) => {
-                  const popup = commentPopupRef.current;
-                  if (!popup) return;
-                  const { x, y } = popup.getBoundingClientRect();
-                  setPinnedAt((pinned) => pinned ?? new DOMRect(x, y));
-                  commentSize.drag(event, popup, text);
-                }}
-                onResizeReset={commentSize.reset}
-                editorRef={editorRef}
-                speechTarget={commentEditor.speechTarget}
-                onVoiceSetupOpenChange={setVoiceSetupOpen}
-                onDraftChange={(comment) => {
-                  draftCommentRef.current = comment;
-                  commentEditor.onDraftChange?.(comment);
-                }}
-                onSubmit={(comment) => {
-                  if (!commentEditor.onSave(comment, newPictures())) return false;
-                  commentEditor.onOpenChange(false);
-                  return true;
-                }}
-                {...(commentEditor.onSaveAndSend
-                  ? {
-                      onSubmitAndSend: (comment: string) => {
-                        if (!commentEditor.onSaveAndSend?.(comment, newPictures())) return false;
-                        commentEditor.onOpenChange(false);
-                        return true;
-                      },
-                    }
-                  : {})}
-                onCancel={() => {
-                  if (commentEditor.onCancel) {
-                    commentEditor.onCancel();
-                  } else {
-                    commentEditor.onOpenChange(false);
-                  }
-                }}
-              />
-            </ComposerSurface.Host>
-          </ComposerSurface.Shell>
-        </PopoverPopup>
-      ) : null}
-    </Popover>
+    </CitationCommentPopover>
   ) : null;
   if (isPlainLabel) {
+    const plain = citationLabelParts(cited);
     return (
       <span
         contentEditable={false}
@@ -584,10 +287,10 @@ export function AssistantCitationChip({
           <SharedTooltipTrigger
             render={
               <ContextChip kind="review-comment" render={<Link {...source.linkProps} />}>
-                {plainLabel}
+                {plain.content}
               </ContextChip>
             }
-            label={plainHint}
+            label={plain.hint}
           />
         )}
       </span>

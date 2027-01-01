@@ -752,7 +752,7 @@ function UserTimelineRow({
       ? author
       : senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records, true);
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -773,20 +773,21 @@ function UserTimelineRow({
     annotationScreenshotIds.has(image.id);
   const { carried } = row.message;
   const revertTurnCount = row.revertTurnCount;
-  const attachmentReferences = collectNamedContextReferences(resolvedContext.text).flatMap(
-    (occurrence) => {
-      const record = asKnownContextRecord(resolvedContext.recordsById.get(occurrence.contextId));
-      return record?.kind === "file" || record?.kind === "image"
-        ? [
-            {
-              attachmentId: record.attachmentId,
-              contextId: occurrence.contextId,
-              source: occurrence.source,
-            },
-          ]
-        : [];
-    },
-  );
+  const attachmentReferences = collectNamedContextReferences(
+    resolvedContext.text,
+    resolvedContext.records,
+  ).flatMap((occurrence) => {
+    const record = asKnownContextRecord(resolvedContext.recordsById.get(occurrence.contextId));
+    return record?.kind === "file" || record?.kind === "image"
+      ? [
+          {
+            attachmentId: record.attachmentId,
+            contextId: occurrence.contextId,
+            source: occurrence.source,
+          },
+        ]
+      : [];
+  });
   const chippedAttachmentIds = new Set(
     attachmentReferences.map((reference) => reference.attachmentId),
   );
@@ -1643,8 +1644,23 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               markdownCwd={props.markdownCwd}
             />
             {props.quotes.map(({ record, start }) => (
-              <div key={start} className="min-w-0">
+              // One copy boundary for the quote and its comment, so a copied quote has the comment once.
+              <div
+                key={start}
+                data-markdown-copy={formatComposerContextReference(record)}
+                className="min-w-0"
+              >
                 {props.renderContextReference(record)}
+                {record.text.trim() ? (
+                  <div className="mt-1.5">
+                    <UserMessageBody
+                      text={record.text}
+                      renderContextReference={props.renderContextReference}
+                      skills={props.skills}
+                      markdownCwd={props.markdownCwd}
+                    />
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

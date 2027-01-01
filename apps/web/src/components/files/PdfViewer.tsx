@@ -21,7 +21,6 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/in
 import { cn } from "~/lib/utils";
 import { resolveShortcutCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { observeResize } from "~/lib/observeResize";
 import {
   FileSurfaceAction,
@@ -30,7 +29,6 @@ import {
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
 import { FileSelectionToolbar, resolveVisibleSelectionPlacement } from "./FileSelectionToolbar";
-import { useRegisterFileQuote } from "./fileQuoteAction";
 import { PdfQuoteContext } from "./PdfQuotes";
 import { readPdfSelection } from "./pdfSelection";
 import { readBoundedDocument } from "./readBoundedDocument";
@@ -276,38 +274,31 @@ function PdfPage(props: {
 
 function PdfQuoteBar({ viewer }: { viewer: HTMLElement | null }) {
   const quotePdf = useContext(PdfQuoteContext);
-  const quote = (focusComposer: boolean, copies?: CopyCitationOptions) => {
+  const quote = (how: Parameters<typeof quotePdf & {}>[1]) => {
     const selection = viewer && readPdfSelection(viewer);
-    if (!selection || !quotePdf) return false;
-    quotePdf(selection, focusComposer, copies);
-    if (copies) return true;
-    viewer.ownerDocument.getSelection()?.removeAllRanges();
-    return true;
+    if (!selection || !quotePdf) return;
+    quotePdf(selection, how);
+    if ("anchor" in how) viewer.ownerDocument.getSelection()?.removeAllRanges();
   };
-  useRegisterFileQuote(
-    quotePdf ? (copies) => quote(false, copies ? { notifySuccess: true } : undefined) : null,
-  );
   if (!quotePdf) return null;
   return (
     <FileSelectionToolbar
       container={viewer}
       resolveSelection={() => {
         const selection = viewer && readPdfSelection(viewer);
-        const placement =
-          selection &&
-          resolveVisibleSelectionPlacement(
+        if (!selection) return null;
+        const { range, startPage, endPage } = selection;
+        return {
+          readRange: () => ({ startLine: startPage, endLine: endPage }),
+          anchor: { source: viewer, range: range.cloneRange(), viewport: viewer },
+          placement: resolveVisibleSelectionPlacement(
             viewer.getBoundingClientRect(),
-            Array.from(selection.range.getClientRects()),
-          );
-        return placement
-          ? {
-              readRange: () => ({ startLine: selection.startPage, endLine: selection.endPage }),
-              placement,
-            }
-          : null;
+            Array.from(range.getClientRects()),
+          ),
+        };
       }}
-      onQuote={() => void quote(true)}
-      onCopyCitation={() => void quote(false, {})}
+      onCite={(_pages, anchor) => quote({ anchor })}
+      onCopyCitation={(_pages, copies) => quote({ copies })}
     />
   );
 }

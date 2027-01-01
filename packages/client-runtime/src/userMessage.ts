@@ -20,7 +20,10 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { imageMimeType } from "@t3tools/shared/image";
-import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
+import {
+  isFileQuoteReviewComment,
+  isFileReviewSectionId,
+} from "@t3tools/shared/reviewCommentFormat";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { videoMimeType } from "@t3tools/shared/video";
 import { msg } from "gt-i18n";
@@ -85,6 +88,8 @@ export function fileQuotePreview(record: ReviewCommentContextRecord) {
 export function splitUserMessageFileQuotes(
   source: string,
   records?: readonly ComposerContextRecord[],
+  /** For a view that shows the user's comment below its quote. */
+  withComments = false,
 ) {
   const quotes: { record: ReviewCommentContextRecord; start: number }[] = [];
   if (!records?.some((record) => record.kind === "review-comment")) {
@@ -99,7 +104,7 @@ export function splitUserMessageFileQuotes(
       record?.kind !== "review-comment" ||
       !("sectionId" in record) ||
       record.pullRequest ||
-      !isFileQuoteReviewComment(record)
+      !(withComments ? isFileReviewSectionId(record.sectionId) : isFileQuoteReviewComment(record))
     ) {
       continue;
     }

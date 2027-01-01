@@ -26,7 +26,6 @@ import {
 import { copyCitedText, copyReviewComment } from "~/lib/copyCitation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn, randomUUID } from "~/lib/utils";
-import { useComposerDraftStore } from "~/composerDraftStore";
 import { buildUpdateReviewComment } from "~/reviewCommentContext";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
@@ -47,6 +46,7 @@ import { highlightCitedWords } from "../chat/citationHighlight";
 import { CardCiteContext, CopyFigureCitationContext } from "../chat/figureContexts";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { usePseudocodeEnabled } from "../chat/pseudocodeEnabled";
+import { useCiteWithComment } from "../chat/useCiteWithComment";
 import { usePageColumns } from "../pageColumns/usePageColumns";
 import {
   DetachedComposerDraftContext,
@@ -126,7 +126,6 @@ export default function UpdatePage({
   const detachedDraft = use(DetachedComposerDraftContext);
   const isChatHidden = detachedDraft !== null;
   const draftTarget = detachedDraft ?? threadRef;
-  const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const timestampFormat = useClientSettings(dateTimeFormatOf);
   const now = Date.parse(`${useNowMinute(false)}:00Z`);
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
@@ -235,6 +234,11 @@ export default function UpdatePage({
     if (isChatHidden || besideChat === "covers")
       toastManager.add({ type: "success", title: gt`Added to this chat's draft` });
   };
+  const { cite, commentBox } = useCiteWithComment({
+    draftTarget,
+    environmentId,
+    onKept: tellOfHiddenDraft,
+  });
   const figureQuote = ({ text, comment }: AssistantCitation) =>
     updatePageQuote(formatUpdateLink({ ...threadRef, pageId }, pageName), text, comment);
   const quoteFigure = (citation: AssistantCitation) => {
@@ -391,16 +395,14 @@ export default function UpdatePage({
               }
               {...(canQuote
                 ? {
-                    onCite: (citation, { range }) => {
-                      addReviewComment(draftTarget, citedWords(citation, range, page.updatedAt), {
-                        focus: true,
-                      });
-                      tellOfHiddenDraft();
+                    onCite: (citation, anchor) => {
+                      cite(citedWords(citation, anchor.range, page.updatedAt), anchor, citation);
                       return true;
                     },
                   }
                 : {})}
             />
+            {commentBox}
             <div
               ref={setContent}
               className="relative px-4 pt-6 pb-16 select-text @2xl/update:px-8"

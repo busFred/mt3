@@ -75,6 +75,7 @@ import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPre
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
 import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
+import { useCiteWithComment } from "~/components/chat/useCiteWithComment";
 import { dismissChatOverlaysIn } from "~/components/chat/dismissChatOverlaysIn";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
@@ -88,6 +89,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { observeResize } from "~/lib/observeResize";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { useOwnerWindow, isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
@@ -175,7 +177,7 @@ import {
   hasNonCollapsedEditorSelection,
   type ResolvedFileSelection,
   resolveEditorSelectedLineRange,
-  resolveMountedLineSelectionPlacement,
+  mountedLinesRange,
   resolveVisibleSelectionPlacement,
 } from "./FileSelectionToolbar";
 import LargeFilePreview from "./LargeFilePreview";
@@ -210,11 +212,7 @@ import {
 import { ToolbarOverflow, type ToolbarItem } from "../ToolbarOverflow";
 import { setFileBrowseRoot, useFileBrowseRoot } from "./fileBrowseRootStore";
 import { FileLocationBar } from "./FileLocationBar";
-import {
-  FileQuoteActionContext,
-  type QuoteFileSelection,
-  useRegisterFileQuote,
-} from "./fileQuoteAction";
+import { FileQuoteActionContext, type QuoteFileSelection } from "./fileQuoteAction";
 
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 const FILE_SHORTCUT_CONTEXT = { fileFocus: true };
@@ -1104,6 +1102,7 @@ interface EditableFileSurfaceProps {
   onPostRender: FilePostRender;
   onPendingChange: (relativePath: string, pending: boolean) => void;
   onEditorChange: (editor: FileEditor | null) => void;
+  onCite: (citation: ReviewCommentContext, anchor: AssistantCitationSourceAnchor) => void;
 }
 
 interface FileSelectionOverride {
@@ -1124,6 +1123,7 @@ function EditableFileSurface({
   onPostRender,
   onPendingChange,
   onEditorChange,
+  onCite,
 }: EditableFileSurfaceProps) {
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const view = useOwnerWindow();
@@ -1134,7 +1134,7 @@ function EditableFileSurface({
   const reviewComments = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
   );
-  const promptCommentIds = new Set(reviewComments.map((comment) => comment.id));
+  const promptComments = new Map(reviewComments.map(({ id, text }) => [id, text]));
   const [lineAnnotations, setLineAnnotations] = useState<FileCommentLineAnnotation[]>(() =>
     restoreFileCommentAnnotations(reviewComments, relativePath, contents),
   );
@@ -1226,7 +1226,9 @@ function EditableFileSurface({
     setLineAnnotations((current) => (current === nextLineAnnotations ? current : remapped));
     for (const annotation of remapped) {
       for (const entry of annotation.metadata.entries) {
-        if (entry.kind !== "comment" || !promptCommentIds.has(entry.id)) continue;
+        // The comment can have other words by now, from its label in the message.
+        const text = promptComments.get(entry.id);
+        if (entry.kind !== "comment" || text === undefined) continue;
         addReviewComment(
           composerDraftTarget,
           buildFileReviewComment({
@@ -1234,7 +1236,7 @@ function EditableFileSurface({
             filePath: relativePath,
             startLine: entry.startLine,
             endLine: entry.endLine,
-            text: entry.text,
+            text,
             contents: nextContents,
           }),
         );
@@ -1398,14 +1400,23 @@ function EditableFileSurface({
     if (!range) return null;
     const shadowRoot = scrollContainer.querySelector("diffs-container")?.shadowRoot;
     if (!shadowRoot) return null;
+    const mounted = mountedLinesRange(shadowRoot, range);
     const bounds = scrollContainer.getBoundingClientRect();
     const overlayRects = Array.from(
       shadowRoot.querySelectorAll<HTMLElement>("[data-selection-range]"),
     ).map((element) => element.getBoundingClientRect());
     const placement =
       resolveVisibleSelectionPlacement(bounds, overlayRects) ??
-      resolveMountedLineSelectionPlacement(shadowRoot, bounds, range);
-    return placement ? { readRange: () => range, placement } : null;
+      (mounted && resolveVisibleSelectionPlacement(bounds, Array.from(mounted.getClientRects())));
+    return {
+      readRange: () => range,
+      anchor: {
+        source: shadowRoot.host as HTMLElement,
+        range: mounted ?? scrollContainer.ownerDocument.createRange(),
+        viewport: scrollContainer,
+      },
+      placement,
+    };
   };
   const quoteOf = ({ startLine, endLine }: FileLineSelectionRange, filePath: string) =>
     buildFileReviewComment({
@@ -1416,40 +1427,21 @@ function EditableFileSurface({
       text: "",
       contents: currentContents(),
     });
-  const addQuote = (range: FileLineSelectionRange, focus: boolean) =>
-    addReviewComment(composerDraftTarget, quoteOf(range, relativePath), { focus });
-  const copyQuote = (range: FileLineSelectionRange, options?: CopyCitationOptions) =>
+  const copyQuote = (range: FileLineSelectionRange, options: CopyCitationOptions) =>
     copyReviewComment(
       // Another session reads from another folder.
       quoteOf(range, resolvePathLinkTarget(relativePath, cwd)),
       { environmentId, projectId, cwd },
       options,
     );
-  const quoteSelectedRange = (range: FileLineSelectionRange) => {
-    addQuote(range, true);
+  const citeSelectedRange = (
+    range: FileLineSelectionRange,
+    anchor: AssistantCitationSourceAnchor,
+  ) => {
+    onCite(quoteOf(range, relativePath), anchor);
     editorRef.current?.setSelections([]);
     surfaceRef.current?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
   };
-  useRegisterFileQuote((copies) => {
-    const editor = editorRef.current;
-    const selections = editor?.getViewState().selections;
-    const range = resolveEditorSelectedLineRange(
-      selections,
-      countLineBreaks(currentContents()) + 1,
-    );
-    const last = selections?.at(-1);
-    if (!editor || !range || !last) return false;
-    if (copies) {
-      void copyQuote(range, { notifySuccess: true });
-      return true;
-    }
-    addQuote(range, false);
-    // Typing goes on from where the selection ended.
-    const caret = last.direction === -1 ? last.start : last.end;
-    editor.setSelections([{ start: caret, end: caret, direction: "none" }]);
-    setSelectionDismissRevision((value) => value + 1);
-    return true;
-  });
   const commentSelectedRange = ({ startLine, endLine }: FileLineSelectionRange) => {
     const range: SelectedLineRange = { start: startLine, end: endLine };
     setSelectedRange(range);
@@ -1514,10 +1506,7 @@ function EditableFileSurface({
             lineAnnotations={lineAnnotations}
             renderAnnotation={(annotation) => {
               // Sent comments stay annotated so a failed send can restore them at remapped lines.
-              const entries = promptFileCommentEntries(
-                annotation.metadata.entries,
-                promptCommentIds,
-              );
+              const entries = promptFileCommentEntries(annotation.metadata.entries, promptComments);
               if (entries.length === 0) return null;
               return (
                 <div className="py-1">
@@ -1542,8 +1531,8 @@ function EditableFileSurface({
                         ? {
                             secondaryAction: {
                               label: gt({
-                                context: "verb, quotes selected code into the prompt",
-                              })`Quote`,
+                                context: "verb, button that quotes the selected text",
+                              })`Cite`,
                               icon: <QuoteIcon className="size-3" aria-hidden="true" />,
                               allowEmpty: true,
                               onAction: (text: string) => quoteAnnotationEntry(entry.id, text),
@@ -1565,8 +1554,8 @@ function EditableFileSurface({
           watchKeyboard
           toolbarElementRef={toolbarElementRef}
           resolveSelection={resolveEditorSelection}
-          onQuote={quoteSelectedRange}
-          onCopyCitation={(range) => void copyQuote(range)}
+          onCite={citeSelectedRange}
+          onCopyCitation={(range, options) => void copyQuote(range, options)}
           onComment={commentSelectedRange}
         />
       </div>
@@ -1593,6 +1582,7 @@ function RenderedMarkdownSurface({
   | "wordWrap"
   | "onPostRender"
   | "onEditorChange"
+  | "onCite"
 > & {
   threadRef: ScopedThreadRef;
   readOnly: boolean;
@@ -1699,9 +1689,16 @@ function FilePreviewPanelContent({
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
-  const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const view = useOwnerWindow();
+  const showMessage = () => dismissChatOverlaysIn(view);
+  const { cite, commentBox } = useCiteWithComment({
+    draftTarget: composerDraftTarget,
+    environmentId,
+    isOverMessage: dialog,
+    onKept: showMessage,
+  });
   const quoteReadOnlySelection = (filePath: string, selection: ReadOnlySourceQuoteSelection) => {
-    const { startLine, endLine, words, contents, focusComposer, copies } = selection;
+    const { startLine, endLine, words, contents, copies } = selection;
     const file = {
       id: nextFileCommentId(),
       filePath: copies ? resolvePathLinkTarget(filePath, cwd) : filePath,
@@ -1711,7 +1708,7 @@ function FilePreviewPanelContent({
         ? buildFileReviewComment({ ...file, startLine, endLine, text: "", contents })
         : buildFileWordsReviewComment({ ...file, words });
     if (copies) void copyReviewComment(quote, { environmentId, projectId, cwd }, copies);
-    else addReviewComment(composerDraftTarget, quote, { focus: focusComposer });
+    else cite(quote, selection.anchor);
   };
   const gt = useGT();
   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
@@ -2703,6 +2700,7 @@ function FilePreviewPanelContent({
             ) : (
               <DiffWorkerPoolProvider>
                 <EditableFileSurface
+                  onCite={cite}
                   key={`${threadRef.threadId}:${relativePath}:${resolvedTheme}`}
                   environmentId={environmentId}
                   projectId={projectId}
@@ -2792,12 +2790,15 @@ function FilePreviewPanelContent({
         draftTarget={composerDraftTarget}
         filePath={attachment ? attachment.name : relativePath}
         isAttached={attachment !== undefined}
+        isOverMessage={dialog}
         cwd={cwd}
         projectId={projectId}
+        onQuoted={showMessage}
       >
         <PageColumnsSlotContext value={dialog || !showsHeader ? undefined : columnsSlot}>
           {panel}
         </PageColumnsSlotContext>
+        {commentBox}
       </PdfQuotes>
     </FileQuoteActionContext>
   );
