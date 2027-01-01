@@ -1627,6 +1627,20 @@ git grep -nE '^const MAX_GROW(TH|N_PX) =' -- apps/web/src/components/media/hover
 git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/components/chat
 ```
 
+<!-- list: Chat | Cite from a Markdown preview, and copy a citation for another session -->
+
+**"i couldn't just select in preview and cite it ... there hsould also be a way to cite messages and copy the cited section
+so i can easily paste what i want to cite to another thread ... why can't they have consistent visual, i.e., all in
+exissting cite source code type of view"** (2026-12-31). The rendered view of a Markdown file has **Quote** like the source
+view and gives the file's lines (`markdownSourceLines.ts`), up to 1 MB. Each citation has **Copy as citation**; a file's
+copy holds its full path, as another session has another folder. An update is cited as a file quote is, with page, section
+and version (`updateCitationSectionId`), and `t3_update_read` takes the id of the session that has the page. Expect passing
+tests:
+
+```bash
+vp test run apps/web/src/components/files/FilePreviewPanel.browser.test.tsx packages/shared/src/composerContextReferences.test.ts
+```
+
 <!-- list: Chat | You can cite your own messages too -->
 
 **The user can cite their own messages,** as they can the agent's. A click on the quote goes back to the

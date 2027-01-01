@@ -102,6 +102,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Texts meant only for the agent never show
 - Pictures and pages are never cut between two columns
 - A picture shows larger when the mouse rests on it
+- Cite from a Markdown preview, and copy a citation for another session
 - You can cite your own messages too
 - The pictures of a sent message are small and in one row
 - Links and files open in the browser you choose
