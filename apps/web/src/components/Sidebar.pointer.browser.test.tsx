@@ -111,4 +111,23 @@ describe("sidebar pointer lifecycle", () => {
     expect(press.onCancel).not.toHaveBeenCalled();
     expect(onClick).toHaveBeenCalledOnce();
   });
+
+  it("swallows the click of its own release, not one from the keyboard after a drop elsewhere", () => {
+    using _environment = setup();
+    using button = Object.assign(document.createElement("button"), {
+      [Symbol.dispose]: () => button.remove(),
+    });
+    document.body.append(button);
+    const onClick = vi.fn();
+    button.addEventListener("click", onClick);
+    gesture({ onDrop: () => true });
+    document.dispatchEvent(pointer("pointermove", { clientY: 40 }));
+    document.dispatchEvent(pointer("pointerup", { buttons: 0, clientY: 40 }));
+
+    // Without a pointer, as Enter on the button sends it.
+    button.click();
+    expect(onClick).toHaveBeenCalledOnce();
+    button.dispatchEvent(pointer("click", { buttons: 0 }));
+    expect(onClick).toHaveBeenCalledOnce();
+  });
 });

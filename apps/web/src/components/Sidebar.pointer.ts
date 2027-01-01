@@ -91,7 +91,9 @@ export class SidebarPointerSensor {
     this.document.removeEventListener("click", this.suppressClick, { capture: true });
     this.document.removeEventListener("pointerdown", this.clearClickSuppression, { capture: true });
   };
-  private suppressClick = (event: Event) => {
+  private suppressClick = (event: MouseEvent) => {
+    // A drop in another window sends no click here, and the next one can come from the keyboard.
+    if (this.phase === "finished" && "pointerType" in event && event.pointerType === "") return;
     event.stopPropagation();
     this.clearClickSuppression();
   };
