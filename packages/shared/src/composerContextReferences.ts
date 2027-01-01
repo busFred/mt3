@@ -530,7 +530,10 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
-function formatComposerContextProviderPayload(record: KnownComposerContextRecord): string {
+function formatComposerContextProviderPayload(
+  record: KnownComposerContextRecord,
+  isAgentsEnvironment: (environmentId: EnvironmentId) => boolean,
+): string {
   switch (record.kind) {
     case "image":
     case "file":
@@ -579,7 +582,9 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
           `version: ${version}`,
           "words:",
           indent(record.diff.trim()),
-          `Read it in full: t3_update_read(${JSON.stringify({ page: record.filePath, threadId: update.link.threadId })})`,
+          isAgentsEnvironment(update.link.environmentId)
+            ? `Read it in full: t3_update_read(${JSON.stringify({ page: record.filePath, threadId: update.link.threadId })})`
+            : "The page is on another computer: only these words are here.",
         ].join("\n");
       }
       const lines = [
@@ -651,6 +656,7 @@ function formatEnvelopeEntry(
   contextId: ComposerContextId,
   record: ComposerContextRecord | undefined,
   pictureNumber: number | undefined,
+  isAgentsEnvironment: (environmentId: EnvironmentId) => boolean,
 ): string {
   const open = `<${CONTEXT_ENTRY_TAG} kind="${escapeAttribute(kind)}" id="${escapeAttribute(contextId)}"`;
   if (!record) return `${open} unavailable="true"/>`;
@@ -659,7 +665,7 @@ function formatEnvelopeEntry(
       ? JSON.stringify(record.payload)
       : [
           ...(pictureNumber === undefined ? [] : [`picture: ${pictureNumber}`]),
-          formatComposerContextProviderPayload(record),
+          formatComposerContextProviderPayload(record, isAgentsEnvironment),
         ].join("\n");
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
 }
@@ -709,6 +715,8 @@ export function projectComposerContextForProvider(input: {
   text: string;
   records: ReadonlyArray<ComposerContextRecord>;
   citationCommentAuthor?: AssistantCitationCommentAuthor;
+  /** Whether the agent's own tools reach what this computer keeps. Left out, no call is named. */
+  isAgentsEnvironment?: (environmentId: EnvironmentId) => boolean;
 }): string {
   const occurrences = collectNamedContextReferences(input.text);
   if (occurrences.length === 0)
@@ -747,6 +755,7 @@ export function projectComposerContextForProvider(input: {
       pictures.length > 1 && pictures.includes(occurrence.contextId)
         ? pictures.indexOf(occurrence.contextId) + 1
         : undefined,
+      input.isAgentsEnvironment ?? (() => false),
     );
     entries.push(entry);
   }

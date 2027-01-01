@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2RunAttempt,
@@ -24,6 +25,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
     readonly manualResume: boolean;
     readonly session: ProviderAdapterSessionRuntime;
     readonly citationCommentAuthor?: AssistantCitationCommentAuthor;
+    readonly isAgentsEnvironment: (environmentId: EnvironmentId) => boolean;
   }) {
     const { attempt, providerMessage } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -66,6 +68,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
           projectComposerContextForProvider({
             text: part.text,
             records: part.context?.records ?? [],
+            isAgentsEnvironment: input.isAgentsEnvironment,
             ...(part === providerMessage && input.citationCommentAuthor !== undefined
               ? { citationCommentAuthor: input.citationCommentAuthor }
               : {}),

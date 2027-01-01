@@ -1,4 +1,5 @@
 import {
+  type EnvironmentId,
   CommandId,
   RunId,
   RunAttemptId,
@@ -67,6 +68,7 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   classifyCodexManagedError,
   isCodexRejectedAudioInput,
@@ -490,6 +492,7 @@ export const layer: Layer.Layer<
   | BackgroundCompactionService.BackgroundCompactions
   | DelegateLaunches.DelegateLaunches
   | EventSink.EventSinkV2
+  | ServerEnvironment.ServerEnvironmentIdentity
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
   | FileSystem.FileSystem
@@ -536,6 +539,9 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+      .getEnvironmentId;
+    const isAgentsEnvironment = (id: EnvironmentId) => id === environmentId;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1370,6 +1376,7 @@ export const layer: Layer.Layer<
                   text: providerMessage.text,
                   records: providerMessage.context?.records ?? [],
                   citationCommentAuthor,
+                  isAgentsEnvironment,
                 }),
                 hasAttachments: false,
                 // A scheduled delivery keeps its task author's createdBy.
@@ -2046,6 +2053,7 @@ export const layer: Layer.Layer<
         manualResume,
         session,
         citationCommentAuthor,
+        isAgentsEnvironment,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
