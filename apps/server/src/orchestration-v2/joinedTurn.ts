@@ -1,12 +1,14 @@
 import { EventId, type MessageId, type RunId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
+import {
+  isDeliveredProviderTurn,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ExecutionNode,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 
 import { withdrawnItem } from "./refusedLimitTry.ts";
@@ -19,6 +21,19 @@ const LEAVES_THE_TURN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "interrupted",
   "cancelled",
 ]);
+
+/**
+ * Whether the agent has the prompt that `run` carries now. Only the active attempt says so: a refused
+ * try leaves its provider turn on an earlier one, and a steer that restarts the turn gives the run
+ * another message with its new attempt, so what was joined into the old one stays delivered.
+ */
+export const agentHasTurn = (
+  run: Pick<OrchestrationV2Run, "activeAttemptId">,
+  providerTurns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "runAttemptId" | "promptDropped">>,
+): boolean =>
+  providerTurns.some(
+    (turn) => turn.runAttemptId === run.activeAttemptId && isDeliveredProviderTurn(turn),
+  );
 
 /** The writes that can end a start, each of a run that carried its message itself. */
 export const endedStarts = (

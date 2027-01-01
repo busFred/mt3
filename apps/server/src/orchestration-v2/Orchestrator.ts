@@ -117,7 +117,7 @@ import {
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { queuedRunIds } from "./joinedTurn.ts";
+import { agentHasTurn, queuedRunIds } from "./joinedTurn.ts";
 import { runsHeldByEdit, waitsBehindEdit } from "@t3tools/shared/queuedRunEditHold";
 import { queuedSendAuthor } from "@t3tools/shared/queuedSendTogether";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
@@ -9785,15 +9785,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: checkpointScope,
     });
-    // The restart replaces the run's input, so the wake it was running can no longer be
-    // settled at its terminal. Its provider turn was running, so the wake already landed.
-    yield* acceptDelegatedCompletionDelivery({
-      command: input.command,
-      events: input.events,
-      projection: input.projection,
-      messageId: targetRun.userMessageId,
-      now,
-    });
+    // The restart replaces the run's input, so the wakes it was running can no longer be
+    // settled at its terminal. Its provider turn was running, so they already landed.
+    const landed = yield* readDeliveredWakes(
+      input.command.threadId,
+      input.projection.messages.find((message) => message.id === targetRun.userMessageId),
+      targetRun.id,
+    ).pipe(mapDispatchError(input.command));
+    for (const wake of landed) {
+      yield* acceptDelegatedCompletionDelivery({
+        command: input.command,
+        events: input.events,
+        projection: yield* readNotificationAcceptance(input.command.threadId, wake.id),
+        messageId: wake.id,
+        now,
+      });
+    }
     const steeringOrdinal = yield* nextTurnItemOrdinal(input.projection);
     if (restartHandoff !== null) {
       const covered = restartHandoff.coveredRunOrdinals;
@@ -18609,7 +18616,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const joined = completionMessage?.joinedFrom !== undefined && isActiveRun(run);
     // What a start joined waits again when the agent has not had it, so Stop ends none of it.
     const wakes =
-      joined && !providerTurns.some(isDeliveredProviderTurn)
+      joined && !agentHasTurn(run, providerTurns)
         ? []
         : (yield* readDeliveredWakes(command.threadId, completionMessage, run.id).pipe(
             mapDispatchError(command),

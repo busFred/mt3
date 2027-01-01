@@ -48,7 +48,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as QuestionCardContext from "./QuestionCardContext.ts";
-import { endedStarts, joinUndoEvents, withWritten } from "./joinedTurn.ts";
+import { agentHasTurn, endedStarts, joinUndoEvents, withWritten } from "./joinedTurn.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -716,21 +716,15 @@ const layerBase: Layer.Layer<
         if (joins.length === 0) continue;
         // Back in the queue it has no turn, whatever a refused one left behind.
         if (run.status !== "queued") {
-          const turns = yield* sql<{ readonly id: string }>`
-            SELECT turn.provider_turn_id AS id
-            FROM orchestration_v2_projection_provider_turns turn
-            JOIN orchestration_v2_projection_run_attempts attempt
-              ON attempt.attempt_id = turn.run_attempt_id
-            WHERE attempt.run_id = ${run.id}
-              AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
-          `;
-          const delivered = new Set(turns.map(({ id }) => id));
-          for (const event of events) {
-            if (event.type !== "provider-turn.updated" || event.runId !== run.id) continue;
-            if (event.payload.promptDropped === true) delivered.delete(event.payload.id);
-            else delivered.add(event.payload.id);
-          }
-          if (delivered.size > 0) continue;
+          const { providerTurns } = yield* projectionStore.getThreadRecords(
+            threadId,
+            ["providerTurns"],
+            { providerTurnAttemptIds: run.activeAttemptId === null ? [] : [run.activeAttemptId] },
+          );
+          const written = events.flatMap((event) =>
+            event.type === "provider-turn.updated" ? [event.payload] : [],
+          );
+          if (agentHasTurn(run, withWritten(providerTurns, written))) continue;
         }
         const queued = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
           runStatuses: ["queued"],

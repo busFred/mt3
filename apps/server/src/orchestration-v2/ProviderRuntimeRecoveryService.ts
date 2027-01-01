@@ -30,6 +30,7 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { agentHasTurn } from "./joinedTurn.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -279,17 +280,11 @@ export const make = Effect.gen(function* () {
    * it wrote.
    */
   const unjoinUnstartedTurns = Effect.fn("ProviderRuntimeRecoveryService.unjoinUnstartedTurns")(
-    function* (stored: ProjectionStore.ProjectionRuntimeRecoveryState) {
-      if (!stored.runs.some((run) => run.status === "starting" || run.status === "running"))
-        return false;
-      const projection = yield* rewindUnacceptedRuns(stored);
-      const unstarted = projection.runs.filter(
-        (run) =>
-          run.status === "starting" &&
-          neverStarted(run) &&
-          !projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId),
+    function* (projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
+      const active = projection.runs.filter(
+        (run) => run.status === "starting" || run.status === "running",
       );
-      if (unstarted.length === 0) return false;
+      if (active.length === 0) return false;
       const threadId = projection.thread.id;
       const failed = Effect.mapError(
         (cause: unknown) =>
@@ -298,13 +293,23 @@ export const make = Effect.gen(function* () {
       const messages = yield* projections
         .getMessagesById(
           threadId,
-          unstarted.map((run) => run.userMessageId),
+          active.map((run) => run.userMessageId),
         )
+        .pipe(failed);
+      const joined = active.filter(
+        (run) => messages.get(run.userMessageId)?.joinedFrom !== undefined,
+      );
+      if (joined.length === 0) return false;
+      // The recovery projection omits ended provider turns.
+      const { providerTurns } = yield* projections
+        .getThreadRecords(threadId, ["providerTurns"], {
+          providerTurnAttemptIds: joined.flatMap((run) => run.activeAttemptId ?? []),
+        })
         .pipe(failed);
       const now = yield* DateTime.now;
       let wrote = false;
-      for (const run of unstarted) {
-        if (messages.get(run.userMessageId)?.joinedFrom === undefined) continue;
+      for (const run of joined) {
+        if (agentHasTurn(run, providerTurns)) continue;
         const node = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
         const attempt = projection.attempts.find((row) => row.id === run.activeAttemptId);
         const base = {
@@ -1381,18 +1386,21 @@ export const make = Effect.gen(function* () {
     trigger: "startup" | "shutdown",
   ) {
     const now = yield* DateTime.now;
-    const limited = yield* projections
-      .getLimitRecoveryCandidates({
-        now,
-        autoResume: false,
-        snooze: false,
-        limitsAfter: DateTime.subtract(now, { milliseconds: MAX_OVERDUE_ARM_MS }),
-      })
-      .pipe(
-        Effect.mapError(
-          (cause) => new ProviderRuntimeRecoveryError({ operation: "read-projections", cause }),
-        ),
-      );
+    const readLimited = (only?: { readonly threadId: ThreadId }) =>
+      projections
+        .getLimitRecoveryCandidates({
+          ...only,
+          now,
+          autoResume: false,
+          snooze: false,
+          limitsAfter: DateTime.subtract(now, { milliseconds: MAX_OVERDUE_ARM_MS }),
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ProviderRuntimeRecoveryError({ operation: "read-projections", cause }),
+          ),
+        );
+    const limited = yield* readLimited();
     const limitedThreadIds = new Set(limited.map((thread) => thread.id));
     if (trigger === "startup" && Option.isSome(launches)) {
       // Check the current allowance before resending a parked child on this instance.
@@ -1438,7 +1446,11 @@ export const make = Effect.gen(function* () {
             ),
           );
           let projection = yield* read;
-          if (yield* unjoinUnstartedTurns(projection)) projection = yield* read;
+          if (yield* unjoinUnstartedTurns(projection)) {
+            projection = yield* read;
+            // Without the early try that it was, the thread is back behind its limit.
+            if ((yield* readLimited({ threadId })).length > 0) limitedThreadIds.add(threadId);
+          }
           const enabled =
             continueAfterRestart !== null &&
             resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
