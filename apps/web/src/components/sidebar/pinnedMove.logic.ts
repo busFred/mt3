@@ -18,6 +18,7 @@ interface MoveInput {
   readonly over: string;
   /** By the id of a row, and of a session of a group. */
   readonly keysById: ReadonlyMap<string, string | null | undefined>;
+  /** Each group too: where it stands is the user's own, whatever its sessions' machines allow. */
   readonly writable: ReadonlySet<string>;
 }
 
@@ -38,8 +39,6 @@ const neighbours = (ids: readonly string[], index: number) => ({
 export function planPinnedRowMove(input: MoveInput): PinnedMove | null {
   const { rows, moved, over, keysById } = input;
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const isWritable = ({ id, members }: PinnedRow) =>
-    input.writable.has(id) || members.some((member) => input.writable.has(member));
   const target = resolveSidebarDropTarget(
     rows.map(({ id }) => ({ kind: "thread", key: id, section: "pinned" })),
     moved,
@@ -53,7 +52,7 @@ export function planPinnedRowMove(input: MoveInput): PinnedMove | null {
       target,
       pinnedOrder: rows.map(({ id }) => id),
       pinnedKeysById: keysById,
-      reorderableKeys: new Set(rows.filter(isWritable).map(({ id }) => id)),
+      reorderableKeys: input.writable,
       activeOrder: [],
       activeKeysById: new Map(),
     });

@@ -140,7 +140,11 @@ import { openBranchRestoreConfirm } from "~/components/chat/ChatOverlayHosts";
 import { dismissChatOverlays } from "~/components/chat/threadOverlayRetention";
 import { useTerminalUiStateStore } from "~/terminalUiStateStore";
 import { createWorkspace, deleteWorkspace, editWorkspace } from "~/workspaces/data";
+import { startWorkspacePinCopy } from "~/workspaces/pins";
 import { openWorkspaceWindow } from "~/workspaces/windows";
+import { readPinnedGroups } from "~/groupPins";
+import { EMPTY_COPY } from "~/settingsWindow/everywhere/appCopy";
+import { copyAtom } from "~/settingsWindow/everywhere/copyAtoms";
 import { screenItem } from "~/settingsWindow/accounts/accountRef";
 import { settingsWindowLink } from "~/settingsWindow/link";
 import { everywhereLoadedAtom } from "~/settingsWindow/everywhere/everywhereStore";
@@ -4672,6 +4676,32 @@ it("drags a session into a group and out of it again", async () => {
       [cart!.id, null],
     ]),
   );
+});
+
+it("gives a group that is pinned by its session a pin of its own once its machine is here", async () => {
+  const group = { id: "shop", name: "Shop launch" };
+  const pinned = { pinnedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"), pinOrderKey: "m" };
+  const [holder, fork] = [threadWithHistory("taken-over", 1), threadWithHistory("its-fork", 1)];
+  using _environment = installFakeEnvironment([
+    { ...holder, group, ...pinned },
+    { ...fork, group },
+  ]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  using _loaded = {
+    [Symbol.dispose]: () => {
+      appAtomRegistry.set(everywhereLoadedAtom, false);
+      appAtomRegistry.set(copyAtom, EMPTY_COPY);
+    },
+  };
+  appAtomRegistry.set(everywhereLoadedAtom, true);
+  startWorkspacePinCopy();
+  expect(readPinnedGroups(null).size).toBe(0);
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${fork.id}`);
+  await vi.waitFor(() => expect([...readPinnedGroups(null)]).toEqual([["shop", "m"]]), FIRST_DRAW);
 });
 
 it("lists a session's update pages, settles one, opens it again and puts back a refused move", async () => {

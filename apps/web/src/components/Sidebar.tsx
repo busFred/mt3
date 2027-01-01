@@ -323,7 +323,7 @@ import { listNeedsYou, type NeedsYouEntry } from "./sidebar/needsYou.logic";
 import type { GroupRowDetails } from "./sidebar/SidebarGroupRow";
 import { ClickedRowContext, useClickedRow } from "./sidebar/clickedRow";
 import { sessionEntries, type SessionEntry } from "./sidebar/sessionEntries.logic";
-import { pinnedGroupsOf, readGroupPin } from "../groupPins";
+import { readGroupPin, usePinnedGroups } from "../groupPins";
 import { planPinnedMemberMove, planPinnedRowMove } from "./sidebar/pinnedMove.logic";
 import {
   SectionFoldButton,
@@ -1380,7 +1380,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     requestThreadsUnpinConfirmation,
     turnThreadIntoProject,
     reorderPinnedThread,
-    setGroupPin,
+    moveGroups,
     reorderActiveThread,
     markThreadUnread,
     archiveThread,
@@ -1602,14 +1602,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const chosenProjectScope = resolveProjectScope(persistedProjectScopeKeys);
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
-  const showThreadList = !isSearchingThreads && !showRecentSearches;
+  const windowPinnedGroups = usePinnedGroups(workspaceId);
+  const pinnedGroups = vscodeLayout ? windowPinnedGroups : undefined;
+  const showThreadList = !isSearchingThreads && !showRecentSearches && pinnedGroups !== null;
   const allThreads = useQuietThreadShells(isSearchingThreads);
   const { shown: threads, hidden: hiddenThreads } = workspaceThreadsOf(
     excludedEnvironmentIds.size === 0
       ? allThreads
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId)),
   );
-  const pinnedGroups = vscodeLayout ? pinnedGroupsOf(threads, workspace) : undefined;
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1951,7 +1952,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
-    pinnedGroups,
+    pinnedGroups: pinnedGroups ?? undefined,
     placement,
     snoozeWakeClock,
     delegatedUnderParent,
@@ -2006,7 +2007,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     loadedThreads: threads,
   });
   const pinnedByGroup = pinnedThreadsByGroup(threads);
-  // One of them takes the group along in the VS Code-like layout.
+  // Any of them takes the group along in the VS Code-like layout.
   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
     vscodeLayout
       ? outline.members
@@ -3082,12 +3083,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const outline = groupOutlines.get(outlineId);
     if (!outline) return;
     const targets = groupPinTargets(outline);
-    if (!checkThreadOperations(targets, undefined, messages)) return;
     const refs = targets.map((member) => scopeThreadRef(member.environmentId, member.id));
     if (vscodeLayout) {
       if (outline.section === "pinned") attemptUnpin(refs[0]!);
       else attemptPin(refs[0]!);
-    } else if (outline.section === "pinned") {
+      return;
+    }
+    if (!checkThreadOperations(targets, undefined, messages)) return;
+    if (outline.section === "pinned") {
       const confirmation = requestThreadGroupUnpinConfirmation(outline.group.name);
       for (const ref of refs) attemptUnpin(ref, confirmation);
     } else {
@@ -3796,32 +3799,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
     if (planned) applyThreadDrop(planned);
   };
-  /** The group stands there once one of its sessions has it. Their own keys follow for the phone. */
-  const placeGroup = async (
-    groupId: string,
-    orderKey: string,
-    members: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>,
-  ) => {
-    const result = await setGroupPin(groupId, orderKey);
-    if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) return;
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`Failed to reorder pinned threads`,
-          description:
-            thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
-            gt`An error occurred.`,
-        }),
-      );
-      return;
-    }
-    for (const member of members) {
-      const thread = threadByKey.get(member.id);
-      if (thread?.group?.id !== groupId) continue;
-      void reorderPinnedThread(scopeThreadRef(thread.environmentId, thread.id), member.orderKey);
-    }
-  };
   // `to` is the pinned session whose place it takes, or a step up or down the ones on screen.
   const movePin = useStableCallback((key: string, to: string | -1 | 1, preview = false) => {
     // A group is one of the pinned entries. A session of it moves among the sessions of its group.
@@ -3856,13 +3833,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       moved: key,
       over,
       keysById: new Map([...pinnedKeysById, ...groupPlaces]),
-      writable: reorderableKeys,
+      writable: new Set([...reorderableKeys, ...groupOutlines.keys()]),
     });
     if (move === null || preview) return move !== null;
-    for (const { id, orderKey } of move.assignments) {
+    const moved = move.assignments.flatMap(({ id, orderKey }) => {
       const outline = groupOutlines.get(id);
-      if (outline) void placeGroup(outline.group.id, orderKey, move.memberAssignments);
-    }
+      return outline ? [[outline.group.id, orderKey] as const] : [];
+    });
+    const followers = move.memberAssignments.flatMap(({ id, orderKey }) => {
+      const target = parseScopedThreadKey(id);
+      return target ? [{ target, orderKey }] : [];
+    });
+    if (moved.length > 0 && !moveGroups(new Map(moved), followers)) return false;
     const assignments = move.assignments.filter(({ id }) => !groupOutlines.has(id));
     const thread = threadByKey.get(
       assignments.some(({ id }) => id === key) ? key : (assignments[0]?.id ?? ""),
@@ -4026,21 +4008,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         },
         messages,
       );
-      const pinnedSelectedThreads = [
-        ...new Set(
-          selectedThreads.flatMap(
-            (thread) =>
-              readGroupPin(scopeThreadRef(thread.environmentId, thread.id), workspaceId)?.pinned ??
-              thread,
-          ),
-        ),
-      ].filter((thread) => serverConfigs.has(thread.environmentId) && thread.pinnedAt != null);
-      const unpinMenuItem = buildBulkUnpinContextMenuItem(
-        {
-          pinnedCount: pinnedSelectedThreads.length,
-        },
-        messages,
+      // A group is unpinned as one, by any of its sessions.
+      const pinnedSelection = new Map(
+        selectedThreads.flatMap((thread) => {
+          const groupPin = readGroupPin(
+            scopeThreadRef(thread.environmentId, thread.id),
+            workspaceId,
+          );
+          if (groupPin)
+            return groupPin.isPinned
+              ? [[groupPin.group.id, { thread, count: groupPin.listed.length, alone: false }]]
+              : [];
+          return serverConfigs.has(thread.environmentId) && thread.pinnedAt != null
+            ? [[threadShellKey(thread), { thread, count: 1, alone: true }]]
+            : [];
+        }),
       );
+      const pinnedCount = [...pinnedSelection.values()].reduce((sum, { count }) => sum + count, 0);
+      const pinnedAlone = [...pinnedSelection.values()].flatMap(({ thread, alone }) =>
+        alone ? [thread] : [],
+      );
+      const unpinMenuItem = buildBulkUnpinContextMenuItem({ pinnedCount }, messages);
       // Same rule as the single-thread menu: only a settled, completed run can be marked unread.
       const markUnreadThreads = selectedThreads.filter(
         (thread) =>
@@ -4062,7 +4050,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           joinMenuGroups([
             [
               ...(unpinMenuItem
-                ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedSelectedThreads) }]
+                ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedAlone) }]
                 : []),
               ...(canSnoozeSelection
                 ? [
@@ -4155,7 +4143,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       const actionTargets =
         clicked.value === "unpin"
-          ? pinnedSelectedThreads
+          ? pinnedAlone
           : clicked.value === "regenerate-title"
             ? regeneratableTitleThreads
             : clicked.value === "settle"
@@ -4203,10 +4191,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       if (clicked.value === "unpin") {
         const confirmation =
-          pinnedSelectedThreads.length > 1
-            ? requestThreadsUnpinConfirmation(pinnedSelectedThreads.length)
-            : undefined;
-        for (const thread of pinnedSelectedThreads) {
+          pinnedSelection.size > 1 ? requestThreadsUnpinConfirmation(pinnedCount) : undefined;
+        for (const { thread } of pinnedSelection.values()) {
           attemptUnpin(scopeThreadRef(thread.environmentId, thread.id), confirmation);
         }
         clearSelection();
@@ -5525,9 +5511,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           canEdit={canOperateThreads(outline.members)}
                           canSettle={canOperateThreads(outline.members, true)}
                           canPin={
-                            pinTargets.length > 0 &&
-                            pinTargets.every((member) => serverConfigs.has(member.environmentId)) &&
-                            canOperateThreads(pinTargets)
+                            vscodeLayout ||
+                            (pinTargets.length > 0 &&
+                              pinTargets.every((member) =>
+                                serverConfigs.has(member.environmentId),
+                              ) &&
+                              canOperateThreads(pinTargets))
                           }
                           onPin={pinThreadGroup}
                           contextDrag={isContextDrag}

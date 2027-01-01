@@ -8,7 +8,7 @@ const rows = [
   { id: "end", members: ["end"] },
 ];
 const places = { top: "f", G: "m", end: "s" };
-const writable = new Set(["top", "a", "b", "c", "end"]);
+const writable = new Set(["top", "a", "b", "c", "end", "G"]);
 
 it.each([
   ["with keys in order", { a: "m", b: "n", c: "p" }],
@@ -31,10 +31,10 @@ it("moves a group by its one place, also where some of its sessions cannot be wr
   const keysById = new Map(Object.entries({ ...places, a: "m", b: "n", c: null }));
   const move = (can: string[]) =>
     planPinnedRowMove({ rows, moved: "G", over: "end", keysById, writable: new Set(can) });
-  expect(move(["b"])).toMatchObject({
+  expect(move(["G", "b"])).toMatchObject({
     order: ["top", "end", "a", "b", "c"],
     assignments: [{ id: "G" }],
     memberAssignments: [{ id: "b" }],
   });
-  expect(move(["top", "end"])).toBeNull();
+  expect(move(["G"])).toMatchObject({ assignments: [{ id: "G" }], memberAssignments: [] });
 });
