@@ -70,11 +70,14 @@ export function unpinGroupOf(
 /** Before the sessions are in a new group: it takes the place of the first pinned one. */
 export function pinNewGroup(
   group: ThreadGroup,
-  sessions: readonly Pick<Thread, "id" | "group" | "pinnedAt" | "pinOrderKey">[],
+  sessions: readonly ScopedThreadRef[],
   m: M,
 ): boolean {
   if (readThreadShells().some((thread) => thread.group?.id === group.id)) return true;
-  const alone = sessions.filter((thread) => !thread.group);
+  const alone = sessions.flatMap((ref) => {
+    const thread = readThreadShell(ref);
+    return thread === null || thread.group ? [] : thread;
+  });
   return write((entries, now) => placeNewGroup(entries, group.id, alone, now), m);
 }
 
