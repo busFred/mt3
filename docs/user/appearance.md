@@ -20,7 +20,7 @@ To replace the desktop interface with your own build or try live edits, see [Cus
 
 ## Layout
 
-On web and desktop, choose **Settings → Advanced → Experiments → Layout → VS Code-like** to switch to a sessions list with nested chats. Each group can hold tabs from any session. There is no right panel: files, diffs, terminals, browsers, and other tools open as tabs beside your chats. Choose **VS Code Modern** in the theme picker to match VS Code's colors in light or dark mode.
+On web and desktop, choose **Settings → Advanced → Experiments → Layout → VS Code-like** to switch to a sessions list with nested chats. Each group can hold tabs from any session. There is no right panel: what belongs to a chat [opens at its right](#beside-a-chat), and terminals open in a bar below or as tabs. Choose **VS Code Modern** in the theme picker to match VS Code's colors in light or dark mode.
 
 The chat header shows changes, linked pull requests and issues, and machine load. The machine, folder, and branch are below the composer. In a started thread, click the folder to [move the thread](./thread-sidebar.md#move-a-thread-between-the-project-folder-and-a-worktree) or copy the path. Double-click the title to rename the thread. The **⋯** button opens the project in an editor or file manager (**Open with**, your preferred one first), finds text in the thread, and has every action of the thread. Whatever does not fit in a narrow header moves into the same menu. Check context use in the composer or hover over **Usage** in the sidebar to see subscription limits.
 
@@ -54,7 +54,7 @@ Close a notice under the bell with its **×**, or all of them with **Dismiss all
 
 When another machine loses its connection for more than 2 minutes, a notice says since when, and how many sessions were working there. Once it is back, that is under **Dismissed**. If all of your other machines are gone at once, one notice covers them. Machines that were not connected since the app started, and those you disconnected, are not reported. In a session of a machine that is offline, you can close the message above the message box too; it stays away until that machine was connected again.
 
-Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat; hover over its tab to see which one. **Pull requests**, **Issues** and **Scheduled tasks** belong to no chat, and a window has one tab of each. An empty group lists the same choices. Closing a chat leaves its tools open.
+Choose **+** in a group's tab bar to open a tool or a new chat in that group. A tool belongs to the group's current chat and opens [beside it](#beside-a-chat); in a group without that chat in front it opens as a tab, and its hint says which chat it is of. **Pull requests**, **Issues** and **Scheduled tasks** belong to no chat, and a window has one tab of each. An empty group lists the same choices.
 
 The **Scheduled tasks** tab lists the [tasks](./project-settings.md#scheduled-tasks-and-webhooks) of all connected machines by project. A green dot says that the last run went well, a red one that it failed; point at the task to see why. Click a task to edit it, or its session to open that. Right-click it for **Run now**, **Pause**, **Open last session** and **Delete…**. **＋** beside a project adds a task there. A workspace's window lists the tasks of its own projects; **All projects** adds the others.
 
@@ -67,6 +67,17 @@ The tab of a chat that waits for you comes to the front of its row, the longest 
 Closing the tab of a chat that waits for you only shrinks it to its icon at the front of the row, so you do not lose sight of it. This holds for **×**, a middle click, the shortcut, and closing several tabs. Click the icon to open the tab at full width again. The icon goes away by itself once nothing waits for you there; to close it at once, right-click it and choose **Close**. While the session list is closed, every session that waits for you and has no open tab shows as such an icon too, right of the button that brings the list back.
 
 Drag a chat or tab into another group’s tab bar or center to open it there. Drop it on an edge to split the group in that direction. Alt-click (Option-click on macOS) or choose **Open to the side** to split to the right.
+
+### Beside a chat
+
+Files, changes, pictures, PDFs, browser pages, side chats and [updates](#updates) of a chat open at its right, with a tab for each. Terminals, lists and other sessions open in the groups.
+
+- The arrow at the top right, or dragging, makes the shown tab one of a group. **Back to its chat** in the tab's menu, or dropping it on the right half of its chat, puts it back. Something that is open in either place is shown there and not opened twice.
+- A click in a list shows a preview, with its name in italics, and the next one takes its place. Double-click the tab to keep it.
+- In a narrow group only one of the two has room. A first tab **Chat** then shows the chat, and with more room both stand side by side again.
+- What an agent opens never covers the chat or the tab you are in.
+- What stands beside a chat closes with the chat's tab, and comes back when you reopen that tab.
+- To open all of it as tabs of a group instead, change **Settings → Look → Chat → Files, changes, pages and side chats open**.
 
 ### Use several windows
 
@@ -235,7 +246,7 @@ Mark Test 1: 10 21, 23 11
 
 Agents can keep pages about the topics of a session, so that you don't have to search the chat for them. In the VS Code-like layout they stand under their session as **Updates**. A page is marked "new" or "changed" until you open it. The setting is the same as for figures.
 
-- Click a page to open it as a tab. What changed since you last read it has a line at its left. Where a section has an earlier text, click its time to read that one.
+- Click a page to open it [beside its chat](#beside-a-chat). What changed since you last read it has a line at its left. Where a section has an earlier text, click its time to read that one.
 - **Updates** at the top of a chat lists its pages. The arrow at the left of a page shows its sections; click one to open the page there.
 - Drag a page to change the order, or use `Alt+Up` and `Alt+Down`. Right-click it to open it to the side, settle it, mark it unread, copy its link or delete it.
 - **Settle** puts a page away. It comes back when an agent changes it.

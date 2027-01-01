@@ -2449,15 +2449,13 @@ the opposite: all that the pointer did not pass. Expect a passing test:
 **2026-12-29: "have some way of sharing one of its column to switch between update pages associated with that
 session"** (approved as pictures). In the VS Code-like layout a page opens at the right of its session's chat,
 in a column with a tab bar "just like session tab bar". The column takes the chat's last one; a chat with one
-column gets a second, and in a narrow chat the page covers it and "Updates" switches. The message box stays
+column gets a second, and a narrow chat shows one of the two (the entry "Chat tab" below). The message box stays
 under the chat, so a question goes to the right session. "Updates" in the chat's title bar opens a small list
 that starts with the open pages, without a title. "Settled" and "Archive" are bars at its bottom like "Needs
 attention", but in the lighter gray of a project, and closed at first. **Archive** is new, for settled pages: only in
 that list, and "Open again" or an agent's change takes a page back; agents have no tool for it, as for settling.
 A page is in one place per window space. It leaves the column by the arrow, its menu or dragging, and comes back
-with "Back to its chat" or by dragging its tab onto the right half of its chat. **Settings > Look > Chat >
-Opening an update or side chat** is "Open with its chat" or "Open in new tab"; the page's menu always has both. Expect
-passing tests:
+with "Open with session" or by dragging its tab onto the right half of its chat. Expect passing tests:
 
 ```bash
 vp test run apps/web/src/pageColumn.logic.test.ts
@@ -2474,12 +2472,11 @@ already an update page opened, the side chat opens next to the update page." (20
 layout a side chat is a tab in the last column of its chat, whichever way it is started or opened. It is a whole
 chat there, with its own message box; keys and menus act on the chat that has the keyboard. The ways out and back
 are those of a page: the arrow, "Open in new tab" and "Back to its chat" in its menu, and dragging. One that has a
-tab of its own is shown there and not moved. A narrow chat shows one of the two, and "Updates" switches, or "Side
-chats" while the session has no page. Closing the tab does not end the side chat. One that waits for the user
+tab of its own is shown there and not moved. Closing the tab does not end the side chat. One that waits for the user
 shrinks to its icon in the row of its chat, as every waiting tab does, also when its chat closes; a click opens it
 beside its chat again. Work beside a previewed chat, sent or only written, keeps that chat's tab. Settling closes
-the side chat's tab if the setting closes tabs, and one that becomes a session gets a tab of its own. The setting for
-pages counts for side chats too: "Opening an update or side chat". Subagents open as before. **"these in
+the side chat's tab if the setting closes tabs, and one that becomes a session gets a tab of its own. Subagents open as
+before. **"these in
 the side chat opened within a session doens't need to show twice... instead you could have a tag in front of the
 section title noting it is a side chat", "but should still show it if later it get popped out as its own tab" (2026-12-30):** beside
 its chat, its title row has the tag "Side chat" and its title, without the project; changes and machine stand in its "…"
@@ -2490,6 +2487,34 @@ vp test run apps/web/src/pageColumn.logic.test.ts -t 'side chat'
 vp test run apps/web/src/chatPaneLayout.logic.test.ts -t 'side chat beside its chat'
 (cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'side chat as a tab next to|takes a side chat out|previewed chat for the work|side chat that waits|key to the chat with the focus')
 grep -n 'isBesideChat={besideChat !== null}$' apps/web/src/components/ChatView.tsx | head -1
+```
+
+<!-- list: Tabs and windows | What belongs to a session opens at its right, and a narrow chat has a Chat tab to get back to it -->
+
+**"if previously i am in a view [chat with its update page beside it] and i drag another tab to the side, there isn't a
+way fo rme to see the original thread's chat ... is now only having one tab with the update shown but not the original
+thread ... it woudl be nice if the orignal thread becomes one of the tab parallel to the update page ... in addition, i
+want things of the same project open to the session's right pside by default and allow it to get popped out into the
+primary tab (the upper oen) when th euser needed." (2027-01-01).** Two cards, the same day. "When a page covers its chat,
+how do you want to get back to the chat?": "A: a Chat tab (Recommended)". "What should open at the right of the session by
+default?": "Everything but other sessions (Recommended)": files, changes, pictures, PDFs, browser pages, side chats and
+update pages; other sessions stay main tabs and terminals stay at the bottom; the arrow at the top right of the column,
+or dragging, moves a tab up into the main row.
+
+- The tab "Chat" stands first, only while the column covers the chat, and has no close button. The strip stays above the
+  chat. With room again both stand side by side. "Updates" in the title bar always opens its list.
+- A tool opens beside its chat when that chat is in front where it was asked for. Otherwise, and from a tool that has a tab
+  in a group, it opens in the group. What is open in either place is shown there, never opened twice.
+- What an agent opens stands beside the chat without covering what the user is in.
+- **Settings > Look > Chat > Files, changes, pages and side chats open** says "Beside the chat" or "As tabs of their own",
+  for all of it. Tabs that were open before this stay where they are.
+
+Expect passing tests:
+
+```bash
+vp test run apps/web/src/pageColumn.logic.test.ts apps/web/src/chatPaneLayout.logic.test.ts -t 'tools so that each older|one place at all|beside a draft'
+vp test run apps/web/src/toolTabBridge.test.ts -t 'tools beside their chat'
+(cd apps/web && vp test run --project browser src/components/ChatView.browser.test.tsx -t 'opens what belongs to a session|gives a chat its column back|has a Chat tab only')
 ```
 
 <!-- list: Tabs and windows | Of a chat and the side chat beside it, the half you are not using is darker; a setting says how much -->

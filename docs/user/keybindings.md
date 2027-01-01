@@ -76,15 +76,15 @@ Use `mod+1` through `mod+9` to select tabs in the focused group from left to rig
 
 This layout has no right panel, so these shortcuts act on tabs and groups instead:
 
-| Default       | Command                      | In this layout                                                                                                                                                                       |
-| ------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mod+W`       | `rightPanel.close`           | Closes the focused group's current tab, or an empty group. A chat that waits for you only shrinks to its icon. Also from inside a terminal tab, which asks before the terminal ends. |
-| `mod+T`       | `rightPanel.new`             | Opens the focused group's **+** menu.                                                                                                                                                |
-| `mod+Alt+B`   | `rightPanel.toggle`          | Switches between a chat and the tool you last used with it. Without one, opens the **+** menu.                                                                                       |
-| `mod+Alt+E`   | `rightPanel.toggleMaximized` | Maximizes or restores the focused group.                                                                                                                                             |
-| `mod+D`       | `diff.toggle`                | Opens the chat's diff, or closes it when it has the focus.                                                                                                                           |
-| `mod+Shift+J` | `preview.toggle`             | Opens the chat's browser tab, or puts it away when it has the focus. The page stays open.                                                                                            |
-| `mod+Shift+T` | `view.reopenClosed`          | Reopens the last closed tab, including chats, where it was.                                                                                                                          |
+| Default       | Command                      | In this layout                                                                                                                                                                                                                            |
+| ------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mod+W`       | `rightPanel.close`           | Closes the focused group's current tab, the one beside the chat while the keyboard is there, or an empty group. A chat that waits for you only shrinks to its icon. Also from inside a terminal tab, which asks before the terminal ends. |
+| `mod+T`       | `rightPanel.new`             | Opens the focused group's **+** menu.                                                                                                                                                                                                     |
+| `mod+Alt+B`   | `rightPanel.toggle`          | Switches between a chat and the tool you last used with it. Without one, opens the **+** menu.                                                                                                                                            |
+| `mod+Alt+E`   | `rightPanel.toggleMaximized` | Maximizes or restores the focused group.                                                                                                                                                                                                  |
+| `mod+D`       | `diff.toggle`                | Opens the chat's diff, or closes it when it has the focus.                                                                                                                                                                                |
+| `mod+Shift+J` | `preview.toggle`             | Opens the chat's browser tab, or puts it away when it has the focus. The page stays open.                                                                                                                                                 |
+| `mod+Shift+T` | `view.reopenClosed`          | Reopens the last closed tab, including chats, where it was.                                                                                                                                                                               |
 
 With [several windows](./appearance.md#use-several-windows), these shortcuts act on the window that has the keyboard.
 
