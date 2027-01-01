@@ -3795,6 +3795,57 @@ function runningThread(id: string) {
   return { ...history, runs: [run] };
 }
 
+it("typing on in an answer keeps the picture in the comment on a file it cites", async () => {
+  const thread = runningThread("answer-cites-file");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  askQuestion(thread, "Color");
+  await expect.element(page.getByText("Color?")).toBeVisible();
+  const box = page.getByTestId("composer-editor");
+  await userEvent.click(box);
+  await userEvent.keyboard("As in ");
+  await act(async () =>
+    useComposerDraftStore.getState().addReviewComment(scopeThreadRef(ENVIRONMENT_ID, thread.id), {
+      id: "cited",
+      sectionId: "file:notes.md",
+      sectionTitle: "File comment",
+      filePath: "notes.md",
+      startIndex: 2,
+      endIndex: 2,
+      rangeLabel: "L3",
+      text: "",
+      diff: "It uses less.",
+    }),
+  );
+  const pictures = () =>
+    Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
+      .filter(([key]) => key.includes("Color") && key.includes(thread.id))
+      .flatMap(([, draft]) => draft.images.map(({ name }) => name));
+  await userEvent.click(page.getByRole("button", { name: /to citation, notes\.md L3/ }));
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await expect.element(comment).toHaveFocus();
+  await pastePicture(comment.element(), "one.png", 4);
+  await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
+  await userEvent.keyboard("{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+
+  await userEvent.click(box);
+  await userEvent.keyboard("{End}more");
+  await vi.waitFor(() => expect(box.element().textContent).toContain("more"));
+  expect(pictures()).toEqual(["one.png"]);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        attachmentsByQuestionId: { "0": [expect.objectContaining({ name: "one.png" })] },
+      }),
+    ),
+  );
+});
+
 /** An open question whose answer holds a quote and a file. */
 async function answerWithQuote(thread: ReturnType<typeof runningThread>) {
   const box = page.getByTestId("composer-editor");

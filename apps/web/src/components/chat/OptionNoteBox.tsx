@@ -26,6 +26,16 @@ export interface OptionNoteTarget {
   readonly ownBar?: boolean;
 }
 
+/** The text of a message that is changing, for asking what the rest of the message names. */
+export interface ChangingText {
+  /** The message or answer as it is after the change. */
+  readonly text?: string;
+  /** A note on an option as it was before the change. It does not count. */
+  readonly note?: string;
+  /** The open comment does not count. */
+  readonly leavesComment?: boolean;
+}
+
 export interface NewPictureInWords {
   readonly contextId: string;
   readonly words: string;
@@ -62,9 +72,9 @@ export interface OptionNoteTools extends Pick<
     contextIds: ReadonlyArray<string>,
     history: ComposerHistoryStep | undefined,
   ) => void;
-  readonly onMovePictures: (move: DraftPictureMove, note: string) => void;
-  /** The text is thrown away, and what joined the message with it. */
-  readonly onDiscard: (text: string, newPictureIds: ReadonlyArray<string>) => void;
+  readonly onMovePictures: (move: DraftPictureMove, from?: ChangingText) => void;
+  /** The open comment is thrown away, and what joined the message with it. */
+  readonly onDiscard: (newPictureIds: ReadonlyArray<string>) => void;
   readonly onFocus: (note: OptionNoteTarget) => void;
   readonly onClose: (note: OptionNoteTarget) => void;
 }
@@ -186,7 +196,7 @@ function OptionNote({
             tools.onTextChange(text, next, contextIds, history);
           }}
           onCitationDraftSave={(_replaced, saved) => onChange(saved)}
-          onMovePictures={(move) => tools.onMovePictures(move, text)}
+          onMovePictures={(move) => tools.onMovePictures(move, { note: text })}
           onCommandKeyDown={onKey}
           onPaste={onPaste}
         />

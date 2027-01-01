@@ -339,8 +339,8 @@ export interface ComposerPromptEditorProps {
   ) => void;
   /** The pictures without a place in the text that leave when all of it is cut or deleted. */
   readUnnamedPictures?: (() => ReadonlyArray<string>) | undefined;
-  /** Those pictures left or came back, also through undo and redo. */
-  onMovePictures?: ((move: DraftPictureMove) => void) | undefined;
+  /** Those pictures left or came back, also through undo and redo. `text` is the one after it. */
+  onMovePictures?: ((move: DraftPictureMove, text: string) => void) | undefined;
   onVisibleSelectionChange?: () => void;
   onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
   onPageScrollKeyDown?: (key: TimelineScrollKey, repeat: boolean) => boolean;
@@ -2734,9 +2734,13 @@ function ComposerPromptEditorTiptapInner(
         );
       },
       onTransaction: ({ transaction }) => {
-        for (const move of draftPictureMoves(transaction)) readCallbacks().onMovePictures?.(move);
+        // Before the pictures, which stay while a comment names them.
         for (const { contextId, after } of citationCommentChanges(transaction))
           readCallbacks().citationComments?.save(contextId, after);
+        const moves = draftPictureMoves(transaction);
+        if (moves.length === 0) return;
+        const text = serializeEditorDoc(transaction.doc).value;
+        for (const move of moves) readCallbacks().onMovePictures?.(move, text);
       },
       onUpdate: ({ editor: updated, transaction }) => {
         // Undo can restore a chip for a skill or model the environment no longer offers.

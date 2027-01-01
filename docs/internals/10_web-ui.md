@@ -165,6 +165,16 @@ box. What differs is where the comment is kept:
   What renames or removes such a name changes both: go through `mapDraftTexts`, `removeDraftNames`
   and their like in [`composerContextRecords.ts`](../../apps/web/src/lib/composerContextRecords.ts).
 
+Two questions have one place each, as every answer put together by hand left a text out:
+
+- What the message names now, and so what it still carries: `readNamedContextIds` in the message box. It
+  knows the text, the saved comments, the notes on the options of a question and the open comment.
+- A draft from something saved or sent: `fillDraft` takes all parts in one step. Record by record, a
+  session that only a comment names gets a second name at the end of the text.
+
+`unsentKey` tells whether a box changed since it was saved, and computers update at different times. Its first
+part stays as 0.1.18-rev.17 made it. What is new to compare goes behind the dot.
+
 What is typed in an open box joins the draft only when the box closes. `saveOpenTextOnLeave` closes it
 before a reload or a restart of the app, in front of the write of the drafts.
 
