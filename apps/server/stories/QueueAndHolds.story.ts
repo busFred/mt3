@@ -1407,6 +1407,97 @@ describe("Spec: Threads behind a usage limit", () => {
     );
   });
 
+  /** Claude Code starts this turn itself when background work ends, and mt3 only shows it. */
+  const commandDone = {
+    createdBy: "agent",
+    creationSource: "provider",
+    notification: {
+      source: { kind: "command" },
+      outcome: "completed",
+      summary: "Command finished",
+    },
+  } as const;
+  /** Nothing of the refused turn is left in Claude Code, so its text has to go out as a prompt. */
+  const isOwed = (threadId: ThreadId) =>
+    Story.projection(threadId, ({ messages }) => {
+      const wakes = messages.filter((message) => message.notification !== undefined);
+      assert.deepEqual(
+        wakes.map((message) => [message.text, message.creationSource]),
+        [["COMMAND_DONE", "server"]],
+      );
+    });
+
+  it.effect.each(["lasting", "restarted"] as const)(
+    "a helper woken into a limit is woken again with what it waited for, on a %s server",
+    (server) => {
+      const name = `limit-woken-${server}`;
+      const [parent, child] = [Thread.ref(`${name}-parent`), Thread.ref(`${name}-child`)];
+      return Story.make({ name, continueThreadsAfterServerUpdate: true })(
+        ...delegates(parent, child),
+        Story.emit(Provider.assistantMessage(child, "WAITING")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.queue(child, "COMMAND_DONE", commandDone)),
+        Story.turnStarts(child, "COMMAND_DONE"),
+        limited(child, DAY_MS),
+        Story.runs(child, ["completed", "starting"]),
+        isOwed(child),
+        Story.advance("10 minutes"),
+        Story.turnStarts(child, "COMMAND_DONE"),
+        limited(child, DAY_MS),
+        ...(server === "restarted"
+          ? [Story.reconcile("shutdown"), Story.reconcile("startup")]
+          : []),
+        Story.runs(child, ["completed", "starting"]),
+        isOwed(child),
+        ...loginAnswers(Thread.ref(`${name}-direct`)),
+        Story.turnStarts(child, "COMMAND_DONE"),
+        Story.runs(parent, ["completed", "completed"]),
+        Story.emit(Provider.assistantMessage(child, "DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.runs(child, ["completed", "completed"]),
+        // Only now, and not when the limit refused it, its parent hears of it.
+        Story.turnStarts(parent),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.projection(parent, ({ subagents }) => assert.equal(subagents[0]?.result, "DONE")),
+      );
+    },
+  );
+
+  it.effect.each(["lasting", "restarted"] as const)(
+    "a finished command behind a limit wakes its thread once the login answers, on a %s server",
+    (server) => {
+      const t1 = Thread.ref(`limit-wake-${server}`);
+      const direct = Thread.ref(`limit-wake-${server}-direct`);
+      return Story.make({ name: `limit-wake-${server}`, continueThreadsAfterServerUpdate: true })(
+        Story.runningTurn(t1, "work"),
+        Story.when(Thread.queue(t1, "COMMAND_DONE", commandDone)),
+        limited(t1, 5 * DAY_MS),
+        Story.runs(t1, ["failed", "queued"]),
+        ...(server === "restarted"
+          ? [
+              Story.reconcile("shutdown"),
+              Story.reconcile("startup"),
+              Story.resumeQueuedRuns(),
+              Story.runs(t1, ["failed", "queued"]),
+              isOwed(t1),
+            ]
+          : []),
+        ...loginAnswers(direct),
+        Story.turnStarts(t1, "COMMAND_DONE"),
+        limited(t1, 5 * DAY_MS),
+        Story.runs(t1, ["failed", "queued"]),
+        isOwed(t1),
+        Story.advance("10 minutes"),
+        ...loginAnswers(direct, "again"),
+        Story.turnStarts(t1, "COMMAND_DONE"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["failed", "completed"]),
+      );
+    },
+  );
+
   it.effect("a delegated task that did work before the limit fails", () => {
     const [parent, child] = [Thread.ref("limit-task2-parent"), Thread.ref("limit-task2-child")];
     return Story.make({ name: "limit-task2" })(

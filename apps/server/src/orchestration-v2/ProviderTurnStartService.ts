@@ -3942,9 +3942,11 @@ export const layer: Layer.Layer<
           runStatuses: ["queued"],
         });
         if (thread.archivedAt !== null || thread.deletedAt !== null) return false;
+        const prompts = yield* projectionStore.getMessagesById(run.threadId, [run.userMessageId]);
         const plan = planRefusedTryWithdrawal({
           ...input,
           records: { ...own, runs },
+          prompt: prompts.get(run.userMessageId),
           promptItemId: idAllocator.derive.userTurnItem({ messageId: run.userMessageId }),
           nextAttemptId: idAllocator.derive.runAttempt({
             runId: run.id,

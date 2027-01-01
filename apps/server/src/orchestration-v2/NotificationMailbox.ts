@@ -105,6 +105,20 @@ export function isBufferedProviderNotification(
   );
 }
 
+/**
+ * `creationSource` says who still owes the agent a notification: on "provider" its CLI runs a turn
+ * of its own, which a run only shows. Once that turn cannot come any more, because a usage limit
+ * refused it or its process is gone, T3 Code owes it and sends the text as a prompt.
+ */
+export function owedAsPrompt(
+  message: OrchestrationV2ConversationMessage,
+  updatedAt: OrchestrationV2ConversationMessage["updatedAt"],
+): OrchestrationV2ConversationMessage {
+  return isBufferedProviderNotification(message)
+    ? { ...message, creationSource: "server", updatedAt }
+    : message;
+}
+
 /** Acceptance and receipts cannot commit atomically; reuse message ids for at-least-once delivery. */
 export function isUndeliveredMailboxSteer(
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns">,

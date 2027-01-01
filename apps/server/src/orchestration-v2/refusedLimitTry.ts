@@ -1,4 +1,4 @@
-import { isUnreadSteer } from "./NotificationMailbox.ts";
+import { isUnreadSteer, owedAsPrompt } from "./NotificationMailbox.ts";
 import {
   CommandId,
   MessageId,
@@ -6,6 +6,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
+  OrchestrationV2ConversationMessage,
   OrchestrationV2ContextHandoff,
   OrchestrationV2DomainEvent,
   OrchestrationV2ExecutionNode,
@@ -79,6 +80,7 @@ export function planRefusedTryWithdrawal(input: {
   readonly refusal: string;
   /** The run's own items and subagents, and the thread's queued runs, sessions and messages. */
   readonly records: Records;
+  readonly prompt: OrchestrationV2ConversationMessage | undefined;
   readonly promptItemId: TurnItemId;
   readonly nextAttemptId: RunAttemptId;
   readonly now: DateTime.Utc;
@@ -139,6 +141,7 @@ export function planRefusedTryWithdrawal(input: {
   const session = records.providerSessions
     .filter((candidate) => candidate.providerInstanceId === run.providerInstanceId)
     .toSorted((left, right) => DateTime.Order(right.updatedAt, left.updatedAt))[0];
+  const owedPrompt = input.prompt && owedAsPrompt(input.prompt, now);
   const commandId = CommandId.make(
     isTry ? `${WITHDRAWN}${attempt.id}` : `command:limit-task-waits:${attempt.id}`,
   );
@@ -212,6 +215,9 @@ export function planRefusedTryWithdrawal(input: {
         });
       return [];
     }),
+    ...(owedPrompt === undefined || owedPrompt === input.prompt
+      ? []
+      : [{ ...base, type: "message.updated" as const, payload: owedPrompt }]),
     ...records.messages
       .filter((message) => message.role === "assistant" && message.text !== "")
       .map((message) => ({

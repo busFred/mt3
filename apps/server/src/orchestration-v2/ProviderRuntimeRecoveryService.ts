@@ -39,7 +39,11 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-import { isBufferedProviderNotification, isUnreadSteer } from "./NotificationMailbox.ts";
+import {
+  isBufferedProviderNotification,
+  isUnreadSteer,
+  owedAsPrompt,
+} from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   awaitingProviderThreadId,
@@ -511,6 +515,9 @@ export const make = Effect.gen(function* () {
                 message.id === run.userMessageId &&
                 (message.batchedMessageCount !== undefined ||
                   isQuestionReminder(message.id) ||
+                  // Finished background work, which waited for a usage limit to end.
+                  (message.notification !== undefined &&
+                    message.delegatedCompletion === undefined) ||
                   (message.notification === undefined &&
                     message.delegatedCompletion === undefined &&
                     (message.scheduledTaskId !== undefined ||
@@ -595,7 +602,22 @@ export const make = Effect.gen(function* () {
           request: { type: "provider-turn.start", runId: run.id },
         });
       }
+      const oweAsPrompt = Effect.fnUntraced(function* (
+        run: OrchestrationV2ThreadProjection["runs"][number],
+      ) {
+        const message = queuedMessages.find((candidate) => candidate.id === run.userMessageId);
+        if (message === undefined || !isBufferedProviderNotification(message)) return;
+        events.push({
+          id: yield* allocateEventId(),
+          type: "message.updated",
+          threadId: projection.thread.id,
+          runId: run.id,
+          occurredAt: now,
+          payload: owedAsPrompt(message, now),
+        });
+      });
       for (const run of resentRuns) {
+        yield* oweAsPrompt(run);
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -704,7 +726,9 @@ export const make = Effect.gen(function* () {
         // Not held: nobody would let go of it, and once the thread goes on it is too late.
         if (isQuestionReminder(run.userMessageId)) continue;
         if (bufferedMessageIds.has(run.userMessageId)) {
-          runs.push(run);
+          // The agent goes on with its conversation, which has it. A limited one does not go on.
+          if (limited) yield* oweAsPrompt(run);
+          else runs.push(run);
           continue;
         }
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
