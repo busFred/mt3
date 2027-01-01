@@ -355,7 +355,7 @@ export function resolveActiveReferenceCopyTarget(
     : threadCopyTarget(fallback, resolve);
 }
 
-function showCopySuccessToast(title: string, description: string): void {
+export function showCopySuccessToast(title: string, description: string): void {
   if (activeCopyFeedbackToastId !== null) {
     toastManager.close(activeCopyFeedbackToastId);
   }

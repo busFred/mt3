@@ -1694,13 +1694,15 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
-      const call = (name: string, args: object, updates = true) =>
-        server
-          .callTool({ name, arguments: args })
-          .pipe(
-            Effect.provideService(McpInvocationContext.McpInvocationContext, { ...scope, updates }),
-            Effect.provideService(McpSchema.McpServerClient, client),
-          );
+      const call = (name: string, args: object, updates = true, caller = threadId) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: { ...scope.thread!, threadId: caller },
+            updates,
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
       const page = {
         page: "Start [time]",
         title: "How long does a start take?",
@@ -1735,6 +1737,19 @@ it.effect(
       expect((yield* call("t3_update_read", { page: page.page })).structuredContent).toMatchObject({
         page: { link, settled: false, sections: changed.sections },
       });
+      // Another session's agent reads a page that was cited there.
+      const elsewhere = yield* call(
+        "t3_update_read",
+        { page: page.page, threadId },
+        true,
+        fullAccessThreadId,
+      );
+      expect(elsewhere.structuredContent).toMatchObject({
+        page: { link, sections: changed.sections },
+      });
+      expect(
+        (yield* call("t3_update_read", {}, true, fullAccessThreadId)).structuredContent,
+      ).toEqual({ pages: [] });
 
       const refused = yield* call("t3_update_write", {
         ...page,
@@ -1756,6 +1771,7 @@ it.effect(
             layerCoreSupport({
               prefix: "t3-mcp-updates-",
               seedThreads: [
+                McpToolAccessTestkit.liveThreadShell(fullAccessThreadId),
                 McpToolAccessTestkit.liveThreadShell(threadId, {
                   runtimeMode: "approval-required",
                   interactionMode: "plan",

@@ -10,14 +10,12 @@ import {
 } from "~/lib/assistantTextSelection";
 import { observeResize } from "~/lib/observeResize";
 import { toastManager } from "../ui/toast";
+import {
+  CITATION_HIGHLIGHT_NAME,
+  CITATION_HIGHLIGHT_TOTAL_MS,
+  pulseCitation,
+} from "./citationHighlight";
 
-const CITATION_PULSE_DURATION_MS = 650;
-const CITATION_HIGHLIGHT_HOLD_MS = 1575;
-const CITATION_HIGHLIGHT_FADE_MS = 450;
-const CITATION_HIGHLIGHT_TOTAL_MS =
-  1.5 * CITATION_PULSE_DURATION_MS + CITATION_HIGHLIGHT_HOLD_MS + CITATION_HIGHLIGHT_FADE_MS;
-const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
-const CITATION_HIGHLIGHT_PEAK = 1;
 const COMMENT_HIGHLIGHT_NAME = "t3-assistant-citation-comment";
 /** The body belongs to this window. A pop-out mirrors the main window's root attributes. */
 const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
@@ -162,8 +160,8 @@ function observeAssistantCitationSource(
     selected.range.endContainer === selected.snapshot.endContainer &&
     selected.range.endOffset === selected.snapshot.endOffset;
   const clear = () => {
-    if (highlighted && registry?.get("t3-assistant-citation") === highlighted) {
-      registry.delete("t3-assistant-citation");
+    if (highlighted && registry?.get(CITATION_HIGHLIGHT_NAME) === highlighted) {
+      registry.delete(CITATION_HIGHLIGHT_NAME);
     }
     highlighted = null;
     ownedRange = null;
@@ -262,7 +260,7 @@ function observeAssistantCitationSource(
     }
     if (view?.Highlight && registry) {
       highlighted = new view.Highlight(range);
-      registry.set("t3-assistant-citation", highlighted);
+      registry.set(CITATION_HIGHLIGHT_NAME, highlighted);
       ownedRange = range;
       root.dataset.citationHighlighted = "true";
     } else {
@@ -284,33 +282,7 @@ function observeAssistantCitationSource(
         startedAt: performance.now(),
         reducedMotion,
       });
-      const at = (milliseconds: number) => milliseconds / CITATION_HIGHLIGHT_TOTAL_MS;
-      const holdEnd = at(CITATION_HIGHLIGHT_TOTAL_MS - CITATION_HIGHLIGHT_FADE_MS);
-      pulseAnimation = root.animate(
-        pulse.reducedMotion
-          ? [
-              { offset: 0, [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK },
-              { offset: holdEnd, [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK },
-              { offset: 1, [CITATION_HIGHLIGHT_OPACITY]: 0 },
-            ]
-          : [
-              { offset: 0, [CITATION_HIGHLIGHT_OPACITY]: 0 },
-              {
-                offset: at(CITATION_PULSE_DURATION_MS * 0.5),
-                [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK,
-              },
-              { offset: at(CITATION_PULSE_DURATION_MS), [CITATION_HIGHLIGHT_OPACITY]: 0 },
-              {
-                offset: at(CITATION_PULSE_DURATION_MS * 1.5),
-                [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK,
-              },
-              { offset: holdEnd, [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK },
-              { offset: 1, [CITATION_HIGHLIGHT_OPACITY]: 0 },
-            ],
-        { duration: CITATION_HIGHLIGHT_TOTAL_MS, easing: "ease-in-out" },
-      );
-      pulseAnimation.id = "t3-assistant-citation-pulse";
-      pulseAnimation.currentTime = Math.max(0, performance.now() - pulse.startedAt);
+      pulseAnimation = pulseCitation(root, pulse);
       void pulseAnimation.finished.then(finishHighlight, () => {});
     }
   };

@@ -16,6 +16,13 @@ import {
   isFileReviewSectionId,
   resolveReviewCommentSectionTitle,
 } from "@t3tools/shared/reviewCommentFormat";
+import type { SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
+import type { AssistantTextSelector } from "@t3tools/shared/assistantCitations";
+import {
+  UPDATE_CITATION_VERSION_PREFIX,
+  updateCitationSectionId,
+  type UpdateLink,
+} from "@t3tools/shared/updateLinks";
 
 import { isLineInFileDiff } from "./components/pullRequest/pullRequestDiff.logic";
 
@@ -173,6 +180,43 @@ export function buildPdfSourceReviewComment(
     // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
     sectionTitle: `“${shown}” on ${pdfPages(mark)} of ${pdfName}`,
     diff: source.text,
+  };
+}
+
+/** Words of an update page: the page's name stands for the file, its headings for the lines. */
+export function buildUpdateReviewComment(input: {
+  readonly id: string;
+  readonly link: UpdateLink;
+  readonly pageName: string;
+  readonly selector: Pick<AssistantTextSelector, "text" | "prefix" | "suffix">;
+  /** The sections the words stand in; none for words above the first. */
+  readonly sections: ReadonlyArray<{
+    readonly id: SessionUpdateSectionId;
+    readonly heading: string;
+    readonly writtenAt: string;
+  }>;
+  readonly pageUpdatedAt: string;
+}): ReviewCommentContext {
+  const { link, sections, selector } = input;
+  const [first, last] = [sections[0], sections.at(-1)];
+  const headings = first ? new Set([first.heading, last!.heading]) : ["Top"];
+  const versions = first ? sections.map(({ writtenAt }) => writtenAt) : [input.pageUpdatedAt];
+  return {
+    id: input.id,
+    sectionId: updateCitationSectionId({
+      link,
+      sectionId: first?.id ?? null,
+      prefix: selector.prefix,
+      suffix: selector.suffix,
+    }),
+    sectionTitle: `${UPDATE_CITATION_VERSION_PREFIX}${[...new Set(versions)].join(", ")}`,
+    filePath: input.pageName,
+    startIndex: 0,
+    endIndex: 0,
+    rangeLabel: [...headings].join(" to "),
+    text: "",
+    diff: selector.text,
+    fenceLanguage: "text",
   };
 }
 

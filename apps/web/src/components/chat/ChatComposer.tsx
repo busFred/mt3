@@ -5169,6 +5169,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const handledKeys =
       note === undefined &&
       !bypassAutoAttachment &&
+      !paste.isCitation &&
       offerToStorePastedSecret(
         paste,
         clipboardData,

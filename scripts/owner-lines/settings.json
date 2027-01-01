@@ -55,6 +55,7 @@
   "keyboard/close-window-behavior",
   "keyboard/keybinding-appearance.cycle",
   "keyboard/keybinding-chat.citeSelection",
+  "keyboard/keybinding-chat.copyCitation",
   "keyboard/keybinding-chat.find",
   "keyboard/keybinding-chat.new",
   "keyboard/keybinding-chat.newLocal",

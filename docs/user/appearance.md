@@ -181,7 +181,7 @@ Agents can hand over numbers, and T3 Code draws them as a plain figure like in a
 
 - Rest the mouse on a figure to read the values at that place. Click a name to hide or show it. With the keyboard, move to the figure and use the arrow keys.
 - **Table** and **LaTeX** above the figure show its numbers and its code for a paper (`pgfplots`). **Copy** takes what is shown: a picture, the table or the LaTeX.
-- **Cite** puts the figure into your message. The agent gets its numbers, and which names you had hidden.
+- **Cite** puts the figure into your message. The agent gets its numbers, and which names you had hidden. **Copy as citation** beside it copies the same for another session.
 - A map starts in blue. Pick other colors at its top right: Viridis, Gray, or Blue to red. Copies keep your choice.
 - A hollow mark or a dashed bar is an estimate. A gap in a line is a missing value.
 - When something is missing, such as the name of the axis, you see the text with the reason. The agent hears of it with your next message; **Ask to fix** tells it now.
@@ -239,7 +239,7 @@ Agents can keep pages about the topics of a session, so that you don't have to s
 - **Updates** at the top of a chat lists its pages. The arrow at the left of a page shows its sections; click one to open the page there.
 - Drag a page to change the order, or use `Alt+Up` and `Alt+Down`. Right-click it to open it to the side, settle it, mark it unread, copy its link or delete it.
 - **Settle** puts a page away. It comes back when an agent changes it.
-- Select text on a page and right-click it to cite it in your message. A pasted link opens the page too, also in the Native layout.
+- Select text on a page and right-click it to cite it in your message. The label names the page and its section, and a click on it opens the page at those words. A pasted link opens the page too, also in the Native layout.
 
 ## Motion
 

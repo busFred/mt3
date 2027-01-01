@@ -2,11 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { PDF_SOURCE_TEXT_MAX_LENGTH } from "@t3tools/contracts/project";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { type ComponentProps, createContext, type ReactNode, useRef } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { buildPdfReviewComment, buildPdfSourceReviewComment } from "~/reviewCommentContext";
+import { copyReviewComment, type CopyCitationOptions } from "~/lib/copyCitation";
 import { projectEnvironment } from "~/state/projects";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
@@ -14,9 +16,13 @@ import { nextFileCommentId } from "./fileCommentAnnotations";
 import { FileQuoteActionContext, type QuoteFileSelection } from "./fileQuoteAction";
 import type { PdfSelection } from "./pdfSelection";
 
-type QuotePdf = (selection: PdfSelection, focusComposer: boolean) => void;
+type QuotePdf = (
+  selection: PdfSelection,
+  focusComposer: boolean,
+  copies: CopyCitationOptions | undefined,
+) => void;
 
-/** Puts words marked in a PDF into the message. Null where the PDF belongs to no message. */
+/** Puts words marked in a PDF into the message or, as a citation, into the clipboard. Null where the PDF belongs to no message. */
 export const PdfQuoteContext = createContext<QuotePdf | null>(null);
 
 // Both ends of a long mark place it; the server doesn't need what lies between.
@@ -47,7 +53,7 @@ export function PdfQuotes(props: {
     reportFailure: false,
     refresh: true,
   });
-  const quote = async (selection: PdfSelection, focusComposer: boolean) => {
+  const quote: QuotePdf = async (selection, focusComposer, copies) => {
     const focus = focusComposer || props.onQuoted !== undefined;
     if (filePath === null) return;
     const { startPage, endPage, before, marked, after } = selection;
@@ -66,9 +72,19 @@ export function PdfQuotes(props: {
             },
           });
     const source = result?._tag === "Success" ? result.value.source : null;
+    const quoteOf = (pathOf: (path: string) => string) =>
+      source
+        ? buildPdfSourceReviewComment({ ...mark, source: { ...source, path: pathOf(source.path) } })
+        : buildPdfReviewComment({ ...mark, pdfPath: isAttached ? filePath : pathOf(filePath) });
+    if (copies) {
+      // Another session reads from another folder.
+      const absolute = (path: string) => (cwd === null ? path : resolvePathLinkTarget(path, cwd));
+      await copyReviewComment(quoteOf(absolute), { environmentId }, copies);
+      return;
+    }
     addReviewComment(
       draftTarget,
-      source ? buildPdfSourceReviewComment({ ...mark, source }) : buildPdfReviewComment(mark),
+      quoteOf((path) => path),
       { focus },
     );
     if (focus) props.onQuoted?.();
@@ -100,10 +116,12 @@ export function AttachedPdfQuotes({
           className="contents"
           onKeyDown={(event) => {
             const command = resolveShortcutCommand(event.nativeEvent, keybindings, FILE_SHORTCUT);
-            if (command !== "file.quoteSelection" || event.nativeEvent.isComposing) return;
+            const copies = command === "chat.copyCitation";
+            if ((command !== "file.quoteSelection" && !copies) || event.nativeEvent.isComposing)
+              return;
             event.preventDefault();
             event.stopPropagation();
-            if (!event.repeat) quoteSelection.current?.();
+            if (!event.repeat) quoteSelection.current?.(copies);
           }}
         >
           {children}

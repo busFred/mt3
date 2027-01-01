@@ -1,7 +1,7 @@
 import { createContext, type RefObject, useContext, useImperativeHandle } from "react";
 
-/** Quotes the selected lines and keeps focus in the file; false when nothing is selected. */
-export type QuoteFileSelection = () => boolean;
+/** Quotes or copies the selected lines and keeps focus in the file; false when nothing is selected. */
+export type QuoteFileSelection = (copies?: boolean) => boolean;
 
 export interface FileQuoteAction {
   readonly shortcutLabel: string | null;

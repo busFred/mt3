@@ -1,6 +1,6 @@
 import type { EditorSelection } from "@pierre/diffs/edit";
 import { useGT } from "gt-react";
-import { MessageCircleIcon, QuoteIcon } from "lucide-react";
+import { ClipboardCopyIcon, MessageCircleIcon, QuoteIcon } from "lucide-react";
 import {
   useContext,
   useEffect,
@@ -37,7 +37,8 @@ export type FileSelectionPlacement = Pick<
 >;
 
 export interface ResolvedFileSelection {
-  readonly range: FileLineSelectionRange;
+  /** Called only when an action needs the lines. */
+  readonly readRange: () => FileLineSelectionRange | null;
   readonly placement: FileSelectionPlacement;
 }
 
@@ -130,6 +131,7 @@ export function FileSelectionToolbar({
   toolbarElementRef,
   resolveSelection,
   onQuote,
+  onCopyCitation,
   onComment,
 }: {
   readonly container: HTMLElement | null;
@@ -139,6 +141,7 @@ export function FileSelectionToolbar({
   readonly toolbarElementRef?: RefObject<HTMLDivElement | null>;
   readonly resolveSelection: () => ResolvedFileSelection | null;
   readonly onQuote: (range: FileLineSelectionRange) => void;
+  readonly onCopyCitation: (range: FileLineSelectionRange) => void;
   readonly onComment?: (range: FileLineSelectionRange) => void;
 }) {
   const [activeSelection, setActiveSelection] = useState<ActiveFileSelection | null>(null);
@@ -237,17 +240,17 @@ export function FileSelectionToolbar({
 
   const handleQuote = () => {
     // A keystroke can change the selection before the pending refresh replaces this snapshot.
-    const range = resolveSelection()?.range;
+    const range = resolveSelection()?.readRange();
     dismiss();
     if (!range) return;
     onQuote(range);
     dismissChatOverlaysIn(view);
   };
 
-  const handleComment = () => {
-    const range = resolveSelection()?.range;
+  const handle = (action: ((range: FileLineSelectionRange) => void) | undefined) => () => {
+    const range = resolveSelection()?.readRange();
     dismiss();
-    if (range) onComment?.(range);
+    if (range) action?.(range);
   };
 
   return createPortal(
@@ -284,13 +287,17 @@ export function FileSelectionToolbar({
         {gt({ context: "verb, quotes selected code into the prompt" })`Quote`}
         {shortcutLabel === null ? null : <Kbd aria-hidden="true">{shortcutLabel}</Kbd>}
       </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={handle(onCopyCitation)}>
+        <ClipboardCopyIcon aria-hidden="true" />
+        {gt`Copy as citation`}
+      </Button>
       {onComment ? (
         <Button
           type="button"
           size="sm"
           variant="ghost"
           aria-label={gt`Comment on selection`}
-          onClick={handleComment}
+          onClick={handle(onComment)}
         >
           <MessageCircleIcon aria-hidden="true" />
           {gt({ context: "verb, adds a comment on selected code" })`Comment`}

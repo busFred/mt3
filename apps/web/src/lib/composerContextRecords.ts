@@ -64,6 +64,7 @@ import {
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { MessageResolver } from "~/i18n/messages";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
+import { parseUpdateCitationSectionId } from "@t3tools/shared/updateLinks";
 import { changeRequestTermKind } from "~/components/pullRequest/changeRequestTerm";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
@@ -115,6 +116,9 @@ export function reviewCommentContextLabel(
   comment: ReviewCommentPresentation,
   resolve?: MessageResolver,
 ): string {
+  if (parseUpdateCitationSectionId(comment.sectionId) !== null) {
+    return `${comment.filePath} · ${comment.rangeLabel}`;
+  }
   const pullRequestNumber = pullRequestContextNumber(comment);
   if (isPullRequestSummaryContext(comment) && pullRequestNumber !== null) {
     return `#${pullRequestNumber}`;

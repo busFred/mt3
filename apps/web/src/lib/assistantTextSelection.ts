@@ -113,7 +113,7 @@ function isUsableRange(root: HTMLElement, range: Range): boolean {
   return true;
 }
 
-function isUnselectable(text: Text): boolean {
+export function isUnselectable(text: Text): boolean {
   const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
   if (element?.closest(MARKDOWN_CHROME_SELECTOR)) return true;
   const view = element?.ownerDocument?.defaultView;

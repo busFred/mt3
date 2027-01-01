@@ -6,6 +6,7 @@ import {
   decodeComposerContextFragment,
   decodeComposerContextClipboardHtml,
 } from "@t3tools/shared/composerContextClipboard";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import {
   collectNamedContextReferences,
   formatComposerContextReference,
@@ -37,12 +38,21 @@ export function readPastedComposerClipboard(
   const plain = readPastedPlainText(clipboardData);
   if (plainTextOnly) return { text: plain, context: null, hasCopiedContext: false };
   const html = clipboardData.getData("text/html");
-  const text = literalText
-    ? plain
-    : (pastedTableMarkdown(plain, html) ?? restorePastedMarkdownLinks(plain, html));
   const copied =
     decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
     decodeComposerContextClipboardHtml(html);
+  // Only a citation may stand in for the words that other programs show.
+  const [citation] = copied?.citation
+    ? [
+        ...collectNamedContextReferences(copied.citation),
+        ...collectAssistantCitations(copied.citation),
+      ]
+    : [];
+  if (copied && citation && citation.source === copied.citation && !literalText)
+    return { text: citation.source, context: copied, hasCopiedContext: true, isCitation: true };
+  const text = literalText
+    ? plain
+    : (pastedTableMarkdown(plain, html) ?? restorePastedMarkdownLinks(plain, html));
   const threads = threadLinkContextReferences(text, copied?.records ?? [], threadTitle);
   const source =
     copied?.source ??
@@ -98,6 +108,7 @@ export interface PastedComposerClipboard {
   readonly text: string;
   readonly context: ComposerContextClipboardFragment | null;
   readonly hasCopiedContext: boolean;
+  readonly isCitation?: boolean;
   /** Pictures of the copied draft that its text did not name, by context id. */
   readonly unnamed?: ReadonlySet<string> | undefined;
 }

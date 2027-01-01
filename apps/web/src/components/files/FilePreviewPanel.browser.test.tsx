@@ -1,3 +1,4 @@
+import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContextClipboard";
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProjectReadFileError, type ProjectReadFileResult } from "@t3tools/contracts/project";
@@ -305,6 +306,7 @@ function markdownPreview(
   truncated: boolean,
   contents = "- [ ] Keep the rest of this file\n",
   relativePath = "tasks.md",
+  thread = threadRef,
 ) {
   state.file = {
     relativePath,
@@ -312,7 +314,7 @@ function markdownPreview(
     byteLength: truncated ? 1_200_000 : contents.length,
     truncated,
   };
-  return filePreview(relativePath);
+  return filePreview(relativePath, null, null, thread);
 }
 
 function filePreview(
@@ -1384,6 +1386,124 @@ describe("rendered Markdown relative images", () => {
       );
     },
   );
+});
+
+describe("rendered Markdown quoting", () => {
+  it("quotes marked words as the lines they come from, or the lines of their whole block", async () => {
+    using _settings = setup();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+    await page.viewport(800, 1500);
+    const contents = `---
+title: x
+---
+# Head *two*[^1]
+
+Soft one
+two \`a b\` three
+https://example.com end
+
+- one
+  - nested **b**
+- two
+
+  loose para
+
+| A | B |
+| - | - |
+| red | blue |
+
+\`\`\`ts
+const alpha = 1;
+
+const beta = 2;
+\`\`\`
+
+> [!NOTE]
+> Alert text
+
+Same words.
+
+Same words.
+
+<details open><summary>Sum</summary>
+
+inside
+
+</details>
+
+[^1]: The remark
+
+Last block
+over two lines
+`;
+    const thread = { environmentId, threadId: ThreadId.make("quote-rendered-thread") };
+    await using screen = await render(
+      <div style={{ height: 1500, width: 800, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, contents, "docs/all.md", thread)}
+      </div>,
+    );
+    await expect.element(screen.getByText("inside")).toBeVisible();
+    const place = (words: string, nth = 0) => {
+      const walker = document.createTreeWalker(screen.container, NodeFilter.SHOW_TEXT);
+      let left = nth;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.nodeValue!.indexOf(words);
+        if (at >= 0 && left-- === 0) return { node, at, end: at + words.length };
+      }
+      throw new Error(`"${words}" is not shown`);
+    };
+    const drafts = () =>
+      useComposerDraftStore.getState().getComposerDraft(thread)?.reviewComments ?? [];
+    const cases: readonly [from: string, to: string, lines: string, nth?: number][] = [
+      ["Head", "Head", "L4"],
+      ["Soft", "one", "L6"],
+      ["three", "three", "L7"],
+      ["Head", "Soft", "L4 to L6"],
+      ["nested", "nested", "L11"],
+      ["loose", "para", "L14"],
+      ["red", "blue", "L18"],
+      ["beta", "beta", "L23"],
+      ["Alert", "text", "L26 to L27"],
+      ["Same", "words", "L31", 1],
+      ["Sum", "Sum", "L33"],
+      ["inside", "inside", "L35"],
+      ["remark", "remark", "L39"],
+      ["over", "two lines", "L42"],
+    ];
+    const mark = async ([from, to, , nth]: (typeof cases)[number]) => {
+      const [start, end] = [place(from, nth), place(to, nth)];
+      // As a selection made with the keys: after a click the bar waits for the next gesture.
+      await userEvent.keyboard("{Shift}");
+      getSelection()!.setBaseAndExtent(start.node, start.at, end.node, end.end);
+    };
+    for (const [index, marked] of cases.entries()) {
+      await mark(marked);
+      await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+      expect([marked[0], drafts()[index]?.rangeLabel]).toEqual([marked[0], marked[2]]);
+    }
+    expect(drafts()[8]).toMatchObject({
+      filePath: "docs/all.md",
+      sectionId: "file:docs/all.md",
+      diff: "> [!NOTE]\n> Alert text",
+    });
+
+    using write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    await mark(cases[2]!);
+    await screen.getByRole("button", { name: "Copy as citation" }).click();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+    const [item] = write.mock.calls[0]![0];
+    expect(await (await item!.getType("text/plain")).text()).toBe("two `a b` three");
+    const copied = await (await item!.getType(COMPOSER_CONTEXT_CLIPBOARD_MIME)).text();
+    // Another session has another folder.
+    expect(JSON.parse(copied)).toMatchObject({
+      citation: expect.stringContaining("[all.md L7]"),
+      records: [{ filePath: "/workspace/docs/all.md", rangeLabel: "L7" }],
+    });
+    expect(drafts()).toHaveLength(cases.length);
+  });
 });
 
 describe("source file highlight quoting", () => {

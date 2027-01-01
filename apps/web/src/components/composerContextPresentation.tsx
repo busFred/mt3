@@ -61,7 +61,13 @@ import {
   createContextPresentationRegistry,
   type ContextPresentationCapability,
 } from "./contextPresentationRegistry";
-import type { ContextChipKind } from "./ContextChip";
+import {
+  ContextChip as InlineContextChip,
+  type ContextChipKind,
+  ContextChipLabel,
+} from "./ContextChip";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { useUpdateCitation } from "./updatePage/useUpdateCitation";
 import {
   ContextChipPopover,
   ContextChipShell,
@@ -396,7 +402,29 @@ function ReviewCommentContextChip(props: {
   kind: ContextChipKind;
 }) {
   const messages = useMessages();
+  const gt = useGT();
   const isFileQuote = !props.isPullRequest && isFileQuoteReviewComment(props.record);
+  const opensPage = useUpdateCitation(props.record);
+  if (opensPage) {
+    const label = reviewCommentContextLabel(props.record, messages);
+    return (
+      <SharedTooltipTrigger
+        render={
+          <InlineContextChip
+            kind={props.kind}
+            render={<button type="button" />}
+            aria-label={gt`Open the cited page, ${{ label }}`}
+            {...opensPage}
+          >
+            <QuoteIcon />
+            <ContextChipLabel>{label}</ContextChipLabel>
+          </InlineContextChip>
+        }
+        label={<span className="line-clamp-6">{props.record.diff}</span>}
+        className="whitespace-pre-wrap"
+      />
+    );
+  }
   return (
     <ContextChip
       icon={

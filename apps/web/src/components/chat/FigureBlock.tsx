@@ -24,7 +24,14 @@ import {
   serializeTableElementToMarkdown,
 } from "@t3tools/shared/markdownClipboard";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, ChevronDownIcon, CopyIcon, Maximize2Icon, QuoteIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ClipboardCopyIcon,
+  CopyIcon,
+  Maximize2Icon,
+  QuoteIcon,
+} from "lucide-react";
 import {
   type ComponentProps,
   createElement,
@@ -48,7 +55,7 @@ import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { FigureNote } from "./FigureNotes";
-import { CardCiteContext } from "./figureContexts";
+import { CardCiteContext, CopyFigureCitationContext } from "./figureContexts";
 import { type FigurePlace, useFigureFiles } from "./figureFiles";
 import { figurePng, measureFigureText } from "./figurePicture";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
@@ -659,6 +666,7 @@ function FigureActions({
   const startColors = figureColorsOf(figure);
   const timeline = use(TimelineRowCtx);
   const cite = use(CardCiteContext) ?? timeline?.onCiteAssistantText;
+  const copyCitation = use(CopyFigureCitationContext);
   const { copyToClipboard, copyPngToClipboard, isCopied } = useCopyToClipboard<View>({
     timeout: 1200,
     onError: (cause) =>
@@ -708,31 +716,33 @@ function FigureActions({
         "figure",
       );
   };
-  const citeFigure = (event: MouseEvent<HTMLButtonElement>) => {
+  const citeFigure = (event: MouseEvent<HTMLButtonElement>, copies = false) => {
     const root = event.currentTarget.closest<HTMLElement>("[data-markdown-figure]");
     const captured = root && captureFigureCitation(root);
     if (!captured || !cite) return;
     const { source, range, viewport, selector } = captured;
     const box = source.getBoundingClientRect();
     const names = [...hidden].join(", ");
-    cite(
-      {
-        version: 1,
-        environmentId: EnvironmentId.make(source.dataset.assistantCitationEnvironment ?? ""),
-        threadId: ThreadId.make(source.dataset.assistantCitationThread ?? ""),
-        messageId: MessageId.make(source.dataset.assistantCitationSource ?? ""),
-        ...selector,
-        ...(names === "" ? {} : { comment: gt`Hidden in the figure: ${{ names }}` }),
-      },
-      {
-        source,
-        range,
-        viewport,
-        ...(event.detail === 0
-          ? {}
-          : { clickedAt: { x: event.clientX - box.left, y: event.clientY - box.top } }),
-      },
-    );
+    const citation = {
+      version: 1 as const,
+      environmentId: EnvironmentId.make(source.dataset.assistantCitationEnvironment ?? ""),
+      threadId: ThreadId.make(source.dataset.assistantCitationThread ?? ""),
+      messageId: MessageId.make(source.dataset.assistantCitationSource ?? ""),
+      ...selector,
+      ...(names === "" ? {} : { comment: gt`Hidden in the figure: ${{ names }}` }),
+    };
+    if (copies) {
+      copyCitation(citation, { notifySuccess: true });
+      return;
+    }
+    cite(citation, {
+      source,
+      range,
+      viewport,
+      ...(event.detail === 0
+        ? {}
+        : { clickedAt: { x: event.clientX - box.left, y: event.clientY - box.top } }),
+    });
   };
   return (
     <div className="flex" role="toolbar" aria-label={gt`Figure actions`}>
@@ -740,12 +750,17 @@ function FigureActions({
         <ColorsMenu colors={colors ?? startColors} setColors={setColors} />
       ) : null}
       {cite && onOpenLarge ? (
-        <ActionButton
-          label={gt({ context: "verb, button that quotes the selected text" })`Cite`}
-          onClick={citeFigure}
-        >
-          <QuoteIcon />
-        </ActionButton>
+        <>
+          <ActionButton
+            label={gt({ context: "verb, button that quotes the selected text" })`Cite`}
+            onClick={citeFigure}
+          >
+            <QuoteIcon />
+          </ActionButton>
+          <ActionButton label={gt`Copy as citation`} onClick={(event) => citeFigure(event, true)}>
+            <ClipboardCopyIcon />
+          </ActionButton>
+        </>
       ) : null}
       <ActionButton label={copyLabel} onClick={copy}>
         {isCopied ? <CheckIcon /> : <CopyIcon />}

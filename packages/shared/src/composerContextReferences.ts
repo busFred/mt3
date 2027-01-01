@@ -25,6 +25,7 @@ import {
 import { fileBasename, joinedPath } from "./path.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
+import { parseUpdateCitationSectionId, UPDATE_CITATION_VERSION_PREFIX } from "./updateLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -567,6 +568,18 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       return lines.join("\n");
     }
     case "review-comment": {
+      const update = parseUpdateCitationSectionId(record.sectionId);
+      if (update !== null) {
+        const version = record.sectionTitle.replace(UPDATE_CITATION_VERSION_PREFIX, "");
+        return [
+          `update page: ${record.filePath}`,
+          `section: ${record.rangeLabel}`,
+          `version: ${version}`,
+          "words:",
+          indent(record.diff.trim()),
+          `Read it in full: t3_update_read(${JSON.stringify({ page: record.filePath, threadId: update.link.threadId })})`,
+        ].join("\n");
+      }
       const lines = [
         `file: ${record.filePath}`,
         `range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`,

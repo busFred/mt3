@@ -59,7 +59,8 @@ export const layer = McpToolAccess.toLayer(UpdatesToolkit, {
   ),
   t3_update_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const { threadId, linkTo } = yield* caller;
+      const { threadId: ownThreadId, linkTo } = yield* caller;
+      const threadId = input.threadId ?? ownThreadId;
       const updates = yield* SessionUpdateService.SessionUpdateService;
       if (input.page === undefined) {
         const pages = yield* updates.list(threadId).pipe(Effect.mapError(toFailure));

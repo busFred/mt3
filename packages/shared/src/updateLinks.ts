@@ -1,5 +1,5 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
+import { SessionUpdateId, SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -41,4 +41,39 @@ export function parseUpdateLinkHref(href: string): UpdateLink | null {
   } catch {
     return null;
   }
+}
+
+/** Words of an update page, as a file quote whose section says where they stand. */
+export interface UpdateCitationPlace {
+  readonly link: UpdateLink;
+  /** Null for words above the first section. */
+  readonly sectionId: SessionUpdateSectionId | null;
+  /** What stands around the words, to find them again. */
+  readonly prefix: string;
+  readonly suffix: string;
+}
+
+export const UPDATE_CITATION_VERSION_PREFIX = "Version of ";
+const FILE_PREFIX = "file:";
+
+export const updateCitationSectionId = (place: UpdateCitationPlace): string =>
+  `${FILE_PREFIX}${updateLinkHref(place.link)}#${new URLSearchParams({
+    section: place.sectionId ?? "",
+    prefix: place.prefix,
+    suffix: place.suffix,
+  })}`;
+
+export function parseUpdateCitationSectionId(sectionId: string): UpdateCitationPlace | null {
+  if (!sectionId.startsWith(FILE_PREFIX + PREFIX)) return null;
+  const at = sectionId.indexOf("#");
+  const link = parseUpdateLinkHref(sectionId.slice(FILE_PREFIX.length, at));
+  if (at < 0 || link === null) return null;
+  const place = new URLSearchParams(sectionId.slice(at + 1));
+  const section = place.get("section")?.trim();
+  return {
+    link,
+    sectionId: section ? SessionUpdateSectionId.make(section) : null,
+    prefix: place.get("prefix") ?? "",
+    suffix: place.get("suffix") ?? "",
+  };
 }

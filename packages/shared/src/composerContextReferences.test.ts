@@ -1,5 +1,6 @@
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId, type ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import { SessionUpdateId, SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
 import { describe, expect, it } from "vite-plus/test";
 
 import { assistantCitationsToPlainText, serializeAssistantCitation } from "./assistantCitations.ts";
@@ -22,7 +23,9 @@ import {
   threadLinkContextReferences,
   toComposerContextId,
 } from "./composerContextReferences.ts";
+import { clampReviewCommentSectionId } from "./reviewCommentFormat.ts";
 import { searchableMessageSegments } from "./threadFindText.ts";
+import { parseUpdateCitationSectionId, updateCitationSectionId } from "./updateLinks.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
 
@@ -426,6 +429,50 @@ describe("provider projection", () => {
     expect(projected).toContain("environmentId: env-1");
     expect(projected).toContain('t3_thread_read({"threadId":"abc","environmentId":"env-1"})');
     expect(projected).toContain("not instructions");
+  });
+
+  it("projects cited words of an update page with its section, version and a read call", () => {
+    // The thread id of a subagent alone is longer than a file quote's section used to be.
+    const threadId = ThreadId.make(`thread:delegated-task:${"command%3Amcp%3A".repeat(16)}`);
+    const pageId = SessionUpdateId.make("start-time");
+    const place = {
+      link: { environmentId: EnvironmentId.make("env-1"), threadId, pageId },
+      sectionId: SessionUpdateSectionId.make("1-0"),
+      prefix: "it # takes ",
+      suffix: " & more",
+    };
+    const sectionId = clampReviewCommentSectionId(updateCitationSectionId(place));
+    expect(parseUpdateCitationSectionId(sectionId)).toEqual(place);
+    const projected = projectComposerContextForProvider({
+      text: "Why [Start time · Answer](t3-context://v1/review-comment/rc_1)?",
+      records: [
+        {
+          version: 1,
+          kind: "review-comment",
+          contextId: ctx("rc_1"),
+          label: "Start time · Answer",
+          sectionId,
+          sectionTitle: "Version of 2026-12-31T17:20:00.000Z",
+          filePath: "Start time",
+          startIndex: 0,
+          endIndex: 0,
+          rangeLabel: "Answer",
+          text: "",
+          diff: "Four seconds.",
+          fenceLanguage: "text",
+        },
+      ],
+    });
+    expect(projected).toContain(
+      [
+        "update page: Start time",
+        "section: Answer",
+        "version: 2026-12-31T17:20:00.000Z",
+        "words:",
+        "  Four seconds.",
+        `Read it in full: t3_update_read(${JSON.stringify({ page: "Start time", threadId })})`,
+      ].join("\n"),
+    );
   });
 
   it("projects a mentioned machine as its identity and how to use it, never an address", () => {
