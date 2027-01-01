@@ -2,7 +2,7 @@ import { MessageId, NodeId, RunId, TurnItemId } from "@t3tools/contracts/baseSch
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
-import { foldAgentTurns } from "./agentTurnFolds";
+import { foldTurns, refusedRunKey } from "./agentTurnFolds";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 let minute = 0;
@@ -72,7 +72,7 @@ const turn = (run: string, by: "user" | "agent") => [
 
 function shown(
   entries: ReadonlyArray<TimelineEntry>,
-  options: { open?: ReadonlyArray<string>; working?: string } = {},
+  options: { open?: ReadonlyArray<string>; working?: string; agents?: boolean } = {},
 ) {
   const rows = entries.map((entry): MessagesTimelineRow =>
     entry.kind === "message"
@@ -93,21 +93,24 @@ function shown(
           isExpandedToolGroup: false,
         },
   );
-  return foldAgentTurns({
+  return foldTurns({
     rows,
     timelineEntries: entries,
     latestRun: null,
     runningRunId: options.working ? RunId.make(options.working) : null,
     isWorking: options.working !== undefined,
+    foldsAgentTurns: options.agents ?? true,
     openRunIds: new Set((options.open ?? []).map((run) => RunId.make(run))),
   }).map((row) =>
-    row.kind === "agent-turns"
-      ? `[${row.count}: ${row.lastText}${row.expanded ? " open" : ""}]`
-      : row.id,
+    row.kind === "agent-turns" && row.limit
+      ? `[limit ${row.count}, ${row.limit.resetAt}${row.expanded ? " open" : ""}]`
+      : row.kind === "agent-turns"
+        ? `[${row.count}: ${row.lastText}${row.expanded ? " open" : ""}]`
+        : row.id,
   );
 }
 
-describe("foldAgentTurns", () => {
+describe("foldTurns", () => {
   it("boxes turns only agents started, and keeps the user's turns and the last answer", () => {
     const entries = [
       ...turn("a", "user"),
@@ -169,7 +172,7 @@ describe("foldAgentTurns", () => {
   it("leaves questions, errors and what waits for the user between the boxes", () => {
     const visible = [
       work("b", "question", { type: "user_input_request", status: "completed" }),
-      work("b", "error", { type: "error", status: "failed" }),
+      work("b", "error", { type: "error", status: "failed", failure: { class: "provider_error" } }),
       work("b", "approval", { type: "approval_request", status: "waiting" }),
     ];
     const entries = [
@@ -196,5 +199,80 @@ describe("foldAgentTurns", () => {
       message("b", "user", "stop that"),
     ];
     expect(shown(steered)).toEqual(steered.map(({ id }) => id));
+  });
+});
+
+describe("foldTurns with turns a usage limit refused", () => {
+  const refusal = (run: string, resetAt: string | null = null) =>
+    work(run, `${run}-limit`, {
+      type: "error",
+      status: "failed",
+      parentItemId: null,
+      failure: { class: "usage_limit", message: "Rate limit reached.", resetAt },
+    });
+  const refused = (run: string, by: "user" | "agent", resetAt?: string) => [
+    message(run, "user", `ask ${run}`, by),
+    message(run, "assistant", "API Error: 503 rate_limit_error"),
+    refusal(run, resetAt),
+  ];
+  const ids = (run: string) => [`${run}-user`, `${run}-assistant`, `${run}-limit`];
+
+  it("joins them whatever woke them, and opens to the rows and boxes of before", () => {
+    const wake = work("c", "c-wake", { type: "notification", source: { kind: "command" } });
+    const helper = work("c", "c-helper", { type: "subagent", status: "completed" });
+    const entries = [
+      ...turn("a", "agent"),
+      ...refused("b", "agent", "22:00"),
+      wake,
+      message("c", "assistant", "API Error: 503 rate_limit_error"),
+      refusal("c"),
+      helper,
+      ...refused("d", "agent"),
+      ...refused("e", "agent"),
+      ...turn("f", "user"),
+    ];
+    const before = ["a-user", "a-assistant"];
+    const after = ["f-user", "f-assistant"];
+    expect(shown(entries)).toEqual([...before, "[limit 4, 22:00]", ...after]);
+    expect(shown(entries, { open: [refusedRunKey(RunId.make("d"))] })).toEqual([
+      ...before,
+      "[limit 4, 22:00 open]",
+      ...ids("b"),
+      "c-wake",
+      "c-assistant",
+      "c-limit",
+      "c-helper",
+      "[1: API Error: 503 rate_limit_error]",
+      "d-limit",
+      "e-user",
+      "e-assistant",
+      "e-limit",
+      ...after,
+    ]);
+  });
+
+  it("never hides the user's words, a turn that did work, the running turn or a single refusal", () => {
+    const worked = [
+      message("d", "user", "ask d", "agent"),
+      work("d", "d-command", { type: "command_execution", status: "completed" }),
+      refusal("d"),
+    ];
+    const entries = [
+      ...refused("a", "agent"),
+      ...refused("b", "user"),
+      ...refused("c", "agent"),
+      ...worked,
+      ...refused("e", "agent"),
+      ...refused("f", "agent"),
+      ...refused("g", "agent"),
+    ];
+    expect(shown(entries, { working: "g", agents: false })).toEqual([
+      ...ids("a"),
+      ...ids("b"),
+      ...ids("c"),
+      ...worked.map(({ id }) => id),
+      "[limit 2, null]",
+      ...ids("g"),
+    ]);
   });
 });

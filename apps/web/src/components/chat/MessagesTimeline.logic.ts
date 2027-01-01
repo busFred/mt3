@@ -703,14 +703,16 @@ type MessagesTimelineRowContent =
       expanded: boolean;
     }
   | {
-      /** Turns that only agents started, in the VS Code-like layout (agentTurnFolds.ts). */
+      /** Turns in one box (agentTurnFolds.ts): those only agents started, or a limit refused. */
       kind: "agent-turns";
       id: string;
       createdAt: string;
       endedAt: string;
       runIds: ReadonlyArray<RunId>;
-      /** Messages of agents and reports of helpers. */
+      /** Messages of agents and reports of helpers, or the turns that a limit refused. */
       count: number;
+      /** Set when a usage limit refused these turns. */
+      limit?: { readonly resetAt: string | null };
       lastText: string;
       expanded: boolean;
     }
@@ -3825,6 +3827,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.endedAt === bt.endedAt &&
         a.count === bt.count &&
         a.lastText === bt.lastText &&
+        a.limit?.resetAt === bt.limit?.resetAt &&
         a.expanded === bt.expanded &&
         a.historyEndOrdinal === bt.historyEndOrdinal &&
         shallow(a.runIds, bt.runIds)
