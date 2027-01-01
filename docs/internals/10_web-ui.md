@@ -118,8 +118,9 @@ and the Projects heading in their place with portals, so drag, focus and context
   layout and the automatic settling go by. A person's pin, move or unpin of a group writes them after its entry,
   and they report their failure alone. A pin or unpin there does not change the entry.
 - `takeOverGroupPins` gives the groups from before this their entries, once for each machine, when the app first
-  has all its sessions. A note beside the pins says so for every computer. Its entries are dated 1970, so that
-  whatever a person did wins. The list waits for the entries (`everywhereReadingAtom`), not for this.
+  has all its sessions, from the rows each list drew in Pinned until then: a snoozed or settled session places
+  none. A note beside the pins says so for every computer. Its entries are dated 1970, so that whatever a person
+  did wins. The list waits for the entries (`everywhereReadingAtom`), not for this.
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
 ## Text for the agent

@@ -61,6 +61,8 @@ it("keeps a group unpinned when a computer that was off for long comes back", ()
   expect(main(mergeEverywhere(unpinned, old, now))).toEqual([]);
 });
 
+const inMain = (...sessions: ReadonlyArray<ReturnType<typeof session>>) =>
+  new Map([[MAIN_WINDOW, sessions]]);
 const workspace = (pins: Record<string, string>) =>
   Object.entries(pins).reduce(
     (entries, [item, orderKey]) =>
@@ -82,16 +84,18 @@ it("starts a new group where the first of its sessions is pinned, in each window
 
 it("takes over the groups of a machine once, at the place they had", () => {
   const sessions = [
-    session("late", "zzn"),
     session("first", "ak"),
-    session("fork", null),
     session("alone", "b", { group: null }),
-    session("open", null, { group: { id: "open" } }),
-    session("keyless", null, { group: { id: "old" }, pinnedAt: PINNED }),
     session("away", "c", { group: { id: "away" }, environmentId: "laptop" }),
+    session("late", "zzn"),
+    session("fork", null),
+    session("keyless", null, { group: { id: "old" }, pinnedAt: PINNED }),
   ];
-  const entries = workspace({ "desk/fork": "k", "desk/first": "x" });
-  const taken = takeOverGroupPins(entries, ["desk"], sessions);
+  const windows = new Map([
+    [MAIN_WINDOW, sessions],
+    ["one", [session("fork", "k"), session("first", "x")]],
+  ]);
+  const taken = takeOverGroupPins({}, ["desk"], windows);
   expect(main(taken)).toEqual([
     ["shop", "ak"],
     ["old", null],
@@ -103,22 +107,32 @@ it("takes over the groups of a machine once, at the place they had", () => {
   ]);
   // One that was off has its turn when it shows up. A session pinned on the other one since does not
   // bring its group along, whichever computer looks.
-  const later = [...sessions, session("open", "a", { group: { id: "open" } })];
+  const open = { group: { id: "open" } };
+  const later = new Map([
+    [
+      MAIN_WINDOW,
+      [
+        session("open", "a", open),
+        ...sessions,
+        session("its-fork", null, { ...open, environmentId: "laptop" }),
+      ],
+    ],
+  ]);
   const both = takeOverGroupPins(taken, ["desk", "laptop"], later);
   expect(main(both)).toEqual([...main(taken), ["away", "c"]]);
   expect(takeOverGroupPins(both, ["desk", "laptop"], later)).toBe(both);
 });
 
 it("never takes over what a person decided, whoever hears of it first", () => {
-  const taken = takeOverGroupPins({}, ["desk"], [session("a", "m")]);
+  const taken = takeOverGroupPins({}, ["desk"], inMain(session("a", "m")));
   const old = Date.parse(PINNED) - 365 * DAY;
   expect(main(met(pinned("s", old), taken))).toEqual([["shop", "s"]]);
   expect(main(met(unpinGroup({}, MAIN_WINDOW, "shop", old), taken))).toEqual([]);
   // Two computers that each knew other sessions of it agree on one place.
-  met(taken, takeOverGroupPins({}, ["desk"], [session("a", "m"), session("b", "c")]));
+  met(taken, takeOverGroupPins({}, ["desk"], inMain(session("b", "c"), session("a", "m"))));
   // A machine with a session of a dissolved group, seen for the first time after that.
   const dissolved = forgetGroup(workspace({ "desk/a": "k" }), "shop", NOW);
-  const back = takeOverGroupPins(dissolved, ["desk"], [session("a", "m")]);
+  const back = takeOverGroupPins(dissolved, ["desk"], inMain(session("a", "m")));
   expect([...main(back), ...readGroupPins(back, "one")]).toEqual([]);
 });
 

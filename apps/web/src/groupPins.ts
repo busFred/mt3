@@ -23,14 +23,12 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { everywhereEntriesAtom } from "./settingsWindow/everywhere/copyAtoms";
 import {
   readDelegatedUnderParent,
-  readProjects,
   readThreadShell,
   readThreadShells,
   readVisibleThreadShells,
 } from "./state/entities";
 import { changePinEntries, readPinnedGroups, readWorkspace } from "./workspaces/data";
-import { workspaceThreads } from "./workspaces/members";
-import { withWorkspacePin } from "./workspaces/pins";
+import { threadsOfWindow } from "./workspaces/pins";
 import { checkRoom } from "./workspaces/threadMenu";
 import type { WorkspaceId } from "./workspaces/types";
 
@@ -122,14 +120,8 @@ export function readGroupPin(
   workspaceId: WorkspaceId | null,
 ): GroupPin | null {
   if (getClientSettings().layoutMode !== "vscode") return null;
-  const all = readVisibleThreadShells();
   const workspace = workspaceId === null ? null : readWorkspace(workspaceId);
-  const threads =
-    workspace === null
-      ? all
-      : workspaceThreads(workspace, all, readProjects()).shown.map((thread) =>
-          withWorkspacePin(workspace, thread),
-        );
+  const threads = threadsOfWindow(workspace, readVisibleThreadShells());
   const now = new Date().toISOString();
   const visible = new Set(
     filterVisibleThreadListThreads(threads, { delegatedUnderParent: readDelegatedUnderParent() }),

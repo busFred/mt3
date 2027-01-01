@@ -194,7 +194,18 @@ it("gives a group that is pinned by its session a pin of its own once its machin
   const group = { id: "shop", name: "Shop launch" };
   const fork = { ...threadWithHistory("its-fork", 1), group };
   using _environment = installFakeEnvironment(
-    [{ ...threadWithHistory("taken-over", 1), group, pinOrderKey: "m" }, fork],
+    [
+      { ...threadWithHistory("taken-over", 1), group, pinOrderKey: "m" },
+      fork,
+      // The list does not show these two, so their pins placed no group.
+      { ...threadWithHistory("asleep", 1), group, pinOrderKey: "b", snoozed: true },
+      {
+        ...threadWithHistory("asleep-alone", 1),
+        group: { id: "paper", name: "Paper" },
+        pinOrderKey: "c",
+        snoozed: true,
+      },
+    ],
     { settings: { threadGroupsEnabled: true } },
   );
   __setClientSettingsForTests({
