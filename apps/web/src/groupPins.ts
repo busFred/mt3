@@ -1,17 +1,16 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
-import { movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import { newestGroupPin, nextGroupPin } from "@t3tools/shared/pinOrderKey";
 
 import { isListedInSection } from "./components/sidebar/listedInSection";
 import { bySessionActivity } from "./components/sidebar/sessionShelves";
 import { getClientSettings } from "./hooks/useSettings";
+import { randomUUID } from "./lib/utils";
 import {
   readDelegatedUnderParent,
   readProjects,
@@ -19,103 +18,77 @@ import {
   readVisibleThreadShells,
 } from "./state/entities";
 import { readWorkspace } from "./workspaces/data";
-import { isOpenRow, workspaceThreads } from "./workspaces/members";
-import { withWorkspacePin } from "./workspaces/pins";
+import { workspaceThreads } from "./workspaces/members";
+import { groupPinKey, withWorkspacePin } from "./workspaces/pins";
 import type { Workspace, WorkspaceId } from "./workspaces/types";
 
 type Thread = EnvironmentThreadShell;
 
-/** Where a workspace keeps the pin of a group: with the sessions' pins, which older apps then skip. */
-export const groupPinKey = (groupId: string) =>
-  scopedThreadKey({
-    environmentId: EnvironmentId.make("group"),
-    threadId: ThreadId.make(groupId),
-  });
-
-export interface PinnedGroup {
-  /** Its one place in Pinned. */
-  readonly orderKey: string | null;
-  /** The session whose pin is the group's. Null where a workspace keeps the group's own. */
-  readonly holder: Thread | null;
-  /** Its pinned sessions, also the ones that are put away. */
-  readonly pinned: readonly Thread[];
-}
+const smallestPinKey = (threads: readonly Thread[]) =>
+  threads
+    .flatMap(({ archivedAt, pinnedAt, pinOrderKey }) =>
+      archivedAt === null && pinnedAt != null ? (pinOrderKey ?? []) : [],
+    )
+    .toSorted()[0] ?? null;
 
 /**
- * The pinned groups of a window. The session that was pinned first holds the group's place, put away
- * or not. So one write moves the group, and a session that is pinned or comes back later does not.
+ * The pinned groups of a window, each with the key it stands at: what the group's own record says, or
+ * the workspace's. Only a group without one, as on an older server, goes by the pins of its sessions.
  */
 export function pinnedGroupsOf(
   threads: readonly Thread[],
   workspace: Pick<Workspace, "pins"> | null,
-): ReadonlyMap<string, PinnedGroup> {
-  const groups = new Map<string, PinnedGroup>();
-  const moved = movedThreadCopyKeys(threads);
-  const rank = (thread: Thread) =>
-    `${thread.pinOrderKey == null ? 1 : 0} ${thread.pinnedAt} ${thread.pinOrderKey} ${thread.id}`;
-  for (const thread of threads) {
-    if (!thread.group || thread.pinnedAt == null || thread.archivedAt !== null) continue;
-    if (moved.has(threadKey(scopeThreadRef(thread.environmentId, thread.id)))) continue;
-    const { holder: held = null, pinned = [] } = groups.get(thread.group.id) ?? {};
-    const holder = held !== null && rank(held) < rank(thread) ? held : thread;
-    groups.set(thread.group.id, {
-      orderKey: holder.pinOrderKey ?? null,
-      holder,
-      pinned: [...pinned, thread],
-    });
-  }
-  for (const { group } of workspace === null ? [] : threads) {
-    const pin = group && workspace?.pins.get(groupPinKey(group.id));
-    if (pin) {
-      const pinned = groups.get(group.id)?.pinned ?? [];
-      groups.set(group.id, { orderKey: pin.orderKey, holder: null, pinned });
+): ReadonlyMap<string, string | null> {
+  const pinned = new Map<string, string | null>();
+  for (const [id, members] of threadGroups(threads)) {
+    const own =
+      workspace === null
+        ? newestGroupPin(members.map(({ group }) => group))
+        : workspace.pins.get(groupPinKey(id));
+    if (own) {
+      if (workspace !== null || own.orderKey !== null) pinned.set(id, own.orderKey);
+    } else if (
+      members.some(({ archivedAt, pinnedAt }) => archivedAt === null && pinnedAt != null)
+    ) {
+      pinned.set(id, smallestPinKey(members));
     }
   }
-  return groups;
+  return pinned;
 }
 
-export type GroupChange = { readonly thread: Thread; readonly group: ThreadGroup | null };
-
-const rightBehind = ({ orderKey }: PinnedGroup) => ({
-  ...(orderKey !== null && { orderKey: pinOrderKeyBetween(orderKey, `${orderKey}b`) ?? orderKey }),
-});
+/** The group as its sessions get it to be pinned there, or not with null. */
+export function withGroupPin(
+  group: ThreadGroup,
+  orderKey: string | null,
+  threads: readonly Thread[],
+): ThreadGroup {
+  const newest = newestGroupPin(
+    threads.map((thread) => (thread.group?.id === group.id ? thread.group : null)),
+  );
+  return { ...group, pin: nextGroupPin(newest, { orderKey, now: Date.now(), by: randomUUID() }) };
+}
 
 /**
- * The pins a change of groups needs, so that a pinned group stays pinned: one of the sessions that
- * are left takes the place of the last pinned one, and a session of a machine that holds no pin of
- * its new group yet brings one, as that machine knows nothing of the others.
+ * The group as a session gets it that joins: with its pin, which the session's machine may not know.
+ * A new group starts where the first of its sessions is pinned.
  */
-export function groupChangePins(changes: readonly GroupChange[], threads: readonly Thread[]) {
-  const groups = pinnedGroupsOf(threads, null);
-  const keyOf = ({ environmentId, id }: Thread) => `${environmentId}:${id}`;
-  const moved = new Map(changes.map(({ thread, group }) => [keyOf(thread), group?.id]));
-  const now = new Date().toISOString();
-  const before = [...groups].flatMap(([groupId, pin]) => {
-    const isLeft = (thread: Thread) =>
-      !moved.has(keyOf(thread)) || moved.get(keyOf(thread)) === groupId;
-    if (pin.pinned.some(isLeft)) return [];
-    const [heir] = threads
-      .filter((thread) => thread.group?.id === groupId && isLeft(thread) && isOpenRow(thread, now))
-      .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
-    return heir ? [{ thread: heir, ...rightBehind(pin) }] : [];
-  });
-  const after = changes.flatMap(({ thread, group }) => {
-    const pin = group && groups.get(group.id);
-    return !pin ||
-      thread.pinnedAt != null ||
-      !isOpenRow(thread, now) ||
-      pin.pinned.some(({ environmentId }) => environmentId === thread.environmentId)
-      ? []
-      : [{ thread, ...rightBehind(pin) }];
-  });
-  return { before, after };
+export function groupToJoin(
+  group: ThreadGroup,
+  joining: readonly Thread[],
+  threads: readonly Thread[],
+): ThreadGroup {
+  const members = threads.filter((thread) => thread.group?.id === group.id);
+  const pin = newestGroupPin([group, ...members.map((member) => member.group)]);
+  if (pin) return { ...group, pin };
+  const orderKey = members.length === 0 ? smallestPinKey(joining) : null;
+  return orderKey === null ? group : withGroupPin(group, orderKey, []);
 }
 
 export interface GroupPin {
   readonly group: ThreadGroup;
   /** The sessions its row lists, in their order. */
   readonly listed: readonly Thread[];
-  /** Also the pinned ones that are put away: any of them keeps the group in Pinned. */
+  /** The ones with a pin of their own, also those that are put away. */
   readonly pinned: readonly Thread[];
   readonly isPinned: boolean;
 }

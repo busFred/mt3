@@ -2,8 +2,9 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
-import { groupChangePins, groupPinOf } from "./groupPins";
+import { groupPinOf, groupToJoin, pinnedGroupsOf, withGroupPin } from "./groupPins";
 import { makeThreadFixture } from "./test-fixtures";
+import { groupPinKey, groupPinsToAdd } from "./workspaces/pins";
 
 const environmentId = EnvironmentId.make("here");
 const PINNED = "2026-12-20T00:00:00.000Z";
@@ -40,21 +41,47 @@ it("pins a group by one of its sessions, and unpins the ones put away along with
   expect(pinOf("away", threads)).toBeNull();
 });
 
-it("keeps a pinned group pinned when its sessions change groups", () => {
-  const group = { id: "shop", name: "Shop launch" };
-  const pinned = session("a", { pinnedAt: PINNED, pinOrderKey: "n" });
-  const left = session("b");
-  const threads = [pinned, left];
-  const pins = (...changes: Parameters<typeof groupChangePins>[0]) => {
-    const { before, after } = groupChangePins(changes, threads);
-    return [before, after].map((list) => list.map(({ thread, orderKey }) => [thread.id, orderKey]));
-  };
-  expect(pins({ thread: pinned, group: null })).toEqual([[["b", "nan"]], []]);
-  // Dissolved, nothing is left to pin.
-  expect(pins({ thread: pinned, group: null }, { thread: left, group: null })).toEqual([[], []]);
-  expect(pins({ thread: left, group: null })).toEqual([[], []]);
-  // The server of another machine does not know that the group is pinned.
-  const there = session("c", { environmentId: EnvironmentId.make("there"), group: null });
-  expect(pins({ thread: there, group })).toEqual([[], [["c", "nan"]]]);
-  expect(pins({ thread: session("d", { group: null }), group })).toEqual([[], []]);
+const group = { id: "shop", name: "Shop launch" };
+const pin = (at: string, orderKey: string | null, by = "x") => ({
+  ...group,
+  pin: { at, by, orderKey },
+});
+const place = (...threads: EnvironmentThreadShell[]) => pinnedGroupsOf(threads, null).get("shop");
+
+it("goes by the newest pin among the sessions, also over a clock that is ahead", () => {
+  const ahead = session("a", { group: pin("2030-01-01T00:00:00.000Z", "m") });
+  const other = session("b", { environmentId: EnvironmentId.make("there"), group: ahead.group });
+  const moved = { ...other, group: withGroupPin(group, "s", [ahead, other]) };
+  expect([place(ahead, moved), place(moved, ahead)]).toEqual(["s", "s"]);
+  // Unpinned there while the machine of the other one is off, which then comes back.
+  const unpinned = { ...other, group: withGroupPin(group, null, [ahead, moved]) };
+  expect([place(unpinned), place(ahead, unpinned)]).toEqual([undefined, undefined]);
+  // Two changes at the same time count the same on every screen, whatever their keys are.
+  const [first, second] = [session("c", { group: pin(PINNED, "a", "y") }), ahead];
+  const same = { ...second, group: pin(PINNED, "z", "x") };
+  expect([place(first, same), place(same, first)]).toEqual(["a", "a"]);
+});
+
+it("gives a joining session the group's pin, and a new group that of its session", () => {
+  const member = session("a", { group: pin(PINNED, "m") });
+  const alone = session("b", { group: null, pinnedAt: PINNED, pinOrderKey: "b" });
+  expect(groupToJoin(group, [alone], [member, alone]).pin).toEqual(member.group!.pin);
+  const fresh = groupToJoin({ id: "new", name: "New" }, [alone], [member, alone]);
+  expect(fresh.pin?.orderKey).toBe("b");
+  // One that is not pinned stays so.
+  expect(groupToJoin(group, [alone], [session("c"), alone])).toEqual(group);
+});
+
+it("gives a group in a workspace the pin of its session, which the session then may take along", () => {
+  const entry = { orderKey: "k", pinnedAt: PINNED };
+  const pins = new Map([["here:a", entry]]);
+  const [alone, forked, fork] = [session("a", { group: null }), session("a"), session("b")];
+  expect(groupPinsToAdd({ pins }, [alone])).toEqual([]);
+  const added = groupPinsToAdd({ pins }, [forked, fork]);
+  expect(added).toEqual([
+    { kind: "pinThread", threadKey: groupPinKey("shop"), orderKey: "k", copiedFrom: PINNED },
+  ]);
+  const after = { pins: new Map([...pins, [groupPinKey("shop"), entry]]) };
+  expect(groupPinsToAdd(after, [forked, fork])).toEqual([]);
+  expect(pinnedGroupsOf([fork], after).get("shop")).toBe("k");
 });

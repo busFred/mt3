@@ -2507,18 +2507,19 @@ attention, and its group keeps place and count. Every pin and unpin of one of th
 command palette, acts on all, with one question before an unpin. **"why does the order of session group starts to
 jump all over the places?" (2027-01-01):** a pinned group stays in Pinned and at its place until a person unpins,
 moves or dissolves it, whatever happens to its sessions: deleted, archived, settled, snoozed, moved to another
-machine, taken out, or new ones. Pinning a group puts it at the top; Groups goes by activity. Its place is the key
-of the session that was pinned first, also while that one is snoozed. A move writes that key first, so a lost
-second write changes nothing. Before that session is deleted, archived or settled, its server hands pin and place to
-another one; a session taken out keeps its own pin. A workspace keeps a pin for the group itself. **"a session group perhaps should
+machine, taken out, or new ones. Pinning a group puts it at the top; Groups goes by activity. The pin is the group's
+own record (`ThreadGroup.pin`, on every session of it, the newest counts), and a workspace keeps one of its own. A
+session taken out keeps its own pin, and one that joins follows the group. Groups pinned before got their record once,
+with the update. Phones and the Native layout go by the sessions' pins: pinning or unpinning a group there does not
+change it here. **"a session group perhaps should
 also have a slightly darker rotated L type of background color" (2026-12-30):** its row and the strip beside its
 sessions are one ground, the gray of a project (`SidebarGroupGround`). Upstream lists groups inside each section and
 pins each session alone. Expect passing tests and two lines:
 
 ```bash
-vp test run apps/web/src/groupPins.test.ts apps/web/src/components/sidebar/sessionEntries.logic.test.ts apps/web/src/components/sidebar/pinnedMove.logic.test.ts
+vp test run apps/web/src/groupPins.test.ts apps/web/src/components/sidebar/sessionEntries.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'session groups in the VS Code-like layout')
-vp test run apps/server/stories/ThreadLifecycle.story.ts -t 'a pinned group keeps its pin and place'
+vp test run apps/server/stories/ThreadLifecycle.story.ts -t 'pin with every session'
 grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sidebar/SidebarGroupRow.tsx
 grep -n '<SidebarGroupGround color' apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 ```
