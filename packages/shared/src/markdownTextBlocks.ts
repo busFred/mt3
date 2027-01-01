@@ -27,9 +27,13 @@ function phrasingText(node: Nodes): string {
   return "children" in node ? node.children.map(phrasingText).join("") : "";
 }
 
-/** The text blocks of a file, in the order they stand in it. */
-export function markdownTextBlocks(markdown: string, math: boolean): MarkdownTextBlock[] {
+/** The text blocks of a file, in the order they stand in it, and the HTML between them. */
+export function markdownTextBlocks(
+  markdown: string,
+  math: boolean,
+): { readonly blocks: MarkdownTextBlock[]; readonly html: string[] } {
   const blocks: MarkdownTextBlock[] = [];
+  const html: string[] = [];
   const visit = (node: Nodes, isNote: boolean) => {
     const isCode = node.type === "code" || node.type === "math";
     if (
@@ -52,6 +56,8 @@ export function markdownTextBlocks(markdown: string, math: boolean): MarkdownTex
         isCell: node.type === "tableCell",
         isNote,
       });
+    } else if (node.type === "html") {
+      html.push(node.value);
     } else if ("children" in node) {
       const inNote = isNote || node.type === "footnoteDefinition";
       for (const child of node.children) visit(child, inNote);
@@ -61,5 +67,5 @@ export function markdownTextBlocks(markdown: string, math: boolean): MarkdownTex
     math && mayContainMath(markdown) ? parseMarkdownWithMath(markdown) : parser.parse(markdown),
     false,
   );
-  return blocks;
+  return { blocks, html };
 }

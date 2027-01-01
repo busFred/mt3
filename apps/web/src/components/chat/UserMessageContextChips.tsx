@@ -28,7 +28,10 @@ import {
   reviewCommentContextLabel,
   isPictureName,
 } from "~/lib/composerContextRecords";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import {
+  FILE_WORDS_RANGE_LABEL,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
@@ -99,6 +102,7 @@ function FileQuoteCard(props: {
   const opensPage = useUpdateCitation(props.record);
   const isPlainText =
     /^pages? /.test(props.record.rangeLabel) ||
+    props.record.rangeLabel === FILE_WORDS_RANGE_LABEL ||
     parseUpdateCitationSectionId(props.record.sectionId) !== null;
   const plain = lines.map((line) => <span key={line.number}>{line.text}</span>);
 

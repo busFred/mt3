@@ -29,6 +29,8 @@ import { FileQuoteActionContext } from "./fileQuoteAction";
 export interface FileLineSelectionRange {
   readonly startLine: number;
   readonly endLine: number;
+  /** The marked words, which stand for the lines where those are not certain. */
+  readonly words?: string;
 }
 
 export type FileSelectionPlacement = Pick<

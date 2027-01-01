@@ -28,6 +28,8 @@ import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from ".
 import { parseUpdateCitationSectionId, UPDATE_CITATION_VERSION_PREFIX } from "./updateLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
+/** Stands for the lines of words whose lines in the file are not certain. */
+export const FILE_WORDS_RANGE_LABEL = "marked words";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
 const CONTEXT_KIND_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const CONTEXT_ID_PATTERN = /^[a-z0-9_-]{1,128}$/i;
@@ -582,7 +584,9 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       }
       const lines = [
         `file: ${record.filePath}`,
-        `range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`,
+        record.rangeLabel === FILE_WORDS_RANGE_LABEL
+          ? `range: ${record.rangeLabel}, their lines are not known`
+          : `range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`,
         `section: ${record.sectionTitle}`,
       ];
       if (record.text.trim()) lines.push("comment:", indent(record.text.trim()));

@@ -105,6 +105,7 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import {
   buildFileReviewComment,
+  buildFileWordsReviewComment,
   fileLineRange,
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
@@ -1700,15 +1701,15 @@ function FilePreviewPanelContent({
   const draft = typeof composerDraftTarget === "string";
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const quoteReadOnlySelection = (filePath: string, selection: ReadOnlySourceQuoteSelection) => {
-    const { startLine, endLine, contents, focusComposer, copies } = selection;
-    const quote = buildFileReviewComment({
+    const { startLine, endLine, words, contents, focusComposer, copies } = selection;
+    const file = {
       id: nextFileCommentId(),
       filePath: copies ? resolvePathLinkTarget(filePath, cwd) : filePath,
-      startLine,
-      endLine,
-      text: "",
-      contents,
-    });
+    };
+    const quote =
+      words === undefined
+        ? buildFileReviewComment({ ...file, startLine, endLine, text: "", contents })
+        : buildFileWordsReviewComment({ ...file, words });
     if (copies) void copyReviewComment(quote, { environmentId, projectId, cwd }, copies);
     else addReviewComment(composerDraftTarget, quote, { focus: focusComposer });
   };

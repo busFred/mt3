@@ -63,18 +63,24 @@ function MarkdownQuoteBar(props: {
     }
     return lines;
   };
-  const selectedRange = () => {
+  const readSelection = () => {
     const selection = container?.ownerDocument.getSelection();
     if (!container || !selection || selection.isCollapsed || selection.rangeCount !== 1)
       return null;
     const range = selection.getRangeAt(0);
-    return container.contains(range.commonAncestorContainer) && range.toString().trim() !== ""
-      ? range
+    const isWhole = aroundWholeList(container, range) !== null;
+    return (isWhole || container.contains(range.commonAncestorContainer)) &&
+      range.toString().trim() !== ""
+      ? { range, isWhole, words: selection.toString().trim() }
       : null;
   };
-  const selectedLines = () => {
-    const range = selectedRange();
-    return range && selectedSourceLines(range, readLines);
+  const selectedLines = (): FileLineSelectionRange | null => {
+    const selected = readSelection();
+    if (!selected) return null;
+    const wholeFile = { startLine: 1, endLine: countLineBreaks(text.trimEnd()) + 1 };
+    if (selected.isWhole) return wholeFile;
+    const lines = selectedSourceLines(selected.range, readLines);
+    return lines === "unknown" ? { ...wholeFile, words: selected.words } : lines;
   };
   const quote = (
     lines: FileLineSelectionRange,
@@ -99,7 +105,7 @@ function MarkdownQuoteBar(props: {
       container={container}
       resetKey={props.fileKey}
       resolveSelection={() => {
-        const range = selectedRange();
+        const range = readSelection()?.range;
         const bounds = (props.scroller ?? container)?.getBoundingClientRect();
         const placement =
           range &&
@@ -218,15 +224,13 @@ function findScopedFragmentTarget(
 }
 
 /**
- * The virtualized list mounts only some pieces, so a selection that holds all of it copies the
- * file's source in its place, keeping any selected text around it.
+ * What a selection holds before and after the list when it holds the whole list, of which only
+ * some pieces are mounted; null when it holds a part.
  */
-function copyEnclosedMarkdown(event: ClipboardEvent, container: HTMLElement, markdown: string) {
+function aroundWholeList(container: HTMLElement, range: Range) {
   const list = container.firstElementChild;
+  if (!list) return null;
   const { ownerDocument } = container;
-  const selection = ownerDocument.getSelection();
-  if (!list || !event.clipboardData || selection?.rangeCount !== 1) return;
-  const range = selection.getRangeAt(0);
   const listRange = ownerDocument.createRange();
   listRange.selectNode(list);
   type Point = readonly [Node, number];
@@ -252,8 +256,17 @@ function copyEnclosedMarkdown(event: ClipboardEvent, container: HTMLElement, mar
     (!startsOutside && span(listStart, selectionStart).toString().trim()) ||
     (!endsOutside && span(selectionEnd, listEnd).toString().trim())
   ) {
-    return;
+    return null;
   }
+  return { before: span(selectionStart, listStart), after: span(listEnd, selectionEnd) };
+}
+
+/** Copies the file's source in place of a wholly selected list, keeping selected text around it. */
+function copyEnclosedMarkdown(event: ClipboardEvent, container: HTMLElement, markdown: string) {
+  const selection = container.ownerDocument.getSelection();
+  if (!event.clipboardData || selection?.rangeCount !== 1) return;
+  const around = aroundWholeList(container, selection.getRangeAt(0));
+  if (!around) return;
   const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
   // Selection text keeps the page's line breaks between blocks; Range.toString drops them.
   const textOf = (part: Range) => {
@@ -261,11 +274,7 @@ function copyEnclosedMarkdown(event: ClipboardEvent, container: HTMLElement, mar
     selection.addRange(part);
     return selection.toString();
   };
-  const text = [
-    textOf(span(selectionStart, listStart)),
-    markdown,
-    textOf(span(listEnd, selectionEnd)),
-  ]
+  const text = [textOf(around.before), markdown, textOf(around.after)]
     .filter((part) => part.trim())
     .join("\n");
   if (anchorNode && focusNode) {

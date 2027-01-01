@@ -1389,12 +1389,104 @@ describe("rendered Markdown relative images", () => {
 });
 
 describe("rendered Markdown quoting", () => {
-  it("quotes marked words as the lines they come from, or the lines of their whole block", async () => {
-    using _settings = setup();
+  const withAppCss = () => {
     const style = document.createElement("style");
     style.textContent = appCss;
     document.head.append(style);
-    using _style = { [Symbol.dispose]: () => style.remove() };
+    return { [Symbol.dispose]: () => style.remove() };
+  };
+  const markWords = async (root: Element, from: string, to = from, nth = 0) => {
+    const place = (words: string) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let left = nth;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.nodeValue!.indexOf(words);
+        if (at >= 0 && left-- === 0) return { node, at, end: at + words.length };
+      }
+      throw new Error(`"${words}" is not shown`);
+    };
+    const [start, end] = [place(from), place(to)];
+    // As a selection made with the keys: after a click the bar waits for the next gesture.
+    await userEvent.keyboard("{Shift}");
+    getSelection()!.setBaseAndExtent(start.node, start.at, end.node, end.end);
+  };
+  const quoted = (thread: typeof threadRef) =>
+    useComposerDraftStore.getState().getComposerDraft(thread)?.reviewComments ?? [];
+
+  it("quotes only lines that hold the marked words, or the words alone", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await page.viewport(800, 900);
+    const contents = `First[^b] far[^e] next[^a] last[^d] end[^c]
+
+[^a]: cost $1.00
+
+[^b]: cost $100
+
+[^c]: same remark
+
+[^d]: same remark
+
+<table>
+
+foster words
+
+</table>
+
+[^e]: far away
+`;
+    const thread = { environmentId, threadId: ThreadId.make("quote-doubtful-thread") };
+    await using screen = await render(
+      <div style={{ height: 900, width: 800, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, contents, "docs/doubt.md", thread)}
+      </div>,
+    );
+    await expect.element(screen.getByText("foster words")).toBeVisible();
+    for (const words of ["$100", "$1.00", "same remark", "foster words"]) {
+      await markWords(screen.container, words);
+      await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+    }
+    // The note between these two stands elsewhere in the file.
+    await markWords(screen.container, "$100", "$1.00");
+    await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+    const quotes = [...quoted(thread)];
+    expect(quotes.pop()).toMatchObject({
+      filePath: "docs/doubt.md",
+      rangeLabel: "marked words",
+      diff: expect.stringMatching(/^\$100[^]*far away[^]*\$1\.00$/),
+    });
+    expect(quotes.map(({ rangeLabel, diff }) => [rangeLabel, diff])).toEqual([
+      ["L5", "[^b]: cost $100"],
+      ["L3", "[^a]: cost $1.00"],
+      ["L3 to L17", contents.split("\n").slice(2, 17).join("\n")],
+      ["L13", "foster words"],
+    ]);
+  });
+
+  it("quotes the whole file when all of its mounted sections are selected", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const contents = Array.from(
+      { length: 500 },
+      (_, index) => `## Section ${index}\n\nParagraph ${index}.\n`,
+    ).join("\n");
+    const thread = { environmentId, threadId: ThreadId.make("quote-whole-thread") };
+    await using screen = await render(
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, contents, "docs/long.md", thread)}
+      </div>,
+    );
+    await userEvent.click(screen.getByText("Section 0"));
+    await userEvent.keyboard(
+      isMacPlatform(navigator.platform) ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}",
+    );
+    await screen.getByRole("button", { name: "Quote selection in composer" }).click();
+    expect(quoted(thread)).toMatchObject([{ rangeLabel: "L1 to L1999", diff: contents.trimEnd() }]);
+  });
+
+  it("quotes marked words as the lines they come from, or the lines of their whole block", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
     await page.viewport(800, 1500);
     const contents = `---
 title: x
@@ -1446,17 +1538,7 @@ over two lines
       </div>,
     );
     await expect.element(screen.getByText("inside")).toBeVisible();
-    const place = (words: string, nth = 0) => {
-      const walker = document.createTreeWalker(screen.container, NodeFilter.SHOW_TEXT);
-      let left = nth;
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const at = node.nodeValue!.indexOf(words);
-        if (at >= 0 && left-- === 0) return { node, at, end: at + words.length };
-      }
-      throw new Error(`"${words}" is not shown`);
-    };
-    const drafts = () =>
-      useComposerDraftStore.getState().getComposerDraft(thread)?.reviewComments ?? [];
+    const drafts = () => quoted(thread);
     const cases: readonly [from: string, to: string, lines: string, nth?: number][] = [
       ["Head", "Head", "L4"],
       ["Soft", "one", "L6"],
@@ -1473,12 +1555,8 @@ over two lines
       ["remark", "remark", "L39"],
       ["over", "two lines", "L42"],
     ];
-    const mark = async ([from, to, , nth]: (typeof cases)[number]) => {
-      const [start, end] = [place(from, nth), place(to, nth)];
-      // As a selection made with the keys: after a click the bar waits for the next gesture.
-      await userEvent.keyboard("{Shift}");
-      getSelection()!.setBaseAndExtent(start.node, start.at, end.node, end.end);
-    };
+    const mark = ([from, to, , nth]: (typeof cases)[number]) =>
+      markWords(screen.container, from, to, nth);
     for (const [index, marked] of cases.entries()) {
       await mark(marked);
       await screen.getByRole("button", { name: "Quote selection in composer" }).click();
