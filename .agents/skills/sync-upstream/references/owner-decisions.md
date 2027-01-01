@@ -1647,7 +1647,8 @@ vp test run apps/web/src/components/files/FilePreviewPanel.browser.test.tsx pack
 source code in the message box?"). In the message box of the VS Code-like layout, words cited from a chat message, a
 question card, a page in the chat or a figure have the violet label of cited source code: the quote mark and the first
 words, no frame, no ground, no pencil. A click opens the comment's box. With a comment a speech bubble stands in place of
-the quote mark, as on source code, and the comment shows on mouse rest. The sent message keeps its gray box, and the Native
+the quote mark, as on source code, and the comment shows on mouse rest. In a
+waiting message of the queue the same label leads to the source. The sent message keeps its gray box, and the Native
 layout its label. Expect a passing test:
 
 ```bash

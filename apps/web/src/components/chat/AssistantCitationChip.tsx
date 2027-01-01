@@ -283,7 +283,7 @@ export function AssistantCitationChip({
 }) {
   const gt = useGT();
   const view = useOwnerWindow();
-  const isPlainLabel = useLayoutMode() === "vscode" && commentEditor !== undefined;
+  const isPlainLabel = useLayoutMode() === "vscode";
   const source = useCitationSource(citation);
   const commentFieldRef = useRef<CitationCommentFieldHandle>(null);
   const commentPopupRef = useRef<HTMLDivElement>(null);
@@ -393,6 +393,22 @@ export function AssistantCitationChip({
       {`“${quoted}”`}
     </Link>
   );
+  const plainLabel = (
+    <>
+      {comment ? <MessageCircleIcon aria-hidden="true" /> : <QuoteIcon aria-hidden="true" />}
+      <ContextChipLabel dir={textDirection(quoted)}>{quoted}</ContextChipLabel>
+    </>
+  );
+  const plainHint = (
+    <>
+      <span className="line-clamp-6">{`“${flat(citation.text)}”`}</span>
+      {comment ? (
+        <span className="mt-1 line-clamp-6" dir={textDirection(comment)}>
+          {commentWords?.formatted ?? flat(comment)}
+        </span>
+      ) : null}
+    </>
+  );
   const commentTrigger = isPlainLabel ? (
     <SharedTooltipTrigger
       render={
@@ -415,20 +431,10 @@ export function AssistantCitationChip({
           }}
           render={<ContextChip kind="review-comment" render={<button type="button" />} />}
         >
-          {comment ? <MessageCircleIcon aria-hidden="true" /> : <QuoteIcon aria-hidden="true" />}
-          <ContextChipLabel dir={textDirection(quoted)}>{quoted}</ContextChipLabel>
+          {plainLabel}
         </PopoverTrigger>
       }
-      label={
-        <>
-          <span className="line-clamp-6">{`“${flat(citation.text)}”`}</span>
-          {comment ? (
-            <span className="mt-1 line-clamp-6" dir={textDirection(comment)}>
-              {commentWords?.formatted ?? flat(comment)}
-            </span>
-          ) : null}
-        </>
-      }
+      label={plainHint}
       disabled={commentOpen}
     />
   ) : (
@@ -574,7 +580,16 @@ export function AssistantCitationChip({
         data-assistant-citation-chip="true"
         data-markdown-copy={serializeAssistantCitation(citation)}
       >
-        {commentPopover}
+        {commentPopover ?? (
+          <SharedTooltipTrigger
+            render={
+              <ContextChip kind="review-comment" render={<Link {...source.linkProps} />}>
+                {plainLabel}
+              </ContextChip>
+            }
+            label={plainHint}
+          />
+        )}
       </span>
     );
   }
