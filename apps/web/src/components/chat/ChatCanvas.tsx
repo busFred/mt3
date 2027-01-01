@@ -191,17 +191,15 @@ export function ChatCanvas({
           timelineGutter: timelineElement
             ? (timelineElement.offsetWidth - timelineElement.clientWidth) / 2
             : 0,
+          charWidth: lineWidthProbe.getBoundingClientRect().width / LINE_WIDTH_SAMPLE.length,
           ...(columnsEnabled && {
             columns: {
-              request: {
-                columns: requestedColumns,
-                fit: fitColumns,
-                lineWidth,
-                minLineWidth,
-                whenNarrow,
-                filled,
-              },
-              charWidth: lineWidthProbe.getBoundingClientRect().width / LINE_WIDTH_SAMPLE.length,
+              columns: requestedColumns,
+              fit: fitColumns,
+              lineWidth,
+              minLineWidth,
+              whenNarrow,
+              filled,
             },
           }),
         },

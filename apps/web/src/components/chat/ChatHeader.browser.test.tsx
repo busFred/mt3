@@ -176,6 +176,11 @@ it("keeps the title readable in a narrow group and everything else in one menu",
     await expect.element(screen.getByRole("button", { name })).toBeVisible();
   }
   const more = screen.getByRole("button", { name: "More actions" });
+  expect(
+    [...screen.container.querySelectorAll("[data-toolbar-overflow] button")]
+      .filter((button) => button.checkVisibility())
+      .map((button) => button.ariaLabel),
+  ).toEqual(["Changes", ...staying, "Machine load", "Run tests", "More actions"]);
   await expect
     .element(screen.getByRole("button", { name: "Open in VS Code" }))
     .not.toBeInTheDocument();

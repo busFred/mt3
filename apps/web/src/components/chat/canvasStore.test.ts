@@ -19,6 +19,7 @@ const measurements = (width: number, height = 900): ChatCanvasMeasurements => ({
   padding: 48,
   maxChatWidth: 768,
   maxHtmlPreviewWidth: 768,
+  charWidth: 7,
   minChatWidth: 640,
   detailsCardWidth: 280,
   composerHeight: 180,

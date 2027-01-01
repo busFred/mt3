@@ -2197,22 +2197,6 @@ it("opens a session's files from its title bar, here or in another program, and 
   });
   await using _app = app;
   await page.viewport(1500, 900);
-  const bar = document.querySelector("[data-chat-header] [data-toolbar-overflow]")!;
-  const buttons = () =>
-    [...bar.querySelectorAll("button")]
-      .filter((button) => button.offsetWidth > 0)
-      .map((button) => button.ariaLabel);
-  await vi.waitFor(
-    () =>
-      expect(buttons()).toEqual([
-        expect.stringContaining("additions"),
-        "Files",
-        "Open folder with",
-        "Machine load",
-        "More actions",
-      ]),
-    FIRST_DRAW,
-  );
   const files = page.getByRole("button", { name: "Files", exact: true });
   await userEvent.click(files);
   await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Files*"]), FIRST_DRAW);
@@ -2237,6 +2221,18 @@ it("opens a session's files from its title bar, here or in another program, and 
   await expect.element(load).toHaveAccessibleDescription(/CPU: 90%.*Memory: .*Disk: Unavailable/);
   await userEvent.keyboard("{Escape}");
   await expect.element(load).not.toHaveAccessibleDescription(/CPU/);
+});
+
+it("opens files beside a chat that has no message yet", async () => {
+  const { app } = await openChatWithFileLink("chat");
+  await using _app = app;
+  await page.viewport(1500, 900);
+  await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await userEvent.keyboard("n");
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [New thread]`]), FIRST_DRAW);
+  await userEvent.click(page.getByRole("button", { name: "Files", exact: true }));
+  await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Files*"]), FIRST_DRAW);
 });
 
 it("shows pull requests as one tab, from the menu and from a link", async () => {

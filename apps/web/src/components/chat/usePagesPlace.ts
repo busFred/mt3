@@ -23,11 +23,11 @@ export function usePagesPlace(
   useLayoutEffect(() => {
     if (!area || !isOpen) return;
     const measure = () => {
-      const { columns: letters, maxChatWidth, padding } = store.getState().measurements;
-      if (!letters || !(letters.charWidth > 0) || area.clientWidth === 0) return;
+      const { charWidth, maxChatWidth, padding } = store.getState().measurements;
+      if (!(charWidth > 0) || area.clientWidth === 0) return;
       const room = {
         available: area.clientWidth - 2 * padding,
-        charWidth: letters.charWidth,
+        charWidth,
         presetWidth: maxChatWidth,
         gap: 2 * padding,
       };
