@@ -256,6 +256,7 @@ import {
 } from "./RestartBackgroundNote.ts";
 import {
   isBufferedProviderNotification,
+  owedAsPrompt,
   isLaunchCompletion,
   isUnreadSteer,
   isUndeliveredMailboxSteer,
@@ -598,6 +599,12 @@ export interface OrchestratorV2Shape {
     limitedRunId: RunId,
     claim: ClaimLimitTry,
   ) => Effect.Effect<boolean, OrchestratorV2Error>;
+  /** The agent's CLI will not run the turn of this wake, so its message goes out as a prompt. */
+  readonly oweRefusedWake: (input: {
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly text: string | null;
+  }) => Effect.Effect<void, OrchestratorV2Error>;
   readonly deliverLaterMessages: (
     threadId: ThreadId,
   ) => Effect.Effect<DateTime.Utc | undefined, OrchestratorV2Error>;
@@ -5257,6 +5264,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return started;
     },
     (effect, threadId) =>
+      threadDispatch
+        .withLock(threadId, effect)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
+  );
+
+  const oweRefusedWake: OrchestratorV2Shape["oweRefusedWake"] = Effect.fn(
+    "Orchestrator.oweRefusedWake",
+  )(
+    function* ({ threadId, messageId, text }) {
+      const message = (yield* projectionStore.getMessagesById(threadId, [messageId])).get(
+        messageId,
+      );
+      if (message === undefined || !isBufferedProviderNotification(message)) return;
+      const now = yield* DateTime.now;
+      yield* writeSystemEvents([
+        {
+          type: "message.updated",
+          threadId,
+          ...(message.runId === null ? {} : { runId: message.runId }),
+          occurredAt: now,
+          payload: { ...owedAsPrompt(message, now), ...(text === null ? {} : { text }) },
+        },
+      ]);
+    },
+    (effect, { threadId }) =>
       threadDispatch
         .withLock(threadId, effect)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
@@ -23388,6 +23420,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     laterMessageThreads,
     deliverLaterMessages,
     startQueueAfterLimit,
+    oweRefusedWake,
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

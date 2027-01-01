@@ -26,6 +26,11 @@ export interface ProviderContinuationRequest {
   /** adapter_buffered (default) ingests existing CLI output; message_text delivers app-owned wake text. */
   readonly delivery?: "adapter_buffered" | "message_text";
   readonly messageId?: MessageId;
+  /**
+   * The provider's own turn that `messageId` was to show was refused before it did any work. The
+   * message stays, and T3 Code sends `detail` as its prompt.
+   */
+  readonly refused?: true;
   readonly dispatchIfCurrent?: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ) => Effect.Effect<Option.Option<A>, E, R>;

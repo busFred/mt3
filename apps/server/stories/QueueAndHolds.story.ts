@@ -1477,18 +1477,12 @@ describe("Spec: Threads behind a usage limit", () => {
         Story.when(Thread.queue(t1, "COMMAND_DONE", commandDone)),
         limited(t1, 5 * DAY_MS),
         Story.runs(t1, ["failed", "queued"]),
-        ...(server === "restarted"
-          ? [
-              Story.reconcile("shutdown"),
-              Story.reconcile("startup"),
-              Story.resumeQueuedRuns(),
-              Story.runs(t1, ["failed", "queued"]),
-              isOwed(t1),
-            ]
-          : []),
         ...loginAnswers(direct),
         Story.turnStarts(t1, "COMMAND_DONE"),
         limited(t1, 5 * DAY_MS),
+        ...(server === "restarted"
+          ? [Story.reconcile("shutdown"), Story.reconcile("startup"), Story.resumeQueuedRuns()]
+          : []),
         Story.runs(t1, ["failed", "queued"]),
         isOwed(t1),
         Story.advance("10 minutes"),

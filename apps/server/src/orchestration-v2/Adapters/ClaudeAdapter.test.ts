@@ -210,6 +210,7 @@ interface ClaudeHarnessOptions {
 }
 
 interface ClaudeTurnOptions {
+  readonly messageId?: MessageId;
   readonly attemptId?: RunAttemptId;
   readonly runId?: RunId;
   readonly providerTurnOrdinal?: number;
@@ -344,7 +345,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
         message: {
           createdBy: opts.createdBy ?? "user",
           creationSource: opts.creationSource ?? "web",
-          messageId: MessageId.make(`message-${attemptId}`),
+          messageId: opts.messageId ?? MessageId.make(`message-${attemptId}`),
           text,
           attachments: opts.attachments ?? [],
         },
@@ -10537,7 +10538,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
   );
 
   it.effect(
-    "carries a rejected wake rate limit into the continuation failure and ignores empty 0-turn lifecycle result",
+    "sends the notice of a refused wake as a prompt and ignores the empty 0-turn lifecycle result after it",
     () =>
       Effect.gen(function* () {
         const h = yield* makeClaudeHarness();
@@ -10588,9 +10589,16 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           }),
         );
 
-        yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+        const [offered, refused] = h.continuationRequests;
+        assert.lengthOf(h.continuationRequests, 2);
+        assert.equal(refused?.messageId, offered?.messageId);
+        assert.deepInclude(refused, { detail: WAKE_SUMMARY, refused: true });
+        yield* h.startWakeTurn("Background task completed.", {
+          providerTurnOrdinal: 2,
+          ...(offered?.messageId === undefined ? {} : { messageId: offered.messageId }),
+        });
+        assert.lengthOf(h.claude.offers(), 2);
         assert.lengthOf(h.harness.terminals(), 1);
-        // The run asks again, and the limit still holds.
         yield* h.claude.emitAndWait(
           F.rateLimit({
             status: "rejected",
@@ -10634,36 +10642,39 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
   );
 
   describe("a wake that a usage limit refused before its run started", () => {
+    const failure = (error: "rate_limit" | "server_error", status: number, text: string) => [
+      F.assistantError(error, { text }),
+      F.result({
+        result: text,
+        isError: true,
+        apiErrorStatus: status,
+        terminalReason: "api_error",
+        origin: { kind: "task-notification" },
+      }),
+    ];
     const refusals = {
-      "a plain 429": [
-        F.assistantError("rate_limit", { text: "API Error: 429" }),
-        F.result({
-          result: "API Error: 429",
-          isError: true,
-          apiErrorStatus: 429,
-          terminalReason: "api_error",
-          origin: { kind: "task-notification" },
-        }),
-      ],
-      "a proxy's 503 around a 429": [
-        F.assistantError("server_error", { text: "API Error: 503" }),
-        F.result({
-          result:
-            'API Error: 503 [claude/claude-opus-5-6] [429]: {"type":"error","error":{"type":"rate_limit_error","message":"Please try again later."}} (reset after 21m 16s).',
-          isError: true,
-          apiErrorStatus: 503,
-          terminalReason: "api_error",
-          origin: { kind: "task-notification" },
-        }),
-      ],
+      "a plain 429": failure("rate_limit", 429, "API Error: 429"),
+      "a proxy's 503 around a 429": failure(
+        "server_error",
+        503,
+        'API Error: 503 [claude/claude-opus-5-6] [429]: {"type":"error","error":{"type":"rate_limit_error","message":"Please try again later."}} (reset after 21m 16s).',
+      ),
     } as const;
     const second = {
       taskId: "second-command",
       toolUseId: "toolu_second_command",
       summary: 'Background command "Second" completed (exit code 1)',
     };
-    /** Two commands end while nothing can start a run, and the limit refuses Claude each time. */
-    const refusedTwice = Effect.fnUntraced(function* (refusal: keyof typeof refusals) {
+    const secondNotice = F.taskNotification(second);
+    const wakes = Effect.fnUntraced(function* (
+      h: ClaudeHarness,
+      notice: SDKMessage,
+      frames: ReadonlyArray<SDKMessage>,
+    ) {
+      for (const frame of [notice, wakeTurnInit, ...frames]) yield* h.claude.emitAndWait(frame);
+    });
+    /** Two commands run in the background of an idle session. */
+    const waiting = Effect.fnUntraced(function* () {
       const h = yield* makeClaudeHarness();
       yield* h.startTurn("Run both commands in the background.");
       yield* h.claude.emitAll([
@@ -10678,14 +10689,33 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         turnOneResult,
       ]);
       yield* h.awaitTerminal(1);
-      for (const notice of [wakeNotification, F.taskNotification(second)]) {
-        yield* h.claude.emitAndWait(notice);
-        yield* h.claude.emitAndWait(wakeTurnInit);
-        for (const frame of refusals[refusal]) yield* h.claude.emitAndWait(frame);
-      }
-      assert.lengthOf(h.continuationRequests, 1);
       return h;
     });
+    /** Both end while no run can start, and the limit refuses Claude each time. */
+    const refusedTwice = Effect.fnUntraced(function* (refusal: keyof typeof refusals) {
+      const h = yield* waiting();
+      yield* wakes(h, wakeNotification, refusals[refusal]);
+      yield* wakes(h, secondNotice, refusals[refusal]);
+      // Each notice has a message of its own, which T3 Code sends.
+      assert.deepEqual(
+        h.continuationRequests.map(({ detail, refused }) => [detail, refused]),
+        [
+          [WAKE_SUMMARY, undefined],
+          [WAKE_SUMMARY, true],
+          [second.summary, undefined],
+          [second.summary, true],
+        ],
+      );
+      assert.isFalse(yield* h.hasPendingBackgroundWork);
+      return h;
+    });
+    const wakeRun = (h: ClaudeHarness, request: number, providerTurnOrdinal: number) => {
+      const { detail, messageId } = h.continuationRequests[request]!;
+      return h.startWakeTurn(detail ?? "", {
+        providerTurnOrdinal,
+        ...(messageId === undefined ? {} : { messageId }),
+      });
+    };
     const isQuiet = (h: ClaudeHarness) =>
       assert.isFalse(
         h.harness
@@ -10694,22 +10724,47 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       );
 
     it.effect.each(["a plain 429", "a proxy's 503 around a 429"] as const)(
-      "asks Claude once with every notice, also after a second refusal (%s)",
+      "asks Claude once, whose answer covers every notice it was refused on (%s)",
       (refusal) =>
         Effect.gen(function* () {
           const h = yield* refusedTwice(refusal);
-          yield* h.startWakeTurn(WAKE_SUMMARY, { providerTurnOrdinal: 2 });
+          yield* wakeRun(h, 0, 2);
           assert.lengthOf(h.harness.terminals(), 1);
-          assert.lengthOf(h.claude.offers(), 2);
-          const prompt = encodeJsonString(h.claude.offers()[1]);
-          assert.include(prompt, "Background sleep test");
-          assert.include(prompt, "exit code 1");
-          isQuiet(h);
+          assert.include(encodeJsonString(h.claude.offers()[1]), "Background sleep test");
           yield* h.finishTurn("Both commands ended.");
           assert.equal((yield* h.awaitTerminal(2)).status, "completed");
-          assert.isFalse(yield* h.hasPendingBackgroundWork);
-          assert.lengthOf(h.continuationRequests, 1);
+          yield* wakeRun(h, 2, 3);
+          assert.equal((yield* h.awaitTerminal(3)).status, "completed");
+          assert.lengthOf(h.claude.offers(), 2);
+          isQuiet(h);
         }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("still owes every notice after the prompt is refused or fails too", () =>
+      Effect.gen(function* () {
+        const h = yield* refusedTwice("a plain 429");
+        yield* wakeRun(h, 0, 2);
+        yield* h.claude.emitAndWait(
+          F.result({
+            result: "API Error: 502",
+            isError: true,
+            apiErrorStatus: 502,
+            terminalReason: "api_error",
+          }),
+        );
+        assert.equal((yield* h.awaitTerminal(2)).status, "failed");
+        // Claude can end a failed turn with a result that says success.
+        yield* h.startTurn("Go on.", { providerTurnOrdinal: 3 });
+        yield* h.claude.emitAndWait(
+          F.result({ result: "API Error: Connection error.", terminalReason: "api_error" }),
+        );
+        assert.equal((yield* h.awaitTerminal(3)).status, "failed");
+        yield* wakeRun(h, 2, 4);
+        assert.lengthOf(h.harness.terminals(), 3);
+        assert.include(encodeJsonString(h.claude.offers().at(-1)), "exit code 1");
+        yield* h.finishTurn("Both commands ended.");
+        assert.equal((yield* h.awaitTerminal(4)).status, "completed");
+      }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it.effect("shows nothing of it once a later prompt was answered", () =>
@@ -10718,11 +10773,43 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         yield* h.startTurn("Continue where you left off.", { providerTurnOrdinal: 2 });
         yield* h.finishTurn("Both commands ended, and I went on.");
         yield* h.awaitTerminal(2);
-        yield* h.startWakeTurn(WAKE_SUMMARY, { providerTurnOrdinal: 3 });
+        yield* wakeRun(h, 0, 3);
         assert.equal((yield* h.awaitTerminal(3)).status, "completed");
         assert.lengthOf(h.claude.offers(), 2);
         isQuiet(h);
-        assert.isFalse(yield* h.hasPendingBackgroundWork);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("shows a wake that Claude answered, and owes only the refused one after it", () =>
+      Effect.gen(function* () {
+        const h = yield* waiting();
+        yield* wakes(h, wakeNotification, [wakeAssistant, wakeResult]);
+        yield* wakes(h, secondNotice, refusals["a plain 429"]);
+        assert.deepEqual(
+          h.continuationRequests.map(({ detail, delivery, refused }) => [
+            detail,
+            delivery,
+            refused,
+          ]),
+          [
+            [WAKE_SUMMARY, undefined, undefined],
+            [second.summary, "message_text", undefined],
+          ],
+        );
+        yield* wakeRun(h, 0, 2);
+        assert.equal((yield* h.awaitTerminal(2)).status, "completed");
+        assert.lengthOf(h.claude.offers(), 1);
+        isQuiet(h);
+        const { messageId } = h.continuationRequests[1]!;
+        yield* h.startTurn(second.summary, {
+          providerTurnOrdinal: 3,
+          createdBy: "agent",
+          creationSource: "server",
+          ...(messageId === undefined ? {} : { messageId }),
+        });
+        assert.lengthOf(h.claude.offers(), 2);
+        yield* h.finishTurn("The second one failed.");
+        assert.equal((yield* h.awaitTerminal(3)).status, "completed");
       }).pipe(Effect.provide(layerAdapterTest)),
     );
   });

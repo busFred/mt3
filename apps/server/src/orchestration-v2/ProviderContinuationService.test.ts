@@ -139,6 +139,39 @@ describe("ProviderContinuationService", () => {
     }).pipe(Effect.provide(harnessLayer("continuation-message-text")), Effect.scoped),
   );
 
+  it.effect("turns the message of a refused wake into a prompt, and leaves a cancelled one", () =>
+    Effect.gen(function* () {
+      yield* createThread(threadId);
+      const messageId = MessageId.make("message:refused-wake");
+      const wake = { threadId, providerThreadId, driver, messageId };
+      const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+      const owed = yield* awaitEvent(
+        (event) => event.type === "message.updated" && event.payload.creationSource === "server",
+      );
+      // Nothing was stored for this one, as for a wake in an archived thread.
+      yield* requests.offer({
+        ...wake,
+        messageId: MessageId.make("message:never-stored"),
+        detail: "Gone",
+        refused: true,
+      });
+      yield* requests.offer({
+        ...wake,
+        detail: "First command",
+        notification: { source: { kind: "command" }, outcome: "completed", summary: "First" },
+      });
+      yield* requests.offer({ ...wake, detail: "First command\nSecond", refused: true });
+      yield* Fiber.join(owed);
+
+      const projection = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(threadId);
+      assert.deepEqual(
+        projection.messages.map(({ id, text, creationSource }) => [id, text, creationSource]),
+        [[messageId, "First command\nSecond", "server"]],
+      );
+      assert.lengthOf(projection.runs, 1);
+    }).pipe(Effect.provide(harnessLayer("continuation-refused-wake")), Effect.scoped),
+  );
+
   it.effect(
     "a project-disabled instance refuses a delegated-completion wake exactly once, disposes it, and never retries",
     () =>

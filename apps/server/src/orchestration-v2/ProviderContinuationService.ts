@@ -157,6 +157,14 @@ export const layer = Layer.effectDiscard(
 
     const dispatchContinuation = Effect.fn("ProviderContinuationService.dispatchContinuation")(
       function* (request: ProviderContinuationRequests.ProviderContinuationRequest) {
+        if (request.refused === true && request.messageId !== undefined) {
+          yield* threads.oweRefusedWake({
+            threadId: request.threadId,
+            messageId: request.messageId,
+            text: request.detail,
+          });
+          return;
+        }
         // The interrupted turn is already cancelled, so a result sent now would start in its place.
         if (request.delegatedCompletion !== undefined) {
           yield* outbox.awaitRestartContinuations(request.threadId);
