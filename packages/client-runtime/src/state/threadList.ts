@@ -23,7 +23,7 @@ import {
   type ThreadSearchShell,
   type EnvironmentThreadSearchMatch,
 } from "./threadSearch.ts";
-import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
+import { adjacentGroupMembers, placePinnedGroups, sortPinnedEntries } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
@@ -215,6 +215,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
   readonly sortSections?: ThreadListSectionSorters<T> | undefined;
+  /** Set where a group is pinned as one: the pinned groups, each with the key it stands at. */
+  readonly pinnedGroups?: ReadonlyMap<string, string | null> | undefined;
   readonly overrideThread?:
     | ((
         thread: T,
@@ -268,7 +270,10 @@ export function partitionThreadList<T extends PartitionableThread>(
     }
     const isSnoozed = effectiveSnoozed(thread, { now: input.now });
     const isSettled = thread.settledOverride === "settled" && queuedThreadKeys?.has(key) !== true;
-    const isPinned = thread.pinnedAt != null;
+    const isPinned =
+      input.pinnedGroups && thread.group
+        ? input.pinnedGroups.has(thread.group.id)
+        : thread.pinnedAt != null;
     const section = resolveThreadListSection({
       snoozed: isSnoozed,
       settled: isSettled,
@@ -285,10 +290,12 @@ export function partitionThreadList<T extends PartitionableThread>(
     pushToSection(section, thread, pinned, active, working, snoozed, settled);
   }
 
-  placePinnedGroups(pinned, active);
-  const pinnedThreads = adjacentGroupMembers(
-    input.sortSections?.pinned(pinned) ?? sortPinnedThreadsByOrderKey(pinned),
-  );
+  if (!input.pinnedGroups) placePinnedGroups(pinned, active);
+  const pinnedThreads = input.pinnedGroups
+    ? sortPinnedEntries(pinned, input.pinnedGroups)
+    : adjacentGroupMembers(
+        input.sortSections?.pinned(pinned) ?? sortPinnedThreadsByOrderKey(pinned),
+      );
   // Project folders show flat rows, so hidden groups must not change send order.
   const activeThreads = input.sortActiveBySend
     ? sortWorkingThreadsBySend(active)

@@ -19,6 +19,8 @@ import { lazy, Suspense, useState } from "react";
 import { create } from "zustand";
 
 import { environmentCatalog } from "../connection/catalog";
+import { type GroupChange, groupChangePins } from "../groupPins";
+import { getClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
@@ -67,8 +69,6 @@ export function ThreadGroupDialogHost() {
   );
 }
 
-type GroupChange = { readonly thread: Thread; readonly group: ThreadGroup | null };
-
 /** The changes that take each grouped thread out of its group. */
 export function ungrouped(threads: readonly Thread[]): GroupChange[] {
   return threads.flatMap((thread) => (thread.group ? [{ thread, group: null }] : []));
@@ -95,13 +95,32 @@ export function useSetThreadGroups() {
   const gt = useGT();
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
+  const pin = useOrchestrationCommand(threadEnvironment.pin, { reportFailure: false });
+  const pinAll = (pins: ReturnType<typeof groupChangePins>["before"]) =>
+    Promise.all(
+      pins.map(({ thread: { environmentId, id }, ...place }) =>
+        pin({ environmentId, input: { threadId: id, ...place } }),
+      ),
+    );
   return async (changes: readonly GroupChange[]) => {
+    const pins =
+      getClientSettings().layoutMode === "vscode"
+        ? groupChangePins(changes, readThreadShells())
+        : { before: [], after: [] };
+    await pinAll(pins.before);
     const results = await Promise.all(
       changes.map(({ thread, group }) =>
         setGroup({
           environmentId: thread.environmentId,
           input: { threadId: thread.id, group, expectedGroup: thread.group ?? null },
         }),
+      ),
+    );
+    await pinAll(
+      pins.after.filter(({ thread }) =>
+        changes.some(
+          (change, index) => change.thread === thread && results[index]?._tag === "Success",
+        ),
       ),
     );
     const failed = changes.flatMap(({ thread }, index) => {

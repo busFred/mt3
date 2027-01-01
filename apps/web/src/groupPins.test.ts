@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
-import { groupPinOf } from "./groupPins";
+import { groupChangePins, groupPinOf } from "./groupPins";
 import { makeThreadFixture } from "./test-fixtures";
 
 const environmentId = EnvironmentId.make("here");
@@ -26,11 +26,11 @@ const pinOf = (id: string, threads: readonly EnvironmentThreadShell[]) => {
   );
 };
 
-it("pins a group by one listed session, and unpins the ones put away along with it", () => {
+it("pins a group by one of its sessions, and unpins the ones put away along with it", () => {
   const away = session("away", { settledOverride: "settled", pinnedAt: PINNED });
   const threads = [session("a"), session("b"), away, session("alone", { group: null })];
-  // A pin on a session that is put away does not hold the group up.
-  expect(pinOf("a", threads)).toEqual({ isPinned: false, listed: ["a", "b"], pinned: ["away"] });
+  // The group stays pinned while the session that holds its pin is put away.
+  expect(pinOf("a", threads)).toEqual({ isPinned: true, listed: ["a", "b"], pinned: ["away"] });
   expect(pinOf("a", [...threads, session("c", { pinnedAt: PINNED })])).toEqual({
     isPinned: true,
     listed: ["a", "b", "c"],
@@ -38,4 +38,23 @@ it("pins a group by one listed session, and unpins the ones put away along with 
   });
   expect(pinOf("alone", threads)).toBeNull();
   expect(pinOf("away", threads)).toBeNull();
+});
+
+it("keeps a pinned group pinned when its sessions change groups", () => {
+  const group = { id: "shop", name: "Shop launch" };
+  const pinned = session("a", { pinnedAt: PINNED, pinOrderKey: "n" });
+  const left = session("b");
+  const threads = [pinned, left];
+  const pins = (...changes: Parameters<typeof groupChangePins>[0]) => {
+    const { before, after } = groupChangePins(changes, threads);
+    return [before, after].map((list) => list.map(({ thread, orderKey }) => [thread.id, orderKey]));
+  };
+  expect(pins({ thread: pinned, group: null })).toEqual([[["b", "nan"]], []]);
+  // Dissolved, nothing is left to pin.
+  expect(pins({ thread: pinned, group: null }, { thread: left, group: null })).toEqual([[], []]);
+  expect(pins({ thread: left, group: null })).toEqual([[], []]);
+  // The server of another machine does not know that the group is pinned.
+  const there = session("c", { environmentId: EnvironmentId.make("there"), group: null });
+  expect(pins({ thread: there, group })).toEqual([[], [["c", "nan"]]]);
+  expect(pins({ thread: session("d", { group: null }), group })).toEqual([[], []]);
 });
