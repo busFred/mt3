@@ -2304,12 +2304,17 @@ describe("session groups in the VS Code-like layout", () => {
     using _setup = await groupList(sessions([]));
     const pin = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
     const unpin = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    const setGroup = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    const written = () =>
+      new Set(setGroup.mock.calls.map(([{ input }]) => input.group.pin.orderKey));
     vi.mocked(useOrchestrationCommand).mockImplementation((command) =>
       (command as unknown) === threadEnvironment.pin
         ? pin
         : (command as unknown) === threadEnvironment.unpin
           ? unpin
-          : vi.fn(),
+          : (command as unknown) === threadEnvironment.setGroup
+            ? setGroup
+            : vi.fn(),
     );
     using confirm = vi.spyOn(readLocalApi()!.dialogs, "confirm").mockResolvedValue(true);
     await using screen = await render(list);
@@ -2326,6 +2331,11 @@ describe("session groups in the VS Code-like layout", () => {
       "Cart",
       "Start page",
     ]);
+    // One place for all of them, above the pins that were there.
+    const [place, ...others] = written();
+    expect(others).toEqual([]);
+    expect(place < "h").toBe(true);
+    expect(setGroup).toHaveBeenCalledTimes(3);
     await expect.element(group).toHaveFocus();
 
     show(sessions(["Cart", "Start page"]));
@@ -2334,6 +2344,7 @@ describe("session groups in the VS Code-like layout", () => {
     await userEvent.click(screen.getByText("Checkout"), { button: "right" });
     await page.getByRole("menuitem", { name: "Unpin group" }).click();
     await vi.waitFor(() => expect(unpin).toHaveBeenCalledTimes(2));
+    expect(setGroup.mock.lastCall?.[0].input.group.pin.orderKey).toBeNull();
     expect(confirm).toHaveBeenCalledOnce();
     expect(unpin.mock.calls.map(([{ input }]) => input.threadId)).toEqual(["Cart", "Start page"]);
   });
