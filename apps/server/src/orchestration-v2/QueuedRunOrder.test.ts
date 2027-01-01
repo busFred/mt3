@@ -458,7 +458,7 @@ describe("queued agent message batch", () => {
     ["a message put ahead by a restart", "ends", { message: own, run: { queueStandalone: true } }],
     ["a paused message", "is left out", { message: own, run: { queueHeld: true } }],
     ["a message sent for later", "is left out", { run: { heldUntil: at("11:00:00") } }],
-    ["a provider's own wake", "is left out", { message: { notification } }],
+    ["a provider's own wake", "parts all", { message: { notification } }],
   ])("%s %s of the joined ones", (_name, effect, entry) => {
     const entries: ReadonlyArray<{
       readonly message?: Record<string, unknown>;
@@ -479,10 +479,10 @@ describe("queued agent message batch", () => {
         isHeldForLater: () => false,
         waitsItsTime: (run) => run.heldUntil !== undefined,
       }).map(({ run }) => run.id);
-    const ends = effect === "ends";
-    // A result has no place to keep, so it never waits behind another message.
-    expect(joined("all")).toEqual(["run:0", "run:1", ...(ends ? [] : ["run:3"]), "run:4"]);
-    expect(joined("mine")).toEqual(ends ? [] : ["run:0", "run:3"]);
+    expect(joined("all")).toEqual(
+      effect === "is left out" ? ["run:0", "run:1", "run:3", "run:4"] : ["run:0", "run:1"],
+    );
+    expect(joined("mine")).toEqual(effect === "ends" ? [] : ["run:0", "run:3"]);
   });
 
   it("leaves a steer that fell back to the queue on its own", () => {

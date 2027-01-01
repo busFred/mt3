@@ -414,9 +414,9 @@ export function queuedMessagesJoined(
     if (message === undefined || run.queueHeld === true) continue;
     const isWake = queueLane(message) !== "message";
     if (run.id !== head && !isWake && read.waitsItsTime(run)) continue;
-    if ((!ended || isWake) && joins(run, message)) joined.push({ run, message });
-    else if (index > headIndex && !isWake && (join === "all" || message.createdBy !== "agent"))
-      ended = true;
+    if (ended) break;
+    if (joins(run, message)) joined.push({ run, message });
+    else if (index > headIndex && (join === "all" || message.createdBy !== "agent")) ended = true;
   }
   return joined.length > 1 && joined.some(({ run, message }) => isOwnQueued(run, message))
     ? joined
@@ -614,23 +614,17 @@ const sentTogetherHeadline = (count: number) =>
 /**
  * Several queued messages as the one message a person sends them as, in the order given. A person's
  * own words alone stay as they are; once an agent's are among them, each part says who wrote it.
- * `resultsText` has all the delegated results among them, which make one part.
  */
 export function messageSentTogether(
   entries: ReadonlyArray<QueuedAgentMessage>,
   updatedAt: DateTime.Utc,
-  resultsText?: string,
 ): OrchestrationV2ConversationMessage {
   const lead = queuedSendLead(entries).message;
-  const results = entries.find(({ message }) => message.delegatedCompletion !== undefined)?.message;
   const messages = withDistinctContext(
-    entries.flatMap(({ message }) =>
-      message.delegatedCompletion === undefined
-        ? [{ ...message, text: stripAttachmentOnlyBootstrapPrompt(message.text) }]
-        : message === results
-          ? [{ ...message, text: resultsText ?? message.text }]
-          : [],
-    ),
+    entries.map(({ message }) => ({
+      ...message,
+      text: stripAttachmentOnlyBootstrapPrompt(message.text),
+    })),
   );
   const first = messages[0]!;
   const own = messages.filter(isOwnMessage);
