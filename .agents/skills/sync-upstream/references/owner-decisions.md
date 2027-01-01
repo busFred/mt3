@@ -321,8 +321,8 @@ load, ⋯. Nothing else stands between the changes and the load; linked items an
   and on the card "Should the title bar of a session look like this?": "One button always", with the note "i would move
   the files button to between git diff and the perfomrance meter icon". It is filled orange or red under load, and its
   numbers are read only for the hint.
-- A session without a project has no Files button. Files is the last to leave for the ⋯ menu, and only when that
-  button itself would be cut off.
+- Every session with a folder has the Files button, also one without a project. It is the last to leave for the ⋯
+  menu, and only when that button itself would be cut off.
 
 Expect passing tests, then none:
 

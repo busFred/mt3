@@ -2248,8 +2248,12 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread &&
     // The shell is there before the messages that lock the workspace.
     (workspaceLocked || activeThreadShell?.latestRun != null);
-  const hasProjectFolder = activeProject !== null && !activeProject.isScratch;
-  const showsHeaderChanges = vscodeLayout && !embedded && hasProjectFolder && folderIsCheckout;
+  const showsHeaderChanges =
+    vscodeLayout &&
+    !embedded &&
+    activeProject !== null &&
+    !activeProject.isScratch &&
+    folderIsCheckout;
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
     isGitRepo ||
@@ -4575,7 +4579,7 @@ export default function ChatView(props: ChatViewProps) {
                       ) : null
                     }
                     files={
-                      hasProjectFolder && gitCwd ? (
+                      gitCwd ? (
                         <ChatFilesButton
                           folder={gitCwd}
                           onOpenFiles={addFilesSurfaceStable}
