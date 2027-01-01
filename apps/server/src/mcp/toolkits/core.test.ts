@@ -1750,6 +1750,11 @@ it.effect(
       expect(
         (yield* call("t3_update_read", {}, true, fullAccessThreadId)).structuredContent,
       ).toEqual({ pages: [] });
+      // As t3_thread_read answers for a session that is not there.
+      const gone = ThreadId.make("gone-session");
+      expect(
+        declaredFailure(yield* call("t3_update_read", { page: page.page, threadId: gone })),
+      ).toMatchObject({ code: "thread_not_found" });
 
       const refused = yield* call("t3_update_write", {
         ...page,
