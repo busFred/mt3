@@ -1,7 +1,9 @@
+import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AssistantTextSelector } from "@t3tools/shared/assistantCitations";
 import { useEffect, useEffectEvent, useRef } from "react";
 
+import { saveOpenTextOnLeave } from "~/composerDraftStore";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { CitationCommentField } from "./CitationCommentField";
 import { CitationCommentPopover } from "./CitationCommentPopover";
@@ -30,6 +32,13 @@ export default function NewCitationComment({
     isSettledRef.current = true;
     onKeep(commentRef.current, focus);
   });
+  const keepOnLeave = useEffectEvent(() => {
+    if (commentRef.current.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH) return false;
+    keep(false);
+    return true;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the citation and its words when the page reloads or the app restarts
+  useEffect(() => saveOpenTextOnLeave(() => keepOnLeave()), []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the citation and its words when the source closes under the box
   useEffect(() => {
     isMountedRef.current = true;

@@ -1,4 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -24,7 +26,7 @@ import {
   installFakeEnvironment,
   threadWithHistory,
 } from "../test/fakeEnvironment";
-import { render } from "../test/render";
+import { act, render } from "../test/render";
 import { AppRoot } from "./AppRoot";
 // Loaded by its route on demand; its first transform would take most of a test's time.
 import "./components/ChatView";
@@ -132,6 +134,44 @@ it("is ready to restart after ordinary work in the chat and the session list", a
 
   await userEvent.type(page.getByRole("combobox", { name: "Search threads" }), "first");
   expect(await saveWork()).toBe("saved");
+});
+
+it.each([
+  { source: "a message", leave: () => saveWork() },
+  { source: "a file", leave: () => saveWork() },
+  // A reload, or a closed tab.
+  { source: "a file", leave: () => window.dispatchEvent(new Event("beforeunload")) },
+])("keeps a comment on words of $source that is being typed", async ({ source, leave }) => {
+  const { app } = await openApp(chat);
+  await using _app = app;
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("save-second"));
+  await act(() => {
+    const store = useComposerDraftStore.getState();
+    if (source === "a message") {
+      store.setPrompt(
+        threadRef,
+        "See [Assistant quote](t3-citation://v1/environment-render/save-second/message-1?text=the+words&start=0&end=9&prefix=&suffix=) ",
+      );
+    } else {
+      store.addReviewComment(threadRef, {
+        id: "cited",
+        sectionId: "file:a.md",
+        sectionTitle: "File comment",
+        filePath: "a.md",
+        startIndex: 0,
+        endIndex: 0,
+        rangeLabel: "L1",
+        text: "",
+        diff: "words",
+      });
+    }
+  });
+  await userEvent.click(page.getByRole("button", { name: /comment/i }).first());
+  await expect.element(named("Comment on selected text")).toHaveFocus();
+  await userEvent.keyboard("Halfwaytyped");
+  await leave();
+  expect(isStored("Halfwaytyped")).toBe(true);
+  await expect.element(page.getByRole("button", { name: /^Edit/ }).first()).toBeVisible();
 });
 
 it("is ready to restart after settings were changed and lists searched", async () => {

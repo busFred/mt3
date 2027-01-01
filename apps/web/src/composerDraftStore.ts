@@ -345,8 +345,22 @@ const composerPersistStorage: PersistStorage<ComposerPersistState> = {
   removeItem: (name) => composerDebouncedStorage.removeItem(name),
 };
 
+const openTexts = new Set<() => boolean>();
+
+/**
+ * For text typed in an open box that joins its draft only when the box closes. `save` puts it there
+ * as the page goes, by a reload or a restart of the app, before the drafts are written. False when
+ * it cannot, which asks the person first. Returns how to stop.
+ */
+export function saveOpenTextOnLeave(save: () => boolean): () => void {
+  openTexts.add(save);
+  return () => void openTexts.delete(save);
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("beforeunload", () => {
+  window.addEventListener("beforeunload", (event) => {
+    const saved = Array.from(openTexts, (save) => save());
+    if (!saved.every(Boolean)) event.preventDefault();
     composerDebouncedStorage.flush();
   });
 }

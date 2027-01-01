@@ -220,6 +220,7 @@ import {
   ComposerContextRecordsContext,
 } from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { saveOpenTextOnLeave } from "~/composerDraftStore";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
 import { useTableMenu } from "./chat/composerTableMenu";
 import { ComposerTableNodeView } from "./chat/ComposerTableNodeView";
@@ -3076,17 +3077,23 @@ function ComposerPromptEditorTiptapInner(
 
   // KeepAlive threads stay mounted out of sight; save and close any open citation comment before
   // another thread takes the viewport so its portal popover does not float over the active thread.
-  const closeCitationForHiddenThread = useEffectEvent((current: TiptapEditor) => {
+  const saveAndCloseCitation = useEffectEvent((current: TiptapEditor): boolean => {
     // An over-limit comment cannot be saved, so it stays open rather than lose the user's text.
     const draft = citationDraftRef.current;
-    if (draft && draft.comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH) return;
+    if (draft && draft.comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH) return false;
     saveCitationDraft(current, snapshotRef.current.value, appliedDraftKeyRef.current, "view");
     setOpenCitation(null);
+    return true;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves and closes an open citation comment when its thread moves to the background
   useLayoutEffect(() => {
-    if (hiddenThread && editor && !editor.isDestroyed) closeCitationForHiddenThread(editor);
+    if (hiddenThread && editor && !editor.isDestroyed) saveAndCloseCitation(editor);
   }, [editor, hiddenThread]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps what is typed in an open citation comment when the page reloads or the app restarts
+  useEffect(() => {
+    if (editor)
+      return saveOpenTextOnLeave(() => editor.isDestroyed || saveAndCloseCitation(editor));
+  }, [editor]);
 
   const saveOutgoingDraftOnUnmount = useEffectEvent((current: TiptapEditor) => {
     const outgoingKey = appliedDraftKeyRef.current;

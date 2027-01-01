@@ -163,6 +163,9 @@ box. What differs is where the comment is kept:
   What renames or removes such a name changes both: go through `mapDraftTexts`, `removeDraftNames`
   and their like in [`composerContextRecords.ts`](../../apps/web/src/lib/composerContextRecords.ts).
 
+What is typed in an open box joins the draft only when the box closes. `saveOpenTextOnLeave` closes it
+before a reload or a restart of the app, in front of the write of the drafts.
+
 [`useCiteWithComment`](../../apps/web/src/components/chat/useCiteWithComment.tsx) cites a file or a page. The
 mounted message box opens the box, also in the window of the cited words, as only it takes pictures and
 sends. Without one, and in a window over the message, the source draws the box itself and adds the citation when it closes.
