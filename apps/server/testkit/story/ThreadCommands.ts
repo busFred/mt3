@@ -24,6 +24,7 @@ import type {
   OrchestrationV2QuestionContextPart,
   OrchestrationV2UserInputQuestion,
   QueuedSendChoice,
+  ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
   ProviderApprovalDecision,
@@ -629,6 +630,21 @@ export const Thread = {
         ),
       };
     }),
+  }),
+
+  /** What the session list does with a row. */
+  row: (
+    threadId: ThreadId,
+    change:
+      | { readonly type: "thread.pin"; readonly orderKey: string }
+      | { readonly type: "thread.group.set"; readonly group: ThreadGroup | null }
+      | { readonly type: "thread.archive" | "thread.unarchive" | "thread.delete" },
+  ): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: change.type,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({ ...change, commandId: ctx.nextCommandId(change.type), threadId: tid }),
   }),
 
   unsettle: (threadId: ThreadId): CommandBuilder => ({

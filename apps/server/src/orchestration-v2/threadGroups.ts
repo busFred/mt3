@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- newGroupFor is a pure synchronous helper that mints the group id with randomUUID
 import { graphemePrefix } from "@t3tools/shared/graphemes";
+import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -22,6 +23,41 @@ export const canShareGroup = (
   isListedThreadLineage(thread.lineage) &&
   thread.delegatedFrom == null &&
   thread.workflowRun == null;
+
+type PinnedMember = Pick<
+  OrchestrationV2ThreadShell,
+  "id" | "pinnedAt" | "pinOrderKey" | "createdAt" | "snoozedUntil"
+>;
+
+/**
+ * The member that takes the group's pin over from `leaving`: the pinned one next to it, else the
+ * oldest one, awake before snoozed. Undefined when another member was pinned before `leaving`, as the
+ * group stands at that one's place.
+ */
+export function groupPinHeir<Member extends PinnedMember>(
+  leaving: Pick<PinnedMember, "id" | "pinnedAt" | "pinOrderKey">,
+  members: ReadonlyArray<Member>,
+  nowMs: number,
+): Member | undefined {
+  const rank = ({ id, pinnedAt, pinOrderKey }: typeof leaving) =>
+    `${pinOrderKey == null ? 1 : 0} ${pinnedAt && DateTime.formatIso(pinnedAt)} ${pinOrderKey} ${id}`;
+  const pinned = members.filter(({ pinnedAt }) => pinnedAt != null);
+  if (pinned.some((member) => rank(member) < rank(leaving))) return undefined;
+  const byKey = pinned.toSorted((left, right) =>
+    (left.pinOrderKey ?? "~") < (right.pinOrderKey ?? "~") ? -1 : 1,
+  );
+  const asleep = ({ snoozedUntil }: Member) =>
+    snoozedUntil != null && DateTime.toEpochMillis(snoozedUntil) > nowMs;
+  return (
+    byKey.find(({ pinOrderKey }) => (pinOrderKey ?? "~") >= (leaving.pinOrderKey ?? "")) ??
+    byKey.at(-1) ??
+    members.toSorted(
+      (left, right) =>
+        Number(asleep(left)) - Number(asleep(right)) ||
+        DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt),
+    )[0]
+  );
+}
 
 /**
  * A new group for an ungrouped thread and the thread it just launched or forked, named after it.
