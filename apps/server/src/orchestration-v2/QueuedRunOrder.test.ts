@@ -382,6 +382,47 @@ describe("queued agent message batch", () => {
     expect(mine.batchedMessageCount).toBeUndefined();
   });
 
+  it("keeps both comments when two messages cite the same words", () => {
+    const own = { createdBy: "user", creationSource: "web", senderThreadId: undefined };
+    const cites = (id: string, comment: string) =>
+      agent(id, {
+        ...own,
+        text: `${id} [words](t3-context://v1/assistant-citation/cite_a)`,
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "assistant-citation",
+              contextId: "cite_a",
+              label: "words",
+              citation: { version: 1, text: "words", comment },
+            },
+          ],
+        },
+      });
+    const sent = messageSentTogether(
+      [cites("one", "why?"), cites("two", "fix it"), cites("three", "why?")].map(
+        (message, index) => ({ run: queued(String(index), index + 1), message }),
+      ) as never,
+      at("10:02:00"),
+    );
+    const commentOf = new Map(
+      sent.context?.records.map((record) => [
+        record.contextId,
+        (record as never as { citation: { comment: string } }).citation.comment,
+      ]),
+    );
+    const cited = [
+      ...sent.text.matchAll(/(\w+) \[words\]\(t3-context:\/\/v1\/assistant-citation\/(\w+)\)/g),
+    ];
+    expect(cited.map(([, words, id]) => [words, commentOf.get(id as never)])).toEqual([
+      ["one", "why?"],
+      ["two", "fix it"],
+      ["three", "why?"],
+    ]);
+  });
+
   it("keeps the run a batch's first notification reported on", () => {
     const run = queued("0", 1) as never;
     const link = agent("link", { notification: { ...notification, sourceRunId: "run:asked" } });
