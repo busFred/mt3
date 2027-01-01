@@ -332,7 +332,7 @@ import {
   isForkableSourceRunStatus,
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
-import { canShareGroup, newGroupFor } from "./threadGroups.ts";
+import { canShareGroup, groupPinHeir, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
@@ -925,6 +925,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pin":
     case "thread.unpin":
     case "thread.pin.reorder":
+    case "thread.pin.take-over":
     case "thread.active.reorder":
     case "thread.tag.set":
     case "thread.group.set":
@@ -2317,6 +2318,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   >();
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
+  // Taken before any thread's lock.
+  const groupPinLocks = yield* KeyedLock.make<string>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
   const { managedPolicy } = serverSettings;
   const runtimeModeCeiling: RuntimeModeCeiling | undefined =
@@ -2658,6 +2661,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (source.group != null) return { group: source.group };
     const madeGroup = newGroupFor(source);
     return { group: madeGroup, madeGroup };
+  });
+
+  /** The other sessions of its group on this machine that are open, snoozed ones included. */
+  const openGroupMembers = Effect.fn("Orchestrator.openGroupMembers")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    if (thread.group == null) return [];
+    const { threads } = yield* projectionStore.getShellSnapshot({
+      location: "active",
+      unsettledOnly: true,
+      groupId: thread.group.id,
+    });
+    return threads.filter(
+      (member) =>
+        member.id !== thread.id &&
+        isListedThreadLineage(member.lineage) &&
+        member.handoff?.state !== "departed",
+    );
   });
 
   /** Includes tombstones, which still reserve their id. */
@@ -6361,6 +6382,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.pin"
           | "thread.unpin"
           | "thread.pin.reorder"
+          | "thread.pin.take-over"
           | "thread.tag.set"
           | "thread.group.set"
           | "thread.tool-overrides.set"
@@ -6572,6 +6594,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.type === "thread.pin" ||
         command.type === "thread.unpin" ||
         command.type === "thread.pin.reorder" ||
+        command.type === "thread.pin.take-over" ||
         command.type === "thread.active.reorder" ||
         command.type === "thread.pull-request.sync") &&
       thread.archivedAt !== null
@@ -7097,6 +7120,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
     }
+    const returnsToGroup =
+      command.type === "thread.unarchive" &&
+      thread.pinnedAt != null &&
+      (yield* openGroupMembers(thread).pipe(mapDispatchError(command))).length > 0;
     let markUnreadVisitedAt: DateTime.Utc | null = null;
     if (command.type === "thread.mark-unread") {
       const shell = yield* projectionStore
@@ -7128,7 +7155,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: now,
           };
         case "thread.unarchive":
-          return { ...thread, archivedAt: null, updatedAt: now };
+          return {
+            ...thread,
+            archivedAt: null,
+            // Its group kept the pin, or was unpinned since.
+            ...(returnsToGroup ? { pinnedAt: null, pinOrderKey: null } : {}),
+            updatedAt: now,
+          };
         case "thread.settle": {
           const wasPinned = thread.pinnedAt != null;
           const alreadySettled =
@@ -7240,6 +7273,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: keyUnchanged ? thread.updatedAt : now,
           };
         }
+        case "thread.pin.take-over":
+          return { ...thread, pinnedAt: command.pinnedAt, pinOrderKey: command.orderKey };
         case "thread.active.reorder": {
           return {
             ...thread,
@@ -7785,6 +7820,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "thread.auto-settle.set":
           return "thread.auto-settle-set" as const;
         case "thread.pin":
+        case "thread.pin.take-over":
           return "thread.pinned" as const;
         case "thread.unpin":
           return "thread.unpinned" as const;
@@ -21224,6 +21260,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.pin":
       case "thread.unpin":
       case "thread.pin.reorder":
+      case "thread.pin.take-over":
       case "thread.active.reorder":
       case "thread.tag.set":
       case "thread.group.set":
@@ -22449,6 +22486,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  /**
+   * The pin of a group is the one of its session that was pinned first. Before that session leaves,
+   * another one takes the pin over, so the group stays in Pinned and at its place. The one next to it
+   * takes it, so the others keep their order.
+   */
+  const handOverGroupPin = Effect.fn("Orchestrator.handOverGroupPin")(function* (
+    command: Extract<DispatchCommand, { readonly threadId: ThreadId }>,
+  ) {
+    const thread = yield* findThread(command.threadId);
+    if (thread?.pinnedAt == null || thread.deletedAt !== null || thread.archivedAt !== null) return;
+    const members = yield* openGroupMembers(thread);
+    const now = yield* DateTime.now;
+    const heir = groupPinHeir(thread, members, DateTime.toEpochMillis(now));
+    if (heir === undefined) return;
+    yield* threadDispatch.withLock(
+      heir.id,
+      dispatchWithReceiptEffect({
+        type: "thread.pin.take-over",
+        commandId: CommandId.make(`${command.commandId}:group-pin`),
+        threadId: heir.id,
+        pinnedAt: thread.pinnedAt,
+        orderKey: thread.pinOrderKey ?? null,
+      }),
+    );
+  });
+
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
@@ -22511,9 +22574,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "thread.unsettle"
     ) {
       const cascade = threadDispatch.withLock(command.threadId, dispatchCascade(command));
-      return yield* command.type === "thread.delete"
-        ? threadDispatch.withDeletionLock(cascade)
-        : cascade;
+      const leave =
+        command.type === "thread.delete" ? threadDispatch.withDeletionLock(cascade) : cascade;
+      const group = (yield* findThread(command.threadId))?.group;
+      if (
+        group == null ||
+        command.type === "thread.unarchive" ||
+        command.type === "thread.unsettle"
+      )
+        return yield* leave;
+      // One at a time, or two that leave together hand the pin to each other.
+      return yield* groupPinLocks.withLock(
+        group.id,
+        handOverGroupPin(command).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to hand over a group's pin", {
+              threadId: command.threadId,
+              cause,
+            }),
+          ),
+          Effect.andThen(leave),
+        ),
+      );
     }
     // Taken before the lineage read, so a message whose read yields keeps its
     // place ahead of later messages to the same thread.

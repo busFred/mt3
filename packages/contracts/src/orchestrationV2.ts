@@ -4403,6 +4403,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     runId: RunId,
     value: Schema.Json,
   }),
+  // A session that leaves its pinned group hands the group's pin to this one, with its place.
+  Schema.Struct({
+    type: Schema.Literal("thread.pin.take-over"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    pinnedAt: Schema.DateTimeUtc,
+    orderKey: Schema.NullOr(TrimmedNonEmptyString),
+  }),
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.open"),

@@ -12,6 +12,7 @@ import {
 } from "../threadPullRequests.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { ThreadListSection } from "./threadList.ts";
+import { sortPinnedThreadsByOrderKey } from "./threadSort.ts";
 
 type Grouped = { readonly group?: ThreadGroup | null | undefined };
 
@@ -68,6 +69,32 @@ export function placePinnedGroups<T extends Grouped>(pinned: T[], active: T[]) {
     (thread.group && pinnedGroups.has(thread.group.id) ? pinned : stay).push(thread);
   }
   active.push(...stay);
+}
+
+/**
+ * The Pinned section where a group is one entry: `groupKeys` gives the one key it stands at, and the
+ * keys of its members only order them below it.
+ */
+export function sortPinnedEntries<
+  T extends Grouped & Parameters<typeof sortPinnedThreadsByOrderKey>[0][number],
+>(threads: readonly T[], groupKeys: ReadonlyMap<string, string | null>): T[] {
+  const entries = new Map(
+    [
+      ...threads.filter(({ group }) => !group).map((thread) => [thread]),
+      ...threadGroups(threads).values(),
+    ]
+      .map(sortPinnedThreadsByOrderKey)
+      .map((members) => {
+        const { id, environmentId, group, pinOrderKey } = members[0]!;
+        const createdAt = members.reduce(
+          (oldest, member) => (member.createdAt < oldest ? member.createdAt : oldest),
+          members[0]!.createdAt,
+        );
+        const key = group ? (groupKeys.get(group.id) ?? null) : pinOrderKey;
+        return [{ id, environmentId, createdAt, pinOrderKey: key }, members] as const;
+      }),
+  );
+  return sortPinnedThreadsByOrderKey([...entries.keys()]).flatMap((entry) => entries.get(entry)!);
 }
 
 type Pinnable = Grouped & {

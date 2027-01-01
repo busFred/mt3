@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId, NodeId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  NodeId,
+  ScheduledTaskId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
@@ -113,6 +118,42 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
         : []),
     );
   });
+
+  it.effect.each(["thread.delete", "thread.archive", "thread.settle"] as const)(
+    "a pinned group keeps its pin and place after %s of the session that holds them",
+    (type) => {
+      const story = Story.make({ name: `group-pin-${type}`, threadGroupsEnabled: true });
+      const [first, second, third] = ["first", "second", "third"].map((id) =>
+        Thread.ref(`${type}-${id}`),
+      ) as [ThreadId, ThreadId, ThreadId];
+      const group = { id: "group", name: "Group" };
+      const leave = (id: ThreadId) =>
+        type === "thread.settle" ? Thread.settle(id) : Thread.row(id, { type });
+      const holds = (id: ThreadId, orderKey: string | null) =>
+        Story.projection(id, ({ thread }) => {
+          assert.equal(thread.pinOrderKey ?? null, orderKey);
+          assert.equal(thread.pinnedAt == null, orderKey === null);
+        });
+      return story(
+        ...[first, second, third].flatMap((id) => [
+          Story.when(Thread.create(id)),
+          Story.when(Thread.row(id, { type: "thread.group.set", group })),
+        ]),
+        Story.when(Thread.row(first, { type: "thread.pin", orderKey: "m" })),
+        // Another list pinned this one on its own, at another place.
+        Story.when(Thread.row(second, { type: "thread.pin", orderKey: "zzn" })),
+        Story.when(leave(first)),
+        holds(second, "m"),
+        holds(third, null),
+        Story.when(leave(second)),
+        holds(third, "m"),
+        // Back from the archive it follows its group and brings no old place along.
+        ...(type === "thread.archive"
+          ? [Story.when(Thread.row(first, { type: "thread.unarchive" })), holds(first, null)]
+          : []),
+      );
+    },
+  );
 
   it.effect("refuses to move a thread to another folder while background work runs", () => {
     const story = Story.make({

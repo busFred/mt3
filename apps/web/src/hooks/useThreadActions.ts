@@ -91,7 +91,7 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { readGroupPin } from "../groupPins";
+import { groupPinKey, readGroupPin } from "../groupPins";
 import { editWorkspace, forgetWorkspaceThread, readWorkspace } from "../workspaces/data";
 import { isCopiedPin } from "../workspaces/pins";
 import { checkRoom } from "../workspaces/threadMenu";
@@ -1080,21 +1080,41 @@ export function useThreadActions() {
   const unpinInWorkspace = (id: WorkspaceId, target: ScopedThreadRef) => {
     const threadKey = scopedThreadKey(target);
     const workspace = readWorkspace(id);
-    const pin = workspace?.pins.get(threadKey);
-    if (workspace == null || pin == null) return AsyncResult.success(undefined);
+    const pin = workspace?.pins.get(threadKey) ?? null;
+    const group = readThreadShell(target)?.group;
+    const groupPin = (group && workspace?.pins.get(groupPinKey(group.id))) ?? null;
+    if (workspace == null || (pin ?? groupPin) === null) return AsyncResult.success(undefined);
     const claim = ThreadUndo.begin("pin", threadKey);
     editWorkspace(id, {
       kind: "unpinThread",
       threadKey,
       keepsNote: isCopiedPin(workspace, readThreadShell(target)),
     });
+    if (group && groupPin) {
+      editWorkspace(id, {
+        kind: "unpinThread",
+        threadKey: groupPinKey(group.id),
+        keepsNote: false,
+      });
+    }
     showThreadUndoNotice({
       action: "Unpinned",
       claim,
-      undo: () => pinInWorkspace(id, target, { orderKey: pin.orderKey }),
+      undo: () => {
+        if (group && groupPin) placePinnedGroup(group.id, groupPin.orderKey);
+        return pin === null
+          ? Promise.resolve(AsyncResult.success(undefined))
+          : pinInWorkspace(id, target, { orderKey: pin.orderKey });
+      },
       failureTitle: msg("Failed to undo unpin"),
     });
     return AsyncResult.success(undefined);
+  };
+
+  /** A workspace keeps a group's pin apart from its sessions, whatever becomes of them elsewhere. */
+  const placePinnedGroup = (groupId: string, orderKey: string | null) => {
+    if (workspaceId !== null)
+      editWorkspace(workspaceId, { kind: "pinThread", threadKey: groupPinKey(groupId), orderKey });
   };
 
   const pinHere = (target: ScopedThreadRef, opts: { orderKey?: string } = {}) =>
@@ -1114,7 +1134,7 @@ export function useThreadActions() {
     const permissionFailure = groupOperationFailure(members, m);
     if (permissionFailure) return permissionFailure;
     const targets = members.map((member) => scopeThreadRef(member.environmentId, member.id));
-    if (workspaceId !== null && !checkRoom(targets.length, m))
+    if (workspaceId !== null && !checkRoom(targets.length + 1, m))
       return AsyncResult.failure(Cause.interrupt());
     let orderKey: string | null =
       (workspaceId === null ? topOfPinnedRunOrderKey() : topOfWorkspacePins(workspaceId)) ?? null;
@@ -1122,6 +1142,7 @@ export function useThreadActions() {
     // From the last to the first, each above the one before.
     for (const target of targets.toReversed()) {
       pins.push(pinHere(target, orderKey === null ? {} : { orderKey }));
+      placePinnedGroup(members[0]!.group!.id, orderKey);
       orderKey = orderKey === null ? null : pinOrderKeyBetween(null, orderKey);
     }
     const results = await Promise.all(pins);
@@ -1265,7 +1286,7 @@ export function useThreadActions() {
       if (permissionFailure) return permissionFailure;
       const asked = requestThreadGroupUnpinConfirmation(groupPin.group.name);
       const results = await Promise.all(
-        groupPin.pinned.map((member) =>
+        (groupPin.pinned.length > 0 ? groupPin.pinned : groupPin.listed.slice(0, 1)).map((member) =>
           confirmAndUnpinThread(scopeThreadRef(member.environmentId, member.id), asked),
         ),
       );
@@ -1489,6 +1510,7 @@ export function useThreadActions() {
     requestThreadGroupUnpinConfirmation,
     requestThreadsUnpinConfirmation,
     reorderPinnedThread,
+    placePinnedGroup,
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
