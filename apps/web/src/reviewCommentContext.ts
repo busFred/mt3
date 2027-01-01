@@ -121,6 +121,28 @@ export function buildFileReviewComment(input: {
   };
 }
 
+/** The same cited words with another comment of the user, or with none. */
+export function withReviewCommentText(
+  comment: ReviewCommentContext,
+  words: string,
+): ReviewCommentContext {
+  const text = words.trim();
+  const isPlainTitle =
+    comment.sectionTitle === FILE_COMMENT_SECTION_TITLE ||
+    comment.sectionTitle === FILE_EXCERPT_SECTION_TITLE;
+  return {
+    ...comment,
+    text,
+    sectionTitle: isPlainTitle
+      ? resolveReviewCommentSectionTitle({
+          ...comment,
+          sectionTitle: FILE_COMMENT_SECTION_TITLE,
+          text,
+        })
+      : comment.sectionTitle,
+  };
+}
+
 /** Words of a rendered file whose lines are not certain. */
 export function buildFileWordsReviewComment(input: {
   readonly id: string;

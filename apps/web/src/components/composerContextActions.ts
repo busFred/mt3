@@ -15,7 +15,7 @@ export interface ComposerContextActions {
   expandVideo: (fileId: string) => void;
   openFile: (fileId: string) => void;
   retryFileUpload?: (fileId: string) => void;
-  openMention: (path: string) => void;
+  openMention: (path: string, line?: number) => void;
   openLink?: (event: MouseEvent<HTMLElement>, url: string) => void;
   openPullRequest: (event: MouseEvent<HTMLElement>, url: string) => void;
 }

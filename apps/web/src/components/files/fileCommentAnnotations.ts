@@ -94,10 +94,17 @@ export function restoreFileCommentAnnotations(
   }));
 }
 
-/** Drafts and the comments still in the prompt; sent or removed ones are not shown or re-added. */
+/**
+ * Drafts and the comments still in the prompt, by id, with their words there. Sent or removed ones
+ * are not shown or re-added, and a comment whose words were taken out is a quote.
+ */
 export function promptFileCommentEntries(
   entries: ReadonlyArray<FileCommentAnnotationEntry>,
-  promptCommentIds: ReadonlySet<string>,
+  promptComments: ReadonlyMap<string, string>,
 ): FileCommentAnnotationEntry[] {
-  return entries.filter((entry) => entry.kind === "draft" || promptCommentIds.has(entry.id));
+  return entries.flatMap((entry) => {
+    if (entry.kind === "draft") return [entry];
+    const text = promptComments.get(entry.id);
+    return text ? [{ ...entry, text }] : [];
+  });
 }

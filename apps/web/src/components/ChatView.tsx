@@ -143,7 +143,7 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { draftContextIds } from "~/lib/composerContextRecords";
 import { useEnvironmentScope } from "~/state/session";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -1717,7 +1717,7 @@ export default function ChatView(props: ChatViewProps) {
       const draft = store.getComposerDraft(composerDraftTarget);
       if (!draft?.threadContexts.length) return EMPTY_THREAD_CONTEXTS;
       // Linked prompts can replace text without pruning stored context records.
-      const referenced = new Set(collectInlineContextIds(draft.prompt));
+      const referenced = new Set(draftContextIds(draft.prompt, draft.reviewComments));
       return draft.threadContexts.filter((record) => referenced.has(record.contextId));
     }),
   );

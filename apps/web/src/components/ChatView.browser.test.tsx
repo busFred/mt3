@@ -906,6 +906,78 @@ it("a send leaves a queued message alone that was opened for an edit before it e
   );
 });
 
+it("opens and changes the comment on a cited file in a queued message", async () => {
+  const history = threadWithHistory("queued-comment", 1);
+  const context = buildMessageContext({
+    terminalContexts: [],
+    previewAnnotations: [],
+    attachments: [],
+    reviewComments: [
+      {
+        id: "cited",
+        sectionId: "file:notes.md",
+        sectionTitle: "File comment",
+        filePath: "notes.md",
+        startIndex: 2,
+        endIndex: 2,
+        rangeLabel: "L3",
+        text: "Why?",
+        diff: "It uses less.",
+      },
+    ],
+  })!;
+  const queuedRun = {
+    ...history.runs[0]!,
+    id: RunId.make("queued-run"),
+    ordinal: 2,
+    userMessageId: MessageId.make("queued-user"),
+    status: "queued" as const,
+    startedAt: null,
+    completedAt: null,
+  };
+  const at = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+  const message = {
+    createdBy: "user" as const,
+    creationSource: "web" as const,
+    id: queuedRun.userMessageId,
+    threadId: history.id,
+    runId: queuedRun.id,
+    nodeId: null,
+    role: "user" as const,
+    text: `[notes.md L3](t3-context://v1/review-comment/${context.records[0]!.contextId}) and wait`,
+    context,
+    attachments: [],
+    streaming: false,
+    createdAt: at,
+    updatedAt: at,
+  };
+  using _environment = installFakeEnvironment(
+    [{ ...history, runs: [...history.runs, queuedRun], messages: [message] }],
+    { acceptCommands: true },
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${history.id}`);
+  await userEvent.click(page.getByLabelText("Edit queued message"));
+  await userEvent.click(page.getByRole("button", { name: "Edit citation comment, notes.md L3" }));
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await expect.element(comment).toHaveTextContent("Why?");
+  await userEvent.keyboard(" How?{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "queued-run.edit",
+        text: message.text,
+        context: {
+          version: 1,
+          records: [expect.objectContaining({ filePath: "notes.md", text: "Why? How?" })],
+        },
+      }),
+    ),
+  );
+});
+
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   const history = threadWithHistory("interrupted", 1);
   const interruptedRun = { ...history.runs[0]!, status: "interrupted" as const };
@@ -4696,6 +4768,81 @@ it("highlights cited words of an update page only in the section they were cited
   expect(highlighted()).toEqual([]);
   ask("Old result");
   await vi.waitFor(() => expect(highlighted()).toEqual(["Old result"]));
+});
+
+it("cites words of an update page with a comment, which its label opens and the message carries", async () => {
+  using _styles = appStyles();
+  using _uploads = acceptAttachmentUploads();
+  const memory = updateRow("Memory");
+  await using app = await openUpdates("updates-comment", [memory]);
+  app.updates.pages.set(memory.id, { sections: [updateSection("Result", "It uses less.")] });
+  await page.viewport(1900, 900);
+  await userEvent.click(app.heading);
+  await userEvent.click(page.getByRole("button", { name: /Memory$/ }));
+  const words = page.getByText("It uses less.");
+  await expect.element(words).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("updates-comment"));
+  const draft = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  const comments = () => draft()?.reviewComments.map(({ text }) => text) ?? [];
+  const box = page.getByRole("dialog", { name: "Edit citation comment" });
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  const cite = async () => {
+    await userEvent.tripleClick(words);
+    await userEvent.click(words, { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Cite", exact: true }));
+    await expect.element(comment).toHaveFocus();
+  };
+
+  await cite();
+  const [at, cited] = [box, words].map((place) => place.element().getBoundingClientRect());
+  expect(Math.abs(at!.top - cited!.bottom)).toBeLessThan(20);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(box).not.toBeInTheDocument();
+  expect([draft()?.prompt ?? "", comments()]).toEqual(["", []]);
+  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+
+  await cite();
+  await userEvent.keyboard("Less than what?{Enter}");
+  await vi.waitFor(() => expect(comments()).toEqual(["Less than what?"]));
+
+  await userEvent.click(page.getByRole("button", { name: /^Edit citation comment, Memory/ }));
+  await expect.element(comment).toHaveFocus();
+  await expect.element(comment).toHaveTextContent("Less than what?");
+  await userEvent.keyboard(" See ");
+  await pastePicture(comment.element(), "before.png", 4);
+  await vi.waitFor(() => expect(draft()?.images).toHaveLength(1));
+  await userEvent.keyboard("{Enter}");
+  await expect.element(box).not.toBeInTheDocument();
+  const full = `Less than what? See ![before.png](t3-context://v1/image/image_${draft()!.images[0]!.id})`;
+  expect(comments()).toEqual([full]);
+  await undo();
+  await vi.waitFor(() => expect(comments()).toEqual(["Less than what?"]));
+  expect(draft()?.images).toEqual([]);
+  await redo();
+  await vi.waitFor(() => expect(comments()).toEqual([full]));
+  await vi.waitFor(() => expect(draft()?.images).toHaveLength(1));
+
+  await userEvent.click(page.getByRole("button", { name: /^Edit citation comment, Memory/ }));
+  await expect.element(comment).toHaveFocus();
+  await userEvent.keyboard("?{ControlOrMeta>}{Enter}{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        attachments: [expect.objectContaining({ name: "before.png" })],
+        context: expect.objectContaining({
+          records: expect.arrayContaining([
+            expect.objectContaining({
+              kind: "review-comment",
+              filePath: "Memory",
+              diff: "It uses less.",
+              text: `${full}?`,
+            }),
+          ]),
+        }),
+      }),
+    ),
+  );
 });
 
 /** A chat with the page "Memory" beside it, and a side chat started there with "/side". */

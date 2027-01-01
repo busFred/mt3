@@ -1,3 +1,5 @@
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import { parseUpdateCitationSectionId } from "@t3tools/shared/updateLinks";
 import { type MouseEvent, use } from "react";
 
@@ -17,18 +19,21 @@ export function useUpdateCitation({
   const openPage = useOpenUpdatePage();
   const place = parseUpdateCitationSectionId(sectionId);
   if (place === null || !canOpen) return null;
+  const { link, prefix, suffix } = place;
+  const words = { text: diff, start: 0, end: 0, prefix, suffix };
+  /** The cited words as a page marks them, which has the attributes of a message. */
+  const citation: AssistantCitation = {
+    version: 1,
+    environmentId: link.environmentId,
+    threadId: link.threadId,
+    messageId: MessageId.make(`update:${link.pageId}`),
+    ...words,
+  };
   const open = (mode: "preview" | "side") => {
-    const { link, prefix, suffix } = place;
-    askForSection(link, link.pageId, place.sectionId, {
-      text: diff,
-      start: 0,
-      end: 0,
-      prefix,
-      suffix,
-    });
+    askForSection(link, link.pageId, place.sectionId, words);
     openPage(link, link.pageId, mode);
   };
-  return {
+  const handlers = {
     onClick: (event: MouseEvent) => open(event.ctrlKey || event.metaKey ? "side" : "preview"),
     // Keeps the browser's autoscroll from starting under a middle click.
     onMouseDown: (event: MouseEvent) => {
@@ -40,4 +45,5 @@ export function useUpdateCitation({
       open("side");
     },
   };
+  return { open, handlers, citation };
 }

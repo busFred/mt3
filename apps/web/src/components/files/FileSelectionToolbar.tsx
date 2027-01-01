@@ -13,6 +13,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { contextMenuSourceOf } from "~/contextMenuSource";
+import { type AssistantCitationSourceAnchor, withClickPoint } from "~/lib/assistantTextSelection";
+import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
@@ -22,11 +24,10 @@ import {
 } from "~/lib/selectionActions";
 import { readLocalApi } from "~/localApi";
 
-import { dismissChatOverlaysIn } from "../chat/dismissChatOverlaysIn";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { usePortalContainer } from "../ui/portal-container";
-import { FileQuoteActionContext } from "./fileQuoteAction";
+import { FileQuoteActionContext, useRegisterFileQuote } from "./fileQuoteAction";
 import { isEditableTarget } from "./sourceSelection";
 
 export interface FileLineSelectionRange {
@@ -44,7 +45,10 @@ export type FileSelectionPlacement = Pick<
 export interface ResolvedFileSelection {
   /** Called only when an action needs the lines. */
   readonly readRange: () => FileLineSelectionRange | null;
-  readonly placement: FileSelectionPlacement;
+  /** The marked text, where the box of its comment opens. */
+  readonly anchor: AssistantCitationSourceAnchor;
+  /** Null while it is out of sight. */
+  readonly placement: FileSelectionPlacement | null;
 }
 
 /** Whether any Pierre editor selection covers a non-empty character span. */
@@ -107,25 +111,27 @@ export function resolveVisibleSelectionPlacement(
   };
 }
 
-export function resolveMountedLineSelectionPlacement(
+/** The selected lines of a source view that are drawn. */
+export function mountedLinesRange(
   shadowRoot: ShadowRoot,
-  bounds: DOMRect,
-  range: FileLineSelectionRange,
-): FileSelectionPlacement | null {
-  const lineRects: DOMRect[] = [];
-  for (const row of shadowRoot.querySelectorAll<HTMLElement>("[data-line]")) {
-    const lineNumber = Number(row.dataset.line);
-    if (lineNumber >= range.startLine && lineNumber <= range.endLine) {
-      lineRects.push(row.getBoundingClientRect());
-    }
-  }
-  return resolveVisibleSelectionPlacement(bounds, lineRects);
+  lines: FileLineSelectionRange,
+): Range | null {
+  const rows = [...shadowRoot.querySelectorAll<HTMLElement>("[data-line]")].filter((row) => {
+    const line = Number(row.dataset.line);
+    return line >= lines.startLine && line <= lines.endLine;
+  });
+  const [first, last] = [rows[0], rows.at(-1)];
+  if (!first || !last) return null;
+  const range = shadowRoot.ownerDocument.createRange();
+  range.setStartBefore(first);
+  range.setEndAfter(last);
+  return range;
 }
 
 interface ActiveFileSelection {
   readonly container: HTMLElement;
   readonly resetKey: string | number | undefined;
-  readonly value: ResolvedFileSelection;
+  readonly placement: FileSelectionPlacement;
 }
 
 export function FileSelectionToolbar({
@@ -135,7 +141,7 @@ export function FileSelectionToolbar({
   watchKeyboard = false,
   toolbarElementRef,
   resolveSelection,
-  onQuote,
+  onCite,
   onCopyCitation,
   onComment,
 }: {
@@ -145,8 +151,8 @@ export function FileSelectionToolbar({
   readonly watchKeyboard?: boolean;
   readonly toolbarElementRef?: RefObject<HTMLDivElement | null>;
   readonly resolveSelection: () => ResolvedFileSelection | null;
-  readonly onQuote: (range: FileLineSelectionRange) => void;
-  readonly onCopyCitation: (range: FileLineSelectionRange) => void;
+  readonly onCite: (range: FileLineSelectionRange, anchor: AssistantCitationSourceAnchor) => void;
+  readonly onCopyCitation: (range: FileLineSelectionRange, options: CopyCitationOptions) => void;
   readonly onComment?: (range: FileLineSelectionRange) => void;
 }) {
   const [activeSelection, setActiveSelection] = useState<ActiveFileSelection | null>(null);
@@ -166,7 +172,7 @@ export function FileSelectionToolbar({
   if (isStale) {
     setActiveSelection(null);
   }
-  const selection = isStale ? null : (activeSelection?.value ?? null);
+  const placement = isStale ? null : (activeSelection?.placement ?? null);
 
   const readSelection = useEffectEvent(() => resolveSelection());
 
@@ -175,20 +181,21 @@ export function FileSelectionToolbar({
     setActiveSelection(null);
   };
 
-  const handleQuote = () => {
+  const act = (
+    action: (range: FileLineSelectionRange, selected: ResolvedFileSelection) => void,
+  ) => {
     // A keystroke can change the selection before the pending refresh replaces this snapshot.
-    const range = resolveSelection()?.readRange();
+    const selected = resolveSelection();
+    const range = selected?.readRange();
     dismiss();
-    if (!range) return;
-    onQuote(range);
-    dismissChatOverlaysIn(view);
+    if (selected && range) action(range, selected);
+    return Boolean(range);
   };
-
-  const handle = (action: ((range: FileLineSelectionRange) => void) | undefined) => () => {
-    const range = resolveSelection()?.readRange();
-    dismiss();
-    if (range) action?.(range);
-  };
+  const cite = (place?: (anchor: AssistantCitationSourceAnchor) => AssistantCitationSourceAnchor) =>
+    act((range, { anchor }) => onCite(range, place?.(anchor) ?? anchor));
+  useRegisterFileQuote((copies) =>
+    copies ? act((range) => onCopyCitation(range, { notifySuccess: true })) : cite(),
+  );
 
   // Text that can be edited keeps the system's menu, which has Cut, Paste and the spelling.
   const openMenu = useEffectEvent((event: MouseEvent) => {
@@ -207,7 +214,7 @@ export function FileSelectionToolbar({
     event.stopPropagation();
     dismiss();
     const source = contextMenuSourceOf(event);
-    const { anchorLeft, selection: marked } = selected.placement;
+    const marked = selected.anchor.range.getBoundingClientRect();
     void api.contextMenu
       .show(
         [
@@ -219,13 +226,13 @@ export function FileSelectionToolbar({
           { id: "copy", label: gt`Copy`, separatorBefore: true },
         ],
         source === "keyboard"
-          ? { x: anchorLeft, y: marked.bottom }
+          ? { x: marked.left, y: marked.bottom }
           : { x: event.clientX, y: event.clientY },
         source,
       )
       .then((action) => {
-        if (action === "cite") handleQuote();
-        else if (action === "copy-citation") handle(onCopyCitation)();
+        if (action === "cite") cite();
+        else if (action === "copy-citation") act((range) => onCopyCitation(range, {}));
         else if (action === "copy") view.document.execCommand("copy");
       });
   });
@@ -233,12 +240,12 @@ export function FileSelectionToolbar({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
-    if (!toolbar || !selection) return;
+    if (!toolbar || !placement) return;
     const viewport = { width: view.innerWidth, height: view.innerHeight };
     toolbar.style.left = "0px";
-    toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: selection.placement.bounds, viewport })}px`;
+    toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: placement.bounds, viewport })}px`;
     const position = resolveSelectionToolbarPosition({
-      ...selection.placement,
+      ...placement,
       size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
       viewport,
     });
@@ -251,8 +258,8 @@ export function FileSelectionToolbar({
     if (!container || disabled) return;
     const clear = () => setActiveSelection(null);
     const update = () => {
-      const next = readSelection();
-      setActiveSelection(next ? { container, resetKey, value: next } : null);
+      const next = readSelection()?.placement;
+      setActiveSelection(next ? { container, resetKey, placement: next } : null);
     };
     const actions = observeSelectionActions({
       element: container,
@@ -298,7 +305,7 @@ export function FileSelectionToolbar({
     if (toolbarElementRef) toolbarElementRef.current = node;
   };
 
-  if (!selection || disabled) return null;
+  if (!placement || disabled) return null;
 
   return createPortal(
     <div
@@ -325,16 +332,21 @@ export function FileSelectionToolbar({
         variant="ghost"
         aria-label={
           shortcutLabel === null
-            ? gt`Quote selection in composer`
-            : gt`Quote selection in composer (${{ shortcut: shortcutLabel }})`
+            ? gt`Cite selection in your message`
+            : gt`Cite selection in your message (${{ shortcut: shortcutLabel }})`
         }
-        onClick={handleQuote}
+        onClick={(event) => cite((anchor) => withClickPoint(anchor, event))}
       >
         <QuoteIcon aria-hidden="true" />
-        {gt({ context: "verb, quotes selected code into the prompt" })`Quote`}
+        {gt({ context: "verb, button that quotes the selected text" })`Cite`}
         {shortcutLabel === null ? null : <Kbd aria-hidden="true">{shortcutLabel}</Kbd>}
       </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={handle(onCopyCitation)}>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        onClick={() => act((range) => onCopyCitation(range, {}))}
+      >
         <ClipboardCopyIcon aria-hidden="true" />
         {gt`Copy as citation`}
       </Button>
@@ -344,7 +356,7 @@ export function FileSelectionToolbar({
           size="sm"
           variant="ghost"
           aria-label={gt`Comment on selection`}
-          onClick={handle(onComment)}
+          onClick={() => act(onComment)}
         >
           <MessageCircleIcon aria-hidden="true" />
           {gt({ context: "verb, adds a comment on selected code" })`Comment`}

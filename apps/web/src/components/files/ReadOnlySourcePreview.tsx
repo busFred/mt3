@@ -4,6 +4,7 @@ import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
@@ -11,10 +12,9 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import readOnlySourceCss from "./readOnlySourcePreview.css?inline";
 import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent } from "./fileSurfaceChrome";
 import {
-  type FileSelectionPlacement,
   FileSelectionToolbar,
   type ResolvedFileSelection,
-  resolveMountedLineSelectionPlacement,
+  mountedLinesRange,
   resolveVisibleSelectionPlacement,
   type FileLineSelectionRange,
 } from "./FileSelectionToolbar";
@@ -24,15 +24,14 @@ import {
   isEditableTarget,
   SourceSelection,
 } from "./sourceSelection";
-import { useRegisterFileQuote } from "./fileQuoteAction";
 
-export interface ReadOnlySourceQuoteSelection extends FileLineSelectionRange {
+export type ReadOnlySourceQuoteSelection = FileLineSelectionRange & {
   readonly contents: string;
-  /** False when the quote must not move keyboard focus to the composer. */
-  readonly focusComposer: boolean;
-  /** Copies the citation instead of adding it to the message. */
-  readonly copies?: CopyCitationOptions;
-}
+} & (
+    | { readonly anchor: AssistantCitationSourceAnchor; readonly copies?: undefined }
+    /** Copies the citation instead of adding it to the message. */
+    | { readonly copies: CopyCitationOptions }
+  );
 
 const READ_ONLY_SOURCE_UNSAFE_CSS = FILE_LINK_REVEAL_UNSAFE_CSS + "\n" + readOnlySourceCss;
 
@@ -144,7 +143,7 @@ export default function ReadOnlySourcePreview(props: {
     const range = selection.selectedLineRange(shadowRoot, rows);
     if (!range) return null;
     const bounds = scrollContainer.getBoundingClientRect();
-    let placement: FileSelectionPlacement | null = null;
+    let marked: Range | null = null;
     const browserSelection = scrollContainer.ownerDocument.defaultView?.getSelection();
     let composedRange: StaticRange | undefined;
     try {
@@ -161,30 +160,25 @@ export default function ReadOnlySourcePreview(props: {
       try {
         domRange.setStart(composedRange.startContainer, composedRange.startOffset);
         domRange.setEnd(composedRange.endContainer, composedRange.endOffset);
-        placement = resolveVisibleSelectionPlacement(bounds, Array.from(domRange.getClientRects()));
+        marked = domRange;
       } catch {
-        placement = null;
+        marked = null;
       }
     }
-    const resolvedPlacement =
-      placement ?? resolveMountedLineSelectionPlacement(shadowRoot, bounds, range);
-    return resolvedPlacement ? { readRange: () => range, placement: resolvedPlacement } : null;
+    const placementOf = (domRange: Range | null) =>
+      domRange && resolveVisibleSelectionPlacement(bounds, Array.from(domRange.getClientRects()));
+    const placement = placementOf(marked);
+    const lines = placement ? null : mountedLinesRange(shadowRoot, range);
+    return {
+      readRange: () => range,
+      anchor: {
+        source: shadowRoot.host as HTMLElement,
+        range: lines ?? marked ?? scrollContainer.ownerDocument.createRange(),
+        viewport: scrollContainer,
+      },
+      placement: placement ?? placementOf(lines),
+    };
   };
-  const quoteRange = (range: FileLineSelectionRange, focusComposer: boolean) => {
-    onQuoteSelection?.({ ...range, contents: text, focusComposer });
-    selection.clear();
-    scrollContainer?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
-  };
-  const copyRange = (range: FileLineSelectionRange, copies: CopyCitationOptions) =>
-    onQuoteSelection?.({ ...range, contents: text, focusComposer: false, copies });
-  const quoteCurrentSelection = (copies = false) => {
-    const root = scrollContainer?.querySelector("diffs-container")?.shadowRoot;
-    const range = root ? selection.selectedLineRange(root, rows) : null;
-    if (range && copies) copyRange(range, { notifySuccess: true });
-    else if (range) quoteRange(range, false);
-    return range !== null;
-  };
-  useRegisterFileQuote(onQuoteSelection ? quoteCurrentSelection : null);
   return (
     <div
       ref={wrapper}
@@ -234,10 +228,12 @@ export default function ReadOnlySourcePreview(props: {
           container={scrollContainer}
           resetKey={`${props.name}:${resolvedTheme}:${sourceRevision.version}`}
           resolveSelection={resolveQuoteSelection}
-          onQuote={(range) => {
-            quoteRange(range, true);
+          onCite={(range, anchor) => {
+            onQuoteSelection({ ...range, contents: text, anchor });
+            selection.clear();
+            scrollContainer?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
           }}
-          onCopyCitation={(range) => copyRange(range, {})}
+          onCopyCitation={(range, copies) => onQuoteSelection({ ...range, contents: text, copies })}
         />
       ) : null}
     </div>

@@ -24,7 +24,7 @@ In the [VS Code-like layout](./appearance.md#layout), a file link in the chat op
 - Supports syntax-highlighted code/JSON, rendered and raw views for Markdown, HTML, CSV, and TSV, PDF previews, and ZIP browsing. Large files open automatically when the app and environment run on the same machine. If a remote file exceeds the preview download limit, select **Load anyway**.
 - Use **Project** and **Home** above the file list to switch folders, or type a full path or one starting with `~/` to browse any folder on the thread's machine.
 - Files outside the project open read-only. Select **Edit** to change one. Edits save as you type, as they do in the project. This needs permission to use terminals on that machine.
-- Press `alt+k` to quote the selected lines in the composer, or to mention the whole file when nothing is selected.
+- Press `alt+k` to cite the selected lines with an optional [comment](./composer.md#quote-a-message), or to mention the whole file when nothing is selected.
 - If an agent changes the same file while you edit it, T3 Code keeps both texts and asks which one to use.
 
 ## Inline review comments

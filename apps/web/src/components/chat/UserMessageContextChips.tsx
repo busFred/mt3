@@ -18,7 +18,7 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { lazy, Suspense, use, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
+import { isFileReviewSectionId } from "@t3tools/shared/reviewCommentFormat";
 import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 import {
   isPullRequestSummaryContext,
@@ -146,7 +146,7 @@ function FileQuoteCard(props: {
         aria-label={gt`Open the cited page, ${{ label: props.label }}`}
         data-markdown-copy={props.copyMarkdown}
         className={className}
-        {...opensPage}
+        {...opensPage.handlers}
       >
         {card}
       </button>
@@ -600,7 +600,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           return <UnavailableUserMessageContextChip {...context} />;
         }
         const isPullRequest = isPullRequestSummaryContext(record);
-        const isFileQuote = !isPullRequest && isFileQuoteReviewComment(record);
+        const isFileQuote = !isPullRequest && isFileReviewSectionId(record.sectionId);
         const label = reviewCommentContextLabel(record, context.m);
         const kindLabel = isPullRequest
           ? pullRequestContextKindLabel(record, context.m)

@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
 import { useState } from "react";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { render } from "../../../test/render";
 import "~/index.css";
 
@@ -44,6 +46,7 @@ vi.mock(import("./pdfDocument"), async (importOriginal) => {
   };
 });
 
+import { AttachedPdfQuotes } from "./PdfQuotes";
 import PdfViewer, { type PdfViewState } from "./PdfViewer";
 import { readPdfBinaryAsset } from "./pdfDocument";
 
@@ -156,6 +159,43 @@ it("fits the width, then finds split and rotated text and jumps to its page", as
   } finally {
     URL.revokeObjectURL(url);
   }
+});
+
+it("cites marked words with a comment before the window over the message closes", async () => {
+  const url = URL.createObjectURL(testPdf());
+  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+  const container = document.createElement("div");
+  container.style.cssText = "display:flex;width:700px;height:600px";
+  const environmentId = EnvironmentId.make("pdf-quotes");
+  const draftTarget = { environmentId, threadId: ThreadId.make("pdf-quotes") };
+  const quotes = () =>
+    useComposerDraftStore.getState().getComposerDraft(draftTarget)?.reviewComments ?? [];
+  const onQuoted = vi.fn();
+  await using screen = await render(
+    <AttachedPdfQuotes
+      environmentId={environmentId}
+      draftTarget={draftTarget}
+      filePath="plan.pdf"
+      cwd={null}
+      onQuoted={onQuoted}
+    >
+      <PdfViewer src={url} title="Planning PDF" />
+    </AttachedPdfQuotes>,
+    { container },
+  );
+  const title = screen.getByText("Quarter", { exact: true });
+  await expect.element(title, { timeout: 10_000 }).toBeVisible();
+  (screen.getByRole("region", { name: "Planning PDF" }).element() as HTMLElement).focus();
+  getSelection()!.selectAllChildren(title.element());
+  await userEvent.keyboard("{Alt>}k{/Alt}");
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await expect.element(comment).toHaveFocus();
+  expect([quotes(), onQuoted.mock.calls]).toEqual([[], []]);
+  await userEvent.keyboard("Which year?{Enter}");
+  await vi.waitFor(() => expect(onQuoted).toHaveBeenCalledOnce());
+  expect(quotes()).toMatchObject([
+    { filePath: "plan.pdf", rangeLabel: "page 1", diff: "Quarter", text: "Which year?" },
+  ]);
 });
 
 it("uses Shift+Enter to go backward through matching PDF pages", async () => {

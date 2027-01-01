@@ -1653,7 +1653,7 @@ git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/component
 
 **"i couldn't just select in preview and cite it ... there hsould also be a way to cite messages and copy the cited section
 so i can easily paste what i want to cite to another thread ... why can't they have consistent visual, i.e., all in
-exissting cite source code type of view"** (2026-12-31). The rendered view of a Markdown file has **Quote** like the source
+exissting cite source code type of view"** (2026-12-31). The rendered view of a Markdown file has **Cite** like the source
 view, and **Cite** and **Copy as citation** on right-click as in the chat (`openMenu` in `FileSelectionToolbar.tsx`), and gives the file's lines (`markdownSourceLines.ts`), up to 1 MB. Each citation has **Copy as citation**; a file's
 copy holds its full path, as another session has another folder. An update is cited as a file quote is, with page, section
 and version (`updateCitationSectionId`), and `t3_update_read` takes the id of the session that has the page. Expect passing
@@ -1663,18 +1663,29 @@ tests:
 vp test run apps/web/src/components/files/FilePreviewPanel.browser.test.tsx packages/shared/src/composerContextReferences.test.ts
 ```
 
-<!-- list: Message box | Cited words look the same wherever they come from -->
+<!-- list: Message box | Cite opens the same comment box everywhere, and cited words look the same -->
 
-**"B: everything violet (Recommended)"** (2026-12-31, to "Should words cited from a chat message also look like cited
-source code in the message box?"). In the message box of the VS Code-like layout, words cited from a chat message, a
-question card, a page in the chat or a figure have the violet label of cited source code: the quote mark and the first
-words, no frame, no ground, no pencil. A click opens the comment's box. With a comment a speech bubble stands in place of
-the quote mark, as on source code, and the comment shows on mouse rest. In a
-waiting message of the queue the same label leads to the source. The sent message keeps its gray box, and the Native
-layout its label. Expect a passing test:
+**"why the hell when i click cite in the update page, i cannot add comment?" (2027-01-01), "B: everything violet
+(Recommended)"** (2026-12-31, to "Should words cited from a chat message also look like cited source code in the message
+box?"). **Cite** opens the chat's box for an optional comment at the marked words: in a message, a question card, an update
+page (also as a tab of its own and in another window), a rendered Markdown file, source code and a PDF. Saving it empty
+cites without a comment, Cancel leaves the message as it was. In files the button is called "Cite" too, and Alt+K does the
+same: **"Open the box too"** (2027-01-01, to "Should Alt+K in an open file also open the comment box?"). "Copy as citation"
+has no box.
+
+In the message box of the VS Code-like layout all cited words have one violet label: the quote mark and the first words, or
+the name of the file or page with its place, no frame, no ground, no pencil. A click opens the comment's box, Ctrl+click
+goes to the source. With a comment a speech bubble stands in place of the quote mark, and words and comment show on mouse
+rest. In a waiting message of the queue the label of a chat quote leads to the source. The sent message keeps its gray box
+with the comment below it, and the agent gets the comment with the words. The Native layout keeps its own label for words
+of a message. There is one box, `CitationCommentPopover.tsx`; never build a second. Expect passing tests, and one file:
 
 ```bash
 vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx -t 'plain label'
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'cites words of an update page'
+vp test run apps/web/src/components/files/FilePreviewPanel.browser.test.tsx apps/web/src/components/files/PdfViewer.browser.test.tsx -t 'quot|comment'
+vp test run packages/shared/src/composerContextReferences.test.ts -t 'gives the agent the comment'
+git grep -l '<AssistantCitationCommentEditor$' -- apps/web/src
 ```
 
 <!-- list: Chat | You can cite your own messages too -->

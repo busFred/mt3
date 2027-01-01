@@ -17,7 +17,6 @@ import { PageColumnsSlotContext, usePageColumns } from "~/components/pageColumns
 import { Spinner } from "~/components/ui/spinner";
 import { type MarkdownFileLinkMeta, normalizeMarkdownLinkHrefKey } from "~/markdown-links";
 import { useClientSettings } from "~/hooks/useSettings";
-import type { CopyCitationOptions } from "~/lib/copyCitation";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
@@ -27,7 +26,6 @@ import {
   FileSelectionToolbar,
   resolveVisibleSelectionPlacement,
 } from "./FileSelectionToolbar";
-import { useRegisterFileQuote } from "./fileQuoteAction";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { countLineBreaks } from "./fullFileText";
 import { findMarkdownFragment, type MarkdownPiece } from "./markdownPieces";
@@ -47,7 +45,8 @@ const sourceLinesByPieces = new WeakMap<
 /** Quotes words marked in the rendered file as the lines of the file they come from. */
 function MarkdownQuoteBar(props: {
   readonly container: HTMLElement | null;
-  readonly scroller: HTMLElement | null;
+  /** What scrolls in it, where that is known. */
+  readonly content: HTMLElement | null;
   readonly fileKey: string;
   readonly text: string;
   readonly pieces: readonly MarkdownPiece[];
@@ -64,14 +63,23 @@ function MarkdownQuoteBar(props: {
     return lines;
   };
   const readSelection = () => {
+    const source = props.content ?? container;
+    const viewport = props.content?.parentElement ?? container;
     const selection = container?.ownerDocument.getSelection();
-    if (!container || !selection || selection.isCollapsed || selection.rangeCount !== 1)
+    if (
+      !container ||
+      !source ||
+      !viewport ||
+      !selection ||
+      selection.isCollapsed ||
+      selection.rangeCount !== 1
+    )
       return null;
     const range = selection.getRangeAt(0);
     const isWhole = aroundWholeList(container, range) !== null;
     return (isWhole || container.contains(range.commonAncestorContainer)) &&
       range.toString().trim() !== ""
-      ? { range, isWhole, words: selection.toString().trim() }
+      ? { range, isWhole, source, viewport, words: selection.toString().trim() }
       : null;
   };
   const selectedLines = (): FileLineSelectionRange | null => {
@@ -82,44 +90,33 @@ function MarkdownQuoteBar(props: {
     const lines = selectedSourceLines(selected.range, readLines);
     return lines === "unknown" ? { ...wholeFile, words: selected.words } : lines;
   };
-  const quote = (
-    lines: FileLineSelectionRange,
-    focusComposer: boolean,
-    copies?: CopyCitationOptions,
-  ) => {
-    props.onQuoteSelection({
-      ...lines,
-      contents: text,
-      focusComposer,
-      ...(copies ? { copies } : {}),
-    });
-    if (!copies) container?.ownerDocument.getSelection()?.removeAllRanges();
-  };
-  useRegisterFileQuote((copies) => {
-    const lines = selectedLines();
-    if (lines) quote(lines, false, copies ? { notifySuccess: true } : undefined);
-    return lines !== null;
-  });
   return (
     <FileSelectionToolbar
       container={container}
       resetKey={props.fileKey}
       resolveSelection={() => {
-        const range = readSelection()?.range;
-        const bounds = (props.scroller ?? container)?.getBoundingClientRect();
-        const placement =
-          range &&
-          bounds &&
-          resolveVisibleSelectionPlacement(bounds, Array.from(range.getClientRects()));
-        return placement
-          ? {
-              readRange: selectedLines,
-              placement,
-            }
-          : null;
+        const selected = readSelection();
+        if (!selected) return null;
+        const { range, isWhole, source, viewport } = selected;
+        const marked = range.cloneRange();
+        // All of the file, marked from outside of it.
+        if (isWhole) marked.selectNodeContents(source);
+        return {
+          readRange: selectedLines,
+          anchor: { source, range: marked, viewport },
+          placement: resolveVisibleSelectionPlacement(
+            viewport.getBoundingClientRect(),
+            Array.from(range.getClientRects()),
+          ),
+        };
       }}
-      onQuote={(lines) => quote(lines, true)}
-      onCopyCitation={(lines) => quote(lines, false, {})}
+      onCite={(lines, anchor) => {
+        props.onQuoteSelection({ ...lines, contents: text, anchor });
+        container?.ownerDocument.getSelection()?.removeAllRanges();
+      }}
+      onCopyCitation={(lines, copies) =>
+        props.onQuoteSelection({ ...lines, contents: text, copies })
+      }
     />
   );
 }
@@ -559,7 +556,7 @@ export function ChunkedMarkdown(props: {
       {props.onQuoteSelection && !props.loading ? (
         <MarkdownQuoteBar
           container={container}
-          scroller={scroller}
+          content={content}
           fileKey={positionKey}
           text={text}
           pieces={pieces}

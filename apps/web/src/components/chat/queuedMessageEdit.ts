@@ -12,6 +12,7 @@ import type {
   ResponseContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ReviewCommentContext } from "../../reviewCommentContext";
 import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,
@@ -97,12 +98,28 @@ export function discardQueuedEditDraft(target: ComposerThreadTarget): void {
   useComposerDraftStore.getState().clearDraftThread(target);
 }
 
+/** Takes names, such as those of pictures, out of the comments on cited files and update pages. */
+export function removeFromReviewComments(
+  target: ComposerThreadTarget,
+  contextIds: ReadonlyArray<string>,
+): void {
+  const store = useComposerDraftStore.getState();
+  for (const { id, text } of store.getComposerDraft(target)?.reviewComments ?? []) {
+    const left = contextIds.reduce(
+      (words, contextId) => removeInlineContextReference(words, contextId).prompt,
+      text,
+    );
+    if (left !== text) store.updateReviewComment(target, id, (now) => ({ ...now, text: left }));
+  }
+}
+
 export function recoverQueuedMessageEdit(input: {
   readonly editTarget: ComposerThreadTarget;
   readonly threadTarget: ComposerThreadTarget;
   readonly originalText: string;
   readonly originalModelSelection?: ModelSelection;
   readonly originalReplyTo: ResponseContextRecord | null;
+  readonly originalReviewComments?: ReadonlyArray<ReviewCommentContext>;
   readonly removedExistingAttachment?: boolean;
   readonly existingAttachmentContextIds?: ReadonlyArray<string>;
 }): "kept" | "discarded" | "clean" {
@@ -124,6 +141,7 @@ export function recoverQueuedMessageEdit(input: {
     : undefined;
   const modelChanged =
     modelSelection !== undefined && !Equal.equals(modelSelection, input.originalModelSelection);
+  const originalComments = new Map(input.originalReviewComments?.map(({ id, text }) => [id, text]));
   const editPreparingImages = countPreparingComposerImages(composerTargetKey(input.editTarget));
   const recovery = resolveQueuedEditExit({
     editChanged:
@@ -131,6 +149,7 @@ export function recoverQueuedMessageEdit(input: {
       input.removedExistingAttachment === true ||
       !Equal.equals(draft?.replyTo ?? null, input.originalReplyTo) ||
       editPreparingImages > 0 ||
+      draft?.reviewComments.some(({ id, text }) => originalComments.get(id) !== text) === true ||
       (draft !== null &&
         (draft.prompt !== input.originalText || draft.images.length > 0 || draft.files.length > 0)),
     // A cleared edit has nothing to put back, so it can only be discarded.
@@ -148,6 +167,7 @@ export function recoverQueuedMessageEdit(input: {
     if (draft && strippedPrompt !== undefined && strippedPrompt !== draft.prompt) {
       store.setPrompt(input.editTarget, strippedPrompt);
     }
+    removeFromReviewComments(input.editTarget, input.existingAttachmentContextIds ?? []);
     store.moveComposerContent(input.editTarget, input.threadTarget);
     movePreparingComposerImagesToThread(composerTargetKey(input.editTarget), input.threadTarget);
     if (modelChanged)

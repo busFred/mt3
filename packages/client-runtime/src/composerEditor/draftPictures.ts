@@ -49,6 +49,43 @@ export function moveDraftPictures(tr: Transaction, { pictureIds, joins }: DraftP
   return pictureIds.length > 0 ? tr.step(new DraftPicturesStep(pictureIds, joins)) : tr;
 }
 
+/**
+ * Another comment on cited words of a file or an update page. It stands in the draft's record, not
+ * in the text, so the step only takes the change through undo and redo.
+ */
+class CitationCommentStep extends Step {
+  readonly change: CitationCommentChange;
+  constructor(change: CitationCommentChange) {
+    super();
+    this.change = change;
+  }
+  override apply(doc: ProseMirrorNode) {
+    return StepResult.ok(doc);
+  }
+  override invert() {
+    const { contextId, before, after } = this.change;
+    return new CitationCommentStep({ contextId, before: after, after: before });
+  }
+  override map() {
+    return this;
+  }
+  override toJSON() {
+    return { stepType: "citationComment", ...this.change };
+  }
+}
+
+export interface CitationCommentChange {
+  readonly contextId: string;
+  readonly before: string;
+  readonly after: string;
+}
+
+export const commentOnCitation = (tr: Transaction, change: CitationCommentChange) =>
+  change.before === change.after ? tr : tr.step(new CitationCommentStep(change));
+
+export const citationCommentChanges = (tr: Transaction): ReadonlyArray<CitationCommentChange> =>
+  tr.steps.flatMap((step) => (step instanceof CitationCommentStep ? [step.change] : []));
+
 function rewriteQuoteComments(tr: Transaction, rewrite: (comment: string) => string) {
   tr.doc.descendants((node, pos) => {
     if (node.type.name !== "composer-citation") return;

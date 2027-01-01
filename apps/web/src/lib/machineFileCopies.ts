@@ -13,7 +13,6 @@ import type {
 } from "@t3tools/contracts/composerContext";
 import type { FilesystemEntryMetadata } from "@t3tools/contracts/filesystem";
 import type { ServerConfig } from "@t3tools/contracts/server";
-import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import { fileBasename, joinedPath } from "@t3tools/shared/path";
 import { getMessages, msg } from "gt-react";
@@ -21,12 +20,14 @@ import { getMessages, msg } from "gt-react";
 import { resolveAssetUrl } from "../assets/assetUrls";
 import { environmentFileUploadLimit } from "../components/chat/composerAttachmentFiles";
 import type { ComposerFileAttachment } from "../composerDraftStore";
+import type { ReviewCommentContext } from "../reviewCommentContext";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import { filesystemEnvironment } from "../state/filesystem";
 import { environmentPresentations } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
+import { draftContextIds } from "./composerContextRecords";
 import { randomUUID } from "./utils";
 
 /** The largest file of another machine that a chat on this one can take a copy of. */
@@ -87,6 +88,7 @@ function copyName({ machine, path }: MachineFile): string {
 export async function readMachineFileCopies(input: {
   readonly environmentId: EnvironmentId;
   readonly prompt: string;
+  readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly records: ReadonlyArray<EnvironmentContextRecord>;
   readonly attachmentCount: number;
 }): Promise<{
@@ -94,7 +96,7 @@ export async function readMachineFileCopies(input: {
   readonly copies: ReadonlyArray<ComposerFileAttachment>;
 }> {
   const m = await getMessages();
-  const named = new Set(collectInlineContextIds(input.prompt));
+  const named = new Set(draftContextIds(input.prompt, input.reviewComments));
   const limit = machineFileCopyLimit(
     appAtomRegistry.get(environmentServerConfigsAtom).get(input.environmentId) ?? null,
     input.environmentId,

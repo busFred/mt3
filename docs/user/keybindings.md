@@ -152,7 +152,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
 - `chat.citeSelection`: Cites the text selected in a message, like choosing **Cite** (unbound by default).
 - `chat.copyCitation`: Copies the text selected in a message, an open file or an update page as a citation, like choosing **Copy as citation** (unbound by default).
-- `file.quoteSelection` (`alt+k`): Quotes the lines selected in the open file, or the words marked in a PDF or a rendered Markdown file, into the composer, like **Quote**, and keeps you in the file. With nothing selected, it adds a mention of the whole file.
+- `file.quoteSelection` (`alt+k`): Cites the lines selected in the open file, or the words marked in a PDF or a rendered Markdown file, like **Cite**: the box for a comment opens. With nothing selected, it adds a mention of the whole file.
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
 - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs, and in the VS Code-like layout they switch between recently used tabs instead.

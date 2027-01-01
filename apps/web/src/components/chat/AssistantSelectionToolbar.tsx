@@ -5,15 +5,7 @@ import {
 } from "@t3tools/contracts/assistantCitations";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  use,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
 import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
@@ -21,6 +13,7 @@ import {
   captureAssistantTextSelection,
   type AssistantCitationSourceAnchor,
   resolveAssistantCitationRange,
+  withClickPoint,
 } from "~/lib/assistantTextSelection";
 import { copyAssistantCitation, type CopyCitationOptions } from "~/lib/copyCitation";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -43,23 +36,6 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread
 import { isOnSelectedCopy, rangesInColumns } from "./timelineColumnSelection";
 
 type Quote = { citation: AssistantCitation; sourceAnchor: AssistantCitationSourceAnchor };
-
-// Keyboard activation reports detail 0. Keep the editor clear of a tapping finger.
-function withClickPoint(quote: Quote, event: ReactMouseEvent<HTMLButtonElement>): Quote {
-  if (
-    event.detail === 0 ||
-    ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
-  )
-    return quote;
-  const source = quote.sourceAnchor.source.getBoundingClientRect();
-  return {
-    ...quote,
-    sourceAnchor: {
-      ...quote.sourceAnchor,
-      clickedAt: { x: event.clientX - source.left, y: event.clientY - source.top },
-    },
-  };
-}
 
 function captureQuote(viewport: HTMLElement, threadRef: ScopedThreadRef): Quote | null {
   const captured = captureAssistantTextSelection(viewport, viewport.ownerDocument.getSelection());
@@ -433,7 +409,14 @@ export function AssistantSelectionToolbar({
       ref={toolbarRef}
       citeButtonRef={citeButtonRef}
       tooLong={tooLong}
-      onCite={onCite && ((event) => applyQuote("cite", withClickPoint(selection, event)))}
+      onCite={
+        onCite &&
+        ((event) =>
+          applyQuote("cite", {
+            ...selection,
+            sourceAnchor: withClickPoint(selection.sourceAnchor, event),
+          }))
+      }
       onAskInSideChat={onAskInSideChat && (() => applyQuote("ask", selection))}
       onRead={readable ? read : undefined}
       dismiss={dismiss}

@@ -2480,7 +2480,7 @@ describe("MessagesTimeline attachments", () => {
     );
   });
 
-  it("shows the quoted lines of a file comment on a .diff file", async () => {
+  it("shows a comment on a file below its quote, and the quoted lines on a click", async () => {
     const comment = {
       version: 1 as const,
       kind: "review-comment" as const,
@@ -2501,9 +2501,9 @@ describe("MessagesTimeline attachments", () => {
         context: { version: 1, records: [comment] },
       }),
     ]);
-    await click(screen.button(/^Review comment,/));
+    await expect.element(screen.getByText("Is this still needed?")).toBeVisible();
+    await click(screen.button(/^File excerpt,/));
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("Is this still needed?")).toBeVisible();
     await vi.waitFor(() =>
       expect(dialog.element().textContent).toContain("-const retries = 1;\n+const retries = 3;"),
     );

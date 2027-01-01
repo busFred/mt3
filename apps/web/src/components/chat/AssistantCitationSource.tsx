@@ -7,7 +7,9 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import {
   resolveAssistantCitationRange,
   type AssistantCitationSourceAnchor,
+  type AssistantTextSelector,
 } from "~/lib/assistantTextSelection";
+import { isShadowRootOfAnyWindow } from "~/lib/ownerWindow";
 import { observeResize } from "~/lib/observeResize";
 import { toastManager } from "../ui/toast";
 import {
@@ -20,13 +22,21 @@ const COMMENT_HIGHLIGHT_NAME = "t3-assistant-citation-comment";
 /** The body belongs to this window. A pop-out mirrors the main window's root attributes. */
 const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
 
+/** Whether `source` shows the node, also inside the shadow root of a source view. */
+function shows(source: HTMLElement, node: Node): boolean {
+  if (source.contains(node)) return true;
+  const root = node.getRootNode();
+  return isShadowRootOfAnyWindow(root) && source.contains(root.host);
+}
+
 export function observeAssistantCitationCommentSource({
   anchor,
   citation,
   onUnavailable,
 }: {
   anchor: AssistantCitationSourceAnchor;
-  citation: AssistantCitation;
+  /** Finds the words again when their text was drawn anew. Null: then they are gone. */
+  citation: AssistantTextSelector | null;
   onUnavailable: () => void;
 }): () => void {
   const { source, range, viewport } = anchor;
@@ -61,13 +71,10 @@ export function observeAssistantCitationCommentSource({
       unavailable();
       return false;
     }
-    if (
-      sourceChanged ||
-      range.collapsed ||
-      !source.contains(range.startContainer) ||
-      !source.contains(range.endContainer)
-    ) {
-      const repaired = resolveAssistantCitationRange(source, citation);
+    const isLost =
+      range.collapsed || !shows(source, range.startContainer) || !shows(source, range.endContainer);
+    if (isLost || (sourceChanged && citation)) {
+      const repaired = citation && resolveAssistantCitationRange(source, citation);
       if (!repaired) {
         unavailable();
         return false;

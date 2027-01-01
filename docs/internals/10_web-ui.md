@@ -151,6 +151,20 @@ everything, so a failure can leave a message in two places, never in none:
   only when that has nothing to do, so other layouts, new sessions and older servers keep the stash.
 - "Send at" reads its box with the snooze code, which knows the hour a clock change skips.
 
+## The box for the comment on a citation
+
+[`CitationCommentPopover.tsx`](../../apps/web/src/components/chat/CitationCommentPopover.tsx) is the only
+box. What differs is where the comment is kept:
+
+- On words of a message it is part of the citation's link, so it is part of the text.
+- On words of a file or an update page it is the `text` of the `review-comment` record beside the text.
+  Undo does not see records, so a save goes through the editor as a `CitationCommentStep`. A sent or
+  copied message names pictures in these comments too: ask `draftContextIds`, not only the prompt.
+
+[`useCiteWithComment`](../../apps/web/src/components/chat/useCiteWithComment.tsx) cites a file or a page. The
+mounted message box opens the box, also in the window of the cited words, as only it takes pictures and
+sends. Without one, and in a window over the message, the source draws the box itself and adds the citation when it closes.
+
 ## Files of other machines in a message
 
 The `@` menu's filter lives only in the text. The row on top rewrites `@:file{Work server} rep`, and

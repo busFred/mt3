@@ -5,21 +5,24 @@ import { PDF_SOURCE_TEXT_MAX_LENGTH } from "@t3tools/contracts/project";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { type ComponentProps, createContext, type ReactNode, useRef } from "react";
 
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import type { DraftId } from "~/composerDraftStore";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { buildPdfReviewComment, buildPdfSourceReviewComment } from "~/reviewCommentContext";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { copyReviewComment, type CopyCitationOptions } from "~/lib/copyCitation";
 import { projectEnvironment } from "~/state/projects";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { useCiteWithComment } from "../chat/useCiteWithComment";
 import { nextFileCommentId } from "./fileCommentAnnotations";
 import { FileQuoteActionContext, type QuoteFileSelection } from "./fileQuoteAction";
 import type { PdfSelection } from "./pdfSelection";
 
 type QuotePdf = (
   selection: PdfSelection,
-  focusComposer: boolean,
-  copies: CopyCitationOptions | undefined,
+  how:
+    | { readonly anchor: AssistantCitationSourceAnchor }
+    | { readonly copies: CopyCitationOptions },
 ) => void;
 
 /** Puts words marked in a PDF into the message or, as a citation, into the clipboard. Null where the PDF belongs to no message. */
@@ -40,12 +43,19 @@ export function PdfQuotes(props: {
   /** The workspace where its LaTeX source can lie. */
   readonly cwd: string | null;
   readonly projectId?: ProjectId | undefined;
-  /** For a window over the message: it closes, and the message box takes the cursor. */
+  /** For a window over the message. */
+  readonly isOverMessage?: boolean;
+  /** The citation is in the message, and the box of its comment is closed. */
   readonly onQuoted?: () => void;
   readonly children: ReactNode;
 }) {
   const { environmentId, draftTarget, filePath, isAttached, cwd, projectId } = props;
-  const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const { cite, replace, commentBox } = useCiteWithComment({
+    draftTarget,
+    environmentId,
+    isOverMessage: props.isOverMessage ?? false,
+    onKept: props.onQuoted,
+  });
   const findsSource = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.pdfSourceSearch === true,
@@ -54,11 +64,15 @@ export function PdfQuotes(props: {
     reportFailure: false,
     refresh: true,
   });
-  const quote: QuotePdf = async (selection, focusComposer, copies) => {
-    const focus = focusComposer || props.onQuoted !== undefined;
+  const quote = async (selection: PdfSelection, how: Parameters<QuotePdf>[1]) => {
     if (filePath === null) return;
     const { startPage, endPage, before, marked, after } = selection;
     const mark = { id: nextFileCommentId(), pdfPath: filePath, startPage, endPage, marked };
+    const samePath = (path: string) => path;
+    const pdfQuote = (pathOf: typeof samePath) =>
+      buildPdfReviewComment({ ...mark, pdfPath: isAttached ? filePath : pathOf(filePath) });
+    // Finding the source takes a while, and the box opens at once.
+    if ("anchor" in how) cite(pdfQuote(samePath), how.anchor);
     const result =
       cwd === null || !findsSource
         ? null
@@ -73,30 +87,26 @@ export function PdfQuotes(props: {
             },
           });
     const source = result?._tag === "Success" ? result.value.source : null;
-    const quoteOf = (pathOf: (path: string) => string) =>
-      source
-        ? buildPdfSourceReviewComment({ ...mark, source: { ...source, path: pathOf(source.path) } })
-        : buildPdfReviewComment({ ...mark, pdfPath: isAttached ? filePath : pathOf(filePath) });
-    if (copies) {
-      // Another session reads from another folder.
-      const absolute = (path: string) => (cwd === null ? path : resolvePathLinkTarget(path, cwd));
-      await copyReviewComment(
-        quoteOf(absolute),
-        { environmentId, projectId, cwd: cwd ?? undefined },
-        copies,
-      );
+    const sourceQuote = (pathOf: typeof samePath) =>
+      source &&
+      buildPdfSourceReviewComment({ ...mark, source: { ...source, path: pathOf(source.path) } });
+    if ("anchor" in how) {
+      const found = sourceQuote(samePath);
+      if (found) replace(found);
       return;
     }
-    addReviewComment(
-      draftTarget,
-      quoteOf((path) => path),
-      { focus },
+    // Another session reads from another folder.
+    const absolute = (path: string) => (cwd === null ? path : resolvePathLinkTarget(path, cwd));
+    await copyReviewComment(
+      sourceQuote(absolute) ?? pdfQuote(absolute),
+      { environmentId, projectId, cwd: cwd ?? undefined },
+      how.copies,
     );
-    if (focus) props.onQuoted?.();
   };
   return (
     <PdfQuoteContext value={filePath === null ? null : (...args) => void quote(...args)}>
       {props.children}
+      {commentBox}
     </PdfQuoteContext>
   );
 }
@@ -107,7 +117,7 @@ const FILE_SHORTCUT = { context: { fileFocus: true } };
 export function AttachedPdfQuotes({
   children,
   ...props
-}: Omit<ComponentProps<typeof PdfQuotes>, "isAttached">) {
+}: Omit<ComponentProps<typeof PdfQuotes>, "isAttached" | "isOverMessage">) {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const quoteSelection = useRef<QuoteFileSelection | null>(null);
   const quoteAction = {
@@ -116,7 +126,7 @@ export function AttachedPdfQuotes({
   };
   return (
     <FileQuoteActionContext value={quoteAction}>
-      <PdfQuotes {...props} isAttached>
+      <PdfQuotes {...props} isAttached isOverMessage>
         <div
           className="contents"
           onKeyDown={(event) => {

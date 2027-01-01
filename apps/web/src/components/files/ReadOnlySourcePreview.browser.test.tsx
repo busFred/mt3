@@ -6,10 +6,8 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 
-import { makeThreadOverlayAtom, openThreadOverlay } from "~/components/chat/ChatOverlayHosts";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 // The pool starts its workers before showing any code, which can outlast a cold CI browser.
 vi.mock(import("~/components/DiffWorkerPoolProvider"), () => ({
@@ -178,7 +176,7 @@ describe("ReadOnlySourcePreview", () => {
     expect(copiedText(rows()[0]!)).toBeNull();
   });
 
-  it("shows a floating Quote button for highlighted lines and emits the exact line range", async () => {
+  it("shows a floating Cite button for highlighted lines and emits the exact line range", async () => {
     const source = "line 1\nline 2\nline 3\nline 4\n";
     const onQuoteSelection = vi.fn();
     await getSyntaxHighlighterPromise("text");
@@ -211,29 +209,25 @@ describe("ReadOnlySourcePreview", () => {
 
     const quoteButton = await vi.waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>(
-        '[data-file-selection-toolbar] button[aria-label="Quote selection in composer"]',
+        '[data-file-selection-toolbar] button[aria-label="Cite selection in your message"]',
       );
       expect(button).not.toBeNull();
       return button!;
     });
 
-    const dialog = makeThreadOverlayAtom<true>("test-file-dialog");
-    openThreadOverlay(dialog, "environment:thread", true);
     await userEvent.click(quoteButton);
     expect(onQuoteSelection).toHaveBeenCalledWith({
       startLine: 2,
       endLine: 4,
       contents: source,
-      focusComposer: true,
+      anchor: expect.objectContaining({ viewport: scroller }),
     });
-    // The quote moves the cursor to the message box, so an open dialog would hide what is typed.
-    expect(appAtomRegistry.get(dialog)).toBeNull();
     await vi.waitFor(() =>
       expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
     );
   });
 
-  it("selects, copies, and quotes a read-only source preview rendered in a pop-out window", async () => {
+  it("selects, copies, and cites from a read-only source preview rendered in a pop-out window", async () => {
     const source = `${Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
     const onQuoteSelection = vi.fn();
     await getSyntaxHighlighterPromise("text");
@@ -294,7 +288,7 @@ describe("ReadOnlySourcePreview", () => {
 
     const quoteButton = await vi.waitFor(() => {
       const button = popoutDoc.querySelector<HTMLButtonElement>(
-        '[data-file-selection-toolbar] button[aria-label="Quote selection in composer"]',
+        '[data-file-selection-toolbar] button[aria-label="Cite selection in your message"]',
       );
       expect(button).not.toBeNull();
       return button!;
@@ -304,7 +298,7 @@ describe("ReadOnlySourcePreview", () => {
       startLine: 2,
       endLine: 4,
       contents: source,
-      focusComposer: true,
+      anchor: expect.objectContaining({ viewport: scroller }),
     });
 
     // Mod+A on the pop-out scroll container selects and copies the preview.

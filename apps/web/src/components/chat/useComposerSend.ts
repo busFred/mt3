@@ -111,6 +111,7 @@ import {
   copyableAttachmentContextRecord,
   previewAnnotationContextReference,
   responseContextReference,
+  reviewCommentContextRecord,
 } from "../../lib/composerContextRecords";
 import { readMachineFileCopies } from "../../lib/machineFileCopies";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
@@ -679,7 +680,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     let machineFileCopies: ReadonlyArray<ComposerFileAttachment> = [];
     if (sendCtx?.environmentContexts.some(({ file }) => file) && !answeringQuestion) {
-      const { environmentContexts, images, files } = sendCtx;
+      const { environmentContexts, images, files, reviewComments } = sendCtx;
       const draftBeforeCopies = useComposerDraftStore
         .getState()
         .getComposerDraft(composerDraftTarget);
@@ -690,6 +691,7 @@ export function useComposerSend(input: ComposerSendInput) {
         readMachineFileCopies({
           environmentId,
           prompt: promptAtSend,
+          reviewComments,
           records: environmentContexts,
           attachmentCount: images.length + files.length,
         }),
@@ -740,7 +742,13 @@ export function useComposerSend(input: ComposerSendInput) {
     ) => {
       const strandedThread = threadContextsOutsideEnvironment({
         text,
-        records,
+        records: [
+          ...records,
+          ...(
+            useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)
+              ?.reviewComments ?? []
+          ).map(reviewCommentContextRecord),
+        ],
         environmentId,
         linkedEnvironments,
       })[0];

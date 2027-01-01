@@ -77,6 +77,8 @@ export interface ComposerTextChange {
   readonly before: string;
   readonly after: string;
   readonly history?: ComposerHistoryStep | undefined;
+  /** What the comments on the files and update pages cited in `before` named. */
+  readonly commentsBefore?: ReadonlyArray<string>;
   /** Whether a picture leaves with the label that names it. */
   readonly named: boolean;
 }
@@ -159,7 +161,10 @@ export function reconcileAttachmentContextReferences(input: {
   const { swappedImages, takenPictures } = input.retained;
   const { change } = input;
   const fromHistory = change?.history !== undefined;
-  const namesBefore = new Set(collectInlineContextIds(change?.before ?? ""));
+  const namesBefore = new Set([
+    ...collectInlineContextIds(change?.before ?? ""),
+    ...(change?.commentsBefore ?? []),
+  ]);
   const lostNames = new Set(
     [...namesBefore].filter((contextId) => !input.referencedContextIds.has(contextId)),
   );

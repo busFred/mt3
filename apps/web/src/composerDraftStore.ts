@@ -18,6 +18,7 @@ import {
   countPreparingComposerImages,
   movePreparingComposerImagesToThread,
 } from "./components/chat/preparingComposerImages";
+import type { AssistantCitationSourceAnchor } from "./lib/assistantTextSelection";
 import { base64Bytes } from "./lib/base64";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -570,9 +571,20 @@ export interface ComposerContextAddOptions {
   focus?: boolean;
 }
 
+/** Opens the box for a comment on a new citation. */
+export interface NewCitationComment {
+  /** The cited words, where the box opens. */
+  readonly anchor: AssistantCitationSourceAnchor;
+  /** The citation stays in the message, after the box was closed. */
+  readonly onKept?: (() => void) | undefined;
+}
+
 export type ComposerContextInsertionHandler = (
   references: ReadonlyArray<ComposerContextReference>,
-  options?: { readonly focus?: boolean | undefined },
+  options?: {
+    readonly focus?: boolean | undefined;
+    readonly comment?: NewCitationComment | undefined;
+  },
 ) => boolean;
 interface ContextInsertionPlace {
   readonly insert: ComposerContextInsertionHandler;
@@ -904,6 +916,18 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     comment: ReviewCommentContext,
     options?: ComposerContextAddOptions,
+  ) => void;
+  /** Cites with the comment's box open. False, and nothing is added, where no message box can take it. */
+  citeWithComment: (
+    threadRef: ComposerThreadTarget,
+    citation: ReviewCommentContext,
+    comment: NewCitationComment,
+  ) => boolean;
+  /** Changes one that is still in the draft. Its label stays where it is. */
+  updateReviewComment: (
+    threadRef: ComposerThreadTarget,
+    commentId: string,
+    update: (comment: ReviewCommentContext) => ReviewCommentContext,
   ) => void;
   setContextInsertionHandler: (
     threadRef: ComposerThreadTarget,
@@ -4604,6 +4628,33 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                       ? existing.prompt
                       : appendInlineContextReference(existing.prompt, reference),
                   reviewComments: [...reviewComments, { ...comment }],
+                },
+              },
+            };
+          });
+        },
+        citeWithComment: (threadRef, citation, comment) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef);
+          const insert = threadKey && contextInsertionHandlers.get(threadKey);
+          if (!insert || !insert([reviewCommentContextReference(citation)], { comment }))
+            return false;
+          get().addReviewComment(threadRef, citation, { appendReference: false });
+          return true;
+        },
+        updateReviewComment: (threadRef, commentId, update) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef);
+          if (!threadKey) return;
+          set((state) => {
+            const current = state.draftsByThreadKey[threadKey];
+            if (!current?.reviewComments.some(({ id }) => id === commentId)) return state;
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [threadKey]: {
+                  ...current,
+                  reviewComments: current.reviewComments.map((comment) =>
+                    comment.id === commentId ? update(comment) : comment,
+                  ),
                 },
               },
             };

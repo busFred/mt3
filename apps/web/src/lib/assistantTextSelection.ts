@@ -1,4 +1,5 @@
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@t3tools/shared/markdownClipboard";
 
@@ -21,6 +22,23 @@ export type AssistantCitationSourceAnchor = {
   /** Where Cite was clicked, relative to `source`. */
   clickedAt?: { x: number; y: number };
 };
+
+/** Keyboard activation reports detail 0. Keep the editor clear of a tapping finger. */
+export function withClickPoint(
+  anchor: AssistantCitationSourceAnchor,
+  event: ReactMouseEvent<HTMLButtonElement>,
+): AssistantCitationSourceAnchor {
+  if (
+    event.detail === 0 ||
+    ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
+  )
+    return anchor;
+  const source = anchor.source.getBoundingClientRect();
+  return {
+    ...anchor,
+    clickedAt: { x: event.clientX - source.left, y: event.clientY - source.top },
+  };
+}
 
 export function findAssistantCitationSourceAnchor(
   document: Document,
