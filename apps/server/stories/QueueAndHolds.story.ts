@@ -1434,12 +1434,14 @@ describe("Spec: Threads behind a usage limit", () => {
       const [parent, child] = [Thread.ref(`${name}-parent`), Thread.ref(`${name}-child`)];
       return Story.make({ name, continueThreadsAfterServerUpdate: true })(
         ...delegates(parent, child),
+        Story.emit(
+          Provider.backgroundTasks(child, [{ taskId: "build", kind: "command", awaited: true }]),
+        ),
         Story.emit(Provider.assistantMessage(child, "WAITING")),
         Story.emit(Provider.turnCompleted(child)),
-        Story.turnStarts(parent),
-        Story.emit(Provider.turnCompleted(parent)),
         Story.when(Thread.queue(child, "COMMAND_DONE", commandDone)),
         Story.turnStarts(child, "COMMAND_DONE"),
+        Story.emit(Provider.backgroundTasks(child, [])),
         limited(child, DAY_MS),
         Story.runs(child, ["completed", "starting"]),
         isOwed(child),
@@ -1453,11 +1455,11 @@ describe("Spec: Threads behind a usage limit", () => {
         isOwed(child),
         ...loginAnswers(Thread.ref(`${name}-direct`)),
         Story.turnStarts(child, "COMMAND_DONE"),
-        Story.runs(parent, ["completed", "completed"]),
+        // Its parent hears nothing of the refusals, only the result.
+        Story.runs(parent, ["completed"]),
         Story.emit(Provider.assistantMessage(child, "DONE")),
         Story.emit(Provider.turnCompleted(child)),
         Story.runs(child, ["completed", "completed"]),
-        // Only now, and not when the limit refused it, its parent hears of it.
         Story.turnStarts(parent),
         Story.emit(Provider.turnCompleted(parent)),
         Story.projection(parent, ({ subagents }) => assert.equal(subagents[0]?.result, "DONE")),
