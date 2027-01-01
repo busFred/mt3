@@ -92,14 +92,13 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import { type GroupPin, pinGroupsAt, readGroupPin, unpinGroupOf } from "../groupPins";
 import {
-  type GroupPin,
-  pinGroupsAt,
-  readGroupPin,
+  editWorkspace,
+  forgetWorkspaceThread,
   readPinnedGroups,
-  unpinGroupOf,
-} from "../groupPins";
-import { editWorkspace, forgetWorkspaceThread, readWorkspace } from "../workspaces/data";
+  readWorkspace,
+} from "../workspaces/data";
 import { isCopiedPin } from "../workspaces/pins";
 import { checkRoom } from "../workspaces/threadMenu";
 import type { WorkspaceId } from "../workspaces/types";

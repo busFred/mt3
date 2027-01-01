@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
@@ -13,21 +12,15 @@ import {
   placeGroups,
   placeNewGroup,
   readGroupEntry,
-  readGroupPins,
   unpinGroup,
 } from "@t3tools/shared/groupPins";
-import * as Atom from "effect/reactivity/Atom";
 import type { M } from "gt-react";
 
 import { isListedInSection } from "./components/sidebar/listedInSection";
 import { bySessionActivity } from "./components/sidebar/sessionShelves";
 import { getClientSettings } from "./hooks/useSettings";
 import { appAtomRegistry } from "./rpc/atomRegistry";
-import { everywhereReadingAtom } from "./settingsWindow/everywhere/copyAtoms";
-import {
-  changeEverywhereEntries,
-  everywhereEntriesAtom,
-} from "./settingsWindow/everywhere/everywhereStore";
+import { everywhereEntriesAtom } from "./settingsWindow/everywhere/copyAtoms";
 import {
   readDelegatedUnderParent,
   readProjects,
@@ -35,7 +28,7 @@ import {
   readThreadShells,
   readVisibleThreadShells,
 } from "./state/entities";
-import { readWorkspace, workspaceVersionAtom } from "./workspaces/data";
+import { changePinEntries, readPinnedGroups, readWorkspace } from "./workspaces/data";
 import { workspaceThreads } from "./workspaces/members";
 import { withWorkspacePin } from "./workspaces/pins";
 import { checkRoom } from "./workspaces/threadMenu";
@@ -43,30 +36,13 @@ import type { WorkspaceId } from "./workspaces/types";
 
 type Thread = EnvironmentThreadShell;
 
-const groupPinsAtom = Atom.family((windowId: string) =>
-  Atom.make((get) => {
-    get(workspaceVersionAtom);
-    return readGroupPins(get.once(everywhereEntriesAtom), windowId);
-  }).pipe(Atom.withLabel(`web-group-pins:${windowId}`)),
-);
-
-/** The pinned groups of a window. Their sessions' own pins say nothing about them. */
-export const readPinnedGroups = (workspaceId: WorkspaceId | null): GroupPins =>
-  appAtomRegistry.get(groupPinsAtom(workspaceId ?? MAIN_WINDOW));
-
-/** `readPinnedGroups` for a list. Null while they are read, when a group could stand anywhere. */
-export function usePinnedGroups(workspaceId: WorkspaceId | null): GroupPins | null {
-  const pins = useAtomValue(groupPinsAtom(workspaceId ?? MAIN_WINDOW));
-  return useAtomValue(everywhereReadingAtom) ? null : pins;
-}
-
 /** False when it does not fit. The user was told, and nothing changed. */
 function write(change: (entries: EverywhereSettings, now: number) => EverywhereSettings, m: M) {
   const entries = appAtomRegistry.get(everywhereEntriesAtom);
   const next = change(entries, Date.now());
   if (next === entries) return true;
   const added = Object.keys(next).filter((key) => !(key in entries));
-  return checkRoom(added.length, m) && changeEverywhereEntries(change);
+  return checkRoom(added.length, m) && changePinEntries(change);
 }
 
 /** Pins groups at these places of a window, or moves them there, all at once. */
@@ -104,7 +80,7 @@ export function pinNewGroup(
 
 /** For a group that was dissolved. */
 export const forgetGroupPins = (groupId: string): void =>
-  void changeEverywhereEntries((entries, now) => forgetGroup(entries, groupId, now));
+  void changePinEntries((entries, now) => forgetGroup(entries, groupId, now));
 
 export interface GroupPin {
   readonly group: ThreadGroup;

@@ -35,7 +35,10 @@ const router = vi.hoisted(() => {
     },
   };
 });
-vi.mock("../workspaces/data", () => ({ forgetWorkspaceThread: () => {} }));
+vi.mock("../workspaces/data", () => ({
+  forgetWorkspaceThread: () => {},
+  readPinnedGroups: () => new Map(),
+}));
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
   return { ...gt, useMessages: () => gt.mSource };
@@ -53,7 +56,10 @@ vi.mock("react", async (original) => ({
   useRef: (value: unknown) => ({ current: value }),
 }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => router }));
-vi.mock("./useSettings", () => ({ useClientSettings: () => false }));
+vi.mock("./useSettings", () => ({
+  useClientSettings: () => false,
+  getClientSettings: () => ({ layoutMode: "native" }),
+}));
 vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => {
     router.state.location.href = "/draft/project";

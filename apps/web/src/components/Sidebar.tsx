@@ -323,7 +323,8 @@ import { listNeedsYou, type NeedsYouEntry } from "./sidebar/needsYou.logic";
 import type { GroupRowDetails } from "./sidebar/SidebarGroupRow";
 import { ClickedRowContext, useClickedRow } from "./sidebar/clickedRow";
 import { sessionEntries, type SessionEntry } from "./sidebar/sessionEntries.logic";
-import { readGroupPin, usePinnedGroups } from "../groupPins";
+import { readGroupPin } from "../groupPins";
+import { usePinnedGroups } from "../workspaces/data";
 import { planPinnedMemberMove, planPinnedRowMove } from "./sidebar/pinnedMove.logic";
 import {
   SectionFoldButton,

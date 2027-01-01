@@ -12,15 +12,15 @@ import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProjects, subscribeProjects } from "../state/entities";
 import {
-  changeEverywhereEntries,
   everywhereEntriesAtom,
   everywhereLoadedAtom,
-} from "../settingsWindow/everywhere/everywhereStore";
+} from "../settingsWindow/everywhere/copyAtoms";
 import { serverEnvironment } from "../state/server";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { environmentThreadShells, threadFamilies } from "../state/threads";
 import {
   areWorkspacesLoaded,
+  changePinEntries,
   editWorkspace,
   readWorkspace,
   readWorkspaces,
@@ -189,7 +189,7 @@ export function startWorkspacePinCopy(): void {
     const due = appAtomRegistry.get(dueMachinesAtom);
     if (due === "") return;
     const sessions = readSentSessions();
-    changeEverywhereEntries((entries) => takeOverGroupPins(entries, due.split("\n"), sessions), {
+    changePinEntries((entries) => takeOverGroupPins(entries, due.split("\n"), sessions), {
       quiet: true,
     });
   };

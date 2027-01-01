@@ -63,12 +63,16 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
-import { readPinnedGroups } from "../groupPins";
 import { undoLatestThreadAction, useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { EMPTY_COPY } from "../settingsWindow/everywhere/appCopy";
 import { copyAtom, everywhereReadingAtom } from "../settingsWindow/everywhere/copyAtoms";
 import { changeEverywhereEntries } from "../settingsWindow/everywhere/everywhereStore";
-import { createWorkspace, editWorkspace, readWorkspace } from "../workspaces/data";
+import {
+  createWorkspace,
+  editWorkspace,
+  readPinnedGroups,
+  readWorkspace,
+} from "../workspaces/data";
 import { WorkspaceWindowContext } from "../workspaces/windows";
 import Sidebar from "./Sidebar";
 import { openThreadGroupDialog, ThreadGroupDialogHost } from "./ThreadGroupDialog";

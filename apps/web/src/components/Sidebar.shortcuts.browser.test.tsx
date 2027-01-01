@@ -18,7 +18,11 @@ import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { MAIN_PANE_WINDOW } from "~/chatPaneLayout.logic";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { everywhereLoadedAtom } from "~/settingsWindow/everywhere/copyAtoms";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
+import { readPinnedGroups } from "~/workspaces/data";
+import { startWorkspacePinCopy } from "~/workspaces/pins";
 
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -182,4 +186,38 @@ it("marks no row once every tab is closed, and a click beside the rows drops a s
 
   await userEvent.click(row(second.id));
   await vi.waitFor(() => expect(open()[0]).toBe(row(second.id)));
+});
+
+it("gives a group that is pinned by its session a pin of its own once its machine is here", async () => {
+  const { loadVscodeLayout } = await import("~/vscodeLayout");
+  await loadVscodeLayout();
+  const group = { id: "shop", name: "Shop launch" };
+  const fork = { ...threadWithHistory("its-fork", 1), group };
+  using _environment = installFakeEnvironment(
+    [{ ...threadWithHistory("taken-over", 1), group, pinOrderKey: "m" }, fork],
+    { settings: { threadGroupsEnabled: true } },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${fork.id}`] }),
+  );
+  await router.load();
+  // The sessions of the tests before are gone once its own are here.
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-sidebar-row="group:active:shop"]')).not.toBeNull(),
+  );
+  using _loaded = {
+    [Symbol.dispose]: () => appAtomRegistry.set(everywhereLoadedAtom, false),
+  };
+  appAtomRegistry.set(everywhereLoadedAtom, true);
+  startWorkspacePinCopy();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-sidebar-row="group:pinned:shop"]')).not.toBeNull(),
+  );
+  expect([...readPinnedGroups(null)]).toEqual([["shop", "m"]]);
 });

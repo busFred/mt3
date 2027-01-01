@@ -60,7 +60,10 @@ const state = vi.hoisted(() => ({
   sessionLookupFails: false,
 }));
 
-vi.mock("../workspaces/data", () => ({ forgetWorkspaceThread: () => {} }));
+vi.mock("../workspaces/data", () => ({
+  forgetWorkspaceThread: () => {},
+  readPinnedGroups: () => new Map(),
+}));
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
   return { ...gt, useMessages: () => gt.mSource };
