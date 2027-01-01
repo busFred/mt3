@@ -730,6 +730,8 @@ export function installFakeEnvironment(
     readonly sessionDrafts?: boolean;
     /** Sends waiting messages as one: now, or also when the agent is ready. */
     readonly queue?: "send-together" | "join";
+    /** The policy of the machine's administrator. */
+    readonly managedPolicy?: ServerConfig["managedPolicy"];
     /** Keeps the update pages of sessions. */
     readonly sessionUpdates?: boolean;
     /** Groups the project with its copy on another machine. */
@@ -760,6 +762,7 @@ export function installFakeEnvironment(
       },
     },
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.managedPolicy ? { managedPolicy: options.managedPolicy } : {}),
   };
   otherSettings =
     options?.otherSettings && makeServerConfig([], false, options.otherSettings).settings;

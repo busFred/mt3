@@ -146,10 +146,17 @@ tool for it: it is the person who decides that waiting messages of several autho
 `joinQueuedMessages` joins the same way, but only in the write that starts the turn, so until then no
 queued message changes. Nothing may pass a message that needs a turn of its own. The carrying run is a
 person's also when a result or an agent's message stood first: whoever asks "who started this turn" gets the
-person, and the results are read through `batchedIntoRunId`. When a usage limit refuses that turn, it returns
-to the queue whole and is tried again like the results in it, not held for the person. A restart before its
-start holds it until the person resumes, like any message of theirs. A reorder marks the run `queueMoved`, so that it
+person, and the results are read through `batchedIntoRunId`. A reorder marks the run `queueMoved`, so that it
 still joins; the other reasons for `queueStandalone` mean that it runs alone.
+
+Such a join belongs to one attempt to start a turn. When the attempt ends before the agent has the turn, every
+message is its own row again: a joined one that waits would take the person's pauses, edits and removals for
+the results in it. Many services end a start (a limit, a failure, Stop, a restart), so none of them undoes the
+join itself. [`EventSink.ts`](../../apps/server/src/orchestration-v2/EventSink.ts) does it in the write that
+ends the start, from the `joinedFrom` of the carrying message
+([`joinedTurn.ts`](../../apps/server/src/orchestration-v2/joinedTurn.ts)). A joined run can therefore go from
+"cancelled" back to "queued": whoever reacts to the end of a run has to read the run again first. Startup
+recovery parts such a turn before it reads the thread, as its other decisions are about single messages.
 
 An agent's write to a queued message (`unlessEdited`) is refused inside the thread's lock while its edit
 is open. A person's save names the write it opened (`openedMessageUpdatedAt`), so of two edits of the same

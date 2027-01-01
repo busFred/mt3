@@ -117,6 +117,7 @@ import {
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { queuedRunIds } from "./joinedTurn.ts";
 import { runsHeldByEdit, waitsBehindEdit } from "@t3tools/shared/queuedRunEditHold";
 import { queuedSendAuthor } from "@t3tools/shared/queuedSendTogether";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
@@ -1305,32 +1306,40 @@ function legacyPullRequestLink(
 
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
-function delegatedCompletionWakeDetail(
+const delegatedCompletionWakeDetail = (
   taskIds: ReadonlyArray<string>,
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
-): string {
+): string => delegatedCompletionWakeDetails([taskIds], tasks)[0] ?? "";
+
+/** The texts of several wakes that share the space one has; results past it are only named. */
+function delegatedCompletionWakeDetails(
+  wakes: ReadonlyArray<ReadonlyArray<string>>,
+  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+): ReadonlyArray<string> {
   let remainingBytes = DELEGATED_RESULT_INLINE_BYTES;
-  return taskIds
-    .map((taskId) => {
-      const task = tasks.find((candidate) => candidate.id === taskId);
-      // A follow-up gets a fresh task id; the child thread links it to the task delegate_task returned.
-      const thread = task?.childThreadId == null ? "" : ` in child thread ${task.childThreadId}`;
-      const title = task?.title?.replace(/\s+/g, " ").trim();
-      const label =
-        task === undefined
-          ? `Delegated task ${taskId} reached a terminal state`
-          : `Delegated task ${title ? `"${title}" ` : ""}[${task.status}]${thread} (…${taskId.slice(-4)})`;
-      if (task?.result != null) {
-        const detail = `${label}:\n${task.result}`;
-        const bytes = Buffer.byteLength(detail);
-        if (bytes <= remainingBytes) {
-          remainingBytes -= bytes;
-          return detail;
+  return wakes.map((taskIds) =>
+    taskIds
+      .map((taskId) => {
+        const task = tasks.find((candidate) => candidate.id === taskId);
+        // A follow-up gets a fresh task id; the child thread links it to the task delegate_task returned.
+        const thread = task?.childThreadId == null ? "" : ` in child thread ${task.childThreadId}`;
+        const title = task?.title?.replace(/\s+/g, " ").trim();
+        const label =
+          task === undefined
+            ? `Delegated task ${taskId} reached a terminal state`
+            : `Delegated task ${title ? `"${title}" ` : ""}[${task.status}]${thread} (…${taskId.slice(-4)})`;
+        if (task?.result != null) {
+          const detail = `${label}:\n${task.result}`;
+          const bytes = Buffer.byteLength(detail);
+          if (bytes <= remainingBytes) {
+            remainingBytes -= bytes;
+            return detail;
+          }
         }
-      }
-      return `${label}. Use task_status with taskId ${taskId} to read the result.`;
-    })
-    .join("\n\n");
+        return `${label}. Use task_status with taskId ${taskId} to read the result.`;
+      })
+      .join("\n\n"),
+  );
 }
 
 // Startup recovery settles whatever is still missed after this window.
@@ -3505,6 +3514,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadId: ThreadId,
     head: RunId,
     waiting: ReadonlyArray<QueuedAgentMessage>,
+    queue: ReadonlyArray<RunId>,
   ) {
     if (waiting.length === 0) return undefined;
     const taskIds = batchedTaskIds(waiting);
@@ -3515,17 +3525,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             subagentIds: taskIds,
           })).subagents;
     const now = yield* DateTime.now;
-    const messageOf = (entries: ReadonlyArray<QueuedAgentMessage>) =>
-      messageSentTogether(
-        entries,
-        now,
-        delegatedCompletionWakeDetail(batchedTaskIds(entries), tasks),
+    const messageOf = (entries: ReadonlyArray<QueuedAgentMessage>) => {
+      const details = delegatedCompletionWakeDetails(
+        entries.map(({ message }) => message.delegatedCompletion?.taskIds ?? []),
+        tasks,
       );
+      return messageSentTogether(
+        entries.map(({ run, message }, index) => ({
+          run,
+          message:
+            message.delegatedCompletion === undefined
+              ? message
+              : { ...message, text: details[index]! },
+        })),
+        now,
+      );
+    };
     const entries = longestThatFits(waiting, head, (some) => fitsOneMessage(messageOf(some)));
     const message = messageOf(entries);
-    return entries.length < 2 || message.createdBy !== "user"
-      ? undefined
-      : { entries, message, runId: queuedSendLead(entries).run.id };
+    if (entries.length < 2 || message.createdBy !== "user") return undefined;
+    const lead = queuedSendLead(entries);
+    return {
+      entries,
+      runId: lead.run.id,
+      message: {
+        ...message,
+        joinedFrom: {
+          text: lead.message.text,
+          attachments: lead.message.attachments,
+          ...(lead.message.context === undefined ? {} : { context: lead.message.context }),
+          queue,
+        },
+      },
+    };
   });
 
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
@@ -3718,6 +3750,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 isHeldForLater: (run) => heldForLater.has(run.id),
                 waitsItsTime: (run) => waitingForItsTime.has(run.id),
               }),
+              queuedRunIds(projection.runs),
             );
       if (joined !== undefined) {
         storedQueuedRun = projection.runs.find((run) => run.id === joined.runId) ?? storedQueuedRun;
@@ -4729,7 +4762,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...joinedOthers.flatMap(({ run }) =>
             queuedRunCancellationEvents(
               projection,
-              { ...run, batchedIntoRunId: queuedRun.id },
+              {
+                // As it waited, its hold too, so that a start that comes to nothing can put it back.
+                ...((joined && projection.runs.find((row) => row.id === run.id)) ?? run),
+                batchedIntoRunId: queuedRun.id,
+              },
               now,
             ),
           ),
@@ -5340,13 +5377,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         waiting.map((run) => run.userMessageId),
       );
       if (
-        !messages.values().some(
-          (message) =>
-            message.createdBy !== "user" ||
-            message.scheduledTaskId !== undefined ||
-            // A refused turn that carries agents' messages with the person's.
-            message.batchedMessageCount !== undefined,
-        )
+        !messages
+          .values()
+          .some((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
       )
         return false;
       let claimed: DelegateLaunches.LimitTry | undefined;
@@ -18573,9 +18606,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     } = yield* loadProjectionForCommand(command, ["messages"], {
       messageIds: [run.userMessageId],
     });
-    const wakes = (yield* readDeliveredWakes(command.threadId, completionMessage, run.id).pipe(
-      mapDispatchError(command),
-    )).flatMap((message) => message.delegatedCompletion ?? []);
+    const joined = completionMessage?.joinedFrom !== undefined && isActiveRun(run);
+    // What a start joined waits again when the agent has not had it, so Stop ends none of it.
+    const wakes =
+      joined && !providerTurns.some(isDeliveredProviderTurn)
+        ? []
+        : (yield* readDeliveredWakes(command.threadId, completionMessage, run.id).pipe(
+            mapDispatchError(command),
+          )).flatMap((message) => message.delegatedCompletion ?? []);
+    if (joined && command.holdQueue === true) {
+      const { runs: waiting } = yield* loadProjectionForCommand(command, ["runs"], {
+        batchedIntoRunIds: [run.id],
+      });
+      for (const { heldUntil: _heldUntil, ...row } of waiting) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: row.id,
+          providerInstanceId: row.providerInstanceId,
+          occurredAt: now,
+          payload: { ...row, queueHeld: true },
+        });
+      }
+    }
     const stopRemainingWork = () =>
       (command.holdQueue === true
         ? holdStoppedThread({
@@ -20787,10 +20843,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let run = yield* projectionStore.getRun(threadId, endedRunId);
     if (run?.batchedIntoRunId !== undefined) {
       run = yield* projectionStore.getRun(threadId, run.batchedIntoRunId);
-      if (run === undefined || delegatedTaskTerminalStatus(run.status) === null) return;
+      if (run === undefined) return;
       message = yield* projectionStore.getRunMessage(threadId, run.id);
     }
-    if (run === undefined) return;
+    // A wake whose start came to nothing may wait in the queue again by now.
+    if (run === undefined || delegatedTaskTerminalStatus(run.status) === null) return;
     // The turn that goes on after a restart has the whole batch, so its results do not come again.
     let continued = false;
     if (run.status === "cancelled" && message?.batchedMessageCount !== undefined) {

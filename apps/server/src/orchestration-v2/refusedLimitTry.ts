@@ -225,7 +225,8 @@ export function planRefusedTryWithdrawal(input: {
         type: "message.updated" as const,
         payload: { ...message, text: "", streaming: false, updatedAt: now },
       })),
-    ...(isTry && !isContinuation
+    // The write puts a joined turn back at its old places itself.
+    ...(isTry && !isContinuation && input.prompt?.joinedFrom === undefined
       ? waiting.map((queued, index) => ({
           ...base,
           runId: queued.id,

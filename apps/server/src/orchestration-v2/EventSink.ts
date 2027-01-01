@@ -48,6 +48,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as QuestionCardContext from "./QuestionCardContext.ts";
+import { endedStarts, joinUndoEvents, withWritten } from "./joinedTurn.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -690,11 +691,108 @@ const layerBase: Layer.Layer<
       };
     });
 
-    const normalizeEvents = (
+    /**
+     * A start that ends before the agent had its turn takes back what it joined, in this write. Many
+     * services end a start: a limit, a failure, Stop, a restart. Only here none can forget it.
+     */
+    const undoUnstartedJoins = Effect.fnUntraced(function* (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    ): Effect.fn.Return<ReadonlyArray<OrchestrationV2DomainEvent>, unknown> {
+      const undone: Array<OrchestrationV2DomainEvent> = [];
+      for (const ended of endedStarts(events)) {
+        const { threadId, payload: run } = ended;
+        const joins = yield* sql`
+          SELECT 1
+          FROM orchestration_v2_projection_runs stored
+          JOIN orchestration_v2_projection_messages message
+            ON message.message_id = json_extract(stored.payload_json, '$.userMessageId')
+          JOIN orchestration_v2_projection_threads thread ON thread.thread_id = stored.thread_id
+          WHERE stored.run_id = ${run.id}
+            AND stored.status IN ('preparing', 'starting', 'running', 'waiting')
+            AND json_extract(message.payload_json, '$.joinedFrom') IS NOT NULL
+            AND json_extract(thread.payload_json, '$.archivedAt') IS NULL
+            AND json_extract(thread.payload_json, '$.deletedAt') IS NULL
+        `;
+        if (joins.length === 0) continue;
+        // Back in the queue it has no turn, whatever a refused one left behind.
+        if (run.status !== "queued") {
+          const turns = yield* sql<{ readonly id: string }>`
+            SELECT turn.provider_turn_id AS id
+            FROM orchestration_v2_projection_provider_turns turn
+            JOIN orchestration_v2_projection_run_attempts attempt
+              ON attempt.attempt_id = turn.run_attempt_id
+            WHERE attempt.run_id = ${run.id}
+              AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
+          `;
+          const delivered = new Set(turns.map(({ id }) => id));
+          for (const event of events) {
+            if (event.type !== "provider-turn.updated" || event.runId !== run.id) continue;
+            if (event.payload.promptDropped === true) delivered.delete(event.payload.id);
+            else delivered.add(event.payload.id);
+          }
+          if (delivered.size > 0) continue;
+        }
+        const queued = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+          runStatuses: ["queued"],
+        });
+        const joined = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+          batchedIntoRunIds: [run.id],
+        });
+        const here = events.filter((event) => event.threadId === threadId);
+        const runs = withWritten(
+          [...queued.runs, ...joined.runs],
+          here.flatMap((event) => (event.type === "run.updated" ? [event.payload] : [])),
+        );
+        const messages = yield* projectionStore.getMessagesById(threadId, [
+          run.userMessageId,
+          ...joined.runs.map((row) => row.userMessageId),
+        ]);
+        const message = messages.get(run.userMessageId);
+        if (message === undefined) continue;
+        const taskIds = [...messages.values()].flatMap(
+          (row) => row.delegatedCompletion?.taskIds ?? [],
+        );
+        const rows = yield* projectionStore.getThreadRecords(
+          threadId,
+          ["attempts", "nodes", "subagents", "turnItems"],
+          {
+            attemptIds: joined.runs.flatMap((row) => row.activeAttemptId ?? []),
+            nodeIds: joined.runs.flatMap((row) => row.rootNodeId ?? []),
+            subagentIds: taskIds,
+            turnItemTypes: ["user_message"],
+            turnItemRunIds: [run.id],
+          },
+        );
+        undone.push(
+          ...joinUndoEvents({
+            ended,
+            message,
+            promptItem: withWritten(
+              rows.turnItems,
+              here.flatMap((event) => (event.type === "turn-item.updated" ? [event.payload] : [])),
+            ).find((item) => item.type === "user_message" && item.messageId === message.id),
+            rows: {
+              runs,
+              attempts: rows.attempts,
+              nodes: rows.nodes,
+              messages: [...messages.values()],
+              subagents: withWritten(
+                rows.subagents,
+                here.flatMap((event) => (event.type === "subagent.updated" ? [event.payload] : [])),
+              ),
+            },
+          }),
+        );
+      }
+      return undone.length === 0 ? events : [...events, ...undone];
+    });
+
+    const normalizeEvents = Effect.fnUntraced(function* (
+      written: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
       keepStoredContextUsage = false,
-    ) => {
+    ) {
+      const events = yield* undoUnstartedJoins(written);
       const runOrdinals = new Map(
         events.flatMap((event) =>
           event.type === "run.created" || event.type === "run.updated"
@@ -702,7 +800,7 @@ const layerBase: Layer.Layer<
             : [],
         ),
       );
-      return Effect.forEach(
+      return yield* Effect.forEach(
         events,
         (input, index) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
@@ -724,7 +822,7 @@ const layerBase: Layer.Layer<
           }),
         { concurrency: 1 },
       );
-    };
+    });
 
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */

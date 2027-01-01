@@ -273,6 +273,88 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  /**
+   * A turn that joined several queued messages and never reached the agent goes back to the queue
+   * first, where its write parts it. What follows then sees only single messages. Returns whether
+   * it wrote.
+   */
+  const unjoinUnstartedTurns = Effect.fn("ProviderRuntimeRecoveryService.unjoinUnstartedTurns")(
+    function* (stored: ProjectionStore.ProjectionRuntimeRecoveryState) {
+      if (!stored.runs.some((run) => run.status === "starting" || run.status === "running"))
+        return false;
+      const projection = yield* rewindUnacceptedRuns(stored);
+      const unstarted = projection.runs.filter(
+        (run) =>
+          run.status === "starting" &&
+          neverStarted(run) &&
+          !projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId),
+      );
+      if (unstarted.length === 0) return false;
+      const threadId = projection.thread.id;
+      const failed = Effect.mapError(
+        (cause: unknown) =>
+          new ProviderRuntimeRecoveryError({ operation: "reconcile", threadId, cause }),
+      );
+      const messages = yield* projections
+        .getMessagesById(
+          threadId,
+          unstarted.map((run) => run.userMessageId),
+        )
+        .pipe(failed);
+      const now = yield* DateTime.now;
+      let wrote = false;
+      for (const run of unstarted) {
+        if (messages.get(run.userMessageId)?.joinedFrom === undefined) continue;
+        const node = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+        const attempt = projection.attempts.find((row) => row.id === run.activeAttemptId);
+        const base = {
+          threadId,
+          runId: run.id,
+          ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+        };
+        const waits = { status: "pending", startedAt: null, completedAt: null } as const;
+        const eventId = ids.allocate.event({ threadId }).pipe(failed);
+        yield* eventSink
+          .writeWithEffects({
+            events: [
+              {
+                ...base,
+                id: yield* eventId,
+                type: "run.updated",
+                payload: { ...run, status: "queued", startedAt: null },
+              },
+              ...(attempt === undefined
+                ? []
+                : [
+                    {
+                      ...base,
+                      id: yield* eventId,
+                      type: "run-attempt.updated" as const,
+                      payload: { ...attempt, ...waits },
+                    },
+                  ]),
+              ...(node === undefined
+                ? []
+                : [
+                    {
+                      ...base,
+                      id: yield* eventId,
+                      type: "node.updated" as const,
+                      payload: { ...node, ...waits },
+                    },
+                  ]),
+            ],
+            effects: [],
+          })
+          .pipe(failed);
+        wrote = true;
+      }
+      return wrote;
+    },
+  );
+
   const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
     function* (
       stored: ProjectionStore.ProjectionRuntimeRecoveryState,
@@ -1345,7 +1427,7 @@ export const make = Effect.gen(function* () {
       // Read and decide on the writer so shared sessions see earlier updates in this group.
       const reconcileGroup = Effect.gen(function* () {
         for (const threadId of threadIds.slice(offset, offset + groupSize)) {
-          const projection = yield* projections.getRuntimeRecoveryProjection(threadId).pipe(
+          const read = projections.getRuntimeRecoveryProjection(threadId).pipe(
             Effect.mapError(
               (cause) =>
                 new ProviderRuntimeRecoveryError({
@@ -1355,6 +1437,8 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           );
+          let projection = yield* read;
+          if (yield* unjoinUnstartedTurns(projection)) projection = yield* read;
           const enabled =
             continueAfterRestart !== null &&
             resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings

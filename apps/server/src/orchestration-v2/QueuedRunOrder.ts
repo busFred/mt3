@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { JoinQueuedMessages } from "@t3tools/contracts/settings";
+import { canonicalizeJson } from "@t3tools/contracts/canonicalDigest";
 import * as DateTime from "effect/DateTime";
 import {
   type ChatAttachment,
@@ -18,8 +19,10 @@ import { isDelegatedTaskMessage } from "@t3tools/provider-core/server/IdAllocato
 import { makeExpandedCitationLengthMeter } from "@t3tools/shared/assistantCitations";
 import {
   attachmentsInPictureOrder,
+  reidentifyComposerContext,
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
+  toComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { queuedSendAuthor } from "@t3tools/shared/queuedSendTogether";
@@ -411,9 +414,9 @@ export function queuedMessagesJoined(
     if (message === undefined || run.queueHeld === true) continue;
     const isWake = queueLane(message) !== "message";
     if (run.id !== head && !isWake && read.waitsItsTime(run)) continue;
-    if ((!ended || isWake) && joins(run, message)) joined.push({ run, message });
-    else if (index > headIndex && !isWake && (join === "all" || message.createdBy !== "agent"))
-      ended = true;
+    if (ended) break;
+    if (joins(run, message)) joined.push({ run, message });
+    else if (index > headIndex && (join === "all" || message.createdBy !== "agent")) ended = true;
   }
   return joined.length > 1 && joined.some(({ run, message }) => isOwnQueued(run, message))
     ? joined
@@ -575,27 +578,53 @@ const isOwnMessage = (message: OrchestrationV2ConversationMessage) =>
 export const queuedSendLead = (entries: ReadonlyArray<QueuedAgentMessage>): QueuedAgentMessage =>
   entries.findLast(({ message }) => isOwnMessage(message)) ?? entries.at(-1)!;
 
+/**
+ * One message copied into another keeps the ids of its chips, though their comments differ. Each
+ * text then names its own record; equal records stay one.
+ */
+function withDistinctContext(
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+): ReadonlyArray<OrchestrationV2ConversationMessage> {
+  const contents = new Map<string, string>();
+  const claim = (id: string, content: string) => {
+    const known = contents.get(id);
+    if (known === undefined) contents.set(id, content);
+    return known === undefined || known === content;
+  };
+  return messages.map((message) => {
+    const records = message.context?.records ?? [];
+    if (message.context === undefined || records.length === 0) return message;
+    const ids = records.map((record) => {
+      const content = canonicalizeJson({ ...record, contextId: "" });
+      let id: string = record.contextId;
+      for (let copy = 2; !claim(id, content); copy += 1)
+        id = toComposerContextId(`${record.contextId}_${copy}`);
+      return id;
+    });
+    if (ids.every((id, index) => id === records[index]!.contextId)) return message;
+    let next = 0;
+    const { text, context } = reidentifyComposerContext(message.text, records, () => ids[next++]!);
+    return { ...message, text, context: { ...message.context, records: context.records } };
+  });
+}
+
 const sentTogetherHeadline = (count: number) =>
   `[T3 Code: ${count} queued messages that the user sent together, in the order of the queue. Each one says who wrote it.]`;
 
 /**
  * Several queued messages as the one message a person sends them as, in the order given. A person's
  * own words alone stay as they are; once an agent's are among them, each part says who wrote it.
- * `resultsText` has all the delegated results among them, which make one part.
  */
 export function messageSentTogether(
   entries: ReadonlyArray<QueuedAgentMessage>,
   updatedAt: DateTime.Utc,
-  resultsText?: string,
 ): OrchestrationV2ConversationMessage {
   const lead = queuedSendLead(entries).message;
-  const results = entries.find(({ message }) => message.delegatedCompletion !== undefined)?.message;
-  const messages = entries.flatMap(({ message }) =>
-    message.delegatedCompletion === undefined
-      ? [{ ...message, text: stripAttachmentOnlyBootstrapPrompt(message.text) }]
-      : message === results
-        ? [{ ...message, text: resultsText ?? message.text }]
-        : [],
+  const messages = withDistinctContext(
+    entries.map(({ message }) => ({
+      ...message,
+      text: stripAttachmentOnlyBootstrapPrompt(message.text),
+    })),
   );
   const first = messages[0]!;
   const own = messages.filter(isOwnMessage);

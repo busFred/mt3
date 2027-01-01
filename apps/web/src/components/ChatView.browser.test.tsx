@@ -836,6 +836,21 @@ it("the queue's menu shows how waiting messages go out, and saves another choice
     await open();
     expect(choices()).toEqual([]);
   }
+  {
+    using _managed = installFakeEnvironment([thread], {
+      queue: "join",
+      settings: { joinQueuedMessages: "all" },
+      managedPolicy: { organization: "Example Corp", lockedSettings: ["joinQueuedMessages"] },
+    });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await open();
+    const items = page.getByRole("menuitemradio").elements();
+    expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual(
+      Array.from({ length: 3 }, () => "true"),
+    );
+    await userEvent.hover(items[0]!, { force: true });
+    await expect.element(page.getByText("Managed by Example Corp.")).toBeVisible();
+  }
   using _environment = installFakeEnvironment([thread], {
     queue: "join",
     everywhereSettings: true,

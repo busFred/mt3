@@ -1398,7 +1398,9 @@ stands there, no item deletes anything, and nothing is called "clear". The expla
 - **When the agent is ready:** "One by one" is the standard and changes nothing. With the others the messages
   join only as the turn starts, in the order of the queue; until then each row stays its own. The choice is
   the setting "When the agent is ready" under Sending messages, the same on all machines. "All as one" also
-  takes agents' messages, subagents' results and T3 Code's notices, and none of them may get lost.
+  takes agents' messages, subagents' results and T3 Code's notices, and none of them may get lost. When the
+  turn ends before the agent has it (a limit, a failure, Stop, a restart), each message is its own row at its
+  old place again, and the next start joins anew. A choice that an administrator locked is shown, not offered.
 - **Both:** each part says who wrote it, for the agent and in the chat. What is being edited stays. Commands
   and whatever else needs its own turn go on their own. The joined turn counts as the person's.
 

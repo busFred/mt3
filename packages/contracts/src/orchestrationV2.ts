@@ -1893,6 +1893,18 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   workflowScript: Schema.optional(Schema.Boolean),
   /** The text frames this many queued messages from other threads' agents, each with its sender. */
   batchedMessageCount: Schema.optional(PositiveInt),
+  /**
+   * Until the agent has the turn: what this message held before a start joined others into it, and
+   * the queue of that moment, in order. The server puts both back when the start comes to nothing.
+   */
+  joinedFrom: Schema.optional(
+    Schema.Struct({
+      text: Schema.String,
+      context: Schema.optional(OrchestrationMessageContext),
+      attachments: Schema.Array(ChatAttachment),
+      queue: Schema.Array(RunId),
+    }),
+  ),
   /** The run that the batch's first message reported on, when that was a notification. */
   batchedSourceRunId: Schema.optional(RunId),
   id: MessageId,

@@ -382,6 +382,47 @@ describe("queued agent message batch", () => {
     expect(mine.batchedMessageCount).toBeUndefined();
   });
 
+  it("keeps both comments when two messages cite the same words", () => {
+    const own = { createdBy: "user", creationSource: "web", senderThreadId: undefined };
+    const cites = (id: string, comment: string) =>
+      agent(id, {
+        ...own,
+        text: `${id} [words](t3-context://v1/assistant-citation/cite_a)`,
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "assistant-citation",
+              contextId: "cite_a",
+              label: "words",
+              citation: { version: 1, text: "words", comment },
+            },
+          ],
+        },
+      });
+    const sent = messageSentTogether(
+      [cites("one", "why?"), cites("two", "fix it"), cites("three", "why?")].map(
+        (message, index) => ({ run: queued(String(index), index + 1), message }),
+      ) as never,
+      at("10:02:00"),
+    );
+    const commentOf = new Map(
+      sent.context?.records.map((record) => [
+        record.contextId,
+        (record as never as { citation: { comment: string } }).citation.comment,
+      ]),
+    );
+    const cited = [
+      ...sent.text.matchAll(/(\w+) \[words\]\(t3-context:\/\/v1\/assistant-citation\/(\w+)\)/g),
+    ];
+    expect(cited.map(([, words, id]) => [words, commentOf.get(id as never)])).toEqual([
+      ["one", "why?"],
+      ["two", "fix it"],
+      ["three", "why?"],
+    ]);
+  });
+
   it("keeps the run a batch's first notification reported on", () => {
     const run = queued("0", 1) as never;
     const link = agent("link", { notification: { ...notification, sourceRunId: "run:asked" } });
@@ -417,7 +458,7 @@ describe("queued agent message batch", () => {
     ["a message put ahead by a restart", "ends", { message: own, run: { queueStandalone: true } }],
     ["a paused message", "is left out", { message: own, run: { queueHeld: true } }],
     ["a message sent for later", "is left out", { run: { heldUntil: at("11:00:00") } }],
-    ["a provider's own wake", "is left out", { message: { notification } }],
+    ["a provider's own wake", "parts all", { message: { notification } }],
   ])("%s %s of the joined ones", (_name, effect, entry) => {
     const entries: ReadonlyArray<{
       readonly message?: Record<string, unknown>;
@@ -438,10 +479,10 @@ describe("queued agent message batch", () => {
         isHeldForLater: () => false,
         waitsItsTime: (run) => run.heldUntil !== undefined,
       }).map(({ run }) => run.id);
-    const ends = effect === "ends";
-    // A result has no place to keep, so it never waits behind another message.
-    expect(joined("all")).toEqual(["run:0", "run:1", ...(ends ? [] : ["run:3"]), "run:4"]);
-    expect(joined("mine")).toEqual(ends ? [] : ["run:0", "run:3"]);
+    expect(joined("all")).toEqual(
+      effect === "is left out" ? ["run:0", "run:1", "run:3", "run:4"] : ["run:0", "run:1"],
+    );
+    expect(joined("mine")).toEqual(effect === "ends" ? [] : ["run:0", "run:3"]);
   });
 
   it("leaves a steer that fell back to the queue on its own", () => {
