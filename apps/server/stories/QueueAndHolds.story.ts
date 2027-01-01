@@ -1745,6 +1745,88 @@ describe("Spec: Threads behind a usage limit", () => {
     );
   });
 
+  it.effect.each(
+    (["a person's message", "a helper's result"] as const).flatMap((what) =>
+      (["the call", "the answer", "the first event"] as const).map((before) => ({ what, before })),
+    ),
+  )("$what whose second try a restart cuts before $before goes out once", ({ what, before }) => {
+    const name = `limit-cut-${what.slice(-6)}-${before.slice(4)}`.replaceAll(" ", "-");
+    const [t1, child, direct] = ["", "-child", "-direct"].map((end) => Thread.ref(name + end));
+    const own = what === "a person's message";
+    const text = own ? "MINE" : /RESULT/;
+    const answers = (word: string) => [Story.advance("1 hour"), ...loginAnswers(direct!, word)];
+    const restarts = { abortInFlightCalls: true };
+    return Story.make({
+      name,
+      providers: {
+        codex: { driver: "codex", capabilities: { turns: { supportsActiveSteering: false } } },
+      },
+    })(
+      Story.runningTurn(t1!, "work"),
+      ...(own
+        ? [Story.when(Thread.queue(t1!, "MINE"), Thread.queue(t1!, "REPORT", fromAgent))]
+        : [
+            Story.when(Thread.delegate(t1!, "job", { as: child! })),
+            Story.turnStarts(child!),
+            ...finishes(t1!),
+            Story.when(Thread.send(t1!, "more")),
+            Story.turnStarts(t1!, "more"),
+            Story.emit(Provider.assistantMessage(child!, "RESULT")),
+            ...finishes(child!),
+          ]),
+      limited(t1!, 5 * DAY_MS),
+      ...answers("hello"),
+      Story.turnStarts(t1!, text),
+      limited(t1!, 5 * DAY_MS),
+      ...answers("again"),
+      Story.call(Provider.startTurn, { threadId: t1!, text }),
+      ...(before === "the first event" ? [Story.succeed(Provider.startTurn)] : []),
+      ...(before === "the call" ? [Story.reconcile("shutdown", restarts)] : []),
+      Story.reconcile("startup", restarts),
+      ...(own ? [Story.runs(t1!, ["failed", "queued:held", "queued"])] : []),
+      ...answers("once more"),
+      Story.turnStarts(t1!, own ? /REPORT$/ : text),
+      ...finishes(t1!),
+      ...(own
+        ? [Story.when(Thread.resumeQueue(t1!)), Story.turnStarts(t1!, "MINE"), ...finishes(t1!)]
+        : []),
+      Story.advance("10 minutes"),
+    );
+  });
+
+  it.effect("a delegated task whose second try a restart cuts is sent again", () => {
+    const [t1, child] = [Thread.ref("limit-cut-task"), Thread.ref("limit-cut-task-child")];
+    return Story.make({ name: "limit-cut-task" })(
+      Story.runningTurn(t1, "work"),
+      Story.when(Thread.delegate(t1, "job", { as: child })),
+      Story.turnStarts(child),
+      ...finishes(t1),
+      limited(child, 5 * DAY_MS),
+      Story.advance("1 hour"),
+      ...loginAnswers(Thread.ref("limit-cut-task-direct")),
+      Story.call(Provider.startTurn, { threadId: child }),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.turnStarts(child, /job/),
+      ...finishes(child),
+      Story.runs(child, ["completed"]),
+      Story.turnStarts(t1, /^Delegated task/),
+      ...finishes(t1),
+      Story.advance("10 minutes"),
+    );
+  });
+
+  it.effect("a turn the agent had does not wait again when a restart cuts its steer", () => {
+    const t1 = Thread.ref("cut-steer");
+    return Story.make({ name: "cut-steer" })(
+      Story.runningTurn(t1, "work"),
+      Story.when(Thread.restart(t1, "STEER")),
+      Story.turnInterrupts(t1),
+      Story.call(Provider.startTurn, { threadId: t1, text: "STEER" }),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.runs(t1, ["cancelled"]),
+    );
+  });
+
   it.effect("queues instead of holding while a limit's reset is still ahead", () => {
     const [t1, child] = [Thread.ref("limit-ahead"), Thread.ref("limit-ahead-child")];
     const second = Thread.ref("limit-ahead-second");

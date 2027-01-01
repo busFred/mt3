@@ -3,7 +3,6 @@ import {
   CommandId,
   ThreadId,
   type ProviderThreadId,
-  type RunAttemptId,
   type RunId,
 } from "@t3tools/contracts/baseSchemas";
 import {
@@ -12,6 +11,7 @@ import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RestartCancelledBackgroundWork,
+  type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
@@ -193,6 +193,9 @@ const cancelledItem = (
         updatedAt: now,
       };
 
+/** An early try behind a usage limit: when it never started, its thread still waits for that limit. */
+const isLimitTry = (run: OrchestrationV2Run) => run.limitTryOfRunId !== undefined;
+
 export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const launches = yield* Effect.serviceOption(DelegateLaunches.DelegateLaunches);
@@ -219,51 +222,42 @@ export const make = Effect.gen(function* () {
   };
 
   /**
-   * A run is marked running before its provider accepts the prompt, so only a provider turn of
-   * one of its attempts proves the prompt arrived. Recovery treats the others as never started.
+   * A run is marked running before its provider accepts the prompt, so only a provider turn proves
+   * the prompt arrived (`agentHasTurn`). Recovery treats the others as never started. A steer that
+   * restarted the turn replaced one the agent had, so that run did start.
    */
   const rewindUnacceptedRuns = Effect.fn("ProviderRuntimeRecoveryService.rewindUnacceptedRuns")(
     function* (projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
-      const runIdByAttempt = new Map(
-        projection.runs.flatMap((run) =>
-          (run.status === "running" || (run.status === "starting" && run.startedAt !== null)) &&
-          run.activeAttemptId !== null
-            ? [[run.activeAttemptId, run.id] as const]
-            : [],
+      const steered = new Set(
+        projection.attempts.flatMap((attempt) =>
+          attempt.reason === "steering_restart" ? [attempt.id] : [],
         ),
       );
-      if (runIdByAttempt.size === 0) return projection;
-      const unaccepted = new Set(runIdByAttempt.values());
-      const accept = (turns: ReadonlyArray<{ readonly runAttemptId: RunAttemptId | null }>) => {
-        for (const turn of turns) {
-          const runId =
-            turn.runAttemptId === null ? undefined : runIdByAttempt.get(turn.runAttemptId);
-          if (runId !== undefined) unaccepted.delete(runId);
-        }
-      };
-      accept(projection.providerTurns);
-      if (unaccepted.size === 0) return projection;
-      for (const attempt of projection.attempts) {
-        if (unaccepted.has(attempt.runId)) runIdByAttempt.set(attempt.id, attempt.runId);
-      }
-      // The recovery projection omits ended provider turns, such as one a steer replaced.
-      accept(
-        (yield* projections
-          .getThreadRecords(projection.thread.id, ["providerTurns"], {
-            providerTurnAttemptIds: [...runIdByAttempt].flatMap(([attemptId, runId]) =>
-              unaccepted.has(runId) ? [attemptId] : [],
-            ),
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
-                  threadId: projection.thread.id,
-                  cause,
-                }),
-            ),
-          )).providerTurns,
+      const unproven = projection.runs.filter(
+        (run) =>
+          (run.status === "running" || (run.status === "starting" && run.startedAt !== null)) &&
+          run.activeAttemptId !== null &&
+          !steered.has(run.activeAttemptId) &&
+          !agentHasTurn(run, projection.providerTurns),
+      );
+      if (unproven.length === 0) return projection;
+      // The recovery projection omits ended provider turns.
+      const { providerTurns } = yield* projections
+        .getThreadRecords(projection.thread.id, ["providerTurns"], {
+          providerTurnAttemptIds: unproven.flatMap((run) => run.activeAttemptId ?? []),
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "read-projections",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        );
+      const unaccepted = new Set(
+        unproven.flatMap((run) => (agentHasTurn(run, providerTurns) ? [] : [run.id])),
       );
       return {
         ...projection,
@@ -276,15 +270,15 @@ export const make = Effect.gen(function* () {
 
   /**
    * A turn that joined several queued messages and never reached the agent goes back to the queue
-   * first, where its write parts it. What follows then sees only single messages. Returns whether
-   * it wrote.
+   * first, where its write parts it. What follows then sees only single messages. Returns the runs
+   * it put back.
    */
   const unjoinUnstartedTurns = Effect.fn("ProviderRuntimeRecoveryService.unjoinUnstartedTurns")(
     function* (projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
       const active = projection.runs.filter(
         (run) => run.status === "starting" || run.status === "running",
       );
-      if (active.length === 0) return false;
+      if (active.length === 0) return [];
       const threadId = projection.thread.id;
       const failed = Effect.mapError(
         (cause: unknown) =>
@@ -299,7 +293,7 @@ export const make = Effect.gen(function* () {
       const joined = active.filter(
         (run) => messages.get(run.userMessageId)?.joinedFrom !== undefined,
       );
-      if (joined.length === 0) return false;
+      if (joined.length === 0) return [];
       // The recovery projection omits ended provider turns.
       const { providerTurns } = yield* projections
         .getThreadRecords(threadId, ["providerTurns"], {
@@ -307,9 +301,8 @@ export const make = Effect.gen(function* () {
         })
         .pipe(failed);
       const now = yield* DateTime.now;
-      let wrote = false;
-      for (const run of joined) {
-        if (agentHasTurn(run, providerTurns)) continue;
+      const unstarted = joined.filter((run) => !agentHasTurn(run, providerTurns));
+      for (const run of unstarted) {
         const node = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
         const attempt = projection.attempts.find((row) => row.id === run.activeAttemptId);
         const base = {
@@ -354,9 +347,8 @@ export const make = Effect.gen(function* () {
             effects: [],
           })
           .pipe(failed);
-        wrote = true;
       }
-      return wrote;
+      return unstarted;
     },
   );
 
@@ -514,6 +506,7 @@ export const make = Effect.gen(function* () {
               projection.nodes.some((node) => node.id === request.nodeId && node.runId === run.id),
           ),
       );
+      const waitsForLimit = limited || unstartedRuns.some(isLimitTry);
       const queuedRuns = projection.runs.filter((run) => run.status === "queued");
       const pendingRuns = [...unstartedRuns, ...queuedRuns];
       const queuedMessages =
@@ -800,7 +793,7 @@ export const make = Effect.gen(function* () {
         }
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
         // Its queue starts only once the limit ends, not at boot, and nobody is there to resume it.
-        if (limited && unattendedMessageIds.has(run.userMessageId)) continue;
+        if (waitsForLimit && unattendedMessageIds.has(run.userMessageId)) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -1386,21 +1379,18 @@ export const make = Effect.gen(function* () {
     trigger: "startup" | "shutdown",
   ) {
     const now = yield* DateTime.now;
-    const readLimited = (only?: { readonly threadId: ThreadId }) =>
-      projections
-        .getLimitRecoveryCandidates({
-          ...only,
-          now,
-          autoResume: false,
-          snooze: false,
-          limitsAfter: DateTime.subtract(now, { milliseconds: MAX_OVERDUE_ARM_MS }),
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) => new ProviderRuntimeRecoveryError({ operation: "read-projections", cause }),
-          ),
-        );
-    const limited = yield* readLimited();
+    const limited = yield* projections
+      .getLimitRecoveryCandidates({
+        now,
+        autoResume: false,
+        snooze: false,
+        limitsAfter: DateTime.subtract(now, { milliseconds: MAX_OVERDUE_ARM_MS }),
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) => new ProviderRuntimeRecoveryError({ operation: "read-projections", cause }),
+        ),
+      );
     const limitedThreadIds = new Set(limited.map((thread) => thread.id));
     if (trigger === "startup" && Option.isSome(launches)) {
       // Check the current allowance before resending a parked child on this instance.
@@ -1446,11 +1436,8 @@ export const make = Effect.gen(function* () {
             ),
           );
           let projection = yield* read;
-          if (yield* unjoinUnstartedTurns(projection)) {
-            projection = yield* read;
-            // Without the early try that it was, the thread is back behind its limit.
-            if ((yield* readLimited({ threadId })).length > 0) limitedThreadIds.add(threadId);
-          }
+          const unjoined = yield* unjoinUnstartedTurns(projection);
+          if (unjoined.length > 0) projection = yield* read;
           const enabled =
             continueAfterRestart !== null &&
             resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
@@ -1460,7 +1447,7 @@ export const make = Effect.gen(function* () {
             trigger,
             enabled,
             stoppedThisPass,
-            limitedThreadIds.has(threadId),
+            limitedThreadIds.has(threadId) || unjoined.some(isLimitTry),
           );
           for (const session of projection.providerSessions) {
             if (session.status !== "stopped" && session.status !== "error") {
