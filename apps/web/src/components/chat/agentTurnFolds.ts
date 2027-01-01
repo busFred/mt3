@@ -1,5 +1,6 @@
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import { isRefusalText, showsWorkBeforeRefusal } from "@t3tools/shared/orchestrationV2ThreadError";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
 import type { ChatMessage } from "../../types";
@@ -78,6 +79,107 @@ function agentRuns(
     if (run.startedByOther || activeRunIds.has(runId)) runs.delete(runId);
   }
   return runs;
+}
+
+interface RefusedRun {
+  /** Where the refusal stands among the entries. */
+  readonly index: number;
+  readonly refusal: string;
+  readonly resetAt: string | null;
+}
+
+/** Whether an entry of a refused run is more than what woke the run and the refusal itself. */
+function isMoreThanRefusal(entry: TimelineEntry, index: number, run: RefusedRun): boolean {
+  if (entry.kind === "message") {
+    if (entry.message.role === "assistant") return !isRefusalText(entry.message.text, run.refusal);
+    const { attribution } = resolveUserMessagePresentation(entry.message);
+    return attribution === null || attribution === "guest";
+  }
+  const item =
+    entry.kind === "work"
+      ? entry.entry.projectedItem?.item
+      : entry.kind === "event"
+        ? entry.projectedItem.item
+        : undefined;
+  if (!item) return true;
+  // What woke the run is not its work, and neither is a helper of an earlier turn that ended after it.
+  if (item.type === "notification") return false;
+  if (item.type === "subagent" && index > run.index) return isOpenStatus(item.status);
+  return showsWorkBeforeRefusal(item, run.refusal);
+}
+
+/** The ended runs that a usage limit refused before they did any work, and that no person started. */
+function refusedRuns(
+  entries: ReadonlyArray<TimelineEntry>,
+  runningRunId: RunId | null,
+  latestRun: TimelineLatestRun | null,
+): ReadonlyMap<RunId, RefusedRun> {
+  const runs = new Map<RunId, RefusedRun>();
+  for (const [index, entry] of entries.entries()) {
+    const item = entry.kind === "work" ? entry.entry.projectedItem?.item : undefined;
+    if (
+      item?.type !== "error" ||
+      item.status !== "failed" ||
+      item.failure.class !== "usage_limit" ||
+      item.parentItemId !== null ||
+      item.runId === null
+    )
+      continue;
+    const { message: refusal, resetAt = null } = item.failure;
+    runs.set(item.runId, { index, refusal, resetAt });
+  }
+  if (runningRunId !== null) runs.delete(runningRunId);
+  if (latestRun && latestRun.status !== "failed") runs.delete(latestRun.runId);
+  if (runs.size < 2) return new Map();
+  for (const [index, entry] of entries.entries()) {
+    const runId = timelineEntryRunId(entry);
+    const run = runId === null ? undefined : runs.get(runId);
+    if (run && isMoreThanRefusal(entry, index, run)) runs.delete(runId!);
+  }
+  return runs;
+}
+
+/** The key that keeps the block of a refused run open, apart from the box of agents' turns in it. */
+export const refusedRunKey = (runId: RunId) => `limit:${runId}` as RunId;
+
+interface RefusedBlock {
+  readonly end: number;
+  readonly row: AgentTurnsRow;
+}
+
+/** Every stretch of two or more refused turns, by the index of its first row. */
+function refusedBlocks(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  refused: ReadonlyMap<RunId, RefusedRun>,
+  openRunIds: ReadonlySet<RunId>,
+): ReadonlyMap<number, RefusedBlock> {
+  const blocks = new Map<number, RefusedBlock>();
+  if (refused.size < 2) return blocks;
+  let runIds = new Set<RunId>();
+  let start = 0;
+  const end = (index: number) => {
+    const ids = [...runIds];
+    runIds = new Set();
+    if (ids.length < 2) return;
+    const expanded = ids.some((runId) => openRunIds.has(refusedRunKey(runId)));
+    const resetAt = ids.map((runId) => refused.get(runId)!.resetAt).findLast((at) => at !== null);
+    const box = boxRow(rows.slice(start, index), ids, ids.length, expanded);
+    blocks.set(start, {
+      end: index,
+      row: { ...box, id: `limit-${box.id}`, limit: { resetAt: resetAt ?? null } },
+    });
+  };
+  for (const [index, row] of rows.entries()) {
+    const runId = rowRunId(row);
+    if (runId && refused.has(runId)) {
+      if (runIds.size === 0) start = index;
+      runIds.add(runId);
+    } else {
+      end(index);
+    }
+  }
+  end(rows.length);
+  return blocks;
 }
 
 function rowRunId(row: MessagesTimelineRow): RunId | null | undefined {
@@ -174,14 +276,16 @@ function boxRow(
 /**
  * Puts every stretch of consecutive turns that only agents started into one box. The last answer
  * of a stretch stays in view, so a result the user has read is still there after the next message.
+ * Turns in a row that a usage limit refused go into one block, which holds such boxes once open.
  */
-export function foldAgentTurns(input: {
+export function foldTurns(input: {
   readonly rows: MessagesTimelineRow[];
   readonly timelineEntries: ReadonlyArray<TimelineEntry>;
   readonly latestRun: TimelineLatestRun | null;
   readonly runningRunId: RunId | null;
   readonly isWorking: boolean;
-  /** A box with one of these runs is open. */
+  readonly foldsAgentTurns: boolean;
+  /** A box with one of these runs is open, and a block with the `refusedRunKey` of one. */
   readonly openRunIds: ReadonlySet<RunId>;
 }): MessagesTimelineRow[] {
   const { rows, latestRun } = input;
@@ -189,8 +293,16 @@ export function foldAgentTurns(input: {
   if (input.runningRunId !== null) activeRunIds.add(input.runningRunId);
   if (latestRun && (input.isWorking || latestRun.status !== "completed"))
     activeRunIds.add(latestRun.runId);
-  const runs = agentRuns(input.timelineEntries, activeRunIds);
-  if (runs.size < 2) return rows;
+  const blocks = refusedBlocks(
+    rows,
+    refusedRuns(input.timelineEntries, input.runningRunId, latestRun),
+    input.openRunIds,
+  );
+  const agentsOwn: ReadonlyMap<RunId, AgentRun> = input.foldsAgentTurns
+    ? agentRuns(input.timelineEntries, activeRunIds)
+    : new Map();
+  const runs: ReadonlyMap<RunId, AgentRun> = agentsOwn.size < 2 ? new Map() : agentsOwn;
+  if (runs.size === 0 && blocks.size === 0) return rows;
 
   const result: MessagesTimelineRow[] = [];
   let changed = false;
@@ -254,7 +366,22 @@ export function foldAgentTurns(input: {
   };
 
   let previousRunId: RunId | null = null;
-  for (const row of rows) {
+  let blockEnd = 0;
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    if (index === blockEnd) flush();
+    const block = blocks.get(index);
+    if (block) {
+      flush();
+      changed = true;
+      result.push(block.row);
+      blockEnd = block.end;
+      if (!block.row.expanded) {
+        index = block.end - 1;
+        previousRunId = null;
+        continue;
+      }
+    }
     const own = rowRunId(row);
     // A row that names no run, such as a compaction, belongs to the turn it stands in.
     const runId: RunId | null = own === undefined ? previousRunId : own;

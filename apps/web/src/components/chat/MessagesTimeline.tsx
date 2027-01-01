@@ -78,7 +78,7 @@ import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { MAX_CHAT_COLUMNS } from "@t3tools/contracts/settings";
-import { foldAgentTurns, timelineEntryRunId, type AgentTurnsRow } from "./agentTurnFolds";
+import { foldTurns, refusedRunKey, timelineEntryRunId, type AgentTurnsRow } from "./agentTurnFolds";
 import { AgentTurnsTimelineRow } from "./AgentTurnsRow";
 import { estimateRowHeight } from "./timelineColumnLayout";
 import { useAtomValue } from "@effect/atom-react";
@@ -714,17 +714,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // Reading what opens above the end must not be cut off by the turn that still runs.
     if (!row.expanded) viewportRef.current?.navigate({ releasesFollow: true });
     preserveDisclosurePosition(row.id, true);
+    const keys = row.limit ? row.runIds.map(refusedRunKey) : row.runIds;
     setOpenAgentRunIds((existing) => {
-      if (!row.expanded) return new Set(existing).add(row.runIds[0]!);
+      if (!row.expanded) return new Set(existing).add(keys[0]!);
       const next = new Set(existing);
-      for (const runId of row.runIds) next.delete(runId);
+      for (const key of keys) next.delete(key);
       return next;
     });
   };
   const openAgentTurnsOf = (entry: TimelineEntry) => {
     const runId = timelineEntryRunId(entry);
-    if (runId === null || openAgentRunIds.has(runId)) return false;
-    setOpenAgentRunIds((existing) => new Set(existing).add(runId));
+    if (runId === null) return false;
+    const blockKey = refusedRunKey(runId);
+    if (openAgentRunIds.has(runId) && openAgentRunIds.has(blockKey)) return false;
+    setOpenAgentRunIds((existing) => new Set(existing).add(runId).add(blockKey));
     return true;
   };
 
@@ -897,16 +900,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
   ) {
     setRunFolds(runningFold.runIds.reduce(expandRunFold, paintedRunFolds));
   }
-  const shownRows = vscodeLayout
-    ? foldAgentTurns({
-        rows: rawRows,
-        timelineEntries,
-        latestRun,
-        runningRunId,
-        isWorking,
-        openRunIds: paintedOpenAgentRunIds,
-      })
-    : rawRows;
+  const shownRows = foldTurns({
+    rows: rawRows,
+    timelineEntries,
+    latestRun,
+    runningRunId,
+    isWorking,
+    foldsAgentTurns: vscodeLayout,
+    openRunIds: paintedOpenAgentRunIds,
+  });
   const rows = useStableRows(shownRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =

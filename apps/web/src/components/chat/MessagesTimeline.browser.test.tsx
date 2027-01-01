@@ -2021,6 +2021,59 @@ describe("MessagesTimeline agent messages", () => {
     await expect.element(page.getByText("Answer 3")).toBeInViewport();
   });
 
+  it("joins turns a usage limit refused into one line, which opens in place and for a pin in it", async () => {
+    setup();
+    const target = document.createElement("div");
+    document.body.append(target);
+    onTestFinished(() => target.remove());
+    const refused = (name: string) => {
+      const runId = RunId.make(`run-${name}`);
+      const failure = { class: "usage_limit", message: "Rate limit", resetAt: CREATED_AT };
+      const item = v2Item("error", { id: `limit-${name}`, runId, status: "failed", failure });
+      return [
+        message(`Ask ${name}`, { runId, createdBy: "agent", creationSource: "mcp" }, `ask-${name}`),
+        message(`API Error: 503 ${name}`, { runId, role: "assistant" }, `answer-${name}`),
+        work(`limit-${name}`, { runId, label: "", itemType: "error", projectedItem: item }),
+      ];
+    };
+    const typed = (name: string) =>
+      message(`Typed ${name}`, { runId: RunId.make(`run-${name}`), createdBy: "user" }, name);
+    const pin = {
+      messageId: MessageId.make("answer-3"),
+      isOwn: false,
+      preview: "The pin",
+      sentAt: CREATED_AT,
+    };
+    const props = { ...baseProps(), messageListTarget: target };
+    const timeline = (...names: ReadonlyArray<string>) => (
+      <MessagePinsCtx value={{ pins: [pin], setPin: () => {}, canPin: () => true }}>
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[typed("first"), ...names.flatMap(refused), typed("last")]}
+        />
+      </MessagePinsCtx>
+    );
+    await using screen = await renderElement(timeline("2", "3"));
+    await expect
+      .element(page.getByRole("button", { name: /^Usage limit reached · 2 turns\s*Retry after/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(screen.text()).not.toContain("API Error");
+    expect(screen.text()).toContain("Typed first");
+    expect(screen.text()).toContain("Typed last");
+
+    await screen.rerender(timeline("2", "3", "4"));
+    const block = page.getByRole("button", { name: /^Usage limit reached · 3 turns/ });
+    await block.click();
+    await expect.element(page.getByText("API Error: 503 2")).toBeVisible();
+    expect(screen.text()).toContain("API Error: 503 4");
+    await block.click();
+    await expect.element(page.getByText("API Error: 503 2")).not.toBeInTheDocument();
+
+    target.querySelector("button")!.click();
+    await page.getByText("The pin").click();
+    await expect.element(page.getByText("API Error: 503 3")).toBeInViewport();
+  });
+
   it("folds helpers' results that the app joined into one message", async () => {
     setup();
     const text =
