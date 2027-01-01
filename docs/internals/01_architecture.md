@@ -163,6 +163,8 @@ active attempt only. A refused try leaves its provider turn on an earlier attemp
 attempt" would take the refused try for the delivery of the next one. A steer that restarts the turn gives
 the run a new attempt and a new message, so the joined message is not asked about any more; the results in it
 count as delivered in the write of that steer.
+Startup recovery asks the same for every run a restart cut, joined or not. There a steered run counts as
+started, or its first message, which the agent had, would be forgotten with the steer.
 
 An agent's write to a queued message (`unlessEdited`) is refused inside the thread's lock while its edit
 is open. A person's save names the write it opened (`openedMessageUpdatedAt`), so of two edits of the same
