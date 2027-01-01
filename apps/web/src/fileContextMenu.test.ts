@@ -43,7 +43,7 @@ vi.mock(import("./remoteOpen"), async (original) => ({
 vi.mock("./remoteFolder", () => ({
   useRemoteFolder: () =>
     state.remoteOpen.state.mode === "remote-links" || state.handsOutFolders
-      ? { open: state.openRemoteFolder, missing: "Needs WinSCP" }
+      ? { open: state.openRemoteFolder, name: "File manager", missing: "Needs WinSCP" }
       : null,
 }));
 
