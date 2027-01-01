@@ -47,15 +47,18 @@ import {
   closeMissingChatTab,
   closeMissingToolTabs,
   closePaneTabByUser,
+  columnChatOf,
   doubleClickPaneTab,
   findChatWindow,
   focusPane,
+  focusShownTab,
   followPaneFocus,
   jumpToChatTab,
   openChatIn,
   openChatInWindow,
   openDraftToSide,
   openListTab,
+  openToolInChat,
   ownerChatKeys,
   paneIdInUse,
   paneTabThreadRef,
@@ -64,9 +67,11 @@ import {
   requestPaneFocus,
   showPaneTab,
   showTabInOtherWindow,
+  shownToolOf,
   showThreadChat,
   splitEmptyPane,
   takesSavedLayout,
+  updateChatPages,
   windowThread,
 } from "../chatPaneActions";
 import {
@@ -76,7 +81,9 @@ import {
   chatPaneGeometry,
   chatPanes,
   chatTabKey,
+  columnPlaces,
   columnSideChats,
+  columnTools,
   findChatPane,
   focusChatPane,
   focusedChatPane,
@@ -93,8 +100,9 @@ import {
   reconcilePromotedChatPanes,
   resizeChatPanes,
   resolvePromotedChatTarget,
+  showBesideChat,
   showsSingleChatPane,
-  readChatPages,
+  readTabPages,
   setWindowPaneLayout,
   windowPaneLayout,
   type ChatPane,
@@ -120,7 +128,8 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { hasNoThread, isListTabs, listLinkOf } from "../listTabs";
-import { shownSideChat, sideChatInUse } from "../pageColumn.logic";
+import { isColumnCover } from "../columnCover";
+import { isToolTab, setColumnBehind, shownSideChat, sideTabInUse } from "../pageColumn.logic";
 import { APP_DISPLAY_NAME } from "../branding";
 import { WorkspaceFrame } from "../workspaces/WorkspaceFrame";
 import { WorkspaceWindowContext } from "../workspaces/windows";
@@ -158,7 +167,7 @@ import { readEnvironmentScope } from "../state/session";
 import { useUnlistedThread } from "../state/unlistedThread";
 import { environmentThreadShells } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
-import { revealPaneWindow } from "../threadPopoutStore";
+import { paneWindowView, revealPaneWindow } from "../threadPopoutStore";
 import { resolveThreadRouteTarget, setRouterThread, type ThreadRouteTarget } from "../threadRoutes";
 import { ensurePierreIconSprite } from "../pierre-icons";
 import { startPaneWindows } from "../paneWindows";
@@ -441,8 +450,11 @@ function ChatPaneTabSwitcher({
 export function ChatTabStatusIcon({
   tab,
   name,
+  children,
 }: {
   tab: ThreadRouteTarget;
+  /** The icon, where it is not the one of its tab in a group. */
+  children?: ReactNode;
   /** For the hint of a tab that is only this icon. */
   name?: string | undefined;
 }) {
@@ -513,7 +525,7 @@ export function ChatTabStatusIcon({
       disabled={dot === null && name === undefined}
     >
       <SidebarDottedIcon dot={dot} className="size-3.5">
-        <PaneTabIcon tab={tab} />
+        {children ?? <PaneTabIcon tab={tab} />}
       </SidebarDottedIcon>
       {dot ? <span className="sr-only">{label}</span> : null}
     </SharedTooltipTrigger>
@@ -616,14 +628,16 @@ function ToolTabOwner({ tab }: { tab: ToolTab }) {
   return <>{project ? `${project.title} · ${chat}` : chat}</>;
 }
 
-function ToolPaneTab({
-  pane,
+/** What the tab of a tool is made of, in a group and beside its chat. While mounted, it can close. */
+export function useToolTabParts({
   tab,
-  lastChatThreadKey,
+  isPreview,
+  hintOwner,
 }: {
-  pane: ChatPane;
-  tab: ToolTab;
-  lastChatThreadKey: string | null;
+  readonly tab: ToolTab;
+  readonly isPreview: boolean;
+  /** Whether its hint says which chat it is of. */
+  readonly hintOwner: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -656,71 +670,95 @@ function ToolPaneTab({
     [close, closeNow, key, readTerminalLabels],
   );
   const [renaming, setRenaming] = useState(false);
-  const menuEntries = useToolTabMenuEntries(pane, tab, () => setRenaming(true));
+  const menuEntries = useToolTabMenuEntries(tab, () => setRenaming(true));
   const previews = useThreadPreviewState(threadRef);
   const pageId = surface ? previewTabIdOf(surface, previews.sessions) : null;
+  return {
+    title,
+    close,
+    menuEntries,
+    nameInput: renaming ? (
+      <DeviceTabNameInput
+        title={title}
+        onFinish={(name) => {
+          setRenaming(false);
+          useRightPanelStore
+            .getState()
+            .renameDevice(
+              threadRef,
+              tab.surfaceId,
+              name,
+              m(msg({ context: "a simulator or emulator" })`Device`),
+            );
+        }}
+      />
+    ) : null,
+    mark:
+      pageId === null ? null : (
+        <TabAudioButton
+          title={title}
+          audio={tabAudioState(previews.desktopByTabId[pageId] ?? null)}
+          runtimeTabId={previewRuntimeTabId(threadRef, previews.serverEpoch, pageId)}
+        />
+      ),
+    children: (
+      <>
+        <span className="relative inline-flex shrink-0">
+          <ToolTabIcon tab={tab} />
+          {unsaved.has(tab.surfaceId) ? (
+            <span
+              role="img"
+              aria-label={gt`Unsaved changes`}
+              className="absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
+            />
+          ) : null}
+        </span>
+        <SharedTooltipTrigger
+          render={<span className="flex min-w-0" />}
+          side="bottom"
+          label={
+            <div className="flex flex-col gap-0.5">
+              <span>{surface?.kind === "file" ? surface.relativePath : title}</span>
+              {hintOwner && !isListTabs(threadRef) ? (
+                <span className="text-muted-foreground">
+                  <ToolTabOwner tab={tab} />
+                </span>
+              ) : null}
+            </div>
+          }
+        >
+          <TabTitle isPreview={isPreview} title={title} />
+        </SharedTooltipTrigger>
+      </>
+    ),
+  };
+}
+
+function ToolPaneTab({
+  pane,
+  tab,
+  lastChatThreadKey,
+}: {
+  pane: ChatPane;
+  tab: ToolTab;
+  lastChatThreadKey: string | null;
+}) {
+  const gt = useGT();
+  const { close, menuEntries, ...parts } = useToolTabParts({
+    tab,
+    isPreview: pane.previewTabKey === chatTabKey(tab),
+    hintOwner: scopedThreadKey(tab.threadRef) !== lastChatThreadKey,
+  });
+  const windowId = paneWindowId(pane.id);
+  const readEntries = async () => [
+    // The page's own menu has this entry.
+    ...(columnChatOf(tab) && readToolSurface(tab)?.kind !== "update-page"
+      ? [{ label: gt`Back to its chat`, run: () => openToolInChat(tab, { windowId }) }]
+      : []),
+    ...(await menuEntries(pane.id)),
+  ];
   return (
-    <PaneTabFrame
-      pane={pane}
-      tab={tab}
-      title={title}
-      onClose={close}
-      menuEntries={menuEntries}
-      nameInput={
-        renaming ? (
-          <DeviceTabNameInput
-            title={title}
-            onFinish={(name) => {
-              setRenaming(false);
-              useRightPanelStore
-                .getState()
-                .renameDevice(
-                  threadRef,
-                  tab.surfaceId,
-                  name,
-                  m(msg({ context: "a simulator or emulator" })`Device`),
-                );
-            }}
-          />
-        ) : null
-      }
-      mark={
-        pageId === null ? null : (
-          <TabAudioButton
-            title={title}
-            audio={tabAudioState(previews.desktopByTabId[pageId] ?? null)}
-            runtimeTabId={previewRuntimeTabId(threadRef, previews.serverEpoch, pageId)}
-          />
-        )
-      }
-    >
-      <span className="relative inline-flex shrink-0">
-        <ToolTabIcon tab={tab} />
-        {unsaved.has(tab.surfaceId) ? (
-          <span
-            role="img"
-            aria-label={gt`Unsaved changes`}
-            className="absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
-          />
-        ) : null}
-      </span>
-      <SharedTooltipTrigger
-        render={<span className="flex min-w-0" />}
-        side="bottom"
-        label={
-          <div className="flex flex-col gap-0.5">
-            <span>{surface?.kind === "file" ? surface.relativePath : title}</span>
-            {scopedThreadKey(threadRef) === lastChatThreadKey || isListTabs(threadRef) ? null : (
-              <span className="text-muted-foreground">
-                <ToolTabOwner tab={tab} />
-              </span>
-            )}
-          </div>
-        }
-      >
-        <PaneTabTitle pane={pane} tab={tab} title={title} />
-      </SharedTooltipTrigger>
-    </PaneTabFrame>
+    <PaneTabFrame {...parts} pane={pane} tab={tab} onClose={close} menuEntries={readEntries} />
   );
 }
 
@@ -966,7 +1004,7 @@ function ToolArea({
   );
 }
 
-function ToolPaneBody({
+export function ToolPaneBody({
   tab,
   visible,
   focused,
@@ -1038,11 +1076,9 @@ function PaneGroup({
   const active = activeChatTab(pane);
   const visible = !background && (!singleGroup || focused);
   const pages = useChatPaneStore((state) =>
-    target?.kind === "server"
-      ? readChatPages(state, paneWindowId(pane.id), target.threadRef)
-      : null,
+    target === null ? null : (readTabPages(state, paneWindowId(pane.id), target)?.column ?? null),
   );
-  const isSideChatInUse = sideChatInUse(pages) !== null;
+  const isSideChatInUse = sideTabInUse(pages) !== null;
   const paletteComposer = useComposerHandleContext();
   const localComposer = useRef<ComposerHandleRef["current"]>(null);
   const focus = (pointerTarget?: HTMLElement) => {
@@ -1251,46 +1287,48 @@ function PaneGroup({
         onPointerDownCapture={(event) => focus(event.currentTarget)}
         onFocusCapture={() => focus()}
       >
-        {active?.kind === "tool" ? (
-          <BrowserSurfacePlaceContext value={`${style.left ?? 0} ${style.top ?? 0}`}>
+        <BrowserSurfacePlaceContext value={`${style.left ?? 0} ${style.top ?? 0}`}>
+          {active?.kind === "tool" ? (
             <ToolPaneBody tab={active} visible={visible} focused={focused && !background} />
-          </BrowserSurfacePlaceContext>
-        ) : target ? (
-          <ComposerHandleContext value={live ? (paletteComposer ?? localComposer) : localComposer}>
-            <ChatPaneSlots
-              value={{
-                focused: focused && !isSideChatInUse,
-                visible,
-                pages,
-                sideChat:
-                  shownSideChat(pages) === null
-                    ? null
-                    : {
-                        focused: focused && isSideChatInUse,
-                        live: isSideChatLive,
-                        background,
-                        composer: paletteComposer,
-                      },
-              }}
+          ) : target ? (
+            <ComposerHandleContext
+              value={live ? (paletteComposer ?? localComposer) : localComposer}
             >
-              <ThreadRouteView
-                target={target}
-                background={background}
-                unfocused={!live}
-                pane
-                {...(promotedDraftId === null ? {} : { promotedDraftId })}
+              <ChatPaneSlots
+                value={{
+                  focused: focused && !isSideChatInUse,
+                  visible,
+                  pages,
+                  sideChat:
+                    shownSideChat(pages) === null
+                      ? null
+                      : {
+                          focused: focused && isSideChatInUse,
+                          live: isSideChatLive,
+                          background,
+                          composer: paletteComposer,
+                        },
+                }}
+              >
+                <ThreadRouteView
+                  target={target}
+                  background={background}
+                  unfocused={!live}
+                  pane
+                  {...(promotedDraftId === null ? {} : { promotedDraftId })}
+                />
+              </ChatPaneSlots>
+            </ComposerHandleContext>
+          ) : (
+            <ToolArea label={gt`Empty group`} focusKey={`panel:group:${pane.id}`}>
+              <ToolLauncherBody
+                paneId={pane.id}
+                owner={owner}
+                open={focused && !background && !menuOpen}
               />
-            </ChatPaneSlots>
-          </ComposerHandleContext>
-        ) : (
-          <ToolArea label={gt`Empty group`} focusKey={`panel:group:${pane.id}`}>
-            <ToolLauncherBody
-              paneId={pane.id}
-              owner={owner}
-              open={focused && !background && !menuOpen}
-            />
-          </ToolArea>
-        )}
+            </ToolArea>
+          )}
+        </BrowserSurfacePlaceContext>
       </div>
       <div
         aria-hidden
@@ -1501,7 +1539,8 @@ export function ChatPaneHost({
     ) {
       updateChatPaneLayout(() => before);
     } else {
-      const tool = allPaneTabs(useChatPaneStore.getState()).find(
+      const layouts = useChatPaneStore.getState();
+      const tool = [...allPaneTabs(layouts), ...columnTools(layouts)].find(
         (tab) => tab.kind === "tool" && chatTabKey(tab) === focus,
       );
       const empty = chatPanes(before.root).find(
@@ -1520,7 +1559,9 @@ export function ChatPaneHost({
           : empty
             ? show(focusChatPane(before, empty.id))
             : tool
-              ? show(openPaneTab(before, tool, { paneId: null, mode: "route" }))
+              ? findChatPane(before, tool)
+                ? show(openPaneTab(before, tool, { paneId: null, mode: "route" }))
+                : (showBesideChat(show(before), tool, MAIN_PANE_WINDOW) ?? show(before))
               : openChatIn(show(before), routeTarget, "route", MAIN_PANE_WINDOW);
       });
       if (useChatPaneStore.getState().layout.focusedPaneId !== before.focusedPaneId)
@@ -1816,6 +1857,10 @@ function PaneGrid({
     const key = scopedThreadKey(threadRef);
     tabOwners.set(key, { threadRef, hasTools: tabOwners.get(key)?.hasTools === true });
   }
+  for (const { entry, tab, windowId: at } of columnPlaces(layouts)) {
+    if (at === windowId && isToolTab(entry))
+      tabOwners.set(scopedThreadKey(tab.threadRef), { threadRef: tab.threadRef, hasTools: true });
+  }
   const focusOwnerTool = usePaneToolCommands(owner, focusedPane, windowId);
   const runCommand = useStableCallback((action: PaneCommand) => {
     if (background || isCommandPaletteOpen(view) || !focusedPane) return false;
@@ -1827,8 +1872,7 @@ function PaneGrid({
         // The key that asked for a terminal's close must not answer the question.
         if (isTerminalCloseConfirmPending(view)) return true;
         const shownTab = activeChatTab(focusedPane);
-        if (shownTab?.kind === "server" && closeFocusedPage(view, windowId, shownTab.threadRef))
-          return true;
+        if (isChatTab(shownTab) && closeFocusedPage(view, windowId, shownTab)) return true;
         if (shownTab) closePaneTabByUser(router, focusedPane, shownTab);
         else if (panes.length > 1) void closeChatPane(router, focusedPane);
         return true;
@@ -1929,8 +1973,8 @@ function PaneGrid({
         ),
       ).some((slot) => slot.dataset.browserSurfaceSlot === page.dataset.previewViewport),
     );
-    const tab = pane && activeChatTab(pane);
-    if (!pane || pane === focusedPane || tab?.kind !== "tool") return;
+    const tab = pane && shownToolOf(useChatPaneStore.getState(), pane);
+    if (!pane || pane === focusedPane || !tab) return;
     const surface = readToolSurface(tab);
     // An agent's clicks in the page look the same, and must not move the user's focus.
     if (
@@ -2050,18 +2094,20 @@ type PaneCommand =
   | "togglePreview";
 
 /**
- * Closes the page beside a chat that has the keyboard, whose next tab then has it, or the side
- * chat in use there. A chat takes the keyboard by itself.
+ * Closes the tab beside a chat that has the keyboard, whose next tab then has it, or the side chat
+ * in use there. A chat takes the keyboard by itself.
  */
-function closeFocusedPage(view: Window, windowId: number, threadRef: ScopedThreadRef) {
-  const readColumn = () => readChatPages(useChatPaneStore.getState(), windowId, threadRef);
-  const pages = view.document.activeElement?.closest("[data-chat-pages]");
-  const column = readColumn();
-  if (!column || (!pages && sideChatInUse(column) === null)) return false;
-  closeColumnTabs(threadRef, windowId, [column.shownId]);
-  if (sideChatInUse(readColumn()) === null)
+function closeFocusedPage(view: Window, windowId: number, chat: ThreadRouteTarget) {
+  const readPages = () => readTabPages(useChatPaneStore.getState(), windowId, chat);
+  const strip = view.document.activeElement?.closest("[data-chat-pages]");
+  const pages = readPages();
+  if (!pages || (!strip && sideTabInUse(pages.column) === null)) return false;
+  // Over a chat, the strip stays while the chat shows.
+  if (pages.column.isBehind && isColumnCover(windowId, pages.threadRef)) return false;
+  closeColumnTabs(pages.threadRef, windowId, [pages.column.shownId]);
+  if (sideTabInUse(readPages()?.column ?? null) === null)
     view.requestAnimationFrame(() =>
-      pages?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+      strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
     );
   return true;
 }
@@ -2104,10 +2150,11 @@ function usePaneToolCommands(
     const store = useRightPanelStore.getState();
     const { surfaces, activeSurfaceId } = selectThreadRightPanelState(store.byThreadKey, owner);
     const active = activeChatTab(pane);
-    const focused =
-      active?.kind === "tool" ? surfaces.find((surface) => surface.id === active.surfaceId) : null;
+    const tool = shownToolOf(useChatPaneStore.getState(), pane);
+    const focused = tool ? surfaces.find((surface) => surface.id === tool.surfaceId) : null;
     if (kind === "last") {
-      if (focused) return showThreadChat(router, owner, windowId);
+      if (isChatTab(active) ? goBackToChat(active, windowId) : focused)
+        return showThreadChat(router, owner, windowId);
       const tools = surfaces.filter((surface) => surface.kind !== "thread");
       const last = tools.find((surface) => surface.id === activeSurfaceId) ?? tools[0];
       if (!last) return false;
@@ -2115,7 +2162,7 @@ function usePaneToolCommands(
       return true;
     }
     if (kind === "diff") {
-      if (focused?.kind === "diff") closePaneTabByUser(router, pane, active!);
+      if (focused?.kind === "diff") closePaneTabByUser(router, pane, tool!);
       else if (canShowDiff(owner)) store.open(owner, "diff");
       else return false;
       return true;
@@ -2143,6 +2190,19 @@ function usePaneToolCommands(
     else void addBrowserSurface({ threadRef: owner, openPreview });
     return true;
   };
+}
+
+/** Puts a chat in front of what covers it or has the keyboard beside it. False without either. */
+function goBackToChat(chat: ThreadRouteTarget, windowId: number) {
+  const pages = readTabPages(useChatPaneStore.getState(), windowId, chat);
+  const view = paneWindowView(windowId);
+  if (!pages || !view) return false;
+  const isCover = isColumnCover(windowId, pages.threadRef);
+  const hasFocus = view.document.activeElement?.closest("[data-chat-pages]") != null;
+  if (isCover ? pages.column.isBehind : !hasFocus) return false;
+  if (isCover) updateChatPages(pages.threadRef, windowId, (now) => setColumnBehind(now, true));
+  focusShownTab(windowId);
+  return true;
 }
 
 /** Whether a thread has changes to show: a repository, or a diff it has open already. */

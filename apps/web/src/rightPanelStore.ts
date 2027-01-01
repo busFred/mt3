@@ -455,6 +455,20 @@ export function isPreviewFileSurface(
   );
 }
 
+/**
+ * Whether a tool opens beside the chat of its session: not a terminal, another session or a list of
+ * all sessions. An update page has its own kind of tab there, as it needs no surface.
+ */
+export const opensBesideChat = ({ kind }: RightPanelSurface) =>
+  kind !== "terminal" &&
+  kind !== "thread" &&
+  kind !== "linked-thread" &&
+  kind !== "workflow-run" &&
+  kind !== "pull-request-list" &&
+  kind !== "issue-list" &&
+  kind !== "scheduled-task-list" &&
+  kind !== "update-page";
+
 /** Whether its tab makes way for the next preview: a file or an update page nobody kept yet. */
 export const isPreviewSurface = (surface: RightPanelSurface): boolean =>
   isPreviewFileSurface(surface) ||

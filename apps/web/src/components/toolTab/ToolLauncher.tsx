@@ -28,7 +28,7 @@ import {
   openSideChatInPane,
   setTerminalBarOpen,
 } from "../../chatPaneActions";
-import { chatTabKey, paneTabWindows, paneWindowId, type ToolTab } from "../../chatPaneLayout.logic";
+import { chatTabKey, findTabPlace, paneWindowId, type ToolTab } from "../../chatPaneLayout.logic";
 import { useChatPaneStore } from "../../chatPaneStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useDiffPanelStore } from "../../diffPanelStore";
@@ -337,7 +337,7 @@ export function ToolLauncherMenu({
       : surfaces
           .filter((surface) => surface.kind !== "thread")
           .map((surface): ToolTab => ({ kind: "tool", threadRef: owner, surfaceId: surface.id }))
-          .filter((tab) => paneTabWindows(layouts, tab).length === 0);
+          .filter((tab) => findTabPlace(layouts, tab, paneWindowId(paneId)) === undefined);
   const onKeyDownCapture = (event: KeyboardEvent) => {
     const action = surfaceShortcutActionForKey(actions, event.nativeEvent);
     if (!action) return;

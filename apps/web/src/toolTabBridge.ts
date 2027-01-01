@@ -13,11 +13,19 @@ import {
   type ClosedPaneTab,
   closePaneTab,
   closePaneTabs,
+  closeTools,
+  columnPlaces,
+  columnTools,
   findChatPane,
+  findColumnPlace,
   findPaneTabWindow,
+  findTabPlace,
   focusedChatPane,
+  isChatTab,
   keepLastChatPane,
   MAIN_PANE_WINDOW,
+  moveDraftColumn,
+  openBesideChat,
   openPaneTab,
   type PaneLayouts,
   paneTabInUse,
@@ -26,41 +34,63 @@ import {
   paneWindowSpace,
   pinChatTab,
   placeToolTab,
+  readChatPages,
   removeChatTab,
   replaceChatTab,
   rewriteChatThreadRef,
+  setChatPages,
   setWindowPaneLayout,
+  showBesideChat,
   showsSingleChatPane,
+  toolColumnTab,
   type ToolTab,
   windowPaneLayout,
+  withDraft,
 } from "./chatPaneLayout.logic";
 import {
   askedPaneId,
   chatPaneGridSize,
   chatPlaceKeys,
+  type ClosedColumnTool,
+  focusBesideChat,
   followPaneFocus,
   forgetClosedPlaces,
   openListTab,
   paneTabThreadRef,
   readToolSurface,
+  rememberClosedColumnTool,
   rememberClosedTab,
   requestPaneFocus,
   setChatPaneRouter,
+  shownToolOf,
 } from "./chatPaneActions";
 import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "./chatPaneStore";
+import { isColumnCover, useColumnCoverStore } from "./columnCover";
 import { panelSurfaceMiniPlayerSource } from "./components/preview/agentOpenedPreviews";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { getClientSettings } from "./hooks/useSettings";
 import { isEditableFocused } from "./lib/editableFocus";
+import { isPreviewFocused } from "./lib/previewFocus";
 import { listLinkOf } from "./listTabs";
 import { resolveStorage } from "./lib/storage";
 import { isTerminalFocused } from "./lib/terminalFocus";
+import {
+  addColumnTab,
+  closeColumnPage,
+  columnTabId,
+  isToolTab,
+  keepColumnPage,
+  type PageColumn,
+  replaceColumnTab,
+  sideTabInUse,
+} from "./pageColumn.logic";
 import { previewMiniPlayerSourceKey, usePreviewMiniPlayerStore } from "./previewMiniPlayerStore";
 import { setActivePreviewTab } from "./previewStateStore";
 import {
   isPreviewFileSurface,
   isPreviewSurface,
   ISSUES_PANEL_REF,
+  opensBesideChat,
   PULL_REQUESTS_PANEL_REF,
   type RightPanelSurface,
   selectThreadRightPanelState,
@@ -136,6 +166,17 @@ function requestedSurface({
   if (active.id !== before.activeSurfaceId) return active;
   const changed = after.surfaces.filter((surface) => !before.surfaces.includes(surface));
   return changed.length === 0 || changed.includes(active) ? active : null;
+}
+
+/** The surface an agent shows. Null when the store only fell back to it, which nobody asked for. */
+function revealedSurface({ before, after }: Pick<PanelChange, "before" | "after">) {
+  const active = after.surfaces.find((surface) => surface.id === after.activeSurfaceId);
+  if (!active || active.kind === "thread" || !after.isOpen) return null;
+  if (before.isOpen && active.id === before.activeSurfaceId) return null;
+  const fellBack =
+    before.activeSurfaceId !== null &&
+    !after.surfaces.some((surface) => surface.id === before.activeSurfaceId);
+  return fellBack && before.surfaces.some((surface) => surface.id === active.id) ? null : active;
 }
 
 export function followPanelChange(
@@ -270,21 +311,8 @@ export function followPanelChange(
       if (pane) next = removeChatTab(next, pane.id, chatTabKey(toolTab(hidden)));
     }
   } else {
-    const active = after.surfaces.find((surface) => surface.id === after.activeSurfaceId);
-    // When the active surface left, the store fell back to another one, which nobody revealed.
-    const fellBack =
-      before.activeSurfaceId !== null &&
-      !after.surfaces.some((surface) => surface.id === before.activeSurfaceId);
-    if (
-      active &&
-      active.kind !== "thread" &&
-      isHere(active.id) &&
-      after.isOpen &&
-      (!before.isOpen || active.id !== before.activeSurfaceId) &&
-      (!fellBack || added.includes(active))
-    ) {
-      reveal(active);
-    }
+    const revealed = revealedSurface(change);
+    if (revealed && isHere(revealed.id)) reveal(revealed);
   }
   for (const surface of added) {
     if (surface.id !== opened?.surfaceId) addBehind(surface);
@@ -295,10 +323,179 @@ export function followPanelChange(
 /** The windows as one thread's panel change leaves them. */
 interface PanelFollowedInWindows extends Omit<PanelFollowed, "layout"> {
   readonly layouts: PaneLayouts;
+  /** The tools that closed beside a chat. */
+  readonly closedBeside: ReadonlyArray<ClosedColumnTool>;
+}
+
+interface WindowsContext extends Omit<PaneContext, "isHere" | "chatElsewhere" | "size" | "typing"> {
+  readonly sizeOf: (windowId: number) => ChatPaneSize;
+  readonly isTyping: (windowId: number) => boolean;
+  readonly windowInUse: number;
+  /** Whether tools open beside their chat, as the setting says, or in groups. */
+  readonly besideChat: boolean;
+  /** Whether the user is in what stands beside a chat, or it covers that chat. */
+  readonly isColumnTaken: (windowId: number, chatRef: ScopedThreadRef) => boolean;
 }
 
 /**
- * Applies a panel change to every window. A surface stays in the window that has its tab, and one
+ * Applies a panel change to what stands beside chats. A tool stays there until it closes or moves,
+ * and one that takes its place comes there too. A new one joins the chat of its thread that is in
+ * front where it was asked for; without one, and for a click in a tool that has a tab of its own,
+ * the groups take it.
+ */
+function followPanelChangeInColumns(
+  current: PaneLayouts,
+  change: PanelChange,
+  /** The windows to look for the chat in, the one that asks first. */
+  places: ReadonlyArray<number>,
+  context: WindowsContext,
+): PanelFollowedInWindows {
+  const { threadRef, before, after, byUser, closing } = change;
+  const { windowInUse, askedPaneId } = context;
+  const threadKey = scopedThreadKey(threadRef);
+  const toolTab = ({ id }: RightPanelSurface): ToolTab => ({
+    kind: "tool",
+    threadRef,
+    surfaceId: id,
+  });
+  const isAdded = ({ id }: RightPanelSurface) => !before.surfaces.some((entry) => entry.id === id);
+  let layouts = current;
+  const closedBeside: ClosedColumnTool[] = [];
+  const behind: ToolTab[] = [];
+  const replaced: ToolTab[] = [];
+  let opened: ToolTab | null = null;
+  const update = (
+    windowId: number,
+    chatRef: ScopedThreadRef,
+    next: (column: PageColumn) => PageColumn | null,
+  ) => {
+    const column = readChatPages(layouts, windowId, chatRef);
+    if (column) layouts = setChatPages(layouts, windowId, chatRef, next(column));
+  };
+
+  const joining = after.surfaces.filter(isAdded);
+  for (const { windowId, chatRef, entry, id, tab } of columnPlaces(current)) {
+    if (!isToolTab(entry) || tab.kind !== "tool" || scopedThreadKey(tab.threadRef) !== threadKey)
+      continue;
+    const at = before.surfaces.findIndex((surface) => surface.id === tab.surfaceId);
+    const old = before.surfaces[at];
+    const now = after.surfaces.find((surface) => surface.id === tab.surfaceId);
+    if (now) {
+      if (old && isPreviewSurface(old) && !isPreviewSurface(now))
+        update(windowId, chatRef, (column) => keepColumnPage(column, id));
+      continue;
+    }
+    const successor = old
+      ? joining.findIndex((surface) =>
+          takesPlaceOf(old, surface, after.surfaces.indexOf(surface) === at),
+        )
+      : -1;
+    if (successor !== -1) {
+      const surface = joining.splice(successor, 1)[0]!;
+      const next = toolColumnTab(chatRef, toolTab(surface));
+      update(windowId, chatRef, (column) => {
+        const swapped = replaceColumnTab(column, id, next);
+        return isPreviewSurface(surface) ? swapped : keepColumnPage(swapped, columnTabId(next));
+      });
+      continue;
+    }
+    if (byUser && closing) {
+      const index = readChatPages(current, windowId, chatRef)!.pages.indexOf(entry);
+      closedBeside.push({ tab, windowId, chatRef, index });
+    }
+    update(windowId, chatRef, (column) => closeColumnPage(column, id));
+  }
+
+  const windowsFor = (surface: RightPanelSurface) =>
+    surface.kind === "preview" ? places.filter((id) => id === MAIN_PANE_WINDOW) : places;
+  const findChatInFront = (surface: RightPanelSurface) => {
+    if (!context.besideChat || !opensBesideChat(surface)) return undefined;
+    for (const windowId of windowsFor(surface)) {
+      const layout = windowPaneLayout(layouts, windowId);
+      const panes = chatPanes(layout.root).toSorted(
+        (a, b) => Number(b.id === layout.focusedPaneId) - Number(a.id === layout.focusedPaneId),
+      );
+      for (const pane of panes) {
+        const chat = activeChatTab(pane);
+        if (
+          (askedPaneId === null || pane.id === askedPaneId) &&
+          isChatTab(chat) &&
+          context.ownerChatKeys.has(chatTabKey(chat))
+        )
+          return { chat, threadRef: chat.kind === "draft" ? threadRef : chat.threadRef, windowId };
+      }
+    }
+    return undefined;
+  };
+  const isHere = (windowId: number) =>
+    paneWindowSpace(layouts, windowId) === paneWindowSpace(layouts, windowInUse);
+  const isInOwnTool = () => {
+    const pane = focusedChatPane(windowPaneLayout(layouts, windowInUse));
+    const tab = pane && activeChatTab(pane);
+    return (
+      askedPaneId === null && tab?.kind === "tool" && scopedThreadKey(tab.threadRef) === threadKey
+    );
+  };
+
+  const requested = byUser && !closing ? requestedSurface(change) : null;
+  const revealed = byUser ? null : revealedSurface(change);
+  if (requested) {
+    const tab = toolTab(requested);
+    const mode = isPreviewSurface(requested) ? "preview" : "pinned";
+    const place = findColumnPlace(layouts, tab, windowInUse);
+    const group = findPaneTabWindow(layouts, tab, windowInUse);
+    const chat =
+      (group === undefined || context.unseen(tab) || !isHere(group)) && !isInOwnTool()
+        ? findChatInFront(requested)
+        : undefined;
+    if (place && (isHere(place.windowId) || !chat)) {
+      layouts = showBesideChat(layouts, tab, place.windowId)!;
+      opened = tab;
+    } else if (chat) {
+      const tools = columnTools(layouts);
+      layouts = openBesideChat(layouts, chat, tab, chat.windowId, { mode });
+      const left = new Set(columnTools(layouts).map(chatTabKey));
+      replaced.push(...tools.filter((other) => !left.has(chatTabKey(other))));
+      opened = tab;
+    }
+  } else if (byUser && !closing && before.isOpen && !after.isOpen && before.activeSurfaceId) {
+    // Hiding the panel, as moving its browser into a floating preview does, puts the tab away.
+    const hidden: ToolTab = { kind: "tool", threadRef, surfaceId: before.activeSurfaceId };
+    const place = findColumnPlace(layouts, hidden, windowInUse);
+    if (place) update(place.windowId, place.chatRef, (column) => closeColumnPage(column, place.id));
+  }
+  for (const surface of after.surfaces) {
+    const isShown = surface.id === revealed?.id;
+    const tab = toolTab(surface);
+    if (surface.id === opened?.surfaceId || (!isShown && !isAdded(surface))) continue;
+    if (findPaneTabWindow(layouts, tab, windowInUse) !== undefined) continue;
+    const place = findColumnPlace(layouts, tab, windowInUse);
+    if (place && !isShown) continue;
+    const chat = place
+      ? { chat: place.chat, threadRef: place.chatRef, windowId: place.windowId }
+      : findChatInFront(surface);
+    if (!chat) continue;
+    const column = readChatPages(layouts, chat.windowId, chat.threadRef);
+    // A tab nobody asked to see does not take room from the chat.
+    if (!column && !isShown) continue;
+    const show = isShown && !context.isColumnTaken(chat.windowId, chat.threadRef);
+    const next = addColumnTab(column, toolColumnTab(chat.threadRef, tab), {
+      preview: isPreviewSurface(surface),
+      show,
+    });
+    layouts = setChatPages(
+      layouts,
+      chat.windowId,
+      chat.threadRef,
+      withDraft(next, chat.chat, chat.threadRef),
+    );
+    if (!place && !show) behind.push(tab);
+  }
+  return { layouts, closed: [], closedBeside, replaced, opened, behind };
+}
+
+/**
+ * Applies a panel change to every window, first to what stands beside chats. A surface stays in the window that has its tab, and one
  * that takes another's place goes to that tab's window. A new one opens where it was asked for:
  * the group whose menu asked, the focused tool of the same thread, then the chat's window, the one
  * in use first. Pages are always the main window's.
@@ -306,11 +503,7 @@ interface PanelFollowedInWindows extends Omit<PanelFollowed, "layout"> {
 export function followPanelChangeInWindows(
   current: PaneLayouts,
   change: PanelChange,
-  context: Omit<PaneContext, "isHere" | "chatElsewhere" | "size" | "typing"> & {
-    readonly sizeOf: (windowId: number) => ChatPaneSize;
-    readonly isTyping: (windowId: number) => boolean;
-    readonly windowInUse: number;
-  },
+  context: WindowsContext,
 ): PanelFollowedInWindows {
   const { threadRef, before, after, byUser } = change;
   let layouts = current;
@@ -346,7 +539,24 @@ export function followPanelChangeInWindows(
         : (chatWindow ??
           places.find(holdsChat) ??
           (workspace === null ? MAIN_PANE_WINDOW : windowInUse));
-  const requested = byUser && !change.closing ? requestedSurface(change) : null;
+  const beside = followPanelChangeInColumns(
+    layouts,
+    change,
+    [
+      ...(asked === undefined ? [] : [asked]),
+      ...(places.includes(windowInUse) ? [windowInUse] : []),
+      ...places,
+    ],
+    context,
+  );
+  layouts = beside.layouts;
+  const isBeside = new Set(
+    columnTools(layouts).flatMap((tab) =>
+      scopedThreadKey(tab.threadRef) === threadKey ? [tab.surfaceId] : [],
+    ),
+  );
+  const requested =
+    byUser && !change.closing && beside.opened === null ? requestedSurface(change) : null;
   const from = requested && windowOf(requested.id);
   // A workspace and the main window can show the same chat, so a tool goes to the one that asks.
   if (
@@ -379,7 +589,7 @@ export function followPanelChangeInWindows(
         askedPaneId: asked === id ? context.askedPaneId : null,
         size: context.sizeOf(id),
         typing: context.isTyping(id),
-        isHere: (surfaceId) => homes.get(surfaceId) === id,
+        isHere: (surfaceId) => !isBeside.has(surfaceId) && homes.get(surfaceId) === id,
         chatElsewhere: chatWindow !== undefined && chatWindow !== id,
       });
       return {
@@ -392,9 +602,10 @@ export function followPanelChangeInWindows(
         closed: [...all.closed, ...result.closed],
         behind: [...all.behind, ...result.behind],
         opened: all.opened ?? result.opened,
+        closedBeside: all.closedBeside,
       };
     },
-    { layouts, replaced: [], closed: [], opened: null, behind: [] },
+    { ...beside, layouts },
   );
 }
 
@@ -433,15 +644,16 @@ export function placeSavedPanel(
     : openPaneTab(next, toolTab(active), { paneId, mode: "route", reveal: "activate" });
 }
 
-/** The tool tabs on screen, the focused group's first. */
-function shownToolTabs(layout: ChatPaneLayout, size: ChatPaneSize): ToolTab[] {
+/** The tools on screen in a window, the focused group's first. */
+function shownToolTabs(layouts: PaneLayouts, windowId: number): ToolTab[] {
+  const layout = windowPaneLayout(layouts, windowId);
   const focused = focusedChatPane(layout);
-  const others = showsSingleChatPane(layout, size)
+  const others = showsSingleChatPane(layout, chatPaneGridSize(windowId))
     ? []
     : chatPanes(layout.root).filter((pane) => pane !== focused);
-  return (focused ? [focused, ...others] : others)
-    .map(activeChatTab)
-    .filter((tab): tab is ToolTab => tab?.kind === "tool");
+  return (focused ? [focused, ...others] : others).flatMap(
+    (pane) => shownToolOf(layouts, pane) ?? [],
+  );
 }
 
 /** A thread's panel as its tabs on screen (`shownIds`, the focused one first) make it. */
@@ -535,14 +747,11 @@ export function writeShownTabs() {
   if (layouts.layout.root === null || !savedPanelPlaced()) return;
   const inUse = paneWindowInUse();
   const ids = [inUse, ...paneWindowIds(layouts).filter((id) => id !== inUse)];
-  const shown = ids.flatMap((id) =>
-    shownToolTabs(windowPaneLayout(layouts, id), chatPaneGridSize(id)),
-  );
+  const shown = ids.flatMap((id) => shownToolTabs(layouts, id));
   for (const tab of shown) unseenTabs.delete(chatTabKey(tab));
   const pane = focusedChatPane(windowPaneLayout(layouts, inUse));
-  const active = pane && activeChatTab(pane);
-  const focused = active?.kind === "tool" ? active : null;
-  const withTabs = new Set<string>();
+  const focused = pane ? shownToolOf(layouts, pane) : null;
+  const withTabs = new Set(columnTools(layouts).map((tab) => scopedThreadKey(tab.threadRef)));
   const affected = new Set(threadsWithTabs);
   for (const group of ids.flatMap((id) => chatPanes(windowPaneLayout(layouts, id).root))) {
     for (const tab of group.tabs) {
@@ -598,6 +807,20 @@ export function writeShownTabs() {
   }
 }
 
+/** Whether an agent's tab would cover what the user is in: the column, or the one over its chat. */
+function isColumnTaken(layouts: PaneLayouts, windowId: number, chatRef: ScopedThreadRef) {
+  const column = readChatPages(layouts, windowId, chatRef);
+  const doc = paneWindowView(windowId)?.document;
+  const shownFor = doc?.activeElement?.closest<HTMLElement>("[data-chat-pages]")?.dataset.chatPages;
+  return (
+    column !== null &&
+    (sideTabInUse(column) !== null ||
+      (!column.isBehind && isColumnCover(windowId, chatRef)) ||
+      shownFor === scopedThreadKey(chatRef) ||
+      (doc !== undefined && isPreviewFocused(doc)))
+  );
+}
+
 type PanelStore = ReturnType<typeof useRightPanelStore.getState>;
 
 function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore) {
@@ -636,6 +859,8 @@ function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore
         isTyping,
         windowInUse,
         askedPaneId: askedPaneId(key),
+        besideChat: getClientSettings().updatePageClick === "chat",
+        isColumnTaken: (windowId, chatRef) => isColumnTaken(next, windowId, chatRef),
         unseen: (tab) => unseenTabs.has(chatTabKey(tab)),
         ownerChatKeys: chatPlaceKeys(threadRef),
         holdsFiles,
@@ -645,10 +870,11 @@ function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore
     replaced.push(...result.replaced);
     for (const tab of result.behind) unseenTabs.add(chatTabKey(tab));
     for (const closed of result.closed) rememberClosedTab(closed);
+    for (const closed of result.closedBeside) rememberClosedColumnTool(closed);
     closedByUser ||= result.closed.length > 0;
     if (result.opened) {
       opened = result.opened;
-      const windowId = findPaneTabWindow(next, opened, windowInUse)!;
+      const windowId = findTabPlace(next, opened, windowInUse)!;
       const layout = windowPaneLayout(next, windowId);
       if (
         chatPanes(layout.root).length > 1 &&
@@ -664,16 +890,18 @@ function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore
   const settled = useChatPaneStore.getState();
   const focusOf = (value: PaneLayouts, windowId: number) => {
     const pane = focusedChatPane(windowPaneLayout(value, windowId));
-    return `${String(pane?.id)}:${String(pane?.activeTabKey)}`;
+    const tab = pane && paneTabInUse(value, pane);
+    return `${String(pane?.id)}:${tab ? chatTabKey(tab) : ""}`;
   };
-  const openedIn = opened && findPaneTabWindow(settled, opened, windowInUse);
+  const openedIn = opened && findTabPlace(settled, opened, windowInUse);
   const mainMoved = focusOf(settled, MAIN_PANE_WINDOW) !== focusOf(layouts, MAIN_PANE_WINDOW);
   if (openedIn === MAIN_PANE_WINDOW || mainMoved)
     void followPaneFocus(router, { replace: openedIn !== MAIN_PANE_WINDOW });
   if (opened !== null) {
     const windowId = openedIn ?? MAIN_PANE_WINDOW;
     revealPaneWindow(windowId);
-    requestPaneFocus(windowId);
+    if (findPaneTabWindow(settled, opened, windowId) === undefined) focusBesideChat(windowId);
+    else requestPaneFocus(windowId);
     return;
   }
   for (const windowId of paneWindowIds(settled)) {
@@ -685,9 +913,11 @@ function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore
 /** Drops tabs whose surface is gone, as after using another layout or another window. */
 function dropMissingTools() {
   updatePaneLayouts((layouts) =>
-    closePaneTabs(
+    closeTools(
       layouts,
-      allPaneTabs(layouts).filter((tab) => tab.kind === "tool" && readToolSurface(tab) === null),
+      [...allPaneTabs(layouts), ...columnTools(layouts)].filter(
+        (tab): tab is ToolTab => tab.kind === "tool" && readToolSurface(tab) === null,
+      ),
     ),
   );
 }
@@ -735,8 +965,13 @@ function followMovedDrafts() {
       );
       return { ...panels, [toKey]: { ...panel, surfaces } };
     });
-    for (const id of paneWindowIds(useChatPaneStore.getState()))
-      updateChatPaneLayout((layout) => rewriteChatThreadRef(layout, from, to), id);
+    updatePaneLayouts((layouts) =>
+      paneWindowIds(layouts).reduce(
+        (all, id) =>
+          setWindowPaneLayout(all, id, rewriteChatThreadRef(windowPaneLayout(all, id), from, to)),
+        moveDraftColumn(layouts, from, to),
+      ),
+    );
     dropMissingTools();
   }
 }
@@ -762,10 +997,15 @@ export function installChatPaneNavigation(router: AnyRouter) {
         for (const { id } of previous.windows) if (!ids.includes(id)) forgetClosedPlaces(id);
       }
       if (
-        (state.layout !== previous.layout || state.windows !== previous.windows) &&
+        (state.layout !== previous.layout ||
+          state.windows !== previous.windows ||
+          state.pageColumns !== previous.pageColumns) &&
         editorLayoutOn()
       )
         writeShownTabs();
+    }),
+    useColumnCoverStore.subscribe(() => {
+      if (editorLayoutOn()) writeShownTabs();
     }),
     useComposerDraftStore.subscribe((state, previous) => {
       if (state.draftThreadsByThreadKey !== previous.draftThreadsByThreadKey && editorLayoutOn())

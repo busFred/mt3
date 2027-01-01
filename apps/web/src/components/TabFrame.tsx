@@ -37,11 +37,12 @@ export function TabFrame({
   title: string;
   selected: boolean;
   onShow: () => void;
-  onDoubleClick: () => void;
-  onClose: () => void;
-  onMenu: (event: ReactMouseEvent) => void;
+  onDoubleClick?: () => void;
+  /** Without one it cannot be closed. */
+  onClose?: (() => void) | undefined;
+  onMenu?: ((event: ReactMouseEvent) => void) | undefined;
   /** Starts the drag of the tab. */
-  onPointerDown: (event: PointerEvent) => void;
+  onPointerDown?: (event: PointerEvent) => void;
   needsYou?: string | undefined;
   /** Takes the place of the button while the user renames the tab. */
   nameInput?: ReactNode;
@@ -62,7 +63,7 @@ export function TabFrame({
       onMouseDown={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onMouseUp={(event) => preventMiddleButtonDefault(event.nativeEvent)}
       onAuxClick={(event) => {
-        if (event.button === 1) onClose();
+        if (event.button === 1) onClose?.();
       }}
       onPointerDownCapture={({ button, ctrlKey, pointerType }) => {
         menuPressed.current = button === 2 || ctrlKey || pointerType !== "mouse";
@@ -71,7 +72,7 @@ export function TabFrame({
         // Windows sends the menu of a right-click on the title bar to the tab that has the focus.
         const isMeant = menuPressed.current || isMenuFromOpenKey(event.nativeEvent);
         menuPressed.current = false;
-        if (!isMeant) return event.preventDefault();
+        if (!isMeant || !onMenu) return event.preventDefault();
         if (nameInput === null) onMenu(event);
       }}
       className={cn(
@@ -91,31 +92,33 @@ export function TabFrame({
           onClick={onShow}
           onDoubleClick={onDoubleClick}
           onKeyDown={openContextMenuFromKeyboard}
-          onPointerDown={(event) => onPointerDown(event.nativeEvent)}
+          onPointerDown={(event) => onPointerDown?.(event.nativeEvent)}
           className="flex h-7 min-w-0 cursor-pointer select-none items-center gap-1.5 rounded-t-md px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
         >
           {children}
         </button>
       )}
       {mark}
-      <span
-        className={cn(
-          "flex shrink-0",
-          closeClassName,
-          !selected &&
-            "pointer-fine:opacity-0 group-hover/chat-tab:opacity-100 group-focus-within/chat-tab:opacity-100",
-        )}
-      >
-        <Button
-          size="icon-micro"
-          variant="ghost-muted"
-          aria-label={gt`Close ${{ title }}`}
-          onKeyDown={openContextMenuFromKeyboard}
-          onClick={onClose}
+      {onClose ? (
+        <span
+          className={cn(
+            "flex shrink-0",
+            closeClassName,
+            !selected &&
+              "pointer-fine:opacity-0 group-hover/chat-tab:opacity-100 group-focus-within/chat-tab:opacity-100",
+          )}
         >
-          <XIcon />
-        </Button>
-      </span>
+          <Button
+            size="icon-micro"
+            variant="ghost-muted"
+            aria-label={gt`Close ${{ title }}`}
+            onKeyDown={openContextMenuFromKeyboard}
+            onClick={onClose}
+          >
+            <XIcon />
+          </Button>
+        </span>
+      ) : null}
     </div>
   );
 }

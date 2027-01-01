@@ -2,26 +2,30 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, Var } from "gt-react";
-import { ExternalLinkIcon, FileChartColumnIcon, XIcon } from "lucide-react";
+import { ExternalLinkIcon, FileChartColumnIcon, MessageSquareIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type CSSProperties,
   type MouseEvent,
   use,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 
 import {
   closeColumnTabs,
-  openSideChatInTab,
+  focusShownTab,
+  keepChatPaneTab,
+  openInOwnTab,
   openUpdatePage,
   putColumnBehind,
   releaseSideChat,
   updateChatPages,
-  updatePageTab,
 } from "~/chatPaneActions";
+import { columnPaneTab, isChatTab, type ToolTab } from "~/chatPaneLayout.logic";
+import { markColumnCover } from "~/columnCover";
 import { ComposerHandleContext, type ComposerHandleRef } from "~/composerHandleContext";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { scrollStripByWheel } from "~/lib/stripWheel";
@@ -33,7 +37,9 @@ import {
   isPageTab,
   keepColumnPage,
   type PageColumn,
+  setColumnBehind,
   showColumnTab,
+  shownSideTab,
   sideChatTabId,
   unusedHalf,
 } from "~/pageColumn.logic";
@@ -41,7 +47,8 @@ import { useQuietThreadShell } from "~/state/entities";
 import { sessionUpdateRowsAtom } from "~/state/sessionUpdates";
 import { textDirection } from "~/textDirection";
 import { paneWindowIdOf } from "~/threadPopoutStore";
-import { ChatTabStatusIcon } from "../ChatPaneHost";
+import type { ThreadRouteTarget } from "~/threadRoutes";
+import { ChatTabStatusIcon, ToolPaneBody, useToolTabParts } from "../ChatPaneHost";
 import { ChatPaneSlots } from "../ChatPaneTitleBar";
 import { startColumnPageDrag } from "../chat/threadContextDrag";
 import { UnusedHalfLayer } from "../chat/UnusedHalfLayer";
@@ -166,12 +173,48 @@ function SideChatView({
   );
 }
 
+/** The tab of a tool, which has all that its tab in a group has. */
+function ToolColumnTab({
+  chatRef,
+  tab,
+  isPreview,
+  onMenu,
+  onKeep,
+  ...props
+}: {
+  readonly chatRef: ScopedThreadRef;
+  readonly tab: ToolTab;
+  readonly isPreview: boolean;
+  readonly onMenu: (
+    event: MouseEvent,
+    tool: Parameters<ReturnType<typeof useColumnPageMenu>>[2],
+  ) => void;
+  readonly onKeep: () => void;
+} & Pick<ComponentProps<typeof TabFrame>, "selected" | "onShow">) {
+  const { close, menuEntries, ...parts } = useToolTabParts({
+    tab,
+    isPreview,
+    hintOwner: tab.threadRef.threadId !== chatRef.threadId,
+  });
+  return (
+    <TabFrame
+      {...props}
+      {...parts}
+      onClose={close}
+      onDoubleClick={onKeep}
+      onMenu={(event) => onMenu(event, { tab, menuEntries })}
+      onPointerDown={(event) => startColumnPageDrag(event, tab, parts.title)}
+    />
+  );
+}
+
 /**
- * The update pages and side chats beside a chat, or over it where both have no room, with a tab
- * for each.
+ * What stands beside a chat, with a tab for each. Where both have no room it lies over the chat,
+ * and a first tab shows that chat again, below the same strip.
  */
 export function ChatPages({
   threadRef,
+  chat,
   pages: column,
   cwd,
   visible,
@@ -179,6 +222,8 @@ export function ChatPages({
   style,
 }: {
   readonly threadRef: ScopedThreadRef;
+  /** The chat as a tab, which before its first message is its draft. */
+  readonly chat: ThreadRouteTarget;
   readonly pages: PageColumn;
   readonly cwd: string | undefined;
   readonly visible: boolean;
@@ -187,40 +232,61 @@ export function ChatPages({
 }) {
   const gt = useGT();
   const windowId = paneWindowIdOf(useOwnerWindow());
+  const { environmentId, threadId } = threadRef;
   const threadKey = scopedThreadKey(threadRef);
+  const isFocused = use(ChatPaneSlots)?.focused === true;
   const rows = useAtomValue(sessionUpdateRowsAtom(threadKey));
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const openMenu = useColumnPageMenu(threadRef, column, setRenamingId);
-  const tabs = column.pages.map((tab) => {
-    const id = columnTabId(tab);
-    if (!isPageTab(tab)) return { id, sideChatRef: { ...threadRef, threadId: tab.sideChat } };
-    const row = rows.find((entry) => entry.id === tab.id);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows that the chat has no room, and the code that opens tabs for an agent asks for it
+  useLayoutEffect(
+    () => (isCover ? markColumnCover(windowId, { environmentId, threadId }) : undefined),
+    [isCover, windowId, environmentId, threadId],
+  );
+  const tabs = column.pages.map((entry) => {
+    const id = columnTabId(entry);
+    const tab = columnPaneTab(threadRef, entry);
+    if (!isPageTab(entry)) return { id, tab, page: null };
+    const row = rows.find((other) => other.id === entry.id);
     const name =
-      (row?.name ?? tab.name) || gt({ context: "name of an update page not read yet" })`Update`;
-    return { id, sideChatRef: null, page: { id: tab.id, name }, mark: row?.mark };
+      (row?.name ?? entry.name) || gt({ context: "name of an update page not read yet" })`Update`;
+    return { id, tab, page: { id: entry.id, name, mark: row?.mark } };
   });
+  const isChatShown = isCover && column.isBehind === true;
   const shown = tabs.find(({ id }) => id === column.shownId)!;
+  const isSide = shownSideTab(column) !== null;
+  const takeUse = () => putColumnBehind(threadRef, windowId, false);
   const update = (change: (column: PageColumn) => PageColumn | null) =>
     updateChatPages(threadRef, windowId, change);
   const show = (id: string) => update((now) => showColumnTab(now, id));
-  const close = (id: string) => closeColumnTabs(threadRef, windowId, [id]);
+  const showChat = () => update((now) => setColumnBehind(now, true));
+  const places = [
+    ...(isCover ? [showChat] : []),
+    ...tabs.map(
+      ({ id }) =>
+        () =>
+          show(id),
+    ),
+  ];
   return (
     <div
-      {...workspaceAreaProps("panel", 4, gt`Updates and side chats beside the chat`)}
-      data-workspace-focus-key={`panel:pages:${threadKey}`}
-      data-chat-pages=""
+      data-chat-pages={threadKey}
+      data-chat-pages-strip={isChatShown ? "" : undefined}
       style={style}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col bg-background outline-none",
-        isCover ? "absolute inset-0 z-30" : "relative shrink-0 border-s border-border",
+        "flex min-h-0 min-w-0 flex-col bg-background",
+        isChatShown
+          ? "absolute inset-x-0 top-0 z-30"
+          : isCover
+            ? "absolute inset-0 z-30"
+            : "relative shrink-0 border-s border-border",
       )}
     >
       <div
         data-chat-pane-tab-bar=""
         // The close key acts on the shown tab from here, so the side chat's other keys do too.
         onFocusCapture={({ target, currentTarget }) => {
-          if (!shown.sideChatRef || column.isBehind !== true || !target.matches(":focus-visible"))
-            return;
+          if (isCover || !isSide || !column.isBehind || !target.matches(":focus-visible")) return;
           preserveFocusOnPanePointer(currentTarget.closest<HTMLElement>("[data-chat-pages]")!);
           putColumnBehind(threadRef, windowId, false);
         }}
@@ -232,46 +298,73 @@ export function ChatPages({
           className="flex min-w-0 gap-0.5 self-end overflow-x-auto [scrollbar-width:none]"
         >
           <TabList
-            label={gt`Open updates and side chats`}
-            count={tabs.length}
-            selected={tabs.indexOf(shown)}
-            onShow={(index) => show(tabs[index]!.id)}
+            label={gt`Tabs of this chat`}
+            count={places.length}
+            selected={isChatShown ? 0 : tabs.indexOf(shown) + (isCover ? 1 : 0)}
+            onShow={(index) => places[index]!()}
           >
-            {tabs.map((tab) => {
-              const { id } = tab;
+            {isCover ? (
+              <TabFrame
+                title={gt`Chat`}
+                selected={isChatShown}
+                onShow={() => {
+                  showChat();
+                  focusShownTab(windowId);
+                }}
+              >
+                <ChatTabStatusIcon tab={chat}>
+                  <MessageSquareIcon aria-hidden className="size-3.5" />
+                </ChatTabStatusIcon>
+                <TabTitle isPreview={false} title={gt`Chat`} />
+              </TabFrame>
+            ) : null}
+            {tabs.map(({ id, tab, page }) => {
               const common = {
-                selected: id === column.shownId,
+                selected: !isChatShown && id === column.shownId,
                 onShow: () => show(id),
-                onClose: () => close(id),
+                onClose: () => closeColumnTabs(threadRef, windowId, [id]),
                 onMenu: (event: MouseEvent) => void openMenu(event, id),
               };
-              if (tab.sideChatRef)
+              const isPreview = column.previewId === id;
+              const keep = () => update((now) => keepColumnPage(now, id));
+              if (isChatTab(tab))
                 return (
                   <SideChatTab
                     key={id}
                     {...common}
                     chatRef={threadRef}
-                    threadRef={tab.sideChatRef}
-                    isPreview={column.previewId === id}
+                    threadRef={tab.threadRef}
+                    isPreview={isPreview}
                     isRenaming={renamingId === id}
                     onRename={(isRenaming) => setRenamingId(isRenaming ? id : null)}
                   />
                 );
-              const { name } = tab.page;
+              if (page === null)
+                return (
+                  <ToolColumnTab
+                    key={id}
+                    selected={common.selected}
+                    onShow={common.onShow}
+                    chatRef={threadRef}
+                    tab={tab}
+                    isPreview={isPreview}
+                    onMenu={(event, tool) => void openMenu(event, id, tool)}
+                    onKeep={() => keepChatPaneTab(tab)}
+                  />
+                );
+              const { name, mark } = page;
               return (
                 <TabFrame
                   key={id}
                   {...common}
                   title={name}
-                  onDoubleClick={() => update((now) => keepColumnPage(now, id))}
-                  onPointerDown={(event) =>
-                    startColumnPageDrag(event, updatePageTab(threadRef, id), name)
-                  }
-                  mark={tab.mark ? <UpdateMark mark={tab.mark} /> : null}
+                  onDoubleClick={keep}
+                  onPointerDown={(event) => startColumnPageDrag(event, tab, name)}
+                  mark={mark ? <UpdateMark mark={mark} /> : null}
                 >
                   <FileChartColumnIcon aria-hidden className="size-4 shrink-0" />
                   <span dir={textDirection(name)} className="flex min-w-0">
-                    <TabTitle isPreview={column.previewId === id} title={name} />
+                    <TabTitle isPreview={isPreview} title={name} />
                   </span>
                 </TabFrame>
               );
@@ -279,25 +372,27 @@ export function ChatPages({
           </TabList>
         </div>
         <span aria-hidden className="flex-1" />
-        <SharedTooltipTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              className="shrink-0"
-              aria-label={gt`Open in new tab`}
-              onClick={() =>
-                shown.sideChatRef
-                  ? openSideChatInTab(shown.sideChatRef, windowId)
-                  : openUpdatePage(threadRef, shown.page, "kept", windowId, "tab")
-              }
-            />
-          }
-          label={gt`Open in new tab`}
-          side="bottom"
-        >
-          <ExternalLinkIcon />
-        </SharedTooltipTrigger>
+        {isChatShown ? null : (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="shrink-0"
+                aria-label={gt`Open in new tab`}
+                onClick={() =>
+                  shown.page
+                    ? openUpdatePage(threadRef, shown.page, "kept", windowId, "tab")
+                    : openInOwnTab(shown.tab, windowId)
+                }
+              />
+            }
+            label={gt`Open in new tab`}
+            side="bottom"
+          >
+            <ExternalLinkIcon />
+          </SharedTooltipTrigger>
+        )}
         <SharedTooltipTrigger
           render={
             <Button
@@ -320,25 +415,40 @@ export function ChatPages({
           <XIcon />
         </SharedTooltipTrigger>
       </div>
-      {shown.sideChatRef ? (
-        <SideChatView key={shown.id} chatRef={threadRef} threadRef={shown.sideChatRef} />
+      {isChatShown ? null : isChatTab(shown.tab) ? (
+        <SideChatView key={shown.id} chatRef={threadRef} threadRef={shown.tab.threadRef} />
+      ) : shown.page ? (
+        <div
+          {...workspaceAreaProps("panel", 4, shown.page.name)}
+          data-workspace-focus-key={`panel:${shown.id}:${threadKey}`}
+          className="flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+        >
+          <UpdatePage
+            key={shown.id}
+            threadRef={threadRef}
+            pageId={shown.page.id}
+            name={shown.page.name}
+            cwd={cwd}
+            visible={visible}
+            besideChat={isCover ? "covers" : "beside"}
+          />
+        </div>
       ) : (
-        <UpdatePage
-          key={shown.id}
-          threadRef={threadRef}
-          pageId={shown.page.id}
-          name={shown.page.name}
-          cwd={cwd}
-          visible={visible}
-          besideChat={isCover ? "covers" : "beside"}
-        />
+        // A click in a tool of a side chat gives that side chat the keys.
+        <div
+          className="flex min-h-0 min-w-0 flex-1"
+          onPointerDownCapture={takeUse}
+          onFocusCapture={takeUse}
+        >
+          <ToolPaneBody tab={shown.tab} visible={visible} focused={isFocused} />
+        </div>
       )}
       {!isCover && unusedHalf(column) === "side" ? <UnusedHalfLayer className="-start-px" /> : null}
     </div>
   );
 }
 
-/** Where a dragged page or side chat goes back beside its chat. */
+/** Where a dragged tab goes back beside its chat. */
 export function PageDropSpot({
   title,
   isFree,

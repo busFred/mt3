@@ -23,9 +23,9 @@ import {
   moveTabToMainWindow,
   moveTabToNewWindow,
   moveTerminalToBar,
+  openInOwnTab,
   openInPane,
   openSideChatInChat,
-  openSideChatInTab,
   paneIdInUse,
   readTabToSide,
   updateChatPages,
@@ -33,13 +33,14 @@ import {
 import {
   type ChatPane,
   chatTabKey,
+  columnPaneTab,
   MAIN_PANE_WINDOW,
   type PaneTab,
   paneWindowId,
   type ToolTab,
 } from "../chatPaneLayout.logic";
 import { contextMenuSourceOf } from "../contextMenuSource";
-import { columnTabId, isPageTab, keepColumnPage, type PageColumn } from "../pageColumn.logic";
+import { columnTabId, isSideChatTab, keepColumnPage, type PageColumn } from "../pageColumn.logic";
 import { readLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime, readThreadPreviewState } from "../previewStateStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -179,11 +180,11 @@ export function useColumnPageMenu(
   });
   const readOwn = (pageId: string): ReadonlyArray<TabMenuEntry> => {
     const tab = pages.find((entry) => columnTabId(entry) === pageId);
-    if (tab && !isPageTab(tab)) {
-      const sideChatRef = { ...threadRef, threadId: tab.sideChat };
-      const menu = readMenuOf(sideChatRef, { onStartRename: () => onRename(pageId) });
+    if (tab && isSideChatTab(tab)) {
+      const sideChat = columnPaneTab(threadRef, tab);
+      const menu = readMenuOf(sideChat.threadRef, { onStartRename: () => onRename(pageId) });
       return [
-        { label: gt`Open in new tab`, run: () => openSideChatInTab(sideChatRef, windowId) },
+        { label: gt`Open in new tab`, run: () => openInOwnTab(sideChat, windowId) },
         ...(menu ? menuEntriesOf(menu.items, (id) => void menu.run(id)) : []),
       ];
     }
@@ -195,10 +196,33 @@ export function useColumnPageMenu(
   };
   const close = (ids: ReadonlyArray<string>, forGood = false) =>
     closeColumnTabs(threadRef, windowId, ids, forGood);
-  return async (event: ReactMouseEvent, pageId: string) => {
+  /** What a tool offers in either place, after the ways out of the column. */
+  const readToolEntries = async (
+    tool: ToolTab,
+    menuEntries: ReturnType<typeof useToolTabMenuEntries>,
+  ): Promise<ReadonlyArray<TabMenuEntry>> => {
+    const paneId = paneIdInUse(windowId);
+    return [
+      { label: gt`Open in new tab`, run: () => openInOwnTab(tool, windowId) },
+      ...(canMoveToNewWindow(tool)
+        ? [{ label: gt`Move to new window`, run: () => moveTabToNewWindow(tool) }]
+        : []),
+      ...(paneId === null ? [] : await menuEntries(paneId)),
+    ];
+  };
+  return async (
+    event: ReactMouseEvent,
+    pageId: string,
+    tool?: {
+      readonly tab: ToolTab;
+      readonly menuEntries: ReturnType<typeof useToolTabMenuEntries>;
+    },
+  ) => {
     event.preventDefault();
     event.stopPropagation();
-    const all = readOwn(pageId);
+    const position = { x: event.clientX, y: event.clientY };
+    const source = contextMenuSourceOf(event);
+    const all = tool ? await readToolEntries(tool.tab, tool.menuEntries) : readOwn(pageId);
     const ids = pages.map(columnTabId);
     const others = ids.filter((id) => id !== pageId);
     const after = ids.slice(ids.indexOf(pageId) + 1);
@@ -217,11 +241,7 @@ export function useColumnPageMenu(
       { label: gt`Close to the right`, disabled: after.length === 0, run: () => close(after) },
       ...all.filter((entry) => entry.destructive === true),
     ]);
-    const chosen = await readLocalApi()?.contextMenu.show(
-      menu.items,
-      { x: event.clientX, y: event.clientY },
-      contextMenuSourceOf(event),
-    );
+    const chosen = await readLocalApi()?.contextMenu.show(menu.items, position, source);
     if (chosen != null) menu.run(chosen);
   };
 }
@@ -300,7 +320,7 @@ export function useChatTabMenuEntries(
 }
 
 /** What a tool tab offers besides closing, by its kind. */
-export function useToolTabMenuEntries(pane: ChatPane, tab: ToolTab, onRename: () => void) {
+export function useToolTabMenuEntries(tab: ToolTab, onRename: () => void) {
   const gt = useGT();
   const m = useMessages();
   const { threadRef } = tab;
@@ -311,7 +331,8 @@ export function useToolTabMenuEntries(pane: ChatPane, tab: ToolTab, onRename: ()
   const serverBrowser = useEnvironmentSupportsServerBrowser(threadRef.environmentId);
   const browserMenu = useFileBrowserMenu(threadRef.environmentId, threadRef);
   const { readMenu: readPageMenu } = useUpdatePageMenu(threadRef);
-  return async (): Promise<ReadonlyArray<TabMenuEntry>> => {
+  /** `paneId` is the group it is in, or the one of the chat it stands beside. */
+  return async (paneId: number): Promise<ReadonlyArray<TabMenuEntry>> => {
     switch (surface?.kind) {
       case "update-page": {
         const row = appAtomRegistry
@@ -353,7 +374,7 @@ export function useToolTabMenuEntries(pane: ChatPane, tab: ToolTab, onRename: ()
               !(isPreviewSupportedInRuntime() || serverBrowser),
             run: () => {
               if (snapshot) {
-                openInPane(pane.id, threadRef, () => addBrowser({ duplicateFrom: snapshot }));
+                openInPane(paneId, threadRef, () => addBrowser({ duplicateFrom: snapshot }));
               }
             },
           },

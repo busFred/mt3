@@ -1,23 +1,25 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { type ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { DraftId } from "./composerDraftStore";
 import {
-  closeColumnPage,
+  type ColumnTab,
   columnTabId,
   isPageTab,
+  isSideChatTab,
+  isToolTab,
   joinColumns,
+  keepColumnTabs,
   openColumnPage,
   type PageColumn,
   readPageColumn,
   savedPageColumn,
   setColumnBehind,
   showColumnTab,
-  shownSideChat,
   sideChatInUse,
-  sideChatTabId,
+  sideTabInUse,
   updatePageSurfaceId,
 } from "./pageColumn.logic";
 import type { ThreadRouteTarget } from "./threadRoutes";
@@ -203,6 +205,9 @@ export function migrateV1ChatPaneLayout(value: unknown): ChatPaneLayout {
     lastChatTabKey: null,
   });
 }
+
+/** A desktop page is a webview of the main window, which would load anew in another one. */
+const isBrowserTab = (tab: ToolTab) => tab.surfaceId.startsWith("browser:");
 
 export function isChatTab(tab: PaneTab | null | undefined): tab is ThreadRouteTarget {
   return tab != null && tab.kind !== "tool";
@@ -1226,7 +1231,18 @@ const serverTab = (threadRef: ScopedThreadRef): ServerTab => ({ kind: "server", 
 const pageColumnKey = (layouts: PaneLayouts, windowId: number, threadRef: ScopedThreadRef) =>
   spaceTab(paneWindowSpace(layouts, windowId) ?? undefined, chatTabKey(serverTab(threadRef)));
 
-/** The pages and side chats a chat's tab holds in the space of `windowId`. */
+const SERVER_KEY = " server:";
+
+/** The space and the chat that a column's key names. */
+function readPageColumnKey(key: string) {
+  const at = key.lastIndexOf(SERVER_KEY);
+  return {
+    space: key.slice(0, at),
+    threadRef: parseScopedThreadKey(key.slice(at + SERVER_KEY.length)),
+  };
+}
+
+/** What a chat's tab holds at its right in the space of `windowId`. */
 export const readChatPages = (
   layouts: PaneLayouts,
   windowId: number,
@@ -1245,27 +1261,99 @@ export function setChatPages(
   return { ...layouts, pageColumns: column === null ? others : { ...others, [key]: column } };
 }
 
-/** The side chats that stand beside their chats in open windows. */
-export function columnSideChats(layouts: PaneLayouts) {
+/** The column of a chat's tab. Before its first message a chat is known by its draft. */
+export function readTabPages(
+  layouts: PaneLayouts,
+  windowId: number,
+  chat: ThreadRouteTarget,
+): { readonly threadRef: ScopedThreadRef; readonly column: PageColumn } | null {
+  if (chat.kind === "server") {
+    const column = readChatPages(layouts, windowId, chat.threadRef);
+    return column && { threadRef: chat.threadRef, column };
+  }
+  for (const column of Object.values(layouts.pageColumns ?? {})) {
+    if (column.draft?.id !== chat.draftId) continue;
+    const { threadRef } = column.draft;
+    if (readChatPages(layouts, windowId, threadRef) === column) return { threadRef, column };
+  }
+  return null;
+}
+
+/** What a tab beside the chat `threadRef` is as a tab of a group. */
+export function columnPaneTab(
+  threadRef: ScopedThreadRef,
+  tab: ColumnTab,
+): ToolTab | Extract<ThreadRouteTarget, { readonly kind: "server" }> {
+  if (isSideChatTab(tab)) return serverTab({ ...threadRef, threadId: tab.sideChat });
+  if (isPageTab(tab)) return { kind: "tool", threadRef, surfaceId: updatePageSurfaceId(tab.id) };
+  const owner =
+    tab.sideChatId === undefined ? threadRef : { ...threadRef, threadId: tab.sideChatId };
+  return { kind: "tool", threadRef: owner, surfaceId: tab.surfaceId };
+}
+
+/** A tool beside the chat `threadRef`: its own, or the one of a side chat there. */
+export const toolColumnTab = (
+  threadRef: ScopedThreadRef,
+  { threadRef: owner, surfaceId }: ToolTab,
+): ColumnTab =>
+  owner.threadId === threadRef.threadId ? { surfaceId } : { surfaceId, sideChatId: owner.threadId };
+
+/** Every tab that stands beside a chat in an open window. */
+export function columnPlaces(layouts: PaneLayouts) {
   if (Object.keys(layouts.pageColumns ?? {}).length === 0) return [];
   return paneWindowIds(layouts).flatMap((windowId) =>
     paneTabs(windowPaneLayout(layouts, windowId)).flatMap((chat) => {
-      const column = chat.kind === "server" && readChatPages(layouts, windowId, chat.threadRef);
-      if (!column) return [];
-      return column.pages.flatMap((tab) =>
-        isPageTab(tab)
-          ? []
-          : [
-              {
-                windowId,
-                chat,
-                threadRef: { ...chat.threadRef, threadId: tab.sideChat },
-                isShown: shownSideChat(column) === tab.sideChat,
-                isInUse: sideChatInUse(column) === tab.sideChat,
-              },
-            ],
-      );
+      const pages = isChatTab(chat) ? readTabPages(layouts, windowId, chat) : null;
+      if (!pages || !isChatTab(chat)) return [];
+      const { threadRef, column } = pages;
+      return column.pages.map((entry) => {
+        const id = columnTabId(entry);
+        return {
+          windowId,
+          chat,
+          chatRef: threadRef,
+          entry,
+          id,
+          tab: columnPaneTab(threadRef, entry),
+          isShown: id === column.shownId,
+        };
+      });
     }),
+  );
+}
+
+/** The side chats that stand beside their chats in open windows. */
+export const columnSideChats = (layouts: PaneLayouts) =>
+  columnPlaces(layouts).flatMap(({ windowId, chat, chatRef, entry, tab, isShown }) =>
+    isSideChatTab(entry) && chat.kind === "server"
+      ? [
+          {
+            windowId,
+            chat,
+            threadRef: tab.threadRef,
+            isShown,
+            isInUse:
+              sideChatInUse(readChatPages(layouts, windowId, chatRef)) === tab.threadRef.threadId,
+          },
+        ]
+      : [],
+  );
+
+/** The tools that stand beside chats in open windows. */
+export const columnTools = (layouts: PaneLayouts): ToolTab[] =>
+  columnPlaces(layouts).flatMap(({ entry, tab }) =>
+    isToolTab(entry) && tab.kind === "tool" ? [tab] : [],
+  );
+
+/** Where a tab stands beside a chat, for someone in the window `from`. A tool has one place at all. */
+export function findColumnPlace(layouts: PaneLayouts, tab: PaneTab, from: number) {
+  if (tab.kind === "draft") return undefined;
+  const key = chatTabKey(tab);
+  const space = paneWindowSpace(layouts, from);
+  const places = columnPlaces(layouts).filter((place) => chatTabKey(place.tab) === key);
+  return (
+    places.find(({ windowId }) => paneWindowSpace(layouts, windowId) === space) ??
+    places.find(({ entry }) => isToolTab(entry))
   );
 }
 
@@ -1280,32 +1368,89 @@ export function findSideChatColumn(layouts: PaneLayouts, tab: PaneTab, from: num
   );
 }
 
-/** As `findPaneTabWindow`, also for a side chat that stands beside its chat. */
+/** As `findPaneTabWindow`, also for a tab that stands beside a chat. */
 export const findTabPlace = (layouts: PaneLayouts, tab: PaneTab, from: number) =>
-  findPaneTabWindow(layouts, tab, from) ?? findSideChatColumn(layouts, tab, from)?.windowId;
+  findPaneTabWindow(layouts, tab, from) ?? findColumnPlace(layouts, tab, from)?.windowId;
 
-/** What the user has in front in a group: its open tab, or the side chat in use beside that chat. */
+/** What the user has in front in a group: its open tab, or a side chat in use beside it or its tool. */
 export function paneTabInUse(layouts: PaneLayouts, pane: ChatPane): PaneTab | null {
   const tab = activeChatTab(pane);
   if (tab?.kind !== "server") return tab;
-  const sideChat = sideChatInUse(readChatPages(layouts, paneWindowId(pane.id), tab.threadRef));
-  return sideChat === null ? tab : serverTab({ ...tab.threadRef, threadId: sideChat });
+  const side = sideTabInUse(readChatPages(layouts, paneWindowId(pane.id), tab.threadRef));
+  return side === null ? tab : columnPaneTab(tab.threadRef, side);
+}
+
+/** Takes a tool out of every column, also of one that a closed workspace comes back with. */
+function closeColumnTool(layouts: PaneLayouts, tool: PaneTab): PaneLayouts {
+  const columns = Object.entries(layouts.pageColumns ?? {});
+  const key = chatTabKey(tool);
+  const left = columns.flatMap(([at, column]) => {
+    const { threadRef } = readPageColumnKey(at);
+    const next =
+      threadRef &&
+      keepColumnTabs(
+        column,
+        (tab) => !isToolTab(tab) || chatTabKey(columnPaneTab(threadRef, tab)) !== key,
+      );
+    return next ? [[at, next] as const] : [];
+  });
+  return left.length === columns.length && left.every(([, next], at) => next === columns[at]![1])
+    ? layouts
+    : { ...layouts, pageColumns: Object.fromEntries(left) };
+}
+
+/** Closes tools wherever they are: in a group, or beside a chat. */
+export const closeTools = (layouts: PaneLayouts, tools: ReadonlyArray<ToolTab>): PaneLayouts =>
+  tools.reduce(closeColumnTool, closePaneTabs(layouts, tools));
+
+/** Gives what stands beside a draft to the thread that sending it made. */
+export function moveDraftColumn(
+  layouts: PaneLayouts,
+  from: ScopedThreadRef,
+  to: ScopedThreadRef,
+): PaneLayouts {
+  const columns = Object.entries(layouts.pageColumns ?? {});
+  const fromKey = scopedThreadKey(from);
+  const isMoving = (key: string) => key.endsWith(`${SERVER_KEY}${fromKey}`);
+  if (!columns.some(([key]) => isMoving(key))) return layouts;
+  return {
+    ...layouts,
+    pageColumns: Object.fromEntries(
+      columns.map(([key, column]) =>
+        isMoving(key)
+          ? [
+              `${readPageColumnKey(key).space} ${chatTabKey(serverTab(to))}`,
+              column.draft ? { ...column, draft: { ...column.draft, threadRef: to } } : column,
+            ]
+          : [key, column],
+      ),
+    ),
+  };
 }
 
 /**
- * Shows a side chat beside its chat, where that is open or else in `windowId`. It leaves the tab it
- * has in that space.
+ * Shows a side chat or a tool beside a chat, where that chat is open or else in `windowId`. It
+ * leaves the tab it has: a side chat in that space, a tool anywhere.
  */
-export function openSideChatBeside(
+export function openBesideChat(
   layouts: PaneLayouts,
-  chat: ServerTab,
-  threadId: ThreadId,
+  /** The tab of the chat, and its thread, which a draft's tab does not name. */
+  { chat, threadRef }: { readonly chat: ThreadRouteTarget; readonly threadRef: ScopedThreadRef },
+  tab: ToolTab | ServerTab,
   windowId: number,
   { mode, index }: { readonly mode: OpenMode; readonly index?: number },
 ): PaneLayouts {
-  const own = serverTab({ ...chat.threadRef, threadId });
-  const ownWindow = findPaneTabWindow(layouts, own, windowId);
-  const rest = ownWindow === undefined ? layouts : closePaneTabIn(layouts, own, [ownWindow]);
+  const isTool = tab.kind === "tool";
+  const entry = isTool ? toolColumnTab(threadRef, tab) : { sideChat: tab.threadRef.threadId };
+  const id = columnTabId(entry);
+  const place = findColumnPlace(layouts, tab, windowId);
+  const isHere =
+    place !== undefined &&
+    chatTabKey(place.chat) === chatTabKey(chat) &&
+    paneWindowSpace(layouts, place.windowId) === paneWindowSpace(layouts, windowId);
+  const ownWindow = findPaneTabWindow(layouts, tab, windowId);
+  const apart = ownWindow === undefined ? layouts : closePaneTabIn(layouts, tab, [ownWindow]);
+  const rest = isTool && !isHere ? closeColumnTool(apart, tab) : apart;
   const chatWindow = findPaneTabWindow(rest, chat, windowId);
   const at =
     chatWindow ??
@@ -1319,34 +1464,43 @@ export function openSideChatBeside(
       chatWindow === undefined && mode === "preview" ? "preview" : "route",
     ),
   );
-  const column = readChatPages(opened, at, chat.threadRef);
-  const isThere = column?.pages.some((tab) => columnTabId(tab) === sideChatTabId(threadId));
+  const column = readChatPages(opened, at, threadRef);
+  const isThere = column?.pages.some((other) => columnTabId(other) === id);
   return setChatPages(
     opened,
     at,
-    chat.threadRef,
-    openColumnPage(
-      column,
-      { sideChat: threadId },
-      {
+    threadRef,
+    withDraft(
+      openColumnPage(column, entry, {
         // One that is there already stays a preview until it is kept.
         preview: isThere ? mode !== "pinned" : mode === "preview" && ownWindow === undefined,
         ...(index === undefined ? {} : { index }),
-      },
+      }),
+      chat,
+      threadRef,
     ),
   );
 }
 
-/** Shows a side chat that stands beside its chat, and focuses the group of that chat. */
-export function showSideChatBeside(
+/** Notes the draft a column belongs to, until its first message makes it a session. */
+export const withDraft = (
+  column: PageColumn,
+  chat: ThreadRouteTarget,
+  threadRef: ScopedThreadRef,
+): PageColumn =>
+  chat.kind === "draft" && column.draft?.id !== chat.draftId
+    ? { ...column, draft: { id: chat.draftId, threadRef } }
+    : column;
+
+/** Shows a tab that stands beside a chat, and focuses the group of that chat. */
+export function showBesideChat(
   layouts: PaneLayouts,
   tab: PaneTab,
   from: number,
 ): PaneLayouts | null {
-  const place = findSideChatColumn(layouts, tab, from);
+  const place = findColumnPlace(layouts, tab, from);
   if (!place) return null;
-  const { chat, threadRef, windowId } = place;
-  const column = readChatPages(layouts, windowId, chat.threadRef)!;
+  const { chat, chatRef, windowId, id } = place;
   return setChatPages(
     setWindowPaneLayout(
       layouts,
@@ -1354,8 +1508,8 @@ export function showSideChatBeside(
       openChatTab(windowPaneLayout(layouts, windowId), chat, "route"),
     ),
     windowId,
-    chat.threadRef,
-    showColumnTab(column, sideChatTabId(threadRef.threadId)),
+    chatRef,
+    showColumnTab(readChatPages(layouts, windowId, chatRef)!, id),
   );
 }
 
@@ -1366,26 +1520,27 @@ export function putChatInFront(
   threadRef: ScopedThreadRef,
 ): PaneLayouts {
   const column = readChatPages(layouts, windowId, threadRef);
-  return column === null || sideChatInUse(column) === null
+  return column === null || sideTabInUse(column) === null
     ? layouts
     : setChatPages(layouts, windowId, threadRef, setColumnBehind(column, true));
 }
 
 /**
- * Makes a side chat beside its chat a tab of that chat's group, shown when it was in use. A `small`
- * one is left there only as an icon.
+ * Makes a tab beside a chat a tab of that chat's group, shown when it was in use. A `small` one is
+ * left there only as an icon.
  */
-export function takeSideChatOut(
+export function takeOutOfColumn(
   layouts: PaneLayouts,
   tab: PaneTab,
   from: number,
   { small = false }: { readonly small?: boolean } = {},
 ): PaneLayouts {
-  const place = findSideChatColumn(layouts, tab, from);
+  const place = findColumnPlace(layouts, tab, from);
   if (!place) return layouts;
-  const { chat, windowId, isInUse } = place;
+  const { chat, chatRef, windowId } = place;
   const layout = windowPaneLayout(layouts, windowId);
   const pane = findChatPane(layout, chat)!;
+  const isInUse = place.isShown && !readChatPages(layouts, windowId, chatRef)!.isBehind;
   const isShown = !small && isInUse && pane.activeTabKey === chatTabKey(chat);
   const opened = openPaneTab(layout, tab, {
     paneId: pane.id,
@@ -1400,39 +1555,50 @@ export function takeSideChatOut(
   );
 }
 
+/** Puts the browser pages beside a chat that left the main window, where they have to stay, in a group there. */
+const withBrowsersInMain = (layouts: PaneLayouts): PaneLayouts => {
+  const away = columnPlaces(layouts).flatMap(({ windowId, tab }) =>
+    windowId !== MAIN_PANE_WINDOW && tab.kind === "tool" && isBrowserTab(tab) ? [tab] : [],
+  );
+  const openBehind = (layout: ChatPaneLayout, tab: ToolTab) =>
+    openPaneTab(layout, tab, { paneId: layout.focusedPaneId, reveal: "none" });
+  return setWindowPaneLayout(layouts, MAIN_PANE_WINDOW, away.reduce(openBehind, layouts.layout));
+};
+
 /**
  * Drops the tabs beside chats that have no tab any more, and those that have a tab of their own: a
- * page or side chat is in one place of a space. A chat with a tab beside it that is no preview is
- * none either, as the next preview would take both away.
+ * page or side chat is in one place of a space, a tool in one at all. A chat with a tab beside it
+ * that is no preview is none either, as the next preview would take both away.
  */
-export function keepChatPages(layouts: PaneLayouts): PaneLayouts {
-  const columns = Object.entries(layouts.pageColumns ?? {});
-  if (columns.length === 0) return layouts;
+export function keepChatPages(current: PaneLayouts): PaneLayouts {
+  if (Object.keys(current.pageColumns ?? {}).length === 0) return current;
+  const layouts = withBrowsersInMain(current);
+  const columns = Object.entries(layouts.pageColumns!);
   // Also the tabs a closed workspace comes back with.
-  const tabs = new Map(
-    [
-      { layout: layouts.layout, workspaceId: undefined },
-      ...layouts.windows,
-      ...Object.entries(layouts.closedWorkspaces ?? {}).flatMap(([workspaceId, windows]) =>
-        windows.map(({ layout }) => ({ layout, workspaceId })),
-      ),
-    ].flatMap(({ layout, workspaceId }) =>
-      paneTabs(layout).map((tab) => [spaceTab(workspaceId, chatTabKey(tab)), tab] as const),
+  const groupTabs = [
+    { layout: layouts.layout, workspaceId: undefined },
+    ...layouts.windows,
+    ...Object.entries(layouts.closedWorkspaces ?? {}).flatMap(([workspaceId, windows]) =>
+      windows.map(({ layout }) => ({ layout, workspaceId })),
     ),
+  ].flatMap(({ layout, workspaceId }) =>
+    paneTabs(layout).map((tab) => ({ tab, inSpace: spaceTab(workspaceId, chatTabKey(tab)) })),
   );
-  const kept = columns.flatMap(([key, column]) => {
-    const chat = tabs.get(key);
-    if (chat?.kind !== "server") return [];
-    const space = key.slice(0, key.length - chatTabKey(chat).length - 1);
-    let next: PageColumn | null = column;
-    for (const page of column.pages) {
-      const { threadRef } = chat;
-      const own: PaneTab = isPageTab(page)
-        ? { kind: "tool", threadRef, surfaceId: updatePageSurfaceId(page.id) }
-        : serverTab({ ...threadRef, threadId: page.sideChat });
-      if (next !== null && tabs.has(`${space} ${chatTabKey(own)}`))
-        next = closeColumnPage(next, columnTabId(page));
-    }
+  const tabs = new Set(groupTabs.map(({ inSpace }) => inSpace));
+  const tools = new Set(
+    groupTabs.flatMap(({ tab }) => (tab.kind === "tool" ? [chatTabKey(tab)] : [])),
+  );
+  const kept = columns.flatMap(([key, before]) => {
+    const { draft, ...rest } = before;
+    const { space, threadRef } = readPageColumnKey(key);
+    const isSession = tabs.has(key);
+    const isDraft = draft !== undefined && tabs.has(`${space} draft:${draft.id}`);
+    if (threadRef === null || (!isSession && !isDraft)) return [];
+    const column: PageColumn = draft !== undefined && isSession ? rest : before;
+    const next = keepColumnTabs(column, (entry) => {
+      const own = chatTabKey(columnPaneTab(threadRef, entry));
+      return !(isToolTab(entry) ? tools.has(own) : tabs.has(`${space} ${own}`));
+    });
     return next === null ? [] : [[key, next] as const];
   });
   const held = new Set(
@@ -1447,7 +1613,7 @@ export function keepChatPages(layouts: PaneLayouts): PaneLayouts {
       all,
       windowId,
       paneTabs(layout)
-        .filter((tab) => held.has(spaceTab(space, chatTabKey(tab))))
+        .filter((tab) => tab.kind === "server" && held.has(spaceTab(space, chatTabKey(tab))))
         .reduce(pinChatTab, layout),
     );
   }, layouts);

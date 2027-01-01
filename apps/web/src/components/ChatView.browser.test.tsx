@@ -1781,10 +1781,12 @@ async function openAppWithTools(
   path: string,
   width = 1600,
   others: ReadonlyArray<FakeThread> = [],
+  /** In groups, as most of these tests are about those. */
+  toolsOpen: ClientSettings["updatePageClick"] = "tab",
 ) {
   await using stack = new AsyncDisposableStack();
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
-  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [] });
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
   useClosedViewStore.setState({ entries: [] });
   useTerminalUiStateStore.setState({ terminalUiStateByThreadKey: {} });
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
@@ -1888,6 +1890,7 @@ async function openAppWithTools(
     layoutMode: "vscode",
     diffFilesCollapsed: false,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    updatePageClick: toolsOpen,
   });
   await page.viewport(width, (width * 5) / 8);
   const editor = stack.use(await openEditorWindow(path));
@@ -2010,7 +2013,7 @@ function appStyles(): Disposable {
 }
 
 /** The app on a chat whose message links a file, sized so clicks reach every group. */
-async function openChatWithFileLink() {
+async function openChatWithFileLink(toolsOpen: ClientSettings["updatePageClick"] = "tab") {
   await using stack = new AsyncDisposableStack();
   stack.use(appStyles());
   const history = threadWithHistory("thread-tabs", 1);
@@ -2024,7 +2027,7 @@ async function openChatWithFileLink() {
   };
   const path = `/${ENVIRONMENT_ID}/${thread.id}`;
   // Clicks only reach what the test browser's own window shows.
-  const opened = await openAppWithTools(thread, path, 1120);
+  const opened = await openAppWithTools(thread, path, 1120, [], toolsOpen);
   stack.use(opened.app);
   const link = page.getByRole("link", { name: /tool\.ts/ });
   await vi.waitFor(() => expect(link.query()).not.toBeNull(), FIRST_DRAW);
@@ -2053,6 +2056,120 @@ it("opens tools as tabs beside the chat", async () => {
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
   await userEvent.keyboard("d");
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Diff]`, "[tool.ts]"]));
+});
+
+/** The tabs beside the chat in front, the shown one marked. */
+const chatColumnTabs = () =>
+  Array.from(
+    document.querySelectorAll('[role="tablist"][aria-label="Tabs of this chat"] [role="tab"]'),
+    (tab) =>
+      `${tab.querySelector(".truncate")?.textContent}${tab.ariaSelected === "true" ? "*" : ""}`,
+  );
+const isInColumn = () =>
+  document.activeElement?.closest("[data-chat-pages]") !== null &&
+  document.activeElement !== document.body;
+
+it("opens what belongs to a session beside its chat, out to the groups and back, and reopens it there", async () => {
+  const { app, link } = await openChatWithFileLink("chat");
+  await using _app = app;
+  await page.viewport(1900, 900);
+  const column = (...tabs: string[]) =>
+    vi.waitFor(() => expect(chatColumnTabs()).toEqual(tabs), FIRST_DRAW);
+  const chatAlone = () => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]);
+  await userEvent.click(link);
+  await column("tool.ts*");
+  chatAlone();
+  const code = () => shownCode(document.querySelector<HTMLElement>("[data-chat-pages]")!);
+  await vi.waitFor(() => expect(code()).toContain("fromThreadRef"), FIRST_DRAW);
+  await vi.waitFor(() => expect(isInColumn()).toBe(true));
+  await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await userEvent.keyboard("d");
+  await column("tool.ts", "Diff*");
+  await userEvent.click(link);
+  await column("tool.ts*", "Diff");
+  chatAlone();
+
+  const diffTab = page.getByRole("tab", { name: "Diff" });
+  await userEvent.click(diffTab);
+  await userEvent.click(page.getByRole("button", { name: "Open in new tab" }));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Diff]`]));
+  await userEvent.click(diffTab, { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Back to its chat" }));
+  await column("tool.ts", "Diff*");
+  chatAlone();
+
+  // The close key acts on the tab with the keyboard, and the tab comes back at its place.
+  await userEvent.click(page.getByRole("tab", { name: "tool.ts" }));
+  await userEvent.keyboard("{Control>}w{/Control}");
+  await column("Diff*");
+  await userEvent.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+  await column("tool.ts*", "Diff");
+  chatAlone();
+  await userEvent.click(page.getByRole("button", { name: "Close the column" }));
+  await column();
+});
+
+it("leaves a group its own tools, and gives a chat its column back when the group beside it closes", async () => {
+  const { app, link, threadRef } = await openChatWithFileLink("chat");
+  await using _app = app;
+  await page.viewport(1500, 900);
+  await userEvent.click(link);
+  await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["tool.ts*"]), FIRST_DRAW);
+  const chat = () => document.querySelector<HTMLElement>("[data-chat-canvas]")!;
+  expect(chat().inert).toBe(false);
+  await userEvent.click(page.getByRole("button", { name: "All tabs and layout" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Split right" }));
+  await vi.waitFor(() => expect(group(1).contains(document.activeElement)).toBe(true));
+  await userEvent.keyboard("d");
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`[${TABS_CHAT}]`, "*[Diff]"]));
+  await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Chat", "tool.ts*"]));
+  await act(() => useRightPanelStore.getState().closeSurface(threadRef, "diff"));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["tool.ts*"]));
+  expect(chat().inert).toBe(false);
+});
+
+it("has a Chat tab only while the column covers the chat", async () => {
+  const { app, link, threadRef } = await openChatWithFileLink("chat");
+  await using _app = app;
+  const column = (...tabs: string[]) =>
+    vi.waitFor(() => expect(chatColumnTabs()).toEqual(tabs), FIRST_DRAW);
+  const chat = () => document.querySelector<HTMLElement>("[data-chat-canvas]")!;
+  await page.viewport(900, 900);
+  await userEvent.click(link);
+  await column("Chat", "tool.ts*");
+  expect(chat().inert).toBe(true);
+  const { height } = chat().getBoundingClientRect();
+
+  const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
+  await userEvent.click(chatTab);
+  await column("Chat*", "tool.ts");
+  expect([chat().inert, chat().getBoundingClientRect().height]).toEqual([false, height]);
+  expect(page.getByRole("button", { name: "Close Chat" }).query()).toBeNull();
+  const box = page.getByRole("textbox", { name: `Message ${TABS_CHAT}` });
+  await vi.waitFor(() => expect(box.element().contains(document.activeElement)).toBe(true));
+  // An agent shows something: the chat stays in front.
+  await act(() =>
+    useRightPanelStore
+      .getState()
+      .openProactive(
+        threadRef,
+        { kind: "diff", turnId: RunId.make("run") },
+        useRightPanelStore.getState().getUserActionRevision(threadRef),
+      ),
+  );
+  await column("Chat*", "tool.ts", "Diff");
+  await userEvent.click(link);
+  await column("Chat", "tool.ts*", "Diff");
+
+  (page.getByRole("tab", { name: "tool.ts" }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  await column("Chat*", "tool.ts", "Diff");
+  expect(chatTab.element()).toBe(document.activeElement);
+  await page.viewport(1900, 900);
+  await column("tool.ts*", "Diff");
+  expect(chat().inert).toBe(false);
 });
 
 it("shows pull requests as one tab, from the menu and from a link", async () => {
@@ -4749,10 +4866,14 @@ it("puts a page in the last column of its chat, beside one column, and over a na
   await page.viewport(900, 900);
   await vi.waitFor(() => expect(column()?.offsetWidth).toBe(chat().offsetWidth));
   expect(chat().inert).toBe(true);
+  // The button opens its list there too.
   await userEvent.click(updates);
+  await expect.element(list).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(page.getByRole("tab", { name: "Chat", exact: true }));
   await expect.element(text).not.toBeInTheDocument();
   expect(chat().inert).toBe(false);
-  await userEvent.click(updates);
+  await userEvent.click(page.getByRole("tab", { name: "Memory" }));
   await expect.element(text).toBeVisible();
 });
 
@@ -4882,7 +5003,7 @@ async function openSideChatBesidePage(name: string) {
   const opened = stack.move();
   return {
     router: app.router,
-    columnTabs: () => tabsIn("Open updates and side chats"),
+    columnTabs: () => tabsIn("Tabs of this chat"),
     groupTabs: () => tabsIn("Open tabs"),
     [Symbol.asyncDispose]: () => opened.disposeAsync(),
   };
@@ -4923,16 +5044,17 @@ it("starts a side chat as a tab next to the open update page, with a message box
   await userEvent.click(page.getByRole("tab", { name: "Side chat" }));
   await hasFocus(side);
 
-  // A narrow chat shows one of the two, and its header goes between them.
+  // A narrow chat shows one of the two.
   const chat = () => document.querySelector<HTMLElement>("[data-chat-canvas]")!;
   await page.viewport(900, 900);
   await vi.waitFor(() => expect(chat().inert).toBe(true));
-  const updates = page.getByRole("button", { name: /^Updates/ }).last();
-  await userEvent.click(updates);
+  await userEvent.click(page.getByRole("tab", { name: "Chat", exact: true }));
   await expect.element(side).not.toBeInTheDocument();
   expect(chat().inert).toBe(false);
-  await userEvent.click(updates);
+  await hasFocus(main);
+  await userEvent.click(page.getByRole("tab", { name: "Side chat" }));
   await expect.element(side).toHaveTextContent("for the side chat");
+  await hasFocus(side);
 });
 
 it("darkens the half that is not in use, only while a chat and its side chat are both there", async () => {
@@ -4982,7 +5104,7 @@ it("darkens the half that is not in use, only while a chat and its side chat are
   await darkens(mainHalf);
   await page.viewport(900, 900);
   await darkens([]);
-  await userEvent.click(updates);
+  await userEvent.click(page.getByRole("tab", { name: "Chat", exact: true }));
   await expect.element(side).not.toBeInTheDocument();
   await darkens([]);
   await page.viewport(1900, 900);
@@ -5104,7 +5226,7 @@ async function openChats(threads: ReadonlyArray<FakeThread>) {
     box: (thread: FakeThread) =>
       page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true }),
     tab: (thread: FakeThread) => page.getByRole("tab", { name: new RegExp(thread.title) }),
-    columnTabs: () => tabsIn("Open updates and side chats"),
+    columnTabs: () => tabsIn("Tabs of this chat"),
     groupTabs: () => tabsIn("Open tabs"),
     [Symbol.asyncDispose]: () => opened.disposeAsync(),
   };
@@ -5295,7 +5417,7 @@ it("gives a key to the chat with the focus, never to a side chat that only stand
   await using app = await openChats([parent, hidden, shown]);
   await app.show(hidden, "pinned");
   await app.show(shown, "pinned");
-  expect(app.columnTabs()).toEqual(["hidden", "shown*"]);
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["hidden", "shown*"]));
   const settle = () => userEvent.keyboard("{Control>}{Shift>}s{/Shift}{/Control}");
   const settled = () =>
     dispatchedCommands().flatMap((command) =>
@@ -5304,12 +5426,13 @@ it("gives a key to the chat with the focus, never to a side chat that only stand
 
   // A tool of the one that is not on screen has the focus.
   act(() => useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, hidden.id), "diff"));
-  await vi.waitFor(() => expect(document.querySelectorAll("[data-chat-pane]")).toHaveLength(2));
-  await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("/hidden"));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["hidden", "shown", "Diff*"]));
+  await vi.waitFor(() => expect(isInColumn()).toBe(true), FIRST_DRAW);
+  expect(app.router.state.location.pathname).toContain("/hidden");
   await settle();
   expect(settled()).toEqual([]);
   await userEvent.keyboard("{Control>}w{/Control}");
-  await vi.waitFor(() => expect(document.querySelectorAll("[data-chat-pane]")).toHaveLength(1));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["hidden", "shown*"]));
 
   // The chat's own header is part of the chat.
   await userEvent.click(app.box(shown));
@@ -5773,8 +5896,10 @@ it("keeps the tab of a side chat that is archived with its parent", async () => 
   await using app = await openChats([other, parent, side]);
   act(() => __setClientSettingsForTests({ ...getClientSettings(), closeTabOnArchive: false }));
   await app.show(side, "pinned");
-  const { openSideChatInTab } = await import("~/chatPaneActions");
-  act(() => openSideChatInTab(scopeThreadRef(ENVIRONMENT_ID, side.id), 0));
+  const { openInOwnTab } = await import("~/chatPaneActions");
+  act(() =>
+    openInOwnTab({ kind: "server", threadRef: scopeThreadRef(ENVIRONMENT_ID, side.id) }, 0),
+  );
   await vi.waitFor(() => expect(app.groupTabs()).toContain("side*"));
 
   replaceThreads([other, { ...parent, archived: true }, { ...side, archived: true }]);
