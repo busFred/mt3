@@ -2591,6 +2591,21 @@ describe("session groups in the VS Code-like layout", () => {
     await heading(screen, /^Groups/).not.toBeInTheDocument();
   });
 
+  it("moves a group when another computer took it over at another place", async () => {
+    using _setup = await groupList(pinnedGroup({}));
+    // Computers date what they take over the same.
+    const takenOver = (orderKey: string) =>
+      appAtomRegistry.set(copyAtom, {
+        ...EMPTY_COPY,
+        entries: changeWorkspace({}, "main", { kind: "pin", item: "group/shop", orderKey }, 0),
+      });
+    takenOver("m");
+    await using screen = await render(list);
+    await vi.waitFor(() => expect(listed(screen.container)).toEqual(between));
+    await act(() => takenOver("z"));
+    expect(listed(screen.container)).toEqual(below);
+  });
+
   it.each([
     ["was unpinned, and a session comes back from the archive with its old pin", true],
     ["never was pinned, and a pinned session joins", false],

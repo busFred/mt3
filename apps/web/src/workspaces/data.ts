@@ -60,7 +60,7 @@ const fromRecord = (record: WorkspaceRecord): Workspace => ({
 export const workspaceVersionAtom = Atom.make((get) =>
   Object.entries(get(everywhereEntriesAtom))
     .filter(([key]) => isWorkspaceEntry(key))
-    .map(([key, entry]) => `${key}\n${entry.setAt}`)
+    .map(([key, entry]) => `${key}\n${JSON.stringify(entry)}`)
     .sort()
     .join("\n"),
 ).pipe(Atom.withLabel("web-workspace-version"));
