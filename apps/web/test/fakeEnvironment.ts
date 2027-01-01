@@ -282,7 +282,6 @@ export interface FakeThread {
   /** Only needed for queued runs; the timeline shows the items. */
   readonly messages?: OrchestrationV2ThreadProjection["messages"];
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
-  readonly messages?: OrchestrationV2ThreadProjection["messages"];
   /** The agent's to-do list, counted on the thread's row. */
   readonly todo?: ReadonlyArray<OrchestrationV2PlanStep>;
 }
