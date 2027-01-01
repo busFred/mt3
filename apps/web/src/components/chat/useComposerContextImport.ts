@@ -15,7 +15,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { type RefObject, useRef } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -74,6 +74,7 @@ import {
   replaceComposerContextReferences,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toastManager } from "../ui/toast";
 import {
   type ComposerDraftContextRecords,
@@ -100,6 +101,18 @@ const importedFrom = new WeakMap<File, string>();
 const attachmentSource = (environmentId: EnvironmentId, attachmentId: string) =>
   JSON.stringify([environmentId, attachmentId]);
 
+/** A cited file by its path in the project, which every session of the project has. */
+function inProjectFolder(
+  candidate: ComposerContextRecord,
+  cwd: string | undefined,
+): ComposerContextRecord {
+  const record = asKnownContextRecord(candidate);
+  if (record?.kind !== "review-comment" || record.sectionId !== `file:${record.filePath}`)
+    return candidate;
+  const filePath = workspaceRelativeFilePath(record.filePath, cwd);
+  return filePath === null ? record : { ...record, filePath, sectionId: `file:${filePath}` };
+}
+
 async function downloadAttachmentBlob(url: string): Promise<Blob | null> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
@@ -115,6 +128,7 @@ async function downloadAttachmentBlob(url: string): Promise<Blob | null> {
  */
 export function useComposerContextImport(input: {
   readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId | null;
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly activeThread: ChatComposerProps["activeThread"];
   readonly activeThreadId: ChatComposerProps["activeThreadId"];
@@ -147,6 +161,7 @@ export function useComposerContextImport(input: {
   const m = useStableCallback(useMessages());
   const {
     environmentId,
+    projectId,
     linkedEnvironments,
     activeThread,
     activeThreadId,
@@ -668,7 +683,14 @@ export function useComposerContextImport(input: {
     fragment: ComposerContextClipboardFragment,
     unnamed?: ReadonlySet<string>,
   ): ReadonlyMap<string, string> =>
-    importContextRecords(fragment.records, fragment.source.environmentId, undefined, unnamed);
+    importContextRecords(
+      fragment.source.environmentId === environmentId && fragment.source.projectId === projectId
+        ? fragment.records.map((record) => inProjectFolder(record, fragment.source.cwd))
+        : fragment.records,
+      fragment.source.environmentId,
+      undefined,
+      unnamed,
+    );
   const importContextFragmentStable = useStableCallback(importContextFragment);
 
   return {

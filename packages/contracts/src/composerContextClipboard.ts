@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, MessageId, ThreadId } from "./baseSchemas.ts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "./baseSchemas.ts";
 import { COMPOSER_CONTEXT_MAX_RECORDS, ComposerContextRecord } from "./composerContext.ts";
 import { ForwardCompatibleArray } from "./baseSchemas.ts";
 
@@ -12,6 +12,9 @@ export const ComposerContextClipboardFragment = Schema.Struct({
     environmentId: EnvironmentId,
     threadId: Schema.optional(ThreadId),
     messageId: Schema.optional(MessageId),
+    /** The folder that absolute paths of `projectId`'s files lie in. */
+    cwd: Schema.optional(Schema.String),
+    projectId: Schema.optional(ProjectId),
   }),
   // Bound raw input before forward-compatible decoding drops unknown records.
   records: Schema.Array(Schema.Unknown)

@@ -1421,7 +1421,7 @@ function EditableFileSurface({
     copyReviewComment(
       // Another session reads from another folder.
       quoteOf(range, resolvePathLinkTarget(relativePath, cwd)),
-      { environmentId },
+      { environmentId, projectId, cwd },
       options,
     );
   const quoteSelectedRange = (range: FileLineSelectionRange) => {
@@ -1709,7 +1709,7 @@ function FilePreviewPanelContent({
       text: "",
       contents,
     });
-    if (copies) void copyReviewComment(quote, { environmentId }, copies);
+    if (copies) void copyReviewComment(quote, { environmentId, projectId, cwd }, copies);
     else addReviewComment(composerDraftTarget, quote, { focus: focusComposer });
   };
   const gt = useGT();
@@ -2792,6 +2792,7 @@ function FilePreviewPanelContent({
         filePath={attachment ? attachment.name : relativePath}
         isAttached={attachment !== undefined}
         cwd={cwd}
+        projectId={projectId}
       >
         <PageColumnsSlotContext value={dialog || !showsHeader ? undefined : columnsSlot}>
           {panel}

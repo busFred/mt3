@@ -11,6 +11,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { GUEST_SHARE_TTL_MS } from "@t3tools/contracts/guestShare";
 import type { GuestStreamEvent } from "@t3tools/contracts/guestStream";
 import type {
@@ -1069,6 +1070,71 @@ it.effect("sends a guest's files as the guest's message and keeps them the guest
     }
     assert.isFalse((yield* waitingMessages).some((next) => next.id === message!.id));
     assert.equal((yield* guestShares.attachment(session, copied.id)).attachment.id, copied.id);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("names a cited file outside the session's folder to the guest without its path", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares, session } = yield* joinedGuest;
+    const cite = (id: string, filePath: string) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(id),
+        threadId,
+        messageId: MessageId.make(`message:${id}`),
+        text: `See [notes.md L7](t3-context://v1/review-comment/${id})`,
+        attachments: [],
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "review-comment",
+              contextId: ComposerContextId.make(id),
+              label: "notes.md L7",
+              sectionId: `file:${filePath}`,
+              sectionTitle: "File excerpt",
+              filePath,
+              startIndex: 6,
+              endIndex: 6,
+              rangeLabel: "L7",
+              text: "",
+              diff: "Cited words",
+              fenceLanguage: "md",
+            },
+          ],
+        },
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    const live = yield* guestShares.stream(session);
+    // The first shows at once, the others wait behind it.
+    yield* cite("first", "/private/place/notes.md");
+    yield* cite("waits", "C:\\private\\place\\notes.md");
+    yield* cite("inside", "docs/notes.md");
+    const opened = yield* guestShares.stream(session);
+    const shown = (yield* orchestrator.getThreadSnapshotWindow(threadId, {
+      rowLimit: 20,
+    })).projection.visibleTurnItems.filter(({ item }) => item.type === "user_message");
+    assert.lengthOf(shown, 1);
+    const details = yield* Effect.forEach(shown, ({ item }) => guestShares.item(session, item.id));
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-after-citations"),
+      threadId,
+    });
+    for (const seen of [
+      yield* Stream.runCollect(live),
+      yield* Stream.runCollect(opened),
+      details,
+    ]) {
+      const received = JSON.stringify([...seen]);
+      assert.notInclude(received, "private");
+      assert.include(received, '"filePath":"notes.md"');
+      assert.include(received, "Cited words");
+      if (seen !== details) assert.include(received, '"filePath":"docs/notes.md"');
+    }
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
