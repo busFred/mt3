@@ -221,7 +221,7 @@ export function AnnotatableCodeView({
 }: AnnotatableCodeViewProps) {
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
-  const setReviewComments = useComposerDraftStore((store) => store.setReviewComments);
+  const fillDraft = useComposerDraftStore((store) => store.fillDraft);
   const reviewComments = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
   );
@@ -301,8 +301,8 @@ export function AnnotatableCodeView({
       moved = true;
       return { ...comment, ...relocated };
     });
-    if (moved) setReviewComments(composerDraftTarget, next);
-  }, [composerDraftTarget, files, reviewComments, sectionId, setReviewComments]);
+    if (moved) fillDraft(composerDraftTarget, { reviewComments: next });
+  }, [composerDraftTarget, files, fillDraft, reviewComments, sectionId]);
 
   const draftEntry = draft ? draftAnnotation(draft.comment) : null;
   const commentsByFilePath =

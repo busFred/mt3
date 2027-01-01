@@ -388,12 +388,13 @@ export function writeHandoffToComposer(
 ) {
   const store = useComposerDraftStore.getState();
   const draft = store.getComposerDraft(target);
-  const next = appendHandoff(
-    { prompt: draft?.prompt ?? "", reviewComments: draft?.reviewComments ?? [] },
-    task,
+  store.fillDraft(
+    target,
+    appendHandoff(
+      { prompt: draft?.prompt ?? "", reviewComments: draft?.reviewComments ?? [] },
+      task,
+    ),
   );
-  store.setPrompt(target, next.prompt);
-  store.setReviewComments(target, next.reviewComments);
 }
 
 type PreparedCheckout = Awaited<

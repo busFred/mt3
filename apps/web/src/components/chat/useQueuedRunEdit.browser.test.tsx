@@ -10,6 +10,7 @@ import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "re
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  environmentContextRecord,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { toastManager } from "../ui/toast";
@@ -23,7 +24,11 @@ import {
   type ComposerThreadTarget,
 } from "../../composerDraftStore";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { threadContextReference } from "../../lib/composerContextRecords";
+import {
+  environmentContextReference,
+  reviewCommentContextRecord,
+  threadContextReference,
+} from "../../lib/composerContextRecords";
 import { deriveComposerSendState } from "../ChatView.logic";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
@@ -547,7 +552,7 @@ describe("useQueuedRunEdit", () => {
     );
     const target = requireHook(hook).draftTarget;
     await act(() => {
-      useComposerDraftStore.getState().setThreadContexts(target, [kept]);
+      useComposerDraftStore.getState().fillDraft(target, { threadContexts: [kept] });
       requireHook(hook).removeEditingAttachment(removedImageId);
     });
 
@@ -569,6 +574,39 @@ describe("useQueuedRunEdit", () => {
         }),
       }),
     );
+  });
+
+  it("names a session once that only the comment on a citation names", async () => {
+    const { hook } = setup();
+    const session = threadContextRecord(THREAD_B, "Login");
+    const machine = environmentContextRecord(ENV, "Laptop");
+    const comment = reviewCommentContextRecord({
+      id: "cited",
+      sectionId: "file:notes.md",
+      sectionTitle: "File comment",
+      filePath: "notes.md",
+      startIndex: 2,
+      endIndex: 2,
+      rangeLabel: "L3",
+      text: [threadContextReference(session), environmentContextReference(machine)]
+        .map(formatInlineContextReference)
+        .join(" on "),
+      diff: "It uses less.",
+    });
+    const messageId = MessageId.make("message-1");
+    const text = `${formatInlineContextReference(comment)} and wait`;
+    const messages = [
+      { id: messageId, text, context: { version: 1, records: [session, machine, comment] } },
+    ];
+    await using _screen = await render(view(THREAD_A, "queued", hook, messages));
+    await act(() => requireHook(hook).beginEdit({ runId: RUN, messageId, text, attachments: [] }));
+    const draft = useComposerDraftStore.getState().getComposerDraft(requireHook(hook).draftTarget);
+    expect(draft).toMatchObject({
+      prompt: text,
+      threadContexts: [session],
+      environmentContexts: [machine],
+      reviewComments: [{ text: comment.text }],
+    });
   });
 
   it("keeps an open edit when the user leaves the thread and comes back", async () => {

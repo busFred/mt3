@@ -19,11 +19,7 @@ import {
   isComposerMenuShown,
 } from "../../composer-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
-import type {
-  EnvironmentContextRecord,
-  ThreadContextRecord,
-} from "@t3tools/contracts/composerContext";
-import { composerTargetKey } from "../../composerDraftStore";
+import { composerTargetKey, type DraftParts } from "../../composerDraftStore";
 import {
   type ComposerListEdit,
   listContinuationForEnter,
@@ -65,17 +61,9 @@ export function composerCommandKeyHandler(input: {
   readonly composerEditorRef: RefObject<ComposerPromptEditorHandle | null>;
   readonly composerMenuItemsRef: RefObject<ComposerCommandItem[]>;
   readonly activeComposerMenuItemRef: RefObject<ComposerCommandItem | null>;
-  readonly setComposerDraftPrompt: (
+  readonly fillComposerDraft: (
     target: ChatComposerProps["composerDraftTarget"],
-    prompt: string,
-  ) => void;
-  readonly setComposerDraftThreadContexts: (
-    target: ChatComposerProps["composerDraftTarget"],
-    records: ReadonlyArray<ThreadContextRecord>,
-  ) => void;
-  readonly setComposerDraftEnvironmentContexts: (
-    target: ChatComposerProps["composerDraftTarget"],
-    records: ReadonlyArray<EnvironmentContextRecord>,
+    parts: DraftParts,
   ) => void;
   readonly setComposerCursor: Dispatch<SetStateAction<number>>;
   readonly setComposerTrigger: (trigger: ComposerTrigger | null) => void;
@@ -123,9 +111,7 @@ export function composerCommandKeyHandler(input: {
     composerEditorRef,
     composerMenuItemsRef,
     activeComposerMenuItemRef,
-    setComposerDraftPrompt,
-    setComposerDraftThreadContexts,
-    setComposerDraftEnvironmentContexts,
+    fillComposerDraft,
     setComposerCursor,
     setComposerTrigger,
     setComposerHighlightedItemId,
@@ -151,9 +137,11 @@ export function composerCommandKeyHandler(input: {
     mentions: ComposerPromptHistoryMentions,
   ) => {
     promptRef.current = nextPrompt;
-    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
-    setComposerDraftThreadContexts(composerDraftTarget, mentions.threadContexts);
-    setComposerDraftEnvironmentContexts(composerDraftTarget, mentions.environmentContexts);
+    fillComposerDraft(composerDraftTarget, {
+      prompt: nextPrompt,
+      threadContexts: mentions.threadContexts,
+      environmentContexts: mentions.environmentContexts,
+    });
     setComposerCursor(collapseExpandedComposerCursor(nextPrompt, nextPrompt.length));
     setComposerTrigger(null);
     setComposerHighlightedItemId(null);

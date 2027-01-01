@@ -4482,11 +4482,12 @@ it("a draft stays on the list when the message box has no room for all its files
     Effect.succeed({ relativeUrl: "/kept.txt", expiresAt: 0 }),
   );
   const { fetch } = globalThis;
-  using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
-    String(input).endsWith("/kept.txt")
-      ? Promise.resolve(new Response("notes"))
-      : fetch(input, init),
-  );
+  let onFetched = () => {};
+  using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).endsWith("/kept.txt")) return fetch(input, init);
+    onFetched();
+    return Promise.resolve(new Response("notes"));
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
@@ -4515,17 +4516,20 @@ it("a draft stays on the list when the message box has no room for all its files
 
   act(() => store.clearComposerContent(threadRef));
   add(PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 2, "own");
-  // Another file arrives just before those of the draft.
+  // Another file arrives while those of the draft are on their way.
   const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
-  const stop = useComposerDraftStore.subscribe(() => {
-    if (!box()?.prompt.includes("Later")) return;
-    stop();
+  onFetched = () => {
+    onFetched = () => {};
     add(1, "late");
-  });
-  onTestFinished(stop);
+  };
   await userEvent.click(edit);
-  await expect.element(page.getByText(/may still be on the list$/).first()).toBeVisible();
-  expect(box()?.files).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+  await expect
+    .element(page.getByText(/^Make room for this message.* is on the list without a time now\.$/))
+    .toBeVisible();
+  expect(box()).toMatchObject({
+    prompt: "",
+    files: { length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1 },
+  });
   expect(server.calls).toEqual([["time", 1, null]]);
 });
 

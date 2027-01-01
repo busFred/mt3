@@ -1364,9 +1364,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const insertComposerDraftTerminalContext = useComposerDraftStore(
     (store) => store.insertTerminalContext,
   );
-  const setComposerDraftTerminalContexts = useComposerDraftStore(
-    (store) => store.setTerminalContexts,
-  );
+  const keepComposerDraftRecords = useComposerDraftStore((store) => store.keepDraftRecords);
+  const fillComposerDraft = useComposerDraftStore((store) => store.fillDraft);
   const removeComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.removePreviewAnnotation,
   );
@@ -2060,12 +2059,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (store) => store.addPreviewAnnotation,
   );
   const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
-  const setComposerDraftThreadContexts = useComposerDraftStore((store) => store.setThreadContexts);
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
-  );
-  const setComposerDraftEnvironmentContexts = useComposerDraftStore(
-    (store) => store.setEnvironmentContexts,
   );
   const cutTakesPictures =
     settings.composerCutTakesAttachments && settings.composerCutTakesPictures;
@@ -2705,7 +2700,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!referenced.has(contextId)) retained.terminals.set(contextId, context);
     }
     if (nextTerminals.length !== composerTerminalContexts.length || restoredTerminals.length > 0) {
-      setComposerDraftTerminalContexts(composerDraftTarget, nextTerminals);
+      keepComposerDraftRecords(composerDraftTarget, { terminalContexts: nextTerminals });
     }
 
     const liveThreadIds = new Set<string>(composerThreadContexts.map((record) => record.contextId));
@@ -2722,7 +2717,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!referenced.has(record.contextId)) retained.threads.set(record.contextId, record);
     }
     if (nextThreads.length !== composerThreadContexts.length || restoredThreads.length > 0) {
-      setComposerDraftThreadContexts(composerDraftTarget, nextThreads);
+      keepComposerDraftRecords(composerDraftTarget, { threadContexts: nextThreads });
     }
 
     const liveEnvironmentIds = new Set<string>(
@@ -2744,7 +2739,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       nextEnvironments.length !== composerEnvironmentContexts.length ||
       restoredEnvironments.length > 0
     ) {
-      setComposerDraftEnvironmentContexts(composerDraftTarget, nextEnvironments);
+      keepComposerDraftRecords(composerDraftTarget, { environmentContexts: nextEnvironments });
     }
 
     for (const comment of composerReviewComments) {
@@ -4032,9 +4027,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerEditorRef,
       composerMenuItemsRef,
       activeComposerMenuItemRef,
-      setComposerDraftPrompt,
-      setComposerDraftThreadContexts,
-      setComposerDraftEnvironmentContexts,
+      fillComposerDraft,
       setComposerCursor,
       setComposerTrigger,
       setComposerHighlightedItemId,

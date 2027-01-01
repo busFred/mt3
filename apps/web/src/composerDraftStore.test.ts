@@ -1779,7 +1779,7 @@ describe("composerDraftStore modelSelection", () => {
     const pick = modelSelection(CODEX_DRIVER, "gpt-5.5", { fastMode: false });
     store.setPrompt(threadRef, "keep this unsent follow-up");
     store.addImage(threadRef, makeImage({ id: "image", previewUrl: "blob:keep-image" }));
-    store.setTerminalContexts(threadRef, [makeTerminalContext({ id: "terminal" })]);
+    store.fillDraft(threadRef, { terminalContexts: [makeTerminalContext({ id: "terminal" })] });
     store.setRuntimeMode(threadRef, "approval-required");
     store.setInteractionMode(threadRef, "plan");
     store.setModelSelection(threadRef, pick, { explicit: true });
@@ -2286,8 +2286,67 @@ describe("composerDraftStore attachment references", () => {
     expect(texts()).toEqual([`${cited} `, all[1]!.replace(fileLink, renamed)]);
     store.removeImage(threadRef, "img-1");
     store.removeFile(threadRef, "file-2");
-    store.setThreadContexts(threadRef, []);
+    store.fillDraft(threadRef, { threadContexts: [] });
     expect(texts()).toEqual([`${cited} `, "see and in ok"]);
+  });
+
+  it("names what the draft holds already for a repeat of it", () => {
+    const store = useComposerDraftStore.getState();
+    const shot = makeImage({ id: "", previewUrl: "", name: "shot.png" });
+    const picture = (id: string) => ({ ...shot, id, previewUrl: `blob:${id}` });
+    store.addImages(threadRef, [picture("held")]);
+    store.addFiles(threadRef, [makeFile("held")]);
+    store.addReviewComment(threadRef, {
+      id: "cited",
+      sectionId: "file:a.md",
+      sectionTitle: "File comment",
+      filePath: "a.md",
+      startIndex: 0,
+      endIndex: 0,
+      rangeLabel: "L1",
+      text: `like ${imageLink}`,
+      diff: "words",
+    });
+    const { prompt } = draftFor(threadId, TEST_ENVIRONMENT_ID)!;
+    store.setPrompt(threadRef, `${prompt}see [report](t3-context://v1/file/file_again)`);
+    store.addImages(threadRef, [picture("img-1")]);
+    store.addFiles(threadRef, [makeFile("again")]);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toMatchObject({
+      prompt: `${prompt}see [report](t3-context://v1/file/file_held)`,
+      images: [{ id: "held" }],
+      files: [{ id: "held" }],
+      reviewComments: [{ text: "like ![shot.png](t3-context://v1/image/image_held)" }],
+    });
+  });
+
+  it("fills a draft at once, naming only what nothing in it names", () => {
+    const store = useComposerDraftStore.getState();
+    const session = (id: string) =>
+      threadContextRecord(scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make(id)), id);
+    const link = (id: string) => `[${id}](t3-context://v1/thread/${session(id).contextId})`;
+    store.setPrompt(threadRef, "stale");
+    store.addThreadContexts(threadRef, [session("stale")], { appendReference: false });
+    const fill = {
+      prompt: `${link("text")} and [a.md L1](t3-context://v1/review-comment/review-comment_cited)`,
+      threadContexts: ["stale", "text", "comment", "nowhere"].map(session),
+      reviewComments: [
+        {
+          id: "cited",
+          sectionId: "file:a.md",
+          sectionTitle: "File comment",
+          filePath: "a.md",
+          startIndex: 3,
+          endIndex: 3,
+          rangeLabel: "L4",
+          text: `as in ${link("comment")}`,
+          diff: "words",
+        },
+      ],
+    };
+    store.fillDraft(threadRef, fill);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe(
+      `${fill.prompt.replace("L1", "L4")} ${link("nowhere")} `,
+    );
   });
 
   it("strips references when an image or file is removed", () => {
