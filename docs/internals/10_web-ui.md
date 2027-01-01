@@ -102,15 +102,17 @@ and the Projects heading in their place with portals, so drag, focus and context
 - What a project put away is counted from the server's own counts, not from loaded rows: older settled
   threads and the archive are not in the list's data. The bottom shelves then hold the projects without
   a folder, so a count never goes missing ([`projectShelves.ts`](../../apps/web/src/components/sidebar/projectShelves.ts)).
-- A session of a group stands only below the group's row, and a group is pinned when one of its sessions
-  is, also one that is put away. Ask `readPinned` or `readGroupPin`
-  ([`groupPins.ts`](../../apps/web/src/groupPins.ts)) instead of reading `pinnedAt`, which answers for one
-  session and not for a workspace's own pins.
-- A pinned group stands at the key of one session, the one pinned first (`pinnedGroupsOf`), never at the
-  smallest key: each key is a write of its own, and the smallest one may be old, lost or a later pin. A move
-  writes that session first. When it is deleted, archived or settled, its server hands the pin on
-  (`handOverGroupPin`). A server knows only its own sessions, so `groupChangePins` gives a session from another
-  machine a pin of its own. Phones and the Native layout still go by the smallest key.
+- A session of a group stands only below the group's row. Ask `readPinned` or `readGroupPin`
+  ([`groupPins.ts`](../../apps/web/src/groupPins.ts)) whether it is pinned: `pinnedAt` answers for one
+  session.
+- A group's pin and place are `ThreadGroup.pin`, of which every member has a copy. The newest one counts,
+  so one write moves the group, and no session can take the pin along or bring an old place back. A writer
+  dates its copy after the newest it sees, whatever its clock says. The server gives a member the newest copy
+  it knows, as older clients, phones and agents write a group without one.
+- The sessions' own `pinnedAt` and `pinOrderKey` order them inside the group, and are what phones and the
+  Native layout go by. There a group stands at its smallest key, and its pins and unpins do not change
+  `ThreadGroup.pin`. Without any copy, as on an older server, the VS Code-like layout reads them too.
+- A workspace keeps a group's pin as an entry of its own (`groupPinKey`).
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
 ## Text for the agent

@@ -7,6 +7,8 @@ declare module "effect/Schema" {
     interface Annotations {
       /** On an optional tool parameter: `null` means something other than omitting it, so advertise it. */
       readonly advertiseNull?: boolean | undefined;
+      /** `false` on an optional property that only servers pass on, so no model sees it. */
+      readonly advertise?: boolean | undefined;
     }
   }
 }
@@ -106,8 +108,10 @@ const compact = (
   optional: boolean,
   keepsNull: ReadonlySet<string> = new Set(),
   path = "",
+  hidden: ReadonlySet<string> = new Set(),
 ): Json => {
-  if (Array.isArray(schema)) return schema.map((item) => compact(item, false));
+  if (Array.isArray(schema))
+    return schema.map((item) => compact(item, false, keepsNull, path, hidden));
   if (!Predicate.isObject(schema)) return schema;
   const required = new Set(Array.isArray(schema.required) ? schema.required : []);
   let result: JsonObject = {};
@@ -118,17 +122,22 @@ const compact = (
     result[key] =
       key === "properties" && Predicate.isObject(value)
         ? Object.fromEntries(
-            Object.entries(value).map(([name, property]) => [
-              name,
-              compact(
-                property,
-                !required.has(name) && !keepsNull.has(`${path}/${name}`),
-                keepsNull,
-                `${path}/${name}`,
-              ),
-            ]),
+            Object.entries(value)
+              .filter(([name]) => !hidden.has(`${path}/${name}`))
+              .map(([name, property]) => [
+                name,
+                compact(
+                  property,
+                  !required.has(name) && !keepsNull.has(`${path}/${name}`),
+                  keepsNull,
+                  `${path}/${name}`,
+                  hidden,
+                ),
+              ]),
           )
-        : compact(value, false);
+        : key === "anyOf"
+          ? compact(value, false, keepsNull, path, hidden)
+          : compact(value, false);
   }
   if (Array.isArray(result.anyOf)) {
     const branches = result.anyOf
@@ -148,15 +157,22 @@ const compact = (
   return result;
 };
 
-/** Paths of the properties annotated `advertiseNull`, through objects nested directly in objects. */
-const advertiseNullPaths = (ast: SchemaAST.AST, path = ""): ReadonlyArray<string> => {
+/** Paths of the properties with this annotation, through objects nested directly in objects. */
+const annotatedPaths = (
+  ast: SchemaAST.AST,
+  key: "advertiseNull" | "advertise",
+  value: boolean,
+  path = "",
+): ReadonlyArray<string> => {
   const encoded = SchemaAST.toEncoded(ast);
+  if (SchemaAST.isUnion(encoded))
+    return encoded.types.flatMap((branch) => annotatedPaths(branch, key, value, path));
   if (!SchemaAST.isObjects(encoded)) return [];
   return encoded.propertySignatures.flatMap(({ name, type }) => {
     const propertyPath = `${path}/${String(name)}`;
     return [
-      ...(type.context?.annotations?.advertiseNull === true ? [propertyPath] : []),
-      ...advertiseNullPaths(type, propertyPath),
+      ...(type.context?.annotations?.[key] === value ? [propertyPath] : []),
+      ...annotatedPaths(type, key, value, propertyPath),
     ];
   });
 };
@@ -167,8 +183,10 @@ const advertiseNullPaths = (ast: SchemaAST.AST, path = ""): ReadonlyArray<string
  * object, array-or-object maps the object map. Decoding still uses the full schema.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) => {
-  const keepsNull = new Set(advertiseNullPaths(tool.parametersSchema.ast));
-  return compact(Tool.getJsonSchema(tool), false, keepsNull) as ReturnType<
+  const { ast } = tool.parametersSchema;
+  const keepsNull = new Set(annotatedPaths(ast, "advertiseNull", true));
+  const hidden = new Set(annotatedPaths(ast, "advertise", false));
+  return compact(Tool.getJsonSchema(tool), false, keepsNull, "", hidden) as ReturnType<
     typeof Tool.getJsonSchema
   >;
 };

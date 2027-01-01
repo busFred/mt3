@@ -120,6 +120,52 @@ describe("runMigrations", () => {
       `;
       assert.lengthOf(forkColumns, 6);
 
+      // A group that is pinned through its sessions gets that pin as its own, once.
+      const now = "2026-01-01T00:00:00.000Z";
+      const session = (
+        id: string,
+        pinOrderKey: string | null,
+        group: string,
+        archivedAt?: string,
+      ) =>
+        sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            created_at, updated_at, archived_at, payload_json
+          ) VALUES (
+            ${id}, 'project-1', ${id}, 'codex', 'full-access', 'default', ${now}, ${now},
+            ${archivedAt ?? null},
+            ${JSON.stringify({
+              group: { id: group, name: group },
+              pinnedAt: pinOrderKey === null ? null : now,
+              pinOrderKey,
+            })}
+          )
+        `;
+      yield* session("late", "zzn", "shop");
+      yield* session("first", "ak", "shop");
+      yield* session("fork", null, "shop");
+      yield* session("put-away", "b", "old", now);
+      yield* session("open", null, "old");
+      const places = sql<{ readonly id: string; readonly place: string | null }>`
+        SELECT thread_id AS id, json_extract(payload_json, '$.group.pin.orderKey') AS place
+        FROM orchestration_v2_projection_threads ORDER BY thread_id
+      `;
+      yield* sql`DROP TABLE group_pins_moved`;
+      yield* runMigrations();
+      const moved = [
+        { id: "first", place: "ak" },
+        { id: "fork", place: "ak" },
+        { id: "late", place: "ak" },
+        { id: "open", place: null },
+        { id: "put-away", place: null },
+      ];
+      assert.deepStrictEqual(yield* places, moved);
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+        json_set(payload_json, '$.pinnedAt', ${now}, '$.pinOrderKey', 'c') WHERE thread_id = 'open'`;
+      yield* runMigrations();
+      assert.deepStrictEqual(yield* places, moved);
+
       // With only the fork's step to run, the desktop still sees the started line finish.
       yield* sql`DROP TABLE auth_app_invites`;
       yield* sql`DROP TABLE session_drafts`;

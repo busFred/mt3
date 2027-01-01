@@ -557,10 +557,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.equal(yield* groupOf(ungrouped), null);
       assert.equal(yield* groupOf(parent), null);
       let commands = 0;
-      const setGroup = (
-        threadId: ThreadId,
-        group: { readonly id: string; readonly name: string } | null,
-      ) =>
+      const setGroup = (threadId: ThreadId, group: ThreadGroup | null) =>
         orchestrator.dispatch({
           type: "thread.group.set",
           commandId: CommandId.make(`groups-test:${commands++}`),
@@ -596,6 +593,15 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         group: { id: moved.id, name: "Shipped" },
       });
       assert.deepEqual(yield* groupOf(parent), { id: moved.id, name: "Shipped", icon });
+
+      // Where the group is pinned is not for agents: they neither see nor lose it.
+      const pin = { at: "2026-01-01T00:00:00.000Z", by: "x", orderKey: "m" };
+      yield* setGroup(parent, { id: moved.id, name: "Shipped", icon, pin });
+      yield* call(agent(true), "t3_thread_group", { action: "group", group: moved });
+      assert.deepEqual(yield* groupOf(parent), { ...moved, icon, pin });
+      assert.deepEqual((yield* listed(agent(true))).group, { ...moved, icon });
+      const tool = (yield* offered(agent(true))).find(({ name }) => name === "t3_thread_group");
+      assert.notInclude(JSON.stringify(tool), "orderKey");
 
       // An ungrouped parent joins a new group with its next launch. Earlier ones stay put.
       yield* setGroup(parent, null);

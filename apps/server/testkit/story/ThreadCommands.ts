@@ -638,7 +638,7 @@ export const Thread = {
     change:
       | { readonly type: "thread.pin"; readonly orderKey: string }
       | { readonly type: "thread.group.set"; readonly group: ThreadGroup | null }
-      | { readonly type: "thread.archive" | "thread.unarchive" | "thread.delete" },
+      | { readonly type: "thread.delete" },
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: change.type,
