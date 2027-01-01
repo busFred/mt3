@@ -3915,19 +3915,24 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   const saves: SessionDraftSaveInput[] = [];
   using _save = answerRpc(WS_METHODS.sessionDraftsSave, (input: SessionDraftSaveInput) => {
     saves.push(input);
-    if (saves.length === 2) return Effect.never;
+    if (saves.length === 2 || saves.length === 4) return Effect.never;
     return saves.length === 1
       ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
       : Effect.succeed({
           id: input.id,
           preview: "Idea for later",
           fileCount: 1,
-          sendAt: input.sendAt,
+          sendAt: saves.length === 5 ? null : input.sendAt,
           isSending: false,
           error: null,
-          revision: 1,
+          revision: saves.length === 5 ? 2 : 1,
           createdAt: "2026-03-17T19:12:28.000Z",
         });
+  });
+  const times: SessionDraftSetTimeInput[] = [];
+  using _time = answerRpc(WS_METHODS.sessionDraftsSetTime, (input: SessionDraftSetTimeInput) => {
+    times.push(input);
+    return Effect.never;
   });
   let connections = 0;
   using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, () => {
@@ -3971,11 +3976,14 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   expect(box()?.prompt).toContain("Idea for later");
 
   await reconnected(() => expect(connections).toBeGreaterThan(1));
+  const keepTime = (sendAt: string) => {
+    const key = "t3code:draft-kept-times:v2";
+    const kept = { [scopedThreadKey(threadRef)]: { sendAt, textBefore: null } };
+    localStorage.setItem(key, JSON.stringify(kept));
+    act(() => window.dispatchEvent(new StorageEvent("storage", { key })));
+  };
   // The text came from a draft whose time is over by now.
-  const key = "t3code:draft-kept-times:v2";
-  const kept = { sendAt: "2020-01-01T12:00:00.000Z", textBefore: null };
-  localStorage.setItem(key, JSON.stringify({ [scopedThreadKey(threadRef)]: kept }));
-  act(() => window.dispatchEvent(new StorageEvent("storage", { key })));
+  keepTime("2020-01-01T12:00:00.000Z");
   await userEvent.click(editor);
   await userEvent.keyboard("{Control>}s{/Control}");
   await expect
@@ -3992,6 +4000,23 @@ it("a draft that could not be saved leaves the message box as it was", async () 
     attachments: [{ id: "upload-1" }],
     sendAt: null,
   });
+
+  // Another computer opens the next one for editing before its saving is tried again.
+  await userEvent.click(editor);
+  await insertText("Goes out later");
+  keepTime("2099-01-01T12:00:00.000Z");
+  await userEvent.keyboard("{Control>}s{/Control}");
+  await vi.waitFor(() => expect(saves).toHaveLength(4));
+  const before = connections;
+  dropConnection()[Symbol.dispose]();
+  await reconnected(() => expect(connections).toBeGreaterThan(before));
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Control>}s{/Control}");
+  await expect
+    .element(page.getByText(/Check the time of the draft in the list/).first())
+    .toBeVisible();
+  expect(saves[4]).toMatchObject({ id: saves[3]!.id, sendAt: "2099-01-01T12:00:00.000Z" });
+  expect(times).toEqual([]);
 });
 
 /** A session's list with one draft, as its server keeps it. */

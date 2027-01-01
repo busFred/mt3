@@ -168,14 +168,14 @@ async function moveDraftToBox(input: {
       );
     }
   }
+  const withLostTime = (reason: string) =>
+    sendAt === null
+      ? reason
+      : m(
+          msg`${{ reason }} It was to go out on ${{ time }} and is on the list without a time now.`,
+        );
   const giveUp = (reason: string): never => {
-    throw new Error(
-      sendAt === null
-        ? reason
-        : m(
-            msg`${{ reason }} It was to go out on ${{ time }} and is on the list without a time now.`,
-          ),
-    );
+    throw new Error(withLostTime(reason));
   };
   const opened = await input.open();
   if (opened._tag === "Failure") return giveUp(reasonOf(opened));
@@ -222,22 +222,25 @@ async function moveDraftToBox(input: {
     .getState()
     .appendPersistedAttachments(draftTarget, images, await serializeComposerImages(images, []));
   const keptTimes = readLocalStorageValue(KEPT_TIMES_STORAGE_KEY, NO_KEPT_TIMES, KeptTimes);
+  const isTimeKept = sendAt === null || keptTimes[input.sessionKey]?.sendAt === sendAt;
   const isHeld =
+    isTimeKept &&
     files.length === handedOver.size &&
-    (sendAt === null || keptTimes[input.sessionKey]?.sendAt === sendAt) &&
     flushComposerDrafts() &&
     arePicturesStored(box(), images) &&
     getUploadedAttachments({ environmentId, images: files }) !== null;
   const removed = isHeld ? await input.remove(draft.revision) : null;
   if (removed?._tag === "Success") return { isOffTheList: true };
+  const reason =
+    removed === null
+      ? m(msg("This computer could not store all of it yet, so the list keeps its copy."))
+      : reasonOf(removed);
   toastManager.add(
     stackedThreadToast({
       type: "warning",
       title: m(msg("The draft is in the message box and may still be on the list")),
-      description:
-        removed === null
-          ? m(msg("This computer could not store all of it yet, so the list keeps its copy."))
-          : reasonOf(removed),
+      description: isTimeKept ? reason : withLostTime(reason),
+      ...(isTimeKept ? {} : { timeout: 0 }),
     }),
   );
   return { isOffTheList: false };
@@ -486,8 +489,12 @@ export function useSessionDrafts(input: {
       const { revision } = answer.value;
       const savedAt = answer.value.sendAt === null ? null : Date.parse(answer.value.sendAt);
       if (savedAt !== (sendAt === null ? null : Date.parse(sendAt))) {
-        const timed = await setTime({ environmentId, input: { threadId, id, revision, sendAt } });
-        if (isAnswerLost(timed)) {
+        // Another computer may have opened it meanwhile, which also takes its time off.
+        const timed =
+          revision === 1
+            ? await setTime({ environmentId, input: { threadId, id, revision, sendAt } })
+            : null;
+        if (timed === null || isAnswerLost(timed)) {
           refuse(m(msg("The connection broke. Check the time of the draft in the list.")));
         } else if (timed._tag === "Failure") {
           refuse(
@@ -570,12 +577,25 @@ export function useSessionDrafts(input: {
         },
       }),
     );
-    // The list can show it a moment longer than the answer takes.
-    if (moved._tag === "Success" && moved.value.isOffTheList) return;
-    appAtomRegistry.update(
-      openingDraftsAtom,
-      (ids) => new Set([...ids].filter((opening) => opening !== id)),
-    );
+    const showReason = () =>
+      appAtomRegistry.update(
+        openingDraftsAtom,
+        (ids) => new Set([...ids].filter((opening) => opening !== id)),
+      );
+    if (moved._tag === "Success" && moved.value.isOffTheList) {
+      // The list can show it a moment longer than the answer takes.
+      const live = sessionDraftEnvironment.live({ environmentId, input: { threadId } });
+      const showOnceGone = () => {
+        const list = AsyncResult.getOrElse(appAtomRegistry.get(live), () => null);
+        if (list === null || list.drafts.some((listed) => listed.id === id)) return;
+        stop();
+        showReason();
+      };
+      const stop = appAtomRegistry.subscribe(live, showOnceGone);
+      showOnceGone();
+      return;
+    }
+    showReason();
     if (moved._tag === "Success") return;
     toastManager.add({
       type: "error",
