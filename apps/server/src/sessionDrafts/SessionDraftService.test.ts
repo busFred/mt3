@@ -252,69 +252,26 @@ it.effect("sends each due draft once in a turn of its own, also when the server 
   }).pipe(Effect.provide(makeLayer())),
 );
 
-it.effect("names who opened a draft last until it is changed", () =>
+it.effect("keeps on the draft why its time was taken off, until it gets another", () =>
   Effect.gen(function* () {
-    const threadId = yield* createThread("claims");
-    const id = SessionDraftId.make("claims");
-    const sendAt = yield* inHours(1);
-    const last = yield* onServer(
-      Effect.gen(function* () {
-        const drafts = yield* SessionDraftService.SessionDraftService;
-        const change = (revision: number, time: string | null, claim?: string) =>
-          drafts.setTime(
-            { threadId, id, revision, sendAt: time, ...(claim ? { claim } : {}) },
-            person,
-          );
-        const claimOf = Effect.map(drafts.open({ threadId, id }), ({ claim }) => claim);
-        const saved = yield* drafts.save({ threadId, id, text: "Mine", attachments: [], sendAt });
-        const first = yield* change(saved.revision, null, "first");
-        assert.strictEqual(yield* claimOf, "first");
-        const second = yield* change(first.revision, null, "second");
-        assert.strictEqual(yield* claimOf, "second");
-        const byHand = yield* change(second.revision, null);
-        assert.isUndefined(yield* claimOf);
-        yield* change(byHand.revision, null, "third");
-        return yield* claimOf;
-      }),
-    );
-    assert.strictEqual(last, "third");
-    // Only the memory of this server start knows it.
+    const threadId = yield* createThread("opened");
+    const id = SessionDraftId.make("opened");
+    const reason = "It was opened for editing.";
     yield* onServer(
       Effect.gen(function* () {
         const drafts = yield* SessionDraftService.SessionDraftService;
-        assert.isUndefined((yield* drafts.open({ threadId, id })).claim);
+        const sendAt = yield* inHours(1);
+        const saved = yield* drafts.save({ threadId, id, text: "Later", attachments: [], sendAt });
+        const change = { threadId, id, reason };
+        yield* drafts.setTime({ ...change, revision: saved.revision, sendAt: null }, person);
+        const [opened] = yield* listOf(threadId);
+        assert.deepInclude(opened, { sendAt: null, error: reason });
+        yield* drafts.setTime({ ...change, revision: opened!.revision, sendAt }, person);
+        const [timed] = yield* listOf(threadId);
+        assert.deepInclude(timed, { sendAt, error: null });
       }),
     );
   }).pipe(Effect.provide(makeLayer())),
-);
-
-it.effect.each(["sent", "removed", "deleted with its session"])(
-  "forgets who opened a draft that was %s",
-  (how) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const threadId = yield* createThread("gone");
-      const draft = { threadId, id: SessionDraftId.make("gone") };
-      yield* onServer(
-        Effect.gen(function* () {
-          const drafts = yield* SessionDraftService.SessionDraftService;
-          const input = { ...draft, text: "Mine", attachments: [], sendAt: null };
-          const saved = yield* drafts.save(input);
-          const { revision, claim } = yield* drafts.setTime(
-            { ...draft, revision: saved.revision, sendAt: null, claim: "first" },
-            person,
-          );
-          assert.strictEqual(claim, "first");
-          if (how === "sent") yield* drafts.sendNow({ ...draft, revision }, person);
-          else if (how === "removed") yield* drafts.remove({ ...draft, revision });
-          else yield* drafts.deleteForThread(threadId);
-          // A save repeated after a lost answer brings the same id back.
-          yield* drafts.save(input);
-          yield* sql`UPDATE session_drafts SET revision = ${revision}`;
-          assert.isUndefined((yield* drafts.open(draft)).claim);
-        }),
-      );
-    }).pipe(Effect.provide(makeLayer())),
 );
 
 it.effect("does not send twice when the server stops between sending and deleting", () =>

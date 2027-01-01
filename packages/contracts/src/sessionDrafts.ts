@@ -100,8 +100,6 @@ export const SessionDraftOpenResult = Schema.Struct({
   text: Schema.String,
   context: Schema.optionalKey(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),
-  /** Of the last opening for editing. Absent after any other change and after a server start. */
-  claim: Schema.optionalKey(Schema.String),
 });
 export type SessionDraftOpenResult = typeof SessionDraftOpenResult.Type;
 
@@ -110,17 +108,10 @@ const seenDraft = { threadId: ThreadId, id: SessionDraftId, revision: PositiveIn
 export const SessionDraftSetTimeInput = Schema.Struct({
   ...seenDraft,
   sendAt: Schema.NullOr(IsoDateTime),
-  /** Sent without a time by an app that opens the draft for editing, with a new id each time. */
-  claim: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  /** Why the time is taken off, for the draft's `error`. Counts only without a time. */
+  reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
 });
 export type SessionDraftSetTimeInput = typeof SessionDraftSetTimeInput.Type;
-
-export const SessionDraftSetTimeResult = Schema.Struct({
-  ...SessionDraft.fields,
-  /** The one it was asked to keep. A server that knows no claims leaves it out. */
-  claim: Schema.optionalKey(Schema.String),
-});
-export type SessionDraftSetTimeResult = typeof SessionDraftSetTimeResult.Type;
 
 export const SessionDraftSendNowInput = Schema.Struct(seenDraft);
 export type SessionDraftSendNowInput = typeof SessionDraftSendNowInput.Type;

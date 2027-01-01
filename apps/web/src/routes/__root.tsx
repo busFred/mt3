@@ -45,7 +45,6 @@ import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkC
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { isShellLessPage } from "../components/sidebar/mainAppLocation";
-import { DraftTimesCoordinator } from "../components/chat/DraftTimesCoordinator";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
 import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
@@ -264,7 +263,6 @@ function RootRouteBranch() {
       <NewWorkspaceDialogHost />
       <TaskEditorHost />
       <ProjectCloneToastCoordinator />
-      <DraftTimesCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <LinkedEnvironmentAutoAdd />
       <MachinesCoordinator />

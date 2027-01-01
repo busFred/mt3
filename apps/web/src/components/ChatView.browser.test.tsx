@@ -23,6 +23,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ProviderThread,
@@ -3969,8 +3970,18 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   expect(box()?.prompt).toContain("Idea for later");
 
   await reconnected(() => expect(connections).toBeGreaterThan(1));
+  // The text came from a draft whose time is over by now.
+  const key = "t3code:draft-kept-times:v2";
+  const kept = { sendAt: "2020-01-01T12:00:00.000Z", textBefore: null };
+  localStorage.setItem(key, JSON.stringify({ [scopedThreadKey(threadRef)]: kept }));
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key })));
   await userEvent.click(editor);
   await userEvent.keyboard("{Control>}s{/Control}");
+  await expect
+    .element(
+      page.getByText(/^Draft saved without a time, because 2020-01-01 .* has passed\.$/).first(),
+    )
+    .toBeVisible();
   await vi.waitFor(() => expect(box()?.prompt ?? "").toBe(""));
   expect(box()?.files ?? []).toEqual([]);
   // Each try may have reached the server, so the next must not add another draft.
@@ -3982,6 +3993,68 @@ it("a draft that could not be saved leaves the message box as it was", async () 
   });
 });
 
+/** A session's list with one draft, as its server keeps it. */
+function serveDraft(thread: FakeThread, fields: Partial<SessionDraft>) {
+  let change = Promise.withResolvers<void>();
+  const calls: unknown[] = [];
+  const server = {
+    calls,
+    losesAnswer: false,
+    draft: {
+      id: SessionDraftId.make(thread.id),
+      preview: "Later",
+      fileCount: 0,
+      sendAt: "2099-01-01T12:00:00.000Z",
+      isSending: false,
+      error: null,
+      revision: 1,
+      createdAt: "2026-03-17T19:12:28.000Z",
+      ...fields,
+    } satisfies SessionDraft as SessionDraft,
+    update: (next: Partial<SessionDraft>) => {
+      server.draft = { ...server.draft, ...next, revision: server.draft.revision + 1 };
+      const { resolve } = change;
+      change = Promise.withResolvers();
+      resolve();
+    },
+    [Symbol.dispose]: () => {
+      for (const answer of answers) answer[Symbol.dispose]();
+    },
+  };
+  async function* lists() {
+    for (;;) {
+      const { promise } = change;
+      yield { drafts: [server.draft] };
+      await promise;
+    }
+  }
+  const answers = [
+    answerRpc(WS_METHODS.sessionDraftsSubscribe, (input: { threadId: string }) =>
+      input.threadId === thread.id
+        ? Stream.fromAsyncIterable(lists(), Effect.die)
+        : Stream.make({ drafts: [] }),
+    ),
+    answerRpc(WS_METHODS.sessionDraftsSetTime, (input: SessionDraftSetTimeInput) =>
+      Effect.suspend(() => {
+        calls.push(["time", input.revision, input.sendAt]);
+        if (input.revision !== server.draft.revision)
+          return Effect.fail(new SessionDraftError({ message: "It changed.", reason: "changed" }));
+        server.update({ sendAt: input.sendAt, error: input.reason ?? null });
+        return server.losesAnswer ? Effect.never : Effect.succeed(server.draft);
+      }),
+    ),
+    answerRpc(WS_METHODS.sessionDraftsRemove, (input: { revision: number }) =>
+      Effect.sync(() => {
+        calls.push(["remove", input.revision]);
+        return {};
+      }),
+    ),
+  ];
+  localStorage.setItem(DRAFTS_OPEN_STORAGE_KEY, "true");
+  onTestFinished(() => localStorage.removeItem(DRAFTS_OPEN_STORAGE_KEY));
+  return server;
+}
+
 it("a draft opened for editing loses its time first and arrives whole after the session is left", async () => {
   await page.viewport(1400, 900);
   const threads = [threadWithHistory("draft-edit", 1), threadWithHistory("draft-other", 1)];
@@ -3989,66 +4062,23 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment(threads, { sessionDrafts: true });
   using _uploads = acceptAttachmentUploads();
-  let draft: SessionDraft = {
-    id: SessionDraftId.make("one"),
-    preview: "Later",
-    fileCount: 1,
-    sendAt: "2099-01-01T12:00:00.000Z",
-    isSending: false,
-    error: null,
-    revision: 1,
-    createdAt: "2026-03-17T19:12:28.000Z",
-  };
-  const calls: unknown[] = [];
+  using server = serveDraft(thread, { fileCount: 1 });
+  const { calls } = server;
   let openFails = true;
   let scheduledElsewhere = false;
   const uploads = Promise.withResolvers<void>();
-  let change = Promise.withResolvers<void>();
-  const publish = () => {
-    const { resolve } = change;
-    change = Promise.withResolvers();
-    resolve();
-  };
-  async function* lists() {
-    for (;;) {
-      const { promise } = change;
-      yield { drafts: [draft] };
-      await promise;
-    }
-  }
-  using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, (input: { threadId: string }) =>
-    input.threadId === thread.id
-      ? Stream.fromAsyncIterable(lists(), Effect.die)
-      : Stream.make({ drafts: [] }),
-  );
-  using _time = answerRpc(WS_METHODS.sessionDraftsSetTime, (input: SessionDraftSetTimeInput) => {
-    calls.push(["time", input.revision, input.sendAt]);
-    if (input.revision !== draft.revision)
-      return Effect.fail(new SessionDraftError({ message: "It changed.", reason: "changed" }));
-    draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
-    publish();
-    return Effect.succeed({ ...draft, claim: input.claim });
-  });
   using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () => {
     calls.push("open");
-    if (scheduledElsewhere) {
-      scheduledElsewhere = false;
-      draft = { ...draft, sendAt: "2099-02-02T12:00:00.000Z", revision: draft.revision + 1 };
-      publish();
-    }
+    if (scheduledElsewhere) server.update({ sendAt: "2099-02-02T12:00:00.000Z", error: null });
     return openFails
       ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
       : Effect.succeed({
-          draft,
+          draft: server.draft,
           text: "Later",
           attachments: [
             { type: "image", id: "kept", name: "shot.png", mimeType: "image/png", sizeBytes: 70 },
           ],
         });
-  });
-  using _remove = answerRpc(WS_METHODS.sessionDraftsRemove, (input: { revision: number }) => {
-    calls.push(["remove", input.revision]);
-    return Effect.succeed({});
   });
   using _file = answerRpc(WS_METHODS.assetsCreateUrl, () =>
     Effect.succeed({ relativeUrl: "/kept.png", expiresAt: 0 }),
@@ -4062,8 +4092,6 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
     String(input).endsWith("/kept.png") ? Promise.resolve(new Response(PNG)) : fetch(input, init),
   );
-  localStorage.setItem(DRAFTS_OPEN_STORAGE_KEY, "true");
-  onTestFinished(() => localStorage.removeItem(DRAFTS_OPEN_STORAGE_KEY));
   await loadVscodeLayout();
   await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   act(() => __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, layoutMode: "vscode" }));
@@ -4072,214 +4100,141 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   (document.activeElement as HTMLElement).blur();
   await expect.element(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
   const edit = page.getByRole("button", { name: "Edit draft" });
-  {
-    const { setItem } = Storage.prototype;
-    using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
-      this: Storage,
-      key,
-      value,
-    ) {
-      if (key.includes("kept-times")) throw new DOMException("full", "QuotaExceededError");
-      setItem.call(this, key, value);
-    });
-    await userEvent.click(edit);
-    await expect.element(page.getByText(/no room to note the time/).first()).toBeVisible();
-    expect(calls).toEqual([]);
-  }
-
+  const notSent = page.getByText(/^Not sent: It was opened for editing/);
   await userEvent.click(edit);
-  await expect.element(page.getByText("The disk is full.").first()).toBeVisible();
-  expect(calls).toEqual([["time", 1, null], "open", ["time", 2, "2099-01-01T12:00:00.000Z"]]);
+  await expect
+    .element(page.getByText(/The disk is full\. It was to go out on 2099-01-01 /).first())
+    .toBeVisible();
+  await expect.element(notSent).toBeVisible();
+  // The time never goes back.
+  expect(calls).toEqual([["time", 1, null], "open"]);
 
   calls.length = 0;
   openFails = false;
   scheduledElsewhere = true;
   await userEvent.click(edit);
-  await expect
-    .element(page.getByText(/opened, changed or sent on another computer/).first())
-    .toBeVisible();
+  await expect.element(page.getByText(/given a new time meanwhile/).first()).toBeVisible();
   const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
-  expect(calls).toEqual([["time", 3, null], "open", "open"]);
+  expect(calls).toEqual(["open"]);
   expect(box()?.images ?? []).toEqual([]);
 
   calls.length = 0;
-  // Its time is off the list from here on. Storage that cannot grow must hold it after each write.
-  const { sendAt } = draft;
-  const long = "Words that are in the box already. ".repeat(20);
-  act(() => useComposerDraftStore.getState().setPrompt(threadRef, long));
-  const { setItem } = Storage.prototype;
-  const timeAfterWrites: boolean[] = [];
-  using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
-    this: Storage,
-    key,
-    value,
-  ) {
-    const before = this.getItem(key) ?? "";
-    if (before.includes("draft:") && value.length > before.length)
-      throw new DOMException("full", "QuotaExceededError");
-    setItem.call(this, key, value);
-    if (calls.length > 0)
-      timeAfterWrites.push(Object.values(localStorage).some((item) => item.includes(sendAt!)));
-  });
+  scheduledElsewhere = false;
+  const time = page.getByText(/^2099-02-02 /);
+  await expect.element(time).toBeVisible();
   await userEvent.click(edit);
   await vi.waitFor(() => expect(box()?.images).toHaveLength(1));
-  // As after a crash before that box was stored: the list has the draft, without its time.
-  const otherKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, other.id));
-  const kept = JSON.parse(localStorage.getItem("t3code:draft-kept-times:v2")!) as object;
-  const unstored = { sendAt, textBefore: null, isUnstored: true };
-  expect(Object.values(kept)).toEqual([unstored]);
-  localStorage.setItem(
-    "t3code:draft-kept-times:v2",
-    JSON.stringify({ ...kept, [otherKey]: unstored }),
-  );
+  await expect.element(time).not.toBeInTheDocument();
+  expect(server.draft.error).toContain("2099-02-02");
+  expect(notSent.query()).toBeNull();
   app.router.history.push(`/${ENVIRONMENT_ID}/${other.id}`);
   await expect.element(page.getByText("Answer 0 for draft-other.")).toBeVisible();
-  await expect.element(page.getByText("A draft lost its time").first()).toBeVisible();
   uploads.resolve();
-  await vi.waitFor(() => expect(calls).toHaveLength(4));
-  // The second one asks whether the draft is still the same once its files are here.
-  expect(calls).toEqual([["time", 5, null], "open", ["time", 6, null], ["remove", 7]]);
+  await vi.waitFor(() => expect(calls).toHaveLength(3));
+  expect(calls).toEqual([["time", 3, null], "open", ["remove", 4]]);
   expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
     box()?.images.map(({ id }) => id),
   );
-  expect(timeAfterWrites.length).toBeGreaterThan(2);
-  expect(timeAfterWrites).not.toContain(false);
-  expect(Object.values(JSON.parse(localStorage.getItem("t3code:draft-kept-times:v2")!))).toEqual([
-    { sendAt, textBefore: null },
-  ]);
 });
 
-it.each([
-  { cut: "the answer to taking its time away", lost: "answer" },
-  { cut: "that answer, and the app is closed before the connection is back", lost: "answer" },
-  { cut: "that answer, and another computer opens it meanwhile", lost: "answer" },
-  { cut: "the request to take its time away", lost: "request" },
-  { cut: "that request, and another computer takes its time off", lost: "request" },
-  { cut: "its text, with its time away", lost: "open" },
-  { cut: "that answer, and its time passes meanwhile", lost: "answer" },
-  { cut: "the answer to removing it, with its text in the box", lost: "remove" },
-  { cut: "that answer for a draft without a time", lost: "remove" },
-])("a draft opened for editing when the connection loses $cut", async ({ cut, lost }) => {
+it("a timed draft says that it lost its time when the connection breaks while it is opened", async () => {
   await page.viewport(1400, 900);
-  const id = `draft-cut-${lost}-${cut.length}`;
-  const thread = threadWithHistory(id, 1);
+  const thread = threadWithHistory("draft-cut", 1);
   using _environment = installFakeEnvironment([thread], { sessionDrafts: true });
-  const isPast = cut.includes("passes");
-  const isElsewhere = cut.includes("another computer");
-  const sendAt = cut.includes("without a time")
-    ? null
-    : isPast
-      ? "2020-01-01T12:00:00.000Z"
-      : "2099-01-01T12:00:00.000Z";
-  let draft: SessionDraft = {
-    id: SessionDraftId.make(id),
-    preview: "Goes out later",
-    fileCount: 0,
-    sendAt,
-    isSending: false,
-    error: null,
-    revision: 1,
-    createdAt: "2026-03-17T19:12:28.000Z",
-  };
-  let claim: string | undefined;
-  const calls: string[] = [];
-  const lastCall = lost === "remove" || lost === "open" ? lost : "take";
-  const changed = Effect.fail(new SessionDraftError({ message: "It changed.", reason: "changed" }));
-  let connections = 0;
-  using _list = answerRpc(WS_METHODS.sessionDraftsSubscribe, () =>
-    Stream.concat(
-      Stream.sync(() => {
-        connections += 1;
-        return { drafts: [draft] };
-      }),
-      Stream.never,
-    ),
-  );
-  using _time = answerRpc(WS_METHODS.sessionDraftsSetTime, (input: SessionDraftSetTimeInput) =>
-    Effect.suspend(() => {
-      calls.push(input.sendAt === null ? "take" : "give back");
-      const isCut = calls.length === 1 && (lost === "answer" || lost === "request");
-      if (isCut && lost === "request") return Effect.never;
-      if (input.revision !== draft.revision) return changed;
-      draft = { ...draft, sendAt: input.sendAt, revision: draft.revision + 1 };
-      ({ claim } = input);
-      return isCut ? Effect.never : Effect.succeed({ ...draft, claim });
-    }),
-  );
-  using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () =>
-    Effect.suspend(() => {
-      calls.push("open");
-      return lost === "open" && calls.length === 2
-        ? Effect.never
-        : Effect.succeed({
-            draft,
-            text: "Goes out later",
-            attachments: [],
-            ...(claim === undefined ? {} : { claim }),
-          });
-    }),
-  );
-  using _remove = answerRpc(WS_METHODS.sessionDraftsRemove, () =>
-    Effect.suspend(() => {
-      calls.push("remove");
-      return Effect.never;
-    }),
-  );
-  localStorage.setItem(DRAFTS_OPEN_STORAGE_KEY, "true");
-  onTestFinished(() => localStorage.removeItem(DRAFTS_OPEN_STORAGE_KEY));
+  using server = serveDraft(thread, {});
+  server.losesAnswer = true;
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const start = () => openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
-  {
-    await using _app = await start();
-    await expect.element(page.getByText(`Answer 0 for ${id}.`)).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Edit draft" }));
-    await vi.waitFor(() => expect(calls.at(-1)).toBe(lastCall));
-    if (lost !== "request") expect(claim).toBeTruthy();
-    if (isElsewhere) {
-      draft = { ...draft, sendAt: null, revision: draft.revision + 1 };
-      claim = lost === "answer" ? "other-computer" : undefined;
-    }
-    dropConnection()[Symbol.dispose]();
-    if (cut.includes("closed")) {
-      // Nothing is on screen any more that could say it.
-    } else if (lost === "remove") {
-      await expect.element(page.getByText(/may still be on the list/).first()).toBeVisible();
-    } else {
-      await expect.element(page.getByText("Could not open the draft").first()).toBeVisible();
-    }
-    expect(document.body.textContent).not.toContain("All fibers interrupted");
-    if (!cut.includes("closed")) await settles();
-  }
-  if (cut.includes("closed")) {
-    await using _app = await start();
-    await settles();
-  }
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Edit draft" }));
+  await vi.waitFor(() => expect(server.calls).toHaveLength(1));
+  dropConnection()[Symbol.dispose]();
+  await expect
+    .element(page.getByText(/^The connection broke\. It was to go out on 2099-01-01 /).first())
+    .toBeVisible();
+  await reconnected(() =>
+    expect(
+      page
+        .getByText(/^Not sent: It was opened for editing\. It was to go out on 2099-01-01 /)
+        .query(),
+    ).not.toBeNull(),
+  );
+  expect(server.calls).toEqual([["time", 1, null]]);
+});
 
-  async function settles() {
-    if ((lost === "answer" || lost === "open") && !isPast && !isElsewhere) {
-      await reconnected(() => expect(draft.sendAt).toBe(sendAt));
-      expect(calls.filter((call) => call === "give back")).toHaveLength(1);
-      return;
-    }
-    await reconnected(() => expect(connections).toBeGreaterThan(1));
-    if (isPast || isElsewhere) {
-      await expect.element(page.getByText("A draft lost its time").first()).toBeVisible();
-    }
-    await vi.waitFor(() =>
-      expect(localStorage.getItem("t3code:draft-kept-times:v2") ?? "").not.toContain("draft:"),
+it("a draft stays on the list when the message box has no room for all its files", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("draft-no-room", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread], { sessionDrafts: true });
+  using _uploads = acceptAttachmentUploads();
+  using server = serveDraft(thread, { fileCount: 2 });
+  using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () =>
+    Effect.succeed({
+      draft: server.draft,
+      text: "Later",
+      attachments: ["one.txt", "two.txt"].map((name) => ({
+        type: "file",
+        id: name,
+        name,
+        mimeType: "text/plain",
+        sizeBytes: 5,
+      })),
+    }),
+  );
+  using _file = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl: "/kept.txt", expiresAt: 0 }),
+  );
+  const { fetch } = globalThis;
+  using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith("/kept.txt")
+      ? Promise.resolve(new Response("notes"))
+      : fetch(input, init),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const store = useComposerDraftStore.getState();
+  const add = (count: number, name: string) =>
+    store.addFiles(
+      threadRef,
+      Array.from({ length: count }, (_, index) => ({
+        type: "file",
+        id: `${name}-${index}`,
+        name: `${name}-${index}.txt`,
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        file: new File(["notes"], `${name}-${index}.txt`, { type: "text/plain" }),
+      })),
     );
-    expect(calls).not.toContain("give back");
-    expect(draft.sendAt).toBe(lost === "request" && !isElsewhere ? sendAt : null);
-    if (lost === "remove") {
-      const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
-      const box = useComposerDraftStore.getState().getComposerDraft(target);
-      expect(box?.prompt).toContain("Goes out later");
-    }
-  }
+  add(PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1, "own");
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const edit = page.getByRole("button", { name: "Edit draft" });
+  await userEvent.click(edit);
+  await expect.element(page.getByText(/^Make room for this message/).first()).toBeVisible();
+  expect(server.calls).toEqual([]);
+
+  act(() => store.clearComposerContent(threadRef));
+  add(PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 2, "own");
+  // Another file arrives just before those of the draft.
+  const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
+  const stop = useComposerDraftStore.subscribe(() => {
+    if (!box()?.prompt.includes("Later")) return;
+    stop();
+    add(1, "late");
+  });
+  onTestFinished(stop);
+  await userEvent.click(edit);
+  await expect.element(page.getByText(/may still be on the list$/).first()).toBeVisible();
+  expect(box()?.files).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+  expect(server.calls).toEqual([["time", 1, null]]);
 });
 
 it("lists the servers, tasks and to-do list of a session on another machine that was never opened", async () => {
