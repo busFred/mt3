@@ -1446,7 +1446,7 @@ foster words
       await markWords(screen.container, words);
       await screen.getByRole("button", { name: "Quote selection in composer" }).click();
     }
-    // The note between these two stands elsewhere in the file.
+    // Notes stand in another order in the file, and far apart.
     await markWords(screen.container, "$100", "$1.00");
     await screen.getByRole("button", { name: "Quote selection in composer" }).click();
     const quotes = [...quoted(thread)];
@@ -1456,9 +1456,9 @@ foster words
       diff: expect.stringMatching(/^\$100[^]*far away[^]*\$1\.00$/),
     });
     expect(quotes.map(({ rangeLabel, diff }) => [rangeLabel, diff])).toEqual([
-      ["L5", "[^b]: cost $100"],
-      ["L3", "[^a]: cost $1.00"],
-      ["L3 to L17", contents.split("\n").slice(2, 17).join("\n")],
+      ["marked words", "$100"],
+      ["marked words", "$1.00"],
+      ["marked words", "same remark"],
       ["L13", "foster words"],
     ]);
   });
@@ -1552,7 +1552,7 @@ over two lines
       ["Same", "words", "L31", 1],
       ["Sum", "Sum", "L33"],
       ["inside", "inside", "L35"],
-      ["remark", "remark", "L39"],
+      ["remark", "remark", "marked words"],
       ["over", "two lines", "L42"],
     ];
     const mark = ([from, to, , nth]: (typeof cases)[number]) =>
