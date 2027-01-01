@@ -45,7 +45,8 @@ const sourceLinesByPieces = new WeakMap<
 /** Quotes words marked in the rendered file as the lines of the file they come from. */
 function MarkdownQuoteBar(props: {
   readonly container: HTMLElement | null;
-  readonly scroller: HTMLElement | null;
+  /** What scrolls in it, where that is known. */
+  readonly content: HTMLElement | null;
   readonly fileKey: string;
   readonly text: string;
   readonly pieces: readonly MarkdownPiece[];
@@ -62,10 +63,12 @@ function MarkdownQuoteBar(props: {
     return lines;
   };
   const readSelection = () => {
-    const viewport = props.scroller ?? container;
+    const source = props.content ?? container;
+    const viewport = props.content?.parentElement ?? container;
     const selection = container?.ownerDocument.getSelection();
     if (
       !container ||
+      !source ||
       !viewport ||
       !selection ||
       selection.isCollapsed ||
@@ -76,7 +79,7 @@ function MarkdownQuoteBar(props: {
     const isWhole = aroundWholeList(container, range) !== null;
     return (isWhole || container.contains(range.commonAncestorContainer)) &&
       range.toString().trim() !== ""
-      ? { range, isWhole, viewport, container, words: selection.toString().trim() }
+      ? { range, isWhole, source, viewport, words: selection.toString().trim() }
       : null;
   };
   const selectedLines = (): FileLineSelectionRange | null => {
@@ -94,10 +97,13 @@ function MarkdownQuoteBar(props: {
       resolveSelection={() => {
         const selected = readSelection();
         if (!selected) return null;
-        const { range, viewport, container: source } = selected;
+        const { range, isWhole, source, viewport } = selected;
+        const marked = range.cloneRange();
+        // All of the file, marked from outside of it.
+        if (isWhole) marked.selectNodeContents(source);
         return {
           readRange: selectedLines,
-          anchor: { source, range: range.cloneRange(), viewport },
+          anchor: { source, range: marked, viewport },
           placement: resolveVisibleSelectionPlacement(
             viewport.getBoundingClientRect(),
             Array.from(range.getClientRects()),
@@ -550,7 +556,7 @@ export function ChunkedMarkdown(props: {
       {props.onQuoteSelection && !props.loading ? (
         <MarkdownQuoteBar
           container={container}
-          scroller={scroller}
+          content={content}
           fileKey={positionKey}
           text={text}
           pieces={pieces}

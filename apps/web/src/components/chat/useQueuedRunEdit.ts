@@ -59,11 +59,14 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/composer-editor/mentions";
-import { buildMessageContext, isResponseContextRecord } from "../../lib/composerContextRecords";
 import {
-  collectInlineContextIds,
-  removeInlineContextReference,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+  asKnownContextRecord,
+  buildMessageContext,
+  draftContextIds,
+  isResponseContextRecord,
+  reviewCommentFromRecord,
+} from "../../lib/composerContextRecords";
+import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { readFileAsDataUrl } from "../../lib/imageCompression";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ComposerSubmissionIntent } from "../../composer-logic";
@@ -90,6 +93,7 @@ import {
   isQueuedFileAttachment,
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
+  removeFromReviewComments,
 } from "./queuedMessageEdit";
 import type { EditQueuedRunRequest } from "./QueuedRunsControl";
 import type { QueuedMessageStashMove } from "./useComposerStash";
@@ -135,6 +139,17 @@ const isDraftOwnedRecord = (record: ComposerContextRecord) =>
   record.kind === "thread" || record.kind === "environment";
 
 const OWN_WRITE_TIMEOUT_MS = 5_000;
+
+const namedContextIds = (text: string, context: OrchestrationMessageContext | undefined) =>
+  new Set<string>(
+    collectNamedContextReferences(text, context?.records).map(({ contextId }) => contextId),
+  );
+
+const reviewCommentsIn = (records: ReadonlyArray<ComposerContextRecord>) =>
+  records.flatMap((candidate) => {
+    const record = asKnownContextRecord(candidate);
+    return record?.kind === "review-comment" ? [reviewCommentFromRecord(record)] : [];
+  });
 
 const textToSave = (editing: EditingQueuedRun, content: QueuedRunEditContent) =>
   restoreAttachmentOnlyBootstrapPrompt(
@@ -337,7 +352,7 @@ export function useQueuedRunEdit(input: {
     imageResources.map((resource, index) => [resource.attachmentId, imageUrls[index] ?? null]),
   );
   const originalReferencedContextIds =
-    editing === null ? null : new Set(collectInlineContextIds(editing.originalText));
+    editing === null ? null : namedContextIds(editing.originalText, editing.context);
   const attachmentContextIds = (attachment: ChatAttachment) =>
     editing === null
       ? []
@@ -413,9 +428,7 @@ export function useQueuedRunEdit(input: {
     const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
-    const referenced = new Set<string>(
-      collectNamedContextReferences(sentText, context?.records).map(({ contextId }) => contextId),
-    );
+    const referenced = namedContextIds(sentText, context);
     const records = (context?.records ?? []).filter((record) => referenced.has(record.contextId));
     // A reply shows above the composer while its message is edited, not as a chip in the text.
     // Only the reply the text still points at: a removed or replaced one stays behind as a record.
@@ -449,10 +462,13 @@ export function useQueuedRunEdit(input: {
           (record): record is EnvironmentContextRecord => record.kind === "environment",
         ),
       );
+      store.setReviewComments(target, reviewCommentsIn(records));
       if (reply) store.setReplyTo(target, reply);
     }
     // Only the prompt was saved. As in the composer, a file goes with its last chip; an image stays.
-    const savedChipIds = resume ? new Set(collectInlineContextIds(savedDraft?.prompt ?? "")) : null;
+    const savedChipIds = resume
+      ? new Set(draftContextIds(savedDraft?.prompt ?? "", savedDraft?.reviewComments ?? []))
+      : null;
     const existingAttachments =
       savedChipIds === null
         ? request.attachments
@@ -508,6 +524,7 @@ export function useQueuedRunEdit(input: {
               ? { originalModelSelection: edit.originalModelSelection }
               : {}),
             originalReplyTo: reply ?? null,
+            originalReviewComments: reviewCommentsIn(records),
             removedExistingAttachment:
               edit.existingAttachments.length < edit.originalAttachments.length,
             existingAttachmentContextIds: (edit.context?.records ?? []).flatMap((record) =>
@@ -699,6 +716,7 @@ export function useQueuedRunEdit(input: {
         currentPrompt,
       );
       if (nextPrompt !== currentPrompt) store.setPrompt(target, nextPrompt);
+      removeFromReviewComments(target, contextIds);
     }
   });
   const restoreEditingAttachment = useStableCallback((attachment: ChatAttachment) => {

@@ -280,6 +280,7 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  readonly messages?: OrchestrationV2ThreadProjection["messages"];
   /** The agent's to-do list, counted on the thread's row. */
   readonly todo?: ReadonlyArray<OrchestrationV2PlanStep>;
 }
@@ -423,7 +424,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     providerThreads: [...(thread.providerThreads ?? [])],
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
-    messages: [],
+    messages: [...(thread.messages ?? [])],
     plans: thread.todo
       ? [
           {

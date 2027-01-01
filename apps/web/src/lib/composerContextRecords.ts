@@ -488,7 +488,6 @@ export function reviewCommentContextRecord(
   };
 }
 
-// Stored in the record and read by the agent, so it stays English.
 /** What a message's text names, and the comments on the files and update pages it cites. */
 export function draftContextIds(
   prompt: string,
@@ -501,6 +500,7 @@ export function draftContextIds(
   return [...new Set<string>(named.map(({ contextId }) => contextId))];
 }
 
+// Stored in the record and read by the agent, so it stays English.
 function previewAnnotationTargetSummary(annotation: PreviewAnnotationPayload): string {
   const parts: string[] = [];
   const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;

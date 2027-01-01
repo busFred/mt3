@@ -84,7 +84,7 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
 
 /**
  * The box for the comment on a citation, the same for every source. `children` is its label in the
- * message; without one the box stays where it is when the cited words go out of sight.
+ * message. When the cited words go out of sight, the box goes to the label or stays where it is.
  */
 export function CitationCommentPopover({
   identity,
@@ -170,7 +170,8 @@ export function CitationCommentPopover({
   // The timeline virtualizes rows, so a vanished source is routine; the user may still be typing.
   const onSourceUnavailable = useEffectEvent((isPlaced = true) => {
     if (!sourceAnchor) return;
-    if (!children || view !== ownView) {
+    // Only beside the cited chat is the label sure to be in sight.
+    if (!children || view !== ownView || !sourceAnchor.source.closest("[data-timeline-root]")) {
       const { x, y } = sourceAnchor.viewport.getBoundingClientRect();
       if (isPlaced) pin();
       else setPinnedAt(new DOMRect(x + 16, y + 16));

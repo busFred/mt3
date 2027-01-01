@@ -123,7 +123,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - You choose which attachments go along when you cut or delete text
 - Alt+Enter sends and closes the tab
 - Each tab has its own height of the box
-- Cited words look the same wherever they come from
+- Cite opens the same comment box everywhere, and cited words look the same
 - The buttons of the message box never overlap; in a narrow window the icons stay longest
 - "@" finds files, sessions, projects and models, on any machine
 - ✓ The message box has the page's color, with a gray row of formatting buttons on top

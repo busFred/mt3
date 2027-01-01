@@ -1605,7 +1605,13 @@ over two lines
     await choose("Copy as citation");
     await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
     await mark(cases[2]!);
+    const words = getSelection()!.getRangeAt(0).getBoundingClientRect();
     await choose("Cite");
+    const box = page.getByRole("dialog", { name: "Edit citation comment" });
+    await vi.waitFor(() => {
+      const { top } = box.element().getBoundingClientRect();
+      expect(Math.abs(top - words.bottom)).toBeLessThan(8);
+    });
     await saveComment("Which three?");
     expect(drafts()).toHaveLength(cases.length + 1);
     expect(drafts().at(-1)).toMatchObject({ rangeLabel: "L7", text: "Which three?" });
