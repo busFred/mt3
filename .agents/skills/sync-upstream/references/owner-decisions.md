@@ -2535,8 +2535,8 @@ one project stays where it is. Built into `SectionBar`, `SidebarProjectsHeading`
 
 **"one button, tht when one is expanded, it switches to collapse all, and shows expand all if all are collapsed"
 (2026-12-30), "same for projects".** It stands at the end of the bars of Pinned and Groups (`SectionFoldButton`) and of
-the Projects heading, and is always there, also while the section is folded: a folded one counts as closed. Each goes by
-what is open in its own section; in Projects that is a project. In Pinned and Groups it acts on that section, in
+the Projects heading, there right of its other buttons ("collpase/expand button should be the right most button.",
+2027-01-01), and is always there, also while the section is folded: a folded one counts as closed. Each goes by what is open in its own section; in Projects that is a project. In Pinned and Groups it acts on that section, in
 Projects on the whole list. "Expand all" opens the folded section, its projects and groups, and every session with
 something below it. Helpers' own rows and the lines of what was put away stay closed. "Collapse all" in Projects closes
 all listed projects, every session's items, waiting and pinned ones too, the session groups and the put-away lines

@@ -67,15 +67,15 @@ export function SidebarProjectsHeading(props: {
         </button>
       </h2>
       <div className="flex shrink-0 items-center pe-1">
+        {props.projectScope}
+        <SidebarHeaderIconButton label={gt`Add project`} onClick={props.onAddProject}>
+          <FolderPlusIcon />
+        </SidebarHeaderIconButton>
         <SidebarHeaderIconButton
           label={props.hasOpenProject ? gt`Collapse all` : gt`Expand all`}
           onClick={(event) => props.onFoldAll(event, !props.hasOpenProject)}
         >
           {props.hasOpenProject ? <CopyMinusIcon /> : <CopyPlusIcon />}
-        </SidebarHeaderIconButton>
-        {props.projectScope}
-        <SidebarHeaderIconButton label={gt`Add project`} onClick={props.onAddProject}>
-          <FolderPlusIcon />
         </SidebarHeaderIconButton>
       </div>
     </li>
