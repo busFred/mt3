@@ -106,6 +106,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - You can cite your own messages too
 - The pictures of a sent message are small and in one row
 - Links and files open in the browser you choose
+- Turns in a row that only ran into a usage limit fold into one line with their number and the time to go on
 - What only agents wrote to each other is one gray box
 - Every message of the agent has its time
 - While an agent works, its work is folded to the newest message and step, or to one line; times stand in one column at the right
@@ -149,6 +150,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - Drafts and timed messages belong to a session
 - What you typed and did not send is on your other computers too
 - What only you can do is a yellow bar, "Your turn"
+- An agent woken by its own background work while a usage limit holds goes on once the limit ends
 
 ## Questions from agents
 

@@ -2195,6 +2195,29 @@ vp test run apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx 
 vp test run apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts -t 'the agent marks awaited'
 ```
 
+<!-- list: Chat | Turns in a row that only ran into a usage limit fold into one line with their number and the time to go on -->
+
+**"when things like this happen, they all should be collapsed into one foldable block or something...."** (2027-01-01, with a
+picture of eight refused turns). Two or more turns in a row that a usage limit refused before they did any work are one
+closed line, whatever woke them. A message a person typed and a turn that did work end it. It is the box of "Agents at
+work" (`agentTurnFolds.ts`). Expect passing tests:
+
+```bash
+vp test run apps/web/src/components/chat/agentTurnFolds.test.ts
+```
+
+<!-- list: Queue, drafts and waiting | An agent woken by its own background work while a usage limit holds goes on once the limit ends -->
+
+**"make sure all the fixes are not fucking duct tape solution"** (2027-01-01, on helpers that stood still after a usage
+limit). A notice is owed to the agent until a turn with it really ran. `creationSource` of its message says by whom:
+"provider" while the agent's CLI runs the turn itself, "server" from the moment a limit refused that turn (`owedAsPrompt`).
+No timer and no second path: never let an empty turn after a refusal count as completed. Expect passing tests:
+
+```bash
+vp test run apps/server/stories/QueueAndHolds.story.ts -t 'woken into a limit|behind a limit wakes'
+vp test run apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts -t 'limit refused before its run started'
+```
+
 <!-- list: Chat | What only agents wrote to each other is one gray box -->
 
 **2026-12-29: turns only agents started are one gray box in the chat,** "Agents at work" with the number of
