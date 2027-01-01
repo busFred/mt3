@@ -460,7 +460,7 @@ function withContextSources(
   if (item.type !== "user_message" || (!item.context && item.attachments.length === 0)) return item;
 
   const referenced = new Set(
-    collectNamedContextReferences(item.text)
+    collectNamedContextReferences(item.text, item.context?.records)
       .filter((ref) => ref.kind === "response" || ref.kind === "thread")
       .map((ref) => `${ref.kind}:${ref.contextId}`),
   );

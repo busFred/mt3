@@ -377,9 +377,27 @@ export function collectComposerContextReferences(
 // A citation carries its comment percent-encoded, out of reach for the link pattern.
 const holdsReferencesInComments = (text: string) => text.includes("t3-context%3A");
 
-/** Also the references in citation comments, in reading order, each at the place of its citation. */
-export function collectNamedContextReferences(text: string): ComposerContextReferenceOccurrence[] {
-  const direct = collectComposerContextReferences(text);
+/**
+ * Also the references in citation comments, in reading order, each at the place of its citation.
+ * The comment on a file or an update page stands in its record.
+ */
+export function collectNamedContextReferences(
+  text: string,
+  records: ReadonlyArray<ComposerContextRecord> = [],
+): ComposerContextReferenceOccurrence[] {
+  const comments = new Map<string, string>();
+  for (const record of records) {
+    if (record.kind === "review-comment" && "text" in record && record.text !== "")
+      comments.set(record.contextId, record.text);
+  }
+  const direct = collectComposerContextReferences(text).flatMap((occurrence) => [
+    occurrence,
+    ...collectComposerContextReferences(comments.get(occurrence.contextId) ?? "").map((named) => ({
+      ...named,
+      start: occurrence.start,
+      end: occurrence.end,
+    })),
+  ]);
   if (!holdsReferencesInComments(text)) return direct;
   const inComments = collectAssistantCitations(text).flatMap(({ citation, start, end }) =>
     collectComposerContextReferences(citation.comment ?? "").map((occurrence) => ({
@@ -508,6 +526,8 @@ function indent(text: string): string {
     .join("\n");
 }
 
+const commentLines = (text: string) => (text.trim() ? ["comment:", indent(text.trim())] : []);
+
 function formatSourceLocation(source: {
   fileName: string | null;
   lineNumber: number | null;
@@ -580,6 +600,7 @@ function formatComposerContextProviderPayload(
           `update page: ${record.filePath}`,
           `section: ${record.rangeLabel}`,
           `version: ${version}`,
+          ...commentLines(record.text),
           "words:",
           indent(record.diff.trim()),
           isAgentsEnvironment(update.link.environmentId)
@@ -594,7 +615,7 @@ function formatComposerContextProviderPayload(
           : `range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`,
         `section: ${record.sectionTitle}`,
       ];
-      if (record.text.trim()) lines.push("comment:", indent(record.text.trim()));
+      lines.push(...commentLines(record.text));
       if (record.diff.trim()) {
         lines.push(`${record.fenceLanguage ?? "diff"}:`, indent(record.diff.replace(/\n+$/, "")));
       }
@@ -678,7 +699,7 @@ function pictureContextIds(
   const images = new Set(
     records.flatMap((record) => (record.kind === "image" ? [record.contextId] : [])),
   );
-  const named = collectNamedContextReferences(text).map(({ contextId }) => contextId);
+  const named = collectNamedContextReferences(text, records).map(({ contextId }) => contextId);
   return [...new Set([...named.filter((id) => images.has(id)), ...images])];
 }
 
@@ -718,7 +739,7 @@ export function projectComposerContextForProvider(input: {
   /** Whether the agent's own tools reach what this computer keeps. Left out, no call is named. */
   isAgentsEnvironment?: (environmentId: EnvironmentId) => boolean;
 }): string {
-  const occurrences = collectNamedContextReferences(input.text);
+  const occurrences = collectNamedContextReferences(input.text, input.records);
   if (occurrences.length === 0)
     return expandAssistantCitationsForProvider(input.text, input.citationCommentAuthor);
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
@@ -729,15 +750,15 @@ export function projectComposerContextForProvider(input: {
   const inline = codeRanges(input.text, "inline");
   const isExample = ({ contextId, start, end }: ComposerContextReferenceOccurrence) =>
     !recordsById.has(contextId) && inline.some((code) => code.start <= start && end <= code.end);
+  const markerOf = (occurrence: ComposerContextReferenceOccurrence) =>
+    formatComposerContextProviderMarker(
+      recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
+      occurrence.label,
+      occurrence.contextId,
+    );
   const body = expandAssistantCitationsForProvider(
     replaceComposerContextReferences(input.text, (occurrence) =>
-      isExample(occurrence)
-        ? occurrence.source
-        : formatComposerContextProviderMarker(
-            recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
-            occurrence.label,
-            occurrence.contextId,
-          ),
+      isExample(occurrence) ? occurrence.source : markerOf(occurrence),
     ),
     input.citationCommentAuthor,
   );
@@ -751,7 +772,9 @@ export function projectComposerContextForProvider(input: {
     const entry = formatEnvelopeEntry(
       record?.kind ?? occurrence.kind,
       occurrence.contextId,
-      record,
+      record?.kind === "review-comment" && "text" in record
+        ? { ...record, text: replaceComposerContextReferences(record.text, markerOf) }
+        : record,
       pictures.length > 1 && pictures.includes(occurrence.contextId)
         ? pictures.indexOf(occurrence.contextId) + 1
         : undefined,
@@ -805,7 +828,7 @@ export function threadContextsOutsideEnvironment(input: {
   linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
 }): ThreadContextRecord[] {
   const referenced = new Set(
-    collectNamedContextReferences(input.text).map((occurrence) => occurrence.contextId),
+    collectNamedContextReferences(input.text, input.records).map(({ contextId }) => contextId),
   );
   return input.records.filter(
     (record): record is ThreadContextRecord =>
@@ -850,18 +873,23 @@ export function reidentifyComposerContext(
   const ids = new Map(
     records.map((record) => [record.contextId, ComposerContextId.make(createId())]),
   );
-  return {
-    text: replaceComposerContextReferences(text, (ref) =>
+  const reidentified = (source: string) =>
+    replaceComposerContextReferences(source, (ref) =>
       formatComposerContextReference({
         ...ref,
         contextId: ids.get(ref.contextId) ?? ref.contextId,
       }),
-    ),
+    );
+  return {
+    text: reidentified(text),
     context: {
       version: 1 as const,
       records: records.map((record) => ({
         ...record,
         contextId: ids.get(record.contextId)!,
+        ...(record.kind === "review-comment" && "text" in record
+          ? { text: reidentified(record.text) }
+          : {}),
         ...(record.kind === "preview-annotation" &&
         "screenshotContextId" in record &&
         record.screenshotContextId

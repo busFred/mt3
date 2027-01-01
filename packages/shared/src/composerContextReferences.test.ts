@@ -488,6 +488,65 @@ describe("provider projection", () => {
     expect(projectedFor("env-2")).not.toContain("t3_update_read");
   });
 
+  it("gives the agent the comment on words of an update page or a file, with the pictures in it", () => {
+    const link = {
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("thread-1"),
+      pageId: SessionUpdateId.make("start-time"),
+    };
+    const quote = {
+      version: 1,
+      kind: "review-comment",
+      startIndex: 0,
+      endIndex: 0,
+      fenceLanguage: "text",
+    } as const;
+    const comment = "Four? I see six in ![picture 1](t3-context://v1/image/image_1)";
+    const projected = projectComposerContextForProvider({
+      text: "[Start time](t3-context://v1/review-comment/rc_1) [notes.md L3](t3-context://v1/review-comment/rc_2)",
+      records: [
+        {
+          ...quote,
+          contextId: ctx("rc_1"),
+          label: "Start time",
+          sectionId: updateCitationSectionId({ link, sectionId: null, prefix: "", suffix: "" }),
+          sectionTitle: "Version of 2026-12-31T17:20:00.000Z",
+          filePath: "Start time",
+          rangeLabel: "Top",
+          text: comment,
+          diff: "Four seconds.",
+        },
+        {
+          ...quote,
+          contextId: ctx("rc_2"),
+          label: "notes.md L3",
+          sectionId: "file:notes.md",
+          sectionTitle: "File comment",
+          filePath: "notes.md",
+          rangeLabel: "L3",
+          text: "Say it here too.",
+          diff: "It is slow.",
+        },
+        {
+          version: 1,
+          kind: "image",
+          contextId: ctx("image_1"),
+          label: "picture 1",
+          attachmentId: "attachment-1",
+          name: "start.png",
+          mimeType: "image/png",
+          sizeBytes: 10,
+        },
+      ],
+      isAgentsEnvironment: () => true,
+    });
+    expect(projected).toContain(
+      "version: 2026-12-31T17:20:00.000Z\ncomment:\n  Four? I see six in [Image: picture 1; ref=image_1]\nwords:\n  Four seconds.",
+    );
+    expect(projected).toContain("comment:\n  Say it here too.\ntext:\n  It is slow.");
+    expect(projected).toContain('<context kind="image" id="image_1">');
+  });
+
   it("projects a mentioned machine as its identity and how to use it, never an address", () => {
     const projected = projectComposerContextForProvider({
       text: "Run the suite on [vps](t3-context://v1/environment/env_vps)",
