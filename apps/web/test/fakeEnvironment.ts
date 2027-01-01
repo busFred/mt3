@@ -259,6 +259,8 @@ export interface FakeThread {
   /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
   readonly woke?: true;
   readonly group?: { readonly id: string; readonly name: string };
+  /** Pinned at this key. */
+  readonly pinOrderKey?: string;
   /** Makes this a thread that waits for the user's answer to a question, since a time if given. */
   readonly asks?: true | typeof AT;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
@@ -376,6 +378,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
     ...(thread.group ? { group: thread.group } : {}),
+    ...(thread.pinOrderKey ? { pinnedAt: AT, pinOrderKey: thread.pinOrderKey } : {}),
   };
 }
 

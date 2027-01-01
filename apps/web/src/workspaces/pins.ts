@@ -1,4 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -6,6 +7,7 @@ import type {
 import { areGroupPinsTakenOver, takeOverGroupPins } from "@t3tools/shared/groupPins";
 import * as Atom from "effect/reactivity/Atom";
 
+import { environmentCatalog } from "../connection/catalog";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProjects, subscribeProjects } from "../state/entities";
@@ -16,7 +18,7 @@ import {
 } from "../settingsWindow/everywhere/everywhereStore";
 import { serverEnvironment } from "../state/server";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
-import { environmentThreadShells } from "../state/threads";
+import { environmentThreadShells, threadFamilies } from "../state/threads";
 import {
   areWorkspacesLoaded,
   editWorkspace,
@@ -140,16 +142,32 @@ const dueMachinesAtom = Atom.make((get) => {
   return [...get(liveShellEnvironmentIdsAtom)]
     .filter((environmentId) => {
       // Another computer may have done it, and then the machine says so.
-      const config = get(serverEnvironment.configValueAtom(environmentId));
+      const settings = get(serverEnvironment.configValueAtom(environmentId))?.settings;
       return (
-        config !== null &&
-        [entries, config.settings.everywhere].every(
+        settings !== undefined &&
+        [entries, settings.everywhere].every(
           (held) => !areGroupPinsTakenOver(held, environmentId),
-        )
+        ) &&
+        get(threadFamilies.snapshotAtom(environmentId)) !== null
       );
     })
     .join("\n");
 }).pipe(Atom.withLabel("web-machines-without-group-pins"));
+
+/** As the machines sent them: the lists leave a group out while its machine has groups off. */
+const readSentSessions = () =>
+  [...enabledEnvironmentIds(appAtomRegistry.get(environmentCatalog.catalogValueAtom))].flatMap(
+    (environmentId) =>
+      (appAtomRegistry.get(threadFamilies.snapshotAtom(environmentId))?.threads ?? [])
+        .filter(({ archivedAt }) => archivedAt === null)
+        .map(({ id, group, pinnedAt, pinOrderKey }) => ({
+          environmentId,
+          id,
+          group,
+          pinnedAt,
+          pinOrderKey,
+        })),
+  );
 
 const COPY_DELAY_MS = 1_000;
 
@@ -170,15 +188,10 @@ export function startWorkspacePinCopy(): void {
     }
     const due = appAtomRegistry.get(dueMachinesAtom);
     if (due === "") return;
-    changeEverywhereEntries(
-      (entries) =>
-        takeOverGroupPins(
-          entries,
-          due.split("\n"),
-          threads.filter(({ archivedAt }) => archivedAt === null),
-        ),
-      { quiet: true },
-    );
+    const sessions = readSentSessions();
+    changeEverywhereEntries((entries) => takeOverGroupPins(entries, due.split("\n"), sessions), {
+      quiet: true,
+    });
   };
   const schedule = () => {
     timer ??= window.setTimeout(copy, COPY_DELAY_MS);
@@ -187,6 +200,7 @@ export function startWorkspacePinCopy(): void {
   subscribeProjects(schedule);
   subscribeClientSettings(schedule);
   appAtomRegistry.subscribe(environmentThreadShells.quietThreadShellsAtom, schedule);
-  appAtomRegistry.subscribe(dueMachinesAtom, copy, { immediate: true });
+  // Not within the update that brought the machine: its sessions may still be the ones from before.
+  appAtomRegistry.subscribe(dueMachinesAtom, () => queueMicrotask(copy), { immediate: true });
   schedule();
 }

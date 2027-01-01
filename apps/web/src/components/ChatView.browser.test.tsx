@@ -4680,12 +4680,14 @@ it("drags a session into a group and out of it again", async () => {
 
 it("gives a group that is pinned by its session a pin of its own once its machine is here", async () => {
   const group = { id: "shop", name: "Shop launch" };
-  const pinned = { pinnedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"), pinOrderKey: "m" };
   const [holder, fork] = [threadWithHistory("taken-over", 1), threadWithHistory("its-fork", 1)];
-  using _environment = installFakeEnvironment([
-    { ...holder, group, ...pinned },
-    { ...fork, group },
-  ]);
+  using _environment = installFakeEnvironment(
+    [
+      { ...holder, group, pinOrderKey: "m" },
+      { ...fork, group },
+    ],
+    { settings: { threadGroupsEnabled: true } },
+  );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
