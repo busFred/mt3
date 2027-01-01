@@ -304,20 +304,46 @@ git grep -nE 'busFred/mt3' -- apps/web/src packages/shared/src ':!*.test.*'
 git grep -nE 'pingdotgg/t3code|t3\.codes/download' -- apps/web/src apps/desktop/src packages/shared/src ':!*.test.*'
 ```
 
+<!-- list: Tabs and windows | A session's title bar has a Files button, and its machine's load is one small button -->
+
+**"ther eisn't an easy way to browse files associated with a project that i am currently looking at i always hae to us
+ethe plus ... rather than a quick button in the session title bar to open it"** (owner, 2027-01-01). The title bar of a
+session has, in the VS Code-like layout and in this order: Updates, the changes, Files with its arrow, the machine's
+load, ⋯. Nothing else stands between the changes and the load; linked items and project scripts follow the load.
+
+- Files is an icon only and opens the "Files" tab beside the chat. Its arrow opens the folder in another program, the
+  file manager first, then the editors with the shortcut; "Open with" is no longer in the ⋯ menu. The words: "i would
+  just try to use icon to indicate it's open in-app file explorer; howeve,r there could also hav ean option ilke like of
+  a dropdwon menu to open it with something liek file explorer or winscp;". The row names the program that opens.
+- The load is one button in every width, never meters: "in space constraint view, i wouldn't show those machine workload
+  status kind of auxiliary infomration; show them in information hover button or something, but not clutter the session
+  title bar with not curicial information and sav eit for more commonly used button with practical functioanalities.",
+  and on the card "Should the title bar of a session look like this?": "One button always", with the note "i would move
+  the files button to between git diff and the perfomrance meter icon". It is filled orange or red under load, and its
+  numbers are read only for the hint.
+- A session without a project has no Files button. Files is the last to leave for the ⋯ menu, and only when that
+  button itself would be cut off.
+
+Expect passing tests, then none:
+
+```bash
+vp test run apps/web/src/components/chat/ChatHeader.browser.test.tsx
+vp test run apps/web/src/components/ChatView.browser.test.tsx -t "files from its title bar"
+git grep -n 'display="header"' -- apps/web/src
+```
+
 <!-- list: Session list | Pin, snooze and settle are in the right-click menu -->
 
 **VS Code-like layout:** pin, snooze and settle only in the right-click menu of session rows; status
 only as a dot at the end of the row, right before the time; the arrow of a session's items on the left, before the title, as a strip over the whole height of the entry that never opens the session or starts a drag; the same step to the right for every level, project, session, heading, "Settled" below a heading, and row, with each line under its arrow (numbers in `sessionRowStart.ts`); no agent icon and no machine names in the list; tools as tabs, not a side panel;
 separate windows with tabs; message columns; a tight chat header with the folder beside its branch and one ⋯
-button (no VS Code button), whose menu has one **Open with** entry for all editors, the preferred one
-first with the shortcut, and no "Open in <editor>" above it; one shared menu for rows, tabs, ⋯ and side chats; Cite and Ask in side chat
+button (no VS Code button; the editors are in the menu beside Files in the title bar); one shared menu for rows, tabs, ⋯ and side chats; Cite and Ask in side chat
 only in the right-click menu, never a floating bar. Expect `!props.sessionRow &&` under both constants, a
 `null` for session rows, passing tests, and the look confirmed in step 6 of the skill:
 
 ```bash
 F=apps/web/src/components/sidebar/SidebarThreadRow.tsx
 grep -nE -A1 'const (showPin|hoverControlRenders) =$' $F
-grep -c 'Open with' apps/web/src/components/chat/OpenInPicker.tsx
 grep -nE 'props.sessionRow \? null : (outline|hostPressureIcon)|dot=\{' $F
 vp test run apps/web/src/chatPaneLayout.logic.test.ts apps/web/src/toolTabBridge.test.ts apps/web/src/components/chat/canvasStore.test.ts
 vp test run apps/web/src/components/ChatView.browser.test.tsx -t 'opens tools as tabs beside the chat|gives a window its own tabs'

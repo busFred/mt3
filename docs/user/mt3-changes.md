@@ -39,6 +39,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 
 ## Tabs and windows
 
+- A session's title bar has a Files button, and its machine's load is one small button
 - Tabs are in the title bar; the search belongs to the window
 - Settling or archiving a session closes its tab, unless you switch that off
 - Pull requests and issues are tabs

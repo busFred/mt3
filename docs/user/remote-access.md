@@ -84,7 +84,7 @@ T3 Code learns which machines stay online. A machine that is online less than 22
 
 ## Open a folder of another machine in a file window
 
-In the desktop app, **File manager** stands under the editors in **Open with** when the project is on another machine. It opens the folder on the computer you sit at: over SSH where the other machine answers, with the host, user and alias the editors use, and otherwise from T3 Code there. For a file, it opens the folder the file is in. A browser and the macOS app do not have it.
+In the desktop app, **File manager** (**WinSCP** on Windows) stands with the editors when the project is on another machine: in the menu of the arrow beside **Files** in the chat header, and under **Open with** for a file. It opens the folder on the computer you sit at: over SSH where the other machine answers, with the host, user and alias the editors use, and otherwise from T3 Code there. For a file, it opens the folder the file is in. A browser and the macOS app do not have it.
 
 - **Linux**: your usual file manager. It needs the package `gvfs-backends`, which most desktops have; KDE needs `kio-extras`.
 - **Windows**: [WinSCP](https://winscp.net/eng/download.php), as File Explorer cannot open such folders. Until it is installed, the entry says **Needs WinSCP** and opens [Set up this computer](#set-up-this-computer). WinSCP asks Pageant for your key; to use the keys of Windows' own SSH, choose the OpenSSH agent in its settings.
