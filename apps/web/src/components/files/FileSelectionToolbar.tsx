@@ -191,8 +191,8 @@ export function FileSelectionToolbar({
     if (selected && range) action(range, selected);
     return Boolean(range);
   };
-  const cite = (place = (anchor: AssistantCitationSourceAnchor) => anchor) =>
-    act((range, { anchor }) => onCite(range, place(anchor)));
+  const cite = (place?: (anchor: AssistantCitationSourceAnchor) => AssistantCitationSourceAnchor) =>
+    act((range, { anchor }) => onCite(range, place?.(anchor) ?? anchor));
   useRegisterFileQuote((copies) =>
     copies ? act((range) => onCopyCitation(range, { notifySuccess: true })) : cite(),
   );

@@ -1968,7 +1968,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     collectInlineContextIds(text),
   );
   /** What the text names, and the saved comments on the files and update pages it cites. */
-  const readSavedContextIds = (text = promptRef.current) => {
+  const readSavedContextIds = (text: string) => {
     if (isLiteralPendingAnswer) return [];
     const comments = new Map(
       [
@@ -2574,7 +2574,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           images: [...standaloneComposerImages, ...allPreparingComposerImages],
           queued: queuedAttachmentBindings,
           namedContextIds: new Set([
-            ...readSavedContextIds(),
+            ...readSavedContextIds(promptRef.current),
             ...contextIdsInNotes,
             ...readCommentContextIds(),
           ]),
@@ -2587,7 +2587,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const others = Object.values(readOptionNotes()).flatMap(({ text }) =>
       text === note ? [] : collectInlineContextIds(text),
     );
-    if (note !== undefined) others.push(...readSavedContextIds());
+    if (note !== undefined) others.push(...readSavedContextIds(promptRef.current));
     const changes = movePictures({
       move: move.joins
         ? move
@@ -2801,7 +2801,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reconcileAttachmentContextReferences({
           referencedContextIds: new Set([
             ...contextIds,
-            ...readSavedContextIds(),
+            ...readSavedContextIds(promptRef.current),
             ...Object.values(optionNotes).flatMap(({ text }) =>
               text === before ? [] : collectInlineContextIds(text),
             ),
@@ -4474,7 +4474,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const retirePictures = (replaced: ReadonlyArray<string>) => {
     const inNotes = new Set<string>([
       ...Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
-      ...readSavedContextIds(),
+      ...readSavedContextIds(promptRef.current),
       ...readCommentContextIds(),
     ]);
     const { images, queuedIds } = retireReplacedPictures({
@@ -5311,7 +5311,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onDiscardNoteStable = useStableCallback(
     (...[text, pictureIds]: Parameters<OptionNoteTools["onDiscard"]>) => {
       onMovePicturesStable({ pictureIds, joins: false }, text);
-      if (!questionAttachmentTarget) keepNamedContext(readSavedContextIds());
+      if (!questionAttachmentTarget) keepNamedContext(readSavedContextIds(promptRef.current));
     },
   );
   const addNoteRecordStable = useStableCallback(
