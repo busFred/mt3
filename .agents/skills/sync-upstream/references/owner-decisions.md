@@ -1641,6 +1641,19 @@ tests:
 vp test run apps/web/src/components/files/FilePreviewPanel.browser.test.tsx packages/shared/src/composerContextReferences.test.ts
 ```
 
+<!-- list: Message box | Cited words look the same wherever they come from -->
+
+**"B: everything violet (Recommended)"** (2026-12-31, to "Should words cited from a chat message also look like cited
+source code in the message box?"). In the message box of the VS Code-like layout, words cited from a chat message, a
+question card, a page in the chat or a figure have the violet label of cited source code: the quote mark and the first
+words, no frame, no ground, no pencil. A click opens the comment's box. With a comment a speech bubble stands in place of
+the quote mark, as on source code, and the comment shows on mouse rest. The sent message keeps its gray box, and the Native
+layout its label. Expect a passing test:
+
+```bash
+vp test run apps/web/src/components/chat/ComposerPictureChip.browser.test.tsx -t 'plain label'
+```
+
 <!-- list: Chat | You can cite your own messages too -->
 
 **The user can cite their own messages,** as they can the agent's. A click on the quote goes back to the
@@ -2008,7 +2021,8 @@ vp test run packages/shared/src/composerContextReferences.test.ts -t 'words and 
 
 <!-- list: Message box | The words of a label are edited in the text -->
 
-**The words of a label are edited in the text.** Labels of pictures and quotes look alike: the person's words in
+**The words of a label are edited in the text.** That is a picture's label, and a quote's in the Native layout (in the
+VS Code-like one it is plain violet, see "everything violet"). The label has the person's words in
 full, wrapping with the text, a quote's first words before them in small gray, whole on mouse rest, and a pencil
 at the end on mouse rest or while the caret is inside. A click or an arrow key goes into the words, a plain text
 field (`LabelWords`); Enter or Escape leaves it, Backspace at its start does nothing. The pencil and a double click

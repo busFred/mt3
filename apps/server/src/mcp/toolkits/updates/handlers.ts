@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 
 import * as SessionUpdateService from "../../../sessionUpdates/SessionUpdateService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as ThreadAccess from "../../threadAccess.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { UpdatesToolkit } from "./tools.ts";
 
@@ -60,7 +61,17 @@ export const layer = McpToolAccess.toLayer(UpdatesToolkit, {
   t3_update_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { threadId: ownThreadId, linkTo } = yield* caller;
-      const threadId = input.threadId ?? ownThreadId;
+      let threadId = ownThreadId;
+      if (input.threadId !== undefined) {
+        const { scope, threads } = yield* ThreadAccess.readCaller();
+        const shell = yield* ThreadAccess.findReadableThread(
+          (id) => threads.getThreadShell(id).pipe(Effect.mapError(ThreadAccess.unavailable)),
+          threads,
+          scope,
+          input.threadId,
+        );
+        threadId = shell.id;
+      }
       const updates = yield* SessionUpdateService.SessionUpdateService;
       if (input.page === undefined) {
         const pages = yield* updates.list(threadId).pipe(Effect.mapError(toFailure));

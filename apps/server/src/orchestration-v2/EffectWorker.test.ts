@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   CheckpointId,
   CheckpointScopeId,
   CommandId,
@@ -27,6 +28,7 @@ import * as Ref from "effect/Ref";
 import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -90,6 +92,11 @@ function makeExecutorLayer(input: {
     ).pipe(
       Layer.provide(ProviderTurnControlService.layer),
       Layer.provide(McpAppModelContext.layer.pipe(Layer.provide(layerDatabase))),
+      Layer.provide(
+        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
+        }),
+      ),
       Layer.provide(baseRuntime),
     ),
     Layer.succeed(

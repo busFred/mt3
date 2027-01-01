@@ -2,6 +2,7 @@ import type { FileDiffMetadata, SelectedLineRange, SelectionSide } from "@pierre
 import { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
 import type { PullRequestReviewPosition } from "@t3tools/contracts/pullRequest";
 import * as Schema from "effect/Schema";
+import { FILE_WORDS_RANGE_LABEL } from "@t3tools/shared/composerContextReferences";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import {
   type DiffExcerptLine,
@@ -117,6 +118,26 @@ export function buildFileReviewComment(input: {
     text: trimmedText,
     diff: selectedLines.join("\n"),
     fenceLanguage: inferReviewCommentFenceLanguage(input.filePath),
+  };
+}
+
+/** Words of a rendered file whose lines are not certain. */
+export function buildFileWordsReviewComment(input: {
+  readonly id: string;
+  readonly filePath: string;
+  readonly words: string;
+}): ReviewCommentContext {
+  return {
+    id: input.id,
+    sectionId: `file:${input.filePath}`,
+    sectionTitle: FILE_EXCERPT_SECTION_TITLE,
+    filePath: input.filePath,
+    startIndex: 0,
+    endIndex: 0,
+    rangeLabel: FILE_WORDS_RANGE_LABEL,
+    text: "",
+    diff: input.words,
+    fenceLanguage: "text",
   };
 }
 

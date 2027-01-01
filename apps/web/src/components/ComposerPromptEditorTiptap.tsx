@@ -755,11 +755,13 @@ const ComposerCitationExtension = Node.create({
       new Plugin({
         props: {
           handleDOMEvents: {
-            // Tiptap hands a mousedown on the source link to ProseMirror, which would select the
-            // chip, so the next keystroke would replace the citation.
+            // Tiptap hands a mousedown on the label to ProseMirror, which would select the chip, so
+            // the next keystroke would replace the citation.
             mousedown: (_view, event) =>
               event.target instanceof Element &&
-              event.target.closest("[data-composer-citation-chip] a[href]") !== null,
+              event.target.closest(
+                "[data-composer-citation-chip] :is(a[href], [data-citation-comment-trigger])",
+              ) !== null,
           },
         },
       }),

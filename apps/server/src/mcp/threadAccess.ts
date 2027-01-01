@@ -51,7 +51,7 @@ const encodedDelegatedTaskId = (threadId: ThreadId) => {
 };
 
 // Reads only: a copied id with raw colons names the stored encoded id; a partly encoded one stays ambiguous.
-export const readableDelegatedTaskId = (threadId: ThreadId) => {
+const readableDelegatedTaskId = (threadId: ThreadId) => {
   const rest = threadId.slice(delegatedTaskPrefix.length);
   return rest.includes(":") && !rest.includes("%") ? encodedDelegatedTaskId(threadId) : null;
 };
@@ -149,6 +149,27 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
     code: "thread_not_found",
     message: `${message}${mcpHint}${linksHint}`,
   });
+});
+
+/** What `t3_thread_read` may read, for every tool that reads something of a thread. */
+export const findReadableThread = Effect.fn("mcp.findReadableThread")(function* <E>(
+  getThreadShell: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null, E>,
+  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadShell">,
+  scope: McpInvocationContext.McpInvocationScope,
+  threadId: ThreadId,
+) {
+  const exactShell = yield* getThreadShell(threadId);
+  const candidate = exactShell === null ? readableDelegatedTaskId(threadId) : null;
+  const shell = candidate === null ? exactShell : yield* getThreadShell(candidate);
+  if (shell === null || shell.deletedAt !== null) {
+    return yield* threadNotFound(
+      threads,
+      scope,
+      threadId,
+      `Thread ${threadId} is no longer available.`,
+    );
+  }
+  return shell;
 });
 
 export const unavailable = () =>

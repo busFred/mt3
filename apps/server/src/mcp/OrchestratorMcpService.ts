@@ -197,7 +197,7 @@ import {
   assertTargetWithinLimits,
   isLiveCallerShell,
   launchCommandId,
-  readableDelegatedTaskId,
+  findReadableThread,
   targetRequired,
   threadNotFound,
   validateThreadWaitTimeoutMs,
@@ -2097,24 +2097,12 @@ const make = Effect.gen(function* () {
     runLimit: number,
   ) {
     const { parent } = yield* loadCaller(scope, []);
-    const exactShell = yield* threadManagement
-      .getThreadShell(threadId)
-      .pipe(Effect.mapError(threadManagementFailure));
-    const candidate = exactShell === null ? readableDelegatedTaskId(threadId) : null;
-    const shell =
-      candidate === null
-        ? exactShell
-        : yield* threadManagement
-            .getThreadShell(candidate)
-            .pipe(Effect.mapError(threadManagementFailure));
-    if (shell === null || shell.deletedAt !== null) {
-      return yield* threadNotFound(
-        threadManagement,
-        scope,
-        threadId,
-        `Thread ${threadId} is no longer available.`,
-      );
-    }
+    const shell = yield* findReadableThread(
+      (id) => threadManagement.getThreadShell(id).pipe(Effect.mapError(threadManagementFailure)),
+      threadManagement,
+      scope,
+      threadId,
+    );
     const input = { projectId: shell.projectId, threadId: shell.id };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (

@@ -8,29 +8,60 @@ import type { MarkdownPiece, RenderedTextBlock } from "./markdownPieces";
 const lineBreaks = (text: string) => text.split("\n").length - 1;
 /** Both parsers agree on letters and digits; quotes, spaces and markup can differ. */
 const keyOf = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, "");
+const HTML_MARKUP = /<\/?[a-z][^>]*>|&#?\w+;/gi;
+/** Words and whole numbers: `1.00` is not `100`. */
+const WORDS = /\p{N}+(?:[.,]\p{N}+)*|\p{L}+/gu;
+/** Shown text that is not written in the file as it is shown. */
+const DRAWN = "svg, .katex, [data-footnote-ref], [data-footnote-backref], [data-markdown-copy]";
+
+/** All of a block's text but the kind of its spaces. */
+const exactText = (text: string) => text.replace(/\s+/g, " ").trim();
+
+function groupBy<T>(items: readonly T[], keyOfItem: (item: T) => string) {
+  const groups = new Map<string, number[]>();
+  for (const [index, item] of items.entries()) {
+    const key = keyOfItem(item);
+    const group = groups.get(key);
+    if (group) group.push(index);
+    else groups.set(key, [index]);
+  }
+  return groups;
+}
 
 /** Which source block each rendered one is, or null where that is not certain. */
 function matchTextBlocks(
   rendered: readonly RenderedTextBlock[],
-  source: readonly MarkdownTextBlock[],
+  { blocks: source, html }: ReturnType<typeof markdownTextBlocks>,
 ): (MarkdownTextBlock | null)[] {
-  const byKey = (blocks: readonly Pick<RenderedTextBlock, "text" | "isNote">[]) => {
-    const groups = new Map<string, number[]>();
-    for (const [index, { text, isNote }] of blocks.entries()) {
-      const key = `${isNote ? "note" : "text"}:${keyOf(text)}`;
-      const group = groups.get(key);
-      if (group) group.push(index);
-      else groups.set(key, [index]);
-    }
-    return groups;
-  };
-  const inSource = byKey(source);
   const matches: number[] = rendered.map(() => -1);
-  for (const [key, indices] of byKey(rendered)) {
+  const looseKey = ({ text, isNote }: Pick<RenderedTextBlock, "text" | "isNote">) =>
+    `${isNote ? "note" : "text"}:${keyOf(text)}`;
+  const inSource = groupBy(source, looseKey);
+  // Text in HTML is shown, but is no block of the file.
+  const htmlText = html.map((text) => keyOf(text.replace(HTML_MARKUP, ""))).join(" ");
+  for (const [key, indices] of groupBy(rendered, looseKey)) {
     const same = inSource.get(key);
-    // As often in both, so the first is the first. Text that only one parser found breaks that.
-    if (key.endsWith(":") || same?.length !== indices.length) continue;
-    for (const [at, index] of indices.entries()) matches[index] = same[at]!;
+    if (!same || key.endsWith(":") || htmlText.includes(key.slice("text:".length))) continue;
+    if (same.length === 1 && indices.length === 1) {
+      matches[indices[0]!] = same[0]!;
+      continue;
+    }
+    if (key.startsWith("note:")) {
+      // Notes stand in the order of their numbers, not of the file: only their own text tells.
+      const exactInSource = groupBy(same, (index) => exactText(source[index]!.text));
+      for (const [text, at] of groupBy(indices, (index) => exactText(rendered[index]!.text))) {
+        const exact = exactInSource.get(text);
+        if (at.length === 1 && exact?.length === 1) matches[indices[at[0]!]!] = same[exact[0]!]!;
+      }
+      continue;
+    }
+    // As often in both and each pair alike, so the first is the first.
+    const isSameSequence =
+      same.length === indices.length &&
+      indices.every(
+        (index, at) => exactText(rendered[index]!.text) === exactText(source[same[at]!]!.text),
+      );
+    if (isSameSequence) for (const [at, index] of indices.entries()) matches[index] = same[at]!;
   }
   // A pair that crosses another proves nothing. Notes stand in another order than in the file.
   const ordered = [...rendered.keys()].filter(
@@ -67,7 +98,7 @@ export function markdownSourceLines(
     count += piece.textBlocks.length;
   }
   firstOf.push(count);
-  const notes = source.filter(({ isNote }) => isNote);
+  const notes = source.blocks.filter(({ isNote }) => isNote);
 
   const certainBefore = (index: number) =>
     matches.findLast((match, at) => at < index && match !== null && !match.isNote);
@@ -75,6 +106,14 @@ export function markdownSourceLines(
     matches.find((match, at) => at > index && match !== null && !match.isNote);
 
   return {
+    /** Whether words stand in these lines, as a check on everything above. */
+    hold({ startLine, endLine }: FileLineSelectionRange, words: readonly string[]): boolean {
+      const held = lines
+        .slice(startLine - 1, endLine)
+        .join("\n")
+        .replace(/[\\*_~`]/g, "");
+      return words.every((word) => held.includes(word));
+    },
     /** The counts of a piece's blocks: from its own first to the next piece's. */
     blocksOf: (piece: number) => [firstOf[piece]!, firstOf[piece + 1]!] as const,
     rendered,
@@ -127,12 +166,15 @@ interface TextPoint {
 }
 
 /** The first and the last letter of a selection that can be read, not the space around them. */
-function selectedWords(range: Range): { start: TextPoint; end: TextPoint } | null {
+function selectedWords(
+  range: Range,
+): { start: TextPoint; end: TextPoint; words: readonly string[] } | null {
   const { commonAncestorContainer: common } = range;
   const root = common.nodeType === 3 ? common.parentNode! : common;
   const walker = root.ownerDocument!.createTreeWalker(root, 4);
   let start: TextPoint | null = null;
   let end: TextPoint | null = null;
+  const words: string[] = [];
   for (let next = walker.nextNode(); next; next = walker.nextNode()) {
     const node = next as Text;
     if (!range.intersectsNode(node)) continue;
@@ -142,8 +184,9 @@ function selectedWords(range: Range): { start: TextPoint; end: TextPoint } | nul
     if (text.trim() === "" || isUnselectable(node)) continue;
     start ??= { node, offset: from + text.search(/\S/) };
     end = { node, offset: from + text.trimEnd().length };
+    if (!node.parentElement?.closest(DRAWN)) words.push(...(text.match(WORDS) ?? []));
   }
-  return start && end && { start, end };
+  return start && end && { start, end, words };
 }
 
 const textBefore = (block: Element, { node, offset }: TextPoint) => {
@@ -193,19 +236,20 @@ function linesAt(lines: SourceLines, point: TextPoint): FileLineSelectionRange |
   return lines.linesOf(first, last);
 }
 
-/** The lines of a rendered Markdown file that its selected words come from. */
+/** The lines that a rendered Markdown file's selected words come from; "unknown" when in doubt. */
 export function selectedSourceLines(
   range: Range,
   readLines: () => SourceLines,
-): FileLineSelectionRange | null {
-  const words = selectedWords(range);
-  if (words === null) return null;
+): FileLineSelectionRange | "unknown" | null {
+  const selected = selectedWords(range);
+  if (selected === null) return null;
   const lines = readLines();
-  const [start, end] = [linesAt(lines, words.start), linesAt(lines, words.end)];
+  const [start, end] = [linesAt(lines, selected.start), linesAt(lines, selected.end)];
   if (start === null || end === null) return null;
   // Notes stand below the text, wherever the file has them.
-  return {
+  const found = {
     startLine: Math.min(start.startLine, end.startLine),
     endLine: Math.max(start.endLine, end.endLine),
   };
+  return lines.hold(found, selected.words) ? found : "unknown";
 }

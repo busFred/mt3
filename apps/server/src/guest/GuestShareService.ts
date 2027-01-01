@@ -6,6 +6,10 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { type ChatAttachment, ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type {
+  ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
 import {
   GUEST_SHARE_TTL_MS,
   GuestShareCreateError,
@@ -24,6 +28,7 @@ import type {
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { fileBasename, isHostPath } from "@t3tools/shared/path";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -245,8 +250,30 @@ const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread |
   }
 };
 
+/** A cited file outside the session's folder goes by its name. */
+const guestMessage = <
+  Message extends { readonly context?: OrchestrationMessageContext | undefined },
+>(
+  message: Message,
+): Message => {
+  const isHostFile = (
+    record: ComposerContextRecord,
+  ): record is Extract<ComposerContextRecord, { readonly kind: "review-comment" }> =>
+    record.kind === "review-comment" && "filePath" in record && isHostPath(record.filePath);
+  const { context } = message;
+  if (!context?.records.some(isHostFile)) return message;
+  const records = context.records.map((record) => {
+    if (!isHostFile(record)) return record;
+    const filePath = fileBasename(record.filePath);
+    const sectionId = record.sectionId.replace(record.filePath, () => filePath);
+    return { ...record, filePath, sectionId };
+  });
+  return { ...message, context: { ...context, records } };
+};
+
 /** Guests see the command preview and changed filenames, without host log paths or file diffs. */
 const guestTurnItem = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
+  if (item.type === "user_message") return guestMessage(item);
   if (item.type === "command_execution" && item.savedOutputPath) {
     return { ...item, savedOutputPath: null };
   }
@@ -647,6 +674,8 @@ const make = Effect.gen(function* () {
         Stream.map((item) => {
           if (endsShare(item.event)) return item;
           if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
+          if (item.event.type === "message.updated")
+            return { ...item, event: { ...item.event, payload: guestMessage(item.event.payload) } };
           return item.event.type === "turn-item.updated"
             ? { ...item, event: { ...item.event, payload: guestTurnItem(item.event.payload) } }
             : item;
@@ -662,6 +691,7 @@ const make = Effect.gen(function* () {
       snapshotSequence: snapshot.snapshotSequence,
       projection: projectThreadProjectionForWire({
         ...snapshot.projection,
+        messages: snapshot.projection.messages.map(guestMessage),
         turnItems: snapshot.projection.turnItems.map(guestTurnItem),
         visibleTurnItems: snapshot.projection.visibleTurnItems.map(guestTurnItemRow),
       }),

@@ -443,7 +443,7 @@ describe("provider projection", () => {
     };
     const sectionId = clampReviewCommentSectionId(updateCitationSectionId(place));
     expect(parseUpdateCitationSectionId(sectionId)).toEqual(place);
-    const projected = projectComposerContextForProvider({
+    const message = {
       text: "Why [Start time · Answer](t3-context://v1/review-comment/rc_1)?",
       records: [
         {
@@ -462,17 +462,30 @@ describe("provider projection", () => {
           fenceLanguage: "text",
         },
       ],
-    });
-    expect(projected).toContain(
+    } satisfies Parameters<typeof projectComposerContextForProvider>[0];
+    const cited = [
+      "update page: Start time",
+      "section: Answer",
+      "version: 2026-12-31T17:20:00.000Z",
+      "words:",
+      "  Four seconds.",
+    ];
+    const projectedFor = (agentsEnvironment: string) =>
+      projectComposerContextForProvider({
+        ...message,
+        isAgentsEnvironment: (id) => id === agentsEnvironment,
+      });
+    expect(projectedFor("env-1")).toContain(
       [
-        "update page: Start time",
-        "section: Answer",
-        "version: 2026-12-31T17:20:00.000Z",
-        "words:",
-        "  Four seconds.",
+        ...cited,
         `Read it in full: t3_update_read(${JSON.stringify({ page: "Start time", threadId })})`,
       ].join("\n"),
     );
+    // The tool reads only its own computer, and the other one's pages are not there.
+    expect(projectedFor("env-2")).toContain(
+      [...cited, "The page is on another computer: only these words are here."].join("\n"),
+    );
+    expect(projectedFor("env-2")).not.toContain("t3_update_read");
   });
 
   it("projects a mentioned machine as its identity and how to use it, never an address", () => {

@@ -78,7 +78,7 @@ describe("projectPendingUserInputAnswer", () => {
         }),
       )
       .join(" ")}`;
-    const projected = projectPendingUserInputAnswer(answer, records);
+    const projected = projectPendingUserInputAnswer(answer, records, EnvironmentId.make("env-1"));
     expect(projected).toContain("Rename this to line two updated");
     expect(projected).toContain("+line two changed");
     expect(projected).toContain(`comment: ${annotation.comment}`);
@@ -90,8 +90,12 @@ describe("projectPendingUserInputAnswer", () => {
   // regression: #18789 answers to pending questions lost exact text and option values
   it("preserves option values and exact answer text", () => {
     const options = [" first\t", "second"];
-    expect(projectPendingUserInputAnswer(options, [record])).toBe(options);
-    expect(projectPendingUserInputAnswer("  Edited answer\n", [record])).toBe("  Edited answer\n");
+    expect(projectPendingUserInputAnswer(options, [record], EnvironmentId.make("env-1"))).toBe(
+      options,
+    );
+    expect(
+      projectPendingUserInputAnswer("  Edited answer\n", [record], EnvironmentId.make("env-1")),
+    ).toBe("  Edited answer\n");
   });
 });
 

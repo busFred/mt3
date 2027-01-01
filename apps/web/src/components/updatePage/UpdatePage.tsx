@@ -163,12 +163,14 @@ export default function UpdatePage({
   };
   const showWords = (id: string | null, words: AssistantTextSelector) => {
     const article = content?.querySelector<HTMLElement>("article");
-    const section = sectionElements().find((element) => element.dataset.updateSection === id);
+    const sections = sectionElements();
+    const section = sections.find((element) => element.dataset.updateSection === id);
     if (!article) return;
-    // Words that stand on the page more than once can still stand once in their section.
-    const range =
-      resolveAssistantCitationRange(article, words) ??
-      (section && resolveAssistantCitationRange(section, words));
+    const onPage = resolveAssistantCitationRange(article, words);
+    const startsIn = onPage && sections.find((element) => element.contains(onPage.startContainer));
+    const isInPlace = id === null ? !startsIn : section !== undefined && startsIn === section;
+    // The same words elsewhere on the page are not the cited ones.
+    const range = isInPlace ? onPage : section && resolveAssistantCitationRange(section, words);
     const place = range?.startContainer.parentElement ?? section ?? article;
     columns.controller.scrollToElement(place, range ? WORDS_MARGIN_PX : JUMP_MARGIN_PX);
     if (range) highlightCitedWords(article, range);

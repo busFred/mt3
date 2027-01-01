@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   PreviewAnnotationContextRecord,
   ReviewCommentContextRecord,
@@ -88,10 +89,13 @@ export function namePicturesInAnswer(
 export function projectPendingUserInputAnswer(
   answer: unknown,
   records: ReadonlyArray<AnswerContextRecord>,
+  environmentId: EnvironmentId,
 ): unknown {
   if (records.length === 0) return answer;
   if (Array.isArray(answer)) {
-    const entries: unknown[] = answer.map((entry) => projectPendingUserInputAnswer(entry, records));
+    const entries: unknown[] = answer.map((entry) =>
+      projectPendingUserInputAnswer(entry, records, environmentId),
+    );
     return entries.some((entry, index) => entry !== answer[index]) ? entries : answer;
   }
   if (typeof answer !== "string") return answer;
@@ -101,7 +105,11 @@ export function projectPendingUserInputAnswer(
     if (record?.kind !== reference.kind) return reference.source;
     return record.kind === "thread"
       ? formatThreadLink(record, reference.label)
-      : projectComposerContextForProvider({ text: reference.source, records: [record] });
+      : projectComposerContextForProvider({
+          text: reference.source,
+          records: [record],
+          isAgentsEnvironment: (id) => id === environmentId,
+        });
   });
 }
 

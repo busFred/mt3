@@ -161,6 +161,9 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
+import { SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
+import { CITATION_HIGHLIGHT_NAME } from "./chat/citationHighlight";
+import { askForSection } from "./updatePage/sectionJump";
 import { installFakeUpdates, updateRow, updateSection } from "../../test/fakeSessionUpdates";
 import { openApp } from "../../test/openApp";
 import { act, stubGlobal, render } from "../../test/render";
@@ -4552,6 +4555,35 @@ it("puts a page in the last column of its chat, beside one column, and over a na
   expect(chat().inert).toBe(false);
   await userEvent.click(updates);
   await expect.element(text).toBeVisible();
+});
+
+it("highlights cited words of an update page only in the section they were cited from", async () => {
+  using _styles = appStyles();
+  const memory = updateRow("Memory");
+  await using app = await openUpdates("updates-cited", [memory]);
+  app.updates.pages.set(memory.id, {
+    sections: [
+      updateSection("Result", "It was measured again."),
+      updateSection("Old result", "It uses less."),
+    ],
+  });
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("updates-cited"));
+  const words = { text: "It uses less.", start: 0, end: 0, prefix: "", suffix: "" };
+  const ask = (heading: string) =>
+    act(() => askForSection(threadRef, memory.id, SessionUpdateSectionId.make(heading), words));
+  const highlighted = () =>
+    [...(CSS.highlights.get(CITATION_HIGHLIGHT_NAME) ?? [])].map(
+      (range) =>
+        range.startContainer.parentElement?.closest<HTMLElement>("[data-update-section]")?.dataset
+          .updateSection,
+    );
+  ask("Result");
+  await userEvent.click(app.heading);
+  await userEvent.click(page.getByRole("button", { name: /Memory$/ }));
+  await expect.element(page.getByText("The quoted text has changed").first()).toBeVisible();
+  expect(highlighted()).toEqual([]);
+  ask("Old result");
+  await vi.waitFor(() => expect(highlighted()).toEqual(["Old result"]));
 });
 
 /** A chat with the page "Memory" beside it, and a side chat started there with "/side". */

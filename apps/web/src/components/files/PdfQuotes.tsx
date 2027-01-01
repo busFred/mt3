@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { PDF_SOURCE_TEXT_MAX_LENGTH } from "@t3tools/contracts/project";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -39,11 +39,12 @@ export function PdfQuotes(props: {
   readonly isAttached: boolean;
   /** The workspace where its LaTeX source can lie. */
   readonly cwd: string | null;
+  readonly projectId?: ProjectId | undefined;
   /** For a window over the message: it closes, and the message box takes the cursor. */
   readonly onQuoted?: () => void;
   readonly children: ReactNode;
 }) {
-  const { environmentId, draftTarget, filePath, isAttached, cwd } = props;
+  const { environmentId, draftTarget, filePath, isAttached, cwd, projectId } = props;
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const findsSource = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -79,7 +80,11 @@ export function PdfQuotes(props: {
     if (copies) {
       // Another session reads from another folder.
       const absolute = (path: string) => (cwd === null ? path : resolvePathLinkTarget(path, cwd));
-      await copyReviewComment(quoteOf(absolute), { environmentId }, copies);
+      await copyReviewComment(
+        quoteOf(absolute),
+        { environmentId, projectId, cwd: cwd ?? undefined },
+        copies,
+      );
       return;
     }
     addReviewComment(

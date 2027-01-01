@@ -2160,6 +2160,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     importContextFragmentStable,
   } = useComposerContextImport({
     environmentId,
+    projectId: activeProjectId,
     linkedEnvironments,
     activeThread,
     activeThreadId,

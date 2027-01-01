@@ -26,9 +26,7 @@ import {
 } from "./sourceSelection";
 import { useRegisterFileQuote } from "./fileQuoteAction";
 
-export interface ReadOnlySourceQuoteSelection {
-  readonly startLine: number;
-  readonly endLine: number;
+export interface ReadOnlySourceQuoteSelection extends FileLineSelectionRange {
   readonly contents: string;
   /** False when the quote must not move keyboard focus to the composer. */
   readonly focusComposer: boolean;

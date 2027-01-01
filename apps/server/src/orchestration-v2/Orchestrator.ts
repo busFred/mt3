@@ -21706,6 +21706,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: message.text,
         records,
         citationCommentAuthor: citationCommentAuthorOf(message),
+        // The longer form of each citation, so the sent text is never longer than this.
+        isAgentsEnvironment: () => true,
       }).length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
         (message.context !== undefined && Option.isNone(encodeMessageContext(message.context))) ||
         getProviderAttachmentLimitError(message.attachments) !== undefined)

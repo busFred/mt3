@@ -512,6 +512,7 @@ export function usePendingThreadRequests(input: {
           providerAnswers[question.id] = projectPendingUserInputAnswer(
             namePicturesInAnswer(answers[question.id], draft?.images ?? []),
             answerContextRecords(draft, threadDraft),
+            environmentId,
           );
         }
         const attachments = draft ? [...draft.images, ...draft.files] : [];

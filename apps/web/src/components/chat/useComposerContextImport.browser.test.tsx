@@ -9,7 +9,12 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import { type ComposerContextRecord, ComposerContextId } from "@t3tools/contracts/composerContext";
 import { expect, it, vi } from "vite-plus/test";
@@ -17,6 +22,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render, stubGlobal } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { reviewCommentContextRecord } from "../../lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
 import {
   questionAttachmentDraftId,
@@ -25,6 +31,7 @@ import {
 } from "../../questionAttachments";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
+import { buildFileReviewComment } from "../../reviewCommentContext";
 import { toastManager } from "../ui/toast";
 import type { RetainedAttachmentContextPayloads } from "./composerContextUndo";
 import { pendingDraftWork } from "./pendingDraftWork";
@@ -58,6 +65,68 @@ function Harness({ input, ready }: { input: ImportInput; ready: (value: Importer
   useEffect(() => ready(importer));
   return null;
 }
+
+it("keeps a cited file by its path in the project that both sessions have", async () => {
+  const environmentId = EnvironmentId.make("citation-environment");
+  const projectId = ProjectId.make("citation-project");
+  const target = DraftId.make("citation-target");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  let importer!: Importer;
+  await using _screen = await render(
+    <Harness
+      input={{
+        environmentId,
+        projectId,
+        linkedEnvironments: new Map(),
+        activeThread: undefined,
+        activeThreadId: null,
+        composerDraftTarget: target,
+        attachmentDraftTarget: target,
+        attachmentTargetKey: target,
+        questionAttachmentTarget: null,
+        pendingUserInputs: [],
+        composerContextRecords: new Map(),
+        composerImages: [],
+        readCommentContextIds: () => [],
+        retainedPictures: { takenPictures: new Map(), arrivingPictures: new Set<string>() },
+        pendingThreadImportsRef: { current: new Map() },
+        addComposerFilesToDraft: () => ({ committedIds: [] }),
+      }}
+      ready={(value) => {
+        importer = value;
+      }}
+    />,
+  );
+  const paste = async (id: string, path: string, source: { projectId: ProjectId }) => {
+    const comment = buildFileReviewComment({
+      id,
+      filePath: path,
+      startLine: 1,
+      endLine: 1,
+      text: "",
+      contents: "words",
+    });
+    await act(() => {
+      importer.importContextFragment({
+        version: 1,
+        source: { environmentId, cwd: "/work/tree-a", ...source },
+        records: [reviewCommentContextRecord(comment)],
+      });
+    });
+    const { filePath, sectionId } = store
+      .getComposerDraft(target)!
+      .reviewComments.find((entry) => entry.id === id)!;
+    return { filePath, sectionId };
+  };
+  expect(await paste("same", "/work/tree-a/docs/a.md", { projectId })).toEqual({
+    filePath: "docs/a.md",
+    sectionId: "file:docs/a.md",
+  });
+  const absolute = { filePath: "/work/tree-a/docs/a.md", sectionId: "file:/work/tree-a/docs/a.md" };
+  const other = ProjectId.make("another-project");
+  expect(await paste("other", absolute.filePath, { projectId: other })).toEqual(absolute);
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -163,6 +232,7 @@ it.each([
   const takenPictures: RetainedAttachmentContextPayloads["takenPictures"] = new Map();
   const input = {
     environmentId: thread.environmentId,
+    projectId: null,
     linkedEnvironments: new Map(),
     activeThread: undefined,
     activeThreadId: isQuestion ? thread.threadId : null,
@@ -400,6 +470,7 @@ it.each([
     );
     const input = {
       environmentId: EnvironmentId.make("clipboard-target"),
+      projectId: null,
       linkedEnvironments: new Map(),
       activeThread: undefined,
       activeThreadId: null,
@@ -509,6 +580,7 @@ it.each([
     );
     const input = {
       environmentId: EnvironmentId.make("clipboard-target"),
+      projectId: null,
       linkedEnvironments: new Map(),
       activeThread: undefined,
       activeThreadId: null,
