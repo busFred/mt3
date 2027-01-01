@@ -319,7 +319,10 @@ import {
   isServerWake,
   type QueuedAgentMessage,
   latestRun as latestThreadRun,
+  longestThatFits,
   messageSentTogether,
+  queuedMessagesJoined,
+  withMovedRunsJoining,
   queuedSendLead,
   queuedAgentMessageBatch,
   overtakenAgentMessage,
@@ -1756,6 +1759,21 @@ interface QueuedMessagesJoined {
   readonly run: OrchestrationV2Run;
   readonly message: OrchestrationV2ConversationMessage;
   readonly others: ReadonlyArray<OrchestrationV2Run>;
+}
+
+/** Whether several queued messages are not too long and have not too many files as one. */
+function fitsOneMessage(message: OrchestrationV2ConversationMessage): boolean {
+  return (
+    projectComposerContextForProvider({
+      text: message.text,
+      records: message.context?.records ?? [],
+      citationCommentAuthor: citationCommentAuthorOf(message),
+      // The longer form of each citation, so the sent text is never longer than this.
+      isAgentsEnvironment: () => true,
+    }).length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS &&
+    (message.context === undefined || Option.isSome(encodeMessageContext(message.context))) &&
+    getProviderAttachmentLimitError(message.attachments) === undefined
+  );
 }
 
 function queuedRunCancellationEvents(
@@ -3482,6 +3500,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // notifications until the rewind waiter has reacquired the thread lock.
   const rewindStarts = new Map<ThreadId, { runId: RunId; selected: boolean }>();
 
+  /**
+   * The one message these waiting ones start a turn as, or undefined when fewer than two fit or
+   * none of them is the person's. The run of their last one carries it, as with "Send all".
+   */
+  const joinQueuedMessages = Effect.fn("Orchestrator.joinQueuedMessages")(function* (
+    threadId: ThreadId,
+    head: RunId,
+    waiting: ReadonlyArray<QueuedAgentMessage>,
+  ) {
+    if (waiting.length === 0) return undefined;
+    const taskIds = batchedTaskIds(waiting);
+    const tasks =
+      taskIds.length === 0
+        ? []
+        : (yield* projectionStore.getThreadRecords(threadId, ["subagents"], {
+            subagentIds: taskIds,
+          })).subagents;
+    const now = yield* DateTime.now;
+    const messageOf = (entries: ReadonlyArray<QueuedAgentMessage>) =>
+      messageSentTogether(
+        entries,
+        now,
+        delegatedCompletionWakeDetail(batchedTaskIds(entries), tasks),
+      );
+    const entries = longestThatFits(waiting, head, (some) => fitsOneMessage(messageOf(some)));
+    const message = messageOf(entries);
+    return entries.length < 2 || message.createdBy !== "user"
+      ? undefined
+      : { entries, message, runId: queuedSendLead(entries).run.id };
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -3612,20 +3661,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       // The ones held for later share a turn whatever the queue does: that is what they waited for.
-      const startable = { ...projection, runs: projection.runs.map(withoutLaterHold) };
+      const startable = {
+        ...projection,
+        runs: withMovedRunsJoining(
+          projection.runs.map(withoutLaterHold),
+          projection.messages,
+          settings.joinQueuedMessages,
+        ),
+      };
       const heldForLater = new Set(
         projection.runs.filter(isRunHeldForLater).map((candidate) => candidate.id),
+      );
+      const startedAt = yield* DateTime.now;
+      const waitingForItsTime = new Set(
+        projection.runs
+          .filter((run) => run.keepOnSettle !== true && !startsAtNextTurn(run, startedAt))
+          .map((run) => run.id),
       );
       const editHeld = runsHeldByEdit(startable);
       const startOrder = queuedRunsInDeliveryOrder(startable).filter(
         (candidate) => !editHeld.has(candidate.id),
       );
+      const conversationOf = (
+        run: OrchestrationV2Run,
+        message: OrchestrationV2ConversationMessage,
+      ) =>
+        message.notification !== undefined && !followsCurrentConversation(message)
+          ? run.providerThreadId
+          : dispatchProviderThread(startable, message, false)?.id;
       const waitingBatchOf = (head: OrchestrationV2Run) => {
         const takesHeld = heldForLater.has(head.id) || isAutomaticCompletionRun(startable, head);
         return queuedAgentMessageBatch(
           startable,
-          head,
-          settings.batchQueuedAgentMessages
+          startOrder.find((candidate) => candidate.id === head.id) ?? head,
+          settings.batchQueuedAgentMessages || settings.joinQueuedMessages === "all"
             ? startOrder
             : startOrder.filter(
                 (candidate) =>
@@ -3634,16 +3703,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   (takesHeld && heldForLater.has(candidate.id)),
               ),
           heldForLater,
-          (run, message) =>
-            message.notification !== undefined && !followsCurrentConversation(message)
-              ? run.providerThreadId
-              : dispatchProviderThread(startable, message, false)?.id,
+          conversationOf,
         );
       };
       // One held since before the run that is due starts with it, in their order.
       const firstHeld = startOrder.find((run) => heldForLater.has(run.id));
       const dueRunId = storedQueuedRun.id;
-      if (
+      const joined =
+        options?.queuedRunId !== undefined || settings.joinQueuedMessages === "one-by-one"
+          ? undefined
+          : yield* joinQueuedMessages(
+              threadId,
+              dueRunId,
+              queuedMessagesJoined(startable, dueRunId, startOrder, settings.joinQueuedMessages, {
+                modelSelection: (run) => queuedRunModelSelection(startable, run),
+                conversation: conversationOf,
+                isHeldForLater: (run) => heldForLater.has(run.id),
+                waitsItsTime: (run) => waitingForItsTime.has(run.id),
+              }),
+            );
+      if (joined !== undefined) {
+        storedQueuedRun = projection.runs.find((run) => run.id === joined.runId) ?? storedQueuedRun;
+      } else if (
         options?.queuedRunId === undefined &&
         firstHeld !== undefined &&
         startOrder.indexOf(firstHeld) < startOrder.findIndex((run) => run.id === dueRunId) &&
@@ -3758,7 +3839,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const now = yield* DateTime.now;
       // A send-now names its run, which starts alone.
-      const waitingBatch = options?.queuedRunId !== undefined ? [] : waitingBatchOf(headRun);
+      const waitingBatch =
+        joined?.entries ?? (options?.queuedRunId !== undefined ? [] : waitingBatchOf(headRun));
       const startingRunIds = new Set([
         headRun.id,
         ...waitingBatch.map(({ run: waiting }) => waiting.id),
@@ -3800,7 +3882,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   : [{ run: headRun, message: storedQueuedMessage }]),
               ...later.prompt,
             ];
-      const batchTaskIds = batchedTaskIds(batch);
+      const batchTaskIds = joined === undefined ? batchedTaskIds(batch) : [];
       const batchTasks =
         batchTaskIds.length === 0
           ? []
@@ -3819,21 +3901,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             !projection.runs.some((run) => run.id === message.runId && run.status === "queued"),
         );
       const queuedMessage =
-        batch.length === 0
-          ? overtaken && storedQueuedMessage !== undefined
-            ? overtakenAgentMessage(storedQueuedMessage, now)
-            : storedQueuedMessage
-          : batchedAgentMessage(batch, now, {
-              resultsText: delegatedCompletionWakeDetail(batchTaskIds, batchTasks),
-              notification: joinedWakeNotification(
-                batch.map(({ message }) => message),
-                batchTasks,
-              ),
-            });
+        joined !== undefined
+          ? joined.message
+          : batch.length === 0
+            ? overtaken && storedQueuedMessage !== undefined
+              ? overtakenAgentMessage(storedQueuedMessage, now)
+              : storedQueuedMessage
+            : batchedAgentMessage(batch, now, {
+                resultsText: delegatedCompletionWakeDetail(batchTaskIds, batchTasks),
+                notification: joinedWakeNotification(
+                  batch.map(({ message }) => message),
+                  batchTasks,
+                ),
+              });
+      const joinedOthers = batch.filter(({ run }) => run.id !== queuedRun.id);
       // A wake that a turn declined left its notice there; the joined turn shows it now.
       const joinedNoticeIds = new Set(
-        batch
-          .slice(1)
+        joinedOthers
           .filter(({ message }) => isServerWake(message))
           .map(({ message }) => idAllocator.derive.userTurnItem({ messageId: message.id })),
       );
@@ -4645,15 +4729,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           })),
           ...executionIdentityEvents,
-          ...batch
-            .slice(1)
-            .flatMap(({ run }) =>
-              queuedRunCancellationEvents(
-                projection,
-                { ...run, batchedIntoRunId: queuedRun.id },
-                now,
-              ),
+          ...joinedOthers.flatMap(({ run }) =>
+            queuedRunCancellationEvents(
+              projection,
+              { ...run, batchedIntoRunId: queuedRun.id },
+              now,
             ),
+          ),
           ...joinedNotices.map((item) => ({
             type: "turn-item.updated" as const,
             threadId,
@@ -5261,9 +5343,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         waiting.map((run) => run.userMessageId),
       );
       if (
-        !messages
-          .values()
-          .some((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
+        !messages.values().some(
+          (message) =>
+            message.createdBy !== "user" ||
+            message.scheduledTaskId !== undefined ||
+            // A refused turn that carries agents' messages with the person's.
+            message.batchedMessageCount !== undefined,
+        )
       )
         return false;
       let claimed: DelegateLaunches.LimitTry | undefined;
@@ -16112,7 +16198,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: queuedRootNode.id,
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
-        payload: { ...queuedRun, queuePosition: 1, queueStandalone: true },
+        payload: { ...queuedRun, queuePosition: 1, queueStandalone: true, queueMoved: undefined },
       });
       const stops =
         isLiveRun(target) && !(yield* stopReachedRun(command, command.threadId, target.id));
@@ -16426,8 +16512,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: {
               ...run,
               queuePosition,
-              // Someone chose where it runs, so it never starts with its new neighbours.
-              ...(moved ? { queueStandalone: true } : {}),
+              // Someone chose where it runs, so it starts with its new neighbours only where they
+              // chose that too.
+              ...(moved ? { queueStandalone: true, queueMoved: true as const } : {}),
             },
           });
         }),
@@ -21768,19 +21855,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (entries.length === 0) return yield* refuse("No queued message can be sent now.");
     const { run } = queuedSendLead(entries);
     const message = messageSentTogether(entries, yield* DateTime.now);
-    const records = message.context?.records ?? [];
-    if (
-      entries.length > 1 &&
-      (projectComposerContextForProvider({
-        text: message.text,
-        records,
-        citationCommentAuthor: citationCommentAuthorOf(message),
-        // The longer form of each citation, so the sent text is never longer than this.
-        isAgentsEnvironment: () => true,
-      }).length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
-        (message.context !== undefined && Option.isNone(encodeMessageContext(message.context))) ||
-        getProviderAttachmentLimitError(message.attachments) !== undefined)
-    ) {
+    if (entries.length > 1 && !fitsOneMessage(message)) {
       return yield* refuse(
         "Together these messages are too long or have too many files. Send some of them on their own.",
       );

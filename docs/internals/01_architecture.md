@@ -143,6 +143,14 @@ counts for all of them. A kind of message that needs a turn of its own must be r
 `queuedSendAuthor`, which the client asks too, so both agree on what the button sends. Agents have no
 tool for it: it is the person who decides that waiting messages of several authors become one.
 
+`joinQueuedMessages` joins the same way, but only in the write that starts the turn, so until then no
+queued message changes. Nothing may pass a message that needs a turn of its own. The carrying run is a
+person's also when a result or an agent's message stood first: whoever asks "who started this turn" gets the
+person, and the results are read through `batchedIntoRunId`. When a usage limit refuses that turn, it returns
+to the queue whole and is tried again like the results in it, not held for the person. A restart before its
+start holds it until the person resumes, like any message of theirs. A reorder marks the run `queueMoved`, so that it
+still joins; the other reasons for `queueStandalone` mean that it runs alone.
+
 An agent's write to a queued message (`unlessEdited`) is refused inside the thread's lock while its edit
 is open. A person's save names the write it opened (`openedMessageUpdatedAt`), so of two edits of the same
 message the second does not replace the first unseen. The browser keeps that time beside the edit's saved draft.

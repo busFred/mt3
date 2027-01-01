@@ -7665,6 +7665,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 AND (
                   json_extract(message.payload_json, '$.createdBy') <> 'user'
                   OR json_extract(message.payload_json, '$.scheduledTaskId') IS NOT NULL
+                  OR json_extract(message.payload_json, '$.batchedMessageCount') IS NOT NULL
                 )
         `;
         const rows = yield* sql<{

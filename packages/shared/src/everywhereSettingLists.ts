@@ -59,6 +59,7 @@ export const SERVER_SETTING_TRAVEL = {
   snoozeLimitedThreads: "shared",
   autoResumeLimitedThreads: "power",
   batchQueuedAgentMessages: "shared",
+  joinQueuedMessages: "shared",
   // Before the two intervals, because setting it resets them.
   backgroundActivityProfile: "shared",
   automaticGitFetchInterval: "shared",

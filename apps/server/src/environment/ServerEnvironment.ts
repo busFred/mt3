@@ -346,6 +346,7 @@ export const make = Effect.gen(function* () {
       sessionUpdateArchive: true,
       queuedRunEditHold: true,
       queueSendTogether: true,
+      queueJoin: true,
       conditionalFileWrites: true,
       agentFiles: true,
       skillSend: true,

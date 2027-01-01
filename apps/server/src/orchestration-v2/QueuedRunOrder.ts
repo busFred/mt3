@@ -6,6 +6,8 @@ import {
   startsWithProviderCommand,
   type OrchestrationV2Notification,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { JoinQueuedMessages } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import {
   type ChatAttachment,
@@ -20,6 +22,7 @@ import {
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { queuedSendAuthor } from "@t3tools/shared/queuedSendTogether";
 
 /**
  * The thread's newest run. A run merged into a batch keeps its higher ordinal but never ran; the
@@ -329,6 +332,114 @@ export function queuedAgentMessageBatch(
   return batch.length > 1 ? batch : [];
 }
 
+/** A waiting message of the person that can share one message with others. */
+const isOwnQueued = (run: OrchestrationV2Run, message: OrchestrationV2ConversationMessage) =>
+  queuedSendAuthor(run, message) === "mine" && !isDelegatedTaskMessage(message.id);
+
+/**
+ * The queue as the person's choice reads it: a message they only moved still joins, in its new
+ * place. Without the choice a moved one runs alone.
+ */
+export function withMovedRunsJoining(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+  join: JoinQueuedMessages,
+): ReadonlyArray<OrchestrationV2Run> {
+  if (join === "one-by-one" || !runs.some((run) => run.queueMoved)) return runs;
+  const byId = new Map(messages.map((message) => [message.id, message]));
+  return runs.map((run) => {
+    const message = byId.get(run.userMessageId);
+    if (run.queueMoved !== true || message === undefined) return run;
+    if (join === "mine" && !isOwnQueued(run, message)) return run;
+    const { queueStandalone: _queueStandalone, ...joining } = run;
+    return joining;
+  });
+}
+
+/**
+ * What goes out with `head` in one message of the person, in queue order; empty unless one of
+ * theirs and another join. A message that needs its own turn ends it, so nothing passes that one.
+ * What is paused or waits for its own time is only left out, and so is what `mine` does not cover.
+ */
+export function queuedMessagesJoined(
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages" | "turnItems">,
+  head: OrchestrationV2Run["id"],
+  ordered: ReadonlyArray<OrchestrationV2Run>,
+  join: Exclude<JoinQueuedMessages, "one-by-one">,
+  read: {
+    readonly modelSelection: (run: OrchestrationV2Run) => ModelSelection;
+    readonly conversation: (
+      run: OrchestrationV2Run,
+      message: OrchestrationV2ConversationMessage,
+    ) => string | null | undefined;
+    readonly isHeldForLater: (run: OrchestrationV2Run) => boolean;
+    /** Its sender chose a later time, which has not come. */
+    readonly waitsItsTime: (run: OrchestrationV2Run) => boolean;
+  },
+): ReadonlyArray<QueuedAgentMessage> {
+  const messages = new Map(projection.messages.map((message) => [message.id, message]));
+  const headIndex = ordered.findIndex((run) => run.id === head);
+  const headRun = ordered[headIndex];
+  const headMessage = headRun && messages.get(headRun.userMessageId);
+  if (headRun === undefined || headMessage === undefined) return [];
+  const headSelection = read.modelSelection(headRun);
+  const headConversation = read.conversation(headRun, headMessage);
+  // A steer that fell back to the queue keeps its own user item.
+  const runsWithUserItem = new Set(
+    projection.turnItems.flatMap((item) => (item.type === "user_message" ? [item.runId] : [])),
+  );
+  const joins = (run: OrchestrationV2Run, message: OrchestrationV2ConversationMessage) =>
+    runJoinsBatch(run) &&
+    !runsWithUserItem.has(run.id) &&
+    (isOwnQueued(run, message) ||
+      (join === "all" &&
+        (isServerWake(message) ||
+          messageJoinsBatch(
+            message,
+            projection.thread.id,
+            message.followsThreadSelection === true,
+            read.isHeldForLater(run),
+          )))) &&
+    modelSelectionsEqual(read.modelSelection(run), headSelection) &&
+    read.conversation(run, message) === headConversation;
+  if (!joins(headRun, headMessage)) return [];
+
+  const joined: Array<QueuedAgentMessage> = [];
+  let ended = false;
+  for (const [index, run] of ordered.entries()) {
+    const message = messages.get(run.userMessageId);
+    if (message === undefined || run.queueHeld === true) continue;
+    const isWake = queueLane(message) !== "message";
+    if (run.id !== head && !isWake && read.waitsItsTime(run)) continue;
+    if ((!ended || isWake) && joins(run, message)) joined.push({ run, message });
+    else if (index > headIndex && !isWake && (join === "all" || message.createdBy !== "agent"))
+      ended = true;
+  }
+  return joined.length > 1 && joined.some(({ run, message }) => isOwnQueued(run, message))
+    ? joined
+    : [];
+}
+
+/** As many of `entries` as fit one message, in order and always with `head`. */
+export function longestThatFits(
+  entries: ReadonlyArray<QueuedAgentMessage>,
+  head: OrchestrationV2Run["id"],
+  fits: (entries: ReadonlyArray<QueuedAgentMessage>) => boolean,
+): ReadonlyArray<QueuedAgentMessage> {
+  if (fits(entries)) return entries;
+  let shortest = 1;
+  let longest = entries.length - 1;
+  while (shortest < longest) {
+    const middle = Math.ceil((shortest + longest) / 2);
+    if (fits(entries.slice(0, middle))) shortest = middle;
+    else longest = middle - 1;
+  }
+  const headIndex = entries.findIndex(({ run }) => run.id === head);
+  return headIndex < shortest
+    ? entries.slice(0, shortest)
+    : longestThatFits(entries.slice(headIndex), head, fits);
+}
+
 /**
  * The messages held for later that go into the prompt of the turn `wake` starts, for a provider
  * that takes none mid-turn. A person's prompt, a command, and a turn that owes a result of its own
@@ -470,18 +581,24 @@ const sentTogetherHeadline = (count: number) =>
 /**
  * Several queued messages as the one message a person sends them as, in the order given. A person's
  * own words alone stay as they are; once an agent's are among them, each part says who wrote it.
+ * `resultsText` has all the delegated results among them, which make one part.
  */
 export function messageSentTogether(
   entries: ReadonlyArray<QueuedAgentMessage>,
   updatedAt: DateTime.Utc,
+  resultsText?: string,
 ): OrchestrationV2ConversationMessage {
-  const messages = entries.map(({ message }) => ({
-    ...message,
-    text: stripAttachmentOnlyBootstrapPrompt(message.text),
-  }));
+  const lead = queuedSendLead(entries).message;
+  const results = entries.find(({ message }) => message.delegatedCompletion !== undefined)?.message;
+  const messages = entries.flatMap(({ message }) =>
+    message.delegatedCompletion === undefined
+      ? [{ ...message, text: stripAttachmentOnlyBootstrapPrompt(message.text) }]
+      : message === results
+        ? [{ ...message, text: resultsText ?? message.text }]
+        : [],
+  );
   const first = messages[0]!;
   const own = messages.filter(isOwnMessage);
-  const lead = messages[entries.indexOf(queuedSendLead(entries))]!;
   const records = [
     ...new Map(
       messages

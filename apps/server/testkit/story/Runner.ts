@@ -61,6 +61,7 @@ export interface StoryOptions extends Pick<
   readonly settings?: {
     readonly backgroundCompactionEnabled?: boolean;
     readonly batchQueuedAgentMessages?: boolean;
+    readonly joinQueuedMessages?: "one-by-one" | "mine" | "all";
     readonly laterMessageHoldMinutes?: number;
     readonly subagentResultHoldMinutes?: number;
     readonly remindUnaskedQuestions?: boolean;
