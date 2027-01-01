@@ -21,6 +21,8 @@ type UndoResult =
 
 type UndoOptions = {
   action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded";
+  /** How many threads it is about, such as those of a group. */
+  count?: number;
   undo: () => Promise<UndoResult>;
   failureTitle: string;
   claim: ReturnType<typeof ThreadUndo.begin>;
@@ -196,7 +198,7 @@ function refreshNotice() {
   }
   setNotice({
     action: latest.action,
-    count: group.length,
+    count: group.reduce((count, entry) => count + (entry.count ?? 1), 0),
     undo: async () => {
       const current = group.filter((entry) => liveUndos.includes(entry) && entry.claim.isCurrent());
       if (current.length === 0) return;
@@ -230,7 +232,7 @@ function refreshNotice() {
               return;
             }
             claim.finish();
-            if (result._tag === "Success") undone++;
+            if (result._tag === "Success") undone += entry.count ?? 1;
             else if (!isAtomCommandInterrupted(result)) {
               reportFailure(squashAtomCommandFailure(result));
             }

@@ -24,10 +24,10 @@ const decodeProject = Schema.decodeUnknownOption(ProjectValue);
 const PinValue = Schema.Struct({
   item: Schema.String,
   orderKey: Schema.NullOr(Schema.String),
-  /** Kept only while the main window's older pin would be copied again. */
+  /** Kept for a group, and for a session while the main window's older pin would be copied again. */
   unpinned: Schema.optionalKey(Schema.Literal(true)),
 });
-const decodePin = Schema.decodeUnknownOption(PinValue);
+export const decodePin = Schema.decodeUnknownOption(PinValue);
 
 /** Dark enough for white letters and icons on all of them. */
 export const WORKSPACE_COLORS = {
@@ -228,13 +228,15 @@ export const threadsPinnedInWorkspaces = (entries: EverywhereSettings): Readonly
   new Set(
     readWorkspaceRecords(entries).flatMap(({ pins, hidden }) =>
       [...pins].flatMap(([item, pin]) =>
-        pin === null || hidden.has(item) ? [] : [item.slice(item.indexOf("/") + 1)],
+        pin === null || hidden.has(item) || item.startsWith("group/")
+          ? []
+          : [item.slice(item.indexOf("/") + 1)],
       ),
     ),
   );
 
 /** 64-bit FNV-1a: only told apart within one workspace, and the value names the session. */
-function pinToken(item: string): string {
+export function pinToken(item: string): string {
   let hash = 0xcbf29ce484222325n;
   for (const byte of new TextEncoder().encode(item)) {
     hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);

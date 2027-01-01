@@ -24,6 +24,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { changeWorkspace } from "@t3tools/shared/workspaces";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -62,9 +63,20 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
-import { createWorkspace, editWorkspace, readWorkspace } from "../workspaces/data";
+import { undoLatestThreadAction, useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
+import { EMPTY_COPY } from "../settingsWindow/everywhere/appCopy";
+import { copyAtom, everywhereReadingAtom } from "../settingsWindow/everywhere/copyAtoms";
+import { changeEverywhereEntries } from "../settingsWindow/everywhere/everywhereStore";
+import {
+  createWorkspace,
+  editWorkspace,
+  readPinnedGroups,
+  readWorkspace,
+} from "../workspaces/data";
 import { WorkspaceWindowContext } from "../workspaces/windows";
 import Sidebar from "./Sidebar";
+import { openThreadGroupDialog, ThreadGroupDialogHost } from "./ThreadGroupDialog";
+import { toastManager } from "./ui/toast";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -1922,6 +1934,7 @@ describe("session groups in the VS Code-like layout", () => {
     const previous = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previous));
     stack.defer(() => localStorage.clear());
+    stack.defer(() => appAtomRegistry.set(copyAtom, EMPTY_COPY));
     localStorage.setItem("t3code:sidebar:collapsed-groups", JSON.stringify([shop.id]));
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -1964,11 +1977,13 @@ describe("session groups in the VS Code-like layout", () => {
     return stack;
   }
   const newList = () => (
-    <SharedTooltipProvider>
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>
-    </SharedTooltipProvider>
+    <RegistryContext value={appAtomRegistry}>
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>
+    </RegistryContext>
   );
   const list = newList();
   /** Every heading and session of the list, from top to bottom. */
@@ -2006,10 +2021,12 @@ describe("session groups in the VS Code-like layout", () => {
     ]);
 
     show(sessions(["Checkout"]));
+    keepPin("m");
     await screen.rerender(<div>{list}</div>);
     await expect.element(group).toBeVisible();
     expect(rows(screen.container)).toEqual(["Pinned2", "First figure", ...opened, ...projects]);
 
+    keepPin(null);
     show(
       sessions([]).map((thread) =>
         thread.id === "Cart" ? { ...thread, hasPendingUserInput: true } : thread,
@@ -2300,53 +2317,153 @@ describe("session groups in the VS Code-like layout", () => {
     );
   });
 
+  const done = async () => AsyncResult.success(undefined) as never;
+  type Sent = { input: { threadId: string; orderKey?: string } };
+  /** The commands the list sends, each answered as `answer` says. */
+  function commands(answer: () => Promise<never> = done) {
+    const sent = {
+      pin: vi.fn((_: Sent) => answer()),
+      unpin: vi.fn((_: Sent) => answer()),
+      reorderPin: vi.fn((_: Sent) => answer()),
+      setGroup: vi.fn((_: Sent) => answer()),
+    };
+    vi.mocked(useOrchestrationCommand).mockImplementation((command) => {
+      const [name] = Object.keys(sent).filter(
+        (key) => threadEnvironment[key as keyof typeof sent] === (command as unknown),
+      );
+      return name ? (sent[name as keyof typeof sent] as never) : vi.fn(done);
+    });
+    return sent;
+  }
+  /** What a window keeps about the group: its place there, or that it is unpinned. */
+  const keepPin = (orderKey: string | null, windowId = "main") =>
+    changeEverywhereEntries((entries, now) =>
+      changeWorkspace(
+        entries,
+        windowId,
+        orderKey === null
+          ? { kind: "unpin", item: "group/shop", keepsNote: true }
+          : { kind: "pin", item: "group/shop", orderKey },
+        now,
+      ),
+    );
+  const placeOfGroup = () => readPinnedGroups(null).get("shop");
+  const heading = (screen: { getByRole: typeof page.getByRole }, name: RegExp) =>
+    expect.element(screen.getByRole("button", { name }));
+
   it("pins and unpins a group as one, from its row and from a session in it", async () => {
     using _setup = await groupList(sessions([]));
-    const pin = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
-    const unpin = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
-    const setGroup = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
-    const written = () =>
-      new Set(setGroup.mock.calls.map(([{ input }]) => input.group.pin.orderKey));
-    vi.mocked(useOrchestrationCommand).mockImplementation((command) =>
-      (command as unknown) === threadEnvironment.pin
-        ? pin
-        : (command as unknown) === threadEnvironment.unpin
-          ? unpin
-          : (command as unknown) === threadEnvironment.setGroup
-            ? setGroup
-            : vi.fn(),
-    );
+    const { pin, unpin } = commands();
     using confirm = vi.spyOn(readLocalApi()!.dialogs, "confirm").mockResolvedValue(true);
     await using screen = await render(list);
     const group = screen.getByRole("button", { name: /^Shop launch/ });
     (group.element() as HTMLElement).focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(group).toHaveFocus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await page.getByRole("menuitem", { name: "Pin group" }).click();
     await vi.waitFor(() => expect(pin).toHaveBeenCalledTimes(3));
     const orderKeys = new Map(
-      pin.mock.calls.map(([{ input }]) => [input.threadId, input.orderKey]),
+      pin.mock.calls.map(([{ input }]) => [input.threadId, input.orderKey!]),
     );
     expect([...orderKeys].toSorted(([, a], [, b]) => (a < b ? -1 : 1)).map(([id]) => id)).toEqual([
       "Checkout",
       "Cart",
       "Start page",
     ]);
-    // One place for all of them, above the pins that were there.
-    const [place, ...others] = written();
-    expect(others).toEqual([]);
-    expect(place < "h").toBe(true);
-    expect(setGroup).toHaveBeenCalledTimes(3);
-    await expect.element(group).toHaveFocus();
+    // Above the pin that was there.
+    expect(placeOfGroup()! < "h").toBe(true);
+    await heading(screen, /^Groups/).not.toBeInTheDocument();
 
     show(sessions(["Cart", "Start page"]));
-    await screen.rerender(<div>{list}</div>);
+    await screen.rerender(<div>{newList()}</div>);
     await group.click();
     await userEvent.click(screen.getByText("Checkout"), { button: "right" });
     await page.getByRole("menuitem", { name: "Unpin group" }).click();
     await vi.waitFor(() => expect(unpin).toHaveBeenCalledTimes(2));
-    expect(setGroup.mock.lastCall?.[0].input.group.pin.orderKey).toBeNull();
+    await heading(screen, /^Groups/).toBeVisible();
     expect(confirm).toHaveBeenCalledOnce();
     expect(unpin.mock.calls.map(([{ input }]) => input.threadId)).toEqual(["Cart", "Start page"]);
+  });
+
+  it("offers one way back for a group that only was pinned itself", async () => {
+    using _setup = await groupList(sessions([]));
+    const { unpin } = commands();
+    using _confirm = vi.spyOn(readLocalApi()!.dialogs, "confirm").mockResolvedValue(true);
+    keepPin("m");
+    await using screen = await render(list);
+    const unpinIt = async () => {
+      await userEvent.click(screen.getByRole("button", { name: /^Shop launch/ }), {
+        button: "right",
+      });
+      await page.getByRole("menuitem", { name: "Unpin group" }).click();
+      await heading(screen, /^Groups/).toBeVisible();
+    };
+    await unpinIt();
+    expect(unpin).not.toHaveBeenCalled();
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Unpinned", count: 3 });
+    await act(() => void undoLatestThreadAction());
+    await heading(screen, /^Groups/).not.toBeInTheDocument();
+    expect([placeOfGroup(), useThreadUndoNotice.getState().notice]).toEqual(["m", null]);
+
+    // Another computer pinned it elsewhere since.
+    await unpinIt();
+    await act(() => void keepPin("c"));
+    await act(() => void undoLatestThreadAction());
+    expect(placeOfGroup()).toBe("c");
+  });
+
+  it("unpins a selection with one question and one way back", async () => {
+    using _setup = await groupList(sessions(["Cart"]));
+    const { unpin } = commands();
+    using confirm = vi.spyOn(readLocalApi()!.dialogs, "confirm").mockResolvedValue(true);
+    keepPin("m");
+    using _selection = {
+      [Symbol.dispose]: () => useThreadSelectionStore.getState().clearSelection(),
+    };
+    await using screen = await render(list);
+    await screen.getByRole("button", { name: /^Shop launch/ }).click();
+    await act(() =>
+      useThreadSelectionStore.setState({
+        selectedThreadKeys: new Set(["local:Checkout", "local:Cart", "local:First figure"]),
+      }),
+    );
+    await userEvent.click(screen.getByText("Checkout"), { button: "right" });
+    await page.getByRole("menuitem", { name: "Unpin (4)" }).click();
+    await heading(screen, /^Groups/).toBeVisible();
+    await vi.waitFor(() =>
+      expect(unpin.mock.calls.map(([{ input }]) => input.threadId)).toEqual([
+        "Cart",
+        "First figure",
+      ]),
+    );
+    expect(confirm).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(useThreadUndoNotice.getState().notice?.count).toBe(4));
+  });
+
+  it("changes nothing when there is no room for the pin of a group", async () => {
+    using _setup = await groupList(sessions([]));
+    const { pin } = commands();
+    appAtomRegistry.set(copyAtom, {
+      ...EMPTY_COPY,
+      entries: Object.fromEntries(
+        Array.from({ length: 900 }, (_, index) => [
+          `workspace.one.hidden@item:local/${index}`,
+          { value: true, setAt: PINNED },
+        ]),
+      ),
+    });
+    using toast = vi.spyOn(toastManager, "add");
+    await using screen = await render(list);
+    await userEvent.click(screen.getByRole("button", { name: /^Shop launch/ }), {
+      button: "right",
+    });
+    await page.getByRole("menuitem", { name: "Pin group" }).click();
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
+    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "Your workspaces are full" });
+    expect(pin).not.toHaveBeenCalled();
+    await heading(screen, /^Groups/).toBeVisible();
   });
 
   it("pins a group in a workspace with that workspace's own pins", async () => {
@@ -2355,9 +2472,7 @@ describe("session groups in the VS Code-like layout", () => {
     const id = createWorkspace({ name: "Launch", projects: [], threads });
     const other = createWorkspace({ name: "Other", projects: [], threads });
     await using screen = await render(
-      <RegistryContext value={appAtomRegistry}>
-        <WorkspaceWindowContext value={id}>{list}</WorkspaceWindowContext>
-      </RegistryContext>,
+      <WorkspaceWindowContext value={id}>{list}</WorkspaceWindowContext>,
     );
     const pinned = () => [...(readWorkspace(id)?.pins.keys() ?? [])].toSorted();
     const group = screen.getByRole("button", { name: /^Shop launch/ });
@@ -2365,38 +2480,68 @@ describe("session groups in the VS Code-like layout", () => {
     await page.getByRole("menuitem", { name: "Pin group" }).click();
     await vi.waitFor(() => expect(pinned()).toEqual(expect.arrayContaining(threads)));
     expect(readWorkspace(other)?.pins.size).toBe(0);
-    await expect.element(screen.getByRole("button", { name: /^Pinned/ })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: /^Groups/ })).not.toBeInTheDocument();
+    await heading(screen, /^Pinned/).toBeVisible();
+    await heading(screen, /^Groups/).not.toBeInTheDocument();
 
-    // An agent adds a session, and the pinned ones are deleted elsewhere.
-    show([session("Start page", paper, { group: shop })]);
-    editWorkspace(id, { kind: "addThread", threadKey: "local:Start page" });
-    await expect.element(group).toHaveAccessibleName(/1 session/);
-    await expect.element(screen.getByRole("button", { name: /^Pinned/ })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: /^Groups/ })).not.toBeInTheDocument();
+    // An agent adds a session, and another one is taken out of the workspace with its pin.
+    await act(() =>
+      editWorkspace(
+        id,
+        { kind: "addThread", threadKey: "local:Start page" },
+        { kind: "hideThread", threadKey: "local:Cart" },
+      ),
+    );
+    await expect.element(group).toHaveAccessibleName(/2 sessions/);
+    await heading(screen, /^Groups/).not.toBeInTheDocument();
     using _confirm = vi.spyOn(readLocalApi()!.dialogs, "confirm").mockResolvedValue(true);
     await userEvent.click(group, { button: "right" });
     await page.getByRole("menuitem", { name: "Unpin group" }).click();
-    await expect.element(screen.getByRole("button", { name: /^Groups/ })).toBeVisible();
+    await heading(screen, /^Groups/).toBeVisible();
+    await act(() => editWorkspace(id, { kind: "showThread", threadKey: "local:Cart" }));
+    await expect.element(group).toHaveAccessibleName(/3 sessions/);
+    await heading(screen, /^Groups/).toBeVisible();
   });
 
-  /** The group's own pin: when it was set, and its place. */
-  const at = (day: number, orderKey: string | null) => ({
-    ...shop,
-    pin: { at: `2026-01-0${day}T00:00:00.000Z`, by: "x", orderKey },
+  it("makes a group where its pinned session stands, and forgets the pin when it is dissolved", async () => {
+    using _setup = await groupList(sessions([]));
+    const placed: unknown[] = [];
+    const { setGroup } = commands(async () => {
+      placed.push([...readPinnedGroups(null).values()]);
+      return done();
+    });
+    const [checkout, , , , figure] = readThreadShells() as EnvironmentThreadShell[];
+    await using _dialog = await render(<ThreadGroupDialogHost />);
+    await act(() =>
+      openThreadGroupDialog({ kind: "add", threads: [figure!, { ...checkout!, group: null }] }),
+    );
+    await page.getByRole("textbox", { name: "Group name" }).fill("Figures");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(setGroup).toHaveBeenCalledTimes(2));
+    expect(placed).toEqual([["h"], ["h"]]);
+
+    await act(() => void keepPin("m"));
+    await act(() => openThreadGroupDialog({ kind: "dissolve", threads: [], group: shop }));
+    await userEvent.keyboard("{Tab}{Enter}");
+    await vi.waitFor(() => expect(placeOfGroup()).toBeUndefined());
   });
+
+  it("draws no list while it cannot know which groups are pinned", async () => {
+    using _setup = await groupList(sessions([]));
+    using _reading = { [Symbol.dispose]: () => appAtomRegistry.set(everywhereReadingAtom, false) };
+    appAtomRegistry.set(everywhereReadingAtom, true);
+    await using screen = await render(list);
+    expect(rows(screen.container)).toEqual([]);
+    await act(() => appAtomRegistry.set(everywhereReadingAtom, false));
+    await heading(screen, /^Shop launch/).toBeVisible();
+  });
+
   /** A group of two sessions between two pinned ones, pinned at the same time. */
   const pinnedGroup = (
     checkout: Partial<EnvironmentThreadShell>,
     cart: Partial<EnvironmentThreadShell> = {},
   ) => [
-    session("Checkout", store, {
-      group: at(1, "m"),
-      pinnedAt: PINNED,
-      pinOrderKey: "m",
-      ...checkout,
-    }),
-    session("Cart", store, { group: at(1, "m"), pinnedAt: PINNED, pinOrderKey: "n", ...cart }),
+    session("Checkout", store, { group: shop, pinnedAt: PINNED, pinOrderKey: "m", ...checkout }),
+    session("Cart", store, { group: shop, pinnedAt: PINNED, pinOrderKey: "n", ...cart }),
     session("First figure", paper, { pinnedAt: PINNED, pinOrderKey: "h" }),
     session("Test run", store, { pinnedAt: PINNED, pinOrderKey: "s" }),
   ];
@@ -2408,94 +2553,80 @@ describe("session groups in the VS Code-like layout", () => {
     rows(container).filter((name) => between.includes(name ?? ""));
 
   it.each([
-    ["a move that reached one session", pinnedGroup({}, { group: at(2, "w") }), below],
-    ["a move that reached the other one", pinnedGroup({ group: at(2, "w") }), below],
-    [
-      "a move and a clock that is behind",
-      pinnedGroup(
-        { group: at(5, "m") },
-        { group: at(6, "w"), pinnedAt: "2020-01-01T00:00:00.000Z" },
-      ),
-      below,
-    ],
-    ["an agent pins a session of it at the top", pinnedGroup({}, { pinOrderKey: "b" }), between],
+    ["an agent pins a session of it at the top", pinnedGroup({}, { pinOrderKey: "b" })],
     [
       "a session joins that was pinned before",
       pinnedGroup({}, { pinOrderKey: "b", pinnedAt: "2020-01-01T00:00:00.000Z" }),
-      between,
     ],
-    [
-      "its pinned sessions settled or archived themselves",
-      pinnedGroup(unpinned, unpinned),
-      between,
-    ],
-    ["the last pinned one is snoozed", pinnedGroup(snoozed, unpinned), between],
-  ])("keeps a pinned group in place after %s", async (_, threads, order) => {
+    ["its pinned sessions settled or archived themselves", pinnedGroup(unpinned, unpinned)],
+    ["the last pinned one is snoozed", pinnedGroup(snoozed, unpinned)],
+  ])("keeps a pinned group in place after %s", async (_, threads) => {
     using _setup = await groupList(threads);
+    keepPin("m");
     await using screen = await render(list);
-    await expect.element(screen.getByRole("button", { name: /^Shop launch/ })).toBeVisible();
-    expect(listed(screen.container)).toEqual(order);
-    await expect.element(screen.getByRole("button", { name: /^Groups/ })).not.toBeInTheDocument();
+    await heading(screen, /^Shop launch/).toBeVisible();
+    expect(listed(screen.container)).toEqual(between);
+    await heading(screen, /^Groups/).not.toBeInTheDocument();
   });
 
-  /** Moves a row down by its menu. Only the first write of each kind arrives. */
-  async function moveDown(threads: EnvironmentThreadShell[], name: RegExp) {
-    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([store.environmentId]);
-    vi.mocked(useEnvironmentsWithScope).mockReturnValue(new Set([store.environmentId]));
-    const first = () =>
-      vi
-        .fn(
-          async (_: {
-            input: Partial<EnvironmentThreadShell> & { threadId: string; orderKey?: string };
-          }) => AsyncResult.failure(Cause.interrupt()),
-        )
-        .mockImplementationOnce(async () => AsyncResult.success(undefined) as never);
-    const [setGroup, reorder] = [first(), first()];
-    vi.mocked(useOrchestrationCommand).mockImplementation((command) =>
-      (command as unknown) === threadEnvironment.setGroup
-        ? setGroup
-        : (command as unknown) === threadEnvironment.reorderPin
-          ? reorder
-          : vi.fn(),
-    );
+  it.each([
+    ["was unpinned, and a session comes back from the archive with its old pin", true],
+    ["never was pinned, and a pinned session joins", false],
+  ])("keeps a group out of Pinned that %s", async (_, wasPinned) => {
+    using _setup = await groupList(pinnedGroup(unpinned));
+    if (wasPinned) keepPin(null);
     await using screen = await render(list);
+    await heading(screen, /^Groups/).toBeVisible();
+    expect(listed(screen.container)).toEqual(below);
+  });
+
+  /** Moves a row down by its menu. */
+  async function moveDown(screen: { getByRole: typeof page.getByRole }, name: RegExp) {
     await userEvent.click(screen.getByRole("button", { name }), { button: "right" });
     await page.getByRole("menuitem", { name: "Move down" }).click();
-    await vi.waitFor(() =>
-      expect(setGroup.mock.calls.length + reorder.mock.calls.length).toBeGreaterThan(0),
-    );
-    const [group, key] = [setGroup.mock.calls[0]?.[0].input, reorder.mock.calls[0]?.[0].input];
-    show(
-      threads.map((thread) => ({
-        ...thread,
-        ...(group?.threadId === thread.id && { group: group.group }),
-        ...(key?.threadId === thread.id && { pinOrderKey: key.orderKey }),
-      })) as EnvironmentThreadShell[],
-    );
-    await screen.rerender(<div>{newList()}</div>);
-    await vi.waitFor(() => expect(listed(screen.container)).not.toEqual(between));
-    return { order: listed(screen.container), orderKey: key?.orderKey };
   }
+  const canWrite = () => {
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([store.environmentId]);
+    vi.mocked(useEnvironmentsWithScope).mockReturnValue(new Set([store.environmentId]));
+  };
 
   it.each([
-    ["whose other writes get lost", pinnedGroup({ pinOrderKey: "n" }, { pinOrderKey: "m" })],
+    [
+      "whose sessions' own writes get lost",
+      pinnedGroup({ pinOrderKey: "n" }, { pinOrderKey: "m" }),
+    ],
     // Snoozed is folded, so its session is in no list.
     ["with a snoozed session", pinnedGroup(snoozed)],
   ])("moves a pinned group with one write, %s", async (_, threads) => {
     using _setup = await groupList(threads);
-    expect((await moveDown(threads, /^Shop launch/)).order).toEqual(below);
+    canWrite();
+    commands(async () => AsyncResult.failure(Cause.fail(new Error("offline"))) as never);
+    keepPin("m");
+    using toast = vi.spyOn(toastManager, "add");
+    await using screen = await render(list);
+    await moveDown(screen, /^Shop launch/);
+    await vi.waitFor(() => expect(listed(screen.container)).toEqual(below));
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
+    // Only one of the two sessions was moved on its machine, by an app that knew no more.
+    show(threads.map((t) => (t.id === "Cart" ? { ...t, pinOrderKey: "w" } : t)));
+    await screen.rerender(<div>{newList()}</div>);
+    await vi.waitFor(() => expect(listed(screen.container)).toEqual(below));
   });
 
   it("counts a pinned session that waits at the top when it moves another one", async () => {
     const pinnedAlone = (id: string, where: Project, pinOrderKey: string) =>
       session(id, where, { pinnedAt: PINNED, pinOrderKey });
-    const threads = [
+    using _setup = await groupList([
       pinnedAlone("First figure", paper, "d"),
       pinnedAlone("Test run", store, "f"),
       { ...pinnedAlone("Cart", store, "g"), hasPendingUserInput: true },
-    ];
-    using _setup = await groupList(threads);
-    expect((await moveDown(threads, /^First figure/)).orderKey).toBe("fn");
+    ]);
+    canWrite();
+    const { reorderPin } = commands();
+    await using screen = await render(list);
+    await moveDown(screen, /^First figure/);
+    await vi.waitFor(() => expect(reorderPin).toHaveBeenCalledOnce());
+    expect(reorderPin.mock.calls[0]?.[0].input.orderKey).toBe("fn");
   });
 });
 

@@ -2537,11 +2537,13 @@ attention, and its group keeps place and count. Every pin and unpin of one of th
 command palette, acts on all, with one question before an unpin. **"why does the order of session group starts to
 jump all over the places?" (2027-01-01):** a pinned group stays in Pinned and at its place until a person unpins,
 moves or dissolves it, whatever happens to its sessions: deleted, archived, settled, snoozed, moved to another
-machine, taken out, or new ones. Pinning a group puts it at the top; Groups goes by activity. The pin is the group's
-own record (`ThreadGroup.pin`, on every session of it, the newest counts), and a workspace keeps one of its own. A
-session taken out keeps its own pin, and one that joins follows the group. Groups pinned before got their record once,
-with the update. Phones and the Native layout go by the sessions' pins: pinning or unpinning a group there does not
-change it here. **"a session group perhaps should
+machine, taken out, or new ones. Pinning a group puts it at the top; Groups goes by activity. The pin is one
+entry of each window, the main one or a workspace's, kept with the synced settings and outside the sessions, so that
+no machine that is off, lost write or restored session moves a group. A new group takes the place of the pinned
+session it is made of; a session that joins later follows the group, and one taken out keeps its own pin. Every
+unpin of a group offers one way back. Groups pinned before got their entry once for each machine, at the place they
+had ("i'm not used to a session magically disappear in my session list"). Phones and the Native layout go by the
+sessions' pins: pinning or unpinning a group there does not change it here. **"a session group perhaps should
 also have a slightly darker rotated L type of background color" (2026-12-30):** its row and the strip beside its
 sessions are one ground, the gray of a project (`SidebarGroupGround`). Upstream lists groups inside each section and
 pins each session alone. Expect passing tests and two lines:
@@ -2549,7 +2551,7 @@ pins each session alone. Expect passing tests and two lines:
 ```bash
 vp test run apps/web/src/groupPins.test.ts apps/web/src/components/sidebar/sessionEntries.logic.test.ts
 (cd apps/web && vp test run --project browser src/components/Sidebar.browser.test.tsx -t 'session groups in the VS Code-like layout')
-vp test run apps/server/stories/ThreadLifecycle.story.ts -t 'pin with every session'
+vp test run packages/shared/src/groupPins.test.ts
 grep -n '<LayersIcon aria-hidden className="mt-px' apps/web/src/components/sidebar/SidebarGroupRow.tsx
 grep -n '<SidebarGroupGround color' apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 ```

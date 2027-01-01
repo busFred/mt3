@@ -85,6 +85,7 @@ import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadR
 import { requestUpdateChoice } from "./components/sidebar/updateChoiceRequest";
 import { openCommandPalette } from "./commandPaletteBus";
 import { startSaveWork } from "./saveWork";
+import { everywhereReadingAtom } from "./settingsWindow/everywhere/copyAtoms";
 import { startEverywhereSettings } from "./settingsWindow/everywhere/everywhereStore";
 import { isSettingsWindowPath } from "./settingsWindow/link";
 import { answerSettingsWindows } from "./settingsWindow/mainWindow";
@@ -292,9 +293,12 @@ export function startAppServices(): AppRouter {
   startEnvironmentThemeRepaint();
   startThemeBackground();
   startBrowserChromeThemeSync(router);
-  void startEverywhereSettings(hostLookup).catch((error) =>
-    console.error("Settings that apply everywhere did not start.", safeErrorLogAttributes(error)),
-  );
+  appAtomRegistry.set(everywhereReadingAtom, true);
+  void startEverywhereSettings(hostLookup)
+    .catch((error) =>
+      console.error("Settings that apply everywhere did not start.", safeErrorLogAttributes(error)),
+    )
+    .finally(() => appAtomRegistry.set(everywhereReadingAtom, false));
   startSshPasswordPromptQueue();
   startSaveWork();
   // Alerts, drafts, previews and the rest run once, in the window that shows the app.

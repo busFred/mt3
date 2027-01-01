@@ -203,6 +203,8 @@ export interface ProviderReplayLayerOptions {
   readonly responseStreamingMode?: ResponseStreamingMode;
   /** Server settings over the harness defaults, such as to enable a provider instance. */
   readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+  /** In place of `settings`, for a test that reads what the server wrote there. */
+  readonly layerSettings?: ReturnType<typeof ServerSettings.layerTest>;
   /** Lets a test hold a projection read open to order concurrent dispatches. */
   readonly wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
@@ -317,24 +319,27 @@ export function layerWithRegistry<Error>(
     }),
   );
   const layerServerSettings = Layer.unwrap(
-    Effect.map(ManagedPolicy.fromDocument("/test/policy.json", options.managedPolicy), (policy) =>
-      ServerSettings.layerTest(
-        {
-          // Replays were recorded without these, which ask the provider for more.
-          promptSuggestionsEnabled: false,
-          remindUnaskedQuestions: false,
-          figuresAndUpdatesEnabled: false,
-          responseStreamingMode: options.responseStreamingMode ?? "turn",
-          ...(options.continueThreadsAfterServerUpdate === undefined
-            ? {}
-            : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
-          ...(options.threadGroupsEnabled === undefined
-            ? {}
-            : { threadGroupsEnabled: options.threadGroupsEnabled }),
-          ...options.settings,
-        },
-        policy.summary,
-      ),
+    Effect.map(
+      ManagedPolicy.fromDocument("/test/policy.json", options.managedPolicy),
+      (policy) =>
+        options.layerSettings ??
+        ServerSettings.layerTest(
+          {
+            // Replays were recorded without these, which ask the provider for more.
+            promptSuggestionsEnabled: false,
+            remindUnaskedQuestions: false,
+            figuresAndUpdatesEnabled: false,
+            responseStreamingMode: options.responseStreamingMode ?? "turn",
+            ...(options.continueThreadsAfterServerUpdate === undefined
+              ? {}
+              : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
+            ...(options.threadGroupsEnabled === undefined
+              ? {}
+              : { threadGroupsEnabled: options.threadGroupsEnabled }),
+            ...options.settings,
+          },
+          policy.summary,
+        ),
     ),
   ).pipe(Layer.orDie);
   const wrapProjectionStore = options.wrapProjectionStore;

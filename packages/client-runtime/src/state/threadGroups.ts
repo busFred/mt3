@@ -73,28 +73,32 @@ export function placePinnedGroups<T extends Grouped>(pinned: T[], active: T[]) {
 
 /**
  * The Pinned section where a group is one entry: `groupKeys` gives the one key it stands at, and the
- * keys of its members only order them below it.
+ * keys of its members only order them below it. Of two rows with the same key, a group stands above a
+ * thread, and two groups go by their ids, so that no member moves its group.
  */
 export function sortPinnedEntries<
   T extends Grouped & Parameters<typeof sortPinnedThreadsByOrderKey>[0][number],
 >(threads: readonly T[], groupKeys: ReadonlyMap<string, string | null>): T[] {
-  const entries = new Map(
-    [
-      ...threads.filter(({ group }) => !group).map((thread) => [thread]),
-      ...threadGroups(threads).values(),
-    ]
-      .map(sortPinnedThreadsByOrderKey)
-      .map((members) => {
-        const { id, environmentId, group, pinOrderKey } = members[0]!;
-        const createdAt = members.reduce(
-          (oldest, member) => (member.createdAt < oldest ? member.createdAt : oldest),
-          members[0]!.createdAt,
-        );
-        const key = group ? (groupKeys.get(group.id) ?? null) : pinOrderKey;
-        return [{ id, environmentId, createdAt, pinOrderKey: key }, members] as const;
-      }),
-  );
-  return sortPinnedThreadsByOrderKey([...entries.keys()]).flatMap((entry) => entries.get(entry)!);
+  // Without a key is below every key.
+  const isUpTo = (left: string | null, right: string | null) =>
+    right === null || (left !== null && left <= right);
+  const groups = [...threadGroups(threads)]
+    .map(([id, members]) => ({ id, key: groupKeys.get(id) ?? null, members }))
+    .sort((left, right) =>
+      left.key === right.key ? (left.id < right.id ? -1 : 1) : isUpTo(left.key, right.key) ? -1 : 1,
+    );
+  const sorted: T[] = [];
+  const placeGroups = (upTo: string | null) => {
+    while (groups[0] && isUpTo(groups[0].key, upTo)) {
+      sorted.push(...sortPinnedThreadsByOrderKey(groups.shift()!.members));
+    }
+  };
+  for (const thread of sortPinnedThreadsByOrderKey(threads.filter(({ group }) => !group))) {
+    placeGroups(thread.pinOrderKey ?? null);
+    sorted.push(thread);
+  }
+  placeGroups(null);
+  return sorted;
 }
 
 type Pinnable = Grouped & {

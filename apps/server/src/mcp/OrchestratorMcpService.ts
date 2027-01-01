@@ -4408,7 +4408,7 @@ const make = Effect.gen(function* () {
                   threadManagement,
                   scope.thread.threadId,
                   (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
-                );
+                ).pipe(Effect.provideService(ServerSettings.ServerSettingsService, serverSettings));
               return {
                 threadId,
                 link: formatThreadLink(

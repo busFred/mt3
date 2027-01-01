@@ -1,7 +1,38 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createThreadGroupDestinationsCache, threadGroupDestinations } from "./threadGroups.ts";
+import {
+  createThreadGroupDestinationsCache,
+  sortPinnedEntries,
+  threadGroupDestinations,
+} from "./threadGroups.ts";
+
+describe("sortPinnedEntries", () => {
+  const thread = (id: string, pinOrderKey: string | null, group?: string) => ({
+    id,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    pinOrderKey,
+    ...(group && { group: { id: group, name: group } }),
+  });
+  const order = (threads: ReturnType<typeof thread>[]) =>
+    sortPinnedEntries(
+      threads,
+      new Map([
+        ["shop", "m"],
+        ["docs", "m"],
+        ["old", null],
+      ]),
+    ).map(({ id }) => id);
+
+  it("keeps rows with the same key in place, whichever session of a group is its first", () => {
+    const rows = [thread("top", "h"), thread("a", "m"), thread("end", "s"), thread("none", null)];
+    const docs = thread("docs 1", "x", "docs");
+    const old = thread("old 1", "b", "old");
+    const between = (...shop: string[]) => ["top", "docs 1", ...shop, "a", "end", "old 1", "none"];
+    expect(order([...rows, old, docs, thread("z", "z", "shop")])).toEqual(between("z"));
+    expect(order([thread("0", "a", "shop"), ...rows, old, docs])).toEqual(between("0"));
+  });
+});
 
 describe("threadGroupDestinations", () => {
   it("offers a new thread only where one can start, and names machines when they differ", () => {

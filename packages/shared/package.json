@@ -235,6 +235,7 @@
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
     "./everywhereSettingLists": "./src/everywhereSettingLists.ts",
     "./workspaces": "./src/workspaces.ts",
+    "./groupPins": "./src/groupPins.ts",
     "./everywhereAccounts": "./src/everywhereAccounts.ts",
     "./everywhereShortcuts": "./src/everywhereShortcuts.ts",
     "./everywhereMachines": "./src/everywhereMachines.ts",

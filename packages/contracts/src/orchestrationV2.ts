@@ -596,25 +596,11 @@ export function missingWorkspacePath(message: string | null | undefined): string
     : cwd;
 }
 
-/**
- * Whether and where a group stands in Pinned. Every member carries a copy, and the newest `at` of all
- * of them counts, then `by`, a random id of the change. So no member holds the pin, and the first copy
- * that arrives moves the group. An `orderKey` of null is an unpinned group.
- */
-const ThreadGroupPin = Schema.Struct({
-  at: IsoDateTime,
-  by: Schema.String,
-  orderKey: Schema.NullOr(TrimmedNonEmptyString),
-});
-export type ThreadGroupPin = typeof ThreadGroupPin.Type;
-
 // A group is joined across environments by id. A name alone can collide on unrelated machines.
 export const ThreadGroup = Schema.Struct({
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(64), Schema.isPattern(/^[a-zA-Z0-9_-]+$/)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80), Schema.isPattern(/^[^\p{Cc}]+$/u)),
   icon: Schema.optional(ProjectIconOverride),
-  /** Absent from older servers and clients, which drop it. Agents do not see it. */
-  pin: Schema.optional(ThreadGroupPin).annotateKey({ advertise: false }),
 });
 export type ThreadGroup = typeof ThreadGroup.Type;
 
@@ -625,7 +611,6 @@ const iconKey = (icon: ProjectIconOverride | undefined) =>
       ? `emoji:${icon.emoji}`
       : `${icon.kind}:${icon.kind === "lucide" ? icon.name : icon.text}:${icon.color}`;
 
-/** Whether two copies look the same. Their pins are compared on their own. */
 export const sameThreadGroup = (
   a: ThreadGroup | null | undefined,
   b: ThreadGroup | null | undefined,
@@ -3957,10 +3942,7 @@ export const OrchestrationV2Command = Schema.Union([
     tagged: Schema.Boolean,
   }),
   Schema.Struct({
-    /**
-     * Joins a group (object) or leaves it (null). Rejected when the thread is not in `expectedGroup`.
-     * The server keeps the newest `pin` it knows of the group, also when this one has none.
-     */
+    /** Joins a group (object) or leaves it (null). Rejected when the thread is not in `expectedGroup`. */
     type: Schema.Literal("thread.group.set"),
     commandId: CommandId,
     threadId: ThreadId,

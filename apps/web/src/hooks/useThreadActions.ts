@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   type AtomCommandResult,
+  isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -84,16 +85,21 @@ import {
 } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { getClientSettings, useClientSettings } from "./useSettings";
+import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showPausedChecksHint } from "./pausedChecksHint";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { type GroupPin, pinnedGroupsOf, readGroupPin, withGroupPin } from "../groupPins";
-import { editWorkspace, forgetWorkspaceThread, readWorkspace } from "../workspaces/data";
-import { groupPinKey, isCopiedPin, withWorkspacePin } from "../workspaces/pins";
+import { type GroupPin, pinGroupsAt, readGroupPin, unpinGroupOf } from "../groupPins";
+import {
+  editWorkspace,
+  forgetWorkspaceThread,
+  readPinnedGroups,
+  readWorkspace,
+} from "../workspaces/data";
+import { isCopiedPin } from "../workspaces/pins";
 import { checkRoom } from "../workspaces/threadMenu";
 import type { WorkspaceId } from "../workspaces/types";
 import { useWorkspaceWindow } from "../workspaces/windows";
@@ -175,13 +181,18 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
 /** For a group when the keys there leave no place. */
 const FIRST_PIN_KEY = "n";
 
+const NOT_DONE = AsyncResult.failure(Cause.interrupt());
+
+const groupUndoKey = (workspaceId: WorkspaceId | null, groupId: string) =>
+  `${workspaceId ?? ""}:group:${groupId}`;
+
 function topOfPinnedRunOrderKey(): string | undefined {
   let firstKey: string | null = null;
   for (const shell of readThreadShells()) {
     if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
     if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
   }
-  for (const key of pinnedGroupsOf(readThreadShells(), null).values()) {
+  for (const key of readPinnedGroups(null).values()) {
     if (key !== null && (firstKey === null || key < firstKey)) firstKey = key;
   }
   return pinOrderKeyBetween(null, firstKey) ?? undefined;
@@ -394,11 +405,6 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
       );
 }
 
-const groupOperationFailure = (members: ReadonlyArray<EnvironmentThreadShell>, m: M) =>
-  members
-    .map((member) => threadOperationFailure(scopeThreadRef(member.environmentId, member.id), m))
-    .find((failure) => failure !== null) ?? null;
-
 export function useThreadActions() {
   const m = useMessages();
   const workspaceId = useWorkspaceWindow();
@@ -437,9 +443,6 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
-    reportFailure: false,
-  });
-  const setThreadGroupMutation = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
   const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
@@ -1086,52 +1089,30 @@ export function useThreadActions() {
     return thread?.snoozedUntil == null ? AsyncResult.success(undefined) : unsnoozeThread(target);
   };
 
-  /** Pins a group of this window there, or unpins it with null. The first session it reaches decides. */
-  const setGroupPin = async (groupId: string, orderKey: string | null) => {
-    if (workspaceId !== null) {
-      const threadKey = groupPinKey(groupId);
-      editWorkspace(
-        workspaceId,
-        orderKey === null
-          ? { kind: "unpinThread", threadKey, keepsNote: false }
-          : { kind: "pinThread", threadKey, orderKey },
-      );
-      return AsyncResult.success(undefined);
-    }
-    const threads = readThreadShells();
-    const members = threads.filter(({ group }) => group?.id === groupId);
-    const pin = members[0] && withGroupPin(members[0].group!, orderKey, threads).pin;
-    const results = await Promise.all(
-      members.map(({ environmentId, id, group }) =>
-        setThreadGroupMutation({
-          environmentId,
-          input: { threadId: id, group: { ...group!, pin }, expectedGroup: group ?? null },
-        }),
-      ),
+  /**
+   * The own pins of a group's sessions, which only the phones and the Native layout read. They decide
+   * nothing about the group, so they report their failure themselves.
+   */
+  const followGroup = async (
+    writes: ReadonlyArray<Promise<AtomCommandResult<unknown, unknown>>>,
+    failureTitle: string,
+  ) => {
+    const failure = (await Promise.all(writes)).find(
+      (result) => result._tag === "Failure" && !isAtomCommandInterrupted(result),
     );
-    return (
-      results.find(({ _tag }) => _tag === "Success") ?? results[0] ?? AsyncResult.success(undefined)
+    if (failure?._tag !== "Failure") return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(failureTitle),
+        description:
+          thrownErrorMessage(squashAtomCommandFailure(failure), m) ?? m(msg("An error occurred.")),
+      }),
     );
-  };
-
-  /** Unpins the group of a session that is unpinned, and returns what pins it there again. */
-  const unpinGroupOf = (target: ScopedThreadRef) => {
-    const group = readThreadShell(target)?.group;
-    if (!group || getClientSettings().layoutMode !== "vscode") return null;
-    const workspace = workspaceId === null ? null : readWorkspace(workspaceId);
-    const members = readThreadShells().filter((thread) => thread.group?.id === group.id);
-    const orderKey = pinnedGroupsOf(
-      workspace === null ? members : members.map((thread) => withWorkspacePin(workspace, thread)),
-      workspace,
-    ).get(group.id);
-    if (orderKey == null) return null;
-    void setGroupPin(group.id, null);
-    return () => setGroupPin(group.id, orderKey);
   };
 
   const unpinInWorkspace = (id: WorkspaceId, target: ScopedThreadRef) => {
     const threadKey = scopedThreadKey(target);
-    const pinGroupAgain = unpinGroupOf(target);
     const workspace = readWorkspace(id);
     const pin = workspace?.pins.get(threadKey);
     if (workspace == null || pin == null) return AsyncResult.success(undefined);
@@ -1144,10 +1125,7 @@ export function useThreadActions() {
     showThreadUndoNotice({
       action: "Unpinned",
       claim,
-      undo: async () => {
-        await pinGroupAgain?.();
-        return pinInWorkspace(id, target, { orderKey: pin.orderKey });
-      },
+      undo: () => pinInWorkspace(id, target, { orderKey: pin.orderKey }),
       failureTitle: msg("Failed to undo unpin"),
     });
     return AsyncResult.success(undefined);
@@ -1166,26 +1144,11 @@ export function useThreadActions() {
   };
 
   const pinGroup = async ({ group, listed }: GroupPin) => {
-    const permissionFailure = groupOperationFailure(listed, m);
-    if (permissionFailure) return permissionFailure;
-    const targets = listed
-      .filter(({ pinnedAt }) => pinnedAt == null)
-      .map((member) => scopeThreadRef(member.environmentId, member.id));
-    if (workspaceId !== null && !checkRoom(targets.length + 1, m))
-      return AsyncResult.failure(Cause.interrupt());
     let orderKey: string | null =
       (workspaceId === null ? topOfPinnedRunOrderKey() : topOfWorkspacePins(workspaceId)) ?? null;
-    const pins: Array<Promise<AtomCommandResult<unknown, unknown>>> = [
-      setGroupPin(group.id, orderKey ?? FIRST_PIN_KEY),
-    ];
-    // From the last to the first, each above the one before.
-    for (const target of targets.toReversed()) {
-      pins.push(pinHere(target, orderKey === null ? {} : { orderKey }));
-      orderKey = orderKey === null ? null : pinOrderKeyBetween(null, orderKey);
-    }
-    const results = await Promise.all(pins);
-    const failure = results.find((result) => result._tag === "Failure");
-    if (failure) return failure;
+    if (!pinGroupsAt(workspaceId, new Map([[group.id, orderKey ?? FIRST_PIN_KEY]]), m))
+      return NOT_DONE;
+    ThreadUndo.invalidate("pin", groupUndoKey(workspaceId, group.id));
     const count = listed.length;
     announce(
       m(
@@ -1195,10 +1158,98 @@ export function useThreadActions() {
         )}`,
       ),
     );
+    const targets = listed.filter(({ pinnedAt }) => pinnedAt == null);
+    if (workspaceId !== null && !checkRoom(targets.length, m))
+      return AsyncResult.success(undefined);
+    const pins: Array<Promise<AtomCommandResult<unknown, unknown>>> = [];
+    // From the last to the first, each above the one before.
+    for (const member of targets.toReversed()) {
+      pins.push(
+        pinHere(
+          scopeThreadRef(member.environmentId, member.id),
+          orderKey === null ? {} : { orderKey },
+        ),
+      );
+      orderKey = orderKey === null ? null : pinOrderKeyBetween(null, orderKey);
+    }
+    void followGroup(pins, msg("Failed to pin thread"));
     return AsyncResult.success(undefined);
   };
 
+  const unpinGroup = ({ group, listed, pinned }: GroupPin) => {
+    const unpinned = unpinGroupOf(workspaceId, group.id, m);
+    if (unpinned === null) return NOT_DONE;
+    const members = pinned.map((thread) => {
+      const target = scopeThreadRef(thread.environmentId, thread.id);
+      return {
+        thread,
+        target,
+        claim: ThreadUndo.begin("pin", scopedThreadKey(target)),
+        undoPlan: ThreadUndo.planThreadUndo("unpin", thread),
+      };
+    });
+    showThreadUndoNotice({
+      action: "Unpinned",
+      count: listed.length,
+      claim: ThreadUndo.begin("pin", groupUndoKey(workspaceId, group.id)),
+      undo: async () => {
+        if (!unpinned.undo()) return NOT_DONE;
+        void followGroup(
+          members
+            .filter(({ claim }) => claim.isCurrent())
+            .map(({ thread, target, undoPlan }) =>
+              workspaceId === null
+                ? runUndoPlan(target, undoPlan)
+                : pinInWorkspace(workspaceId, target, { orderKey: thread.pinOrderKey ?? null }),
+            ),
+          msg("Failed to undo unpin"),
+        );
+        return AsyncResult.success(undefined);
+      },
+      failureTitle: msg("Failed to undo unpin"),
+    });
+    if (workspaceId === null) {
+      void followGroup(
+        members.map(({ target: { environmentId, threadId } }) =>
+          unpinThreadMutation({ environmentId, input: { threadId } }),
+        ),
+        msg("Failed to unpin thread"),
+      );
+    } else {
+      const workspace = readWorkspace(workspaceId);
+      editWorkspace(
+        workspaceId,
+        ...members.map(({ target }) => ({
+          kind: "unpinThread" as const,
+          threadKey: scopedThreadKey(target),
+          keepsNote: workspace !== null && isCopiedPin(workspace, readThreadShell(target)),
+        })),
+      );
+    }
+    return AsyncResult.success(undefined);
+  };
+
+  /**
+   * Moves groups of this window there, all at once, and then the keys of their sessions. False when
+   * the groups could not be moved.
+   */
+  const moveGroups = (
+    places: ReadonlyMap<string, string>,
+    members: ReadonlyArray<{ readonly target: ScopedThreadRef; readonly orderKey: string }>,
+  ): boolean => {
+    if (!pinGroupsAt(workspaceId, places, m)) return false;
+    for (const groupId of places.keys())
+      ThreadUndo.invalidate("pin", groupUndoKey(workspaceId, groupId));
+    void followGroup(
+      members.map(({ target, orderKey }) => reorderPinnedThread(target, orderKey)),
+      msg("Failed to reorder pinned threads"),
+    );
+    return true;
+  };
+
   const unpinThread = async (target: ScopedThreadRef) => {
+    const groupPin = readGroupPin(target, workspaceId);
+    if (groupPin?.isPinned) return unpinGroup(groupPin);
     if (workspaceId !== null) return unpinInWorkspace(workspaceId, target);
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1210,11 +1261,7 @@ export function useThreadActions() {
         ),
       );
     }
-    const pinGroupAgain = unpinGroupOf(target);
-    const thread = readThreadShell(target);
-    // Only its group was pinned.
-    if (pinGroupAgain && thread?.pinnedAt == null) return AsyncResult.success(undefined);
-    const undoPlan = ThreadUndo.planThreadUndo("unpin", thread);
+    const undoPlan = ThreadUndo.planThreadUndo("unpin", readThreadShell(target));
     const action = ThreadUndo.begin("pin", scopedThreadKey(target));
     const result = await unpinThreadMutation({
       environmentId: target.environmentId,
@@ -1224,10 +1271,7 @@ export function useThreadActions() {
       showThreadUndoNotice({
         action: "Unpinned",
         claim: action,
-        undo: async () => {
-          await pinGroupAgain?.();
-          return runUndoPlan(target, undoPlan);
-        },
+        undo: () => runUndoPlan(target, undoPlan),
         failureTitle: msg("Failed to undo unpin"),
       });
     } else {
@@ -1319,35 +1363,26 @@ export function useThreadActions() {
       ].join("\n"),
     );
 
-  /** Asks, and unpins a whole group at once. With `confirmation`, only this thread. */
+  /** Asks, unless `confirmation` already did, and unpins. A session of a group unpins the group. */
   const confirmAndUnpinThread = async (
     target: ScopedThreadRef,
     confirmation?: ReturnType<typeof requestUnpinConfirmation>,
   ): Promise<AtomCommandResult<unknown, unknown>> => {
-    const groupPin = confirmation ? null : readGroupPin(target, workspaceId);
-    if (groupPin) {
-      const permissionFailure = groupOperationFailure(groupPin.pinned, m);
-      if (permissionFailure) return permissionFailure;
-      const asked = requestThreadGroupUnpinConfirmation(groupPin.group.name);
-      const results = await Promise.all(
-        (groupPin.pinned.length > 0 ? groupPin.pinned : groupPin.listed.slice(0, 1)).map((member) =>
-          confirmAndUnpinThread(scopeThreadRef(member.environmentId, member.id), asked),
-        ),
-      );
-      return results.find((result) => result._tag === "Failure") ?? AsyncResult.success(undefined);
-    }
-    const permissionFailure = threadOperationFailure(target, m);
+    const group = readGroupPin(target, workspaceId)?.group;
+    const permissionFailure = group ? null : threadOperationFailure(target, m);
     if (permissionFailure) return permissionFailure;
     const title = resolveThreadTarget(target)?.thread.title;
     const confirmationResult = await (confirmation ??
-      requestUnpinConfirmation(
-        [
-          title === undefined
-            ? m(msg('Unpin thread "this thread"?'))
-            : m(msg`Unpin thread "${{ title }}"?`),
-          m(msg("This will move the thread out of your pinned section.")),
-        ].join("\n"),
-      ));
+      (group
+        ? requestThreadGroupUnpinConfirmation(group.name)
+        : requestUnpinConfirmation(
+            [
+              title === undefined
+                ? m(msg('Unpin thread "this thread"?'))
+                : m(msg`Unpin thread "${{ title }}"?`),
+              m(msg("This will move the thread out of your pinned section.")),
+            ].join("\n"),
+          )));
     if (confirmationResult._tag === "Failure") {
       return confirmationResult;
     }
@@ -1554,7 +1589,7 @@ export function useThreadActions() {
     requestThreadGroupUnpinConfirmation,
     requestThreadsUnpinConfirmation,
     reorderPinnedThread,
-    setGroupPin,
+    moveGroups,
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,

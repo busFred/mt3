@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type EverywhereSettings, isWorkspaceEntry } from "@t3tools/contracts/everywhereSettings";
+import { type GroupPins, MAIN_WINDOW, readGroupPins } from "@t3tools/shared/groupPins";
 import {
   changeWorkspace,
   forgetThread,
@@ -21,10 +22,11 @@ import { getClientSettings } from "../hooks/useSettings";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
-  changeEverywhereEntries,
   everywhereEntriesAtom,
   everywhereLoadedAtom,
-} from "../settingsWindow/everywhere/everywhereStore";
+  everywhereReadingAtom,
+} from "../settingsWindow/everywhere/copyAtoms";
+import { changeEverywhereEntries } from "../settingsWindow/everywhere/everywhereStore";
 import type { Workspace, WorkspaceChange, WorkspaceId, WorkspaceInput } from "./types";
 
 // Entries name a thread `<machine>/<thread>`; the app's lists use scoped thread keys.
@@ -55,7 +57,7 @@ const fromRecord = (record: WorkspaceRecord): Workspace => ({
 });
 
 /** Changes only when a workspace does, though the entries also carry every setting. */
-const workspaceVersionAtom = Atom.make((get) =>
+export const workspaceVersionAtom = Atom.make((get) =>
   Object.entries(get(everywhereEntriesAtom))
     .filter(([key]) => isWorkspaceEntry(key))
     .map(([key, entry]) => `${key}\n${entry.setAt}`)
@@ -94,6 +96,27 @@ const changesAtom = Atom.make((get) => ({
   workspaces: get(workspacesAtom),
   loaded: get(everywhereLoadedAtom),
 })).pipe(Atom.withLabel("web-workspace-changes"));
+
+const groupPinsAtom = Atom.family((windowId: string) =>
+  Atom.make((get) => {
+    get(workspaceVersionAtom);
+    return readGroupPins(get.once(everywhereEntriesAtom), windowId);
+  }).pipe(Atom.withLabel(`web-group-pins:${windowId}`)),
+);
+
+/** The pinned groups of a window. Their sessions' own pins say nothing about them. */
+export const readPinnedGroups = (workspaceId: WorkspaceId | null): GroupPins =>
+  appAtomRegistry.get(groupPinsAtom(workspaceId ?? MAIN_WINDOW));
+
+/** `readPinnedGroups` for a list. Null while they are read, when a group could stand anywhere. */
+export function usePinnedGroups(workspaceId: WorkspaceId | null): GroupPins | null {
+  const pins = useAtomValue(groupPinsAtom(workspaceId ?? MAIN_WINDOW));
+  return useAtomValue(everywhereReadingAtom) ? null : pins;
+}
+
+/** `changeEverywhereEntries` for the pins of groups, which the main window has too. */
+export const changePinEntries: typeof changeEverywhereEntries = (change, options) =>
+  changeEverywhereEntries(change, options);
 
 /** Runs `listener` when any workspace changed, appeared or went, and once they are loaded. */
 export const subscribeWorkspaces = (listener: () => void): (() => void) =>

@@ -19,3 +19,9 @@ export const everywhereLoadedAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("web-everywhere-loaded"),
 );
+
+/** While the app starts. Over also when that copy could not be read, so nothing waits for good. */
+export const everywhereReadingAtom = Atom.make(false).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("web-everywhere-reading"),
+);

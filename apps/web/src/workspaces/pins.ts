@@ -1,32 +1,35 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { areGroupPinsTakenOver, takeOverGroupPins } from "@t3tools/shared/groupPins";
+import * as Atom from "effect/reactivity/Atom";
 
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-
-import { getClientSettings } from "../hooks/useSettings";
+import { environmentCatalog } from "../connection/catalog";
+import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProjects, subscribeProjects } from "../state/entities";
-import { environmentThreadShells } from "../state/threads";
+import {
+  everywhereEntriesAtom,
+  everywhereLoadedAtom,
+} from "../settingsWindow/everywhere/copyAtoms";
+import { serverEnvironment } from "../state/server";
+import { liveShellEnvironmentIdsAtom } from "../state/shell";
+import { environmentThreadShells, threadFamilies } from "../state/threads";
 import {
   areWorkspacesLoaded,
+  changePinEntries,
   editWorkspace,
   readWorkspace,
   readWorkspaces,
   subscribeWorkspaces,
   workspacesHaveRoom,
+  workspaceVersionAtom,
 } from "./data";
 import { workspaceThreads } from "./members";
 import type { Workspace, WorkspaceChange, WorkspaceId } from "./types";
-
-/** Where a workspace keeps the pin of a group: with the sessions' pins, where older apps skip it. */
-export const groupPinKey = (groupId: string) =>
-  scopedThreadKey({
-    environmentId: EnvironmentId.make("group"),
-    threadId: ThreadId.make(groupId),
-  });
 
 const shown = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
 
@@ -88,39 +91,6 @@ export function pinsToCopy(
   ];
 }
 
-/**
- * A group whose sessions are pinned here, and not yet the group: one was pinned before it was in the
- * group, or an older app pinned them. The entry outlives the sessions. Dated as their pins are, it
- * loses against an unpin of the group.
- */
-export function groupPinsToAdd(
-  workspace: Pick<Workspace, "pins">,
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-): ReadonlyArray<WorkspaceChange> {
-  const pinned = threads
-    .map((thread) => withWorkspacePin(workspace, thread))
-    .filter(({ group, pinnedAt }) => group && pinnedAt != null);
-  const first = new Map<string, EnvironmentThreadShell>();
-  for (const thread of pinned) {
-    const held = first.get(thread.group!.id);
-    if (!held || (thread.pinOrderKey ?? "~") < (held.pinOrderKey ?? "~")) {
-      first.set(thread.group!.id, thread);
-    }
-  }
-  return [...first].flatMap(([groupId, { pinnedAt, pinOrderKey }]) =>
-    workspace.pins.has(groupPinKey(groupId))
-      ? []
-      : [
-          {
-            kind: "pinThread" as const,
-            threadKey: groupPinKey(groupId),
-            orderKey: pinOrderKey ?? null,
-            copiedFrom: pinnedAt!,
-          },
-        ],
-  );
-}
-
 /** A session that is no longer in a workspace is not pinned there: the pin would keep it open. */
 export function pinsToDrop(
   before: Workspace,
@@ -164,31 +134,73 @@ export function editWorkspaceMembers(
   if (unpins.length > 0) editWorkspace(id, ...unpins);
 }
 
+/** The machines whose groups still have no pins of their own; see `takeOverGroupPins`. */
+const dueMachinesAtom = Atom.make((get) => {
+  if (!get(everywhereLoadedAtom)) return "";
+  get(workspaceVersionAtom);
+  const entries = get.once(everywhereEntriesAtom);
+  return [...get(liveShellEnvironmentIdsAtom)]
+    .filter((environmentId) => {
+      // Another computer may have done it, and then the machine says so.
+      const settings = get(serverEnvironment.configValueAtom(environmentId))?.settings;
+      return (
+        settings !== undefined &&
+        [entries, settings.everywhere].every(
+          (held) => !areGroupPinsTakenOver(held, environmentId),
+        ) &&
+        get(threadFamilies.snapshotAtom(environmentId)) !== null
+      );
+    })
+    .join("\n");
+}).pipe(Atom.withLabel("web-machines-without-group-pins"));
+
+/** As the machines sent them: the lists leave a group out while its machine has groups off. */
+const readSentSessions = () =>
+  [...enabledEnvironmentIds(appAtomRegistry.get(environmentCatalog.catalogValueAtom))].flatMap(
+    (environmentId) =>
+      (appAtomRegistry.get(threadFamilies.snapshotAtom(environmentId))?.threads ?? [])
+        .filter(({ archivedAt }) => archivedAt === null)
+        .map(({ id, group, pinnedAt, pinOrderKey }) => ({
+          environmentId,
+          id,
+          group,
+          pinnedAt,
+          pinOrderKey,
+        })),
+  );
+
 const COPY_DELAY_MS = 1_000;
 
 /** Runs in the page of the main window for as long as it is open. */
 export function startWorkspacePinCopy(): void {
   let timer: number | undefined;
   const copy = () => {
+    window.clearTimeout(timer);
     timer = undefined;
     if (!areWorkspacesLoaded() || getClientSettings().layoutMode !== "vscode") return;
     const threads = appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom);
     const now = new Date().toISOString();
     for (const workspace of readWorkspaces()) {
-      const changes = [
-        ...pinsToCopy(workspace, threads, readProjects(), now),
-        ...groupPinsToAdd(workspace, threads),
-      ];
+      const changes = pinsToCopy(workspace, threads, readProjects(), now);
       if (changes.length > 0 && workspacesHaveRoom(changes.length)) {
         editWorkspace(workspace.id, ...changes);
       }
     }
+    const due = appAtomRegistry.get(dueMachinesAtom);
+    if (due === "") return;
+    const sessions = readSentSessions();
+    changePinEntries((entries) => takeOverGroupPins(entries, due.split("\n"), sessions), {
+      quiet: true,
+    });
   };
   const schedule = () => {
     timer ??= window.setTimeout(copy, COPY_DELAY_MS);
   };
   subscribeWorkspaces(schedule);
   subscribeProjects(schedule);
+  subscribeClientSettings(schedule);
   appAtomRegistry.subscribe(environmentThreadShells.quietThreadShellsAtom, schedule);
+  // Not within the update that brought the machine: its sessions may still be the ones from before.
+  appAtomRegistry.subscribe(dueMachinesAtom, () => queueMicrotask(copy), { immediate: true });
   schedule();
 }

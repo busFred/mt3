@@ -105,14 +105,21 @@ and the Projects heading in their place with portals, so drag, focus and context
 - A session of a group stands only below the group's row. Ask `readPinned` or `readGroupPin`
   ([`groupPins.ts`](../../apps/web/src/groupPins.ts)) whether it is pinned: `pinnedAt` answers for one
   session.
-- A group's pin and place are `ThreadGroup.pin`, of which every member has a copy. The newest one counts,
-  so one write moves the group, and no session can take the pin along or bring an old place back. A writer
-  dates its copy after the newest it sees, whatever its clock says. The server gives a member the newest copy
-  it knows, as older clients, phones and agents write a group without one.
-- The sessions' own `pinnedAt` and `pinOrderKey` order them inside the group, and are what phones and the
-  Native layout go by. There a group stands at its smallest key, and its pins and unpins do not change
-  `ThreadGroup.pin`. Without any copy, as on an older server, the VS Code-like layout reads them too.
-- A workspace keeps a group's pin as an entry of its own (`groupPinKey`).
+- Where a group is pinned is one synced entry for each window, outside the sessions
+  ([`groupPins.ts`](../../packages/shared/src/groupPins.ts)): `workspace.main.pin.<token>` for the main window,
+  `workspace.<id>.pin.<token>` for a workspace. No entry is not pinned. The sessions' own pins never answer for
+  their group: a machine that was off, a lost write or a restored session would then move it.
+- An unpin is an entry too, and stays: a removed entry is forgotten after 90 days, and an old copy would bring the
+  pin back. Dissolving removes the entry in every window.
+- Equal keys go by the row (a group above a thread, two groups by id), never by what is in the group.
+- A new group takes the place of its pinned session before any session is in it: `pinNewGroup` in the app, and
+  `startGroupFor` on the server for a fork or a launch. No other change of its members writes the entry.
+- The sessions' own `pinnedAt` and `pinOrderKey` order them inside the group, and are what phones, the Native
+  layout and the automatic settling go by. A person's pin, move or unpin of a group writes them after its entry,
+  and they report their failure alone. A pin or unpin there does not change the entry.
+- `takeOverGroupPins` gives the groups from before this their entries, once for each machine, when the app first
+  has all its sessions. A note beside the pins says so for every computer. Its entries are dated 1970, so that
+  whatever a person did wins. The list waits for the entries (`everywhereReadingAtom`), not for this.
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
 ## Text for the agent

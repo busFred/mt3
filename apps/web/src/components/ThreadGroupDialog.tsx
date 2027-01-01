@@ -19,7 +19,7 @@ import { lazy, Suspense, useState } from "react";
 import { create } from "zustand";
 
 import { environmentCatalog } from "../connection/catalog";
-import { groupToJoin } from "../groupPins";
+import { forgetGroupPins, pinNewGroup } from "../groupPins";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
@@ -96,18 +96,21 @@ export function useSetThreadGroups() {
   const gt = useGT();
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
-  return async (requested: readonly GroupChange[]) => {
-    const joining = requested.map(({ thread }) => thread);
-    const threads = readThreadShells();
-    const groups = new Map(
-      requested.flatMap(({ group }) =>
-        group ? [[group.id, groupToJoin(group, joining, threads)]] : [],
-      ),
-    );
-    const changes = requested.map(({ thread, group }) => ({
-      thread,
-      group: group && { ...group, pin: groups.get(group.id)?.pin },
-    }));
+  return async (changes: readonly GroupChange[]) => {
+    const groups = new Map(changes.flatMap(({ group }) => (group ? [[group.id, group]] : [])));
+    for (const group of groups.values()) {
+      const joining = changes.flatMap((change) =>
+        change.group?.id === group.id ? change.thread : [],
+      );
+      // Without its place the group would leave Pinned with its session.
+      if (!pinNewGroup(group, joining, m))
+        return changes.map(({ thread }, index) => ({
+          index,
+          thread,
+          conflict: false,
+          message: gt`There is no more room.`,
+        }));
+    }
     const results = await Promise.all(
       changes.map(({ thread, group }) =>
         setGroup({
@@ -266,6 +269,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     const observed = creating && appAtomRegistry.get(creating);
     releaseCreated?.();
     release();
+    // One that could not leave now must not bring the old pin back later.
+    if (request.kind === "dissolve" && failed.length < targets.length)
+      forgetGroupPins(request.group.id);
     if (failed.length === 0) {
       close();
       return;
