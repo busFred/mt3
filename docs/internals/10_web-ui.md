@@ -102,10 +102,15 @@ and the Projects heading in their place with portals, so drag, focus and context
 - What a project put away is counted from the server's own counts, not from loaded rows: older settled
   threads and the archive are not in the list's data. The bottom shelves then hold the projects without
   a folder, so a count never goes missing ([`projectShelves.ts`](../../apps/web/src/components/sidebar/projectShelves.ts)).
-- A session of a group stands only below the group's row, and a group is pinned when one of its listed
-  sessions is. Nothing stores that. Ask `readPinned` or `readGroupPin`
+- A session of a group stands only below the group's row, and a group is pinned when one of its sessions
+  is, also one that is put away. Ask `readPinned` or `readGroupPin`
   ([`groupPins.ts`](../../apps/web/src/groupPins.ts)) instead of reading `pinnedAt`, which answers for one
   session and not for a workspace's own pins.
+- A pinned group stands at the key of one session, the one pinned first (`pinnedGroupsOf`), never at the
+  smallest key: each key is a write of its own, and the smallest one may be old, lost or a later pin. A move
+  writes that session first. When it is deleted, archived or settled, its server hands the pin on
+  (`handOverGroupPin`). A server knows only its own sessions, so `groupChangePins` gives a session from another
+  machine a pin of its own. Phones and the Native layout still go by the smallest key.
 - Nothing is drawn before both places exist: the lower rows would count as moved, and drop a click.
 
 ## Text for the agent
