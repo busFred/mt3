@@ -65,6 +65,7 @@ import {
   draftContextIds,
   isResponseContextRecord,
   reviewCommentFromRecord,
+  withoutNames,
 } from "../../lib/composerContextRecords";
 import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { readFileAsDataUrl } from "../../lib/imageCompression";
@@ -93,7 +94,6 @@ import {
   isQueuedFileAttachment,
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
-  removeFromReviewComments,
 } from "./queuedMessageEdit";
 import type { EditQueuedRunRequest } from "./QueuedRunsControl";
 import type { QueuedMessageStashMove } from "./useComposerStash";
@@ -709,14 +709,9 @@ export function useQueuedRunEdit(input: {
     }));
     if (editing !== null && contextIds.length > 0) {
       const target = queuedRunEditDraftId(routeThreadRef, editing.runId);
-      const store = useComposerDraftStore.getState();
-      const currentPrompt = store.getComposerDraft(target)?.prompt ?? "";
-      const nextPrompt = contextIds.reduce(
-        (prompt, contextId) => removeInlineContextReference(prompt, contextId).prompt,
-        currentPrompt,
-      );
-      if (nextPrompt !== currentPrompt) store.setPrompt(target, nextPrompt);
-      removeFromReviewComments(target, contextIds);
+      useComposerDraftStore
+        .getState()
+        .rewriteTexts(target, (text) => withoutNames(text, contextIds));
     }
   });
   const restoreEditingAttachment = useStableCallback((attachment: ChatAttachment) => {

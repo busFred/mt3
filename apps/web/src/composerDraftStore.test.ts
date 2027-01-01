@@ -2230,6 +2230,66 @@ describe("composerDraftStore attachment references", () => {
     resetComposerDraftStore();
   });
 
+  it("names, renames and strips what only the comment on a citation names", () => {
+    const store = useComposerDraftStore.getState();
+    const file = {
+      type: "file" as const,
+      id: "file-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 3,
+      file: null,
+    };
+    const thread = threadContextRecord(
+      scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("named-thread")),
+      "Login",
+    );
+    const threadLink = `[Login](t3-context://v1/thread/${thread.contextId})`;
+    const cited = "[a.md L1](t3-context://v1/review-comment/review-comment_cited)";
+    store.setPrompt(threadRef, `${cited} `);
+    store.addImages(threadRef, [
+      makeImage({ id: "img-1", previewUrl: "blob:img-1", name: "shot.png" }),
+    ]);
+    store.addFiles(threadRef, [file]);
+    store.addThreadContexts(threadRef, [thread], { appendReference: false });
+    store.addReviewComment(
+      threadRef,
+      {
+        id: "cited",
+        sectionId: "file:a.md",
+        sectionTitle: "File comment",
+        filePath: "a.md",
+        startIndex: 0,
+        endIndex: 0,
+        rangeLabel: "L1",
+        text: `see ${imageLink} and ${fileLink} in ${threadLink} ok`,
+        diff: "words",
+      },
+      { appendReference: false },
+    );
+    const texts = (state = useComposerDraftStore.getState()) => {
+      const draft = state.draftsByThreadKey[scopedThreadKey(threadRef)];
+      return [draft?.prompt, draft?.reviewComments[0]?.text];
+    };
+    const all = [`${cited} `, `see ${imageLink} and ${fileLink} in ${threadLink} ok`];
+    const reloaded = useComposerDraftStore.persist.getOptions().merge!(
+      JSON.parse(
+        JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+      ),
+      useComposerDraftStore.getInitialState(),
+    );
+    expect(texts(reloaded)).toEqual(all);
+
+    const again = new File(["abc"], "notes.txt", { type: "text/plain" });
+    store.addFiles(threadRef, [{ ...file, id: "file-2", file: again }], { appendReference: true });
+    const renamed = fileLink.replace("file-1", "file-2");
+    expect(texts()).toEqual([`${cited} `, all[1]!.replace(fileLink, renamed)]);
+    store.removeImage(threadRef, "img-1");
+    store.removeFile(threadRef, "file-2");
+    store.setThreadContexts(threadRef, []);
+    expect(texts()).toEqual([`${cited} `, "see and in ok"]);
+  });
+
   it("strips references when an image or file is removed", () => {
     const store = useComposerDraftStore.getState();
     store.setPrompt(threadRef, `see ${imageLink} and ${fileLink} ok`);

@@ -33,6 +33,7 @@ import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   collectNamedContextReferences,
+  replaceComposerContextReferences,
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -45,7 +46,10 @@ import {
 
 import {
   type ComposerContextReference,
+  ensureInlineContextReferences,
+  formatInlineContextReference,
   producerIdFromComposerContextId,
+  removeInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import type { AttachmentUploadState } from "./attachmentUploadState";
@@ -487,6 +491,87 @@ export function reviewCommentContextRecord(
     ...(comment.pullRequest !== undefined ? { pullRequest: comment.pullRequest } : {}),
   };
 }
+
+interface DraftTexts {
+  readonly prompt: string;
+  readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
+}
+
+/**
+ * Rewrites all that a person wrote in a draft: its text, and the comments on the files and update
+ * pages it cites. Each of them can name pictures, files, sessions and machines, so a change to a
+ * name goes through here and never to the text alone.
+ */
+export function mapDraftTexts<Draft extends DraftTexts>(
+  draft: Draft,
+  map: (text: string) => string,
+): Draft {
+  const reviewComments = draft.reviewComments.map((comment) => {
+    const text = map(comment.text);
+    return text === comment.text ? comment : { ...comment, text };
+  });
+  return {
+    ...draft,
+    prompt: map(draft.prompt),
+    reviewComments: reviewComments.some((comment, index) => comment !== draft.reviewComments[index])
+      ? reviewComments
+      : draft.reviewComments,
+  };
+}
+
+export const withoutNames = (text: string, contextIds: ReadonlyArray<string>) =>
+  contextIds.reduce((left, id) => removeInlineContextReference(left, id).prompt, text);
+
+export const removeDraftNames = <Draft extends DraftTexts>(
+  draft: Draft,
+  contextIds: ReadonlyArray<string>,
+): Draft => mapDraftTexts(draft, (text) => withoutNames(text, contextIds));
+
+/** Names what got another id by its new one. */
+export const renameDraftNames = <Draft extends DraftTexts>(
+  draft: Draft,
+  references: ReadonlyMap<string, ComposerContextReference>,
+): Draft =>
+  mapDraftTexts(draft, (text) =>
+    replaceComposerContextReferences(text, (occurrence) => {
+      const reference = references.get(occurrence.contextId);
+      return reference ? formatInlineContextReference(reference) : occurrence.source;
+    }),
+  );
+
+/** Names at the end of the text what neither the text nor a comment names. */
+export function ensureDraftNames<Draft extends DraftTexts>(
+  draft: Draft,
+  references: ReadonlyArray<ComposerContextReference>,
+): Draft {
+  const named = new Set(draftContextIds(draft.prompt, draft.reviewComments));
+  const missing = references.filter(({ contextId }) => !named.has(contextId));
+  return { ...draft, prompt: ensureInlineContextReferences(draft.prompt, missing) };
+}
+
+/** The records of a saved draft without these names in its comments. */
+export const removeRecordNames = (
+  records: ReadonlyArray<ComposerContextRecord>,
+  contextIds: ReadonlyArray<string>,
+): ComposerContextRecord[] =>
+  records.map((record) =>
+    record.kind === "review-comment" && "text" in record
+      ? { ...record, text: withoutNames(record.text, contextIds) }
+      : record,
+  );
+
+/** Names what an import put in the draft by the ids it has there. */
+export const renameImportedNames = (text: string, ids: ReadonlyMap<string, string>): string =>
+  replaceComposerContextReferences(text, (occurrence) => {
+    const contextId = ids.get(occurrence.contextId);
+    return contextId
+      ? formatInlineContextReference({
+          ...occurrence,
+          contextId,
+          kind: occurrence.kind === "element" ? "preview-annotation" : occurrence.kind,
+        })
+      : occurrence.source;
+  });
 
 /** What a message's text names, and the comments on the files and update pages it cites. */
 export function draftContextIds(

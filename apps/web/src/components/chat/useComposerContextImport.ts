@@ -40,6 +40,7 @@ import {
   previewAnnotationContextId,
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
+  renameImportedNames,
   draftContextIds,
   reviewCommentContextId,
   reviewCommentContextRecord,
@@ -55,7 +56,6 @@ import {
   holdQuestionAttachmentPreparation,
   questionAttachmentDraftId,
 } from "../../questionAttachments";
-import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { elementContextToPreviewAnnotation } from "../../lib/elementContext";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { pendingDraftWork } from "./pendingDraftWork";
@@ -72,6 +72,7 @@ import {
   replaceComposerContextReferences,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toastManager } from "../ui/toast";
 import {
@@ -183,7 +184,6 @@ export function useComposerContextImport(input: {
     (store) => store.addTerminalContexts,
   );
   const addComposerDraftReviewComment = useComposerDraftStore((store) => store.addReviewComment);
-  const updateReviewComment = useComposerDraftStore((store) => store.updateReviewComment);
   const addComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.addPreviewAnnotation,
   );
@@ -372,15 +372,10 @@ export function useComposerContextImport(input: {
     if (held) {
       const pasted = toKindScopedComposerContextId(record.kind, localId);
       const contextId = toKindScopedComposerContextId(record.kind, held.id);
-      const prompt = getComposerDraft(composerDraftTarget)?.prompt ?? "";
-      useComposerDraftStore.getState().setPrompt(
-        composerDraftTarget,
-        replaceComposerContextReferences(prompt, (occurrence) =>
-          occurrence.contextId === pasted
-            ? formatInlineContextReference({ ...occurrence, contextId })
-            : occurrence.source,
-        ),
-      );
+      const ids = new Map([[pasted as string, contextId]]);
+      useComposerDraftStore
+        .getState()
+        .rewriteTexts(composerDraftTarget, (text) => renameImportedNames(text, ids));
       return;
     }
     const replacesFileMarker =
@@ -475,19 +470,32 @@ export function useComposerContextImport(input: {
     const skippedDependentAttachmentIds = new Set<string>();
     // Resolve annotations before their dependent screenshot records even if a foreign
     // clipboard producer emitted the records in a different order.
-    const orderedRecords = records.toSorted((left, right) =>
-      left.kind === "preview-annotation" && right.kind !== "preview-annotation"
-        ? -1
-        : right.kind === "preview-annotation" && left.kind !== "preview-annotation"
-          ? 1
-          : 0,
+    // A comment on a citation comes last: it names the others by the ids they get here.
+    const rank = ({ kind }: ComposerContextRecord) =>
+      kind === "preview-annotation" ? 0 : kind === "review-comment" ? 2 : 1;
+    const orderedRecords = records.toSorted((left, right) => rank(left) - rank(right));
+    const sourceThreads = new Map(
+      records.flatMap((candidate) => {
+        const record = asKnownContextRecord(candidate);
+        return record?.kind === "thread" ? [[record.contextId as string, record] as const] : [];
+      }),
     );
+    const named = (text: string) =>
+      renameImportedNames(
+        replaceComposerContextReferences(text, ({ contextId, label, source }) => {
+          const refused = rewritten.has(contextId) ? undefined : sourceThreads.get(contextId);
+          return refused ? formatThreadLink(refused, label) : source;
+        }),
+        rewritten,
+      );
     for (const candidate of orderedRecords) {
       // Producer ids fold into context ids, so two different excerpts can collide. Only skip
       // when the draft already holds the same payload; a colliding but different record is
       // re-minted under a fresh id so both survive the paste. Threads resolve below.
-      const record = asKnownContextRecord(candidate);
-      if (!record) continue;
+      const known = asKnownContextRecord(candidate);
+      if (!known) continue;
+      const record =
+        known.kind === "review-comment" ? { ...known, text: named(known.text) } : known;
       // A reminted annotation needs its screenshot under the new annotation id.
       const existing = dependentAttachmentLocalIds.has(record.contextId)
         ? undefined
@@ -675,22 +683,6 @@ export function useComposerContextImport(input: {
         default:
           break;
       }
-    }
-    // A comment that came along names the pictures and threads that came with it.
-    for (const record of records) {
-      const commentId = rewritten.get(record.contextId);
-      if (record.kind !== "review-comment" || commentId === undefined) continue;
-      const comment = getComposerDraft(composerDraftTarget)?.reviewComments.find(
-        ({ id }) => reviewCommentContextId(id) === commentId,
-      );
-      if (!comment?.text.includes("](t3-context:")) continue;
-      const text = replaceComposerContextReferences(comment.text, (occurrence) =>
-        formatInlineContextReference({
-          ...occurrence,
-          contextId: rewritten.get(occurrence.contextId) ?? occurrence.contextId,
-        }),
-      );
-      updateReviewComment(composerDraftTarget, comment.id, (now) => ({ ...now, text }));
     }
     return rewritten;
   };

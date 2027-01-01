@@ -1,7 +1,9 @@
 import {
   collectComposerContextReferences,
+  threadContextRecord,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   makeThreadRequestsResolvedAnnouncer,
@@ -22,7 +24,10 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render, stubGlobal } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { reviewCommentContextRecord } from "../../lib/composerContextRecords";
+import {
+  reviewCommentContextRecord,
+  reviewCommentContextReference,
+} from "../../lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
 import {
   questionAttachmentDraftId,
@@ -126,6 +131,48 @@ it("keeps a cited file by its path in the project that both sessions have", asyn
   const absolute = { filePath: "/work/tree-a/docs/a.md", sectionId: "file:/work/tree-a/docs/a.md" };
   const other = ProjectId.make("another-project");
   expect(await paste("other", absolute.filePath, { projectId: other })).toEqual(absolute);
+
+  // What its comment names goes by the ids of this draft. A session that the agent here cannot
+  // read stays a link.
+  const source = EnvironmentId.make("citation-source");
+  const copied = new File(["picture"], "shot.png", { type: "image/png" });
+  rememberCopiedComposerAttachments(source, new Map([["copied", copied]]));
+  using _copy = { [Symbol.dispose]: () => rememberCopiedComposerAttachments(source, new Map()) };
+  const session = threadContextRecord(scopeThreadRef(source, ThreadId.make("far")), "Far");
+  const comment = buildFileReviewComment({
+    id: "naming",
+    filePath: "a.md",
+    startLine: 1,
+    endLine: 1,
+    text: `![shot.png](t3-context://v1/image/image_source) in [Far](t3-context://v1/thread/${session.contextId})`,
+    contents: "words",
+  });
+  await act(() => {
+    importer.importContextFragment({
+      version: 1,
+      source: { environmentId: source },
+      records: [
+        reviewCommentContextRecord(comment),
+        {
+          version: 1,
+          kind: "image",
+          contextId: ComposerContextId.make("image_source"),
+          label: "shot.png",
+          attachmentId: "copied",
+          name: "shot.png",
+          mimeType: "image/png",
+          sizeBytes: 7,
+        },
+        session,
+      ],
+    });
+    store.setPrompt(target, formatInlineContextReference(reviewCommentContextReference(comment)));
+  });
+  await vi.waitFor(() => expect(store.getComposerDraft(target)?.images).toHaveLength(1));
+  const draft = store.getComposerDraft(target)!;
+  expect(draft.reviewComments.at(-1)?.text).toBe(
+    `![shot.png](t3-context://v1/image/image_${draft.images[0]!.id}) in ${formatThreadLink(session, "Far")}`,
+  );
 });
 
 function deferred<T>() {

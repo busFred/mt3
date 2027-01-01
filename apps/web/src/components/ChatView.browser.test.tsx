@@ -56,6 +56,7 @@ import {
   PICTURE_WORDS_MAX_CHARS,
   formatComposerContextReference,
   replaceComposerContextReferences,
+  threadContextRecord,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { formatUpdateLink } from "@t3tools/shared/updateLinks";
@@ -84,6 +85,9 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { buildMessageContext } from "~/lib/composerContextRecords";
+import { restoreMessageToDraft } from "~/components/chat/chatViewSend";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   forgetVoiceRecording,
   readVoiceRecording,
@@ -4279,6 +4283,46 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   const { calls } = server;
   let openFails = true;
   let scheduledElsewhere = false;
+  const mention = threadContextRecord(scopeThreadRef(ENVIRONMENT_ID, other.id), "Other");
+  const picture = (id: string) => `![shot.png](t3-context://v1/image/${id})`;
+  const comment = (image: string) =>
+    `Like ${picture(image)} in [Other](t3-context://v1/thread/${mention.contextId})`;
+  const message = {
+    text: "[a.md L1](t3-context://v1/review-comment/review-comment_cited) later",
+    attachments: [
+      { type: "image", id: "kept", name: "shot.png", mimeType: "image/png", sizeBytes: 70 },
+    ],
+    context: {
+      version: 1,
+      records: [
+        {
+          version: 1,
+          kind: "review-comment",
+          contextId: ComposerContextId.make("review-comment_cited"),
+          label: "a.md L1",
+          sectionId: "file:a.md",
+          sectionTitle: "File comment",
+          filePath: "a.md",
+          startIndex: 0,
+          endIndex: 0,
+          rangeLabel: "L1",
+          text: comment("image_sent"),
+          diff: "words",
+        },
+        {
+          version: 1,
+          kind: "image",
+          contextId: ComposerContextId.make("image_sent"),
+          label: "shot.png",
+          attachmentId: "kept",
+          name: "shot.png",
+          mimeType: "image/png",
+          sizeBytes: 70,
+        },
+        mention,
+      ],
+    },
+  } satisfies Parameters<typeof restoreMessageToDraft>[0]["message"];
   const uploads = Promise.withResolvers<void>();
   using _open = answerRpc(WS_METHODS.sessionDraftsOpen, () => {
     calls.push("open");
@@ -4287,10 +4331,7 @@ it("a draft opened for editing loses its time first and arrives whole after the 
       ? Effect.fail(new SessionDraftError({ message: "The disk is full.", reason: "failed" }))
       : Effect.succeed({
           draft: server.draft,
-          text: "Later",
-          attachments: [
-            { type: "image", id: "kept", name: "shot.png", mimeType: "image/png", sizeBytes: 70 },
-          ],
+          ...message,
         });
   });
   using _file = answerRpc(WS_METHODS.assetsCreateUrl, () =>
@@ -4337,6 +4378,12 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   await expect.element(time).toBeVisible();
   await userEvent.click(edit);
   await vi.waitFor(() => expect(box()?.images).toHaveLength(1));
+  // The comment on the citation names the picture and the session as they are in this box.
+  const inComment = () =>
+    [box()?.reviewComments, box()?.threadContexts].map((entries) => entries?.length);
+  const commentHere = () => comment(`image_${box()!.images[0]!.id}`);
+  expect(box()?.reviewComments[0]?.text).toBe(commentHere());
+  expect(inComment()).toEqual([1, 1]);
   await expect.element(time).not.toBeInTheDocument();
   expect(server.draft.error).toContain("2099-02-02");
   expect(notSent.query()).toBeNull();
@@ -4348,6 +4395,23 @@ it("a draft opened for editing loses its time first and arrives whole after the 
   expect(box()?.persistedAttachments.map(({ id }) => id)).toEqual(
     box()?.images.map(({ id }) => id),
   );
+
+  // "Use both", when this box and the other computer's hold the same citation.
+  const joined = await restoreMessageToDraft({
+    message: { ...message, text: `${message.text} on` },
+    environmentId: ENVIRONMENT_ID,
+    threadId: thread.id,
+    draftTarget: threadRef,
+    composerHasPendingAttachments: false,
+    createAssetUrl: async () => AsyncResult.success({ relativeUrl: "/kept.png", expiresAt: 0 }),
+    joinedFiles: new Map(),
+    canReplace: () => true,
+    isUnsent: true,
+  });
+  expect(joined.error).toBeNull();
+  expect(box()?.images).toHaveLength(1);
+  expect(inComment()).toEqual([1, 1]);
+  expect(box()?.reviewComments[0]?.text).toBe(commentHere());
 });
 
 it("a timed draft says that it lost its time when the connection breaks while it is opened", async () => {

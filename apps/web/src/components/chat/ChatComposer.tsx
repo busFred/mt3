@@ -2491,8 +2491,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ),
         contextId,
       ).prompt;
-    const draftPrompt = getComposerDraft(target)?.prompt ?? "";
-    if (draftPrompt.includes(contextId)) setComposerDraftPrompt(target, withoutLabel(draftPrompt));
+    useComposerDraftStore.getState().rewriteTexts(target, withoutLabel);
     const question = activePendingProgress?.activeQuestion;
     const request = pendingUserInputs[0];
     if (!questionAttachmentTarget || !question || !request) return;
@@ -4536,11 +4535,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
 
+  const namedInDraft = () =>
+    collectNamedContextReferences(
+      promptRef.current,
+      (getComposerDraft(composerDraftTarget)?.reviewComments ?? []).map(reviewCommentContextRecord),
+    );
   const nameImageInText = (reference: ComposerContextReference) => {
     if (speechInput.freezesEditor) return;
-    const named = collectNamedContextReferences(promptRef.current).find(
-      ({ contextId }) => contextId === reference.contextId,
-    );
+    const named = namedInDraft().find(({ contextId }) => contextId === reference.contextId);
     const editor = noteTarget?.editorRef.current ?? composerEditorRef.current;
     insertAttachmentReferences(
       [named ? { ...reference, label: named.label } : reference],
@@ -4552,9 +4554,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const citeHeldImage = (image: ComposerImageAttachment) => {
     const reference = imageContextReference(image, pictureNumbers.get(image.id));
-    const isNamed = collectNamedContextReferences(promptRef.current).some(
-      ({ contextId }) => contextId === reference.contextId,
-    );
+    const isNamed = namedInDraft().some(({ contextId }) => contextId === reference.contextId);
     nameImageInText(reference);
     if (isNamed) (noteTarget?.editorRef.current ?? composerEditorRef.current)?.focus();
     else appAtomRegistry.set(picturesToDescribeAtom, [image.id]);

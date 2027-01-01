@@ -87,6 +87,49 @@ describe("importPastedComposerText", () => {
     expect(clipboard(copied(`${citation} and more`)).text).toBe("the words");
   });
 
+  it("brings along what the comment on a citation names", () => {
+    const attached = <Kind extends "image" | "file">(kind: Kind) => ({
+      version: 1 as const,
+      kind,
+      contextId: ComposerContextId.make(`${kind}_a`),
+      label: kind,
+      attachmentId: kind,
+      name: kind,
+      mimeType: "text/plain",
+      sizeBytes: 1,
+    });
+    const mention = threadContextRecord(thread, "Login");
+    const cited = {
+      version: 1 as const,
+      kind: "review-comment" as const,
+      contextId: ComposerContextId.make("review-comment_a"),
+      label: "a.md L1",
+      sectionId: "file:a.md",
+      sectionTitle: "File comment",
+      filePath: "a.md",
+      startIndex: 0,
+      endIndex: 0,
+      rangeLabel: "L1",
+      text: `![image](t3-context://v1/image/image_a) [file](t3-context://v1/file/file_a) ${chip("Login")}`,
+      diff: "words",
+    };
+    const records = [cited, attached("image"), attached("file"), mention];
+    const paste = clipboard({
+      "text/plain": "[a.md L1](t3-context://v1/review-comment/review-comment_a) ok",
+      [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment({
+        version: 1,
+        source: { environmentId: thread.environmentId },
+        records,
+      })!,
+    });
+    const imported: Array<ComposerContextClipboardFragment> = [];
+    const { pictureIds } = importPastedComposerText(paste, importAll(imported), true);
+    expect(imported.map((fragment) => fragment.records)).toEqual([records]);
+    expect(paste.unnamed).toEqual(new Set());
+    // Undo of the paste takes them away again.
+    expect(pictureIds).toEqual(["image_a", "file_a"]);
+  });
+
   it("brings the pictures of a fully copied draft along, also when it had no text", () => {
     const picture = {
       version: 1 as const,

@@ -157,24 +157,26 @@ function withoutSentContext(messageText: string): string {
   return stripInlineTerminalLabels(prompt.slice(0, end), terminalHeaders);
 }
 
+/** Chips without a record the draft can hold would render as unavailable. */
+function withoutOtherChips(text: string, keptContextIds: ReadonlySet<string>): string {
+  let kept = text;
+  for (const reference of collectComposerContextReferences(kept).toReversed()) {
+    if (keptContextIds.has(reference.contextId)) continue;
+    let { start, end } = reference;
+    if (kept[end] === " ") end += 1;
+    else if (kept[start - 1] === " ") start -= 1;
+    kept = kept.slice(0, start) + kept.slice(end);
+  }
+  return kept;
+}
+
 export function recallableComposerPrompt(
   messageText: string,
   keptContextIds: ReadonlySet<string> = new Set(),
   /** The text was never sent, so all of it is the user's own. */
   isUnsent = false,
 ): string {
-  // Chips without a record the draft can hold would render as unavailable.
-  const withKeptChips = (text: string) => {
-    let kept = text;
-    for (const reference of collectComposerContextReferences(kept).toReversed()) {
-      if (keptContextIds.has(reference.contextId)) continue;
-      let { start, end } = reference;
-      if (kept[end] === " ") end += 1;
-      else if (kept[start - 1] === " ") start -= 1;
-      kept = kept.slice(0, start) + kept.slice(end);
-    }
-    return kept;
-  };
+  const withKeptChips = (text: string) => withoutOtherChips(text, keptContextIds);
   const prompt = mapAssistantCitationComments(
     withKeptChips(isUnsent ? messageText : withoutSentContext(messageText)),
     withKeptChips,
@@ -194,6 +196,37 @@ export function recallableComposerPrompt(
 /** The new chip of a restored attachment, or what makes it from the words of each mention. */
 export type AttachmentChip = string | ((label: string) => string);
 
+const withNewChips = (text: string, attachmentChips: ReadonlyMap<string, AttachmentChip>) =>
+  replaceComposerContextReferences(text, ({ contextId, label, source }) => {
+    const chip = attachmentChips.get(contextId);
+    return typeof chip === "function" ? chip(label) : (chip ?? source);
+  });
+
+function recalledNames(
+  message: Pick<ComposerPromptHistoryMessage, "context">,
+  attachmentChips: ReadonlyMap<string, AttachmentChip>,
+) {
+  const records = message.context?.records ?? [];
+  const threadRecords = records.filter(isThreadContextRecord);
+  const environmentRecords = records.filter(isEnvironmentContextRecord);
+  const keptIds = new Set<string>([
+    ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
+    ...attachmentChips.keys(),
+  ]);
+  return { threadRecords, environmentRecords, keptIds };
+}
+
+/** The comment on a cited file or page of a message, as `recallComposerMessage` gives its text. */
+export const recallComposerComment = (
+  text: string,
+  message: Pick<ComposerPromptHistoryMessage, "context">,
+  attachmentChips: ReadonlyMap<string, AttachmentChip>,
+): string =>
+  withNewChips(
+    withoutOtherChips(text, recalledNames(message, attachmentChips).keptIds),
+    attachmentChips,
+  );
+
 /**
  * A sent message's text as the composer can hold it, with the mention records its chips need.
  * `attachmentChips` maps the context ids of attachments put back in the draft to their new chips.
@@ -202,30 +235,19 @@ export function recallComposerMessage(
   message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
   attachmentChips: ReadonlyMap<string, AttachmentChip> = new Map(),
   isUnsent = false,
+  /** What the comments on its citations say, by `recallComposerComment`. */
+  comments: ReadonlyArray<string> = [],
 ): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
-  const records = message.context?.records ?? [];
-  const threadRecords = records.filter(isThreadContextRecord);
-  const environmentRecords = records.filter(isEnvironmentContextRecord);
+  const { threadRecords, environmentRecords, keptIds } = recalledNames(message, attachmentChips);
   const prompt = restoreTrailingTokenSpace(
-    replaceComposerContextReferences(
-      recallableComposerPrompt(
-        message.text,
-        new Set([
-          ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
-          ...attachmentChips.keys(),
-        ]),
-        isUnsent,
-      ),
-      ({ contextId, label, source }) => {
-        const chip = attachmentChips.get(contextId);
-        return typeof chip === "function" ? chip(label) : (chip ?? source);
-      },
-    ),
+    withNewChips(recallableComposerPrompt(message.text, keptIds, isUnsent), attachmentChips),
     collectComposerPromptInlineTokens,
   );
   // A record whose chip is gone from the text would put the chip back when written to the draft.
   const referenced = new Set<string>(
-    collectNamedContextReferences(prompt).map((reference) => reference.contextId),
+    [prompt, ...comments].flatMap((text) =>
+      collectNamedContextReferences(text).map((reference) => reference.contextId),
+    ),
   );
   return {
     prompt,

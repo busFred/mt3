@@ -33,8 +33,9 @@ import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
   attachmentContextRecord,
   isSameComposerContextPayload,
+  removeDraftNames,
+  withoutNames,
 } from "../../lib/composerContextRecords";
-import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 
 export function isQueuedImageAttachment(
   attachment: ChatAttachment,
@@ -98,21 +99,6 @@ export function discardQueuedEditDraft(target: ComposerThreadTarget): void {
   useComposerDraftStore.getState().clearDraftThread(target);
 }
 
-/** Takes names, such as those of pictures, out of the comments on cited files and update pages. */
-export function removeFromReviewComments(
-  target: ComposerThreadTarget,
-  contextIds: ReadonlyArray<string>,
-): void {
-  const store = useComposerDraftStore.getState();
-  for (const { id, text } of store.getComposerDraft(target)?.reviewComments ?? []) {
-    const left = contextIds.reduce(
-      (words, contextId) => removeInlineContextReference(words, contextId).prompt,
-      text,
-    );
-    if (left !== text) store.updateReviewComment(target, id, (now) => ({ ...now, text: left }));
-  }
-}
-
 export function recoverQueuedMessageEdit(input: {
   readonly editTarget: ComposerThreadTarget;
   readonly threadTarget: ComposerThreadTarget;
@@ -125,17 +111,7 @@ export function recoverQueuedMessageEdit(input: {
 }): "kept" | "discarded" | "clean" {
   const store = useComposerDraftStore.getState();
   const draft = store.getComposerDraft(input.editTarget);
-  const strippedPrompt =
-    draft && (input.existingAttachmentContextIds?.length ?? 0) > 0
-      ? input.existingAttachmentContextIds!.reduce(
-          (prompt, contextId) => removeInlineContextReference(prompt, contextId).prompt,
-          draft.prompt,
-        )
-      : draft?.prompt;
-  const recoveredDraft =
-    draft && strippedPrompt !== undefined && strippedPrompt !== draft.prompt
-      ? { ...draft, prompt: strippedPrompt }
-      : draft;
+  const attachmentNames = input.existingAttachmentContextIds ?? [];
   const modelSelection = draft?.activeProvider
     ? draft.modelSelectionByProvider[draft.activeProvider]
     : undefined;
@@ -154,7 +130,8 @@ export function recoverQueuedMessageEdit(input: {
         (draft.prompt !== input.originalText || draft.images.length > 0 || draft.files.length > 0)),
     // A cleared edit has nothing to put back, so it can only be discarded.
     threadDraftEmpty:
-      (composerDraftHasUserContent(recoveredDraft) || editPreparingImages > 0) &&
+      (composerDraftHasUserContent(draft && removeDraftNames(draft, attachmentNames)) ||
+        editPreparingImages > 0) &&
       !composerDraftHasUserContent(store.getComposerDraft(input.threadTarget)) &&
       countPreparingComposerImages(composerTargetKey(input.threadTarget)) === 0,
   });
@@ -164,10 +141,7 @@ export function recoverQueuedMessageEdit(input: {
     composerTargetKey(input.threadTarget),
   );
   if (recovery === "kept") {
-    if (draft && strippedPrompt !== undefined && strippedPrompt !== draft.prompt) {
-      store.setPrompt(input.editTarget, strippedPrompt);
-    }
-    removeFromReviewComments(input.editTarget, input.existingAttachmentContextIds ?? []);
+    store.rewriteTexts(input.editTarget, (text) => withoutNames(text, attachmentNames));
     store.moveComposerContent(input.editTarget, input.threadTarget);
     movePreparingComposerImagesToThread(composerTargetKey(input.editTarget), input.threadTarget);
     if (modelChanged)

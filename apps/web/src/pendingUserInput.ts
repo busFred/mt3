@@ -26,8 +26,8 @@ import {
   type PendingUserInputQuestion,
 } from "@t3tools/client-runtime/state/pending-user-input";
 
-import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  draftContextIds,
   previewAnnotationContextRecord,
   reviewCommentContextRecord,
   terminalContextRecord,
@@ -44,7 +44,13 @@ type AnswerContextRecord =
 // Diff comments, preview annotations and terminal excerpts land in the thread draft even when
 // their chip is in an answer.
 export function answerContextRecords(
-  questionDraft: { threadContexts: ReadonlyArray<ThreadContextRecord> } | null | undefined,
+  questionDraft:
+    | {
+        threadContexts: ReadonlyArray<ThreadContextRecord>;
+        images: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+      }
+    | null
+    | undefined,
   threadDraft:
     | {
         reviewComments: ReadonlyArray<ReviewCommentContext>;
@@ -54,9 +60,21 @@ export function answerContextRecords(
     | null
     | undefined,
 ): AnswerContextRecord[] {
+  const threads = questionDraft?.threadContexts ?? [];
+  // A comment names the pictures and sessions of its answer as the answer itself does.
+  const named = (comment: string) =>
+    replaceComposerContextReferences(
+      picturesNamed(comment, questionDraft?.images ?? []),
+      ({ contextId, label, source }) => {
+        const thread = threads.find((record) => record.contextId === contextId);
+        return thread ? formatThreadLink(thread, label) : source;
+      },
+    );
   return [
-    ...(questionDraft?.threadContexts ?? []),
-    ...(threadDraft?.reviewComments ?? []).map(reviewCommentContextRecord),
+    ...threads,
+    ...(threadDraft?.reviewComments ?? []).map((comment) =>
+      reviewCommentContextRecord({ ...comment, text: named(comment.text) }),
+    ),
     ...(threadDraft?.previewAnnotations ?? []).map((annotation) =>
       previewAnnotationContextRecord(annotation),
     ),
@@ -73,8 +91,14 @@ export function namePicturesInAnswer(
   images: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 ): unknown {
   if (Array.isArray(answer)) return answer.map((entry) => namePicturesInAnswer(entry, images));
-  if (typeof answer !== "string") return answer;
-  return replaceComposerContextReferences(answer, ({ kind, contextId, label, source }) => {
+  return typeof answer === "string" ? picturesNamed(answer, images) : answer;
+}
+
+function picturesNamed(
+  text: string,
+  images: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+): string {
+  return replaceComposerContextReferences(text, ({ kind, contextId, label, source }) => {
     if (kind !== "image") return source;
     const index = images.findIndex(
       ({ id }) => toKindScopedComposerContextId("image", id) === contextId,
@@ -117,8 +141,9 @@ export function projectPendingUserInputAnswer(
 export function threadContextsReferencedByAnswer(
   answer: string,
   threadContexts: ReadonlyArray<ThreadContextRecord>,
+  reviewComments: ReadonlyArray<ReviewCommentContext> = [],
 ) {
-  const referencedIds = new Set(collectInlineContextIds(answer));
+  const referencedIds = new Set(draftContextIds(answer, reviewComments));
   return threadContexts.filter((record) => referencedIds.has(record.contextId));
 }
 

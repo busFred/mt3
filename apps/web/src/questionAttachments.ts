@@ -576,7 +576,11 @@ function moveAnswersToThreadDraft(
       store.setPrompt(target, appendAnswerToPrompt(prompt, text));
       store.addThreadContexts(
         target,
-        threadContextsReferencedByAnswer(customAnswer, draft?.threadContexts ?? []),
+        threadContextsReferencedByAnswer(
+          customAnswer,
+          draft?.threadContexts ?? [],
+          store.getComposerDraft(target)?.reviewComments,
+        ),
         { appendReference: false },
       );
     }

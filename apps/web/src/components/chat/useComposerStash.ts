@@ -36,10 +36,6 @@ import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens"
 import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/composer-editor/mentions";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
 import { compressImageForStash } from "../../lib/imageCompression";
-import {
-  formatInlineContextReference,
-  removeInlineContextReference,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { pendingDraftWork } from "./pendingDraftWork";
@@ -48,8 +44,10 @@ import {
   asKnownContextRecord,
   isResponseContextRecord,
   previewAnnotationContextRecord,
+  renameImportedNames,
   reviewCommentContextRecord,
   terminalContextRecord,
+  withoutNames,
 } from "~/lib/composerContextRecords";
 import { randomUUID } from "~/lib/utils";
 import {
@@ -61,10 +59,7 @@ import {
 import { forgetVoiceRecording, readVoiceRecording } from "../../lib/voiceRecordingStore";
 import { remainingComposerAttachmentSlots } from "./composerThreadImport";
 import { composerImageDedupKey } from "./composerAttachmentFiles";
-import {
-  replaceComposerContextReferences,
-  toKindScopedComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import { resizeSnapShotSource } from "../../lib/snapShotSource";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { isTerminalOpen } from "../../lib/terminalDrawer";
@@ -355,16 +350,7 @@ export function useComposerStash(input: {
     ) {
       setComposerDraftReplyTo(composerDraftTarget, stashedReply);
     }
-    const restoredPrompt = replaceComposerContextReferences(entry.prompt, (reference) => {
-      const contextId = rewrittenContextIds.get(reference.contextId);
-      return contextId
-        ? formatInlineContextReference({
-            ...reference,
-            contextId,
-            kind: reference.kind === "element" ? "preview-annotation" : reference.kind,
-          })
-        : reference.source;
-    });
+    const restoredPrompt = renameImportedNames(entry.prompt, rewrittenContextIds);
     const currentPrompt = promptRef.current;
     const nextPrompt =
       restoredPrompt.length === 0
@@ -380,6 +366,15 @@ export function useComposerStash(input: {
       setComposerTrigger(null);
     }
 
+    const dropNames = (contextIds: ReadonlyArray<string>) => {
+      const rewriteTexts = useComposerDraftStore.getState().rewriteTexts;
+      rewriteTexts(composerDraftTarget, (text) => withoutNames(text, contextIds));
+      const left = withoutNames(promptRef.current, contextIds);
+      if (left === promptRef.current) return;
+      promptRef.current = left;
+      setComposerCursor(collapseExpandedComposerCursor(left, left.length));
+      promptChanged = true;
+    };
     let unrestoredFileNames: string[] = [];
     const expiredFileNames: string[] = [];
     const stashedFiles = entry.files ?? [];
@@ -465,19 +460,11 @@ export function useComposerStash(input: {
       const skippedFiles = appendedFiles.slice(capacity);
       unrestoredFileNames = skippedFiles.map((file) => file.name);
       // A chip for a file that did not come back would stay in the prompt as an unresolved chip.
-      let chipFreePrompt = promptRef.current;
-      for (const id of [...unrestoredFileIds, ...skippedFiles.map((file) => file.id)]) {
-        chipFreePrompt = removeInlineContextReference(
-          chipFreePrompt,
+      dropNames(
+        [...unrestoredFileIds, ...skippedFiles.map((file) => file.id)].map((id) =>
           toKindScopedComposerContextId("file", id),
-        ).prompt;
-      }
-      if (chipFreePrompt !== promptRef.current) {
-        promptRef.current = chipFreePrompt;
-        setComposerDraftPrompt(composerDraftTarget, chipFreePrompt);
-        setComposerCursor(collapseExpandedComposerCursor(chipFreePrompt, chipFreePrompt.length));
-        promptChanged = true;
-      }
+        ),
+      );
       // A non-durable take can resurrect the stash entry after a reload;
       // deleting these uploads would leave it pointing at nothing.
       if (durable) {
@@ -549,20 +536,11 @@ export function useComposerStash(input: {
       const draftImageIds = new Set(
         (getComposerDraft(composerDraftTarget)?.images ?? []).map((image) => image.id),
       );
-      let chipFreePrompt = promptRef.current;
-      for (const attachment of entry.attachments) {
-        if (draftImageIds.has(attachment.id)) continue;
-        chipFreePrompt = removeInlineContextReference(
-          chipFreePrompt,
-          toKindScopedComposerContextId("image", attachment.id),
-        ).prompt;
-      }
-      if (chipFreePrompt !== promptRef.current) {
-        promptRef.current = chipFreePrompt;
-        setComposerDraftPrompt(composerDraftTarget, chipFreePrompt);
-        setComposerCursor(collapseExpandedComposerCursor(chipFreePrompt, chipFreePrompt.length));
-        promptChanged = true;
-      }
+      dropNames(
+        entry.attachments.flatMap(({ id }) =>
+          draftImageIds.has(id) ? [] : [toKindScopedComposerContextId("image", id)],
+        ),
+      );
     }
 
     const missingImageReasons: string[] = [];
