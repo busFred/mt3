@@ -23,6 +23,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
+import type * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as McpSessionRegistryTestkit from "../src/mcp/McpSessionRegistry.testkit.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
@@ -238,7 +239,8 @@ export function runOrchestratorV2ProviderReplayScenario<
   | Error
   | Migrator.MigrationError
   | PlatformError.PlatformError
-  | SqlError.SqlError,
+  | SqlError.SqlError
+  | ServerEnvironment.ServerEnvironmentIdPersistenceError,
   never
 > {
   const replayGate = makeProviderReplayGate(
@@ -270,7 +272,11 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
   | EventSink.EventSinkV2
   | CommandOutputRecorder.CommandOutputRecorder
   | ProviderSessionManager.ProviderSessionManagerV2,
-  Error | Migrator.MigrationError | PlatformError.PlatformError | SqlError.SqlError
+  | Error
+  | Migrator.MigrationError
+  | PlatformError.PlatformError
+  | SqlError.SqlError
+  | ServerEnvironment.ServerEnvironmentIdPersistenceError
 > {
   const layerRegistry = harness.makeProviderAdapterRegistryLayer(
     scenario.transcript,
