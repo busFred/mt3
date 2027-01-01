@@ -110,7 +110,8 @@ const compact = (
   path = "",
   hidden: ReadonlySet<string> = new Set(),
 ): Json => {
-  if (Array.isArray(schema)) return schema.map((item) => compact(item, false));
+  if (Array.isArray(schema))
+    return schema.map((item) => compact(item, false, keepsNull, path, hidden));
   if (!Predicate.isObject(schema)) return schema;
   const required = new Set(Array.isArray(schema.required) ? schema.required : []);
   let result: JsonObject = {};
@@ -134,7 +135,9 @@ const compact = (
                 ),
               ]),
           )
-        : compact(value, false);
+        : key === "anyOf"
+          ? compact(value, false, keepsNull, path, hidden)
+          : compact(value, false);
   }
   if (Array.isArray(result.anyOf)) {
     const branches = result.anyOf
@@ -162,6 +165,8 @@ const annotatedPaths = (
   path = "",
 ): ReadonlyArray<string> => {
   const encoded = SchemaAST.toEncoded(ast);
+  if (SchemaAST.isUnion(encoded))
+    return encoded.types.flatMap((branch) => annotatedPaths(branch, key, value, path));
   if (!SchemaAST.isObjects(encoded)) return [];
   return encoded.propertySignatures.flatMap(({ name, type }) => {
     const propertyPath = `${path}/${String(name)}`;

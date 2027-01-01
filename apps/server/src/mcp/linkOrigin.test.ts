@@ -596,7 +596,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
 
       // Where the group is pinned is not for agents: they neither see nor lose it.
       const pin = { at: "2026-01-01T00:00:00.000Z", by: "x", orderKey: "m" };
-      yield* setGroup(parent, { id: moved.id, name: "Shipped", pin });
+      yield* setGroup(parent, { id: moved.id, name: "Shipped", icon, pin });
       yield* call(agent(true), "t3_thread_group", { action: "group", group: moved });
       assert.deepEqual(yield* groupOf(parent), { ...moved, icon, pin });
       assert.deepEqual((yield* listed(agent(true))).group, { ...moved, icon });
