@@ -4,6 +4,7 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
+import { sortPinnedThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import { areGroupPinsTakenOver, MAIN_WINDOW, takeOverGroupPins } from "@t3tools/shared/groupPins";
 import { withoutOwnWord } from "@t3tools/shared/everywhereMachines";
 import { mergeEverywhere } from "@t3tools/shared/everywhereSettings";
@@ -168,7 +169,10 @@ const dueMachinesAtom = Atom.make((get) => {
     .join("\n");
 }).pipe(Atom.withLabel("web-machines-without-group-pins"));
 
-/** What each window lists in Pinned by the sessions' pins, as it did before groups had their own. */
+/**
+ * What each window lists in Pinned by the sessions' pins, as it did before groups had their own, and
+ * then the groups that come back there when they wake: those with no session awake.
+ */
 function pinnedBySessions() {
   const threads = appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom);
   const delegatedUnderParent = readDelegatedUnderParent();
@@ -182,12 +186,19 @@ function pinnedBySessions() {
         allMachinesLoaded: true,
         clockKey: 0,
       });
-      const { pinnedThreads } = partitionThreadList({
+      const { pinnedThreads, activeThreads, snoozedThreads } = partitionThreadList({
         threads: listed,
         now,
         delegatedUnderParent,
       });
-      return [workspace?.id ?? MAIN_WINDOW, pinnedThreads] as const;
+      const awake = new Set([...pinnedThreads, ...activeThreads].map(({ group }) => group?.id));
+      const asleep = snoozedThreads.filter(
+        ({ group, pinnedAt }) => group && pinnedAt != null && !awake.has(group.id),
+      );
+      return [
+        workspace?.id ?? MAIN_WINDOW,
+        [...pinnedThreads, ...sortPinnedThreadsByOrderKey(asleep)],
+      ] as const;
     }),
   );
 }

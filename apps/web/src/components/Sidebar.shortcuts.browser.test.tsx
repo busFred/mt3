@@ -228,8 +228,9 @@ it("gives a group that is pinned by its session a pin of its own once its machin
     [
       takenOver,
       fork,
-      // The list does not show these two, so their pins placed no group.
+      // Asleep, its pin placed no group that is awake.
       { ...threadWithHistory("asleep", 1), group, pinOrderKey: "b", snoozed: true },
+      // A group that is asleep as a whole comes back to its place when it wakes.
       {
         ...threadWithHistory("asleep-alone", 1),
         group: { id: "paper", name: "Paper" },
@@ -245,7 +246,10 @@ it("gives a group that is pinned by its session a pin of its own once its machin
   await vi.waitFor(() =>
     expect(document.querySelector('[data-sidebar-row="group:pinned:shop"]')).not.toBeNull(),
   );
-  expect([...readPinnedGroups(null)]).toEqual([["shop", "m"]]);
+  expect([...readPinnedGroups(null)]).toEqual([
+    ["shop", "m"],
+    ["paper", "c"],
+  ]);
 });
 
 it("gives a group its pin in a workspace that only its machine knew", async () => {
