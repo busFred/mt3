@@ -486,8 +486,12 @@ export function useSessionDrafts(input: {
       const { revision } = answer.value;
       const savedAt = answer.value.sendAt === null ? null : Date.parse(answer.value.sendAt);
       if (savedAt !== (sendAt === null ? null : Date.parse(sendAt))) {
-        const timed = await setTime({ environmentId, input: { threadId, id, revision, sendAt } });
-        if (isAnswerLost(timed)) {
+        // Another computer may have opened it meanwhile, which also takes its time off.
+        const timed =
+          revision === 1
+            ? await setTime({ environmentId, input: { threadId, id, revision, sendAt } })
+            : null;
+        if (timed === null || isAnswerLost(timed)) {
           refuse(m(msg("The connection broke. Check the time of the draft in the list.")));
         } else if (timed._tag === "Failure") {
           refuse(
