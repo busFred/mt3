@@ -5,6 +5,7 @@ import {
   ScheduledTaskId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
@@ -119,41 +120,76 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
     );
   });
 
-  it.effect.each(["thread.delete", "thread.archive", "thread.settle"] as const)(
-    "a pinned group keeps its pin and place after %s of the session that holds them",
-    (type) => {
-      const story = Story.make({ name: `group-pin-${type}`, threadGroupsEnabled: true });
-      const [first, second, third] = ["first", "second", "third"].map((id) =>
-        Thread.ref(`${type}-${id}`),
-      ) as [ThreadId, ThreadId, ThreadId];
-      const group = { id: "group", name: "Group" };
-      const leave = (id: ThreadId) =>
-        type === "thread.settle" ? Thread.settle(id) : Thread.row(id, { type });
-      const holds = (id: ThreadId, orderKey: string | null) =>
-        Story.projection(id, ({ thread }) => {
-          assert.equal(thread.pinOrderKey ?? null, orderKey);
-          assert.equal(thread.pinnedAt == null, orderKey === null);
-        });
-      return story(
-        ...[first, second, third].flatMap((id) => [
-          Story.when(Thread.create(id)),
-          Story.when(Thread.row(id, { type: "thread.group.set", group })),
-        ]),
-        Story.when(Thread.row(first, { type: "thread.pin", orderKey: "m" })),
-        // Another list pinned this one on its own, at another place.
-        Story.when(Thread.row(second, { type: "thread.pin", orderKey: "zzn" })),
-        Story.when(leave(first)),
-        holds(second, "m"),
-        holds(third, null),
-        Story.when(leave(second)),
-        holds(third, "m"),
-        // Back from the archive it follows its group and brings no old place along.
-        ...(type === "thread.archive"
-          ? [Story.when(Thread.row(first, { type: "thread.unarchive" })), holds(first, null)]
-          : []),
-      );
-    },
-  );
+  it.effect("keeps a group's pin with every session, whichever client writes the group", () => {
+    const story = Story.make({ name: "group-pin", threadGroupsEnabled: true });
+    const [first, fork, joined, alone, side] = ["first", "fork", "joined", "alone", "side"].map(
+      (id) => Thread.ref(`group-pin-${id}`),
+    ) as [ThreadId, ThreadId, ThreadId, ThreadId, ThreadId];
+    const group = { id: "shop", name: "Shop" };
+    const pin = (at: string, orderKey: string | null) => ({
+      ...group,
+      pin: { at: `2026-01-0${at}T00:00:00.000Z`, by: "x", orderKey },
+    });
+    const set = (id: ThreadId, next: ThreadGroup) =>
+      Story.when(Thread.row(id, { type: "thread.group.set", group: next }));
+    const carries = (id: ThreadId, orderKey: string | null) =>
+      Story.projection(id, ({ thread }) => assert.equal(thread.group?.pin?.orderKey, orderKey));
+    return story(
+      Story.runningTurn(first, "start"),
+      Story.emit(Provider.turnCompleted(first)),
+      set(first, pin("2", "m")),
+      Story.when(Thread.fork(first, fork)),
+      carries(fork, "m"),
+      // A move that reached only one of them, then a rename by a client that does not know pins.
+      set(fork, pin("3", "s")),
+      set(first, { ...group, name: "Shop launch" }),
+      carries(first, "s"),
+      // An older copy does not come back, and a session that joins gets the newest one.
+      set(first, { ...pin("1", "a"), name: "Shop launch" }),
+      carries(first, "s"),
+      Story.when(Thread.create(joined)),
+      set(joined, group),
+      carries(joined, "s"),
+      Story.when(Thread.row(fork, { type: "thread.delete" })),
+      Story.when(Thread.row(first, { type: "thread.group.set", group: null })),
+      carries(joined, "s"),
+      set(joined, pin("4", null)),
+      carries(joined, null),
+      // A session that was pinned alone brings its place along into the group made for it.
+      Story.runningTurn(alone, "start"),
+      Story.emit(Provider.turnCompleted(alone)),
+      Story.when(Thread.row(alone, { type: "thread.pin", orderKey: "k" })),
+      Story.when(Thread.fork(alone, side)),
+      carries(alone, "k"),
+      carries(side, "k"),
+    );
+  });
+
+  it.effect("changes no pin when the settle of a session in a pinned group is refused", () => {
+    const story = Story.make({ name: "group-pin-refused", threadGroupsEnabled: true });
+    const [running, other] = [Thread.ref("refused-running"), Thread.ref("refused-other")];
+    const group = {
+      id: "shop",
+      name: "Shop",
+      pin: { at: "2026-01-01T00:00:00.000Z", by: "x", orderKey: "m" },
+    };
+    const isUnpinned = Story.projection(other, ({ thread }) =>
+      assert.isNull(thread.pinnedAt ?? null),
+    );
+    return story(
+      Story.runningTurn(running, "work"),
+      Story.when(Thread.row(running, { type: "thread.pin", orderKey: "m" })),
+      Story.when(Thread.create(other)),
+      ...[running, other].map((id) =>
+        Story.when(Thread.row(id, { type: "thread.group.set", group })),
+      ),
+      Story.when(Thread.settle(running)),
+      Story.rejected("OrchestratorDispatchError", /is still running/),
+      isUnpinned,
+      Story.emit(Provider.turnCompleted(running)),
+      Story.projection(other, ({ thread }) => assert.equal(thread.group?.pin?.orderKey, "m")),
+    );
+  });
 
   it.effect("refuses to move a thread to another folder while background work runs", () => {
     const story = Story.make({

@@ -58,6 +58,9 @@ import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ThreadSection } from "./threadTags.ts";
 
+/** A group as agents read it: where it is pinned is between the servers and the app. */
+const ListedThreadGroup = ThreadGroup.mapFields(Struct.omit(["pin"]));
+
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
@@ -506,7 +509,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
-  group: Schema.optional(ThreadGroup),
+  group: Schema.optional(ListedThreadGroup),
   /** The sections this thread owns (`key`), or the one it is listed in (`key` and `name`). */
   section: Schema.optional(ThreadSection),
   /** Absent from linked environments that predate it. */
@@ -621,7 +624,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
-  group: Schema.optional(ThreadGroup),
+  group: Schema.optional(ListedThreadGroup),
   /** The sections this thread owns (`key`), or the one it is listed in (`key` and `name`). */
   section: Schema.optional(ThreadSection),
   /** Absent from linked environments that predate it. */

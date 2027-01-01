@@ -1,3 +1,5 @@
+import type { ThreadGroup, ThreadGroupPin } from "@t3tools/contracts/orchestrationV2";
+
 /**
  * Fractional order keys for the sidebar's Pinned section. Keys are lowercase
  * digit strings compared as plain strings; a smaller key sorts higher. Shared
@@ -52,6 +54,30 @@ export function pinOrderKeyBetween(before: string | null, after: string | null):
   if (a.startsWith(tier)) return tier + pinOrderMidpoint(a.slice(tier.length), "");
   return pinOrderMidpoint(a, b);
 }
+
+/** The pin of a group: the newest copy among its members, or undefined when none has one. */
+export function newestGroupPin(
+  copies: Iterable<Pick<ThreadGroup, "pin"> | null | undefined>,
+): ThreadGroupPin | undefined {
+  let newest: ThreadGroupPin | undefined;
+  for (const copy of copies) {
+    const pin = copy?.pin;
+    if (pin && (!newest || pin.at > newest.at || (pin.at === newest.at && pin.by > newest.by)))
+      newest = pin;
+  }
+  return newest;
+}
+
+/** A change of a group's pin. It wins over `newest` also where this machine's clock is behind. */
+export const nextGroupPin = (
+  newest: ThreadGroupPin | undefined,
+  change: Pick<ThreadGroupPin, "orderKey" | "by"> & { readonly now: number },
+): ThreadGroupPin => ({
+  // oxlint-disable-next-line effecttsgo/global-date -- formats the caller's time
+  at: new Date(Math.max(change.now, (Date.parse(newest?.at ?? "") || 0) + 1)).toISOString(),
+  by: change.by,
+  orderKey: change.orderKey,
+});
 
 /** Key for a newly pinned thread at the top of the pinned run: before the
     smallest existing key, or a fresh key when there is none. Null when the
