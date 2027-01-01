@@ -12,19 +12,22 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
+import { readLocalApi } from "~/localApi";
 
 import { dismissChatOverlaysIn } from "../chat/dismissChatOverlaysIn";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { usePortalContainer } from "../ui/portal-container";
 import { FileQuoteActionContext } from "./fileQuoteAction";
+import { isEditableTarget } from "./sourceSelection";
 
 export interface FileLineSelectionRange {
   readonly startLine: number;
@@ -167,6 +170,66 @@ export function FileSelectionToolbar({
 
   const readSelection = useEffectEvent(() => resolveSelection());
 
+  const dismiss = () => {
+    actionsRef.current?.cancel();
+    setActiveSelection(null);
+  };
+
+  const handleQuote = () => {
+    // A keystroke can change the selection before the pending refresh replaces this snapshot.
+    const range = resolveSelection()?.readRange();
+    dismiss();
+    if (!range) return;
+    onQuote(range);
+    dismissChatOverlaysIn(view);
+  };
+
+  const handle = (action: ((range: FileLineSelectionRange) => void) | undefined) => () => {
+    const range = resolveSelection()?.readRange();
+    dismiss();
+    if (range) action?.(range);
+  };
+
+  // Text that can be edited keeps the system's menu, which has Cut, Paste and the spelling.
+  const openMenu = useEffectEvent((event: MouseEvent) => {
+    const target = event.composedPath()[0] ?? null;
+    if (
+      event.defaultPrevented ||
+      isEditableTarget(event) ||
+      (isElementOfAnyWindow(target) &&
+        target.closest("a, button, select, [role=button], img, video, audio"))
+    )
+      return;
+    const api = readLocalApi();
+    const selected = resolveSelection();
+    if (!api || !selected) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss();
+    const source = contextMenuSourceOf(event);
+    const { anchorLeft, selection: marked } = selected.placement;
+    void api.contextMenu
+      .show(
+        [
+          {
+            id: "cite",
+            label: gt({ context: "verb, button that quotes the selected text" })`Cite`,
+          },
+          { id: "copy-citation", label: gt`Copy as citation` },
+          { id: "copy", label: gt`Copy`, separatorBefore: true },
+        ],
+        source === "keyboard"
+          ? { x: anchorLeft, y: marked.bottom }
+          : { x: event.clientX, y: event.clientY },
+        source,
+      )
+      .then((action) => {
+        if (action === "cite") handleQuote();
+        else if (action === "copy-citation") handle(onCopyCitation)();
+        else if (action === "copy") view.document.execCommand("copy");
+      });
+  });
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
@@ -216,8 +279,10 @@ export function FileSelectionToolbar({
       container.addEventListener("keydown", onKeySelection);
       container.addEventListener("keyup", onKeySelection);
     }
+    container.addEventListener("contextmenu", openMenu);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
     return () => {
+      container.removeEventListener("contextmenu", openMenu);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
       if (watchKeyboard) {
         container.removeEventListener("keydown", onKeySelection);
@@ -228,32 +293,12 @@ export function FileSelectionToolbar({
     };
   }, [container, disabled, resetKey, view, watchKeyboard]);
 
-  if (!selection || disabled) return null;
-
-  const dismiss = () => {
-    actionsRef.current?.cancel();
-    setActiveSelection(null);
-  };
-
   const setToolbarRef = (node: HTMLDivElement | null) => {
     toolbarRef.current = node;
     if (toolbarElementRef) toolbarElementRef.current = node;
   };
 
-  const handleQuote = () => {
-    // A keystroke can change the selection before the pending refresh replaces this snapshot.
-    const range = resolveSelection()?.readRange();
-    dismiss();
-    if (!range) return;
-    onQuote(range);
-    dismissChatOverlaysIn(view);
-  };
-
-  const handle = (action: ((range: FileLineSelectionRange) => void) | undefined) => () => {
-    const range = resolveSelection()?.readRange();
-    dismiss();
-    if (range) action?.(range);
-  };
+  if (!selection || disabled) return null;
 
   return createPortal(
     <div

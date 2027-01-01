@@ -1581,6 +1581,19 @@ over two lines
       records: [{ filePath: "/workspace/docs/all.md", rangeLabel: "L7" }],
     });
     expect(drafts()).toHaveLength(cases.length);
+
+    const choose = async (name: string) => {
+      const words = screen.container.ownerDocument.getSelection()!.getRangeAt(0);
+      await userEvent.click(words.startContainer.parentElement!, { button: "right" });
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    await mark(cases[2]!);
+    await choose("Copy as citation");
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    await mark(cases[2]!);
+    await choose("Cite");
+    await vi.waitFor(() => expect(drafts()).toHaveLength(cases.length + 1));
+    expect(drafts().at(-1)?.rangeLabel).toBe("L7");
   });
 });
 

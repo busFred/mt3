@@ -1632,7 +1632,7 @@ git grep -lE 'hoverPreviewProps|setHoverPreviewSource' -- apps/web/src/component
 **"i couldn't just select in preview and cite it ... there hsould also be a way to cite messages and copy the cited section
 so i can easily paste what i want to cite to another thread ... why can't they have consistent visual, i.e., all in
 exissting cite source code type of view"** (2026-12-31). The rendered view of a Markdown file has **Quote** like the source
-view and gives the file's lines (`markdownSourceLines.ts`), up to 1 MB. Each citation has **Copy as citation**; a file's
+view, and **Cite** and **Copy as citation** on right-click as in the chat (`openMenu` in `FileSelectionToolbar.tsx`), and gives the file's lines (`markdownSourceLines.ts`), up to 1 MB. Each citation has **Copy as citation**; a file's
 copy holds its full path, as another session has another folder. An update is cited as a file quote is, with page, section
 and version (`updateCitationSectionId`), and `t3_update_read` takes the id of the session that has the page. Expect passing
 tests:

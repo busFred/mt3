@@ -291,6 +291,6 @@ A file outside the workspace, opened from an agent's link or from [the file list
 
 On web and desktop, HTML and PDF files open rendered (HTML previews are sandboxed from your T3 Code session; line-specific HTML links open source view). On mobile, PDFs open in the native iOS viewer or an installed Android viewer.
 
-To quote a rendered Markdown file, mark the words and select **Quote**, or press `alt+k`. The quote holds the lines of the file they come from, or only the words where the lines are not certain. A file over 1 MB can be quoted only in its source view.
+To quote a rendered Markdown file, mark the words and select **Quote**, press `alt+k`, or right-click them and choose **Cite**. The right-click menu is also there in a PDF and in source code that is only for reading. The quote holds the lines of the file they come from, or only the words where the lines are not certain. A file over 1 MB can be quoted only in its source view.
 
 To quote a PDF, mark the words and select **Quote**, or press `alt+k`. When the LaTeX source lies near the PDF (its folder, or above it up to the project; for an attached PDF, the project of the session), the quote points to the lines in the `.tex` file and names the marked words. Otherwise it holds the words and their page.
