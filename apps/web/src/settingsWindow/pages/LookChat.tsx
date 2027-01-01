@@ -71,8 +71,8 @@ export default function LookChat() {
             id="update-page-click"
             setting="updatePageClick"
             options={[
-              { value: "chat", label: gt`Open with its chat` },
-              { value: "tab", label: gt`Open in new tab` },
+              { value: "chat", label: gt`Beside the chat` },
+              { value: "tab", label: gt`As tabs of their own` },
             ]}
           />
         ) : null}
