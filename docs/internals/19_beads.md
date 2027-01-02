@@ -58,7 +58,7 @@ further would read whole disks each time the page opens. Names of hidden and bui
   `beads-moves.json` holds how far a move is, and a restart goes on from there.
 - **The same commit on both sides is the whole history**, as Dolt names a commit by everything before it. Entries
   that Dolt keeps out of commits are in `bd export --all`, which is compared too.
-- `bd backup init` replaces the backup a list has. It is put back after the copy.
+- `bd backup init` replaces the backup a list has, so it runs on a copy of the held list.
 - **Another machine still has the old list.** It goes aside there, and what that machine had not sent is brought
   over once the new place is connected.
 

@@ -415,6 +415,10 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
         yield* note(book);
         yield* machine.run(folder, ["create", "Lost on the way", "--id", "garden-lost"]);
         yield* machine.run(folder, ["remember", "--key", "soil", "Beans like it loose"]);
+        // A backup of their own, which bd's way to copy a list would replace.
+        yield* machine.run(folder, ["backup", "init", machine.at("backup")]);
+        const backup = machine.run(folder, ["backup", "status"]);
+        const backupBefore = yield* backup;
         const before = yield* machine.notes(folder);
         const files = yield* fs.readDirectory(machine.at("garden", ".beads"));
         const moveTo = (name: string) =>
@@ -435,6 +439,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
         assert.match((yield* moveTo("off")).message, /The other side is off/);
 
         assert.deepStrictEqual(yield* machine.notes(folder), before);
+        assert.strictEqual(yield* backup, backupBefore);
         for (const name of files) {
           assert.isTrue(yield* fs.exists(machine.at("garden", ".beads", name)), name);
         }
@@ -575,6 +580,28 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           ]);
         }).pipe(Effect.provide(here));
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(bd === "")("leaves a list alone that never was the book's", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const machine = yield* makeMachine();
+      const folder = machine.at("t3", "notes", "garden");
+      yield* fs.makeDirectory(folder, { recursive: true });
+      yield* machine.init(folder, "garden");
+      yield* machine.run(folder, ["create", "Of somebody else"]);
+      yield* Effect.gen(function* () {
+        const mover = yield* BeadsMove.BeadsMove;
+        const books = yield* BeadsBooks.BeadsBooks;
+        const owner = { kind: "group", id: "spring", name: "Spring work" } as const;
+        for (const [index, url] of ["/first.git", "/second.git"].entries()) {
+          yield* note({ owner, ...names, place: { kind: "git", url } }, Date.parse(NOW) + index);
+          yield* mover.makeRoom(yield* books.get(beadsBookId(owner)));
+        }
+        assert.deepStrictEqual(yield* mover.old, []);
+        yield* machine.run(folder, ["create", "Goes on"]);
+      }).pipe(Effect.provide(machine.layer));
+    }).pipe(Effect.scoped),
   );
 
   it.effect.skipIf(bd === "")(

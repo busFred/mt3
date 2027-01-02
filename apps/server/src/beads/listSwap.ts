@@ -18,9 +18,6 @@ const OURS = "mt3\t";
 /** Holds what moves left behind, beside `.beads`. Lists are not looked for in hidden folders. */
 const OLD = ".beads-old";
 
-/** For a `bd` call of mt3 itself on a list it holds: bd then looks for the marker there instead. */
-export const PAST_THE_HOLD = { BD_MIGRATION_FREEZE_FILE: "/mt3/no-marker" } as const;
-
 export const MOVING = "mt3 is moving these notes. Try again in a few minutes, or start mt3.";
 export const ONLY_TO_READ = "These notes are only to read now. Leave this file where it is.";
 
@@ -175,6 +172,20 @@ export const putAside = Effect.fn("beads.putAside")(
     yield* rename(path.join(folder, ".beads"), path.join(old, ".beads"));
   },
   Effect.mapError(failed("The old notes could not be put aside.")),
+);
+
+/** The list with everything in it, for work that the held one must see nothing of. It is not held. */
+export const copyList = Effect.fn("beads.copyList")(
+  function* (from: string, to: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(path.join(to, ".beads"), { recursive: true });
+    for (const name of yield* fs.readDirectory(path.join(from, ".beads"))) {
+      if (name === MARKER) continue;
+      yield* fs.copy(path.join(from, ".beads", name), path.join(to, ".beads", name));
+    }
+  },
+  Effect.mapError(failed("The notes could not be copied.")),
 );
 
 /** Of a list's folder, what the user or an agent put there and bd needs in the new one too. */

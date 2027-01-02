@@ -30,12 +30,12 @@ import * as BeadsGit from "./BeadsGit.ts";
 import * as BeadsServers from "./BeadsServers.ts";
 import {
   bringOwnFiles,
+  copyList,
   folderBeside,
   heldFor,
   hold,
   MOVING,
   ONLY_TO_READ,
-  PAST_THE_HOLD,
   putAside,
   release,
   removeBeside,
@@ -43,7 +43,7 @@ import {
   swapBack,
   swapLists,
 } from "./listSwap.ts";
-import { listBytes, readList } from "./noteLists.ts";
+import { listBytes, type NoteList, readList } from "./noteLists.ts";
 import {
   firstDifference,
   givenId,
@@ -119,9 +119,6 @@ const decodeState = Schema.decodeEffect(StateJson);
 const encodeState = Schema.encodeEffect(StateJson);
 
 const Commit = Schema.Struct({ commit: Schema.String });
-const BackupStatus = Schema.Struct({
-  dolt: Schema.optional(Schema.Struct({ backup_url: Schema.optional(Schema.String) })),
-});
 const Identity = Schema.Struct({ sync_remote: Schema.optional(Schema.String) });
 const Named = Schema.Struct({ name: Schema.String });
 const Names = Schema.Array(Named);
@@ -245,28 +242,27 @@ const make = Effect.gen(function* () {
 
   /* Moving. */
 
-  /** bd's own way with the whole history. The list's own backup, if it has one, is as before then. */
-  const backUp = Effect.fn("BeadsMove.backUp")(function* (folder: string, to: string) {
+  /**
+   * bd's own way, with the whole history. `bd backup init` replaces the backup that a list has, so the
+   * held one is copied first, and nothing in it changes even if this server stops right now.
+   */
+  const backUp = Effect.fn("BeadsMove.backUp")(function* (folder: string, fresh: string) {
+    const copy = path.join(fresh, "copy");
+    const backup = path.join(fresh, "backup");
+    yield* copyList(folder, copy).pipe(Effect.provideContext(files));
     const call = (...args: ReadonlyArray<string>) =>
-      bd.write({ folder, args: ["backup", ...args], env: PAST_THE_HOLD, timeout: "10 minutes" });
-    const { dolt } = yield* bd.read({ folder, args: ["backup", "status"] }, BackupStatus);
-    yield* call("init", to);
-    yield* call("sync").pipe(
-      Effect.ensuring(
-        Effect.ignore(
-          dolt?.backup_url
-            ? call("init", dolt.backup_url.replace(/^file:\/\/(?=\/)/, ""))
-            : call("remove"),
-          { log: true },
-        ),
-      ),
-    );
-    if (!(yield* fs.exists(path.join(to, "manifest")).pipe(Effect.orElseSucceed(() => false)))) {
+      bd.write({ folder: copy, args: ["backup", ...args], timeout: "10 minutes" });
+    yield* call("init", backup);
+    yield* call("sync").pipe(Effect.ensuring(Effect.ignore(call("remove"), { log: true })));
+    if (
+      !(yield* fs.exists(path.join(backup, "manifest")).pipe(Effect.orElseSucceed(() => false)))
+    ) {
       return yield* fail(
         "failed",
         "Notes on a server can only be moved on the machine that the server runs on.",
       );
     }
+    return backup;
   });
 
   /** A list of its own in `fresh`, with everything that the backup holds. */
@@ -317,9 +313,14 @@ const make = Effect.gen(function* () {
     const { folder, old, fresh, from, made, keepsOld } = pending;
     const list = yield* readList(old);
     yield* endSending(from, old);
-    // A list on a server has no notes in its folder.
-    const keeps = keepsOld && list?.isOnDisk !== false;
-    if (keeps) {
+    // A list on a server has no notes in its folder. What cannot be deleted stays in sight.
+    const isDeleted =
+      (!keepsOld || list?.isOnDisk === false) &&
+      (yield* removeBeside(old).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      ));
+    if (!isDeleted) {
       yield* hold(old, ONLY_TO_READ);
       yield* changeState((state) => ({
         ...state,
@@ -330,7 +331,6 @@ const make = Effect.gen(function* () {
     yield* letGo(folder);
     yield* forgetPending(bookId);
     yield* Effect.ignore(removeBeside(fresh), { log: true });
-    if (!keeps) yield* removeBeside(old);
   }, Effect.provideContext(files));
 
   const isNoted = (bookId: BeadsBookId, made: BeadsBook) =>
@@ -403,8 +403,7 @@ const make = Effect.gen(function* () {
       yield* holdStill(folder, MOVING);
       yield* report("copying");
       const before = yield* snapshot(folder);
-      const backup = path.join(fresh, "backup");
-      yield* backUp(folder, backup);
+      const backup = yield* backUp(folder, fresh);
       yield* restore(fresh, backup, names);
       if (list.isOnDisk) yield* bringOwnFiles(folder, fresh).pipe(Effect.provideContext(files));
       // The folder has the notes already: both take them along with their history.
@@ -457,11 +456,8 @@ const make = Effect.gen(function* () {
   /* A book that another machine moved. */
 
   /** Whether the list in a folder is the one of the book's place. */
-  const isOf = Effect.fn("BeadsMove.isOf")(function* (
-    book: BeadsBook,
-    list: { readonly folder: string; readonly isOnDisk: boolean },
-  ) {
-    if (book.place.kind === "server") return !list.isOnDisk;
+  const isOf = Effect.fn("BeadsMove.isOf")(function* (book: BeadsBook, list: NoteList) {
+    if (book.place.kind === "server") return !list.isOnDisk && list.database === book.database;
     if (!list.isOnDisk) return false;
     const { sync_remote: url } = yield* bd.read(
       { folder: list.folder, args: ["context"] },
@@ -480,23 +476,24 @@ const make = Effect.gen(function* () {
     const { list } = yield* books.here(book);
     if (list === null || moves[book.id] !== undefined) return;
     if (before !== undefined && isSamePlace(before, book)) return;
-    if (before === undefined || (yield* isOf(book, list))) return yield* noteSeen(book.id, book);
+    if (yield* isOf(book, list)) return yield* noteSeen(book.id, book);
+    // Notes of the user's own that never were this book's. They stay where they are.
+    if (before === undefined) return;
     const { folder } = list;
     yield* holdStill(folder, MOVING);
     const old = yield* folderBeside(folder, "old");
+    if (list.isOnDisk) {
+      // First, so that they are in sight wherever this stops.
+      yield* changeState((state) => ({
+        ...state,
+        old: [...state.old, { bookId: book.id, folder: old }],
+        unsent: { ...state.unsent, [book.id]: old },
+      }));
+    }
     yield* putAside(folder, old);
     yield* endSending(before, old);
     if (list.isOnDisk) yield* hold(old, ONLY_TO_READ);
-    yield* changeState((state) => ({
-      ...state,
-      seen: withoutKey(state.seen, book.id),
-      ...(list.isOnDisk
-        ? {
-            old: [...state.old, { bookId: book.id, folder: old }],
-            unsent: { ...state.unsent, [book.id]: old },
-          }
-        : {}),
-    }));
+    yield* changeState((state) => ({ ...state, seen: withoutKey(state.seen, book.id) }));
     yield* books.changed;
   }, Effect.provideContext(files));
 
