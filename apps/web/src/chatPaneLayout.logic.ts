@@ -1437,7 +1437,7 @@ export function moveDraftColumn(
 
 /**
  * Shows a side chat or a tool beside a chat, where that chat is open or else in `windowId`. It
- * leaves the tab it has: a side chat in that space, a tool anywhere.
+ * leaves the tab it has: a side chat in that space and in the one of `from`, a tool anywhere.
  */
 export function openBesideChat(
   layouts: PaneLayouts,
@@ -1445,7 +1445,15 @@ export function openBesideChat(
   { chat, threadRef }: { readonly chat: ThreadRouteTarget; readonly threadRef: ScopedThreadRef },
   tab: ToolTab | ServerTab,
   windowId: number,
-  { mode, index }: { readonly mode: OpenMode; readonly index?: number },
+  {
+    mode,
+    index,
+    from = windowId,
+  }: {
+    readonly mode: OpenMode;
+    readonly index?: number | undefined;
+    readonly from?: number | undefined;
+  },
 ): PaneLayouts {
   const isTool = tab.kind === "tool";
   const entry = isTool
@@ -1458,12 +1466,16 @@ export function openBesideChat(
     chatTabKey(place.chat) === chatTabKey(chat) &&
     paneWindowSpace(layouts, place.windowId) === paneWindowSpace(layouts, windowId);
   const ownWindow = findPaneTabWindow(layouts, tab, windowId);
-  const apart = ownWindow === undefined ? layouts : closePaneTabIn(layouts, tab, [ownWindow]);
+  // Asked before a window closes, as one that is gone belongs to no workspace.
+  const chatWindow = findPaneTabWindow(layouts, chat, windowId);
+  const carried = carryColumn(layouts, tab, from, windowId);
+  const apart = closePaneTabIn(
+    carried,
+    tab,
+    [ownWindow, findPaneTabWindow(layouts, tab, from)].filter((id) => id !== undefined),
+  );
   const rest = isTool && !isHere ? closeColumnTool(apart, tab) : apart;
-  const chatWindow = findPaneTabWindow(rest, chat, windowId);
-  const at =
-    chatWindow ??
-    (paneWindowIds(rest).includes(windowId) ? windowId : paneWindowHome(layouts, windowId));
+  const at = standingWindow(rest, layouts, chatWindow ?? windowId);
   const opened = setWindowPaneLayout(
     rest,
     at,
@@ -1489,6 +1501,43 @@ export function openBesideChat(
       threadRef,
     ),
   );
+}
+
+/**
+ * Shows an update page beside its chat, which `windowId` has open. It leaves the tab it has in that
+ * space, and its place in the space of `from`.
+ */
+export function openPageBesideChat(
+  layouts: PaneLayouts,
+  threadRef: ScopedThreadRef,
+  page: Parameters<typeof openColumnPage>[1] & { readonly id: string },
+  windowId: number,
+  {
+    preview = false,
+    index,
+    from = windowId,
+  }: {
+    readonly preview?: boolean;
+    readonly index?: number | undefined;
+    readonly from?: number | undefined;
+  } = {},
+): PaneLayouts {
+  const own: ToolTab = { kind: "tool", threadRef, surfaceId: updatePageSurfaceId(page.id) };
+  const spaces = [windowId, from].map((id) => paneWindowSpace(layouts, id));
+  const windowIds = paneTabWindows(layouts, own).filter((id) =>
+    spaces.includes(paneWindowSpace(layouts, id)),
+  );
+  const carried = carryColumn(layouts, own, from, windowId);
+  const opened = setChatPages(
+    carried,
+    windowId,
+    threadRef,
+    openColumnPage(readChatPages(carried, windowId, threadRef), page, {
+      preview: preview && windowIds.length === 0,
+      ...(index === undefined ? {} : { index }),
+    }),
+  );
+  return closePaneTabIn(opened, own, windowIds);
 }
 
 /** Notes the draft a column belongs to, until its first message makes it a session. */
@@ -1719,33 +1768,45 @@ export function dropPaneTab(
   );
   // It can be there already, and still leaves the window it was dragged out of.
   if (next === layout && (direction !== undefined || left.length === 0)) return layouts;
-  const rest = closePaneTabIn(layouts, tab, left);
-  const moved = setWindowPaneLayout(rest, windowId, next);
-  const pages =
-    tab.kind === "server" && from !== undefined ? takenAlong(layouts, from, tab.threadRef) : null;
-  if (tab.kind !== "server" || pages === null) return moved;
-  const { threadRef } = tab;
-  const apart = pages.pages.reduce(
-    (all, entry) =>
-      isToolTab(entry) ? closeColumnTool(all, columnPaneTab(threadRef, entry)) : all,
-    moved,
-  );
-  const column = readChatPages(apart, windowId, threadRef);
-  return setChatPages(
-    apart,
-    windowId,
-    threadRef,
-    column ? joinColumnTabs(column, pages.pages) : pages,
-  );
+  const placed = setWindowPaneLayout(layouts, windowId, next);
+  // Last, as a window that closes puts its icons into the one the tab went to.
+  return closePaneTabIn(carryColumn(placed, tab, from ?? windowId, windowId), tab, left);
 }
 
-/** What a chat takes along to another space: its column, or its tools in the one it stands in. */
-function takenAlong(layouts: PaneLayouts, windowId: number, threadRef: ScopedThreadRef) {
-  const own = readChatPages(layouts, windowId, threadRef);
-  if (own) return own;
-  const place = findSideChatColumn(layouts, serverTab(threadRef), windowId);
-  const column = place && readChatPages(layouts, place.windowId, place.chat.threadRef);
-  return column ? sideChatTools(column, threadRef.threadId) : null;
+/**
+ * Takes a tab out of what stands beside the chats of one space, for its move to the space of `to`. A
+ * chat takes along what stands beside it, or a side chat its tools in the column it is in: as it is,
+ * or behind what the chat has there already. In one space nothing changes, as columns are by space.
+ */
+function carryColumn(layouts: PaneLayouts, tab: PaneTab, from: number, to: number): PaneLayouts {
+  if (paneWindowSpace(layouts, from) === paneWindowSpace(layouts, to)) return layouts;
+  const place = findColumnPlace(layouts, tab, from);
+  const beside = place && readChatPages(layouts, place.windowId, place.chatRef);
+  const sideChatId = tab.kind === "server" ? tab.threadRef.threadId : null;
+  const own = isChatTab(tab) ? readTabPages(layouts, from, tab) : null;
+  const taken = own?.column ?? (beside && sideChatId ? sideChatTools(beside, sideChatId) : null);
+  const threadRef = own?.threadRef ?? (tab.kind === "server" ? tab.threadRef : null);
+  const left = beside
+    ? setChatPages(
+        layouts,
+        place.windowId,
+        place.chatRef,
+        keepColumnTabs(
+          beside,
+          (entry) =>
+            columnTabId(entry) !== place.id &&
+            (sideChatId === null || !isToolTab(entry) || entry.sideChatId !== sideChatId),
+        ),
+      )
+    : layouts;
+  if (!taken || !threadRef) return left;
+  const column = readChatPages(left, to, threadRef);
+  return setChatPages(
+    setChatPages(left, from, threadRef, null),
+    to,
+    threadRef,
+    column ? joinColumnTabs(column, taken.pages) : taken,
+  );
 }
 
 const nextPaneWindowId = (layouts: PaneLayouts) => Math.max(...paneWindowIds(layouts)) + 1;
@@ -1775,6 +1836,10 @@ export function paneWindowHome(layouts: PaneLayouts, windowId: number): number {
   const space = paneWindowSpace(layouts, windowId);
   return (space === null ? undefined : homeWindowOf(layouts, space)?.id) ?? MAIN_PANE_WINDOW;
 }
+
+/** What stands for a window after a change: itself, or the one its tabs went to as it closed. */
+export const standingWindow = (after: PaneLayouts, before: PaneLayouts, windowId: number): number =>
+  paneWindowIds(after).includes(windowId) ? windowId : paneWindowHome(before, windowId);
 
 /** Closes a window. Its tabs join its space's own window, which shows its focused tab, if any. */
 export function closePaneWindow(layouts: PaneLayouts, windowId: number): PaneLayouts {

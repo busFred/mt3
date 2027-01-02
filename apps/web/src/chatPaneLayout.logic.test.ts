@@ -9,6 +9,7 @@ import {
   chatPanes,
   chatTabKey,
   closePaneTab,
+  closePaneTabIn,
   closePaneTabs,
   closePaneWindow,
   closeWorkspaceChats,
@@ -52,20 +53,24 @@ import {
   splitChatPane,
   toggleExpandedChatPane,
   windowPaneLayout,
+  type ChatPaneDrop,
   type ChatPaneLayout,
   type PaneLayouts,
+  type PaneTab,
   type ToolTab,
   columnPlaces,
   columnSideChats,
+  findColumnPlace,
   findTabPlace,
   moveDraftColumn,
   openBesideChat,
+  openPageBesideChat,
   paneTabInUse,
   putChatInFront,
   takeOutOfColumn,
 } from "./chatPaneLayout.logic";
 import { createMemoryStorage } from "./lib/storage";
-import { columnTabId, openColumnPage, type PageColumn } from "./pageColumn.logic";
+import { columnTabId, isPreviewTab, openColumnPage, type PageColumn } from "./pageColumn.logic";
 import type { ThreadRouteTarget } from "./threadRoutes";
 
 const server = (
@@ -825,6 +830,231 @@ describe("chat pane layout", () => {
     // One that only waits as an icon leaves its file where the user reads it.
     const waiting = settled(takeOutOfColumn(beside, b, 0, { small: true }));
     expect(held(waiting, 0, a)).toEqual(["tool::diff", "tool:b:file:s.ts"]);
+  });
+
+  describe("a move of a tab", () => {
+    const draft = { kind: "draft", draftId: DraftId.make("new") } as const;
+    const draftRef = server("draft-thread").threadRef;
+    const chatA = { chat: a, threadRef: a.threadRef };
+    const [x, y] = [server("x"), server("y")];
+    const name = SessionUpdateId.make("one");
+    const pageTab = tool("update-page:one");
+    const [files, kept, preview] = [
+      tool("files", { ...a, threadRef: draftRef }),
+      tool("k"),
+      tool("p"),
+    ];
+    const [sideFile, dFile] = [tool("s", b), tool("d", d)];
+    const pinned = { mode: "pinned" } as const;
+    const settle = (next: PaneLayouts, before: PaneLayouts) =>
+      keepChatPages(keepPaneTabsUnique(next, before));
+    const filled = (layouts: PaneLayouts, windowId: number, tabs: ReadonlyArray<typeof a>) =>
+      setWindowPaneLayout(
+        layouts,
+        windowId,
+        tabs.reduce(
+          (all, tab) => openChatTab(all, tab, "pinned"),
+          windowPaneLayout(layouts, windowId),
+        ),
+      );
+    const besideA = (layouts: PaneLayouts, windowId: number) =>
+      [
+        (now: PaneLayouts) =>
+          openPageBesideChat(now, a.threadRef, { id: name, name: "One" }, windowId),
+        (now: PaneLayouts) => openBesideChat(now, chatA, b, windowId, pinned),
+        (now: PaneLayouts) => openBesideChat(now, chatA, sideFile, windowId, pinned),
+        (now: PaneLayouts) => openBesideChat(now, chatA, preview, windowId, { mode: "preview" }),
+        (now: PaneLayouts) => openBesideChat(now, chatA, kept, windowId, pinned),
+      ].reduce((now, open) => settle(open(now), now), layouts);
+
+    // Main: [draft, a] and [c]; a window of it with x and the icon y; the workspace: [a, d].
+    const plain = openWorkspaceWindows(
+      openPaneWindow(
+        {
+          layout: splitChatPane(
+            [draft, a].reduce(
+              (all, tab) => openChatTab(all, tab, "pinned"),
+              EMPTY_CHAT_PANE_LAYOUT,
+            ),
+            1,
+            c,
+            "right",
+            size,
+          ),
+          windows: [],
+        },
+        x,
+        null,
+      ),
+      "w1",
+    );
+    const other = plain.windows[0]!.id;
+    const home = plain.windows[1]!.id;
+    const withIcon = filled(plain, other, [y]);
+    const icon = focusedChatPane(windowPaneLayout(withIcon, other))!.id;
+    const based = [
+      (now: PaneLayouts) =>
+        setWindowPaneLayout(
+          now,
+          other,
+          shrinkPaneTab(windowPaneLayout(now, other), icon, chatTabKey(y)),
+        ),
+      (now: PaneLayouts) => filled(now, home, [d, a]),
+      (now: PaneLayouts) =>
+        openBesideChat(now, { chat: draft, threadRef: draftRef }, files, 0, pinned),
+      (now: PaneLayouts) =>
+        openBesideChat(now, { chat: d, threadRef: d.threadRef }, dFile, home, pinned),
+    ].reduce((now, change) => settle(change(now), now), withIcon);
+    const inMain = besideA(based, 0);
+    const inWorkspace = besideA(based, home);
+
+    const paneOf = (layouts: PaneLayouts, windowId: number) =>
+      chatPanes(windowPaneLayout(layouts, windowId).root)[0]!.id;
+    const spaceOf = (layouts: PaneLayouts, windowId: number) =>
+      paneWindowSpace(layouts, windowId) ?? "main";
+    /** Each place of each tab, as `space key`. */
+    const standing = (layouts: PaneLayouts) =>
+      [
+        ...[0, ...layouts.windows.map(({ id }) => id)].flatMap((windowId) =>
+          chatPanes(windowPaneLayout(layouts, windowId).root).flatMap(({ tabs }) =>
+            tabs.map((tab) => ({ windowId, tab })),
+          ),
+        ),
+        ...columnPlaces(layouts),
+      ].map(({ windowId, tab }) => `${spaceOf(layouts, windowId)} ${chatTabKey(tab)}`);
+    const column = (layouts: PaneLayouts, windowId: number, ref: typeof draftRef) => {
+      const found = readChatPages(layouts, windowId, ref);
+      return (
+        found && {
+          tabs: found.pages.map(columnTabId),
+          shown: found.shownId,
+          previews: found.pages.filter((tab) => isPreviewTab(found, tab)).map(columnTabId),
+        }
+      );
+    };
+    /** Nothing is lost or doubled, and only `left` is gone from the space it was moved out of. */
+    const expectAllThere = (after: PaneLayouts, before: PaneLayouts, left: string[] = []) => {
+      const places = standing(after);
+      expect(places.toSorted()).toEqual([...new Set(places)].toSorted());
+      const bare = (all: string[]) => [...new Set(all.map((at) => at.slice(at.indexOf(" "))))];
+      expect(bare(places).toSorted()).toEqual(bare(standing(before)).toSorted());
+      const tools = places.filter((at) => at.includes(" tool:") && !at.includes("update-page"));
+      expect(bare(tools)).toHaveLength(tools.length);
+      const gone = standing(before).filter((at) => !places.includes(at));
+      expect(gone.toSorted()).toEqual(left.toSorted());
+    };
+    const drop = (before: PaneLayouts, tab: PaneTab, to: ChatPaneDrop, from: number) =>
+      settle(dropPaneTab(before, tab, to, size, from), before);
+    const own = (space: string, ...tabs: PaneTab[]) =>
+      tabs.map((tab) => `${space} ${chatTabKey(tab)}`);
+    const wholeColumn = {
+      tabs: ["one", "side-chat:b", "tool:b:s", "tool::p", "tool::k"],
+      shown: "tool::k",
+      previews: ["tool::p"],
+    };
+
+    it("leaves a chat or a draft its column, whatever group, window or space it goes to", () => {
+      expect(column(inMain, 0, a.threadRef)).toEqual(wholeColumn);
+      const cases = [
+        { tab: a, ref: a.threadRef, left: [a, b, pageTab, kept, preview, sideFile] },
+        { tab: draft, ref: draftRef, left: [draft, files] },
+      ];
+      // The workspace has no second tab of the parent here, so the whole column goes there.
+      const before = settle(closePaneTabIn(inMain, a, [home]), inMain);
+      for (const { tab, ref, left } of cases) {
+        const was = column(before, 0, ref);
+        for (const to of [
+          { paneId: 1, index: 0 },
+          { paneId: 1, index: 2 },
+          { paneId: 2 },
+          { paneId: 2, direction: "down" as const },
+          { paneId: paneOf(before, other) },
+        ]) {
+          const after = drop(before, tab, to, 0);
+          expectAllThere(after, before);
+          expect(column(after, 0, ref)).toEqual(was);
+        }
+        const windowed = settle(openPaneWindow(before, tab, null, 0), before);
+        expectAllThere(windowed, before);
+        expect(column(windowed, 0, ref)).toEqual(was);
+
+        const windowId = windowed.windows.at(-1)!.id;
+        const closed = settle(closePaneWindow(windowed, windowId), windowed);
+        expectAllThere(closed, before);
+        expect(column(closed, 0, ref)).toEqual(was);
+        // Into the workspace out of that window, which closes, and back out of it.
+        const into = drop(windowed, tab, { paneId: paneOf(windowed, home) }, windowId);
+        expectAllThere(into, before, own("main", ...left));
+        expect(column(into, home, ref)).toEqual(was);
+        expect(into.windows.map(({ id }) => id)).not.toContain(windowId);
+        const out = drop(into, tab, { paneId: 2 }, home);
+        expectAllThere(out, into, own("w1", ...left));
+        expect(column(out, 0, ref)).toEqual(was);
+      }
+      // A parent that is there already takes what comes with the other, and shows what it did.
+      const joined = drop(inMain, a, { paneId: paneOf(inMain, home) }, 0);
+      expectAllThere(joined, inMain, own("main", a, b, pageTab, kept, preview, sideFile));
+      expect(column(joined, home, a.threadRef)).toEqual(wholeColumn);
+    });
+
+    it("takes a side chat, a tool and a page out and back, in the space they came from", () => {
+      for (const [before, space, at, foreign] of [
+        [inMain, "main", 0, home],
+        [inWorkspace, "w1", home, 0],
+      ] as const) {
+        for (const tab of [b, kept, sideFile, pageTab]) {
+          const back = (now: PaneLayouts, windowId: number, from?: number) =>
+            settle(
+              tab === pageTab
+                ? openPageBesideChat(now, a.threadRef, { id: name, name: "One" }, windowId, {
+                    from,
+                  })
+                : openBesideChat(now, chatA, tab as typeof b | ToolTab, windowId, {
+                    ...pinned,
+                    from,
+                  }),
+              now,
+            );
+          const shown = tab === kept ? "tool::p" : "tool::k";
+          const moved = tab === b ? [b, sideFile] : [tab];
+          const outside = [
+            drop(before, tab, { paneId: paneOf(before, at), index: 0 }, at),
+            drop(before, tab, { paneId: paneOf(before, at), direction: "right" }, at),
+            settle(openPaneWindow(before, tab, null, at), before),
+          ];
+          for (const [index, out] of outside.entries()) {
+            expectAllThere(out, before);
+            expect(column(out, at, a.threadRef)?.shown).toBe(shown);
+            const window = index === 2 ? out.windows.at(-1)!.id : at;
+            const again = back(out, window);
+            expectAllThere(again, before);
+            expect(findTabPlace(again, tab, at)).toBe(at);
+            expect(again.windows.map(({ id }) => id)).toEqual(before.windows.map(({ id }) => id));
+            // Into the other space's groups out of that window, or beside the parent there.
+            const into = drop(out, tab, { paneId: paneOf(out, foreign) }, window);
+            expectAllThere(into, before, own(space, ...moved));
+            expect(column(into, at, a.threadRef)?.shown).toBe(shown);
+            const beside = back(out, foreign, window);
+            expectAllThere(beside, before, own(space, ...moved));
+            expect(findColumnPlace(beside, tab, foreign)?.windowId).toBe(foreign);
+          }
+          // Straight out of the column, over the edge of the space.
+          const into = drop(before, tab, { paneId: paneOf(before, foreign) }, at);
+          expectAllThere(into, before, own(space, ...moved));
+          const beside = back(before, foreign, at);
+          expectAllThere(beside, before, own(space, ...moved));
+          expect(column(beside, at, a.threadRef)?.shown).toBe(shown);
+        }
+      }
+    });
+
+    it("keeps the icons of a window that closes as its last tab leaves", () => {
+      for (const paneId of [1, paneOf(inMain, home)]) {
+        const after = drop(inMain, x, { paneId }, other);
+        expect(after.windows.map(({ id }) => id)).toEqual([home]);
+        expectAllThere(after, inMain, paneId === 1 ? [] : own("main", x));
+      }
+    });
   });
 
   it("opens a tool that a closed workspace still has, which then finds it taken", () => {
