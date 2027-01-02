@@ -329,6 +329,7 @@ const isBitbucketApiError = Schema.is(BitbucketApiError);
 
 const RawBitbucketRepositorySchema = Schema.Struct({
   full_name: TrimmedNonEmptyString,
+  is_private: Schema.optional(Schema.Boolean),
   links: Schema.Struct({
     html: Schema.optional(
       Schema.Struct({
@@ -530,6 +531,7 @@ function normalizeRepositoryCloneUrls(
     nameWithOwner: raw.full_name,
     url: httpClone ?? raw.links.html?.href ?? raw.full_name,
     sshUrl: sshClone ?? httpClone ?? raw.full_name,
+    ...(raw.is_private === undefined ? {} : { isPrivate: raw.is_private }),
   };
 }
 

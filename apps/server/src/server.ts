@@ -299,7 +299,9 @@ import * as AgentFiles from "./agentFiles/AgentFiles.ts";
 import * as PluginUpdate from "./agentFiles/PluginUpdate.ts";
 import * as SkillSend from "./agentFiles/SkillSend.ts";
 import * as SkillSync from "./agentFiles/SkillSync.ts";
+import * as BeadsOccasions from "./beads/BeadsOccasions.ts";
 import * as BeadsLayer from "./beads/layer.ts";
+import * as PrivateRepositories from "./beads/PrivateRepositories.ts";
 import * as AccessHttp from "./auth/accessHttp.ts";
 import * as AppInvites from "./auth/AppInvites.ts";
 import * as MachineAppUpdate from "./desktopUpdate/MachineAppUpdate.ts";
@@ -665,6 +667,7 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 );
 
 const layerBeads = BeadsLayer.layer.pipe(
+  Layer.provide(PrivateRepositories.layer.pipe(Layer.provide(layerSourceControlProviderRegistry))),
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerRepositoryIdentityResolver),
   Layer.provide(layerServerEnvironment),
@@ -890,6 +893,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
+  BeadsOccasions.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   Layer.effectDiscard(
     Effect.gen(function* () {

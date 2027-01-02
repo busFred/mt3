@@ -29,6 +29,7 @@ import * as Beads from "./Beads.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsLayer from "./layer.ts";
 import { INIT_FLAGS } from "./parts.ts";
+import * as PrivateRepositories from "./PrivateRepositories.ts";
 
 const isWindows = HostProcess.Platform.defaultValue() === "win32";
 // The notes of whoever runs this are never opened: only the program is theirs.
@@ -83,6 +84,10 @@ const makeMachine = Effect.fn(function* (program: string) {
       Layer.mergeAll(
         ServerSettings.ServerSettingsService.layerTest(),
         ProcessRunner.layer,
+        Layer.succeed(PrivateRepositories.PrivateRepositories, {
+          check: () => Effect.void,
+          make: Effect.succeed,
+        }),
         ServerEnvironment.layerIdentity,
         RepositoryIdentityResolver.layer.pipe(Layer.provide(ProcessRunner.layer)),
         Layer.merge(ProjectStore.layer, ProjectionStore.layer).pipe(

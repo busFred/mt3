@@ -361,11 +361,15 @@ const RepositorySchema = Schema.Struct({
   clone_url: Schema.String,
   ssh_url: Schema.String,
   default_branch: Schema.optional(Schema.NullOr(Schema.String)),
+  private: Schema.optional(Schema.Boolean),
+  /** Everyone signed in to the server reads it. */
+  internal: Schema.optional(Schema.Boolean),
 });
 const cloneUrls = (raw: typeof RepositorySchema.Type) => ({
   nameWithOwner: raw.full_name,
   url: raw.clone_url,
   sshUrl: raw.ssh_url,
+  ...(raw.private === undefined ? {} : { isPrivate: raw.private && raw.internal !== true }),
 });
 const repositoryPath = (repository: string) =>
   `repos/${repository.split("/").map(encodeURIComponent).join("/")}`;

@@ -42,6 +42,11 @@ export const SourceControlRepositoryCloneUrls = Schema.Struct({
   nameWithOwner: TrimmedNonEmptyString,
   url: TrimmedNonEmptyString,
   sshUrl: TrimmedNonEmptyString,
+  /**
+   * True only when the host says that nobody reads it without an invitation; one that a whole
+   * company can read is not private. Absent when the host does not say.
+   */
+  isPrivate: Schema.optionalKey(Schema.Boolean),
 });
 export type SourceControlRepositoryCloneUrls = typeof SourceControlRepositoryCloneUrls.Type;
 

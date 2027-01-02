@@ -458,6 +458,9 @@ const RawRepositorySchema = Schema.Struct({
   html_url: TrimmedNonEmptyString,
   ssh_url: TrimmedNonEmptyString,
   default_branch: Schema.optional(Schema.NullOr(Schema.String)),
+  private: Schema.optional(Schema.Boolean),
+  /** An `internal` one also counts as private, though everyone in the enterprise reads it. */
+  visibility: Schema.optional(Schema.String),
 });
 const decodeRawRepository = decodeJsonResult(RawRepositorySchema);
 const decodeRepositoryId = decodeJsonResult(Schema.Struct({ id: Schema.Number }));
@@ -465,7 +468,14 @@ const decodeRepositoryId = decodeJsonResult(Schema.Struct({ id: Schema.Number })
 function repositoryCloneUrls(
   raw: typeof RawRepositorySchema.Type,
 ): SourceControlRepositoryCloneUrls {
-  return { nameWithOwner: raw.full_name, url: raw.html_url, sshUrl: raw.ssh_url };
+  return {
+    nameWithOwner: raw.full_name,
+    url: raw.html_url,
+    sshUrl: raw.ssh_url,
+    ...(raw.private === undefined
+      ? {}
+      : { isPrivate: raw.private && (raw.visibility ?? "private") === "private" }),
+  };
 }
 
 const decodeViewerLogin = decodeJsonResult(Schema.Struct({ login: TrimmedNonEmptyString }));
