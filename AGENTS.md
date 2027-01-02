@@ -52,7 +52,7 @@ Setup, ports, test data and sign-in: [00_development.md](docs/operations/00_deve
 - `apps/server`: orchestration, providers, checkpoints. `apps/web`: React UI. `apps/desktop`: Electron around it.
 - `packages/contracts`: wire types, no logic. `packages/shared`: helpers, no barrel file. `packages/client-runtime`: client state shared with mobile.
 - `.repos/`: read-only copies of libraries. Never edit or import them.
-- `docs/internals/` is numbered by area. Read the matching page before changing that area: 01 architecture, 02 Effect services, 03 providers, 04 auth and MCP, 05 remote, 07 updates, 09 connections, 10 web UI and windows, 15 testing, 16 performance, 17 scripts.
+- `docs/internals/` is numbered by area. Read the matching page before changing that area: 01 architecture, 02 Effect services, 03 providers, 04 auth and MCP, 05 remote, 07 updates, 09 connections, 10 web UI and windows, 15 testing, 16 performance, 17 scripts, 19 notes of agents (Beads).
 
 ## Taste
 
