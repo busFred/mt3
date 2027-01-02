@@ -84,9 +84,9 @@ export class DoltServer extends Context.Service<
   }
 >()("t3/beads/DoltServer") {}
 
-export const ADMIN = "root";
+const ADMIN = "root";
 /** Of the server mt3 runs here. */
-export const OWN_SERVER_SECRET = "beads-own-server";
+const OWN_SERVER_SECRET = "beads-own-server";
 
 const READY_TIMEOUT = Duration.minutes(1);
 const STABLE_MS = 30_000;

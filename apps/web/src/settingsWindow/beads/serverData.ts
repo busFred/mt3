@@ -18,7 +18,7 @@ import { serverEnvironment } from "~/state/server";
 import type { BeadsMachine } from "./beadsData";
 
 /** What the keeper says of a server, asked while it is on show. */
-export const serverStateQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+const serverStateQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:beads:server",
   tag: WS_METHODS.beadsServerState,
   // The keeper cannot answer before the entry of a new server reached it.
