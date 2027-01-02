@@ -2581,8 +2581,10 @@ Expect a passing test:
 to pinned, there should be a session group section below pinned; when a session group is pinned, a group becomes a
 joint entry when it come to something being pinned or unpinned together until they were ungrouped"** (2026-12-29;
 approved as pictures, icon "A: stack"). Only in the VS Code-like layout; the classic one and the phone stay as they
-are. The row has a session's two lines: arrow, stack (or the group's own icon), bold name; below, the icons of
-its projects, "3 sessions", and at the right the most urgent dot and the last activity. No "…" button: right-click or hold.
+are. The row has a session's two lines: arrow, stack (or the group's own icon), bold name; below, its
+project's icon, or with several one folder icon and their number ("figure some wasy of shoing one icon instead of
+having all project's icon sitting there", "hover to list out projects", 2027-01-01; the hint of the row lists them),
+"3 sessions", and at the right the most urgent dot and the last activity. No "…" button: right-click or hold.
 A grouped session is listed "only in the group because it may be grouping conversations from more than one
 project": not in its project, not single in Pinned, not in a project's count. A waiting one still goes up to Needs
 attention, and its group keeps place and count. Every pin and unpin of one of them, by menu, key, title bar or

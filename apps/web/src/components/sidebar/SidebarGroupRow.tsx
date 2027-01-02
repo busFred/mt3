@@ -3,7 +3,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { part, plural, useGT } from "gt-react";
-import { ChevronRightIcon, LayersIcon } from "lucide-react";
+import { ChevronRightIcon, FoldersIcon, LayersIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
 import { cn } from "~/lib/utils";
@@ -24,8 +24,6 @@ import {
 } from "./SidebarThreadRow";
 import { useAnyLongWait } from "./useLongWait";
 import { useSessionsDot } from "./useSessionsDot";
-
-const MAX_PROJECT_ICONS = 4;
 
 /** What the row of a group with a place of its own shows beside the group itself. */
 export interface GroupRowDetails {
@@ -173,19 +171,24 @@ export function SidebarGroupRow(props: {
         <span className={SESSION_ROW_SECOND_LINE_CLASS_NAME}>
           {/* What does not fit wraps out of sight. The hint has it. */}
           <span className="flex h-4 min-w-0 flex-1 flex-wrap items-center gap-x-1.75 overflow-hidden">
-            <span className="flex h-4 shrink-0 items-center gap-1.25">
-              {projects.slice(0, MAX_PROJECT_ICONS).map(({ key, project, iconFallbacks }) => (
+            {projects.length > 1 ? (
+              <span
+                data-group-projects=""
+                className="flex h-4 shrink-0 items-center gap-1 tabular-nums"
+              >
+                <FoldersIcon aria-hidden className="size-3.5" />
+                {projects.length}
+              </span>
+            ) : (
+              projects.map(({ key, project, iconFallbacks }) => (
                 <ProjectFavicon
                   key={key}
                   project={project}
                   fallbackProjects={iconFallbacks ?? []}
                   className="size-3.5 shrink-0"
                 />
-              ))}
-              {projects.length > MAX_PROJECT_ICONS ? (
-                <span className="tabular-nums">+{projects.length - MAX_PROJECT_ICONS}</span>
-              ) : null}
-            </span>
+              ))
+            )}
             <span className="leading-4 whitespace-nowrap tabular-nums">{sessionsLabel}</span>
             {pullRequestCount > 0 ? (
               <span className="flex h-4 shrink-0 items-center gap-0.5 tabular-nums">
