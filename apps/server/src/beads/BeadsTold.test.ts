@@ -31,6 +31,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsTold from "./BeadsTold.ts";
 import * as BeadsLayer from "./layer.ts";
+import * as PrivateRepositories from "./PrivateRepositories.ts";
 import { INIT_FLAGS } from "./parts.ts";
 
 const isWindows = HostProcess.Platform.defaultValue() === "win32";
@@ -101,6 +102,10 @@ const makeWorld = Effect.gen(function* () {
       Layer.mergeAll(
         ServerSettings.ServerSettingsService.layerTest(),
         ProcessRunner.layer,
+        Layer.succeed(PrivateRepositories.PrivateRepositories, {
+          check: () => Effect.void,
+          make: Effect.succeed,
+        }),
         ServerEnvironment.layerIdentity,
         RepositoryIdentityResolver.layer.pipe(Layer.provide(ProcessRunner.layer)),
         Layer.merge(ProjectStore.layer, ProjectionStore.layer).pipe(
