@@ -4,6 +4,8 @@ import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 
+import type { AgentNotes } from "./agentNotes.ts";
+
 /**
  * Sent by MCP clients that cannot defer tools themselves. `"deferred"` lists a core set plus
  * `tool_search` (for clients that reload on `notifications/tools/list_changed`); `"deferred-proxy"`
@@ -72,6 +74,8 @@ export interface McpProviderSessionConfig {
   readonly capabilities?: ReadonlySet<string>;
   /** Figures were on when this session was prepared, for a harness that reads its text only at the start. */
   readonly figures?: boolean;
+  /** The notes of the thread when this session was prepared, for the same harness. */
+  readonly notes?: AgentNotes;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */
   readonly hasPendingWake?: Effect.Effect<boolean>;

@@ -1,5 +1,6 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
+import { type AgentNotes, agentNotesInstructions } from "./agentNotes.ts";
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
 /** Omit feedback instructions when the tool is disabled. */
@@ -99,6 +100,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Absent for a session that is told nothing about notes, so its text stays as it is. */
+  readonly notes?: AgentNotes | undefined;
+  /** Set when the agent's commands cannot get `BEADS_ACTOR`. */
+  readonly notesActor?: string | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -113,6 +118,7 @@ export function buildRuntimeInstructions(runtime: {
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
+  const notes = agentNotesInstructions(runtime.notes, runtime.notesActor);
   const linked =
     runtime.pullRequestLinking === false
       ? runtimeInfo
@@ -123,6 +129,7 @@ export function buildRuntimeInstructions(runtime: {
       ? [runtime.figureGuide === false ? FIGURE_INSTRUCTIONS_WITHOUT_TOOLS : FIGURE_INSTRUCTIONS]
       : []),
     ...(workspace === "" ? [] : [workspace]),
+    ...(notes === "" ? [] : [notes]),
   ].join("\n\n");
 }
 

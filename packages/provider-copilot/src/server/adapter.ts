@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
+import type { AgentNotes } from "@t3tools/provider-core/server/agentNotes";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import {
   makeProviderFailure,
@@ -27,6 +28,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { threadEnvironment } from "@t3tools/provider-core/server/threadEnvironment";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -285,6 +287,8 @@ interface ThreadState {
     agent: string | undefined | null;
   };
   policy: ProviderAdapter.ProviderAdapterRuntimePolicy;
+  /** Undefined before the first turn here, which says what they are. */
+  notes?: AgentNotes | null;
   turn: ActiveTurn | null;
   wake: CopilotWake | null;
   /** Work T3 gave up on is still winding down; its output belongs to no run. */
@@ -628,8 +632,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           yield* mcpSessions.read(input.threadId),
         ),
         ...workspaceEnvironment(input.runtimePolicy, options.environment),
-        // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-        T3CODE_THREAD_ID: input.threadId,
+        ...threadEnvironment(input.threadId),
       };
       const client = yield* sdk
         .open({ binaryPath: options.binaryPath, environment, cwd, threadId: input.threadId })
@@ -2286,6 +2289,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               figures,
               figureGuide: mcp !== undefined,
               runtimePolicy: policy,
+              notes: (state.notes === undefined ? mcp?.notes : state.notes) ?? undefined,
             }),
           ]
             .filter((part) => part !== undefined)
@@ -2601,6 +2605,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             { reason: "previous_turn_active" },
           );
         }
+        state.notes = turnInput.notes ?? null;
         const session = yield* load(state, turnInput.modelSelection, turnInput.runtimePolicy);
         const { message } = turnInput;
         const instructions = turnInput.resume === true ? undefined : compactInstructions(message);

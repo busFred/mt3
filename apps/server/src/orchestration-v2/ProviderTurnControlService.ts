@@ -27,6 +27,8 @@ import * as Stream from "effect/Stream";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import * as BeadsTold from "../beads/BeadsTold.ts";
+import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
 import { isLaunchCompletion, withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -125,6 +127,7 @@ export const layer: Layer.Layer<
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const beadsTold = yield* Effect.serviceOption(BeadsTold.BeadsTold);
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
       .getEnvironmentId;
 
@@ -445,6 +448,17 @@ export const layer: Layer.Layer<
             mcpAppModelContext,
             input.threadId,
           );
+          const notes =
+            Option.isNone(beadsTold) || isSlashCommandMessage(storedMessage)
+              ? undefined
+              : yield* beadsTold.value.change({
+                  threadId: input.threadId,
+                  providerThreadId: loaded.providerThread.id,
+                  driver: loaded.providerThread.driver,
+                  hasStarted: true,
+                });
+          const withNotes = (text: string) =>
+            notes === undefined || notes.note === "" ? text : `${notes.note}\n\n${text}`;
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,
@@ -459,14 +473,16 @@ export const layer: Layer.Layer<
               message: {
                 messageId: message.id,
                 shownText: readableMessageText(storedMessage),
-                text: withMessageSenderNote(
-                  message,
-                  projectComposerContextForProvider({
-                    text: message.text,
-                    records: message.context?.records ?? [],
-                    citationCommentAuthor: citationCommentAuthorOf(message),
-                    isAgentsEnvironment: (id) => id === environmentId,
-                  }),
+                text: withNotes(
+                  withMessageSenderNote(
+                    message,
+                    projectComposerContextForProvider({
+                      text: message.text,
+                      records: message.context?.records ?? [],
+                      citationCommentAuthor: citationCommentAuthorOf(message),
+                      isAgentsEnvironment: (id) => id === environmentId,
+                    }),
+                  ),
                 ),
                 attachments: attachmentsInPictureOrder(
                   message.attachments,
@@ -487,6 +503,7 @@ export const layer: Layer.Layer<
               },
             })
             .pipe(
+              Effect.tap(() => notes?.delivered ?? Effect.void),
               Effect.catchTags({
                 ProviderAdapterSteerDeclinedError: (cause) =>
                   Effect.fail(

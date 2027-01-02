@@ -3871,6 +3871,13 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       yield* Effect.addFinalizer(() => mcp.clear(threadId));
       yield* setMcpSession(mcp);
       const target = { server: "t3-code-c26f2f1fb6fbbcc2", "location[directory]": WORK };
+      const notes = {
+        kind: "book",
+        bookId: "1abc",
+        of: "project",
+        name: "Shop",
+        reach: { call: "bd -C /work/shop" },
+      } as const;
       const { thread } = yield* openResumed(
         [
           // OpenCode ignores an unchanged config, so the add succeeds and the server stays failed.
@@ -3889,7 +3896,12 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...req("session.instructions.entry.put", {
             sessionID: SESSION,
             key: "t3-code",
-            value: buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model }),
+            value: buildRuntimeInstructions({
+              harness: "OpenCode",
+              model: bigPickle.model,
+              notes,
+              notesActor: threadId,
+            }),
           }),
           ...promptSeq(),
           execOk(),
@@ -3897,8 +3909,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ],
         { version: "2.2.6" },
       );
-      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
-      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      assert.equal((yield* thread.turn("hi", { notes })).terminal.status, "completed");
+      assert.equal((yield* thread.turn("hi", { notes })).terminal.status, "completed");
     }),
   );
 

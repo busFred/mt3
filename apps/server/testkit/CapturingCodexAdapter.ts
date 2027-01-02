@@ -26,6 +26,8 @@ export interface CapturedTurn {
   readonly threadId: ThreadId;
   readonly providerThreadId: ProviderThreadId;
   readonly text: string;
+  /** What its instructions say of notes; only when they say something. */
+  readonly notes?: ProviderAdapter.ProviderAdapterTurnInput["notes"];
 }
 
 const driver = ProviderDriverKind.make("codex");
@@ -188,6 +190,7 @@ export const makeCapturingCodexAdapter = (
                   threadId: turnInput.threadId,
                   providerThreadId: turnInput.providerThread.id,
                   text: turnInput.message.text,
+                  ...(turnInput.notes === undefined ? {} : { notes: turnInput.notes }),
                 },
               ]);
               if (options.holdTurn !== undefined) {

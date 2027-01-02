@@ -43,6 +43,7 @@ import {
   T3_CODE_QUESTION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { threadEnvironment } from "@t3tools/provider-core/server/threadEnvironment";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
   MuseApproval,
@@ -1722,8 +1723,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           {
             ...options.environment,
             ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
-            // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            T3CODE_THREAD_ID: input.threadId,
+            ...threadEnvironment(input.threadId),
           },
           mcpSession,
         );
@@ -2167,6 +2167,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                         model: session.model ?? undefined,
                         reasoningEffort: effort,
                         runtimePolicy: turnInput.runtimePolicy,
+                        notes: turnInput.notes,
                       }) +
                       (hasT3Mcp ? `\n${T3_CODE_QUESTION_INSTRUCTIONS}\n` : "") +
                       (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : ""),

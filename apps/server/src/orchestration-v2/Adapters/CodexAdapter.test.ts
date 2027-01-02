@@ -349,14 +349,26 @@ describe("CodexAdapter runtime policy", () => {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;
       const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
       const appContext = [{ key: "mcp_app_todos_list_todos_item-1", text: "Filtered to overdue" }];
+      const notes = {
+        kind: "book",
+        bookId: "1abc",
+        of: "group",
+        name: "Spring work",
+        reach: { call: "bd -C /work/shop" },
+      } as const;
       const alone = yield* CodexAdapter.buildCodexTurnStartParams({
         nativeThreadId: "native-app-context",
         codexInput: [{ type: "text", text: "what's on my list?" }],
         runtimePolicy: policy,
         modelSelection,
         appContext,
+        notes,
       });
-      assert.deepEqual(alone.additionalContext, {
+      const { t3_code_notes: told, ...others } = alone.additionalContext ?? {};
+      assert.include(told?.value, "`bd -C /work/shop <command>`");
+      // Codex cuts longer ones off.
+      assert.isBelow(new TextEncoder().encode(told?.value).length, 4_000);
+      assert.deepEqual(others, {
         "mcp_app_todos_list_todos_item-1": { kind: "untrusted", value: "Filtered to overdue" },
       });
       const withT3 = yield* CodexAdapter.buildCodexTurnStartParams({
@@ -1974,6 +1986,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         ?.params as { readonly config?: Record<string, unknown> };
       const config = startParams?.config ?? {};
       assert.equal(config[T3_THREAD_ENV_KEY], `thread-${scenario}`);
+      assert.equal(config["shell_environment_policy.set.BEADS_ACTOR"], `thread-${scenario}`);
       // A gateway that only gets a browser server's package as an argument is another server.
       for (const name of ["envprobe", "gateway", "wrapped"])
         assert.equal(config[`mcp_servers.${name}.env.T3CODE_THREAD_ID`], `thread-${scenario}`);

@@ -230,7 +230,9 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { type AgentNotes, agentNotesInstructions } from "@t3tools/provider-core/server/agentNotes";
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { threadEnvironment } from "@t3tools/provider-core/server/threadEnvironment";
 
 import {
   CODEX_DRIVER_KIND,
@@ -1013,6 +1015,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly agentFeedback?: AgentFeedbackMode;
     readonly pseudocode?: boolean | undefined;
     readonly figures?: boolean | undefined;
+    readonly notes?: AgentNotes | undefined;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly homeWidgetsAvailable?: boolean;
@@ -1073,12 +1076,16 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const notes = agentNotesInstructions(input.notes);
+    const notesContext =
+      notes === "" ? undefined : { t3_code_notes: { kind: "application" as const, value: notes } };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      notesContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...notesContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -2020,7 +2027,12 @@ function codexThreadRuntimeParams(input: {
       ...(threadId === null
         ? {}
         : {
-            [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: threadId,
+            ...Object.fromEntries(
+              Object.entries(threadEnvironment(threadId)).map(([name, value]) => [
+                `shell_environment_policy.set.${name}`,
+                value,
+              ]),
+            ),
             // The workspace's own variables, such as the GitHub login for its repository. Protocol
             // logging redacts keys that end in a secret's name, as `GH_TOKEN` does.
             ...Object.fromEntries(
@@ -9562,6 +9574,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               agentFeedback: turnInput.agentFeedback ?? "off",
               pseudocode: turnInput.pseudocode,
               figures: turnInput.figures,
+              notes: turnInput.notes,
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               homeWidgetsAvailable: Option.exists(

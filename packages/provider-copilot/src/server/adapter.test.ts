@@ -859,6 +859,30 @@ describe("CopilotAdapter", () => {
       ),
     );
 
+    it.effect("starts with what the thread's notes are, and loads again once they are others", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { copilot, thread } = yield* open({
+            onSend: (session, message) => session.reply(message, "ok"),
+          });
+          const system = () => JSON.stringify(copilot.session.options.systemMessage);
+          const notes = (call: string) =>
+            ({
+              kind: "book",
+              bookId: "1abc",
+              of: "project",
+              name: "Shop",
+              reach: { call },
+            }) as const;
+          yield* thread.turn("hello", { notes: notes("bd -C /work/shop") });
+          assert.include(system(), "`bd -C /work/shop <command>`");
+          yield* thread.turn("again", { notes: notes("bd -C /work/spring") });
+          assert.include(system(), "`bd -C /work/spring <command>`");
+          assert.notInclude(system(), "/work/shop");
+        }),
+      ),
+    );
+
     it.effect("sends a mentioned skill's instructions with the prompt", () =>
       Effect.scoped(
         Effect.gen(function* () {

@@ -169,6 +169,7 @@ import {
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { threadEnvironment } from "@t3tools/provider-core/server/threadEnvironment";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -1224,11 +1225,8 @@ function acpMcpProcessEnvironment(
   callLauncher: string | undefined,
 ): NodeJS.ProcessEnv {
   return {
-    // The thread id every process the agent starts inherits, so a tool run
-    // from its shell can find its T3 thread. Claude and Codex sessions set
-    // the same variable (PortScanner.AGENT_THREAD_ENV; a string literal here
-    // because this package cannot reach apps/server).
-    T3CODE_THREAD_ID: session.threadId,
+    // Every process the agent starts inherits these, so a tool run from its shell finds its thread.
+    ...threadEnvironment(session.threadId),
     T3_ACP_MCP_ENDPOINT: session.endpoint,
     T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
     T3_ACP_MCP_NODE: self.command,
@@ -11647,6 +11645,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             reasoningEffort:
               thoughtLevel?.type === "select" ? thoughtLevel.currentValue : undefined,
             runtimePolicy: turnInput.runtimePolicy,
+            notes: turnInput.notes,
             pullRequestLinking:
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,

@@ -281,7 +281,13 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  agentNotesInstructions,
+  agentNotesKey,
+  type AgentNotes,
+} from "@t3tools/provider-core/server/agentNotes";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { threadEnvironment } from "@t3tools/provider-core/server/threadEnvironment";
 import {
   extractStreamedToolField,
   mcpToolPresentation,
@@ -1978,7 +1984,7 @@ export const makeClaudeQueryRunner = (
                 CLAUDE_CODE_RESUME_REASON: "user_resume",
               }
             : {}),
-          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
+          ...threadEnvironment(input.threadId),
           CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
           // Claude keys task lists by session, so /clear would start an empty one.
           CLAUDE_CODE_TASK_LIST_ID: claudeTaskListId(
@@ -3041,6 +3047,7 @@ export function makeClaudeQueryOptions(input: {
   readonly agentFeedback?: AgentFeedbackMode;
   readonly pseudocode?: boolean | undefined;
   readonly figures?: boolean | undefined;
+  readonly notes?: AgentNotes | undefined;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
@@ -3162,6 +3169,7 @@ export function makeClaudeQueryOptions(input: {
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const notes = agentNotesInstructions(input.notes);
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
@@ -3236,16 +3244,19 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
+        // Behind what all projects share, which stays cached for the next one.
+        ...(notes === "" ? [] : [notes]),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
     ...(deviceInstructions ||
     browserInstructions ||
+    notes !== "" ||
     input.onStop !== undefined ||
     input.onPreToolUse !== undefined
       ? {
           hooks: {
-            ...(deviceInstructions || browserInstructions
+            ...(deviceInstructions || browserInstructions || notes !== ""
               ? {
                   SubagentStart: [
                     {
@@ -3256,6 +3267,7 @@ export function makeClaudeQueryOptions(input: {
                             ...(deviceInstructions
                               ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH]
                               : []),
+                            ...(notes === "" ? [] : [notes]),
                           ].join("\n\n"),
                         ),
                       ],
@@ -3360,6 +3372,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_update_write",
   "mcp__t3-code__t3_update_read",
   "mcp__t3-code__figure_guide",
+  "mcp__t3-code__t3_notes_read",
   "mcp__t3-code__t3_submit_output",
 ];
 
@@ -4696,9 +4709,12 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
+  /** Its book, which the system prompt names: after a compaction only that is left of it. */
+  notes?: AgentNotes,
 ): string {
   return JSON.stringify({
     workspace,
+    notes: agentNotesKey(notes) ?? undefined,
     environment: mcpOverrides.environmentKey ?? "[]",
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
@@ -16834,6 +16850,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             queryPolicy,
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
+            turnInput.notes,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
             ...mcpOverrides,
@@ -16867,7 +16884,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return existing;
           }
-          // A changed folder list or a renewed token alone must not end background work, including a
+          // A changed folder list or book or a renewed token alone must not end background work, including a
           // finished task whose notification has not arrived yet; a later process picks them up.
           const queryPolicyKey =
             existing !== null &&
@@ -17115,6 +17132,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             agentFeedback: turnInput.agentFeedback ?? "off",
             pseudocode: turnInput.pseudocode,
             figures: turnInput.figures,
+            notes: turnInput.notes,
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,

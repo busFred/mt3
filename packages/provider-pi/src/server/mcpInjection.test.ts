@@ -5,6 +5,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   T3_MCP_BEARER_ENV,
   T3_MCP_BROWSER_TOOLS_ENV,
+  T3_AGENT_NOTES_ENV,
   T3_MCP_FIGURES_ENV,
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
@@ -79,9 +80,11 @@ describe("pi T3 MCP injection", () => {
           ...mcpSession,
           capabilities: new Set(preview ? ["preview" as const] : []),
           figures: preview,
+          notes: { kind: "none" },
         },
       });
       assert.equal(gated.env[T3_MCP_FIGURES_ENV], preview ? "1" : "0");
+      assert.include(gated.env[T3_AGENT_NOTES_ENV], "<agent_notes>");
       assert.equal(gated.env[T3_MCP_BROWSER_TOOLS_ENV], preview ? "1" : "0");
     }
     assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
