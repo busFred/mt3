@@ -215,6 +215,7 @@ it.each([{ value: "clean _build and node", code: [] }])(
     const { editor } = screen;
     await act(async () => {
       editor.commands.focus("end");
+      editor.view.focus();
       const { from, to } = editor.state.selection;
       typeText(editor, from, to, "_");
     });
@@ -233,6 +234,7 @@ it.each([{ mark: "italic", key: "i", marker: "*" }])(
     const chord = `{${mod}>}${key}{/${mod}}`;
     await act(async () => {
       editor.commands.focus("end");
+      editor.view.focus();
     });
     await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
     await userEvent.keyboard(" ");
@@ -305,6 +307,7 @@ it.each([["e", false, false]])(
     const { editor } = screen;
     await act(async () => {
       editor.commands.focus();
+      editor.view.focus();
       editor.commands.setTextSelection({ from: 1, to: 5 });
     });
     await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
@@ -328,6 +331,7 @@ it("leaves an Escape the composer does not handle unclaimed for app commands", a
   const { editor } = screen;
   await act(async () => {
     editor.commands.focus();
+    editor.view.focus();
   });
   await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
   await userEvent.keyboard("{Escape}");
@@ -516,6 +520,7 @@ it("collects a typed draft's context references once per keystroke", async () =>
   const { editor } = screen;
   await act(async () => {
     editor.commands.focus("end");
+    editor.view.focus();
   });
   const collect = vi.mocked(collectComposerContextReferences);
   collect.mockClear();
@@ -654,6 +659,7 @@ async function focusAt(editor: Editor, position: number | "end") {
   using _timers = fakeTimers();
   await act(async () => {
     editor.commands.focus(position);
+    editor.view.focus();
   });
   await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
   vi.runOnlyPendingTimers();
@@ -703,6 +709,7 @@ it("moves pictures without a label with the change they left or came with", asyn
     return [serializeEditorDoc(editor.state.doc).value, ...moves];
   };
   await act(() => editor.commands.focus("end"));
+  act(() => editor.view.focus());
   await expect.poll(() => editor.view.hasFocus()).toBe(true);
 
   expect(await press("{Control>}{Backspace}{/Control}")).toEqual([""]);
@@ -1126,6 +1133,7 @@ describe("an Arabic line", () => {
     using _timers = fakeTimers();
     await act(async () => {
       editor.commands.focus("end");
+      editor.view.focus();
     });
     await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
     vi.runOnlyPendingTimers();

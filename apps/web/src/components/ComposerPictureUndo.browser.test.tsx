@@ -68,6 +68,7 @@ async function openBox(initial: string, shown: Set<string>) {
   const dom = screen.container.querySelector<HTMLElement & { editor: Editor }>(".ProseMirror")!;
   const { editor } = dom;
   await act(() => editor.commands.focus("end"));
+  act(() => editor.view.focus());
   await expect.poll(() => editor.view.hasFocus()).toBe(true);
   return {
     screen,

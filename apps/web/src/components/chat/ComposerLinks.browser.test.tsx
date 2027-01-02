@@ -246,6 +246,7 @@ it("takes a file out of the text only when its own line becomes code", async () 
 it("draws a pasted link at once, with room to go on typing", async () => {
   await using box = await mountBox("");
   await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   await box.paste(WEB);
   expect(box.chips()).toEqual(["the links start at"]);
   await userEvent.keyboard("next");
@@ -292,6 +293,7 @@ it("shows the Markdown at the caret also after the draft changed under the keybo
 it("draws a bare address as a link, and leaves code alone", async () => {
   await using box = await mountBox("");
   await act(() => box.editor.commands.focus("end"));
+  await expect.poll(() => box.editor.view.hasFocus()).toBe(true);
   await box.paste("https://a.example/b_c?d=1");
   expect(box.chips()).toEqual(["https://a.example/b_c?d=1"]);
   const chip = box.getByRole("button", { name: /^Open/ });
