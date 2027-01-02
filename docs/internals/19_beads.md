@@ -40,6 +40,25 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
   follows both without starting `bd`.
 - `bd memories --json` has the number `schema_version` among the facts.
 
+## Books in a Git repository
+
+- **`bd` never gets the real address.** It knows a mirror in `beads-git/` of the state folder, and mt3 takes that
+  to the repository and back with plain Git. So nothing leaves before `PrivateRepositories.check` said yes, also
+  when an agent runs `bd dolt push`. A list that was taken over keeps its own `origin` beside it: there an agent's
+  push goes past the check, as it did before mt3.
+- **Only a clear "private" counts.** A host that does not say, does not answer, or lets a whole company read it is a
+  no. It is asked once for every send, after everything else.
+- **`bd dolt pull` and `bd sync` are never run on a real list.** They let the newer side or the repository win with a
+  notice on stderr, and `--strategy` resolves whole tables, so it also drops what nobody disputed. `bd vc merge`
+  without `--strategy` refuses as soon as one row was changed on both sides. That makes it safe while agents write.
+- When it refuses, `reconcile` works in a scratch list from three states: what both had last (`refs/mt3/both`), here
+  and there. `notesMerge` says what has to come out, `bd` is held to it, and only then the real list takes it in,
+  again with `bd vc merge`.
+- An answer of the user holds for the two texts they saw. If a side changes again, it is asked again.
+- The text that was not chosen becomes a comment, or a finished entry when there is nothing to comment on.
+- `bd` sends no author of a change: the events of an entry stay on the machine that wrote it.
+- `bd` wants a branch in a repository before its first push, so mt3 makes a commit.
+
 ## Finding lists
 
 Only folders mt3 knows are looked into: each project's, two levels below it, and `notes` in the T3 home. Looking

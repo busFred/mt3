@@ -35,7 +35,7 @@ export function ConflictsSection({ book }: BookPartProps) {
 }
 
 /** The machine that fetched the other's change is the one that has to put them together. */
-export function MachineConflicts({
+function MachineConflicts({
   book,
   machine,
   otherName,

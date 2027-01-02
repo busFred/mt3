@@ -368,6 +368,9 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsGit", (it) => 
         assert.isFalse(yield* fs.exists(host.at("two", "notes", ".beads")));
         assert.strictEqual(yield* host.refs, sent);
 
+        // As after another machine let go of the book while this one was off.
+        assert.deepStrictEqual((yield* one.takeOver).book.place, { kind: "git", url: host.url });
+
         yield* one.stop;
         assert.strictEqual(yield* host.refs, sent);
         assert.strictEqual((yield* one.notes).entries.size, 1);
