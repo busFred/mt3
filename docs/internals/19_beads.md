@@ -78,7 +78,8 @@ mt3 fills it in. Agents have no tool for it: what they write is their notes.
   machines can share a book. The app merges the answers, and the later word about an entry wins.
 - `bd` starts at most every 15 seconds for a book, however many pages are open, and never while none is in sight.
 - It has the tab of an update page under an id of its own (`statusPageId.ts`), so moving, windows and reopening need
-  nothing new. The page of a group stands at the group's first session.
+  nothing new. The id of a group's page names the group, and its tab belongs to no session, as those of lists: a tab
+  closes with its session, and any session can leave the group. Only the layout without tabs has it at a session.
 - "Has no note of its work" needs a file change of the turn that runs, which only the server sees. Changes made by a
   shell command do not count.
 
@@ -187,8 +188,10 @@ it shows as a new file once an agent ran `bd`, as it did before mt3. mt3 leaves 
 
 ## Notes of a gone group or workspace
 
-- A group ends without a word when its last session leaves. The page finds that out itself: once every machine
-  is on and none has a session of the group, its notes wait there for an answer.
+- A group ends without a word when its last session leaves, and its notes then wait on the page for an answer.
+  **The app's own session list cannot tell that**: it lacks archived and older settled sessions, and shows no groups
+  of a machine where they are switched off. So each server names the groups of all its sessions (`BeadsGroups`), and a
+  group is gone only once every machine of the user answered without it (`isGroupGone`).
 - **`bd` names the writer of an entry, not of a saved fact.** An entry has the session's id (`BEADS_ACTOR`). One
   from before mt3 set that has a name, which counts, also an earlier one of the session, where one single session
   fits. For a fact the sessions' own commands are searched for the `bd remember` with its text. A note with no

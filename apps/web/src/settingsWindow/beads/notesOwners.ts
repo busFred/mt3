@@ -1,13 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { BeadsOwner } from "@t3tools/contracts/beads";
-import { beadsBookId, type BookRecord } from "@t3tools/shared/beadsBooks";
+import type { BookRecord } from "@t3tools/shared/beadsBooks";
 import * as Atom from "effect/reactivity/Atom";
 
+import { isRemoved } from "~/state/ownMachines";
+import { serverEnvironment } from "~/state/server";
 import { environmentThreadShells } from "~/state/threads";
 import { useWorkspaces } from "~/workspaces/data";
 
-import { everywhereMachinesAtom } from "../everywhere/everywhereStore";
 import type { SettingsWindowTarget } from "../link";
+import { mineStore } from "../machines/machinesStore";
+import { beadsMachinesAtom } from "./beadsData";
+import { type GroupsOfMachine, isGroupGone } from "./notesOwners.logic";
 
 type Shared = Extract<BeadsOwner, { kind: "workspace" | "group" }>;
 
@@ -17,9 +21,9 @@ export const notesOfPlace = ({ kind, id }: Pick<Shared, "kind" | "id">): Setting
   screens: [{ name: kind, item: id }],
 });
 
-/** Every group a session is in, with its newest name, also groups of archived sessions only. */
-const groupsAtom = Atom.make((get) => {
-  const groups = new Map<string, { readonly name: string; readonly sessions: number }>();
+/** The groups of the sessions in the app's list, which lacks archived and older settled ones. */
+const shownGroupsAtom = Atom.make((get) => {
+  const groups = new Map<string, { readonly name: string; readonly sessions: number | null }>();
   for (const { group } of get(environmentThreadShells.threadShellsAtom)) {
     if (!group) continue;
     groups.set(group.id, {
@@ -28,11 +32,36 @@ const groupsAtom = Atom.make((get) => {
     });
   }
   return groups;
+}).pipe(Atom.withLabel("beads:shown-groups"));
+
+/** With those whose sessions are all archived or settled long ago. */
+const groupsAtom = Atom.make((get) => {
+  const groups = new Map(get(shownGroupsAtom));
+  for (const { id: machine, overview } of get(beadsMachinesAtom)) {
+    // Where groups are switched off nobody sees them, though the sessions keep theirs.
+    if (!get(serverEnvironment.threadGroupsEnabledAtom(machine))) continue;
+    for (const { id, name } of overview?.groups ?? []) {
+      if (!groups.has(id)) groups.set(id, { name, sessions: null });
+    }
+  }
+  return groups;
 }).pipe(Atom.withLabel("beads:groups"));
+
+/** What each machine of the user says, also of those this app has not loaded yet. */
+const groupsOfMachinesAtom = Atom.make((get): ReadonlyArray<GroupsOfMachine> => {
+  const machines = get(beadsMachinesAtom);
+  const isMissing = (get(mineStore.atom) ?? []).some(
+    (id) => !machines.some((machine) => machine.id === id) && !isRemoved(id, get),
+  );
+  return [
+    ...machines.map(({ overview }) => overview?.groups ?? null),
+    ...(isMissing ? [null] : []),
+  ];
+}).pipe(Atom.withLabel("beads:groups-of-machines"));
 
 export interface NotesOwner {
   readonly owner: Shared;
-  /** Null for a workspace. */
+  /** In the app's list. Null for a workspace, and a group without one there. */
   readonly sessions: number | null;
 }
 
@@ -52,15 +81,10 @@ export function useNotesOwners(): ReadonlyArray<NotesOwner> {
   ].sort((left, right) => left.owner.name.localeCompare(right.owner.name));
 }
 
-/**
- * Whether a book's owner is gone. A group ends without a word when its last session leaves it, so one
- * in which no machine has a session counts as gone, once every machine could say so.
- */
+/** Whether a book's group or workspace is gone. */
 export function useIsGone(): (book: BookRecord) => boolean {
-  const owners = new Set(useNotesOwners().map(({ owner }) => beadsBookId(owner)));
-  const isEveryMachineOn = useAtomValue(everywhereMachinesAtom).every(
-    ({ settings }) => settings !== null,
-  );
-  return (book) =>
-    book.gone !== null || (book.owner.kind === "group" && isEveryMachineOn && !owners.has(book.id));
+  const shown = new Set(useAtomValue(shownGroupsAtom).keys());
+  const machines = useAtomValue(groupsOfMachinesAtom);
+  return ({ gone, owner }) =>
+    gone !== null || (owner.kind === "group" && isGroupGone(owner.id, shown, machines));
 }

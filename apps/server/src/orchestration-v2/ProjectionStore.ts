@@ -77,6 +77,7 @@ import {
   type OrchestrationV2ShellThreadStatus,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadProjection,
+  type ThreadGroup,
   type OrchestrationV2TurnItem,
   isBlockingRuntimeRequest,
 } from "@t3tools/contracts/orchestrationV2";
@@ -1035,6 +1036,17 @@ export interface ProjectionStoreV2Shape {
   >;
   /** Threads that are not deleted, archived ones included. */
   readonly countThreads: () => Effect.Effect<number, ProjectionStoreV2Error>;
+  /**
+   * Every session group that a thread which is not deleted is in, with its newest name: also groups
+   * of archived and settled threads only, which no shell snapshot names.
+   */
+  readonly listThreadGroups: () => Effect.Effect<
+    {
+      readonly groups: ReadonlyArray<Pick<ThreadGroup, "id" | "name">>;
+      readonly snapshotSequence: number;
+    },
+    ProjectionStoreV2Error
+  >;
   readonly findWelcomeThreadId: (
     projectId: ProjectId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
@@ -14834,6 +14846,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         .withTransaction(readShellSnapshotRows(options))
         .pipe(Effect.mapError(shellSnapshotReadError), Effect.flatMap(decodeShellSnapshot));
 
+    const latestThreadSequence = Effect.map(
+      sql<{ readonly sequence: number | null }>`
+        SELECT MAX(sequence) AS sequence FROM orchestration_events
+          INDEXED BY idx_orchestration_events_application_sequence
+        WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+      `,
+      ([latest]) => latest?.sequence ?? 0,
+    );
+
     const getPendingHandoffSnapshot = Effect.fn("ProjectionStore.getPendingHandoffSnapshot")(
       function* () {
         const rows = yield* sql<{ readonly thread_id: string }>`
@@ -14844,14 +14865,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ORDER BY t.updated_at, t.thread_id
         `;
         // Replay from the same snapshot, including turns that end while recovery is running.
-        const [latest] = yield* sql<{ readonly sequence: number | null }>`
-          SELECT MAX(sequence) AS sequence FROM orchestration_events
-            INDEXED BY idx_orchestration_events_application_sequence
-          WHERE application_event_version = 2 AND aggregate_kind = 'thread'
-        `;
         return {
           threadIds: rows.map((row) => ThreadId.make(row.thread_id)),
-          snapshotSequence: latest?.sequence ?? 0,
+          snapshotSequence: yield* latestThreadSequence,
         };
       },
       sql.withTransaction,
@@ -14891,6 +14907,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       `;
       return rows[0]?.count ?? 0;
     }, Effect.mapError(shellSnapshotReadError));
+
+    const listThreadGroups = Effect.fn("ProjectionStore.listThreadGroups")(
+      function* () {
+        // With MAX, SQLite takes the other columns from the row that has it.
+        const groups = yield* sql<{ readonly id: string; readonly name: string }>`
+          SELECT ${indexedField("$.group.id")} AS id, ${indexedField("$.group.name")} AS name,
+            MAX(t.updated_at)
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL AND ${indexedField("$.group.id")} IS NOT NULL
+          GROUP BY 1 ORDER BY 1
+        `;
+        return {
+          groups: groups.map(({ id, name }) => ({ id, name })),
+          snapshotSequence: yield* latestThreadSequence,
+        };
+      },
+      sql.withTransaction,
+      Effect.mapError(shellSnapshotReadError),
+    );
 
     const findWelcomeThreadId = Effect.fn("ProjectionStore.findWelcomeThreadId")(function* (
       projectId: ProjectId,
@@ -15321,6 +15356,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPendingHandoffSnapshot: readOnReader(getPendingHandoffSnapshot),
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
       countThreads: readOnReader(countThreads),
+      listThreadGroups: readOnReader(listThreadGroups),
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),
