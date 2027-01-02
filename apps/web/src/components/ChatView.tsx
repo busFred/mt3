@@ -210,6 +210,7 @@ import { usePullRequestLinking } from "../hooks/usePullRequestLinking";
 import { environmentFileUploadLimit } from "./chat/composerAttachmentFiles";
 import { useComposerSelection } from "./chat/useComposerSelection";
 import { useComposerFocus } from "./chat/useComposerFocus";
+import { useNotesOfferBanner } from "./chat/useNotesOfferBanner";
 import { useProjectCloneBanner } from "./chat/useProjectCloneBanner";
 import { useAttachmentPreviewHandoff } from "./chat/useAttachmentPreviewHandoff";
 import {
@@ -1519,6 +1520,11 @@ export default function ChatView(props: ChatViewProps) {
   const activeProjectScripts = activeProject ? resolveProjectScripts(settings, activeProject) : [];
   const { projectCloneBannerItem, projectCloneSendBlockReason } =
     useProjectCloneBanner(activeProjectRef);
+  const notesOfferBannerItem = useNotesOfferBanner(
+    serverThread,
+    activeProject ?? null,
+    settings.beadsNewProjects,
+  );
   const activeProjectDefaultModelSelection =
     !isServerThread && draftFallback
       ? draftFallback.selection
@@ -3404,7 +3410,7 @@ export default function ChatView(props: ChatViewProps) {
         ]
       : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
-      return [
+      const items = [
         ...feedbackBannerItems,
         ...fallbackItems,
         ...limitRecoveryItems,
@@ -3416,6 +3422,8 @@ export default function ChatView(props: ChatViewProps) {
         ...systemComposerBannerItems,
         ...handoffItems,
       ];
+      // It can wait, so it never stands on top of another one.
+      return items.length === 0 && notesOfferBannerItem !== null ? [notesOfferBannerItem] : items;
     }
     return [
       ...feedbackBannerItems,

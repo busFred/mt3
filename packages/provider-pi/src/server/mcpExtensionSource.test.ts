@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
+import { agentNotesInstructions } from "@t3tools/provider-core/server/agentNotes";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   FIGURE_INSTRUCTIONS,
@@ -17,7 +18,9 @@ import {
   PI_T3_COMPACTION_POINT_STATUS,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
+  T3_AGENT_NOTES_ENV,
 } from "./mcpExtensionSource.ts";
+import { buildPiRpcLaunch } from "./mcpInjection.ts";
 import { loadMcpBridge, mcpExtensionScript } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
@@ -136,6 +139,29 @@ describe("Pi orchestration prompt section", () => {
     bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
     await start();
     assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
+  });
+
+  it("ends with what the thread's notes are", async () => {
+    const notes = agentNotesInstructions({
+      kind: "book",
+      bookId: "1abc",
+      of: "project",
+      name: "Shop",
+      reach: { call: "bd -C /work/shop" },
+    });
+    const { env } = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { [T3_AGENT_NOTES_ENV]: "of another thread" },
+      extensionPath: "/tmp/extension.ts",
+      mcpSession: undefined,
+    });
+    assert.notProperty(env, T3_AGENT_NOTES_ENV);
+    const bridge = await loadMcpBridge({ notes });
+    const told = await bridge.handlers.get("before_agent_start")!(
+      { systemPrompt: "base" },
+      { ui: { notify: assert.fail } },
+    );
+    assert.isTrue(told!.systemPrompt.endsWith(notes));
   });
 
   it("carries the text on figures only while they are on", async () => {

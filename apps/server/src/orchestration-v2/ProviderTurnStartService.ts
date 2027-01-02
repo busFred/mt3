@@ -74,6 +74,7 @@ import {
   isCodexRejectedAudioInput,
 } from "../provider/CodexManagedErrors.ts";
 import * as ServerConfig from "../config.ts";
+import * as BeadsTold from "../beads/BeadsTold.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -539,6 +540,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const beadsTold = yield* Effect.serviceOption(BeadsTold.BeadsTold);
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
       .getEnvironmentId;
     const isAgentsEnvironment = (id: EnvironmentId) => id === environmentId;
@@ -2205,6 +2207,21 @@ export const layer: Layer.Layer<
               Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
               Effect.orElseSucceed(() => ""),
             );
+      // A book that changed while the session ran, as its group ended. Told with the next message.
+      const notes =
+        slashCommand ||
+        manualResume ||
+        run.restartContinuationOfRunId !== undefined ||
+        compactionMessageIds().has(run.userMessageId) ||
+        Option.isNone(beadsTold)
+          ? undefined
+          : yield* beadsTold.value.change({
+              threadId,
+              providerThreadId: providerThread.id,
+              driver: providerThread.driver,
+              hasStarted:
+                hasDeliveredTurn || (yield* fullTurnRecords).providerTurns.some(deliveredHere),
+            });
       const turnContext = [
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
@@ -2219,6 +2236,7 @@ export const layer: Layer.Layer<
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
         // "Ask to fix" sends the same words as a message.
         userText.includes(figures) ? "" : figures,
+        notes?.note ?? "",
         scheduledContext,
       ]
         .filter((part) => part !== "")
@@ -3650,6 +3668,7 @@ export const layer: Layer.Layer<
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
+              if (notes !== undefined) yield* notes.delivered;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(

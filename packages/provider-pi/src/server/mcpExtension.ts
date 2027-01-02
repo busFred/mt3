@@ -841,6 +841,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
     const figures = env(piMcpConfig.FIGURES_ENV) === "1";
+    const notes = env(piMcpConfig.NOTES_ENV);
     const orchestration = pi.getActiveTools().includes("subagent")
       ? figures
         ? piMcpConfig.FIGURES_ORCHESTRATION_INSTRUCTIONS
@@ -855,7 +856,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       (env(piMcpConfig.BROWSER_TOOLS_ENV) === "1"
         ? "\n\n" + piMcpConfig.BROWSER_INSTRUCTIONS
         : "") +
-      (figures ? "\n\n" + piMcpConfig.FIGURE_INSTRUCTIONS : "");
+      (figures ? "\n\n" + piMcpConfig.FIGURE_INSTRUCTIONS : "") +
+      (notes ? "\n\n" + notes : "");
     const sections = event.systemPromptOptions?.sections;
     if (
       sections &&

@@ -1240,6 +1240,13 @@ describe("AntigravityAdapter workspace changes", () => {
       const turn = yield* agy.thread.startTurn("read b.txt", {
         attachments: [document],
         runtimePolicy: { cwd: workspaceB },
+        notes: {
+          kind: "book",
+          bookId: "1abc",
+          of: "project",
+          name: "Shop",
+          reach: { call: "bd -C /work/shop" },
+        },
       });
       yield* turn.awaitStarted();
       const sent = yield* Deferred.await(promptReceived);
@@ -1256,6 +1263,11 @@ describe("AntigravityAdapter workspace changes", () => {
         ],
       );
       assert.isTrue(sent.prompt.some((b) => b.type === "text" && b.text.includes(documentPath)));
+      assert.isTrue(
+        sent.prompt.some(
+          (b) => b.type === "text" && b.text.includes("`bd -C /work/shop <command>`"),
+        ),
+      );
       assert.equal(
         (yield* agy
           .controller()

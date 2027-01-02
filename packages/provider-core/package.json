@@ -9,6 +9,7 @@
     "./server/attachmentPrompt": "./src/server/attachmentPrompt.ts",
     "./server/promptSuggestion": "./src/server/promptSuggestion.ts",
     "./server/compatibility": "./src/server/compatibility.ts",
+    "./server/agentNotes": "./src/server/agentNotes.ts",
     "./server/auth": "./src/server/auth.ts",
     "./server/collectStreamText": "./src/server/collectStreamText.ts",
     "./server/driver": "./src/server/driver.ts",
@@ -49,6 +50,7 @@
     "./server/textGenerationPolicy": "./src/server/textGenerationPolicy.ts",
     "./server/textGenerationPrompts": "./src/server/textGenerationPrompts.ts",
     "./server/textGenerationUtils": "./src/server/textGenerationUtils.ts",
+    "./server/threadEnvironment": "./src/server/threadEnvironment.ts",
     "./server/threadTitleContext": "./src/server/threadTitleContext.ts",
     "./server/usage": "./src/server/usage.ts",
     "./server/usageLimits": "./src/server/usageLimits.ts"

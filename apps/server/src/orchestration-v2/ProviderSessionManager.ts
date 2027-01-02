@@ -70,6 +70,7 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as BeadsTold from "../beads/BeadsTold.ts";
 import * as CommandRelay from "../mcp/CommandRelay.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
@@ -653,7 +654,7 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => false),
           );
       // Read per turn, so these instructions follow the settings without a restart.
-      const instructionSettings = Option.isNone(serverSettings)
+      const switchedInstructions = Option.isNone(serverSettings)
         ? Effect.succeed({ agentFeedback: "off" as const, pseudocode: false, figures: false })
         : serverSettings.value.getSettings.pipe(
             Effect.map((settings) => ({
@@ -667,6 +668,11 @@ export const layerWithOptions = (
               figures: false,
             })),
           );
+      const beadsTold = yield* Effect.serviceOption(BeadsTold.BeadsTold);
+      const instructionSettings = Effect.fnUntraced(function* (threadId: ThreadId) {
+        const notes = Option.isNone(beadsTold) ? null : yield* beadsTold.value.ofThread(threadId);
+        return { ...(yield* switchedInstructions), ...(notes === null ? {} : { notes }) };
+      });
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
         id: thread.projectId,
         servers: new Set(
@@ -962,7 +968,7 @@ export const layerWithOptions = (
               Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
               Effect.orElseSucceed(() => false),
             );
-            const { figures } = yield* instructionSettings;
+            const { figures, notes } = yield* instructionSettings(threadId);
             const existing = yield* mcpSessions.read(threadId);
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -995,9 +1001,11 @@ export const layerWithOptions = (
                 // secret store, so an interruption before the caller gets the credential
                 // releases the reservation, as during resolution.
                 yield* Effect.gen(function* () {
+                  const { notes: _before, ...kept } = existing;
                   yield* mcpSessions.set({
-                    ...existing,
+                    ...kept,
                     figures,
+                    ...(notes === undefined ? {} : { notes }),
                     mcpProject,
                     ...gatewayHooks(threadId, routedFingerprint),
                     tools: yield* routeThroughGateway(existing, tools),
@@ -1033,6 +1041,7 @@ export const layerWithOptions = (
             yield* mcpSessions.set({
               ...credential.config,
               figures,
+              ...(notes === undefined ? {} : { notes }),
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
@@ -3325,7 +3334,7 @@ export const layerWithOptions = (
           startTurn: (input) =>
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
-                Effect.andThen(instructionSettings),
+                Effect.andThen(instructionSettings(input.threadId)),
                 Effect.flatMap((settings) => runtime.startTurn({ ...input, ...settings })),
                 turnMetrics("send", input.modelSelection.model),
               ),
@@ -3335,7 +3344,7 @@ export const layerWithOptions = (
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterResumeTurnInput) =>
                   busyTurn(input, () =>
-                    instructionSettings.pipe(
+                    instructionSettings(input.threadId).pipe(
                       Effect.flatMap((settings) => runtime.resumeTurn!({ ...input, ...settings })),
                       turnMetrics("resume", input.modelSelection.model),
                     ),
@@ -3346,7 +3355,7 @@ export const layerWithOptions = (
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
                   busyTurn(input, () =>
-                    instructionSettings.pipe(
+                    instructionSettings(input.threadId).pipe(
                       Effect.flatMap((settings) =>
                         runtime.compactThread!({ ...input, ...settings }),
                       ),

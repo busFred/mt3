@@ -155,3 +155,24 @@ it shows as a new file once an agent ran `bd`, as it did before mt3. mt3 leaves 
   clear writer stays in the old notes.
 - A given entry gets a new name made of its old one, so giving again finds it. Its old name would not do: links
   between entries with other first letters do not block (beads issue 8299).
+
+## What agents are told
+
+- One text, `agentNotesInstructions`, for every provider: part of `buildRuntimeInstructions`, and an entry of its
+  own for Codex. Claude and Pi have it at the end, behind what all projects share and keep cached.
+- **Who keeps no notes pays nothing**: no text and no tool, unless there is `bd` on the machine or a book anywhere.
+  A project with a list mt3 does not use is told nothing either. One the user declined always is: an agent with
+  rules of its own would otherwise keep notes elsewhere.
+- **`bd -C <folder>` is the one call that always lands in the book**: it wins over `BEADS_DIR` of the shell and over
+  a project's own `.beads`, also in a worktree. But in a folder without a list it takes the next one above, so the
+  text names a folder only after `readList` found the list there.
+- **Notes are signed with the thread id** (`BEADS_ACTOR`, `threadEnvironment`), which `bd` keeps as author and
+  assignee. A session's name changes and two can have the same. It is set for every session, also without a book:
+  a variable that comes later would restart agents. Commands of Cursor and OpenCode get no variable of a thread, so
+  their text has `--actor`.
+- **A change is told with the next message** (`BeadsTold.change`), once, as `beads-told.json` keeps what each
+  provider session knows. Claude's process also starts again, as after a compaction only its first text is left.
+- **No `bd reclaim`, no `--force`**: a claim ends after 5 minutes and nobody sends heartbeats, so `reclaim` takes
+  notes from sessions that still work on them.
+- `bd remember` keeps no author, so a saved fact does not lead back to a session. With a `--key` that is in use it
+  overwrites without a word, so the text names none.

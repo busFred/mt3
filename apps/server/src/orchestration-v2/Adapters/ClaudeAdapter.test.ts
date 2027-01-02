@@ -95,6 +95,7 @@ import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
 import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
 import { UpdatesToolkit } from "../../mcp/toolkits/updates/tools.ts";
 import { FiguresToolkit } from "../../mcp/toolkits/figures/tools.ts";
+import { NotesToolkit } from "../../mcp/toolkits/notes/tools.ts";
 import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
@@ -210,6 +211,7 @@ interface ClaudeHarnessOptions {
 }
 
 interface ClaudeTurnOptions {
+  readonly notes?: ProviderAdapter.ProviderAdapterTurnInput["notes"];
   readonly messageId?: MessageId;
   readonly attemptId?: RunAttemptId;
   readonly runId?: RunId;
@@ -355,6 +357,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
           ? {}
           : { nativeThreadHasTurns: opts.nativeThreadHasTurns }),
         ...(opts.appContext === undefined ? {} : { appContext: opts.appContext }),
+        ...(opts.notes === undefined ? {} : { notes: opts.notes }),
         ...(opts.inlineContextLength === undefined
           ? {}
           : { inlineContextLength: opts.inlineContextLength }),
@@ -924,6 +927,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ...Object.values(MessageToolkit.tools),
       ...Object.values(UpdatesToolkit.tools),
       ...Object.values(FiguresToolkit.tools),
+      ...Object.values(NotesToolkit.tools),
     ]
       .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
       .map((tool) => `mcp__t3-code__${tool.name}`)
@@ -4562,6 +4566,28 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       const systemPrompt = h.claude.latestOptions()?.systemPrompt as { readonly append?: string };
       const told = [systemPrompt.append, encodeJsonString(h.claude.offers())].join("\n");
       assert.match(told, /backgrounded by (the )?user/i);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("starts again with the thread's notes once they are others, and not before", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const append = () =>
+        (h.claude.latestOptions()!.systemPrompt as { readonly append?: string }).append ?? "";
+      const notes = (call: string, name = "Shop") =>
+        ({ kind: "book", bookId: "1abc", of: "project", name, reach: { call } }) as const;
+      const turn = Effect.fn(function* (given: ReturnType<typeof notes>) {
+        yield* h.startTurn("Water the beans.", { notes: given });
+        yield* h.finishTurn();
+      });
+      yield* turn(notes("bd -C /work/shop"));
+      assert.include(append(), "`bd -C /work/shop <command>`");
+      const before = h.claude.latestOptions();
+      yield* turn(notes("bd -C /work/shop", "Another name"));
+      assert.strictEqual(h.claude.latestOptions(), before);
+      yield* turn(notes("bd -C /work/spring"));
+      assert.include(append(), "`bd -C /work/spring <command>`");
+      assert.notInclude(append(), "/work/shop");
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

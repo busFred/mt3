@@ -102,6 +102,7 @@ export type T3McpToolSummaryAction =
   | "update-write"
   | "update-read"
   | "figure-guide"
+  | "notes-read"
   | "feedback"
   | "tool-search";
 
@@ -501,6 +502,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   open_side_chat: tool(["Open", "Opening", "Opened", "a side chat"], "side-chat-open"),
   t3_update_write: tool(["Write", "Writing", "Wrote", "an update page"], "update-write"),
   t3_update_read: tool(["Read", "Reading", "Read", "update pages"], "update-read"),
+  t3_notes_read: tool(["Read", "Reading", "Read", "which notes are its own"], "notes-read"),
   figure_guide: tool(["Read", "Reading", "Read", "the rules for figures"], "figure-guide"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),

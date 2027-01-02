@@ -952,7 +952,16 @@ describe("CursorAdapter", () => {
 
       const firstPrompt = "Write me a 1000 word story about a dog.";
       const steerText = "No wait, a pig please.";
-      yield* thread.startTurn(firstPrompt, { runOrdinal: 1 });
+      const notes = {
+        kind: "book",
+        bookId: "1abc",
+        of: "project",
+        name: "Shop",
+        reach: { call: "bd -C /work/shop" },
+      } as const;
+      yield* thread.startTurn(firstPrompt, { runOrdinal: 1, notes });
+      // Its commands get no environment of their own, so the call names the session.
+      assert.include(sentMessages[0]!, `bd -C /work/shop --actor ${thread.threadId} <command>`);
       const firstProviderTurn = yield* interruptRunning(1);
       assert.isTrue(
         yield* harness.session.nativeTurnKept!({
@@ -960,14 +969,14 @@ describe("CursorAdapter", () => {
           nativeTurnId: firstProviderTurn.nativeTurnRef!.nativeId!,
         }),
       );
-      yield* thread.startTurn(steerText, { runOrdinal: 2 });
+      yield* thread.startTurn(steerText, { runOrdinal: 2, notes });
       assert.lengthOf(sentMessages, 2);
       assert.include(sentMessages[1]!, steerText);
       assert.include(sentMessages[1]!, firstPrompt);
       assert.include(sentMessages[1]!, "<runtime_info>");
 
       yield* finishRun(1, 2);
-      yield* thread.startTurn("Now a cow.", { runOrdinal: 3 });
+      yield* thread.startTurn("Now a cow.", { runOrdinal: 3, notes });
       assert.notInclude(sentMessages[2]!, firstPrompt);
       assert.notInclude(sentMessages[2]!, "<runtime_info>");
 

@@ -1274,6 +1274,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "notes-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read which notes are its own ${{ count }} time`,
+                other: part`Read which notes are its own ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read which notes are its own ${{ count }} time`,
+                other: part`Tried to read which notes are its own ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "send-to-user": {
       const count = selected.length;
       label = done

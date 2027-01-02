@@ -12,6 +12,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { readBeadsBooks } from "@t3tools/shared/beadsBooks";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
@@ -89,6 +90,8 @@ import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as FiguresHandlers from "./toolkits/figures/handlers.ts";
 import { FiguresToolkit } from "./toolkits/figures/tools.ts";
+import * as NotesHandlers from "./toolkits/notes/handlers.ts";
+import { NotesToolkit } from "./toolkits/notes/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
@@ -374,6 +377,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
       updates: settings.figuresAndUpdatesEnabled,
+      notes: readBeadsBooks(settings.everywhere).length > 0,
       allowLinkedAgents: settings.allowLinkedAgents,
     })),
     Effect.orElseSucceed(() => ({
@@ -381,6 +385,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows: false,
       threadGroups: false,
       updates: false,
+      notes: false,
       allowLinkedAgents: false,
     })),
   );
@@ -506,7 +511,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups, updates, allowLinkedAgents } =
+    const { agentFeedback, workflows, threadGroups, updates, notes, allowLinkedAgents } =
       yield* settingsFlags;
     if (limited.client?.linked === true) {
       if (linksDisabled !== undefined) return linkedEnvironmentsOff(linksDisabled);
@@ -529,6 +534,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       threadGroups,
       updates,
+      notes,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1713,6 +1719,8 @@ export const layerUpdatesToolkit = servedToolkitRegistration(UpdatesToolkit, Upd
 
 export const layerFiguresToolkit = servedToolkitRegistration(FiguresToolkit, FiguresHandlers.layer);
 
+const layerNotesToolkit = servedToolkitRegistration(NotesToolkit, NotesHandlers.layer);
+
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1837,6 +1845,7 @@ export const layerTools = Layer.mergeAll(
   layerMessageToolkit,
   layerUpdatesToolkit,
   layerFiguresToolkit,
+  layerNotesToolkit,
 );
 
 const enabledWhenFallbackClient = {
