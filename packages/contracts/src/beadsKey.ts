@@ -1,12 +1,66 @@
 /**
- * How one of the user's machines gets the key of a book on a server from another one, over their
- * links. The key is only ever in a request, never in an answer: who holds it sends it to the
- * machine it linked itself, so nobody can fetch one by asking.
+ * What the user's machines ask each other about books on servers. A key is only ever in a request to the
+ * machine that is to have it, never in an answer, so nobody can fetch one by asking.
  */
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId } from "./baseSchemas.ts";
-import { BeadsBookId } from "./beads.ts";
+import { EnvironmentId, NonNegativeInt } from "./baseSchemas.ts";
+import { BeadsBook, BeadsBookId, BeadsDatabaseName, BeadsServerId } from "./beads.ts";
+
+/** One move, so that nothing of another one is let go or overwritten. */
+const MoveId = Schema.String.check(Schema.isPattern(/^[a-z0-9]{1,16}$/));
+const OnServer = {
+  bookId: BeadsBookId,
+  serverId: BeadsServerId,
+  database: BeadsBook.fields.database,
+  move: MoveId,
+};
+/** Part of a copy of a database, as Dolt names its files. */
+const CopiedFile = Schema.String.check(
+  Schema.isPattern(/^(?:oldgen\/)?[a-zA-Z0-9]{1,64}(?:\.darc)?$/),
+);
+/** Fits into the body of a request with what JSON makes of it. */
+export const COPY_PIECE_BYTES = 512 * 1024;
+
+const PeerLinkBeadsMoveRequest = [
+  /** Nobody writes to the database any more, until the keeper is told or hears nothing for a while. */
+  Schema.Struct({ kind: Schema.Literal("hold"), ...OnServer }),
+  /** Refused when it was let go in between. */
+  Schema.Struct({ kind: Schema.Literal("keepHolding"), ...OnServer }),
+  Schema.Struct({
+    kind: Schema.Literal("letGo"),
+    ...OnServer,
+    /** The notes are somewhere else now, and these are only to read for good. */
+    isMoved: Schema.Boolean,
+  }),
+  /** Makes a copy of a held database on the keeper, whose files the answer names. */
+  Schema.Struct({ kind: Schema.Literal("copyOut"), ...OnServer }),
+  Schema.Struct({
+    kind: Schema.Literal("read"),
+    bookId: BeadsBookId,
+    move: MoveId,
+    file: CopiedFile,
+    at: NonNegativeInt,
+  }),
+  /** Without `data` it only asks whether the way is safe. */
+  Schema.Struct({
+    kind: Schema.Literal("write"),
+    bookId: BeadsBookId,
+    move: MoveId,
+    file: CopiedFile,
+    at: NonNegativeInt,
+    data: Schema.optionalKey(Schema.String),
+  }),
+  /** Makes a database of what was written, and sends its key. */
+  Schema.Struct({
+    kind: Schema.Literal("bringIn"),
+    ...OnServer,
+    database: BeadsDatabaseName,
+    prefix: BeadsBook.fields.prefix,
+  }),
+  /** Deletes a database that `bringIn` made, as long as no entry names it. */
+  Schema.Struct({ kind: Schema.Literal("takeBack"), ...OnServer }),
+] as const;
 
 export const PeerLinkBeadsKeyRequest = Schema.Union([
   /** "Send me the key of this book." */
@@ -25,6 +79,7 @@ export const PeerLinkBeadsKeyRequest = Schema.Union([
       Schema.RedactedFromValue(Schema.NonEmptyString.check(Schema.isMaxLength(1_000))),
     ),
   }),
+  ...PeerLinkBeadsMoveRequest,
 ]);
 export type PeerLinkBeadsKeyRequest = typeof PeerLinkBeadsKeyRequest.Type;
 
@@ -53,5 +108,12 @@ export const PeerLinkBeadsKeyResponse = Schema.Struct({
   /** `ready`: a check that the key would pass. */
   outcome: Schema.Literals(["ready", "done", "refused"]),
   reason: Schema.optionalKey(BeadsKeyRefusal),
+  /** What went wrong with a move, for the user. */
+  problem: Schema.optionalKey(Schema.String),
+  files: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ file: CopiedFile, bytes: NonNegativeInt })),
+  ),
+  /** In base64. */
+  data: Schema.optionalKey(Schema.String),
 });
 export type PeerLinkBeadsKeyResponse = typeof PeerLinkBeadsKeyResponse.Type;

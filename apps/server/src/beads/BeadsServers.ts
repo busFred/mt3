@@ -9,7 +9,6 @@ import {
   type BeadsKeyGiven,
   type BeadsNewPlace,
   type BeadsRunServerInput,
-  type BeadsServer,
   type BeadsServerId,
   type BeadsServerMade,
   type BeadsServerState,
@@ -19,12 +18,7 @@ import {
 import { type EnvironmentId, PortSchema } from "@t3tools/contracts/baseSchemas";
 import { beadsEntryKey } from "@t3tools/contracts/everywhereSettings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import {
-  beadsBookId,
-  type BookRecord,
-  readBeadsServers,
-  takesPart,
-} from "@t3tools/shared/beadsBooks";
+import { beadsBookId, type BookRecord, takesPart } from "@t3tools/shared/beadsBooks";
 import { pinToken } from "@t3tools/shared/workspaces";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -43,20 +37,26 @@ import { LoopbackHost } from "../peer/PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BdCli from "./BdCli.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
+import * as BeadsKeeper from "./BeadsKeeper.ts";
 import * as BeadsKeys from "./BeadsKeys.ts";
 import * as BeadsSecrets from "./BeadsSecrets.ts";
-import { KEY_VARIABLE, readLogin, writeKey } from "./bookKeys.ts";
+import { readLogin, writeKey } from "./bookKeys.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
 import { type NoteList, readList } from "./noteLists.ts";
-import { INIT_FLAGS, type Report } from "./parts.ts";
+import type { Report } from "./parts.ts";
+import { makeServerFolders } from "./serverFolders.ts";
 
 type ServerPlace = Extract<BeadsNewPlace, { kind: "server" }>;
 
 export class BeadsServers extends Context.Service<
   BeadsServers,
   {
-    /** Asked of the server's keeper. Null for `folder` when it has no folder of the owner. */
+    /**
+     * Asked of the server's keeper, with null for `folder` when it has no folder of the owner. A folder
+     * that has notes already can be on any machine: they go to the server with their history, and the
+     * folder is connected to them. Nobody is told then, so `settled` has to say where it is at the end.
+     */
     readonly setUp: (
       input: Omit<BeadsSetUpInput, "place"> & {
         readonly place: ServerPlace;
@@ -75,6 +75,28 @@ export class BeadsServers extends Context.Service<
     ) => Effect.Effect<void, BeadsError>;
     /** This machine forgets the key. The notes stay on the server. */
     readonly stop: (book: BeadsBook, folder: string) => Effect.Effect<void, BeadsError>;
+
+    /* A move, whose name `move` is. Each works from every machine. */
+
+    /** No machine writes to the book on its server afterwards, until it is let go again. */
+    readonly hold: (book: BeadsBook, move: string) => Effect.Effect<void, BeadsError>;
+    readonly keepHolding: (book: BeadsBook, move: string) => Effect.Effect<void, BeadsError>;
+    /** With `isMoved` the notes on the server are only to read for good. */
+    readonly letGo: (
+      book: BeadsBook,
+      move: string,
+      isMoved: boolean,
+    ) => Effect.Effect<void, BeadsError>;
+    /** The held notes as a backup of `bd` in a folder that is not there yet. */
+    readonly copyOut: (
+      book: BeadsBook,
+      move: string,
+      folder: string,
+    ) => Effect.Effect<void, BeadsError>;
+    /** The folder that `setUp` connected has its place now. */
+    readonly settled: (book: BeadsBook, folder: string) => Effect.Effect<void, BeadsError>;
+    /** Deletes what `setUp` made of a folder's notes. Never anything that an entry names. */
+    readonly takeBack: (book: BeadsBook, move: string) => Effect.Effect<void, BeadsError>;
     readonly run: (
       input: BeadsRunServerInput,
       report: Report,
@@ -88,15 +110,6 @@ export class BeadsServers extends Context.Service<
     readonly giveKey: (book: BookRecord, to: EnvironmentId) => Effect.Effect<void, BeadsError>;
   }
 >()("t3/beads/BeadsServers") {}
-
-type Names = Pick<BeadsBook, "database" | "prefix">;
-
-/** A login of such a name would be the server's own, or look like it. */
-const RESERVED = new Set(["root", "mysql", "sys", "dolt", "admin", "test"]);
-
-/** What `bd` keeps of a list whose notes are on a server. Anything else may be the user's. */
-const OF_A_CONNECTION =
-  /^(?:\.env|\.gitignore|\.local_version|README\.md|config\.yaml|metadata\.json|last-touched|(?:sync|push)-state\.json|dolt|dolt-server\..*|.*\.lock)$/;
 
 /** The folders mt3 connected itself, and to what. Lists the user connected by hand are not in it. */
 const Connected = Schema.fromJsonString(
@@ -117,32 +130,21 @@ type Connected = typeof Connected.Type;
 const decodeConnected = Schema.decodeEffect(Connected);
 const encodeConnected = Schema.encodeEffect(Connected);
 
-const Metadata = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
-const decodeMetadata = Schema.decodeEffect(Metadata);
-const encodeMetadata = Schema.encodeEffect(Metadata);
-
 const Shown = Schema.Struct({
   host: Schema.String,
   port: PortSchema,
   user: Schema.String,
   connection_ok: Schema.Boolean,
 });
-const Settings = Schema.Struct({
-  issue_prefix: Schema.optional(Schema.String),
-  /** With it, bd writes new notes into another list. */
-  "routing.mode": Schema.optional(Schema.String),
-});
-
 const fail = (message: string, failure: BeadsError["failure"] = "failed") =>
   new BeadsError({ failure, message });
 const FOLLOW_AGAIN = Duration.minutes(10);
-const NO_MAIN_KEY =
-  "mt3 does not have the main key of this server, because it was connected by hand. The notes work as before, but mt3 cannot make new keys or new databases there, or show sizes.";
-
 const make = Effect.gen(function* () {
   const bd = yield* BdCli.BdCli;
   const books = yield* BeadsBooks.BeadsBooks;
   const keys = yield* BeadsKeys.BeadsKeys;
+  const keeping = yield* BeadsKeeper.BeadsKeeper;
+  const { ownId, isOwn, servers, serverOf, adminOf } = keeping;
   const secrets = yield* BeadsSecrets.BeadsSecrets;
   const dolt = yield* Dolt.Dolt;
   const own = yield* DoltServer.DoltServer;
@@ -154,38 +156,15 @@ const make = Effect.gen(function* () {
   const connectedPath = path.join(config.stateDir, "beads-server", "connected.json");
   const writing = yield* Semaphore.make(1);
   const isLoopback = yield* LoopbackHost;
+  const { settingsOf, pointAt, connectFolder, isOnlyConnection, removeConnection } =
+    yield* makeServerFolders;
 
-  const ownId = Effect.map(books.machineId, (machine) => pinToken(`run/${machine}`));
   /** The same from every machine, except for one that each would call by the same name. */
   const idOf = Effect.fnUntraced(function* (host: string, port: number) {
     const at = `${host.toLowerCase()}:${port}`;
     return pinToken(isLoopback(host) ? `${yield* books.machineId}/${at}` : at);
   });
-  const secretOf = (serverId: BeadsServerId) => `beads-server-${serverId}`;
-
   const settingsUnread = () => fail("The settings of this machine could not be read.");
-  const servers = settings.getSettings.pipe(
-    Effect.map(({ everywhere }) => readBeadsServers(everywhere)),
-    Effect.mapError(settingsUnread),
-  );
-  const serverOf = Effect.fnUntraced(function* (serverId: BeadsServerId) {
-    const server = (yield* servers).get(serverId);
-    if (server !== undefined) return server;
-    return yield* fail(
-      "This machine does not know this server yet. Try again in a moment.",
-      "not_found",
-    );
-  });
-  const isOwn = Effect.fnUntraced(function* (serverId: BeadsServerId) {
-    return serverId === (yield* ownId) && (yield* own.settings) !== null;
-  });
-  const adminOf = Effect.fnUntraced(function* (serverId: BeadsServerId) {
-    if (yield* isOwn(serverId)) return yield* own.admin;
-    const { host, port } = yield* serverOf(serverId);
-    const login = yield* secrets.get(secretOf(serverId));
-    return login === null ? yield* fail(NO_MAIN_KEY, "not_found") : { host, port, ...login };
-  });
-
   const readConnected = fs.readFileString(connectedPath).pipe(
     Effect.flatMap(decodeConnected),
     Effect.orElseSucceed((): Connected => ({})),
@@ -202,105 +181,6 @@ const make = Effect.gen(function* () {
     writing.withPermits(1),
   );
 
-  const settingsOf = Effect.fnUntraced(function* (folder: string) {
-    const found = yield* bd.read({ folder, args: ["config", "list"] }, Settings);
-    if (found["routing.mode"] === undefined) return found;
-    return yield* fail(`bd puts new notes of ${folder} into another list (routing.mode).`);
-  });
-
-  /** In `config.yaml`, where `bd` wants the port; it warns about the one in `metadata.json`. */
-  const pointAt = Effect.fnUntraced(
-    function* (folder: string, { host, port }: Pick<BeadsServer, "host" | "port">) {
-      const beads = path.join(folder, ".beads");
-      const metadataPath = path.join(beads, "metadata.json");
-      yield* bd.write({
-        folder,
-        args: ["config", "set", "dolt.port", String(port)],
-        // It opens the notes before it saves the setting, and only these win over the old address.
-        env: { BEADS_DOLT_SERVER_HOST: host, BEADS_DOLT_SERVER_PORT: String(port) },
-      });
-      const { dolt_server_port: _port, ...metadata } = yield* fs
-        .readFileString(metadataPath)
-        .pipe(Effect.flatMap(decodeMetadata));
-      yield* writeFileStringAtomically({
-        filePath: metadataPath,
-        contents: yield* encodeMetadata({ ...metadata, dolt_server_host: host }),
-      });
-      // What bd last used would win.
-      yield* fs.remove(path.join(beads, "dolt-server.port"), { force: true });
-    },
-    Effect.provideContext(files),
-    Effect.mapError((cause) =>
-      cause._tag === "BeadsError" ? cause : fail("The server's address could not be saved."),
-    ),
-  );
-
-  /** Whether `.beads` holds nothing but a connection, so it can go without losing a note. */
-  const isOnlyConnection = Effect.fnUntraced(function* (folder: string) {
-    const beads = path.join(folder, ".beads");
-    const names = yield* fs.readDirectory(beads);
-    if (!names.every((name) => OF_A_CONNECTION.test(name))) return false;
-    return (
-      !names.includes("dolt") || (yield* fs.readDirectory(path.join(beads, "dolt"))).length === 0
-    );
-  });
-  const removeConnection = Effect.fnUntraced(function* (folder: string) {
-    // Half of it would be worse: without its settings bd starts an empty list in what is left.
-    yield* fs.remove(path.join(folder, ".beads"), { recursive: true, force: true });
-    yield* fs.remove(path.join(folder, ".beads.gate.lock"), { force: true });
-  });
-
-  /** Points a folder without notes at a database, as `bd` itself does it. */
-  const connectFolder = Effect.fn("BeadsServers.connectFolder")(
-    function* (
-      { database, prefix }: Names,
-      server: Pick<BeadsServer, "host" | "port">,
-      { user, key }: BeadsSecrets.Login,
-      folder: string,
-    ) {
-      const beads = path.join(folder, ".beads");
-      const wasThere = yield* fs.exists(beads);
-      if (wasThere && ((yield* readList(folder)) !== null || !(yield* isOnlyConnection(folder)))) {
-        return yield* fail(
-          `There are other notes in ${folder} already. They were left as they are: move or stop them first.`,
-          "exists",
-        );
-      }
-      yield* fs.makeDirectory(folder, { recursive: true });
-      yield* Effect.gen(function* () {
-        yield* bd.write({
-          folder,
-          args: [
-            "init",
-            ...INIT_FLAGS,
-            "--server",
-            "--external",
-            `--server-host=${server.host}`,
-            `--server-port=${server.port}`,
-            `--server-user=${user}`,
-            `--database=${database}`,
-            `--prefix=${prefix}`,
-          ],
-          // The address once more: only then bd believes that one on another machine is meant.
-          env: { [KEY_VARIABLE]: Redacted.value(key), BEADS_DOLT_SERVER_HOST: server.host },
-        });
-        yield* writeKey(folder, key);
-        // Else bd starts an empty server of its own, where Dolt is installed, when this one is off.
-        yield* bd.write({ folder, args: ["config", "set", "dolt.auto-start", "false"] });
-        yield* pointAt(folder, server);
-        yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
-        yield* settingsOf(folder);
-        yield* bd.counts(folder);
-      }).pipe(
-        Effect.onError(() => (wasThere ? Effect.void : Effect.ignore(removeConnection(folder)))),
-      );
-    },
-    Effect.provideContext(files),
-    Effect.mapError((cause) =>
-      cause._tag === "BeadsError" ? cause : fail("The folder of these notes could not be written."),
-    ),
-  );
-
   /** When the user stopped these notes, or null. Without any entry too: the settings may be lost. */
   const stoppedAt = Effect.fnUntraced(function* (bookId: BeadsBookId) {
     const { everywhere } = yield* settings.getSettings.pipe(Effect.mapError(settingsUnread));
@@ -308,14 +188,12 @@ const make = Effect.gen(function* () {
     return entry !== undefined && entry.value === undefined ? entry.setAt : null;
   });
 
-  const connectBook = Effect.fnUntraced(function* (
+  const noteConnected = Effect.fnUntraced(function* (
     book: BeadsBook,
     serverId: BeadsServerId,
-    login: BeadsSecrets.Login,
     folder: string,
   ) {
     const { host, port } = yield* serverOf(serverId);
-    yield* connectFolder(book, { host, port }, login, folder);
     const { database } = book;
     const bookId = beadsBookId(book.owner);
     const stopped = yield* stoppedAt(bookId);
@@ -328,6 +206,49 @@ const make = Effect.gen(function* () {
       ...(stopped === null ? {} : { stoppedBefore: stopped }),
     });
   });
+  const connectBook = Effect.fnUntraced(function* (
+    book: BeadsBook,
+    serverId: BeadsServerId,
+    login: BeadsSecrets.Login,
+    folder: string,
+  ) {
+    yield* connectFolder(book, yield* serverOf(serverId), login, folder);
+    yield* noteConnected(book, serverId, folder);
+  });
+
+  /* Moves. */
+
+  const onServer = Effect.fnUntraced(function* (book: BeadsBook, move: string) {
+    const { place, database, owner } = book;
+    if (place.kind !== "server") return yield* fail("These notes are on no server.");
+    return { bookId: beadsBookId(owner), serverId: place.serverId, database, move };
+  });
+
+  /** Brings the notes of a folder to the server with their history, and connects the folder to them. */
+  const bringList = Effect.fn("BeadsServers.bringList")(function* (
+    book: BeadsBook,
+    folder: string,
+    move: string,
+    report: Report,
+  ) {
+    const at = yield* onServer(book, move);
+    const sent = path.join(folder, "sent");
+    const copy = path.join(sent, "copy");
+    yield* report("copying");
+    const backup = (...args: ReadonlyArray<string>) =>
+      bd.write({ folder, args: ["backup", ...args], timeout: "10 minutes" });
+    yield* backup("init", copy);
+    yield* backup("sync").pipe(Effect.ensuring(Effect.ignore(backup("remove"), { log: true })));
+    yield* report("sending");
+    const login = yield* keeping.bringIn({ ...at, prefix: book.prefix }, copy);
+    yield* report("connecting");
+    yield* Effect.gen(function* () {
+      yield* fs
+        .rename(path.join(folder, ".beads"), path.join(sent, ".beads"))
+        .pipe(Effect.mapError(() => fail("The copied notes could not be put aside.")));
+      yield* connectFolder(book, yield* serverOf(at.serverId), login, folder);
+    }).pipe(Effect.onError(() => Effect.ignore(keeping.takeBack(at), { log: true })));
+  });
 
   const setUp: BeadsServers["Service"]["setUp"] = Effect.fn("BeadsServers.setUp")(function* (
     { owner, database, prefix, place, folder },
@@ -336,62 +257,36 @@ const make = Effect.gen(function* () {
     const { serverId } = place;
     const bookId = beadsBookId(owner);
     const book: BeadsBook = { owner, database, prefix, place: { kind: "server", serverId } };
-    yield* report("checking");
-    if (RESERVED.has(database)) {
-      return yield* fail(`A server uses the name ${database} itself. Choose another one.`);
-    }
-    const server = yield* serverOf(serverId);
-    const admin = yield* adminOf(serverId);
-    const keeper = keys.keeperFolder(serverId, database);
-    const ownerPath = path.join(keeper, "book");
-    const [logins, databases] = yield* dolt.ask(admin, [
-      `SELECT user FROM mysql.user WHERE user = ${Dolt.quoted(database)}`,
-      "SHOW DATABASES",
-    ]);
-    const isDatabase = databases?.some((row) => row.Database === database) ?? false;
-    if (isDatabase || (logins?.length ?? 0) > 0) {
-      const before = yield* fs.readFileString(ownerPath).pipe(Effect.orElseSucceed(() => null));
-      const login = yield* readLogin(keeper).pipe(Effect.provideContext(files));
-      if (!isDatabase || before !== bookId || login === null) {
-        return yield* fail(
-          `The server has a database ${database} already. Choose another name.`,
-          "exists",
-        );
-      }
-      // The user stopped these notes once. They are still there, and are theirs.
-      yield* report("connecting");
-      if (folder !== null) {
-        yield* connectBook(book, serverId, login, folder);
-        yield* books.keepFolder(bookId, folder);
-      }
+    const list =
+      folder === null ? null : yield* readList(folder).pipe(Effect.provideContext(files));
+    if (folder !== null && list?.isOnDisk) {
+      const move = pinToken(`${yield* books.machineId}/${folder}`);
+      yield* bringList(book, folder, move, report);
       return { book };
     }
-
-    yield* report("making");
-    const login: BeadsSecrets.Login = { user: database, key: yield* secrets.newKey };
-    const user = `${Dolt.quoted(database)}@'%'`;
-    const undo = Effect.gen(function* () {
-      // It was made a moment ago by this very call, so it holds no note.
-      yield* Effect.ignore(
-        dolt.ask(admin, [`DROP USER IF EXISTS ${user}`, `DROP DATABASE ${Dolt.named(database)}`]),
-      );
-      yield* Effect.ignore(fs.remove(keeper, { recursive: true, force: true }));
-    });
-    yield* dolt.ask(admin, [`CREATE DATABASE ${Dolt.named(database)}`]);
-    yield* Effect.gen(function* () {
-      yield* dolt.ask(admin, [
-        `CREATE USER ${user} IDENTIFIED BY ${Dolt.quoted(Redacted.value(login.key))}`,
-        `GRANT ALL ON ${Dolt.named(database)}.* TO ${user}`,
-      ]);
-      yield* connectFolder(book, server, login, keeper);
-      yield* fs
-        .writeFileString(ownerPath, bookId)
-        .pipe(Effect.mapError(() => fail("The notes could not be noted here.")));
+    yield* report("checking");
+    yield* serverOf(serverId);
+    const connectHere = Effect.fnUntraced(function* (login: BeadsSecrets.Login) {
       if (folder === null) return;
       yield* report("connecting");
       yield* connectBook(book, serverId, login, folder);
       yield* books.keepFolder(bookId, folder);
-    }).pipe(Effect.onError(() => undo));
+    });
+    const keeper = keys.keeperFolder(serverId, database);
+    const before = yield* fs
+      .readFileString(path.join(keeper, "book"))
+      .pipe(Effect.orElseSucceed(() => null));
+    const login = yield* readLogin(keeper).pipe(Effect.provideContext(files));
+    if (before === bookId && login !== null && (yield* keeping.isThere({ serverId, database }))) {
+      // The user stopped these notes once. They are still there, and are theirs.
+      yield* connectHere(login);
+      return { book };
+    }
+    yield* report("making");
+    const at = { bookId, serverId, database };
+    const made = yield* keeping.make(at, prefix);
+    // It was made a moment ago by this very call, so it holds no note.
+    yield* connectHere(made).pipe(Effect.onError(() => Effect.ignore(keeping.discard(at))));
     return { book };
   });
 
@@ -468,8 +363,12 @@ const make = Effect.gen(function* () {
 
   const disconnect = Effect.fn("BeadsServers.disconnect")(
     function* (bookId: BeadsBookId, folder: string) {
-      // What the user connected by hand stays as it is, with their own key.
-      if ((yield* readConnected)[bookId]?.folder !== folder) return;
+      // What the user connected by hand stays as it is, with their own key. A move puts folders aside.
+      const connected = (yield* readConnected)[bookId];
+      const list = yield* readList(folder).pipe(Effect.provideContext(files));
+      if (connected === undefined) return;
+      if (list === null || list.isOnDisk) return yield* keepConnected(bookId, null);
+      if (list.database !== connected.database) return;
       if (yield* isOnlyConnection(folder)) yield* removeConnection(folder);
       else yield* writeKey(folder, null).pipe(Effect.provideContext(files));
       yield* keepConnected(bookId, null);
@@ -555,6 +454,24 @@ const make = Effect.gen(function* () {
     takeOver,
     connect,
     stop,
+    hold: Effect.fn("BeadsServers.hold")(function* (book, move) {
+      yield* keeping.hold(yield* onServer(book, move));
+    }),
+    keepHolding: Effect.fn("BeadsServers.keepHolding")(function* (book, move) {
+      yield* keeping.keepHolding(yield* onServer(book, move));
+    }),
+    letGo: Effect.fn("BeadsServers.letGo")(function* (book, move, isMoved) {
+      yield* keeping.letGo(yield* onServer(book, move), isMoved);
+    }),
+    copyOut: Effect.fn("BeadsServers.copyOut")(function* (book, move, folder) {
+      yield* keeping.copyOut(yield* onServer(book, move), folder);
+    }),
+    takeBack: Effect.fn("BeadsServers.takeBack")(function* (book, move) {
+      yield* keeping.takeBack(yield* onServer(book, move));
+    }),
+    settled: Effect.fn("BeadsServers.settled")(function* (book, folder) {
+      if (book.place.kind === "server") yield* noteConnected(book, book.place.serverId, folder);
+    }),
     run: Effect.fn("BeadsServers.run")(function* (input, report) {
       const { host } = yield* own.run(input, report);
       const keeper = yield* books.machineId;
@@ -577,7 +494,7 @@ const make = Effect.gen(function* () {
           ),
         );
       const id = yield* idOf(host, port);
-      yield* secrets.set(secretOf(id), { user, key: adminKey });
+      yield* secrets.set(BeadsKeeper.secretOf(id), { user, key: adminKey });
       const keeper = yield* books.machineId;
       return { id, server: { name, host, port, keeper, isRunHere: false } };
     }),
@@ -601,7 +518,7 @@ const make = Effect.gen(function* () {
           `The notes of ${first.owner.name} are on this server. Move them or stop them first.`,
         );
       }
-      yield* (yield* isOwn(serverId)) ? own.remove : secrets.remove(secretOf(serverId));
+      yield* (yield* isOwn(serverId)) ? own.remove : secrets.remove(BeadsKeeper.secretOf(serverId));
     }),
     state: Effect.fn("BeadsServers.state")(function* (serverId) {
       const admin = yield* adminOf(serverId);

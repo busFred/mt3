@@ -56,13 +56,19 @@ export class BeadsKeys extends Context.Service<
     readonly loginOf: (book: BookRecord) => Effect.Effect<Login | null, BeadsError>;
     /** Asks the user's other machines for it, the server's keeper first. */
     readonly fetch: (book: BookRecord) => Effect.Effect<Login, BeadsError>;
+    /** The key of a book that moves to a server, which that machine sends while `making` runs. */
+    readonly awaitFrom: (
+      machine: EnvironmentId,
+      bookId: BeadsBookId,
+      making: Effect.Effect<unknown, BeadsError>,
+    ) => Effect.Effect<Login, BeadsError>;
     readonly give: (book: BookRecord, machine: EnvironmentId) => Effect.Effect<void, BeadsError>;
     /** To every machine that takes part. One that is off gets it once it is back. */
     readonly giveAll: (book: BookRecord) => Effect.Effect<BeadsKeyGiven, BeadsError>;
     /** What another of the user's machines sent over its link. */
     readonly receive: (
       from: EnvironmentId,
-      request: PeerLinkBeadsKeyRequest,
+      request: Extract<PeerLinkBeadsKeyRequest, { kind: "want" | "give" }>,
     ) => Effect.Effect<PeerLinkBeadsKeyResponse>;
   }
 >()("t3/beads/BeadsKeys") {}
@@ -76,7 +82,7 @@ const TRY_AGAIN = Duration.minutes(10);
 /** A server that just started knows its links' sessions a few seconds later. */
 const UNTIL_KNOWN = Duration.seconds(3);
 
-const WHY: Record<BeadsKeyRefusal | "no_link" | "too_old" | "unreachable", string> = {
+export const WHY: Record<BeadsKeyRefusal | "no_link" | "too_old" | "unreachable", string> = {
   not_own_machine: "it does not count this machine as one of yours",
   not_known_yet: "it has not recognized this machine yet; try again in a minute",
   relay_address: "it can only be reached through T3 Connect, which could read the key",
@@ -111,6 +117,8 @@ const make = Effect.gen(function* () {
   const writing = yield* Semaphore.make(1);
   /** Only in memory: `bd` has to make `.beads` before a key can lie there unseen by Git. */
   const received = new Map<BeadsBookId, Login>();
+  /** Books that move to a server right now. No entry names that place yet. */
+  const awaited = new Map<BeadsBookId, { readonly from: EnvironmentId; login: Login | null }>();
 
   const keeperFolder: BeadsKeys["Service"]["keeperFolder"] = (serverId, database) =>
     path.join(root, "books", serverId, encodeURIComponent(database));
@@ -243,8 +251,25 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const awaitFrom: BeadsKeys["Service"]["awaitFrom"] = Effect.fn("BeadsKeys.awaitFrom")(
+    function* (machine, bookId, making) {
+      const waiting = { from: machine, login: null as Login | null };
+      awaited.set(bookId, waiting);
+      yield* making.pipe(Effect.ensuring(Effect.sync(() => awaited.delete(bookId))));
+      return waiting.login ?? (yield* failed("The key of the new notes did not arrive."));
+    },
+  );
+
   const receive: BeadsKeys["Service"]["receive"] = Effect.fn("BeadsKeys.receive")(
     function* (from, request) {
+      if (request.kind === "give") {
+        const waiting = awaited.get(request.bookId);
+        if (waiting?.from === from) {
+          if (request.key === undefined) return { outcome: "ready" } as const;
+          waiting.login = { user: request.user, key: request.key };
+          return { outcome: "done" } as const;
+        }
+      }
       const book = (yield* books.all).find(({ id }) => id === request.bookId);
       if (book === undefined || book.place.kind !== "server") return refused("no_book");
       if (request.kind === "want") {
@@ -297,7 +322,7 @@ const make = Effect.gen(function* () {
   );
   yield* forkParked(Effect.sleep(TRY_AGAIN).pipe(Effect.andThen(giveWaiting), Effect.forever));
 
-  return BeadsKeys.of({ keeperFolder, loginOf, fetch, give, giveAll, receive });
+  return BeadsKeys.of({ keeperFolder, loginOf, fetch, awaitFrom, give, giveAll, receive });
 });
 
 export const layer = Layer.effect(BeadsKeys, make);
