@@ -40,6 +40,40 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
   follows both without starting `bd`.
 - `bd memories --json` has the number `schema_version` among the facts.
 
+## Books on a server
+
+- **Dolt runs as a child of the mt3 server**, like the tunnel program, and stops and starts with it. While it is down
+  `bd` fails at once on every machine, and nothing is noted elsewhere: `dolt.auto-start` is off, or `bd` starts
+  an empty server of its own where Dolt is installed. One that a killed mt3 left is stopped only if it takes our key.
+- It listens on the private network's address or on this machine only. Not finding the address is an error, never a
+  reason to listen on more. At least Dolt 2.8.3, older ones can hang at the start on Windows (dolthub/dolt#12890).
+- **One login for each book, for its own database.** Names have no `_`, which stands for any letter in a grant.
+- **The main key stays on the keeper**, the machine the server's entry names. Nothing that needs it works elsewhere.
+- **A book's key goes only to the user's own machines that take part in it**, over a proven link with full access.
+  Agents there run as the user and can read the same file here, so those machines learn nothing new. An app or an
+  agent has no use for it. Any other link could be somebody else's machine, and a key that was given cannot be
+  taken back, only replaced. Addresses of T3 Connect are refused, as that service could read the key.
+- A machine asks and the holder sends over its own link, so an answer never has a key. The holder first sends
+  the request without it, and the key only after "ready".
+- A new key counts at once. A machine that is off is noted on the keeper, which tries every 10 minutes.
+- A machine that is taken out forgets the key by itself. Without any entry it does nothing: then its settings may have
+  been lost. `stoppedBefore` keeps it from taking the old "stopped" for a new one while the app writes the entry.
+- **A server somebody connected by hand has no main key here.** mt3 changes nothing in its folder. `state` answers
+  `not_found`, which the page reads as "by hand"; entering the main key makes it an ordinary one.
+- Only `.beads` that holds nothing but a connection is ever removed (`OF_A_CONNECTION`). Half of it is worse than all:
+  without its settings `bd` starts an empty list in what is left.
+- `bd config set` opens the notes at the old address before it saves the new one, so the new one goes in by
+  `BEADS_DOLT_SERVER_HOST` and `_PORT`. The port belongs in `config.yaml`; `.beads/dolt-server.port` would win.
+- Dolt repeats a refused statement in its error, and that can hold a key. Only the text after `Error N` is shown.
+- Without `DOLT_ROOT_PASSWORD` the very first start makes a main login without a key.
+
+## Connecting the other machines
+
+The app does it (`startConnectingMissing`), as no machine makes another run something. It looks when a machine comes on or
+its books or projects change, and lets go of the overview again: each look makes `bd` count. It tries once for each
+machine and book, and once more when the server's keeper came on. The reason of a failure is in the app's
+storage, because the settings window is a page of its own.
+
 ## Finding lists
 
 Only folders mt3 knows are looked into: each project's, two levels below it, and `notes` in the T3 home. Looking
