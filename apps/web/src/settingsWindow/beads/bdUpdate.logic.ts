@@ -55,6 +55,40 @@ export function updatePlan(
   };
 }
 
+/** Installs bd on one machine that has none, and touches no other machine and no notes. */
+export const installPlan = (
+  plan: UpdatePlan,
+  machine: BeadsMachine,
+  version: string,
+): UpdatePlan => ({
+  ...plan,
+  version,
+  outdated: [machine],
+  owned: [],
+  changesStorage: false,
+  toChange: new Set(),
+});
+
+/** What `runUpdate` is told to carry out a plan. */
+export function updateInput(
+  plan: UpdatePlan,
+  machines: ReadonlyArray<BeadsMachine>,
+  versions: VersionsByMachine,
+  only?: "books",
+): Omit<UpdateInput, "books"> {
+  const idsOf = (some: ReadonlyArray<BeadsMachine>) => some.map(({ id }) => id);
+  const ready = machines.filter(
+    ({ id, state }) => state === "on" && (versions.get(id)?.toChange.length ?? 0) > 0,
+  );
+  return {
+    version: plan.version,
+    outdated: only === "books" ? [] : idsOf(plan.outdated),
+    owned: only === "books" ? [] : idsOf(plan.owned),
+    ready: idsOf(ready.filter((machine) => !plan.outdated.includes(machine))),
+    changesStorage: plan.changesStorage || plan.toChange.size > 0,
+  };
+}
+
 /** Said when it did not work. */
 export interface Trouble {
   readonly problem: string;
@@ -66,6 +100,17 @@ export interface UpdateCalls {
   readonly change: (machine: EnvironmentId, book: BeadsBookId) => Promise<Trouble | null>;
   /** Lets some time go by. False once the user gave up. */
   readonly wait: () => Promise<boolean>;
+}
+
+interface UpdateInput {
+  readonly version: string | null;
+  readonly outdated: ReadonlyArray<EnvironmentId>;
+  /** Asked first, as they only say what to run instead, before anything changed elsewhere. */
+  readonly owned: ReadonlyArray<EnvironmentId>;
+  /** Those with the new version already, whose books may still need the change. */
+  readonly ready: ReadonlyArray<EnvironmentId>;
+  readonly changesStorage: boolean;
+  readonly books: ReadonlyArray<BookRecord>;
 }
 
 const isTrouble = (answer: BeadsVersions | Trouble): answer is Trouble => "problem" in answer;
@@ -110,16 +155,7 @@ async function installWhenIdle(
  */
 export async function runUpdate(
   calls: UpdateCalls,
-  input: {
-    readonly version: string | null;
-    readonly outdated: ReadonlyArray<EnvironmentId>;
-    /** Asked first, as they only say what to run instead, before anything changed elsewhere. */
-    readonly owned: ReadonlyArray<EnvironmentId>;
-    /** Those with the new version already, whose books may still need the change. */
-    readonly ready: ReadonlyArray<EnvironmentId>;
-    readonly changesStorage: boolean;
-    readonly books: ReadonlyArray<BookRecord>;
-  },
+  input: UpdateInput,
 ): Promise<ReadonlyArray<Trouble>> {
   const { version, outdated, owned, ready, changesStorage } = input;
   const ownedTroubles =

@@ -3,7 +3,14 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { BookRecord } from "@t3tools/shared/beadsBooks";
 import { describe, expect, it } from "vite-plus/test";
 
-import { runUpdate, type UpdateCalls } from "./bdUpdate.logic";
+import type { BeadsMachine } from "./beadsData";
+import {
+  installPlan,
+  runUpdate,
+  type UpdateCalls,
+  updateInput,
+  updatePlan,
+} from "./bdUpdate.logic";
 
 const desk = EnvironmentId.make("desk");
 const laptop = EnvironmentId.make("laptop");
@@ -110,5 +117,23 @@ describe("runUpdate", () => {
     const { calls, log } = setup(input.books, { refuses: [laptop] });
     expect(await runUpdate(calls, input)).toEqual([{ problem: "laptop refuses" }]);
     expect(log).toEqual(["desk gets 2.0.0", "desk changes repo"]);
+  });
+
+  it("installs on the one machine that has none, and changes no notes of the others", async () => {
+    const { calls, log } = setup(input.books);
+    const ofBook = input.books.map(({ id }) => id);
+    const answer = { runningTurns: 0, toChange: ofBook, newest: null };
+    const versions = new Map([[desk, answer as unknown as BeadsVersions]]);
+    const machines = [
+      { id: desk, label: "Desk", state: "on", overview: { bd: { version: "2.0.0" } } },
+      { id: laptop, label: "Laptop", state: "on", overview: { bd: null } },
+    ] as unknown as ReadonlyArray<BeadsMachine>;
+    const plan = updatePlan(machines, versions, []);
+    expect([...plan.toChange]).toEqual(ofBook);
+
+    const only = installPlan(plan, machines[1]!, "2.0.0");
+    const told = { ...updateInput(only, machines, versions), books: input.books };
+    expect(await runUpdate({ ...calls, ask: async () => answer as never }, told)).toEqual([]);
+    expect(log).toEqual(["laptop gets 2.0.0"]);
   });
 });

@@ -19,6 +19,7 @@ import {
   runUpdate,
   type Trouble,
   type UpdateCalls,
+  updateInput,
   type UpdatePlan,
   type VersionsByMachine,
 } from "./bdUpdate.logic";
@@ -198,16 +199,8 @@ export async function startUpdate(
 
   tell({});
   try {
-    const idsOf = (some: ReadonlyArray<BeadsMachine>) => some.map(({ id }) => id);
-    const ready = machines.filter(
-      ({ id, state }) => state === "on" && (versions.get(id)?.toChange.length ?? 0) > 0,
-    );
     const troubles = await runUpdate(calls, {
-      version: plan.version,
-      outdated: only === "books" ? [] : idsOf(plan.outdated),
-      owned: only === "books" ? [] : idsOf(plan.owned),
-      ready: idsOf(ready.filter((machine) => !plan.outdated.includes(machine))),
-      changesStorage: plan.changesStorage || plan.toChange.size > 0,
+      ...updateInput(plan, machines, versions, only),
       books,
     });
     return troubles.map(({ problem }) => problem);
