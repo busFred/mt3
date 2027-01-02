@@ -39,6 +39,13 @@ const isWindows = platform === "win32";
 const NOW = Date.parse("2027-01-01T00:00:00.000Z");
 const quiet = () => Effect.void;
 
+/** As an installer does it: a program that still runs cannot be written over. */
+const putProgram = Effect.fnUntraced(function* (from: string, to: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.copyFile(from, `${to}.new`);
+  yield* fs.rename(`${to}.new`, to);
+});
+
 /** The real one, and an older official release that whoever runs this names. Only copies are used. */
 const real = (process.env.PATH ?? "")
   .split(NodePath.delimiter)
@@ -292,7 +299,6 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
     "changes the notes of an older bd once, with a copy only where the user wants one",
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const { stdout } = NodeChildProcess.spawnSync(real!, ["version", "--json"], {
           encoding: "utf8",
@@ -306,7 +312,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
           archive: packed(path.dirname(real!), path.basename(real!)),
         });
         const third = yield* makeMachine(next);
-        for (const { own } of [first, second, third]) yield* fs.copyFile(older!, own);
+        for (const { own } of [first, second, third]) yield* putProgram(older!, own);
         const git = (...args: ReadonlyArray<string>) =>
           NodeChildProcess.execFileSync("git", args, { stdio: "ignore" });
         const remote = first.at("remote.git");
@@ -354,7 +360,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
           const alone = yield* addAlone;
           const shared = yield* addShared;
           assert.deepStrictEqual((yield* updates.versions({ look: false })).toChange, []);
-          yield* fs.copyFile(real!, first.own);
+          yield* putProgram(real!, first.own);
           const { toChange, copyBytes } = yield* updates.versions({ look: false });
           assert.sameMembers([...toChange], [alone.record.id, shared.record.id]);
           yield* updates.changeStorage(alone.record, { copy: true }, quiet);
@@ -398,7 +404,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
           const updates = yield* BeadsUpdates.BeadsUpdates;
           const bd = yield* BdCli.BdCli;
           const { folder, record } = yield* addShared;
-          yield* fs.copyFile(real!, third.own);
+          yield* putProgram(real!, third.own);
           yield* updates.changeStorage(record, { copy: false }, quiet);
           assert.strictEqual((yield* bd.counts(folder)).entries, 2);
         }).pipe(Effect.provide(third.layer));
