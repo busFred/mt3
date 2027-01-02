@@ -35,12 +35,11 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import {
   columnTabId,
   isPageTab,
-  keepColumnPage,
+  isPreviewTab,
   type PageColumn,
   setColumnBehind,
   showColumnTab,
   shownSideTab,
-  sideChatTabId,
   unusedHalf,
 } from "~/pageColumn.logic";
 import { useQuietThreadShell } from "~/state/entities";
@@ -100,11 +99,7 @@ function SideChatTab({
       title={title}
       selected={selected}
       needsYou={needsYou}
-      onDoubleClick={() =>
-        updateChatPages(chatRef, windowId, (now) =>
-          keepColumnPage(now, sideChatTabId(threadRef.threadId)),
-        )
-      }
+      onDoubleClick={() => keepChatPaneTab(tab, windowId)}
       onMenu={onMenu}
       onPointerDown={(event) => startColumnPageDrag(event, tab, title)}
       className={cn(needsYou && needsYouSurfaceClassName(selected, "tab", longWait))}
@@ -246,11 +241,12 @@ export function ChatPages({
   const tabs = column.pages.map((entry) => {
     const id = columnTabId(entry);
     const tab = columnPaneTab(threadRef, entry);
-    if (!isPageTab(entry)) return { id, tab, page: null };
+    const isPreview = isPreviewTab(column, entry);
+    if (!isPageTab(entry)) return { id, tab, isPreview, page: null };
     const row = rows.find((other) => other.id === entry.id);
     const name =
       (row?.name ?? entry.name) || gt({ context: "name of an update page not read yet" })`Update`;
-    return { id, tab, page: { id: entry.id, name, mark: row?.mark } };
+    return { id, tab, isPreview, page: { id: entry.id, name, mark: row?.mark } };
   });
   const isChatShown = isCover && column.isBehind === true;
   const shown = tabs.find(({ id }) => id === column.shownId)!;
@@ -318,15 +314,13 @@ export function ChatPages({
                 <TabTitle isPreview={false} title={gt`Chat`} />
               </TabFrame>
             ) : null}
-            {tabs.map(({ id, tab, page }) => {
+            {tabs.map(({ id, tab, page, isPreview }) => {
               const common = {
                 selected: !isChatShown && id === column.shownId,
                 onShow: () => show(id),
                 onClose: () => closeColumnTabs(threadRef, windowId, [id]),
                 onMenu: (event: MouseEvent) => void openMenu(event, id),
               };
-              const isPreview = column.previewId === id;
-              const keep = () => update((now) => keepColumnPage(now, id));
               if (isChatTab(tab))
                 return (
                   <SideChatTab
@@ -349,7 +343,7 @@ export function ChatPages({
                     tab={tab}
                     isPreview={isPreview}
                     onMenu={(event, tool) => void openMenu(event, id, tool)}
-                    onKeep={() => keepChatPaneTab(tab)}
+                    onKeep={() => keepChatPaneTab(tab, windowId)}
                   />
                 );
               const { name, mark } = page;
@@ -358,7 +352,7 @@ export function ChatPages({
                   key={id}
                   {...common}
                   title={name}
-                  onDoubleClick={keep}
+                  onDoubleClick={() => keepChatPaneTab(tab, windowId)}
                   onPointerDown={(event) => startColumnPageDrag(event, tab, name)}
                   mark={mark ? <UpdateMark mark={mark} /> : null}
                 >

@@ -166,7 +166,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
+import { SessionUpdateId, SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
 import { CITATION_HIGHLIGHT_NAME } from "./chat/citationHighlight";
 import { askForSection } from "./updatePage/sectionJump";
 import { installFakeUpdates, updateRow, updateSection } from "../../test/fakeSessionUpdates";
@@ -2232,7 +2232,42 @@ it("opens a session's files from its title bar, here or in another program, and 
   await vi.waitFor(() => expect(readLoad).toHaveBeenCalledTimes(2));
 });
 
-it("opens files beside a chat that has no message yet", async () => {
+it("keeps a previewed file beside its chat by its menu, a double click and an edit, and no other", async () => {
+  const { app, threadRef } = await openChatWithFileLink("chat");
+  await using _app = app;
+  await page.viewport(1900, 900);
+  const column = (...tabs: string[]) =>
+    vi.waitFor(() => expect(chatColumnTabs()).toEqual(tabs), FIRST_DRAW);
+  const preview = (path: string) =>
+    act(() =>
+      useRightPanelStore.getState().openFile(threadRef, `src/${path}`, undefined, "preview"),
+    );
+  await preview("a.ts");
+  await column("a.ts*");
+  await preview("b.ts");
+  await column("b.ts*");
+  await userEvent.click(page.getByRole("tab", { name: "b.ts" }), { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Keep open" }));
+  await preview("c.ts");
+  await column("b.ts", "c.ts*");
+  await userEvent.dblClick(page.getByRole("tab", { name: "c.ts" }));
+  await preview("d.ts");
+  await column("b.ts", "c.ts", "d.ts*");
+  // As the editor does with the first letter typed.
+  await act(() => useRightPanelStore.getState().keepFile(threadRef, "src/d.ts"));
+  await preview("e.ts");
+  await column("b.ts", "c.ts", "d.ts", "e.ts*");
+  // What changed while the chat was closed is so when it comes back.
+  await userEvent.click(page.getByRole("button", { name: `Close ${TABS_CHAT}` }));
+  await vi.waitFor(() => expect(document.querySelector("[data-chat-pages]")).toBeNull());
+  await act(() => useRightPanelStore.getState().keepFile(threadRef, "src/e.ts"));
+  await userEvent.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+  await column("b.ts", "c.ts", "d.ts", "e.ts*");
+  await preview("f.ts");
+  await column("b.ts", "c.ts", "d.ts", "e.ts", "f.ts*");
+});
+
+it("opens files beside a chat that has no message yet, and both come back after closing", async () => {
   const { app } = await openChatWithFileLink("chat");
   await using _app = app;
   await page.viewport(1500, 900);
@@ -2242,6 +2277,11 @@ it("opens files beside a chat that has no message yet", async () => {
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [New thread]`]), FIRST_DRAW);
   await userEvent.click(page.getByRole("button", { name: "Files", exact: true }));
   await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Files*"]), FIRST_DRAW);
+  await userEvent.click(page.getByRole("button", { name: "Close New thread" }));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  await userEvent.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [New thread]`]), FIRST_DRAW);
+  await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Files*"]));
 });
 
 it("shows pull requests as one tab, from the menu and from a link", async () => {
@@ -5271,7 +5311,21 @@ it("takes a side chat out into a tab and back beside its chat, by button, menu, 
   await userEvent.click(page.getByRole("button", { name: "Open in new tab" }));
   await isOut();
   await expect.element(box).toHaveTextContent("half a question");
+  // Its own update page has no place beside another chat, and stays as a tab.
+  const { layout } = await loadVscodeLayout();
+  const sideRef = scopeThreadRef(
+    ENVIRONMENT_ID,
+    ThreadId.make(app.router.state.location.pathname.split("/").at(-1)!),
+  );
+  const findings = { id: SessionUpdateId.make("side-page"), name: "Findings" };
+  await act(() => layout.openUpdatePageInChat(sideRef, findings, { windowId: 0 }));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["Findings*"]));
   await choose("Back to its chat");
+  await vi.waitFor(() => {
+    expect(app.columnTabs()).toEqual(["Memory", "Side chat*"]);
+    expect(app.groupTabs()).toEqual(["Thread side-out*", "Findings"]);
+  });
+  await userEvent.click(page.getByRole("button", { name: "Close Findings" }));
   await isBeside();
   await expect.element(box).toHaveTextContent("half a question");
   await choose("Open in new tab");

@@ -4,7 +4,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import {
   activeChatTab,
-  allPaneTabs,
   type ChatPane,
   type ChatPaneLayout,
   type ChatPaneSize,
@@ -13,7 +12,6 @@ import {
   type ClosedPaneTab,
   closePaneTab,
   closePaneTabs,
-  closeTools,
   columnPlaces,
   columnTools,
   findChatPane,
@@ -62,6 +60,7 @@ import {
   rememberClosedTab,
   requestPaneFocus,
   setChatPaneRouter,
+  settleTools,
   shownToolOf,
 } from "./chatPaneActions";
 import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "./chatPaneStore";
@@ -75,13 +74,12 @@ import { listLinkOf } from "./listTabs";
 import { resolveStorage } from "./lib/storage";
 import { isTerminalFocused } from "./lib/terminalFocus";
 import {
-  addColumnTab,
+  addColumnTool,
   closeColumnPage,
-  columnTabId,
   isToolTab,
-  keepColumnPage,
   type PageColumn,
-  replaceColumnTab,
+  markColumnTool,
+  replaceColumnTool,
   sideTabInUse,
 } from "./pageColumn.logic";
 import { previewMiniPlayerSourceKey, usePreviewMiniPlayerStore } from "./previewMiniPlayerStore";
@@ -362,8 +360,9 @@ function followPanelChangeInColumns(
   let layouts = current;
   const closedBeside: ClosedColumnTool[] = [];
   const behind: ToolTab[] = [];
-  const replaced: ToolTab[] = [];
   let opened: ToolTab | null = null;
+  const entryOf = (chatRef: ScopedThreadRef, surface: RightPanelSurface) =>
+    toolColumnTab(chatRef, toolTab(surface), isPreviewSurface(surface));
   const update = (
     windowId: number,
     chatRef: ScopedThreadRef,
@@ -381,8 +380,8 @@ function followPanelChangeInColumns(
     const old = before.surfaces[at];
     const now = after.surfaces.find((surface) => surface.id === tab.surfaceId);
     if (now) {
-      if (old && isPreviewSurface(old) && !isPreviewSurface(now))
-        update(windowId, chatRef, (column) => keepColumnPage(column, id));
+      if (isPreviewSurface(now) !== (entry.preview === true))
+        update(windowId, chatRef, (column) => markColumnTool(column, entryOf(chatRef, now)));
       continue;
     }
     const successor = old
@@ -392,11 +391,9 @@ function followPanelChangeInColumns(
       : -1;
     if (successor !== -1) {
       const surface = joining.splice(successor, 1)[0]!;
-      const next = toolColumnTab(chatRef, toolTab(surface));
-      update(windowId, chatRef, (column) => {
-        const swapped = replaceColumnTab(column, id, next);
-        return isPreviewSurface(surface) ? swapped : keepColumnPage(swapped, columnTabId(next));
-      });
+      update(windowId, chatRef, (column) =>
+        replaceColumnTool(column, id, entryOf(chatRef, surface)),
+      );
       continue;
     }
     if (byUser && closing) {
@@ -452,10 +449,7 @@ function followPanelChangeInColumns(
       layouts = showBesideChat(layouts, tab, place.windowId)!;
       opened = tab;
     } else if (chat) {
-      const tools = columnTools(layouts);
       layouts = openBesideChat(layouts, chat, tab, chat.windowId, { mode });
-      const left = new Set(columnTools(layouts).map(chatTabKey));
-      replaced.push(...tools.filter((other) => !left.has(chatTabKey(other))));
       opened = tab;
     }
   } else if (byUser && !closing && before.isOpen && !after.isOpen && before.activeSurfaceId) {
@@ -479,10 +473,7 @@ function followPanelChangeInColumns(
     // A tab nobody asked to see does not take room from the chat.
     if (!column && !isShown) continue;
     const show = isShown && !context.isColumnTaken(chat.windowId, chat.threadRef);
-    const next = addColumnTab(column, toolColumnTab(chat.threadRef, tab), {
-      preview: isPreviewSurface(surface),
-      show,
-    });
+    const next = addColumnTool(column, entryOf(chat.threadRef, surface), show);
     layouts = setChatPages(
       layouts,
       chat.windowId,
@@ -491,7 +482,7 @@ function followPanelChangeInColumns(
     );
     if (!place && !show) behind.push(tab);
   }
-  return { layouts, closed: [], closedBeside, replaced, opened, behind };
+  return { layouts, closed: [], closedBeside, replaced: [], opened, behind };
 }
 
 /**
@@ -910,24 +901,12 @@ function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore
   }
 }
 
-/** Drops tabs whose surface is gone, as after using another layout or another window. */
-function dropMissingTools() {
-  updatePaneLayouts((layouts) =>
-    closeTools(
-      layouts,
-      [...allPaneTabs(layouts), ...columnTools(layouts)].filter(
-        (tab): tab is ToolTab => tab.kind === "tool" && readToolSurface(tab) === null,
-      ),
-    ),
-  );
-}
-
 /**
  * Readies the saved layout for a window that just started showing it. The first time ever, the
  * shown chat's open panel becomes tabs beside it.
  */
 export function adoptSavedPanels(routeRef: ScopedThreadRef | null) {
-  dropMissingTools();
+  settleTools();
   if (!savedPanelPlaced()) {
     const { byThreadKey } = useRightPanelStore.getState();
     updateChatPaneLayout((layout) => {
@@ -972,7 +951,7 @@ function followMovedDrafts() {
         moveDraftColumn(layouts, from, to),
       ),
     );
-    dropMissingTools();
+    settleTools();
   }
 }
 

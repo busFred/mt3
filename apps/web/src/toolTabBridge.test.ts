@@ -15,7 +15,7 @@ import {
   splitChatPane,
   type ToolTab,
 } from "./chatPaneLayout.logic";
-import { columnTabId } from "./pageColumn.logic";
+import { columnTabId, isPreviewTab } from "./pageColumn.logic";
 import type { RightPanelSurface, ThreadRightPanelState } from "./rightPanelStore";
 import {
   followPanelChange,
@@ -351,8 +351,9 @@ describe("tools beside their chat", () => {
       pages &&
       [
         pages.isBehind ? "[chat]" : "chat",
-        ...pages.pages.map(columnTabId).map((id) => {
-          const name = `${id === pages.previewId ? "~" : ""}${id.replace("tool::", "")}`;
+        ...pages.pages.map((entry) => {
+          const id = columnTabId(entry);
+          const name = `${isPreviewTab(pages, entry) ? "~" : ""}${id.replace("tool::", "")}`;
           return id === pages.shownId ? `[${name}]` : name;
         }),
       ].join(" ")

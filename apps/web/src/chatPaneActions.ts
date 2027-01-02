@@ -19,6 +19,7 @@ import {
   closeTools,
   closeWorkspaceWindows,
   columnPaneTab,
+  columnPlaces,
   columnSideChats,
   columnTools,
   dropPaneTab,
@@ -69,6 +70,7 @@ import {
   shrinkPaneTab,
   splitChatPane,
   takeOutOfColumn,
+  toolColumnTab,
   toggleExpandedChatPane,
   windowPaneLayout,
   type ChatPane,
@@ -118,6 +120,7 @@ import {
   isToolTab,
   keepColumnPage,
   keepColumnTabs,
+  markColumnTool,
   openColumnPage,
   type PageColumn,
   setColumnBehind,
@@ -129,6 +132,7 @@ import {
 import { readThreadPreviewState } from "./previewStateStore";
 import {
   type FileTabMode,
+  isPreviewSurface,
   opensBesideChat,
   type RightPanelSurface,
   selectThreadRightPanelState,
@@ -405,6 +409,7 @@ export function showPaneTab(
     takeFocus?: boolean;
   },
 ) {
+  if (isChatTab(tab)) readySideChatIcon(tab, requested);
   updatePaneLayouts(() => {
     const layouts = currentPaneLayouts();
     if (isChatTab(tab) && isSideChatIcon(layouts, tab, requested))
@@ -816,6 +821,17 @@ function takePageFromChat(tab: ToolTab, from: number, paneId: number) {
   updateChatPages(threadRef, from, (column) => closeColumnPage(column, page.id));
 }
 
+/**
+ * Gives a side chat's update pages tabs of their own before it goes beside its chat: they have no
+ * place in the column of another chat, as its tools have.
+ */
+function leaveSidePages(threadRef: ScopedThreadRef, from: number) {
+  const paneId = paneIdInUse(from);
+  const pages = chatPagesIn(from, threadRef)?.pages.filter(isPageTab) ?? [];
+  if (paneId !== null)
+    for (const { id } of pages) takePageFromChat(updatePageTab(threadRef, id), from, paneId);
+}
+
 /** Puts a tab of a chat's column where it was dropped, as a tab of a group, where it is kept. */
 export function dropColumnPage(tab: PaneTab, from: number, drop: ChatPaneDrop) {
   if (!hasRoomForDrop(tab, drop)) {
@@ -828,7 +844,7 @@ export function dropColumnPage(tab: PaneTab, from: number, drop: ChatPaneDrop) {
     closeSideChatIn(tab, from);
     return;
   }
-  keepChatPaneTab(tab);
+  keepChatPaneTab(tab, from);
   if (findColumnPage(tab, from)) takePageFromChat(tab, from, drop.paneId);
   dropChatPaneTab(tab, drop);
 }
@@ -929,6 +945,7 @@ export function openSideChatInChat(
   const tab = { kind: "server", threadRef } as const;
   const parent = sideChatParent(tab);
   if (!mainRouter || !parent) return;
+  leaveSidePages(threadRef, from);
   const { layout } = currentPaneLayouts();
   updatePaneLayouts(() =>
     openBesideChat(currentPaneLayouts(), { chat: parent, threadRef: parent.threadRef }, tab, from, {
@@ -1247,6 +1264,28 @@ function rememberClosedChat(closed: ClosedPaneTab | null) {
   useClosedViewStore.getState().remember({ kind: "chat", threadRef });
 }
 
+/** Drops tools whose surface is gone, and marks the others in columns as their surfaces are now. */
+const withSurfaces = (layouts: PaneLayouts): PaneLayouts => {
+  const tools = [...allPaneTabs(layouts), ...columnTools(layouts)].filter(
+    (tab): tab is ToolTab => tab.kind === "tool" && readToolSurface(tab) === null,
+  );
+  return columnPlaces(layouts).reduce(
+    (all, { windowId, chatRef, entry, tab }) => {
+      const surface = isToolTab(entry) && tab.kind === "tool" ? readToolSurface(tab) : null;
+      const column = surface && readChatPages(all, windowId, chatRef);
+      if (!surface || !column || tab.kind !== "tool") return all;
+      const marked = toolColumnTab(chatRef, tab, isPreviewSurface(surface));
+      return isToolTab(entry) && marked.preview === entry.preview
+        ? all
+        : setChatPages(all, windowId, chatRef, markColumnTool(column, marked));
+    },
+    closeTools(layouts, tools),
+  );
+};
+
+/** Settles tabs with the surfaces there are, as after another layout, a window or a workspace. */
+export const settleTools = () => updatePaneLayouts(withSurfaces);
+
 /** Puts a closed tab back in its window, with what stood beside it. */
 function reopenTabIn(layouts: PaneLayouts, place: ClosedPaneTab): PaneLayouts {
   const { tab, column } = place;
@@ -1256,19 +1295,14 @@ function reopenTabIn(layouts: PaneLayouts, place: ClosedPaneTab): PaneLayouts {
     windowId,
     reopenPaneTab(windowPaneLayout(layouts, windowId), place, chatPaneGridSize(windowId)),
   );
-  if (tab.kind !== "server" || !column || readChatPages(opened, windowId, tab.threadRef))
-    return opened;
-  const { threadRef } = tab;
-  // A tool of it can have closed since, or have opened in a place of its own.
+  const threadRef = isChatTab(tab) ? paneTabThreadRef(tab) : null;
+  if (!threadRef || !column || readChatPages(opened, windowId, threadRef)) return opened;
+  // A tool of it can have opened in another place since.
   const left = keepColumnTabs(column, (entry) => {
     const own = columnPaneTab(threadRef, entry);
-    return (
-      !isToolTab(entry) ||
-      own.kind !== "tool" ||
-      (readToolSurface(own) !== null && findColumnPlace(opened, own, windowId) === undefined)
-    );
+    return !isToolTab(entry) || findTabPlace(opened, own, windowId) === undefined;
   });
-  return setChatPages(opened, windowId, threadRef, left);
+  return withSurfaces(setChatPages(opened, windowId, threadRef, left));
 }
 
 /** Puts a reopened tool back beside its chat. Without that chat it stays where it opened. */
@@ -1440,8 +1474,14 @@ export function readTabToSide(tab: PaneTab) {
   };
 }
 
+/**
+ * Keeps a previewed tab open, wherever it stands: the one way to. A tool's surface says that it is
+ * a preview, and its group or column follows that.
+ */
 export function keepChatPaneTab(target: PaneTab, from = paneWindowInUse()) {
   if (!isChatTab(target)) {
+    const page = findColumnPage(target, from);
+    if (page) updateChatPages(target.threadRef, from, (column) => keepColumnPage(column, page.id));
     const surface = readToolSurface(target);
     if (surface?.kind === "file")
       useRightPanelStore.getState().keepFile(target.threadRef, surface.relativePath);
@@ -1493,6 +1533,11 @@ function isSideChatIcon(layouts: PaneLayouts, target: ThreadRouteTarget, from: n
   const parent = sideChatParent(target);
   return parent !== null && getClientSettings().updatePageClick === "chat" && !isChatGone(parent);
 }
+
+const readySideChatIcon = (target: ThreadRouteTarget, from: number) => {
+  if (target.kind === "server" && isSideChatIcon(currentPaneLayouts(), target, from))
+    leaveSidePages(target.threadRef, from);
+};
 
 /** Keeps the previewed side chats that wait for the user, or hold what they wrote, from the next preview. */
 const keepSideChatsInUse = (layouts: PaneLayouts): PaneLayouts =>
@@ -1550,7 +1595,10 @@ const openChatTarget = (
   target: ThreadRouteTarget,
   mode: "preview" | "pinned" | "route",
   from: number,
-) => updatePaneLayouts(() => openChatIn(currentPaneLayouts(), target, mode, from));
+) => {
+  readySideChatIcon(target, from);
+  updatePaneLayouts(() => openChatIn(currentPaneLayouts(), target, mode, from));
+};
 
 function openChatPaneTarget(
   layout: ChatPaneLayout,
@@ -1979,7 +2027,8 @@ const isWorkspaceHome = (layouts: PaneLayouts, windowId: number) =>
 
 /** Opens a workspace's windows as they were, or brings its own window forward. */
 export function showWorkspaceWindow(workspaceId: string) {
-  updatePaneLayouts((layouts) => openWorkspaceWindows(layouts, workspaceId));
+  // A tool can have closed while the workspace was.
+  updatePaneLayouts((layouts) => withSurfaces(openWorkspaceWindows(layouts, workspaceId)));
   const home = useChatPaneStore
     .getState()
     .windows.find((entry) => entry.workspaceId === workspaceId && entry.isHome);
