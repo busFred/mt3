@@ -68,7 +68,6 @@ const dolt = find("dolt", "version");
 const canRun = bd !== "" && dolt?.version.includes(Dolt.DOLT_VERSION) === true && !isWindows;
 
 const garden = ProjectId.make("garden");
-const initAbove = ["init", ...INIT_FLAGS, "--prefix=above", "--database=above"];
 const quiet = () => Effect.void;
 const spring: BeadsOwner = { kind: "group", id: "spring", name: "Spring work" };
 
@@ -401,13 +400,8 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsServers", (it)
       yield* without([laptop.machineId]);
       while ((yield* laptopMachine.keyIn(laptopMachine.at("garden"))) !== null)
         yield* laptopChanges;
-      yield* keeperMachine.bd(keeperMachine.at(), ...initAbove);
       yield* saw(keeper.beads.stop(gardenId));
       assert.isNull(yield* keeperMachine.keyIn(folder));
-      // An agent that still knows the folder writes nowhere, and not into the list above either.
-      const late = yield* keeperMachine.bd(folder, "create", "Too late");
-      assert.notStrictEqual(late.code, 0);
-      assert.match((yield* keeperMachine.bd(keeperMachine.at(), "list")).text, /No issues/);
       yield* entries.write((all, now) => dropBook(all, gardenId, now));
       yield* saw(keeper.beads.setUp(names, quiet));
       assert.match((yield* keeperMachine.bd(folder, "list")).text, /Water the beans/);

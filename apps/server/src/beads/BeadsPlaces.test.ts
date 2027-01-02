@@ -375,6 +375,13 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         assert.notStrictEqual(yield* keyOf(here), oldKey);
         assert.strictEqual(yield* keyOf(here), yield* keyOf(there));
         assert.isAtMost(asked, 4);
+
+        // An agent that still knows the folder writes nowhere, and not into the notes above it either.
+        yield* three.machine.init(three.machine.home, "home");
+        yield* three.beads.stop(bookId);
+        assert.isNull(yield* readKey(here));
+        assert.isFalse((yield* three.machine.attempt(here, ["create", "Too late"])).isDone);
+        assert.deepStrictEqual(titles(yield* three.machine.notes(three.machine.home)), []);
       }).pipe(Effect.scoped),
     together,
   );
