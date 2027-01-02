@@ -64,12 +64,12 @@ function bookLines(
   const call = actor === undefined ? reach.call : `${reach.call} --actor ${actor}`;
   return [
     `${notes} and shared with its other sessions.`,
-    `- Call it only as \`${call} <command>\`, from any folder. Look first: \`list\`, \`show <id>\`, \`memories [word]\`. Open work you leave: \`create "<title>" -d "<text>"\`. Lasting facts: \`remember "<fact>"\`.`,
-    '- Before you work on a note: `update <id> --claim`. Done: `close <id>`. Refused: say why and leave it. You are a subagent, or the session that has it gave you this task: do the task and report back, but never close or unclaim its note. You stop before yours is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
+    `- Call these only as \`${call} <command>\`, from any folder. Look first: \`list\`, \`show <id>\`, \`memories [word]\`. Open work you leave: \`create "<title>" -d "<text>"\`. Lasting facts: \`remember "<fact>"\`.`,
+    '- Before you work on a note: `update <id> --claim`. Done: `close <id>`. Refused: say why and leave it, unless its holder gave you this task: then do it and report back. Never close or unclaim the note of whoever gave you your task. You stop before yours is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
     `- ${actor === undefined ? "`BEADS_ACTOR` holds your name there" : "`--actor` is your name there"}: this session's thread id.`,
     `- Notes of other projects: only when the user asks.${projectCall === undefined ? "" : ` Those of your own project: only read them, as \`${projectCall} --readonly <command>\`.`}`,
     "- Never run `bd init`, `bd prime`, `bd sync`, `bd reclaim` or any `bd dolt`, such as push or pull, and never use `--force`. T3 Code sets notes up, sends and fetches them, and a claim that has expired can still be in use.",
-    "- `bd` fails: ask `t3_notes_read`, else say so. Keep no notes elsewhere.",
+    "- `bd` fails: ask `t3_notes_read`, and say what is wrong. Keep no notes elsewhere.",
     `- ${otherRules} these. Which notes, how to call \`bd\` and what never to run stay as said here.`,
   ];
 }

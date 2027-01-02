@@ -134,8 +134,11 @@ const make = Effect.gen(function* () {
   const notesOf = Effect.fn("BeadsTold.notesOf")(function* (book: BookRecord, threadId: ThreadId) {
     const notes = yield* bookNotes(book);
     if (book.owner.kind === "project" || !("call" in notes.reach)) return notes;
-    const ofProject = yield* books.ofProject(threadId);
-    const project = ofProject === null ? null : yield* bookNotes(ofProject);
+    const project = yield* books.ofProject(threadId).pipe(
+      Effect.flatMap((found) => (found === null ? Effect.succeed(null) : bookNotes(found))),
+      // Its own notes are known, whatever is wrong with those.
+      Effect.orElseSucceed(() => null),
+    );
     return project !== null && "call" in project.reach
       ? ({ ...notes, projectCall: project.reach.call } satisfies AgentNotes)
       : notes;
