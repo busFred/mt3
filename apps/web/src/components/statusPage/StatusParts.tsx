@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useGT } from "gt-react";
+import { LayersIcon } from "lucide-react";
 import { createContext, type ReactNode, use } from "react";
 
 import { textDirection } from "~/textDirection";
@@ -74,7 +75,12 @@ export function NodeIcon({ node }: { readonly node: StatusNode }) {
   const thread = projectIconThread(node);
   const project = thread && projects.get(`${thread.environmentId}:${thread.projectId}`);
   if (node.kind === "group") {
-    return <ThreadGroupIcon icon={node.group.icon} className="size-4 shrink-0" />;
+    // As in the session list.
+    return node.group.icon ? (
+      <ThreadGroupIcon icon={node.group.icon} className="size-4 shrink-0" />
+    ) : (
+      <LayersIcon aria-hidden className="size-4 shrink-0" />
+    );
   }
   return project ? (
     <SharedTooltipTrigger render={<span className="flex shrink-0" />} label={project.title}>

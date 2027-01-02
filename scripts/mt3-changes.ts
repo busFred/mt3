@@ -15,6 +15,7 @@ const AREAS = [
   "Message box",
   "Queue, drafts and waiting",
   "Questions from agents",
+  "Notes of agents",
   "Terminal",
   "Machines and updates",
   "Settings, usage and sound",

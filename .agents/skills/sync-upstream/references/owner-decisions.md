@@ -2673,3 +2673,68 @@ Expect passing tests:
 vp test run apps/server/src/orchestration-v2/ThreadManagementService.test.ts -t 'settles a named run'
 vp test run apps/server/src/peer/RemoteDelegation.test.ts -t 'queued'
 ```
+
+<!-- list: Notes of agents | Settings has a group "Beads": notes that the agents of a project, a session group or a workspace share, kept on one machine, in a private Git repository or on a server -->
+
+**"there should have a consistent way of setting that up in mt3 and handle how each project name or database along with
+thei rkeys; it hsould also handle thing slik ebeads update that kind of things." (2027-01-01).** One form for all three
+places, with the name of the database, the beginning of a note's name and the key. Nothing in it is made for the owner's
+own setup. "can beads on its own already be its own thing after machines before voice and captures?": a group of its own
+with five pages. What mt3 may do and the traps of `bd` stand in `docs/internals/19_beads.md`. Expect `BEADS_GROUP` right
+after the group of machines, and passing tests:
+
+```bash
+grep -n -B1 'BEADS_GROUP,' apps/web/src/settingsWindow/registry.ts
+vp test run apps/server/src/beads/Beads.test.ts -t 'without a trace in Git'
+```
+
+<!-- list: Notes of agents | A session uses the notes of its group, else of its workspace, else of its project; when a group or workspace goes away, mt3 asks what becomes of its notes -->
+
+**"Group, then workspace, then project" and "Ask each time" (2027-01-01).** One function decides it for the server and
+the apps (`bookOfSession`). When a group or workspace with notes goes away, a dialog asks each time, with "Give to the
+projects" chosen; a setting can answer for good. Expect a passing test:
+
+```bash
+vp test run packages/shared/src/beadsBooks.test.ts
+```
+
+<!-- list: Notes of agents | Notes never go to a public Git repository -->
+
+**"No, notes stay private" (2027-01-01).** mt3 asks the host whether the repository is private, before it connects one
+and again before it sends. What it cannot ask counts as not private. Expect a passing test:
+
+```bash
+vp test run apps/server/src/beads/BeadsGit.test.ts -t 'not private'
+```
+
+<!-- list: Notes of agents | mt3 can install and run the server for notes, or use one that runs already; each project has a key of its own -->
+
+**"Both" (2027-01-01).** The server is Dolt in one fixed version, checked by its sum, on a machine the user picks. It is
+never reachable from the internet. Agents get the key of their own notes, never the main key. Expect passing tests (they
+need `bd` and `dolt` on the PATH, else they are skipped):
+
+```bash
+vp test run apps/server/src/beads/BeadsServers.test.ts
+```
+
+<!-- list: Notes of agents | Each session is told which notes are its own, how to read and write them, and when that changes -->
+
+**"so that the system prompt provides the necessary information tfor connecting to beads" (2027-01-01).** The text is the
+same for all providers and holds no key. A project with "No notes" has its agents told to keep none. Expect passing tests:
+
+```bash
+vp test run apps/server/src/beads/BeadsTold.test.ts
+```
+
+<!-- list: Notes of agents | A page "Status" fills itself: a tree of who started whom, what each works on, and who needs you, as a list or as a drawing -->
+
+**"how would we better enforce that our update board actually get updated from real agent works", "more like tree of
+threads where there is a top level node in charge of somoe high level thing", and "Both, with a switch" (2027-01-01).**
+No agent writes it: mt3 reads the sessions and their notes. The list opens first. It is offered for a session that
+started others and for a session group. Whether work goes on comes from the session, never from the note alone. The
+pages agents write by hand stay. Expect passing tests:
+
+```bash
+(cd apps/web && vp test run --project unit src/components/statusPage)
+vp test run apps/server/src/beads/BeadsWork.test.ts
+```
