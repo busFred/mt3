@@ -18,6 +18,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useSortable } from "@dnd-kit/sortable";
+import { useNavigate } from "@tanstack/react-router";
 import { CSS } from "@dnd-kit/utilities";
 import * as Schema from "effect/Schema";
 import { useLayoutEffect, useState } from "react";
@@ -35,6 +36,7 @@ import {
   CircleCheckIcon,
   EllipsisIcon,
   LayersIcon,
+  NotebookPenIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -49,6 +51,9 @@ import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
+import { useNotesInUse } from "../../settingsWindow/beads/GoneNotesChoice";
+import { notesOfPlace } from "../../settingsWindow/beads/notesOwners";
+import { settingsWindowLink } from "../../settingsWindow/link";
 import { ThreadGroupIcon } from "../ProjectFavicon";
 import { projectIconTintClassName } from "../../projectIconColors";
 import {
@@ -71,6 +76,8 @@ import {
   Menu,
   MenuItem,
   MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
   MenuSub,
@@ -86,6 +93,33 @@ import {
   SidebarShelfStrip,
   sidebarRowClassName,
 } from "./SidebarSectionLine";
+
+/** Where the group's agents write. Mounted only while the menu is open. */
+function GroupNotesMenu({ group }: { readonly group: ThreadGroup }) {
+  const navigate = useNavigate();
+  const owner = { kind: "group", id: group.id, name: group.name } as const;
+  const hasOwn = useNotesInUse(owner) !== null;
+  const open = () => void navigate(settingsWindowLink(notesOfPlace(owner)));
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        <NotebookPenIcon />
+        <T>Notes of this group</T>
+      </MenuSubTrigger>
+      <MenuSubPopup>
+        <MenuRadioGroup value={hasOwn ? "own" : "projects"}>
+          {/* Leaving notes of its own is a decision of its own, on their page. */}
+          <MenuRadioItem variant="tick" value="projects" onClick={hasOwn ? open : undefined}>
+            <T>Their projects' notes</T>
+          </MenuRadioItem>
+          <MenuRadioItem variant="tick" value="own" onClick={open}>
+            <T>Notes of its own</T>
+          </MenuRadioItem>
+        </MenuRadioGroup>
+      </MenuSubPopup>
+    </MenuSub>
+  );
+}
 
 type Thread = EnvironmentThreadShell;
 interface Outline {
@@ -718,6 +752,7 @@ export function SidebarThreadGroup(props: {
             <PencilIcon />
             <T>Edit group</T>
           </MenuItem>
+          <GroupNotesMenu group={group} />
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("dissolve")}>
             <UngroupIcon />
             <T>Ungroup threads</T>

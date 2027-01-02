@@ -44,3 +44,30 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
 
 Only folders mt3 knows are looked into: each project's, two levels below it, and `notes` in the T3 home. Looking
 further would read whole disks each time the page opens. Names of hidden and built folders are skipped.
+
+## Moving
+
+- **Agents call `bd` themselves, so only `bd` can stop them.** The file `MIGRATION-FREEZE` in `.beads` is its own
+  way: it refuses each write, says why, and goes on reading. Calls that were already at work are waited for with
+  `bd backup restore` on a folder that is not there: it wants the list alone, and is then refused because of the
+  file. So one call shows that nobody writes and that this version knows the file.
+- **`.beads` and its `metadata.json` are there at every moment of the switch.** Without them `bd` takes the next
+  list above, and a note would land there. So the contents are exchanged and never the folder.
+- **Agents write again only once the entry names the new place.** The app writes the entry after the machine is
+  done, and may be gone by then. Without the entry the old notes come back after two minutes.
+  `beads-moves.json` holds how far a move is, and a restart goes on from there.
+- **The same commit on both sides is the whole history**, as Dolt names a commit by everything before it. Entries
+  that Dolt keeps out of commits are in `bd export --all`, which is compared too.
+- `bd backup init` replaces the backup a list has. It is put back after the copy.
+- **Another machine still has the old list.** It goes aside there, and what that machine had not sent is brought
+  over once the new place is connected.
+
+## Notes of a gone group or workspace
+
+- A group ends without a word when its last session leaves. The page finds that out itself: once every machine
+  is on and none has a session of the group, its notes wait there for an answer.
+- **`bd` names the writer of an entry, not of a saved fact.** An entry has the session's name as it was then, so
+  earlier names count too. For a fact the sessions' own commands are searched for the `bd remember` with its text.
+  With two possible projects, or none, the note stays in the old notes.
+- A given entry gets a new name made of its old one, so giving again finds it. Its old name would not do: links
+  between entries with other first letters do not block (beads issue 8299).
