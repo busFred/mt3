@@ -300,6 +300,7 @@ import * as AgentFiles from "./agentFiles/AgentFiles.ts";
 import * as PluginUpdate from "./agentFiles/PluginUpdate.ts";
 import * as SkillSend from "./agentFiles/SkillSend.ts";
 import * as SkillSync from "./agentFiles/SkillSync.ts";
+import * as BeadsGroups from "./beads/BeadsGroups.ts";
 import * as BeadsOccasions from "./beads/BeadsOccasions.ts";
 import * as BeadsLayer from "./beads/layer.ts";
 import * as PrivateRepositories from "./beads/PrivateRepositories.ts";
@@ -1154,7 +1155,11 @@ const layerMakeRoutes = Layer.mergeAll(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
-  Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provide(
+    Layer.merge(RemoteDelegation.layer, BeadsGroups.layer).pipe(
+      Layer.provide(ProjectionStoreV2.layer),
+    ),
+  ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,

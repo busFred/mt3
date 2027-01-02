@@ -50,6 +50,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { refreshArchivedThreadsForEnvironment } from "~/lib/archivedThreadsState";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
@@ -6001,6 +6002,41 @@ it("opens an update page again when it changes on screen, keeping its marks, and
   );
   updates.publish([memory]);
   await expect.element(page.getByText("This page does not exist any more.")).toBeVisible();
+});
+
+it("keeps a group's Status page when the session that came first leaves the group or the list", async () => {
+  await page.viewport(1400, 900);
+  useChatPaneStore.setState({ layout: EMPTY_CHAT_PANE_LAYOUT, windows: [], pageColumns: {} });
+  const shop = { id: "Shop_1", name: "Shop launch" };
+  const [cart, checkout] = ["cart", "checkout"].map((name) => ({
+    ...threadWithHistory(name, 1),
+    group: shop,
+  }));
+  using _environment = installFakeEnvironment([cart!, checkout!], {
+    settings: { threadGroupsEnabled: true, figuresAndUpdatesEnabled: true },
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    layoutMode: "vscode",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await using _app = await openEditorWindow(`/${ENVIRONMENT_ID}/${checkout!.id}`);
+  await expect.element(page.getByText("Answer 0 for checkout.")).toBeVisible();
+  act(() => openCommandPalette());
+  await userEvent.click(page.getByText(`Open the status of "Shop launch"`), { timeout: 8000 });
+  const heading = page.getByRole("heading", { name: "Status of Shop launch" });
+  await expect.element(heading).toBeVisible();
+
+  const garden = { id: "garden", name: "Garden" };
+  act(() => replaceThreads([{ ...cart!, group: garden }, checkout!]));
+  const row = (name: string) => document.querySelector(`[data-sidebar-row$=":${name}"]`);
+  await vi.waitFor(() => expect(row("garden")).not.toBeNull());
+  await expect.element(heading).toBeVisible();
+  act(() => replaceThreads([checkout!]));
+  await vi.waitFor(() => expect(row("garden")).toBeNull());
+  await expect.element(heading).toBeVisible();
+  act(() => replaceThreads([]));
+  await expect.element(page.getByText("This group does not exist any more.")).toBeVisible();
 });
 
 it("refreshes the model lists from Settings: every agent of one machine, or one account on all", async () => {

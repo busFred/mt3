@@ -12,7 +12,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { useGT } from "gt-react";
-import { use, useEffect, useState, type ComponentProps } from "react";
+import { lazy, Suspense, use, useEffect, useState, type ComponentProps } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { ComposerHandleContext } from "../../composerHandleContext";
@@ -34,7 +34,7 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import type { TerminalContextSelection } from "../../lib/terminalContext";
-import { hasNoThread } from "../../listTabs";
+import { hasNoThread, isListTabs } from "../../listTabs";
 import {
   focusActivePanelTerminal,
   focusTerminal,
@@ -74,6 +74,8 @@ import { addTerminalContextToDraft, DetachedComposerDraftContext } from "./detac
 import { useMountedThreadChat, useOwnsThreadUpkeep } from "./threadToolHost";
 import { useTerminalLaunchContext, useUnsavedFileSurfaces } from "./threadSurfaceState";
 
+const StatusPage = lazy(() => import("../statusPage/StatusPage"));
+
 type SurfaceContentProps = ComponentProps<typeof RightPanelSurfaceContent>;
 
 const NO_EDITORS: ReadonlyArray<EditorId> = [];
@@ -111,6 +113,13 @@ export function ToolTabView({ threadRef, surfaceId, visible, focused }: ToolTabV
     surface.kind === "scheduled-task-list"
   ) {
     return <ListTab threadRef={threadRef} kind={surface.kind} focused={focused} />;
+  }
+  if (surface.kind === "update-page" && isListTabs(threadRef)) {
+    return (
+      <Suspense fallback={null}>
+        <StatusPage threadRef={threadRef} pageId={surface.pageId} visible={visible} />
+      </Suspense>
+    );
   }
   return (
     <ToolSurface threadRef={threadRef} surface={surface} visible={visible} focused={focused} />

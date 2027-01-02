@@ -1,9 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon, ListIcon, NetworkIcon, PanelRightCloseIcon } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
@@ -15,12 +18,13 @@ import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentAc
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
+import { environmentThreadShells } from "~/state/threads";
 import { textDirection } from "~/textDirection";
 import { paneWindowIdOf } from "~/threadPopoutStore";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { dateTimeFormatOf, formatDayAwareTimestamp } from "~/timestampFormat";
 import { useVscodeLayout } from "~/vscodeLayout";
-import { useFiguresAndUpdatesEnabled } from "../chat/figuresAndUpdatesEnabled";
+import { figuresAndUpdatesEnabledAtom } from "../chat/figuresAndUpdatesEnabled";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -33,11 +37,18 @@ import {
 import { StatusDrawing } from "./StatusDrawing";
 import { StatusList } from "./StatusList";
 import { StateDot, StatusProjectsContext, useStateName } from "./StatusParts";
-import { GROUP_STATUS_PAGE_ID } from "./statusPageId";
+import { groupOfPage, isGroupStatusPage } from "./statusPageId";
 import { STATUS_STATES, type StatusRoot, type StatusTree } from "./statusTree.logic";
 import { useStatusPageName } from "./useStatusPage";
 import { useStatusReading } from "./useStatusReading";
 import { useStatusTree } from "./useStatusTree";
+
+/** Whether one of these machines, by their ids in lines, has such pages switched on. */
+const hasPagesAtom = Atom.family((machines: string) =>
+  Atom.make((get) =>
+    (machines.split("\n") as EnvironmentId[]).some((id) => get(figuresAndUpdatesEnabledAtom(id))),
+  ).pipe(Atom.withLabel("web-status-page:enabled")),
+);
 
 const ViewKind = Schema.Literals(["list", "drawing"]);
 type ViewKind = typeof ViewKind.Type;
@@ -244,10 +255,16 @@ export default function StatusPage({
   const view = useOwnerWindow();
   const name = useStatusPageName();
   const layout = useVscodeLayout(useLayoutMode() === "vscode");
-  const isEnabled = useFiguresAndUpdatesEnabled(threadRef.environmentId);
   const shell = useQuietThreadShell(threadRef);
-  const isOfGroup = pageId === GROUP_STATUS_PAGE_ID;
-  const group = isOfGroup ? (shell?.group ?? null) : null;
+  const threads = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  const isOfGroup = isGroupStatusPage(pageId);
+  const group = isOfGroup ? groupOfPage(pageId, threads, shell?.group ?? null) : null;
+  const machines = isOfGroup
+    ? threads.flatMap((thread) =>
+        thread.group && thread.group.id === group?.id ? [thread.environmentId] : [],
+      )
+    : [threadRef.environmentId];
+  const isEnabled = useAtomValue(hasPagesAtom([...new Set(machines)].sort().join("\n")));
   const key = scopedThreadKey(threadRef);
   const title = group?.name ?? (shell?.title.trim() || gt`Session`);
   const root: StatusRoot | null = isOfGroup
@@ -307,14 +324,14 @@ export default function StatusPage({
           ) : null}
         </header>
       )}
-      {!isEnabled ? (
-        <PageNotice>{gt`Figures and updates are switched off in the settings of its machine.`}</PageNotice>
-      ) : root === null ? (
+      {root === null ? (
         <PageNotice>
           {isOfGroup
             ? gt`This group does not exist any more.`
             : gt`The session of this page is not here any more.`}
         </PageNotice>
+      ) : !isEnabled ? (
+        <PageNotice>{gt`Figures and updates are switched off in the settings of its machine.`}</PageNotice>
       ) : (
         <StatusOfRoot
           key={`${key}:${pageId}`}

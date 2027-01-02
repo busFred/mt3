@@ -26,7 +26,12 @@ import {
   showAnew,
   startUpdate,
 } from "../beads/bdUpdate";
-import { type UpdatePlan, updatePlan, type VersionsByMachine } from "../beads/bdUpdate.logic";
+import {
+  installPlan,
+  type UpdatePlan,
+  updatePlan,
+  type VersionsByMachine,
+} from "../beads/bdUpdate.logic";
 import { Named, Problem } from "../beads/parts";
 import { EverywhereRow } from "../everywhere/EverywhereRow";
 import { ButtonControl, SwitchControl, ValueText } from "../ui/controls";
@@ -65,13 +70,13 @@ export default function BeadsVersion() {
   const changes = plan.changesStorage || toChange.size > 0;
   const isBusy = run !== null || isLooking;
 
-  const start = async (change: Partial<UpdatePlan> = {}, only?: "books") => {
+  const start = async (wanted = plan, only?: "books") => {
     setProblems([]);
     setProblems(
       await startUpdate(
         {
           machines,
-          plan: { ...plan, ...change },
+          plan: wanted,
           versions,
           books,
           copy,
@@ -92,7 +97,7 @@ export default function BeadsVersion() {
   const install = async (machine: BeadsMachine) => {
     const wanted = version ?? (await look())?.version;
     if (wanted === undefined) return;
-    await start({ version: wanted, outdated: [machine], owned: [], changesStorage: false });
+    await start(installPlan(plan, machine, wanted));
   };
 
   return (
@@ -190,7 +195,7 @@ export default function BeadsVersion() {
             size="sm"
             variant="outline"
             disabled={isBusy}
-            onClick={() => void start({}, "books")}
+            onClick={() => void start(plan, "books")}
           >
             <T>Change these notes</T>
           </Button>

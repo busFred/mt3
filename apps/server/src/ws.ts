@@ -397,6 +397,7 @@ import * as PluginUpdate from "./agentFiles/PluginUpdate.ts";
 import * as SkillSend from "./agentFiles/SkillSend.ts";
 import * as SkillSync from "./agentFiles/SkillSync.ts";
 import * as Beads from "./beads/Beads.ts";
+import * as BeadsGroups from "./beads/BeadsGroups.ts";
 import * as BeadsBooks from "./beads/BeadsBooks.ts";
 import * as BeadsConflicts from "./beads/BeadsConflicts.ts";
 import * as BeadsGit from "./beads/BeadsGit.ts";
@@ -3572,6 +3573,7 @@ const layerWsRpc = (
         const beadsBooks = yield* BeadsBooks.BeadsBooks;
         const beadsConflicts = yield* BeadsConflicts.BeadsConflicts;
         const beadsGit = yield* BeadsGit.BeadsGit;
+        const beadsGroups = yield* BeadsGroups.BeadsGroups;
         const beadsMove = yield* BeadsMove.BeadsMove;
         const beadsServers = yield* BeadsServers.BeadsServers;
         const beadsTold = yield* BeadsTold.BeadsTold;
@@ -4569,7 +4571,7 @@ const layerWsRpc = (
           [WS_METHODS.skillSyncPack]: (input) => skillSync.pack(input),
           [WS_METHODS.skillSyncState]: (input) => skillSync.state(input),
           [WS_METHODS.skillSyncApply]: (input) => skillSync.apply(input),
-          [WS_METHODS.beadsSubscribe]: () => beads.overview,
+          [WS_METHODS.beadsSubscribe]: () => beadsGroups.overview,
           [WS_METHODS.beadsConflicts]: ({ bookId }) =>
             beads.withBook(bookId, (book, folder) => beadsConflicts.list(book, folder)),
           [WS_METHODS.beadsGoneNotes]: ({ bookId }) =>
@@ -5592,6 +5594,7 @@ export const layer = Layer.unwrap(
     const settingsSecretCopy = yield* PeerSettingsSecretCopy.PeerSettingsSecretCopy;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const appInvites = yield* AppInvites.AppInvites;
+    const beadsGroups = yield* BeadsGroups.BeadsGroups;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5639,7 +5642,12 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
+                  Layer.succeed(BeadsGroups.BeadsGroups, beadsGroups),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(
                 Layer.merge(

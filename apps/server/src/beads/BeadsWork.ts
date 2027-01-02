@@ -132,11 +132,6 @@ export const makeWatch = Effect.fn("BeadsWork.makeWatch")(function* (sources: So
     const used = new Map(
       found.flatMap((book) => (book === null ? [] : [[book.id, book] as const])),
     );
-    const questions = new Map<ThreadId, string>();
-    for (const threadId of input.asking) {
-      const text = yield* sources.questionOf(threadId).pipe(Effect.orElseSucceed(() => null));
-      if (text !== null) questions.set(threadId, shortened(text));
-    }
     /** Runs that changed a file: they stay so. */
     const changing = new Set<RunId>();
 
@@ -179,6 +174,12 @@ export const makeWatch = Effect.fn("BeadsWork.makeWatch")(function* (sources: So
         }
       }
       const work = [...read.values()].flatMap((entries) => entries ?? []);
+      const questions = new Map<ThreadId, string>();
+      // Each time: a session can ask another question without anything else changing.
+      for (const threadId of input.asking) {
+        const text = yield* sources.questionOf(threadId).pipe(Effect.orElseSucceed(() => null));
+        if (text !== null) questions.set(threadId, shortened(text));
+      }
       const without = new Set(readable.size > 0 ? yield* findWithoutNote(work, readable) : []);
       const sessions = [...new Set([...questions.keys(), ...without])].map((threadId) => ({
         threadId,

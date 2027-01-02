@@ -52,7 +52,7 @@ export interface BeadsMachine {
 }
 
 /** The user's own machines, also those that are off. */
-const beadsMachinesAtom = Atom.make((get): ReadonlyArray<BeadsMachine> =>
+export const beadsMachinesAtom = Atom.make((get): ReadonlyArray<BeadsMachine> =>
   get(everywhereMachinesAtom).map(({ id, label, settings }) => {
     if (settings === null) return { id, label, state: "off", overview: null };
     const config = get(serverEnvironment.configValueAtom(id));

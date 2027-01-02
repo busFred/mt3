@@ -31,6 +31,8 @@ export const BeadsDatabaseName = Schema.String.check(
 /** What a note's name begins with, such as `shop` in `shop-a3f2`. */
 export const BeadsPrefix = BeadsDatabaseName;
 
+const OwnerId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,64}$/));
+
 export const BeadsOwner = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("project"),
@@ -44,7 +46,7 @@ export const BeadsOwner = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literals(["workspace", "group"]),
-    id: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,64}$/)),
+    id: OwnerId,
     name: Name,
   }),
 ]);
@@ -197,6 +199,8 @@ export const BeadsProgram = Schema.Struct({
 });
 export type BeadsProgram = typeof BeadsProgram.Type;
 
+const BeadsGroup = Schema.Struct({ id: OwnerId, name: Name });
+
 /** Sent anew when one of these changes here. */
 export const BeadsOverview = Schema.Struct({
   /** Null without `bd`; then nothing could be read either. */
@@ -204,6 +208,12 @@ export const BeadsOverview = Schema.Struct({
   books: Schema.Array(BeadsBookHere),
   found: Schema.Array(BeadsFoundList),
   old: Schema.Array(BeadsOldNotes),
+  /**
+   * The session groups that a session of this machine is in, archived and settled ones too, which the
+   * app's own list lacks. Unset from older servers and while it cannot be read: then nobody may
+   * conclude that a group is gone.
+   */
+  groups: Schema.optionalKey(Schema.Array(BeadsGroup)),
 });
 export type BeadsOverview = typeof BeadsOverview.Type;
 

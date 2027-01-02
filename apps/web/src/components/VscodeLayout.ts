@@ -45,6 +45,7 @@ export {
   openInPane,
   openListTab,
   openMachineTerminal,
+  openOwnPage,
   openUpdatePage,
   openUpdatePageInChat,
   closeUpdatePageInChats,
