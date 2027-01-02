@@ -2225,6 +2225,11 @@ it("opens a session's files from its title bar, here or in another program, and 
   await expect.element(load).toHaveAccessibleDescription(/CPU: 90%.*Memory: .*Disk: Unavailable/);
   await userEvent.keyboard("{Escape}");
   await expect.element(load).not.toHaveAccessibleDescription(/CPU/);
+  // The pointer still rests there, and nothing is read until it asks again.
+  expect(readLoad).toHaveBeenCalledOnce();
+  const enter = { bubbles: true, relatedTarget: document.body };
+  await act(() => void load.element().dispatchEvent(new PointerEvent("pointerover", enter)));
+  await vi.waitFor(() => expect(readLoad).toHaveBeenCalledTimes(2));
 });
 
 it("opens files beside a chat that has no message yet", async () => {
