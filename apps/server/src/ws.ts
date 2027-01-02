@@ -4612,7 +4612,9 @@ const layerWsRpc = (
           [WS_METHODS.beadsChangeServer]: (input) => beadsServers.change(input),
           [WS_METHODS.beadsRemoveServer]: ({ serverId }) => beadsServers.remove(serverId),
           [WS_METHODS.beadsReplaceKey]: ({ bookId }) =>
-            beadsBooks.get(bookId).pipe(Effect.flatMap(beadsServers.replaceKey)),
+            beadsBooks
+              .get(bookId)
+              .pipe(Effect.flatMap(beadsServers.replaceKey), beadsBooks.alone(bookId)),
           [WS_METHODS.beadsGiveKey]: ({ bookId, machine }) =>
             beadsBooks
               .get(bookId)
