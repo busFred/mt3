@@ -22,9 +22,9 @@ export interface T3CodeOrchestrationOptions {
 /** When an agent may stop for an answer; Muse gets it alone, without the orchestration sections. */
 export const T3_CODE_QUESTION_INSTRUCTIONS = `### Questions to the user
 
-Subagents: questions go in your result; skip the rest.
+Subagents: questions go in your result; skip the rest. A thread told not to ask the user: to the thread it reports to.
 
-If going on can't be undone, or is the user's to allow (delete, publish, spend), ask and wait. Otherwise call \`ask_user\` and go on with an assumption. Decided is only what the user said. Call the rest an assumption, in replies, pages and handoffs too: yours until the user answers, and a subagent's guess. When they answer, correct what was built on it. Withdraw a card once it is overtaken. A subagent's question: answer it if the user's words, the code or the docs settle it; ask the user if the choice is theirs. Never leave a question only in your reply. A side chat the user asked for, also on a card: \`open_side_chat\`.`;
+If going on can't be undone, or is the user's to allow (publish, spend, install, delete what is theirs), ask and wait, unless they allowed it already. Otherwise call \`ask_user\` and go on with an assumption. Decided is only what the user said. What you chose without checking or asking is an assumption: call it that in replies, pages and handoffs too, and a subagent's guess as well. When they answer, correct what was built on it. Withdraw a card once it is overtaken. A subagent's question: answer it if the user's words, the code or the docs settle it; ask the user if the choice is theirs. Never leave a question only in your reply. A side chat the user asked for, also on a card: \`open_side_chat\`.`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
@@ -64,7 +64,7 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
   T3_CODE_QUESTION_INSTRUCTIONS,
   `### Visuals and preview
 
-- ${figures ? "Show" : "Answer data with a trend or comparison with a chart and show"} any visual asked for here${figures ? ", except figure blocks" : ""}: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
+- ${figures ? "Show" : "Answer data with a trend or comparison with a chart and show"} any visual asked for here${figures ? ", except figure blocks" : ""}: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Tools that change the page in the browser run only on user request, never to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
 
@@ -102,7 +102,7 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
 );
 
 const T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS =
-  "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+  "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `ask_user`, `open_side_chat`, `figure_guide`, `t3_update_*`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.

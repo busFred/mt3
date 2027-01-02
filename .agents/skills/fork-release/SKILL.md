@@ -65,7 +65,7 @@ git push origin <commit>:refs/heads/build/fork-release   # fast-forward only
 gh workflow enable release.yml -R busFred/mt3
 gh workflow enable release-desktop.yml -R busFred/mt3
 git tag <tag> <commit> && git push origin refs/tags/<tag>
-gh run list -R busFred/mt3 --workflow release.yml --limit 1   # watch this run
+gh run list -R busFred/mt3 --workflow release.yml --branch <tag> --commit <commit>   # the run to watch
 ```
 
 Use the file names: `gh` cannot find a disabled workflow by its display name.
@@ -75,7 +75,7 @@ Watch the run with a background `until` loop on `gh run view <id> --json status,
 
 **A run that fails before publishing**, in this order:
 
-1. `gh run cancel <id>`, then `gh release view <tag>`. If a release exists, stop: overwriting a
+1. `gh run cancel <id>` (only the run of this tag), then `gh release view <tag>`. If a release exists, stop: overwriting a
    published release is emergency-only, see `fork-sync-policy`.
 2. If only a step at GitHub failed (such as an HTTP 500 while creating the release), keep the tag,
    run `gh run rerun <id> --failed`, and skip step 3.

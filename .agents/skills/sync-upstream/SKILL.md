@@ -8,10 +8,10 @@ description: Move the busFred/mt3 fork onto a new upstream T3 Code release, from
 Notes stand in the list in `.beads` of the owner's main checkout; run `bd` there, never `bd init`.
 First read `bd recall fork-sync-policy`,
 `bd recall release-timing` and the note of the newest release, which
-`bd memories release-` finds. Where they disagree with this file, this file wins.
+`bd memories release-` finds. Where they disagree with this file, the owner's newest decision counts; correct the other place.
 
 Invoking this skill approves the local work only. Pushing, tagging and publishing wait for the
-owner's yes in step 8. Write to the owner in short, plain sentences.
+owner's yes in step 8, except the extension's release on GitHub. Write to the owner in short, plain sentences.
 
 ## 1. Find the version
 
@@ -21,7 +21,8 @@ owner's yes in step 8. Write to the owner in short, plain sentences.
    `git fetch --no-tags https://github.com/pingdotgg/t3code +refs/tags/vX:refs/tmp/upstream-vX`
 3. `git fetch origin`. OLD is `origin/release`, the previous upstream release. NEW is
    `refs/tmp/upstream-vX`. If they are the same commit, say the fork is already on it and stop.
-4. FORK is the tip of `fork-dev`. Stop if it has uncommitted or unpushed work.
+4. FORK is the tip of `fork-dev`. Stop if it has uncommitted or unpushed work. Write down the
+   commits of `origin/fork-dev` and `origin/build/fork-release`: step 8 replaces only these.
 5. Tell the owner the size: upstream commits, fork commits
    (`git log --oneline --no-merges OLD..FORK`), and how many files both sides changed.
 
@@ -31,7 +32,7 @@ One question round, then work without interrupting:
 
 - Which new upstream features should the VS Code extension get? Show the release's features as a
   table: already there, worth adding, or does not apply. Check the extension's source for each.
-- Whatever the `delegate` skill still needs to know.
+- Whether this thread orchestrates the sync, if nobody has said so yet.
 
 Do not ask about publishing here. Later, interrupt only for a visible design change or something
 hard to undo.
@@ -51,7 +52,8 @@ Never rebase from a local `vX` tag. It can be a fork commit, and fork commits th
 - Otherwise keep the fork's behaviour inside upstream's new structure.
 - Upstream changed a file the fork deleted (a web or desktop translation catalog, or the skills
   `contribution-triage`, `launch-video` and `record-feature-clip`): delete it again.
-- `AGENTS.md`: ours is always the base, so keep ours on a conflict. Then read
+- `AGENTS.md`: the file of the FORK commit is always the base, so take that one on a conflict
+  (`git checkout FORK -- AGENTS.md`; in a rebase `--ours` is upstream's side). Then read
   `git diff OLD NEW -- AGENTS.md` and take over only what affects this fork: changed commands, new
   safety rules, moved or renamed files. Write it in our file's short style. Skip phone apps,
   translations, nightly, pull request rules and upstream's own text. Check that every document our
@@ -105,9 +107,10 @@ a mockup made from the real app and the owner's OK before it is built.
 3. On no, stop here. Leave the reviewed branch in place and say where it is.
 4. On yes, keep the old tip with `git update-ref refs/backup/fork-dev-before-X FORK`, then push:
    - `main` and `release`: fast-forward to NEW.
-   - `fork-dev` and `build/fork-release`: `--force-with-lease=<branch>:<its current commit>`.
+   - `fork-dev` and `build/fork-release`: `--force-with-lease=<branch>:<the commit from step 1>`.
+     Refused: somebody pushed since. Bring that work over first, never take the new commit as lease.
 5. Follow the `fork-release` skill for the tag, the release and the extension.
-6. Move the local `fork-dev` to the new history, run `vp i`, delete `refs/tmp/*` and the worktrees
-   you made, and save what this sync taught with `bd remember "<fact>" --key <name>`.
+6. Move the local `fork-dev` to the new history, run `vp i`, delete the `refs/tmp` entries and
+   the worktrees you made, and save what this sync taught with `bd remember "<fact>" --key <name>`.
 
 Install nothing on the owner's machines unless asked.
