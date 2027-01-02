@@ -277,8 +277,9 @@ export const replaceProgram = Effect.fn("beads.replaceProgram")(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const platform = yield* HostProcess.Platform;
-    const next = `${target}.new`;
-    const old = `${target}.old`;
+    // Not `.old`, as somebody may have kept one there by hand.
+    const next = `${target}.mt3-new`;
+    const old = `${target}.mt3-old`;
     yield* fs.makeDirectory(path.dirname(target), { recursive: true });
     const hasOld = yield* fs.exists(target);
     // Windows keeps one that still ran after the last update.
@@ -298,8 +299,7 @@ export const replaceProgram = Effect.fn("beads.replaceProgram")(
         Effect.orElseSucceed(() => null),
       );
       if (answer?.version === version) return;
-      yield* fs.remove(target, { force: true }).pipe(Effect.ignore);
-      if (hasOld) yield* fs.rename(old, target);
+      yield* hasOld ? fs.rename(old, target) : fs.remove(target, { force: true });
       return yield* fail("The new bd did not answer, so the old one is back in its place.");
     }).pipe(
       Effect.ensuring(fs.remove(next, { force: true }).pipe(Effect.ignore)),
