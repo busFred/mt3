@@ -268,6 +268,11 @@ export function ReopenClosedViewShortcut() {
       const { kind } = restore.surface;
       if (kind === "pull-request-list" || kind === "issue-list" || kind === "scheduled-task-list") {
         await loadedVscodeLayout()?.openListTab({ kind });
+      } else if (kind === "update-page") {
+        loadedVscodeLayout()?.openOwnPage({
+          id: restore.surface.pageId,
+          name: restore.surface.name,
+        });
       }
       useClosedViewStore.getState().remove(restore.id);
       return;

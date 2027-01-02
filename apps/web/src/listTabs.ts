@@ -21,7 +21,8 @@ export type ListTabKind = keyof ListTabSearches;
 const LIST_TABS = EnvironmentId.make("list-tabs");
 
 /**
- * Whose the tabs with every pull request, every issue and every scheduled task are: no chat's, and no machine's. The main
+ * Whose the tabs with every pull request, every issue and every scheduled task are, and with the
+ * Status page of a group: no chat's, and no machine's. The main
  * window and each workspace have their own, so opening one never takes it from another window.
  */
 export const listTabsRef = (workspaceId: string | null): ScopedThreadRef =>

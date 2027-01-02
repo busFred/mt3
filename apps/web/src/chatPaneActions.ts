@@ -566,6 +566,16 @@ interface OpenedPage {
   readonly name: string | undefined;
 }
 
+/** Opens a page that belongs to no session, as the one of a group, in a tab like those of lists. */
+export const openOwnPage = (page: OpenedPage, windowId = paneWindowInUse()) =>
+  openUpdatePage(
+    listTabsRef(paneWindowSpace(currentPaneLayouts(), windowId)),
+    page,
+    "kept",
+    windowId,
+    "tab",
+  );
+
 /** How a click opens an update page: as a preview, to stay, or in a group beside the one in use. */
 export type UpdatePageOpenMode = FileTabMode | "side";
 
@@ -901,8 +911,9 @@ export function columnChatOf(tab: PaneTab): ScopedThreadRef | null {
     const parent = sideChatParent(tab);
     return parent && !isChatGone(parent) ? parent.threadRef : null;
   }
+  if (hasNoThread(tab.threadRef)) return null;
   if (tab.surfaceId.startsWith(updatePageSurfaceId(""))) return tab.threadRef;
-  const surface = hasNoThread(tab.threadRef) ? null : readToolSurface(tab);
+  const surface = readToolSurface(tab);
   if (surface === null || !opensBesideChat(surface)) return null;
   const { chat, threadRef } = chatForTools(tab.threadRef, paneWindowInUse());
   return isChatGone(chat) ? null : threadRef;
@@ -1068,7 +1079,7 @@ export function frontUpdatePage(windowId: number) {
       : column?.pages.filter(isPageTab).find(({ id }) => id === column.shownId);
     return page ? { threadRef: tab.threadRef, pageId: page.id } : null;
   }
-  const surface = tab?.kind === "tool" ? readToolSurface(tab) : null;
+  const surface = tab?.kind === "tool" && !hasNoChat(tab) ? readToolSurface(tab) : null;
   return tab?.kind === "tool" && surface?.kind === "update-page"
     ? { threadRef: tab.threadRef, pageId: surface.pageId }
     : null;

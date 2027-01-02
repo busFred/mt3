@@ -18,7 +18,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { readLocalApi } from "~/localApi";
 import { archivesUpdatesAtom } from "~/state/sessionUpdates";
 import { paneWindowIdOf, threadPopoutsSupported } from "~/threadPopoutStore";
-import { GROUP_STATUS_PAGE_ID } from "../statusPage/statusPageId";
+import { isGroupStatusPage } from "../statusPage/statusPageId";
 import { useUpdatePageActions } from "./useUpdatePageActions";
 
 type UpdatePageMenuId =
@@ -88,7 +88,7 @@ export function useUpdatePageMenu(threadRef: ScopedThreadRef) {
     const blocked = !actions.canChange;
     const items: ReadonlyArray<ContextMenuItem<UpdatePageMenuId>> = [
       // A group has no chat of its own.
-      ...(place === "column" || page.id === GROUP_STATUS_PAGE_ID
+      ...(place === "column" || isGroupStatusPage(page.id)
         ? []
         : [{ id: "chat" as const, label: gt`Open with session` }]),
       ...(place === "tab" ? [] : [{ id: "tab" as const, label: gt`Open in new tab` }]),
