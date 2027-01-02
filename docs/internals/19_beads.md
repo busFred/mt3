@@ -9,6 +9,7 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
 - **mt3 has no second truth about notes.** Counts, conflicts and versions are read from `bd` each time. What
   mt3 keeps is the book's entry in `everywhere` and, on each machine, `beads-folders.json` with the folder.
 - **A session writes to one book**: its group's, else its workspace's, else its project's (`bookOfSession`).
+  The one exception are the user's decisions about the whole project, see "What agents are told".
   Servers and apps must take the same one, so both call that function and never look a book up themselves.
   Of several workspaces, one the session was added to itself comes first, then the lower id.
 - **A book's id is made of its owner.** Two computers that set up notes for one project while apart mean the
@@ -233,6 +234,8 @@ it shows as a new file once an agent ran `bd`, as it did before mt3. mt3 leaves 
 - **Who keeps no notes pays nothing**: no text and no tool, unless there is `bd` on the machine or a book anywhere.
   A project with a list mt3 does not use is told nothing either. One the user declined always is: an agent with
   rules of its own would otherwise keep notes elsewhere.
+- **A session of a group or workspace may write one thing to its project's notes**: what the user decided for the
+  whole project. Else the other sessions of the project would not learn of it. So after its turns both books are sent.
 - **`bd -C <folder>` is the one call that always lands in the book**: it wins over `BEADS_DIR` of the shell and over
   a project's own `.beads`, also in a worktree. But in a folder without a list it takes the next one above, so the
   text names a folder only after `readList` found the list there.

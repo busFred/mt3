@@ -26,6 +26,7 @@ const book = (id: string, send: BeadsSend, isInGit = true): BookRecord => {
 };
 const books = {
   turn: book("turn", "turn"),
+  project: book("project", "turn"),
   clock: book("clock", "tenMinutes"),
   hand: book("hand", "hand"),
   local: book("local", "turn", false),
@@ -44,7 +45,8 @@ it.effect("sends a book when its setting says, and only one in a repository", ()
       ofThread: (threadId) =>
         Effect.sync(() => {
           asked.push(threadId);
-          return all.find(({ database }) => database === threadId) ?? null;
+          const own = all.filter(({ database }) => database === threadId);
+          return threadId === books.turn.database ? [...own, books.project, books.clock] : own;
         }),
       send: ({ database }, begin) => Effect.andThen(begin, Queue.offer(sent, database)),
     });
@@ -68,7 +70,9 @@ it.effect("sends a book when its setting says, and only one in a repository", ()
     assert.deepStrictEqual(asked, []);
     known = all;
     for (const one of [books.local, books.hand, books.clock, books.turn]) yield* endTurn(one);
+    // What the session wrote to its project's notes goes out too.
     assert.strictEqual(yield* Queue.take(sent), "turn");
+    assert.strictEqual(yield* Queue.take(sent), "project");
     yield* TestClock.adjust("9 minutes");
     assert.strictEqual(yield* Queue.size(sent), 0);
     yield* TestClock.adjust("1 minute");

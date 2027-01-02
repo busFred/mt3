@@ -328,18 +328,25 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsTold", (it) =>
           assert.include(missing, "cannot reach them");
           assert.notInclude(missing, "-C");
 
-          // Once mt3 knows the project's own list, the session may read there, and only that.
+          // Once mt3 knows the project's own list, the session may read there, and write the user's
+          // decisions about the whole project.
           yield* books.keepFolder(beadsBookId(group), notesFolder);
           yield* books.keepFolder(beadsBookId(owner), world.at("garden"));
           yield* change((entries, now) =>
             noteBook(entries, { owner, database: "garden", prefix: "garden", place }, now),
           );
-          const [, projectCall] =
-            /only read them, as `(.+?) <command>`/.exec(yield* tell(told, next)) ?? [];
+          const changed = yield* tell(told, next);
+          const [, projectCall] = /read them as `(.+?) <command>`/.exec(changed) ?? [];
+          const [, decide] = /whole project: `(.+?) "<decision>"`/.exec(changed) ?? [];
           assert.isDefined(projectCall);
+          assert.isDefined(decide);
           const own = yield* world.shell(session, world.at(), `${projectCall} create "Not here"`);
           assert.notStrictEqual(Number(own.code), 0);
           assert.include(yield* world.run(world.at(), `${projectCall} list`), "No issues found");
+          const wrote = yield* world.shell(session, world.at(), `${decide} "No peat anywhere"`);
+          assert.strictEqual(Number(wrote.code), 0);
+          assert.include(yield* world.run(world.at(), `${projectCall} memories peat`), "No peat");
+          assert.notInclude(yield* world.run(world.at(), `${call} memories peat`), "No peat");
         }).pipe(Effect.provide(world.layer));
       }).pipe(Effect.scoped),
   );

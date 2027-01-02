@@ -17,7 +17,8 @@ import * as BeadsGit from "./BeadsGit.ts";
 interface Occasions {
   readonly machineId: EnvironmentId;
   readonly books: Effect.Effect<ReadonlyArray<BookRecord>, BeadsError>;
-  readonly ofThread: (threadId: ThreadId) => Effect.Effect<BookRecord | null, BeadsError>;
+  /** All a session may have written to: its own, and that of its project. */
+  readonly ofThread: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<BookRecord>, BeadsError>;
   /** Waits until nobody else does something with the book, and runs `begin` then. */
   readonly send: (
     book: BookRecord,
@@ -62,14 +63,18 @@ export const watch = Effect.fn("BeadsOccasions.watch")(function* ({
   yield* turns.pipe(
     Stream.runForEach(({ threadId }) =>
       books.pipe(
-        // The session's book is read from the database, after every turn of everybody.
+        // A session's books are read from the database, after every turn of everybody.
         Effect.flatMap((all) =>
           threadId !== null && all.some((book) => isSentBy(book, "turn"))
             ? ofThread(threadId)
-            : Effect.succeed(null),
+            : Effect.succeed([]),
         ),
-        Effect.flatMap((book) =>
-          book !== null && isSentBy(book, "turn") ? queue(book) : Effect.void,
+        Effect.flatMap((found) =>
+          Effect.forEach(
+            found.filter((book) => isSentBy(book, "turn")),
+            queue,
+            { discard: true },
+          ),
         ),
         Effect.catch(({ message }) => Effect.logDebug("no notes for a turn", { message })),
       ),
@@ -98,7 +103,10 @@ export const layer = Layer.effectDiscard(
     yield* watch({
       machineId: yield* books.machineId,
       books: books.all,
-      ofThread: books.ofThread,
+      ofThread: (threadId) =>
+        Effect.all([books.ofThread(threadId), books.ofProject(threadId)]).pipe(
+          Effect.map((found) => found.filter((book) => book !== null)),
+        ),
       send: ({ id }, begin) =>
         beads.withBook(id, (book, folder) =>
           Effect.andThen(begin, git.sync(book, folder, BeadsGit.quiet)),

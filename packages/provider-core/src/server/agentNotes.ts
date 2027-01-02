@@ -14,7 +14,10 @@ export interface AgentNotesBook {
       }
     /** Why this machine cannot reach it. */
     | { readonly missing: "elsewhere" | "notSetUp" | "noProgram" };
-  /** As `call`, for the notes of the project, which a session of a group or workspace only reads. */
+  /**
+   * As `call`, for the notes of the project: a session of a group or workspace reads them, and writes
+   * only what the user decided for the whole project.
+   */
   readonly projectCall?: string;
 }
 
@@ -61,13 +64,14 @@ function bookLines(
       `${otherRules} this, and do not change it.`,
     ];
   }
-  const call = actor === undefined ? reach.call : `${reach.call} --actor ${actor}`;
+  const signed = (one: string) => (actor === undefined ? one : `${one} --actor ${actor}`);
+  const call = signed(reach.call);
   return [
     `${notes} and shared with its other sessions.`,
     `- Call these only as \`${call} <command>\`, from any folder. To read them: \`show <id>\`, \`memories [word]\`, \`list\`. Open work you leave: \`create "<title>" -d "<text>"\`. Lasting facts: \`remember "<fact>"\`.`,
     '- Before you work on a note: `update <id> --claim`. Done: `close <id>`. Refused: say why and leave it, unless its holder gave you this task: then do it and report back. Never close or unclaim the note of whoever gave you your task. You stop before yours is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
     `- ${actor === undefined ? "`BEADS_ACTOR` holds your name there" : "`--actor` is your name there"}: this session's thread id.`,
-    `- Notes of other projects: only when the user asks.${projectCall === undefined ? "" : ` Those of your own project: only read them, as \`${projectCall} --readonly <command>\`.`}`,
+    `- Notes of other projects: only when the user asks.${projectCall === undefined ? "" : ` Those of your own project: read them as \`${projectCall} --readonly <command>\`. Write there only what the user decided for the whole project: \`${signed(projectCall)} remember "<decision>"\`.`}`,
     "- Never run `bd init`, `bd prime`, `bd sync`, `bd reclaim` or any `bd dolt`, such as push or pull, and never use `--force`. T3 Code sets notes up, sends and fetches them, and a claim that has expired can still be in use.",
     "- `bd` fails: ask `t3_notes_read`, and say what is wrong. Keep no notes elsewhere.",
     `- ${otherRules} these. Which notes, how to call \`bd\` and what never to run stay as said here.`,

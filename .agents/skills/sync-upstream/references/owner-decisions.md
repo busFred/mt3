@@ -2738,6 +2738,15 @@ same for all providers and holds no key. A project with "No notes" has its agent
 vp test run apps/server/src/beads/BeadsTold.test.ts
 ```
 
+<!-- list: Notes of agents | A session of a group or workspace reads its project's notes too, and writes there only what you decided for the whole project -->
+
+**"Yes, only those" (2027-01-02),** to "May a session in a group or workspace write your decisions about the whole project
+into the project's notes?". Everything else stays in the notes of the group or workspace. Expect passing tests:
+
+```bash
+vp test run apps/server/src/beads/BeadsTold.test.ts apps/server/src/beads/BeadsOccasions.test.ts
+```
+
 <!-- list: Notes of agents | A page "Status" fills itself: a tree of who started whom, what each works on, and who needs you, as a list or as a drawing -->
 
 **"how would we better enforce that our update board actually get updated from real agent works", "more like tree of
