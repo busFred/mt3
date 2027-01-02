@@ -100,6 +100,12 @@ export function MoveScreen({
           setStep(null);
           return setProblem(`${other.label}: ${atomCommandFailureMessage(sent, m)}`);
         }
+        if (sent.value.conflicts > 0) {
+          setStep(null);
+          return setProblem(
+            gt`${{ machine: other.label }} and another machine changed the same note, so it sent nothing. Choose one on the page of these notes first.`,
+          );
+        }
       }
     }
     const result = await move({
@@ -195,74 +201,78 @@ export function MoveScreen({
           </>
         )}
       </Section>
-      <Section title={<T>What happens</T>}>
-        <Row
-          name={gt`1. Agents stop writing notes`}
-          help={gt`A note they write meanwhile is refused, and they are told to try again.`}
-          control={<ValueText>{gt`they can read them all the time`}</ValueText>}
-        />
-        <Row
-          name={
-            counts
-              ? gt`2. All ${{ notes: notesText(gt, counts) }} are copied`
-              : gt`2. All notes are copied`
-          }
-          control={<ValueText>{gt`with their history`}</ValueText>}
-        />
-        <Row
-          name={gt`3. Every note is compared`}
-          control={<ValueText>{gt`one differs: nothing changes`}</ValueText>}
-        />
-        <Row
-          name={gt`4. Agents go on in the new place`}
-          control={
-            kind === "machine" ? undefined : (
-              <ValueText>
-                {gt`${plural(
-                  { count },
-                  { one: part`${{ count }} machine`, other: part`${{ count }} machines` },
-                )}`}
-              </ValueText>
-            )
-          }
-        />
-        {from !== "git"
-          ? null
-          : silent.map(({ machine }) => (
-              <Row
-                key={machine.id}
-                name={gt`${{ machine: machine.label }} cannot be asked now`}
-                control={
+      {isNoWay ? null : (
+        <>
+          <Section title={<T>What happens</T>}>
+            <Row
+              name={gt`1. Agents stop writing notes`}
+              help={gt`A note they write meanwhile is refused, and they are told to try again.`}
+              control={<ValueText>{gt`they can read them all the time`}</ValueText>}
+            />
+            <Row
+              name={
+                counts
+                  ? gt`2. All ${{ notes: notesText(gt, counts) }} are copied`
+                  : gt`2. All notes are copied`
+              }
+              control={<ValueText>{gt`with their history`}</ValueText>}
+            />
+            <Row
+              name={gt`3. Every note is compared`}
+              control={<ValueText>{gt`one differs: nothing changes`}</ValueText>}
+            />
+            <Row
+              name={gt`4. Agents go on in the new place`}
+              control={
+                kind === "machine" ? undefined : (
                   <ValueText>
-                    {kind === "machine"
-                      ? gt`what it has not sent stays there, only to read`
-                      : gt`what it has not sent follows when it is back`}
+                    {gt`${plural(
+                      { count },
+                      { one: part`${{ count }} machine`, other: part`${{ count }} machines` },
+                    )}`}
                   </ValueText>
-                }
-              />
-            ))}
-      </Section>
-      <Section title={<T>Afterwards</T>}>
-        <Row
-          name={gt`Old notes on ${{ place }}`}
-          help={from === "git" ? gt`The repository itself stays.` : undefined}
-          control={
-            from === "server" ? (
-              <ValueText>{gt`stay there, nobody writes there`}</ValueText>
-            ) : (
-              <SelectControl
-                value={old}
-                options={[
-                  { value: "keep", label: gt`Keep, nobody writes there` },
-                  { value: "delete", label: gt`Delete once all is compared` },
-                ]}
-                onChange={setOld}
-                className="w-61 max-w-none"
-              />
-            )
-          }
-        />
-      </Section>
+                )
+              }
+            />
+            {from !== "git"
+              ? null
+              : silent.map(({ machine }) => (
+                  <Row
+                    key={machine.id}
+                    name={gt`${{ machine: machine.label }} cannot be asked now`}
+                    control={
+                      <ValueText>
+                        {kind === "machine"
+                          ? gt`what it has not sent stays there, only to read`
+                          : gt`what it has not sent follows when it is back`}
+                      </ValueText>
+                    }
+                  />
+                ))}
+          </Section>
+          <Section title={<T>Afterwards</T>}>
+            <Row
+              name={gt`Old notes on ${{ place }}`}
+              help={from === "git" ? gt`The repository itself stays.` : undefined}
+              control={
+                from === "server" ? (
+                  <ValueText>{gt`stay there, nobody writes there`}</ValueText>
+                ) : (
+                  <SelectControl
+                    value={old}
+                    options={[
+                      { value: "keep", label: gt`Keep, nobody writes there` },
+                      { value: "delete", label: gt`Delete once all is compared` },
+                    ]}
+                    onChange={setOld}
+                    className="w-61 max-w-none"
+                  />
+                )
+              }
+            />
+          </Section>
+        </>
+      )}
       <Problem>{step === null ? (problem ?? missing) : `${m(STEP_TEXTS[step])}…`}</Problem>
     </SubScreen>
   );
