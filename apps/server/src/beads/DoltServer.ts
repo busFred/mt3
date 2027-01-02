@@ -483,11 +483,8 @@ system_variables:
     ),
     copies: Effect.gen(function* () {
       const bytes = yield* bytesOf(copiesFolder);
-      return {
-        every: (yield* settings)?.copies ?? "none",
-        folder: bytes > 0 ? copiesFolder : null,
-        bytes,
-      };
+      const every = (yield* settings)?.copies ?? "none";
+      return { every, folder: bytes > 0 || every !== "none" ? copiesFolder : null, bytes };
     }),
   });
 });

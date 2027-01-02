@@ -2,6 +2,7 @@
 import {
   type BeadsAddServerInput,
   type BeadsBook,
+  type BeadsBookId,
   type BeadsBookMade,
   type BeadsChangeServerInput,
   BeadsError,
@@ -16,8 +17,14 @@ import {
   type BeadsTakeOverInput,
 } from "@t3tools/contracts/beads";
 import { type EnvironmentId, PortSchema } from "@t3tools/contracts/baseSchemas";
+import { beadsEntryKey } from "@t3tools/contracts/everywhereSettings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { beadsBookId, type BookRecord, readBeadsServers } from "@t3tools/shared/beadsBooks";
+import {
+  beadsBookId,
+  type BookRecord,
+  readBeadsServers,
+  takesPart,
+} from "@t3tools/shared/beadsBooks";
 import { pinToken } from "@t3tools/shared/workspaces";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -101,6 +108,8 @@ const Connected = Schema.fromJsonString(
       database: Schema.String,
       host: Schema.String,
       port: Schema.Number,
+      /** Of the entry that said these notes were stopped, which was still there when it connected. */
+      stoppedBefore: Schema.optionalKey(Schema.String),
     }),
   ),
 );
@@ -154,9 +163,10 @@ const make = Effect.gen(function* () {
   });
   const secretOf = (serverId: BeadsServerId) => `beads-server-${serverId}`;
 
+  const settingsUnread = () => fail("The settings of this machine could not be read.");
   const servers = settings.getSettings.pipe(
     Effect.map(({ everywhere }) => readBeadsServers(everywhere)),
-    Effect.mapError(() => fail("The settings of this machine could not be read.")),
+    Effect.mapError(settingsUnread),
   );
   const serverOf = Effect.fnUntraced(function* (serverId: BeadsServerId) {
     const server = (yield* servers).get(serverId);
@@ -173,7 +183,7 @@ const make = Effect.gen(function* () {
     if (yield* isOwn(serverId)) return yield* own.admin;
     const { host, port } = yield* serverOf(serverId);
     const login = yield* secrets.get(secretOf(serverId));
-    return login === null ? yield* fail(NO_MAIN_KEY) : { host, port, ...login };
+    return login === null ? yield* fail(NO_MAIN_KEY, "not_found") : { host, port, ...login };
   });
 
   const readConnected = fs.readFileString(connectedPath).pipe(
@@ -291,6 +301,13 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /** When the user stopped these notes, or null. Without any entry too: the settings may be lost. */
+  const stoppedAt = Effect.fnUntraced(function* (bookId: BeadsBookId) {
+    const { everywhere } = yield* settings.getSettings.pipe(Effect.mapError(settingsUnread));
+    const entry = everywhere[beadsEntryKey({ bookId, fact: "book" })];
+    return entry !== undefined && entry.value === undefined ? entry.setAt : null;
+  });
+
   const connectBook = Effect.fnUntraced(function* (
     book: BeadsBook,
     serverId: BeadsServerId,
@@ -300,7 +317,16 @@ const make = Effect.gen(function* () {
     const { host, port } = yield* serverOf(serverId);
     yield* connectFolder(book, { host, port }, login, folder);
     const { database } = book;
-    yield* keepConnected(beadsBookId(book.owner), { folder, serverId, database, host, port });
+    const bookId = beadsBookId(book.owner);
+    const stopped = yield* stoppedAt(bookId);
+    yield* keepConnected(bookId, {
+      folder,
+      serverId,
+      database,
+      host,
+      port,
+      ...(stopped === null ? {} : { stoppedBefore: stopped }),
+    });
   });
 
   const setUp: BeadsServers["Service"]["setUp"] = Effect.fn("BeadsServers.setUp")(function* (
@@ -440,9 +466,8 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const stop: BeadsServers["Service"]["stop"] = Effect.fn("BeadsServers.stop")(
-    function* (book, folder) {
-      const bookId = beadsBookId(book.owner);
+  const disconnect = Effect.fn("BeadsServers.disconnect")(
+    function* (bookId: BeadsBookId, folder: string) {
       // What the user connected by hand stays as it is, with their own key.
       if ((yield* readConnected)[bookId]?.folder !== folder) return;
       if (yield* isOnlyConnection(folder)) yield* removeConnection(folder);
@@ -453,6 +478,24 @@ const make = Effect.gen(function* () {
       cause._tag === "BeadsError" ? cause : fail("The key could not be removed from this machine."),
     ),
   );
+  const stop: BeadsServers["Service"]["stop"] = (book, folder) =>
+    disconnect(beadsBookId(book.owner), folder);
+
+  /** For a machine that was taken out, also while it was off: the key would stay here otherwise. */
+  const letGo = Effect.fn("BeadsServers.letGo")(function* (bookId: BeadsBookId) {
+    const connected = (yield* readConnected)[bookId];
+    if (connected === undefined) return;
+    const book = (yield* books.all).find(({ id }) => id === bookId);
+    const stopped = book === undefined ? yield* stoppedAt(bookId) : null;
+    const isOut =
+      book === undefined
+        ? stopped !== null && stopped !== connected.stoppedBefore
+        : !takesPart(book, yield* books.machineId);
+    if (!isOut) return;
+    yield* disconnect(bookId, connected.folder);
+    yield* books.keepFolder(bookId, null);
+    yield* books.changed;
+  });
 
   /** A server got another address, or a book another server: the folders here go with it. */
   const follow = Effect.fn("BeadsServers.follow")(function* (book: BookRecord) {
@@ -478,11 +521,14 @@ const make = Effect.gen(function* () {
     yield* books.changed;
   });
   const followAll = Effect.gen(function* () {
-    for (const book of yield* books.all) {
-      yield* follow(book).pipe(
-        books.alone(book.id),
+    const all = yield* books.all;
+    for (const bookId of Object.keys(yield* readConnected)) {
+      const book = all.find(({ id }) => id === bookId);
+      yield* letGo(bookId).pipe(
+        Effect.andThen(book === undefined ? Effect.void : follow(book)),
+        books.alone(bookId),
         Effect.catchCause((cause) =>
-          Effect.logWarning("Notes could not follow their server", { bookId: book.id, cause }),
+          Effect.logWarning("Notes could not follow their server", { bookId, cause }),
         ),
       );
     }

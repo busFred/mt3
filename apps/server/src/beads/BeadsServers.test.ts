@@ -386,9 +386,10 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsServers", (it)
 
       // Stopping takes the connection away and leaves the notes.
       yield* saw(Effect.flip(keeper.servers.remove(made.id)));
-      yield* saw(laptop.beads.stop(gardenId));
+      const laptopChanges = yield* Stream.toPull(yield* laptop.books.changes);
+      yield* without([laptop.machineId]);
+      while (yield* fs.exists(laptopMachine.at("garden", ".beads"))) yield* laptopChanges;
       yield* saw(keeper.beads.stop(gardenId));
-      assert.isFalse(yield* fs.exists(laptopMachine.at("garden", ".beads")));
       assert.isFalse(yield* fs.exists(keeperMachine.at("garden", ".beads")));
       yield* entries.write((all, now) => dropBook(all, gardenId, now));
       yield* saw(keeper.beads.setUp(names, quiet));
