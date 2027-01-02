@@ -312,20 +312,23 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         const world = yield* makeWorld();
         const one = yield* start(yield* makeMachine(world));
         const two = yield* start(yield* makeMachine(world));
-        const app = makeApp([one, two]);
+        // Runs no server, so it has each key from another one.
+        const three = yield* start(yield* makeMachine(world));
+        const app = makeApp([one, two, three]);
         const [first, second] = [yield* app.runServer(one), yield* app.runServer(two)];
         const at = (serverId: string) => ({ kind: "server", serverId }) as const;
         yield* app.note(
           (yield* one.beads.setUp({ owner, ...names, place: at(first) }, quiet)).book,
         );
         yield* two.beads.connect(bookId, quiet);
-        const [here, there] = [yield* one.folder, yield* two.folder];
-        yield* one.machine.run(here, ["create", "From before"]);
+        yield* three.beads.connect(bookId, quiet);
+        const [here, there] = [yield* three.folder, yield* two.folder];
+        yield* three.machine.run(here, ["create", "From before"]);
         const keyOf = (folder: string) =>
           Effect.map(readKey(folder), (key) => Redacted.value(key!));
         const oldKey = yield* keyOf(here);
 
-        const ids = [yield* one.books.machineId, yield* two.books.machineId] as const;
+        const ids = yield* Effect.forEach([one, two, three], ({ books }) => books.machineId);
         let asked = 0;
         for (const id of ids) {
           const receive = world.links.get(id)!;
@@ -339,37 +342,39 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         );
         // The other machine has not heard of it, and would take the key for the one it has.
         const early = yield* Effect.result(
-          two.servers.giveKey({ ...(yield* two.books.get(bookId)), ...book }, ids[0]),
+          two.servers.giveKey({ ...(yield* two.books.get(bookId)), ...book }, ids[2]!),
         );
         assert.strictEqual(early._tag, "Failure");
         assert.strictEqual(yield* keyOf(here), oldKey);
         yield* app.note(book);
-        yield* two.servers.giveKey(yield* two.books.get(bookId), ids[0]);
-        const state = yield* Effect.map(Stream.runHead(one.beads.overview), Option.getOrThrow);
+        yield* two.servers.giveKey(yield* two.books.get(bookId), ids[2]!);
+        const state = yield* Effect.map(Stream.runHead(three.beads.overview), Option.getOrThrow);
         assert.notStrictEqual(state.books[0]?.state, "trouble");
-        yield* one.beads.connect(bookId, quiet).pipe(
-          // It may have followed by itself already.
-          Effect.catchIf(
-            ({ failure }) => failure === "exists",
-            () => Effect.void,
-          ),
-        );
-        for (const { books } of [one, two]) for (let i = 0; i < 20; i += 1) yield* books.changed;
+        for (const { beads } of [three, one]) {
+          yield* beads.connect(bookId, quiet).pipe(
+            // It may have followed by itself already.
+            Effect.catchIf(
+              ({ failure }) => failure === "exists",
+              () => Effect.void,
+            ),
+          );
+        }
+        for (const { books } of [one, three]) for (let i = 0; i < 20; i += 1) yield* books.changed;
         const isFree = (machine: Running, folder: string) =>
           machine.machine
             .attempt(folder, ["create", "Afterwards"])
             .pipe(Effect.map(({ isDone }) => isDone));
         yield* settled(isFree(two, there)).pipe(Effect.provide(two.services));
-        assert.isTrue(yield* isFree(one, here));
-        assert.deepStrictEqual(titles(yield* one.machine.notes(here)), [
-          "Afterwards",
-          "Afterwards",
-          "From before",
-        ]);
-        assert.deepStrictEqual(yield* one.machine.notes(here), yield* two.machine.notes(there));
+        assert.isTrue(yield* isFree(three, here));
+        assert.isTrue(yield* isFree(one, yield* one.folder));
+        const last = yield* two.machine.notes(there);
+        assert.deepStrictEqual(titles(last), [...Array(3).fill("Afterwards"), "From before"]);
+        for (const { machine, folder } of [one, three]) {
+          assert.deepStrictEqual(yield* machine.notes(yield* folder), last);
+        }
         assert.notStrictEqual(yield* keyOf(here), oldKey);
         assert.strictEqual(yield* keyOf(here), yield* keyOf(there));
-        assert.isAtMost(asked, 2);
+        assert.isAtMost(asked, 4);
       }).pipe(Effect.scoped),
     together,
   );
@@ -459,7 +464,8 @@ printf '%s\n' "$said" | "${real}" "$@"
           "INSERT INTO plum.dolt_branch_control VALUES ('plum', '%', 'visitor', '%', 'read')",
         ]);
         assert.include(yield* rules, "visitor");
-        const held = { bookId, serverId, database: "plum", move: "held" };
+        // Of a book without an entry, so it is let go and not only to read for good.
+        const held = { bookId: "other", serverId, database: "plum", move: "held" };
         yield* keeping.hold(held);
         yield* keeping.letGo(held, false);
         assert.include(yield* rules, "visitor");
