@@ -144,7 +144,7 @@ function Field({
     },
     newPictures: () => [...newPicturesRef.current],
     hasNewFiles: () => [...newPicturesRef.current].some((id) => id.startsWith("file_")),
-    discard: () => tools?.onDiscard(text, [...newPicturesRef.current]),
+    discard: () => tools?.onDiscard([...newPicturesRef.current]),
   }));
 
   const onPaste = useStableCallback(
@@ -244,7 +244,7 @@ function Field({
                 if (move.joins) newPicturesRef.current.add(id);
                 else newPicturesRef.current.delete(id);
               }
-              tools?.onMovePictures(move, text);
+              tools?.onMovePictures(move, { leavesComment: true });
             }}
             onCommandKeyDown={onCommandKey}
             onPaste={onPaste}

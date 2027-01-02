@@ -446,24 +446,22 @@ export function useQueuedRunEdit(input: {
       const store = useComposerDraftStore.getState();
       store.clearComposerContent(target);
       store.clearDraftThread(target);
-      store.setPrompt(target, text);
+      store.fillDraft(target, {
+        prompt: text,
+        threadContexts: records.filter(
+          (record): record is ThreadContextRecord => record.kind === "thread",
+        ),
+        environmentContexts: records.filter(
+          (record): record is EnvironmentContextRecord => record.kind === "environment",
+        ),
+        reviewComments: reviewCommentsIn(records),
+        replyTo: reply ?? null,
+      });
       if (run && !followsThreadSelection)
         store.setModelSelection(target, run.modelSelection, {
           explicit: true,
           replaceOptions: true,
         });
-      store.setThreadContexts(
-        target,
-        records.filter((record): record is ThreadContextRecord => record.kind === "thread"),
-      );
-      store.setEnvironmentContexts(
-        target,
-        records.filter(
-          (record): record is EnvironmentContextRecord => record.kind === "environment",
-        ),
-      );
-      store.setReviewComments(target, reviewCommentsIn(records));
-      if (reply) store.setReplyTo(target, reply);
     }
     // Only the prompt was saved. As in the composer, a file goes with its last chip; an image stays.
     const savedChipIds = resume

@@ -288,6 +288,7 @@ import { useFoldedCardRoom } from "./cardRoom";
 import { useChatCanvas } from "./ChatCanvasContext";
 import { ComposerFormatBar, useShowsComposerFormatBar } from "./ComposerFormatBar";
 import {
+  type ChangingText,
   type OptionNoteTarget,
   type OptionNoteTools,
   OptionNoteToolsContext,
@@ -1002,6 +1003,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
+  const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
   const {
     heldRequestIds,
     onDraftChange: onTypingGuardDraftChange,
@@ -1364,9 +1366,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const insertComposerDraftTerminalContext = useComposerDraftStore(
     (store) => store.insertTerminalContext,
   );
-  const setComposerDraftTerminalContexts = useComposerDraftStore(
-    (store) => store.setTerminalContexts,
-  );
+  const keepComposerDraftRecords = useComposerDraftStore((store) => store.keepDraftRecords);
+  const fillComposerDraft = useComposerDraftStore((store) => store.fillDraft);
   const removeComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.removePreviewAnnotation,
   );
@@ -1963,21 +1964,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       appendReference: questionAttachmentTarget === null && options?.appendReference !== false,
     });
 
-  const optionNotes = activePendingProgress?.activeDraft?.optionNotes ?? NO_OPTION_NOTES;
-  const contextIdsInNotes = Object.values(optionNotes).flatMap(({ text }) =>
-    collectInlineContextIds(text),
-  );
-  /** What the text names, and the saved comments on the files and update pages it cites. */
-  const readSavedContextIds = (text: string) => {
-    if (isLiteralPendingAnswer) return [];
-    const comments = new Map(
-      [
-        ...retainedContextPayloads.reviewComments.values(),
-        ...(getComposerDraft(composerDraftTarget)?.reviewComments ?? []),
-      ].map((comment) => [comment.id, comment]),
-    );
-    return draftContextIds(text, [...comments.values()]);
-  };
   /** What an open comment on a quote names, which its citation gets when it is saved. */
   const readCommentContextIds = () =>
     (noteTarget?.ownBar && noteTarget.editorRef.current?.readSnapshot().contextIds) || [];
@@ -1990,6 +1976,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return (
       usePendingUserInputAnswers.getState()[key]?.[question.id]?.optionNotes ?? NO_OPTION_NOTES
     );
+  };
+  /**
+   * Everything the message names now: its text, the saved comments on the files and update pages
+   * the text cites, the notes on the options and an open comment. What a message carries goes with
+   * its last name, so no place may ask only some of them.
+   */
+  const readNamedContextIds = (changing?: ChangingText): ReadonlySet<string> => {
+    const text = changing?.text ?? promptRef.current;
+    const comments = new Map(
+      [
+        ...retainedContextPayloads.reviewComments.values(),
+        ...(getComposerDraft(composerDraftTarget)?.reviewComments ?? []),
+      ].map((comment) => [comment.id, comment]),
+    );
+    const notes = Object.values(readOptionNotes()).map((entry) => entry.text);
+    // Another note can say the same.
+    const skipped = changing?.note === undefined ? -1 : notes.indexOf(changing.note);
+    return new Set([
+      ...(isLiteralPendingAnswer ? [] : draftContextIds(text, [...comments.values()])),
+      ...notes.flatMap((entry, index) => (index === skipped ? [] : collectInlineContextIds(entry))),
+      ...(changing?.leavesComment ? [] : readCommentContextIds()),
+    ]);
   };
   /** An answer and its notes are no prompt of its draft, so a label goes from here. */
   const removeLabelInNotes = (contextId: string) => {
@@ -2039,6 +2047,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const removePicture = (contextIds: ReadonlyArray<string>, pictureId: string) => {
     if (questionAttachmentTarget && activePendingIsResponding) return;
     contextIds.forEach(removeLabelInNotes);
+    if (noteTarget?.ownBar) noteTarget.editorRef.current?.removeLabels(contextIds);
     if (composerEditorRef.current?.removeLabels(contextIds, pictureId)) return;
     onMovePicturesStable({ pictureIds: [pictureId], joins: false });
   };
@@ -2060,12 +2069,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (store) => store.addPreviewAnnotation,
   );
   const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
-  const setComposerDraftThreadContexts = useComposerDraftStore((store) => store.setThreadContexts);
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
-  );
-  const setComposerDraftEnvironmentContexts = useComposerDraftStore(
-    (store) => store.setEnvironmentContexts,
   );
   const cutTakesPictures =
     settings.composerCutTakesAttachments && settings.composerCutTakesPictures;
@@ -2087,9 +2092,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     const addsUnnamed = everything && cutTakes.unnamed;
     if (addsUnnamed) {
+      const named = readNamedContextIds();
       for (const image of standaloneComposerImages) {
         const contextId = toKindScopedComposerContextId("image", image.id);
-        if (!contextIdsInNotes.includes(contextId)) wanted.add(contextId);
+        if (!named.has(contextId)) wanted.add(contextId);
       }
     }
     const copiedFiles = new Map<string, File>();
@@ -2193,7 +2199,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Stable after the callbacks it reads, so the compiler can cache the actions every chip reads.
   const expandImageStable = useStableCallback(expandComposerImage);
   const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
-  const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
   const {
     loadThreadTranscript,
     countReservedAttachments,
@@ -2572,25 +2577,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? unnamedPictureIds({
           images: [...standaloneComposerImages, ...allPreparingComposerImages],
           queued: queuedAttachmentBindings,
-          namedContextIds: new Set([
-            ...readSavedContextIds(promptRef.current),
-            ...contextIdsInNotes,
-            ...readCommentContextIds(),
-          ]),
+          namedContextIds: readNamedContextIds(),
           arriving: retainedContextPayloads.arrivingPictures,
         })
       : [],
   );
-  const onMovePicturesStable = useStableCallback((move: DraftPictureMove, note?: string) => {
+  const onMovePicturesStable = useStableCallback((move: DraftPictureMove, from?: ChangingText) => {
     // Each note and the answer has its own undo, and a picture stays while another names it.
-    const others = Object.values(readOptionNotes()).flatMap(({ text }) =>
-      text === note ? [] : collectInlineContextIds(text),
-    );
-    if (note !== undefined) others.push(...readSavedContextIds(promptRef.current));
+    const named = readNamedContextIds(from);
     const changes = movePictures({
       move: move.joins
         ? move
-        : { ...move, pictureIds: move.pictureIds.filter((id) => !others.includes(id)) },
+        : { ...move, pictureIds: move.pictureIds.filter((id) => !named.has(id)) },
       imagesIn: picturesIn,
       filesIn: (target) => getComposerDraft(target)?.files ?? [],
       queued: queuedAttachmentBindings,
@@ -2607,12 +2605,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     for (const attachment of changes.queuedToRestore)
       onRestoreEditingQueuedAttachment?.(attachment);
   });
+  const onMoveOwnPicturesStable = useStableCallback((move: DraftPictureMove, text: string) =>
+    onMovePicturesStable(move, { text }),
+  );
   const onPromptChange = (
     nextPrompt: string,
     nextCursor: number,
     expandedCursor: number,
     cursorAdjacentToMention: boolean,
-    contextIds: string[],
+    _contextIds: string[],
     textChanged: boolean,
     history?: ComposerHistoryStep,
   ) => {
@@ -2645,11 +2646,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
       if (!textChanged || isLiteralPendingAnswer) return;
       const changes = reconcileAttachmentContextReferences({
-        referencedContextIds: new Set([
-          ...contextIds,
-          ...contextIdsInNotes,
-          ...readCommentContextIds(),
-        ]),
+        referencedContextIds: readNamedContextIds({ text: nextPrompt }),
         files: composerFiles,
         keepsUnnamedFiles: true,
         change,
@@ -2675,15 +2672,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setComposerCursor(nextCursor);
     updateTrigger();
-    keepNamedContext(
-      [...contextIds, ...readSavedContextIds(nextPrompt), ...readCommentContextIds()],
-      change,
-    );
+    keepNamedContext(readNamedContextIds({ text: nextPrompt }), change);
   };
-  /** What the message carries follows what its text names. */
-  const keepNamedContext = (contextIds: ReadonlyArray<string>, change?: ComposerTextChange) => {
-    if (contextIds.length === 0 && composerContextRecords.size === 0) return;
-    const referenced = new Set(contextIds);
+  /** What the message carries follows what it names. */
+  const keepNamedContext = (referenced: ReadonlySet<string>, change?: ComposerTextChange) => {
+    if (referenced.size === 0 && composerContextRecords.size === 0) return;
     const retained = retainedContextPayloads;
 
     const liveTerminalIds = new Set<string>(
@@ -2705,7 +2698,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!referenced.has(contextId)) retained.terminals.set(contextId, context);
     }
     if (nextTerminals.length !== composerTerminalContexts.length || restoredTerminals.length > 0) {
-      setComposerDraftTerminalContexts(composerDraftTarget, nextTerminals);
+      keepComposerDraftRecords(composerDraftTarget, { terminalContexts: nextTerminals });
     }
 
     const liveThreadIds = new Set<string>(composerThreadContexts.map((record) => record.contextId));
@@ -2722,7 +2715,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!referenced.has(record.contextId)) retained.threads.set(record.contextId, record);
     }
     if (nextThreads.length !== composerThreadContexts.length || restoredThreads.length > 0) {
-      setComposerDraftThreadContexts(composerDraftTarget, nextThreads);
+      keepComposerDraftRecords(composerDraftTarget, { threadContexts: nextThreads });
     }
 
     const liveEnvironmentIds = new Set<string>(
@@ -2744,7 +2737,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       nextEnvironments.length !== composerEnvironmentContexts.length ||
       restoredEnvironments.length > 0
     ) {
-      setComposerDraftEnvironmentContexts(composerDraftTarget, nextEnvironments);
+      keepComposerDraftRecords(composerDraftTarget, { environmentContexts: nextEnvironments });
     }
 
     for (const comment of composerReviewComments) {
@@ -2766,7 +2759,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
 
     const attachmentChanges = reconcileAttachmentContextReferences({
-      referencedContextIds: new Set([...referenced, ...contextIdsInNotes]),
+      referencedContextIds: referenced,
       files: composerFiles,
       queuedAttachments: queuedAttachmentBindings,
       removedQueuedAttachments: activeRemovedEditingQueuedAttachments ?? [],
@@ -2798,13 +2791,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (...[before, after, contextIds, history]: Parameters<OptionNoteTools["onTextChange"]>) =>
       swapPictures(
         reconcileAttachmentContextReferences({
-          referencedContextIds: new Set([
-            ...contextIds,
-            ...readSavedContextIds(promptRef.current),
-            ...Object.values(optionNotes).flatMap(({ text }) =>
-              text === before ? [] : collectInlineContextIds(text),
-            ),
-          ]),
+          referencedContextIds: new Set([...contextIds, ...readNamedContextIds()]),
           files: [],
           change: { before, after, history, named: cutTakes.named },
           images: [...composerImages, ...allPreparingComposerImages],
@@ -4032,9 +4019,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerEditorRef,
       composerMenuItemsRef,
       activeComposerMenuItemRef,
-      setComposerDraftPrompt,
-      setComposerDraftThreadContexts,
-      setComposerDraftEnvironmentContexts,
+      fillComposerDraft,
       setComposerCursor,
       setComposerTrigger,
       setComposerHighlightedItemId,
@@ -4471,14 +4456,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const insertComposerTextStable = useStableCallback(insertComposerText);
 
   const retirePictures = (replaced: ReadonlyArray<string>) => {
-    const inNotes = new Set<string>([
-      ...Object.values(readOptionNotes()).flatMap(({ text }) => collectInlineContextIds(text)),
-      ...readSavedContextIds(promptRef.current),
-      ...readCommentContextIds(),
-    ]);
     const { images, queuedIds } = retireReplacedPictures({
-      replaced: replaced.filter((contextId) => !inNotes.has(contextId)),
-      prompt: promptRef.current,
+      replaced,
+      named: readNamedContextIds(),
       images: picturesIn(attachmentDraftTarget),
       queued: activeEditingQueuedAttachments ?? [],
       swapped: retainedContextPayloads.swappedImages,
@@ -5309,9 +5289,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }),
   );
   const onDiscardNoteStable = useStableCallback(
-    (...[text, pictureIds]: Parameters<OptionNoteTools["onDiscard"]>) => {
-      onMovePicturesStable({ pictureIds, joins: false }, text);
-      if (!questionAttachmentTarget) keepNamedContext(readSavedContextIds(promptRef.current));
+    (...[pictureIds]: Parameters<OptionNoteTools["onDiscard"]>) => {
+      const from = { leavesComment: true };
+      onMovePicturesStable({ pictureIds, joins: false }, from);
+      if (!questionAttachmentTarget) keepNamedContext(readNamedContextIds(from));
     },
   );
   const addNoteRecordStable = useStableCallback(
@@ -6366,7 +6347,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                     onChange={onPromptChangeStable}
                     readUnnamedPictures={readUnnamedPicturesStable}
-                    onMovePictures={onMovePicturesStable}
+                    onMovePictures={onMoveOwnPicturesStable}
                     onCommandKeyDown={onComposerCommandKeyStable}
                     onPageScrollKeyDown={onPageScrollKeyDown}
                     onPageScrollKeyUp={onPageScrollKeyUp}

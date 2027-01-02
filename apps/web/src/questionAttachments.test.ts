@@ -242,7 +242,7 @@ it("moves an unsent reply with its question to the thread draft when another dev
   const answer = `Purple, like ${formatInlineContextReference(threadContextReference(reference))}`;
   store.setPrompt({ environmentId, threadId }, "Earlier draft");
   const questionDraft = questionAttachmentDraftId(environmentId, threadId, request, "first");
-  store.setThreadContexts(questionDraft, [reference]);
+  store.fillDraft(questionDraft, { threadContexts: [reference] });
   store.addFiles(questionDraft, [
     {
       type: "file",

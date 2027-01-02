@@ -1,4 +1,5 @@
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { describe, expect, it } from "vite-plus/test";
 
 import { type ComposerImageAttachment, DraftId } from "../../composerDraftStore";
@@ -62,7 +63,7 @@ describe("reconcileAttachmentContextReferences", () => {
     const retire = (prompt: string) =>
       retireReplacedPictures({
         replaced: [oldId],
-        prompt,
+        named: new Set(collectInlineContextIds(prompt)),
         images: [older!],
         queued: [],
         swapped: retained.swappedImages,

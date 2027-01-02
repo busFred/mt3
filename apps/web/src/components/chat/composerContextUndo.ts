@@ -353,7 +353,8 @@ export function movePictures(input: {
 /** Which pictures leave the draft with their label, noted so that undo can swap them back. */
 export function retireReplacedPictures(input: {
   replaced: ReadonlyArray<string>;
-  prompt: string;
+  /** What the message names still. */
+  named: ReadonlySet<string>;
   images: ReadonlyArray<DraftPicture>;
   queued: ReadonlyArray<{
     readonly attachment: ChatAttachment;
@@ -362,8 +363,7 @@ export function retireReplacedPictures(input: {
   swapped: RetainedAttachmentContextPayloads["swappedImages"];
 }): { images: string[]; queuedIds: string[] } {
   if (input.replaced.length === 0) return { images: [], queuedIds: [] };
-  const named = new Set(collectInlineContextIds(input.prompt));
-  const gone = new Set(input.replaced.filter((contextId) => !named.has(contextId)));
+  const gone = new Set(input.replaced.filter((contextId) => !input.named.has(contextId)));
   const images = input.images.filter((image) => gone.has(imageContextReference(image).contextId));
   for (const image of images) {
     input.swapped.set(imageContextReference(image).contextId, { image, leavesWith: "redo" });

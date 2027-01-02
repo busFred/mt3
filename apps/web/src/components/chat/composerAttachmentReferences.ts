@@ -3,10 +3,8 @@ import {
   type ComposerThreadTarget,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import {
-  type ComposerContextReference,
-  ensureInlineContextReferences,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { ensureDraftNames } from "../../lib/composerContextRecords";
+import type { ComposerContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 
 export function insertAttachmentReferencesForDraft(input: {
   target: ComposerThreadTarget;
@@ -17,8 +15,8 @@ export function insertAttachmentReferencesForDraft(input: {
   if (composerTargetKey(input.target) !== input.liveAttachmentTargetKey) {
     // The shared editor now belongs to another draft or question.
     const store = useComposerDraftStore.getState();
-    const prompt = store.getComposerDraft(input.target)?.prompt ?? "";
-    store.setPrompt(input.target, ensureInlineContextReferences(prompt, input.references));
+    const draft = store.getComposerDraft(input.target) ?? { prompt: "", reviewComments: [] };
+    store.setPrompt(input.target, ensureDraftNames(draft, input.references).prompt);
     return true;
   }
   return input.insertReferences();

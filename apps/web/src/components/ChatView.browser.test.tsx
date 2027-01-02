@@ -3975,6 +3975,57 @@ function runningThread(id: string) {
   return { ...history, runs: [run] };
 }
 
+it("typing on in an answer keeps the picture in the comment on a file it cites", async () => {
+  const thread = runningThread("answer-cites-file");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  askQuestion(thread, "Color");
+  await expect.element(page.getByText("Color?")).toBeVisible();
+  const box = page.getByTestId("composer-editor");
+  await userEvent.click(box);
+  await userEvent.keyboard("As in ");
+  await act(async () =>
+    useComposerDraftStore.getState().addReviewComment(scopeThreadRef(ENVIRONMENT_ID, thread.id), {
+      id: "cited",
+      sectionId: "file:notes.md",
+      sectionTitle: "File comment",
+      filePath: "notes.md",
+      startIndex: 2,
+      endIndex: 2,
+      rangeLabel: "L3",
+      text: "",
+      diff: "It uses less.",
+    }),
+  );
+  const pictures = () =>
+    Object.entries(useComposerDraftStore.getState().draftsByThreadKey)
+      .filter(([key]) => key.includes("Color") && key.includes(thread.id))
+      .flatMap(([, draft]) => draft.images.map(({ name }) => name));
+  await userEvent.click(page.getByRole("button", { name: /to citation, notes\.md L3/ }));
+  const comment = page.getByRole("textbox", { name: "Comment on selected text" });
+  await expect.element(comment).toHaveFocus();
+  await pastePicture(comment.element(), "one.png", 4);
+  await vi.waitFor(() => expect(pictures()).toEqual(["one.png"]));
+  await userEvent.keyboard("{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+
+  await userEvent.click(box);
+  await userEvent.keyboard("{End}more");
+  await vi.waitFor(() => expect(box.element().textContent).toContain("more"));
+  expect(pictures()).toEqual(["one.png"]);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        attachmentsByQuestionId: { "0": [expect.objectContaining({ name: "one.png" })] },
+      }),
+    ),
+  );
+});
+
 /** An open question whose answer holds a quote and a file. */
 async function answerWithQuote(thread: ReturnType<typeof runningThread>) {
   const box = page.getByTestId("composer-editor");
@@ -4662,11 +4713,12 @@ it("a draft stays on the list when the message box has no room for all its files
     Effect.succeed({ relativeUrl: "/kept.txt", expiresAt: 0 }),
   );
   const { fetch } = globalThis;
-  using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
-    String(input).endsWith("/kept.txt")
-      ? Promise.resolve(new Response("notes"))
-      : fetch(input, init),
-  );
+  let onFetched = () => {};
+  using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).endsWith("/kept.txt")) return fetch(input, init);
+    onFetched();
+    return Promise.resolve(new Response("notes"));
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     layoutMode: "vscode",
@@ -4695,17 +4747,20 @@ it("a draft stays on the list when the message box has no room for all its files
 
   act(() => store.clearComposerContent(threadRef));
   add(PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 2, "own");
-  // Another file arrives just before those of the draft.
+  // Another file arrives while those of the draft are on their way.
   const box = () => useComposerDraftStore.getState().getComposerDraft(threadRef);
-  const stop = useComposerDraftStore.subscribe(() => {
-    if (!box()?.prompt.includes("Later")) return;
-    stop();
+  onFetched = () => {
+    onFetched = () => {};
     add(1, "late");
-  });
-  onTestFinished(stop);
+  };
   await userEvent.click(edit);
-  await expect.element(page.getByText(/may still be on the list$/).first()).toBeVisible();
-  expect(box()?.files).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+  await expect
+    .element(page.getByText(/^Make room for this message.* is on the list without a time now\.$/))
+    .toBeVisible();
+  expect(box()).toMatchObject({
+    prompt: "",
+    files: { length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1 },
+  });
   expect(server.calls).toEqual([["time", 1, null]]);
 });
 

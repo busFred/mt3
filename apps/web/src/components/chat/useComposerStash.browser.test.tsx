@@ -10,6 +10,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
+import { reviewCommentContextRecord } from "../../lib/composerContextRecords";
 import { isMacPlatform } from "../../lib/utils";
 import {
   PROMPT_STASH_STORAGE_KEY,
@@ -432,4 +433,91 @@ it("keeps a recording another tab's saved draft names", async () => {
     expect(await readVoiceRecording({ name: stale.name, sizeBytes: 1 })).toBeNull(),
   );
   expect(await readVoiceRecording(saved)).not.toBeNull();
+});
+
+it("a stashed comment names the picture and file the box holds already", async () => {
+  const target = DraftId.make("stash-held-already");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = {
+    [Symbol.dispose]: () => {
+      writePromptStashStorageForTest("");
+      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+    },
+  };
+  const store = useComposerDraftStore.getState();
+  const picture = {
+    name: "shot.png",
+    mimeType: "image/png",
+    sizeBytes: 68,
+    dataUrl:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  };
+  const file = { name: "notes.txt", mimeType: "text/plain", sizeBytes: 5 };
+  store.addImages(target, hydrateImagesFromPersisted([{ ...picture, id: "held" }]));
+  store.addFiles(target, [
+    { ...file, type: "file", id: "held", file: new File(["notes"], file.name) },
+  ]);
+  const comment = (id: string) =>
+    `like ![shot.png](t3-context://v1/image/image_${id}) in [notes.txt](t3-context://v1/file/file_${id})`;
+  const cited = {
+    id: "cited",
+    sectionId: "file:a.md",
+    sectionTitle: "File comment",
+    filePath: "a.md",
+    startIndex: 0,
+    endIndex: 0,
+    rangeLabel: "L1",
+    text: comment("stashed"),
+    diff: "words",
+  };
+  const prompt = "See [a.md L1](t3-context://v1/review-comment/review-comment_cited)";
+  writePromptStashStorageForTest(
+    JSON.stringify({
+      state: {
+        entries: [
+          {
+            id: "entry",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            prompt,
+            attachments: [{ ...picture, id: "stashed" }],
+            files: [
+              {
+                ...file,
+                id: "stashed",
+                attachmentId: "stashed-upload",
+                environmentId: EnvironmentId.make("stash-env"),
+              },
+            ],
+            droppedImageNames: [],
+            records: [reviewCommentContextRecord(cited)],
+          },
+        ],
+      },
+      version: 2,
+    }),
+  );
+  const promptRef = { current: "" };
+  const input = {
+    ...queuedEditInput(target, promptRef),
+    importContextRecords: () => {
+      store.addReviewComment(target, cited, { appendReference: false });
+      return new Map<string, string>();
+    },
+  };
+  await using screen = await render(
+    <ToastProvider timeout={0}>
+      <RestoreHarness input={input} />
+    </ToastProvider>,
+  );
+  await act(() => screen.container.querySelector("button")!.click());
+  await vi.waitFor(() => expect(usePromptStashStore.getState().entries).toEqual([]));
+  const draft = useComposerDraftStore.getState().getComposerDraft(target);
+  expect(draft?.reviewComments[0]?.text).toBe(comment("held"));
+  expect(draft?.prompt.trim()).toBe(prompt);
+  expect([draft?.images, draft?.files].map((held) => held?.map(({ id }) => id))).toEqual([
+    ["held"],
+    ["held"],
+  ]);
 });

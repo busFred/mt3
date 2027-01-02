@@ -232,7 +232,7 @@ export function ComposerPictureChip({
             if (!next && reason !== "escape-key") rename();
             const dropped = next ? [] : takeNewPictures();
             if (dropped.length > 0)
-              movePicturesRef.current?.({ pictureIds: dropped, joins: false }, "");
+              movePicturesRef.current?.({ pictureIds: dropped, joins: false });
             if (reason === "escape-key") leave(true);
             else setOpen(next);
           }}

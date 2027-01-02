@@ -26,7 +26,9 @@ import { newThreadId } from "~/lib/utils";
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
+  type ComposerThreadDraftState,
   type ComposerThreadTarget,
+  type DraftParts,
   terminalContextDedupKey,
   useComposerDraftStore,
   DraftId,
@@ -58,6 +60,7 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { composerFilesHaveSameBytes } from "./composerAttachmentFiles";
 import {
   asKnownContextRecord,
+  draftContextIds,
   fileContextReference,
   imageContextReference,
   isResponseContextRecord,
@@ -555,38 +558,72 @@ export async function restoreMessageToDraft(input: {
         : currentPrompt.length > 0
           ? `${currentPrompt}\n\n${restoredPrompt}`
           : restoredPrompt;
-    store.setPrompt(draftTarget, nextPrompt);
-    // The restored prompt already carries the chips; these add only their records.
-    store.addThreadContexts(draftTarget, mentions.threadContexts, { appendReference: false });
-    store.addEnvironmentContexts(draftTarget, mentions.environmentContexts, {
-      appendReference: false,
-    });
-    store.addTerminalContexts(
+    // Only what is named: a record without its name in the text would put the name back.
+    const named = new Set(draftContextIds(nextPrompt, reviewComments));
+    store.fillDraft(
       draftTarget,
-      terminalContexts.filter((context) =>
-        nextPrompt.includes(terminalContextReference(context).contextId),
-      ),
-      { appendReference: false },
+      draftPartsWith(store.getComposerDraft(draftTarget), {
+        prompt: nextPrompt,
+        replyTo: ownReply ?? reply ?? null,
+        addedImages: images,
+        addedFiles: restoredFiles,
+        allowDuplicates: true,
+        terminalContexts: terminalContexts.filter((context) =>
+          named.has(terminalContextReference(context).contextId),
+        ),
+        previewAnnotations: previewAnnotations.filter((annotation) =>
+          named.has(previewAnnotationContextId(annotation.id)),
+        ),
+        reviewComments: reviewComments.filter((comment) =>
+          named.has(reviewCommentContextId(comment.id)),
+        ),
+        threadContexts: mentions.threadContexts.filter(({ contextId }) => named.has(contextId)),
+        environmentContexts: mentions.environmentContexts.filter(({ contextId }) =>
+          named.has(contextId),
+        ),
+      }),
     );
-    for (const comment of reviewComments) {
-      if (nextPrompt.includes(reviewCommentContextId(comment.id))) {
-        store.addReviewComment(draftTarget, comment, { appendReference: false });
-      }
-    }
-    for (const annotation of previewAnnotations) {
-      if (nextPrompt.includes(previewAnnotationContextId(annotation.id))) {
-        store.addPreviewAnnotation(draftTarget, annotation, { appendReference: false });
-      }
-    }
-    if (reply && !ownReply) store.setReplyTo(draftTarget, reply);
-    store.addImages(draftTarget, images, { allowDuplicates: true });
-    store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
     return { error: null, prompt: nextPrompt, promptBefore: currentPrompt, files: draftFiles };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : m(msg("Failed to revert thread state.")),
     };
   }
+}
+
+/** What is in the draft already counts when a part comes back that it has too. */
+function draftPartsWith(
+  current: ComposerThreadDraftState | null,
+  restored: Required<DraftParts>,
+): DraftParts {
+  return {
+    ...restored,
+    terminalContexts: withRestored(
+      current?.terminalContexts,
+      restored.terminalContexts,
+      (context) => context.id,
+    ),
+    previewAnnotations: withRestored(
+      current?.previewAnnotations,
+      restored.previewAnnotations,
+      (annotation) => annotation.id,
+    ),
+    reviewComments: withRestored(
+      current?.reviewComments,
+      restored.reviewComments,
+      (comment) => comment.id,
+    ),
+    threadContexts: withRestored(
+      current?.threadContexts,
+      restored.threadContexts,
+      (record) => record.contextId,
+    ),
+    environmentContexts: withRestored(
+      current?.environmentContexts,
+      restored.environmentContexts,
+      (record) => record.contextId,
+    ),
+  };
 }
 
 function withRestored<T>(
@@ -610,36 +647,22 @@ export function restoreComposerDraft(
   const store = useComposerDraftStore.getState();
   const current = store.getComposerDraft(draftTarget);
   const images = snapshot.images.map(cloneComposerImageForRetry);
-  store.setPrompt(
+  store.fillDraft(
     draftTarget,
-    current?.prompt.trim() ? `${current.prompt}\n\n${snapshot.draftText}` : snapshot.draftText,
-  );
-  store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
-  store.addImages(draftTarget, images);
-  store.addFiles(draftTarget, snapshot.files);
-  store.setTerminalContexts(
-    draftTarget,
-    withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),
-  );
-  store.setPreviewAnnotations(
-    draftTarget,
-    withRestored(current?.previewAnnotations, snapshot.previewAnnotations, (entry) => entry.id),
-  );
-  store.setReviewComments(
-    draftTarget,
-    withRestored(current?.reviewComments, snapshot.reviewComments, (comment) => comment.id),
-  );
-  store.setThreadContexts(
-    draftTarget,
-    withRestored(current?.threadContexts, snapshot.threadContexts, (record) => record.contextId),
-  );
-  store.setEnvironmentContexts(
-    draftTarget,
-    withRestored(
-      current?.environmentContexts,
-      snapshot.environmentContexts,
-      (record) => record.contextId,
-    ),
+    draftPartsWith(current, {
+      prompt: current?.prompt.trim()
+        ? `${current.prompt}\n\n${snapshot.draftText}`
+        : snapshot.draftText,
+      replyTo: current?.replyTo ?? snapshot.replyTo,
+      addedImages: images,
+      addedFiles: snapshot.files,
+      allowDuplicates: false,
+      terminalContexts: snapshot.terminalContexts,
+      previewAnnotations: snapshot.previewAnnotations,
+      reviewComments: snapshot.reviewComments,
+      threadContexts: snapshot.threadContexts,
+      environmentContexts: snapshot.environmentContexts,
+    }),
   );
   return images;
 }
