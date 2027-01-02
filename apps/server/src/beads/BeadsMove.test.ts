@@ -337,13 +337,14 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           const beads = yield* Beads.Beads;
           const mover = yield* BeadsMove.BeadsMove;
           yield* two.run(folder(two), ["create", "From two, not sent"]);
+          yield* two.run(folder(two), ["create", "From two, short-lived", "--ephemeral"]);
           yield* two.run(folder(two), ["remember", "--key", "soil", "Beans like it loose"]);
           yield* note(second, Date.parse(NOW) + 2);
           yield* settled(Effect.map(mover.old, (old) => old.length === 1));
           const [old] = yield* mover.old;
           yield* beads.connect(bookId, quiet);
           yield* settled(Effect.map(two.notes(folder(two)), (notes) => notes.facts.has("soil")));
-          const all = ["From one", "From two, not sent", "From two, sent"];
+          const all = ["From one", "From two, not sent", "From two, sent", "From two, short-lived"];
           assert.deepStrictEqual(titles(yield* two.notes(folder(two))), all);
           assert.deepStrictEqual(titles(yield* two.notes(old!.folder)), all);
         }).pipe(Effect.provide(there));

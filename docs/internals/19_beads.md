@@ -149,6 +149,8 @@ further would read whole disks each time the page opens. Names of hidden and bui
   on another computer there is no way in or out with the history, and the page says so.
 - **A database that a move made goes away again only until an app was told of it.** Another machine may use it from then
   on. A repository is never deleted; the message names it, as it takes no other book afterwards.
+- `bd` sends a short-lived note (`--ephemeral`) into no repository. It moves with the machine that has it, and the
+  others bring theirs over like notes they had not sent.
 - Nothing goes straight from one machine to another: a book is asked of a machine that has it, and the new place is
   noted on the one that was asked.
 - **Another machine still has the old list.** It goes aside there, and what that machine had not sent is brought

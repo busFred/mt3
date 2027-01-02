@@ -589,28 +589,31 @@ const make = Effect.gen(function* () {
     folder: string,
     old: string,
   ) {
-    if (!(yield* has(folder, yield* commitOf(old)))) {
-      const mine = yield* readNotes(old);
-      const there = yield* readNotes(folder);
-      const entries = [...mine.entries.values()].filter((entry) => {
-        const other = there.entries.get(entry.id);
-        return other === undefined || (entry.updated_at ?? "") > (other.updated_at ?? "");
-      });
-      const facts = new Map(
-        [...mine.facts].flatMap(([key, value]) => {
-          const other = there.facts.get(key);
-          if (other === value) return [];
-          // Which one is newer, bd does not say.
-          return [[other === undefined ? key : `${key}-from-another-machine`, value] as const];
-        }),
-      );
-      yield* importInto(folder, { entries, facts });
-      const now = yield* readNotes(folder);
-      const isMissing =
-        entries.some(({ id }) => !now.entries.has(id)) ||
-        [...facts].some(([key, value]) => now.facts.get(key) !== value);
-      if (isMissing) return yield* fail("failed", "Notes of this machine did not arrive.");
-    }
+    const mine = yield* readNotes(old);
+    const there = yield* readNotes(folder);
+    // bd sends no short-lived note anywhere, so those are on this machine alone in any case.
+    const isSent = yield* has(folder, yield* commitOf(old));
+    const entries = [...mine.entries.values()].filter((entry) => {
+      const other = there.entries.get(entry.id);
+      if (isSent) return entry.ephemeral === true && other === undefined;
+      return other === undefined || (entry.updated_at ?? "") > (other.updated_at ?? "");
+    });
+    const facts = new Map(
+      isSent
+        ? []
+        : [...mine.facts].flatMap(([key, value]) => {
+            const other = there.facts.get(key);
+            if (other === value) return [];
+            // Which one is newer, bd does not say.
+            return [[other === undefined ? key : `${key}-from-another-machine`, value] as const];
+          }),
+    );
+    yield* importInto(folder, { entries, facts });
+    const now = yield* readNotes(folder);
+    const isMissing =
+      entries.some(({ id }) => !now.entries.has(id)) ||
+      [...facts].some(([key, value]) => now.facts.get(key) !== value);
+    if (isMissing) return yield* fail("failed", "Notes of this machine did not arrive.");
     yield* changeState((state) => ({ ...state, unsent: withoutUnsent(state, book.id, old) }));
     yield* books.changed;
   });
