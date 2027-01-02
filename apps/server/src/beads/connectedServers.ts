@@ -52,12 +52,12 @@ export const isAt = Effect.fn("beads.isAt")(function* (
 export const isOfPlace = Effect.fn("beads.isOfPlace")(function* (
   { owner, place, database }: Pick<BeadsBook, "owner" | "place" | "database">,
   list: NoteList,
-  connected: Connected,
+  savedPath: string,
   servers: ReadonlyMap<string, BeadsServer>,
 ) {
   if (place.kind !== "server") return list.isOnDisk;
   if (list.isOnDisk || list.database !== database) return false;
-  const own = connected[beadsBookId(owner)];
+  const own = (yield* readConnected(savedPath))[beadsBookId(owner)];
   if (own?.folder === list.folder && own.database === database) {
     return own.serverId === place.serverId;
   }

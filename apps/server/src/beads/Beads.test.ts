@@ -27,6 +27,7 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as ServerSettings from "../serverSettings.ts";
 import * as Beads from "./Beads.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
+import { connectedPath } from "./connectedServers.ts";
 import * as BeadsLayer from "./layer.ts";
 import { INIT_FLAGS } from "./parts.ts";
 import * as PrivateRepositories from "./PrivateRepositories.ts";
@@ -197,6 +198,11 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("Beads", (it) => {
         assert.strictEqual(yield* machine.git("rev-list", "--count", "HEAD"), "1");
         assert.match(yield* machine.bd(folder, "config", "get", "backup.enabled"), /false/);
 
+        // What is known of connections to servers is no business of notes on this disk.
+        const path = yield* Path.Path;
+        const saved = connectedPath(path, (yield* ServerConfig.ServerConfig).stateDir);
+        yield* fs.makeDirectory(path.dirname(saved), { recursive: true });
+        yield* fs.writeFileString(saved, "damaged");
         const { books, found } = yield* overview;
         assert.deepStrictEqual(found, []);
         assert.strictEqual(books[0]?.state, "ready", books[0]?.problem ?? "");

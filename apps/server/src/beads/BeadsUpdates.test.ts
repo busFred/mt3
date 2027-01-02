@@ -303,6 +303,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
     "changes the notes of an older bd once, with a copy only where the user wants one",
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const { stdout } = NodeChildProcess.spawnSync(real!, ["version", "--json"], {
           encoding: "utf8",

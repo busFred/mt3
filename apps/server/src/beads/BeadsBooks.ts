@@ -37,7 +37,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { connectedPath, isOfPlace, readConnected } from "./connectedServers.ts";
+import { connectedPath, isOfPlace } from "./connectedServers.ts";
 import { isWaiting } from "./listSwap.ts";
 import { listOf, type NoteList, readList } from "./noteLists.ts";
 
@@ -288,8 +288,8 @@ const make = Effect.gen(function* () {
     here,
     isOfPlace: Effect.fn("BeadsBooks.isOfPlace")(
       function* (book, list) {
-        const connected = yield* readConnected(connectedPath(path, config.stateDir));
-        return yield* isOfPlace(book, list, connected, readBeadsServers(yield* everywhere));
+        const savedPath = connectedPath(path, config.stateDir);
+        return yield* isOfPlace(book, list, savedPath, readBeadsServers(yield* everywhere));
       },
       Effect.provideContext(files),
       Effect.mapError(unread("What is connected here could not be read.")),
