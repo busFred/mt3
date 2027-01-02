@@ -14,7 +14,7 @@ export interface AgentNotesBook {
     | { readonly missing: "elsewhere" | "notSetUp" | "noProgram" };
 }
 
-/** `none` is a project without a book whose user keeps notes elsewhere. */
+/** `none` is a project of which no notes are known. One the user wants none for is told nothing. */
 export type AgentNotes = AgentNotesBook | { readonly kind: "none" };
 
 /** Tells two books apart, and two places of one. New wording of the text alone is no change. */
@@ -55,7 +55,7 @@ function bookLines(
   const call = actor === undefined ? reach.call : `${reach.call} --actor ${actor}`;
   return [
     `${notes} and shared with its other sessions.`,
-    `- Call it only as \`${call} <command>\`, from any folder. Open work: \`ready\`, \`show <id>\`. Saved facts: \`memories [word]\`. Write: \`create "<title>" -d "<text>"\`, \`close <id>\`, \`remember "<fact>"\`.`,
+    `- For these notes, call it only as \`${call} <command>\`, from any folder. Open work: \`ready\`, \`show <id>\`. Saved facts: \`memories [word]\`. Write: \`create "<title>" -d "<text>"\`, \`close <id>\`, \`remember "<fact>"\`.`,
     '- Before you work on a note: `update <id> --claim`. Refused: another session has it. Leave it, unless that session gave you this task. You stop before it is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
     `- ${actor === undefined ? "`BEADS_ACTOR` holds your name there" : "`--actor` is your name there"}: this session's thread id.`,
     `- Notes of other projects are not your business.${of === "project" ? "" : " Your project's own, if any: only read them, with `bd --readonly` in its folder."}`,
@@ -77,7 +77,7 @@ export function agentNotesInstructions(
   const lines =
     notes.kind === "none"
       ? [
-          "This project keeps no notes for agents. Never run `bd init`: the user sets notes up in T3 Code, Settings > Beads > Projects.",
+          "T3 Code knows of no notes for this project. The user's own rules may name a place. Never run `bd init`: the user sets notes up in T3 Code, Settings > Beads > Projects.",
         ]
       : bookLines(notes, actor);
   return ["<agent_notes>", ...lines, "</agent_notes>"].join("\n");
