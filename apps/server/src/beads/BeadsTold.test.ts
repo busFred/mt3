@@ -7,8 +7,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { BeadsBook, BeadsOwner } from "@t3tools/contracts/beads";
 import { EventId, ProjectId, ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
+import { beadsEntryKey, type EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
 import { beadsBookId, changeBook, declineNotes, noteBook } from "@t3tools/shared/beadsBooks";
+import { EVERYWHERE, setEverywhereEntry } from "@t3tools/shared/everywhereSettings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -183,7 +184,7 @@ const addSessions = Effect.fn(function* (folder: string) {
       edit: (entries: EverywhereSettings, now: number) => EverywhereSettings,
     ) {
       const { everywhere } = yield* settings.getSettings;
-      yield* settings.updateSettings({ everywhere: edit(everywhere, (clock += 1)) });
+      yield* settings.updateSettings({ everywhere: edit(everywhere, (clock += 2)) });
     }),
   };
 });
@@ -215,8 +216,29 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsTold", (it) =>
           assert.deepStrictEqual(yield* told.ofThread(session), { kind: "none" });
           assert.include(yield* told.text(null), "Never run `bd init`");
           assert.strictEqual(yield* tell(told, next), "");
-          yield* change((entries, now) => declineNotes(entries, owner, now));
+
+          // The user wants none: said to a running session, and when it is taken back.
+          const isDeclined = (value: boolean) =>
+            change((entries, now) =>
+              setEverywhereEntry(
+                declineNotes(entries, owner, now),
+                beadsEntryKey({ bookId: beadsBookId(owner), fact: "declined" }),
+                EVERYWHERE,
+                value || undefined,
+                { now: now + 1 },
+              ),
+            );
+          yield* isDeclined(true);
+          const never = yield* ServerSettings.ServerSettingsService;
+          yield* never.updateSettings({ beadsNewProjects: "never" });
+          assert.include(yield* tell(told, next), "The user wants no notes for this project.");
+          assert.strictEqual(yield* tell(told, next), "");
+          assert.deepInclude(yield* told.state(session), { state: "declined" });
+          yield* isDeclined(false);
+          assert.include(yield* tell(told, next), "no longer holds");
+          assert.strictEqual(yield* tell(told, next), "");
           assert.isNull(yield* told.ofThread(session));
+          yield* never.updateSettings({ beadsNewProjects: "ask" });
 
           // Its project has a list of its own, where nothing of this may land.
           yield* world.makeList(world.at("garden"), "garden");
@@ -267,7 +289,10 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsTold", (it) =>
           assert.include(yield* world.run(world.at(), `${call} show ${id}`), "The second bed");
           yield* world.run(world.at("branch"), `${call} remember "Beans like it loose"`);
           assert.include(yield* world.run(world.at(), `${call} memories beans`), "loose");
-          yield* world.run(world.at("branch"), `${call} close ${id} --force`);
+          // Its holder closes it, and no one else can.
+          const close = `${call} close ${id}`;
+          assert.notStrictEqual(Number((yield* world.shell(session, world.at(), close)).code), 0);
+          assert.strictEqual(Number((yield* world.shell(child, world.at(), close)).code), 0);
           assert.include(
             yield* world.run(world.at("garden"), 'bd -C "$PWD" list'),
             "No issues found",

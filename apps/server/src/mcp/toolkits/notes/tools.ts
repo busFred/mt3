@@ -12,7 +12,15 @@ const NotesReadTool = Tool.make("t3_notes_read", {
   description:
     "Says which notes (beads) this thread has now, whether `bd` can read them, and how to call it. Use it when `bd` fails or you are unsure which notes are yours. Setting notes up or moving them is the user's, in Settings > Beads.",
   success: Schema.Struct({
-    state: Schema.Literals(["ready", "trouble", "elsewhere", "notSetUp", "noProgram", "none"]),
+    state: Schema.Literals([
+      "ready",
+      "trouble",
+      "elsewhere",
+      "notSetUp",
+      "noProgram",
+      "none",
+      "declined",
+    ]),
     /** Null unless ready. */
     counts: Schema.NullOr(BeadsCounts),
     problem: Schema.NullOr(Schema.String),

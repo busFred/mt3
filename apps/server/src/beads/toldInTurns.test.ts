@@ -44,7 +44,7 @@ it.live("a session starts with its notes and hears of others with the next messa
         const notes = yield* Ref.get(now);
         const isNews = hasStarted && (yield* Ref.get(known)) !== notes;
         return {
-          note: isNews ? agentNotesChange(notes) : "",
+          note: isNews ? agentNotesChange(notes, null) : "",
           delivered: Ref.set(known, notes),
         };
       }),

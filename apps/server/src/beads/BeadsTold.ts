@@ -1,6 +1,7 @@
 /** What agents read about the notes of their session, and when they are told that it changed. */
 import type { ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { BeadsCounts, BeadsError } from "@t3tools/contracts/beads";
+import { parseBeadsEntryKey } from "@t3tools/contracts/everywhereSettings";
 import {
   type AgentNotes,
   agentNotesChange,
@@ -56,7 +57,14 @@ export class BeadsTold extends Context.Service<
 >()("t3/beads/BeadsTold") {}
 
 export interface NotesState {
-  readonly state: "ready" | "trouble" | "elsewhere" | "notSetUp" | "noProgram" | "none";
+  readonly state:
+    | "ready"
+    | "trouble"
+    | "elsewhere"
+    | "notSetUp"
+    | "noProgram"
+    | "none"
+    | "declined";
   readonly counts: BeadsCounts | null;
   readonly problem: string | null;
   readonly instructions: string;
@@ -122,14 +130,22 @@ const make = Effect.gen(function* () {
     } satisfies AgentNotes;
   });
 
-  /** Only who keeps notes somewhere, or has the program, pays for the line that a project has none. */
+  /**
+   * That the user wants none is always said. Only who keeps notes somewhere, or has the program, pays
+   * for the line that a project has none.
+   */
   const withoutBook = Effect.fn("BeadsTold.withoutBook")(function* (
     threadId: ThreadId,
     hasBooks: boolean,
   ) {
     const { beadsNewProjects, everywhere } = yield* settings.getSettings;
-    if (beadsNewProjects !== "ask") return null;
-    if (!hasBooks && (yield* bd.find) === null) return null;
+    const isOffered = beadsNewProjects === "ask" && (hasBooks || (yield* bd.find) !== null);
+    // Spares everyone else the look at the project.
+    const isAnyDeclined = Object.entries(everywhere).some(([entry, { value }]) => {
+      const parsed = value === true ? parseBeadsEntryKey(entry) : null;
+      return parsed !== null && "fact" in parsed && parsed.fact === "declined";
+    });
+    if (!isOffered && !isAnyDeclined) return null;
     const session = yield* projections.getThreadShell(threadId);
     const row = session === null ? null : Option.getOrNull(yield* projects.get(session.projectId));
     if (row === null) return null;
@@ -138,8 +154,9 @@ const make = Effect.gen(function* () {
     const repositoryIdentity = yield* identities.resolve(row.workspaceRoot);
     const key = everywhereProjectKey({ ...row, repositoryIdentity });
     if (areNotesDeclined(everywhere, { kind: "project", key, name: row.title, copies: [] })) {
-      return null;
+      return { kind: "declined" } satisfies AgentNotes;
     }
+    if (!isOffered) return null;
     // Its own list that mt3 does not know: what the project says about it holds.
     if ((yield* listOf(folder).pipe(Effect.provideContext(files))) !== null) return null;
     return { kind: "none" } satisfies AgentNotes;
@@ -200,6 +217,7 @@ const make = Effect.gen(function* () {
         problem: null,
         instructions: agentNotesInstructions(notes, threadId) || "This thread has no notes.",
       } as const;
+      if (notes?.kind === "declined") return { ...answer, state: "declined" };
       if (notes?.kind !== "book") return answer;
       if ("missing" in notes.reach) return { ...answer, state: notes.reach.missing };
       return yield* books.get(notes.bookId).pipe(
@@ -217,7 +235,7 @@ const make = Effect.gen(function* () {
       const before = (yield* readTold)[session.providerThreadId] ?? null;
       const actor = lacksThreadEnvironment(session.driver) ? session.threadId : undefined;
       return {
-        note: session.hasStarted && before !== book ? agentNotesChange(notes, actor) : "",
+        note: session.hasStarted && before !== book ? agentNotesChange(notes, before, actor) : "",
         delivered: before === book ? Effect.void : keepTold(session.providerThreadId, book),
       };
     }),

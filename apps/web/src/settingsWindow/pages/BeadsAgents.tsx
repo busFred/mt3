@@ -3,6 +3,7 @@ import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime
 import type { BeadsBookId } from "@t3tools/contracts/beads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { BookRecord } from "@t3tools/shared/beadsBooks";
+import { DECLINED_NOTES_INSTRUCTIONS } from "@t3tools/shared/declinedNotes";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -128,7 +129,7 @@ function OfferRow({ project }: { readonly project: NotesProject }) {
   return (
     <Row
       name={gt`Offer notes`}
-      help={gt`Off: no chat of this project asks about notes, and its agents are told nothing about them.`}
+      help={gt`Off: no chat of this project asks about notes, and its agents are told to keep none.`}
       control={
         <SwitchControl checked={!declined} onChange={(isOn) => setDeclined(project, !isOn)} />
       }
@@ -155,19 +156,18 @@ function Told({
   const quiet =
     book !== null
       ? null
-      : declined
-        ? gt`Nothing. This project is to have no notes.`
-        : beadsNewProjects !== "ask"
-          ? gt`Nothing. Projects without notes are left alone, as chosen under Projects.`
-          : overview?.found.some((list) =>
-                project?.copies.some(
-                  (copy) => copy.machine === machine.id && copy.projectId === list.projectId,
-                ),
-              )
-            ? gt`Nothing. The project has notes of its own that mt3 does not use yet. They stand under Projects.`
-            : overview?.bd === null && !keepsNotes
-              ? gt`Nothing. The program bd (beads) is not on this machine.`
-              : null;
+      : beadsNewProjects !== "ask"
+        ? gt`Nothing. Projects without notes are left alone, as chosen under Projects.`
+        : overview?.found.some((list) =>
+              project?.copies.some(
+                (copy) => copy.machine === machine.id && copy.projectId === list.projectId,
+              ),
+            )
+          ? gt`Nothing. The project has notes of its own that mt3 does not use yet. They stand under Projects.`
+          : overview?.bd === null && !keepsNotes
+            ? gt`Nothing. The program bd (beads) is not on this machine.`
+            : null;
+  if (book === null && declined) return <ToldText text={DECLINED_NOTES_INSTRUCTIONS} />;
   return quiet === null ? (
     <Text
       // Another place or folder is another text.
@@ -214,15 +214,19 @@ function Text({
   }, [told, machine, bookId, m]);
   return (
     <>
-      {answer.text === undefined ? null : (
-        <pre className="mt-1 border border-border bg-card px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">
-          {answer.text}
-        </pre>
-      )}
+      {answer.text === undefined ? null : <ToldText text={answer.text} />}
       <Problem>{answer.problem}</Problem>
-      <p className="mt-2 text-sm text-muted-foreground">
-        <T>When its notes change, a session is told the new text with your next message.</T>
-      </p>
     </>
   );
 }
+
+const ToldText = ({ text }: { readonly text: string }) => (
+  <>
+    <pre className="mt-1 border border-border bg-card px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">
+      {text}
+    </pre>
+    <p className="mt-2 text-sm text-muted-foreground">
+      <T>When its notes change, a session is told the new text with your next message.</T>
+    </p>
+  </>
+);

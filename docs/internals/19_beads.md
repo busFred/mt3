@@ -50,7 +50,8 @@ further would read whole disks each time the page opens. Names of hidden and bui
 - One text, `agentNotesInstructions`, for every provider: part of `buildRuntimeInstructions`, and an entry of its
   own for Codex. Claude and Pi have it at the end, behind what all projects share and keep cached.
 - **Who keeps no notes pays nothing**: no text and no tool, unless there is `bd` on the machine or a book anywhere.
-  A project the user declined, or one with a list mt3 does not use, is told nothing either.
+  A project with a list mt3 does not use is told nothing either. One the user declined always is: an agent with
+  rules of its own would otherwise keep notes elsewhere.
 - **`bd -C <folder>` is the one call that always lands in the book**: it wins over `BEADS_DIR` of the shell and over
   a project's own `.beads`, also in a worktree. But in a folder without a list it takes the next one above, so the
   text names a folder only after `readList` found the list there.
@@ -60,4 +61,7 @@ further would read whole disks each time the page opens. Names of hidden and bui
   their text has `--actor`.
 - **A change is told with the next message** (`BeadsTold.change`), once, as `beads-told.json` keeps what each
   provider session knows. Claude's process also starts again, as after a compaction only its first text is left.
-- `bd remember` keeps no author, so a saved fact does not lead back to a session.
+- **No `bd reclaim`, no `--force`**: a claim ends after 5 minutes and nobody sends heartbeats, so `reclaim` takes
+  notes from sessions that still work on them.
+- `bd remember` keeps no author, so a saved fact does not lead back to a session. With a `--key` that is in use it
+  overwrites without a word, so the text names none.
