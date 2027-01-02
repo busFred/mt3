@@ -413,8 +413,8 @@ printf '%s\n' "$said" | "${real}" "$@"
 
         yield* whenever("CREATE DATABASE \\`plum\\`", somebody("plum"));
         const made = yield* Effect.flip(setUp("plum"));
-        assert.match(made.message, /mt3 leaves it as it is/);
         yield* isThere("plum");
+        assert.match(made.message, /mt3 leaves it as it is/);
 
         // A copy that comes with a move.
         const { book } = yield* keeper.beads.setUp({ owner, ...names, place: machine }, quiet);
