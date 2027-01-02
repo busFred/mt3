@@ -6,6 +6,8 @@ import { CircleCheckIcon, FileChartColumnIcon, RotateCcwIcon } from "lucide-reac
 
 import { useLayoutMode } from "../hooks/useSettings";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+import { useQuietThreadShell } from "../state/entities";
+import { useHasStatus } from "../state/sessionHelpers";
 import { sessionUpdateEnvironment, sessionUpdateRowsAtom } from "../state/sessionUpdates";
 import { paneWindowInUse } from "../threadPopoutStore";
 import { useVscodeLayout } from "../vscodeLayout";
@@ -15,6 +17,8 @@ import {
   type CommandPaletteSubmenuItem,
   ITEM_ICON_CLASS,
 } from "./CommandPalette.logic";
+import { useFiguresAndUpdatesEnabled } from "./chat/figuresAndUpdatesEnabled";
+import { useOpenStatus } from "./statusPage/useOpenStatus";
 import { useOpenUpdatePage } from "./updatePage/useOpenUpdatePage";
 import { useSettleUpdatePage } from "./updatePage/useUpdatePageActions";
 import { UpdateMark } from "./updatePage/UpdateMark";
@@ -27,6 +31,10 @@ export function useCommandPaletteUpdateItems(
   const layout = useVscodeLayout(useLayoutMode() === "vscode");
   const openPage = useOpenUpdatePage();
   const settle = useSettleUpdatePage();
+  const openStatus = useOpenStatus();
+  const hasStatus = useHasStatus(threadRef === null ? "" : scopedThreadKey(threadRef));
+  const isEnabled = useFiguresAndUpdatesEnabled(threadRef?.environmentId ?? null);
+  const group = useQuietThreadShell(threadRef)?.group ?? null;
   const panelPage = useRightPanelStore((state) => {
     if (threadRef === null) return null;
     const { isOpen, activeSurfaceId, surfaces } = selectThreadRightPanelState(
@@ -52,6 +60,30 @@ export function useCommandPaletteUpdateItems(
     ),
   );
   const items: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  const statusItem = (
+    value: string,
+    title: string,
+    open: () => void,
+  ): CommandPaletteActionItem => ({
+    kind: "action",
+    value,
+    title,
+    searchTerms: ["status", "sessions", "helpers", "subagents", "tree", "who works on what"],
+    icon: <FileChartColumnIcon className={ITEM_ICON_CLASS} />,
+    run: async () => open(),
+  });
+  if (threadRef && hasStatus)
+    items.push(
+      statusItem("action:status-page", gt`Open the status of this session`, () =>
+        openStatus.ofSession(threadRef),
+      ),
+    );
+  if (group && isEnabled)
+    items.push(
+      statusItem("action:group-status-page", gt`Open the status of "${{ name: group.name }}"`, () =>
+        openStatus.ofGroup(group.id),
+      ),
+    );
   if (front && frontRow && canSettle) {
     const { isSettled, name } = frontRow;
     const Icon = isSettled ? RotateCcwIcon : CircleCheckIcon;

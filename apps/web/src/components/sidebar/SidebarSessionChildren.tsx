@@ -16,7 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
@@ -58,8 +58,13 @@ import { rightPanelHostRef } from "~/rightPanelStore";
 import { activePreviewSessionsAtom } from "~/previewStateStore";
 import { findLatestTaskList } from "~/session-logic";
 import { previewEnvironment } from "~/state/preview";
-import { environmentShell } from "~/state/shell";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import {
+  reuseSameKeys,
+  sessionsWithStatusAtom,
+  threadsWithSubagentsAtom,
+  useHasStatus,
+} from "~/state/sessionHelpers";
 import { sessionUpdateListsAtom, sessionUpdateRowsAtom } from "~/state/sessionUpdates";
 import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -94,6 +99,7 @@ import { resolveSidebarStatusDot, SidebarRowEnd, SidebarRowTitle } from "./Sideb
 import { ThreadTitleInput } from "../ThreadTitleInput";
 import { useIsClickedRow } from "./clickedRow";
 import { useSessionChoice } from "./openSessions";
+import { SidebarStatusRow } from "./SidebarStatusRow";
 import { SidebarUpdateRow, useUpdateRows } from "./SidebarUpdateRows";
 import { ThreadSectionsContext } from "./threadSectionsContext";
 import {
@@ -206,21 +212,6 @@ const sessionTaskStepsAtom = Atom.family((threadKey: string) => {
  * session: its arrow would leave with the click that opens another session.
  */
 const seenTaskCountsAtom = Atom.make<ReadonlyMap<string, number>>(new Map()).pipe(Atom.keepAlive);
-/** Finished helpers come only with the family of an open session; the server names who has some. */
-const threadsWithSubagentsAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get): readonly ThreadId[] =>
-      Option.getOrNull(get(environmentShell.stateValueAtom(environmentId)).snapshot)
-        ?.threadsWithSubagents ?? NO_ITEMS,
-  ),
-);
-const reuseSameKeys = (
-  previous: ReadonlySet<string> | undefined,
-  next: ReadonlySet<string>,
-): ReadonlySet<string> =>
-  previous && previous.size === next.size && [...next].every((key) => previous.has(key))
-    ? previous
-    : next;
 const NO_ITEMS: readonly never[] = [];
 const noTaskStepsAtom = Atom.make(null);
 // Each row reads its own lists, so a changed tab title or task re-renders only that row.
@@ -251,6 +242,7 @@ export const sessionItemKeysAtom = Atom.family((taskSessionKey: string) =>
     for (const key of get(sessionBrowserTabsAtom).keys()) keys.add(key);
     for (const key of get(sessionServersAtom).keys()) keys.add(key);
     for (const key of get(seenTaskCountsAtom).keys()) keys.add(key);
+    for (const key of get(sessionsWithStatusAtom)) keys.add(key);
     for (const connected of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
       for (const threadId of get(threadsWithSubagentsAtom(connected))) {
         keys.add(scopedThreadKey(scopeThreadRef(connected, threadId)));
@@ -925,6 +917,7 @@ function SessionSection<A>(props: {
 
 function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
   const messages = useMessages();
+  const hasStatus = useHasStatus(props.sessionKey);
   const { openSideChatMenu } = useSideChatMenu();
   useSidebarSessionFamily(props.familyMounted ? null : props.sessionKey);
   const gt = useGT();
@@ -1008,6 +1001,11 @@ function SidebarSessionChildren(props: SidebarSessionChildrenProps) {
   return (
     <div className="ms-2.75 mb-px min-w-0 border-s border-sidebar-border text-sm leading-4.5 text-sidebar-foreground">
       <ul>
+        {session && hasStatus ? (
+          <li className={SECTION_HEADING_CLASS}>
+            <SidebarStatusRow threadRef={session} sessionKey={props.sessionKey} />
+          </li>
+        ) : null}
         {session ? (
           <SessionUpdates
             sessionKey={props.sessionKey}

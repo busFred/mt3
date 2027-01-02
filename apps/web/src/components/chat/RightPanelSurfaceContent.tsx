@@ -34,6 +34,7 @@ import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
+import { isStatusPage } from "../statusPage/statusPageId";
 import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKeptDocuments.logic";
 import {
   IssueDetailPanel,
@@ -50,6 +51,7 @@ const DevicePanel = lazyPanel(async () => ({
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 const UpdatePage = lazyPanel(() => import("../updatePage/UpdatePage"));
+const StatusPage = lazyPanel(() => import("../statusPage/StatusPage"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
 type RightPanelTerminalProps = Omit<
@@ -466,6 +468,15 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
     case "scheduled-task-list":
       return null;
     case "update-page":
+      if (isStatusPage(surface.pageId))
+        return (
+          <StatusPage
+            key={`${scopedThreadKey(threadRef)}:${surface.pageId}`}
+            threadRef={threadRef}
+            pageId={surface.pageId}
+            visible={visible}
+          />
+        );
       return (
         <UpdatePage
           key={`${scopedThreadKey(threadRef)}:${surface.pageId}`}

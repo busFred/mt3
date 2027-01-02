@@ -412,6 +412,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.isUndefined(delegated.thread.launchedFrom);
       const launched = yield* launch(delegating, "Launched on its own");
       assert.deepEqual((yield* threads.getThreadProjection(launched)).thread.launchedFrom, sender);
+      assert.deepEqual((yield* threads.getThreadShell(launched))?.launchedFrom, sender);
       const [first] = delegated.messages;
       assert.isDefined(first);
       assert.equal(
