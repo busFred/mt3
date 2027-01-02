@@ -101,6 +101,19 @@ it.layer(NodeHttpServer.layerTest, { excludeTestServices: true })("PeerBeadsKeys
       });
       assert.deepStrictEqual(yield* Ref.get(peer.beadsKeys), []);
       assert.notInclude(from.bodies.join("\n"), KEY);
+      const data = "bm90ZXMgb2YgYWdlbnRz";
+      const write = {
+        kind: "write",
+        bookId: "garden",
+        move: "m",
+        file: "manifest",
+        at: 0,
+      } as const;
+      assert.deepStrictEqual(yield* from.send({ ...write, data }), {
+        outcome: "refused",
+        reason: "relay_address",
+      });
+      assert.notInclude(from.bodies.join("\n"), data, "a piece of the notes");
       yield* Ref.set(peer.tunnelHostname, undefined);
 
       assert.deepStrictEqual(yield* from.send(give), { outcome: "done" });

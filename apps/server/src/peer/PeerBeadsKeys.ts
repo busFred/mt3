@@ -39,9 +39,9 @@ const MOVE_TIMEOUT = Duration.minutes(15);
 const timeoutOf = ({ kind }: PeerLinkBeadsKeyRequest, url: string) =>
   kind === "give"
     ? PeerLinks.probeTimeout(url)
-    : kind === "want" || kind === "read" || kind === "write"
-      ? WANT_TIMEOUT
-      : MOVE_TIMEOUT;
+    : kind === "hold" || kind === "copyOut" || kind === "bringIn"
+      ? MOVE_TIMEOUT
+      : WANT_TIMEOUT;
 
 export class PeerBeadsKeyReceiver extends Context.Service<
   PeerBeadsKeyReceiver,

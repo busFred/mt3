@@ -366,7 +366,7 @@ const make = Effect.gen(function* () {
       yield* servers.letGo(from, name, true).pipe(Effect.ignore({ log: true }));
     }
     yield* endSending(from, old);
-    yield* servers.settled(made, folder);
+    yield* servers.settled(made, folder).pipe(Effect.ignore({ log: true }));
     // A list on a server has no notes in its folder. What cannot be deleted stays in sight.
     const isDeleted =
       (!keepsOld || list?.isOnDisk === false) &&
