@@ -2522,7 +2522,10 @@ describe("session groups in the VS Code-like layout", () => {
 
     await act(() => void keepPin("m"));
     await act(() => openThreadGroupDialog({ kind: "dissolve", threads: [], group: shop }));
-    await userEvent.keyboard("{Tab}{Enter}");
+    const ungroup = page.getByRole("button", { name: "Ungroup threads" });
+    await expect.element(ungroup).toBeVisible();
+    act(() => (ungroup.element() as HTMLElement).focus());
+    await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(placeOfGroup()).toBeUndefined());
   });
 
