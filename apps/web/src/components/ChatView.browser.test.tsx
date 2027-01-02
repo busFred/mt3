@@ -2075,7 +2075,7 @@ it("opens tools as tabs beside the chat", async () => {
 
   // The + menu opens in its own group, whichever has the focus.
   await userEvent.click(page.getByRole("button", { name: "Open in this group" }).first());
-  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await vi.waitFor(() => expect(document.activeElement?.closest('[role="menu"]')).toBeTruthy());
   await userEvent.keyboard("d");
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Diff]`, "[tool.ts]"]));
 });
@@ -2105,7 +2105,7 @@ it("opens what belongs to a session beside its chat, out to the groups and back,
   await vi.waitFor(() => expect(code()).toContain("fromThreadRef"), FIRST_DRAW);
   await vi.waitFor(() => expect(isInColumn()).toBe(true));
   await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
-  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await vi.waitFor(() => expect(document.activeElement?.closest('[role="menu"]')).toBeTruthy());
   await userEvent.keyboard("d");
   await column("tool.ts", "Diff*");
   await userEvent.click(link);
@@ -2362,7 +2362,7 @@ it("opens files beside a chat that has no message yet, and both come back after 
   await using _app = app;
   await page.viewport(1500, 900);
   await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
-  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await vi.waitFor(() => expect(document.activeElement?.closest('[role="menu"]')).toBeTruthy());
   await userEvent.keyboard("n");
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [New thread]`]), FIRST_DRAW);
   await userEvent.click(page.getByRole("button", { name: "Files", exact: true }));
@@ -2378,7 +2378,7 @@ it("shows pull requests as one tab, from the menu and from a link", async () => 
   const { app, editor } = await openChatWithFileLink();
   await using _app = app;
   await userEvent.click(page.getByRole("button", { name: "Open in this group" }));
-  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await vi.waitFor(() => expect(document.activeElement?.closest('[role="menu"]')).toBeTruthy());
   await userEvent.keyboard("r");
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [Pull requests]`]));
   const search = page.getByRole("searchbox", { name: "Search pull requests" });
