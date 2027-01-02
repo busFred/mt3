@@ -125,6 +125,7 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
+import * as PeerBeadsKeys from "./peer/PeerBeadsKeys.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -665,6 +666,13 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 );
 
 const layerBeads = BeadsLayer.layer.pipe(
+  // The same links the routes use, by layer memoization.
+  Layer.provide(
+    PeerBeadsKeys.layer.pipe(
+      Layer.provide(PeerLinks.layer),
+      Layer.provide(ServerSecretStore.layer),
+    ),
+  ),
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerRepositoryIdentityResolver),
   Layer.provide(layerServerEnvironment),
@@ -1077,7 +1085,9 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(
         PeerClientPairingHttp.layer.pipe(
           Layer.provide(PeerClientPairing.layerIssuer),
-          Layer.provide(PeerSettingsSecretCopy.layerReceiver),
+          Layer.provide(
+            Layer.merge(PeerSettingsSecretCopy.layerReceiver, PeerBeadsKeys.layerReceiver),
+          ),
         ),
       ),
       Layer.provide(CloudHttp.layer),

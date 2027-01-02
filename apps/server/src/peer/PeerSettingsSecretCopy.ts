@@ -66,30 +66,30 @@ export class PeerSettingsSecretCopy extends Context.Service<
 
 const hostnameOf = (host: string) => URL.parse(`http://${host}`)?.hostname.toLowerCase();
 
+/**
+ * Whether the request crossed a Cloudflare edge, which ends TLS there and sees the body:
+ * T3 Connect's tunnel does, and Cloudflare adds these headers to everything it forwards.
+ */
+export const isRelayed = (cloudLink: CloudLink.CloudLink["Service"], headers: Headers.Headers) =>
+  headers["cf-ray"] !== undefined || headers["cf-connecting-ip"] !== undefined
+    ? Effect.succeed(true)
+    : cloudLink
+        .linkState()
+        .pipe(
+          Effect.map(
+            (state) =>
+              state.tunnelHostname !== undefined &&
+              headers.host !== undefined &&
+              hostnameOf(headers.host) === state.tunnelHostname.toLowerCase(),
+          ),
+        );
+
 const makeReceiver = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const cloudLink = yield* CloudLink.CloudLink;
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const disabled =
     managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments") !== undefined;
-
-  /**
-   * Whether the request crossed a Cloudflare edge, which ends TLS there and sees the body:
-   * T3 Connect's tunnel does, and Cloudflare adds these headers to everything it forwards.
-   */
-  const relayed = (headers: Headers.Headers) =>
-    headers["cf-ray"] !== undefined || headers["cf-connecting-ip"] !== undefined
-      ? Effect.succeed(true)
-      : cloudLink
-          .linkState()
-          .pipe(
-            Effect.map(
-              (state) =>
-                state.tunnelHostname !== undefined &&
-                headers.host !== undefined &&
-                hostnameOf(headers.host) === state.tunnelHostname.toLowerCase(),
-            ),
-          );
 
   const receive: PeerSettingsSecretReceiver["Service"]["receive"] = Effect.fn(
     "PeerSettingsSecretReceiver.receive",
@@ -111,7 +111,7 @@ const makeReceiver = Effect.gen(function* () {
     if (!SETTINGS_SECRET_COPY_SCOPES.every((scope) => request.scopes.includes(scope))) {
       return refused("scopes");
     }
-    if (yield* relayed(headers)) return refused("relay_address");
+    if (yield* isRelayed(cloudLink, headers)) return refused("relay_address");
     const receipt = yield* serverSettings.receiveSecretSlot(request.slot, {
       destination: request.destination,
       replace: request.replace,

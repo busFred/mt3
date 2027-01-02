@@ -101,7 +101,7 @@ const hasFullAccessHere = Effect.fn("EverywhereSync.hasFullAccessHere")(function
 });
 
 /** Without those another of the user's machines says were removed. */
-const readOwnMachines = Effect.gen(function* () {
+export const readOwnMachines = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const { everywhere, ownMachines } = yield* settings.getSettings;
   return ownMachines.filter((id) => !isRemovedMachine(everywhere, id));
@@ -111,13 +111,13 @@ const readOwnMachines = Effect.gen(function* () {
  * Which of the user's machines a session here belongs to. When two name the same one, either may
  * have learned the other's id, so neither is believed.
  */
-const ownerOf = Effect.fnUntraced(function* (sessionId: AuthSessionId) {
+export const ownerOf = Effect.fnUntraced(function* (sessionId: AuthSessionId) {
   const { sessions } = yield* EverywhereChanges;
   const naming = (yield* readOwnMachines).filter((id) => sessions.get(id) === sessionId);
   return naming.length === 1 ? naming[0] : undefined;
 });
 
-const isFullLink = (caller: EnvironmentAuth.McpClientSession) =>
+export const isFullLink = (caller: EnvironmentAuth.McpClientSession) =>
   ServerSettings.ServerSettingsService.pipe(
     Effect.map(
       (settings) =>

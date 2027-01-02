@@ -136,6 +136,7 @@ import {
   RelayEnvironmentLinkProof,
   RelayLinkProofRequest,
 } from "./relay.ts";
+import { PeerLinkBeadsKeyRequest, PeerLinkBeadsKeyResponse } from "./beadsKey.ts";
 import { PeerLinkEverywhereRequest, PeerLinkEverywhereResponse } from "./everywhereSettings.ts";
 import {
   PeerLinkSettingsSecretRequest,
@@ -1351,6 +1352,18 @@ class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink")
       headers: OptionalBearerHeaders,
       payload: PeerLinkSettingsSecretRequest,
       success: PeerLinkSettingsSecretResponse,
+      error: [
+        EnvironmentHttpUnauthorizedError,
+        EnvironmentHttpForbiddenError,
+        EnvironmentHttpInternalServerError,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("beadsKey", "/api/peer-link/beads-key", {
+      headers: OptionalBearerHeaders,
+      payload: PeerLinkBeadsKeyRequest,
+      success: PeerLinkBeadsKeyResponse,
       error: [
         EnvironmentHttpUnauthorizedError,
         EnvironmentHttpForbiddenError,
