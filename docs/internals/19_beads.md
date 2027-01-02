@@ -35,8 +35,9 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
   storage for good. `BdCli` drops them all. Without them a newer `bd` refuses an older list instead.
 - A database on disk may have no `-`, one on a server no `_`, which is a wildcard in grants. The entry has the name
   with `-`; `diskName` makes the other.
-- An embedded list in a repository with a remote copies itself every 15 minutes. Books mt3 makes have
-  `backup.enabled` off. A list that was taken over keeps what it has.
+- An embedded list in a repository with a remote copies itself every 15 minutes, the first time already while the
+  setting against it is written. Books mt3 makes have `backup.enabled` off, and `makeList` passes it from the first
+  call on. A list that was taken over keeps what it has.
 - In a worktree `bd` uses the main checkout's list, and in a folder of a repository the one above it. `listOf`
   follows both without starting `bd`.
 - `bd memories --json` has the number `schema_version` among the facts.
@@ -55,7 +56,11 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
 - When it refuses, `reconcile` works in a scratch list from three states: what both had last (`refs/mt3/both`), here
   and there. `notesMerge` says what has to come out, `bd` is held to it, and only then the real list takes it in,
   again with `bd vc merge`.
-- An answer of the user holds for the two texts they saw. If a side changes again, it is asked again.
+- An answer of the user holds for the two texts they saw: the `mark` of a conflict goes to the page and comes back
+  with the answer. If a side changes again, an answer with the old mark is refused and it is asked again.
+- **A mirror belongs to a book in one repository**, and both are in its name. While a book moves from one repository to
+  another it has two, so a move that breaks off leaves `refs/mt3/both` of the first as it was. Without that,
+  entries that another machine deleted would come back.
 - The text that was not chosen becomes a comment, or a finished entry when there is nothing to comment on.
 - `bd` sends no author of a change: the events of an entry stay on the machine that wrote it.
 - `bd` wants a branch in a repository before its first push, so mt3 makes a commit.
@@ -125,6 +130,9 @@ Tried with the official releases 1.3.4, 1.4.2 and 1.5.1, on one machine, in a re
   been lost. `stoppedBefore` keeps it from taking the old "stopped" for a new one while the app writes the entry.
 - **A server somebody connected by hand has no main key here.** mt3 changes nothing in its folder, and
   `state` says `noMainKey`. Entering the main key makes it an ordinary one.
+- **Who makes the login has the name.** `CREATE USER` comes before the database, and Dolt lets only one of two have it,
+  also from two machines. So what fails afterwards is this call's own to delete, and nothing else is. The login goes
+  last, as the name is free from then on. Dolt takes `Garden` and `garden` for one database.
 - Only `.beads` that holds nothing but a connection is ever removed (`OF_A_CONNECTION`). Half of it is worse than all:
   without its settings `bd` starts an empty list in what is left.
 - `bd config set` opens the notes at the old address before it saves the new one, so the new one goes in by
@@ -183,7 +191,16 @@ it shows as a new file once an agent ran `bd`, as it did before mt3. mt3 leaves 
 - Nothing goes straight from one machine to another: a book is asked of a machine that has it, and the new place is
   noted on the one that was asked.
 - **Another machine still has the old list.** It goes aside there, and what that machine had not sent is brought
-  over once the new place is connected.
+  over once the new place is connected. Until then `.beads` stays with `MIGRATION-FREEZE` and a `metadata.json`
+  that has no notes, so nothing lands in a list above (`putAside`, `inPlace`). That `metadata.json` always says
+  "on disk": with one of a server alone `bd` starts an empty Dolt of its own there.
+- **What was not sent is put together from three states**, like two machines in a repository. What both had last is
+  saved beside the old list (`shared.jsonl`) before its mirror goes. Nobody is asked: where both changed one thing,
+  the other text becomes a comment, and a saved fact gets a name made of its text, so no machine covers another's.
+  Without a common state every difference counts as both. Which change is later is never looked at. It is done
+  once a look at both finds nothing left to bring.
+- The user's own files in `.beads` go along in every direction. An old folder of a server is deleted only when it holds
+  nothing but the connection.
 
 ## Notes of a gone group or workspace
 
