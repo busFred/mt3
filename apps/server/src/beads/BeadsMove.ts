@@ -32,9 +32,9 @@ import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
 import * as BeadsServers from "./BeadsServers.ts";
 import {
-  bringOwnFiles,
   copyList,
   folderBeside,
+  hasUserSettings,
   heldFor,
   hold,
   isWaiting,
@@ -43,7 +43,6 @@ import {
   putAside,
   release,
   removeBeside,
-  stopWaiting,
   type SwapStage,
   swapBack,
   swapLists,
@@ -61,7 +60,7 @@ import {
   type Sent,
 } from "./noteRecords.ts";
 import { mergeNotes, readNotes as readForMerge, repairsOf } from "./notesMerge.ts";
-import { applyRepairs, diskName, makeList, type Report } from "./parts.ts";
+import { applyRepairs, COPY_NAME, diskName, makeList, type Report } from "./parts.ts";
 import { makeServerFolders } from "./serverFolders.ts";
 
 export class BeadsMove extends Context.Service<
@@ -384,9 +383,9 @@ const make = Effect.gen(function* () {
   const endSending = Effect.fn("BeadsMove.endSending")(function* (from: BeadsBook, old: string) {
     if (from.place.kind === "machine") return;
     yield* release(old);
-    yield* (from.place.kind === "git" ? git : servers)
-      .stop(from, old)
-      .pipe(Effect.ignore({ log: true }));
+    yield* (from.place.kind === "git" ? git.stop(from, old) : servers.forgetKey(from, old)).pipe(
+      Effect.ignore({ log: true }),
+    );
   }, Effect.provideContext(files));
 
   /** The entry names the new place: agents may write there, and the old notes are only to read. */
@@ -403,7 +402,7 @@ const make = Effect.gen(function* () {
     const remove =
       from.place.kind === "server"
         ? removeOldConnection(old)
-        : keepsOld
+        : keepsOld || (yield* hasUserSettings(old))
           ? Effect.succeed(false)
           : Effect.isSuccess(removeBeside(old));
     const isDeleted = yield* remove;
@@ -456,6 +455,12 @@ const make = Effect.gen(function* () {
     const { list } = yield* books.here(book);
     if (list === null) {
       return yield* fail("not_found", "These notes are not set up on this machine.");
+    }
+    if (!(yield* books.isOfPlace(book, list))) {
+      return yield* fail(
+        "failed",
+        "The notes here are of a place that they have left. Connect them first.",
+      );
     }
     const { folder } = list;
     if (book.gone !== null) return yield* fail("failed", "These notes are only to read.");
@@ -529,7 +534,6 @@ const make = Effect.gen(function* () {
             ? yield* servers.setUp({ ...names, place, folder: fresh }, report)
             : { book: { ...names, place: { kind: "machine", machine: yield* books.machineId } } };
       if (made.book.place.kind === "git") stays = BeadsGit.copyStays(made.book.place.url);
-      yield* bringOwnFiles(folder, fresh).pipe(Effect.provideContext(files));
       yield* report("comparing");
       const arrived = yield* snapshot(fresh);
       const isWhole = arrived.commit === before.commit || (yield* has(fresh, before.commit));
@@ -589,9 +593,9 @@ const make = Effect.gen(function* () {
   /* A book that another machine moved. */
 
   /** Whether the list in a folder is the one of the book's place. */
-  const isOf = Effect.fn("BeadsMove.isOf")(function* (book: BeadsBook, list: NoteList) {
-    if (book.place.kind === "server") return !list.isOnDisk && list.database === book.database;
-    if (!list.isOnDisk) return false;
+  const isOf = Effect.fn("BeadsMove.isOf")(function* (book: BookRecord, list: NoteList) {
+    if (!(yield* books.isOfPlace(book, list))) return false;
+    if (book.place.kind === "server") return true;
     if (book.place.kind === "machine") return book.place.machine === (yield* books.machineId);
     const url = yield* git.repositoryOf(list.folder).pipe(Effect.orElseSucceed(() => null));
     return url !== null && repository(url) === repository(book.place.url);
@@ -656,13 +660,13 @@ const make = Effect.gen(function* () {
     yield* books.changed;
   }, Effect.provideContext(files));
 
-  /** The folder has notes again, or never will. */
+  /** The folder has notes again, or never will. Then it stays held: an agent may still know it. */
   const closeRoom = Effect.fn("BeadsMove.closeRoom")(function* (bookId: BeadsBookId) {
     const room = (yield* readState).rooms[bookId];
     if (room === undefined) return;
     if (!room.isDone) yield* finishRoom(bookId, room);
-    yield* stopWaiting(room.folder);
     yield* changeState((state) => ({ ...state, rooms: withoutKey(state.rooms, bookId) }));
+    yield* books.changed;
   }, Effect.provideContext(files));
 
   const makeRoom: BeadsMove["Service"]["makeRoom"] = Effect.fn("BeadsMove.makeRoom")(function* (
@@ -1024,13 +1028,27 @@ const make = Effect.gen(function* () {
       if (book.place.kind === "git") {
         yield* git.stop(book, folder).pipe(Effect.ignore({ log: true }));
       }
-      yield* fs
-        .remove(path.join(folder, ".beads"), { recursive: true, force: true })
-        .pipe(Effect.mapError(() => fail("failed", `${folder} could not be deleted.`)));
+      // In sight until they are gone, and the folder stays held: an agent may still know it.
+      const aside = yield* folderBeside(folder, "old");
+      yield* changeState((now) => ({ ...now, old: [...now.old, { bookId, folder: aside }] }));
+      yield* putAside(folder, aside);
+      yield* removeBeside(aside);
+      // Copies from before a change of their storage, which the list of them no longer shows.
+      const beads = path.join(folder, ".beads");
+      yield* fs.readDirectory(beads).pipe(
+        Effect.flatMap((names) =>
+          Effect.forEach(
+            names.filter((name) => COPY_NAME.test(name)),
+            (name) => fs.remove(path.join(beads, name), { recursive: true }),
+          ),
+        ),
+        Effect.mapError(() => fail("failed", `${folder} could not be deleted.`)),
+      );
       yield* changeState((now) => ({
         ...now,
         seen: withoutKey(now.seen, bookId),
         given: withoutKey(now.given, bookId),
+        old: now.old.filter((one) => one.folder !== aside),
       }));
       yield* books.keepFolder(bookId, null);
     },

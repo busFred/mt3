@@ -42,7 +42,7 @@ import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsSecrets from "./BeadsSecrets.ts";
 import * as Dolt from "./Dolt.ts";
 import type { Report } from "./parts.ts";
-import { letMainCopy, withoutRules } from "./serverRules.ts";
+import { letMainCopy, mainCopied } from "./serverRules.ts";
 
 const Saved = Schema.Struct({
   name: Schema.String,
@@ -440,7 +440,7 @@ system_variables:
             timeout: "30 minutes",
           })
           .pipe(
-            Effect.ensuring(Effect.ignore(dolt.ask(login, [withoutRules(database, login.user)]))),
+            Effect.ensuring(Effect.ignore(dolt.ask(login, [mainCopied(database, login.user)]))),
           );
       }
       if (!(yield* fs.exists(draft))) return;

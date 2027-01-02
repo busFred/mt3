@@ -392,6 +392,8 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsGit", (it) => 
         // As after another machine let go of the book while this one was off.
         assert.deepStrictEqual((yield* one.takeOver).book.place, { kind: "git", url: host.url });
 
+        // As after a stop that was broken off before the list had the real address again.
+        yield* one.bd("dolt", "remote", "remove", "origin");
         yield* one.stop;
         assert.strictEqual(yield* host.refs, sent);
         assert.strictEqual((yield* one.notes).entries.size, 1);

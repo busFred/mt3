@@ -317,7 +317,12 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsServers", (it)
           changeBook(all, gardenId, { fact: "without", value: machines }, now),
         );
       yield* without([laptop.machineId]);
-      const want = { kind: "want", bookId: gardenId, machine: laptop.machineId } as const;
+      const want = {
+        kind: "want",
+        bookId: gardenId,
+        serverId: made.id,
+        machine: laptop.machineId,
+      } as const;
       assert.deepStrictEqual(yield* saw(keeper.keys.receive(laptop.machineId, want)), {
         outcome: "refused",
         reason: "takes_no_part",
@@ -393,9 +398,10 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsServers", (it)
       yield* saw(Effect.flip(keeper.servers.remove(made.id)));
       const laptopChanges = yield* Stream.toPull(yield* laptop.books.changes);
       yield* without([laptop.machineId]);
-      while (yield* fs.exists(laptopMachine.at("garden", ".beads"))) yield* laptopChanges;
+      while ((yield* laptopMachine.keyIn(laptopMachine.at("garden"))) !== null)
+        yield* laptopChanges;
       yield* saw(keeper.beads.stop(gardenId));
-      assert.isFalse(yield* fs.exists(keeperMachine.at("garden", ".beads")));
+      assert.isNull(yield* keeperMachine.keyIn(folder));
       yield* entries.write((all, now) => dropBook(all, gardenId, now));
       yield* saw(keeper.beads.setUp(names, quiet));
       assert.match((yield* keeperMachine.bd(folder, "list")).text, /Water the beans/);

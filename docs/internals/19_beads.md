@@ -132,10 +132,16 @@ Tried with the official releases 1.3.4, 1.4.2 and 1.5.1, on one machine, in a re
 - **A server somebody connected by hand has no main key here.** mt3 changes nothing in its folder, and
   `state` says `noMainKey`. Entering the main key makes it an ordinary one.
 - **Who makes the login has the name.** `CREATE USER` comes before the database, and Dolt lets only one of two have it,
-  also from two machines. So what fails afterwards is this call's own to delete, and nothing else is. The login goes
-  last, as the name is free from then on. Dolt takes `Garden` and `garden` for one database.
-- Only `.beads` that holds nothing but a connection is ever removed (`OF_A_CONNECTION`). Half of it is worse than all:
-  without its settings `bd` starts an empty list in what is left.
+  also from two machines. Somebody without mt3 makes no login first, so **a database is ours only once the server said
+  that it made it.** After an unclear end, such as a time limit or a stop, it stays there and the message or the log says
+  so. Dolt takes `Garden` and `garden` for one database.
+- Dolt purges all deleted databases at once. mt3 does it only when nothing of somebody else is among them, and it
+  deletes no rule in `dolt_branch_control` but the very rows that it wrote.
+- **A database's name alone does not tell where a folder is connected.** Two servers can each have a `garden`.
+  `BeadsBooks.isOfPlace` compares the server too, and each key that goes between machines names the server it is for.
+- **A folder that loses its connection stays held** (`dropConnection`), like one whose notes moved away: an agent that
+  still has it in its instructions would write into the list above. Setting up or connecting there goes through
+  `inPlace`. The sentence in `MIGRATION-FREEZE` tells the user how to have the folder back.
 - `bd config set` opens the notes at the old address before it saves the new one, so the new one goes in by
   `BEADS_DOLT_SERVER_HOST` and `_PORT`. The port belongs in `config.yaml`; `.beads/dolt-server.port` would win.
 - Dolt repeats a refused statement in its error, and that can hold a key. Only the text after `Error N` is shown.
@@ -200,8 +206,12 @@ it shows as a new file once an agent ran `bd`, as it did before mt3. mt3 leaves 
   the other text becomes a comment, and a saved fact gets a name made of its text, so no machine covers another's.
   Without a common state every difference counts as both. Which change is later is never looked at. It is done
   once a look at both finds nothing left to bring.
-- The user's own files in `.beads` go along in every direction. An old folder of a server is deleted only when it holds
-  nothing but the connection.
+- **What belongs to the folder is never moved**, such as the user's `PRIME.md` or formulas. Only the names that `bd`
+  has for a list go in and out (`OF_A_LIST`), and what a whole new list has beside them, for a later `bd`. Old
+  notes that are to be deleted stay in sight when their `config.yaml` or `.env` has lines that neither `bd` nor mt3
+  wrote.
+- A list goes into a waiting folder only once it is whole. Until the last step the folder is held, so a failure in
+  between can be tried again.
 
 ## Notes of a gone group or workspace
 

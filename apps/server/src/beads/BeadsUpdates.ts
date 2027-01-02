@@ -43,7 +43,7 @@ import * as BdCli from "./BdCli.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
 import type { NoteList } from "./noteLists.ts";
-import type { Report } from "./parts.ts";
+import { COPY_NAME, type Report } from "./parts.ts";
 
 export class BeadsUpdates extends Context.Service<
   BeadsUpdates,
@@ -91,7 +91,6 @@ const HAS_UNSENT = "Without the older release";
 
 /** What bd needs of a list to open it. A copy has no key and nothing bd makes again by itself. */
 const COPIED = ["embeddeddolt", "metadata.json", "config.yaml"];
-const COPY_NAME = /^before-v\d+$/;
 /** Whether a folder is such a copy, and not what a move left behind. */
 export const isCopy = (folder: string) => COPY_NAME.test(folder.split(/[\\/]/).at(-1) ?? "");
 const LEFT_OVER = /^\.new-/;
@@ -183,7 +182,7 @@ export const make = Effect.gen(function* () {
 
   const listOfBook = Effect.fnUntraced(function* (book: BookRecord) {
     const { list } = yield* books.here(book);
-    return list !== null && list.isOnDisk === (book.place.kind !== "server") ? list : null;
+    return list !== null && (yield* books.isOfPlace(book, list)) ? list : null;
   });
 
   const listsHere = Effect.gen(function* () {
@@ -258,7 +257,11 @@ export const make = Effect.gen(function* () {
   /** Beside the notes, where Git does not see it and whoever deletes them finds it. */
   const keepCopy = Effect.fn("BeadsUpdates.keepCopy")(function* (folder: string, storage: number) {
     const from = path.join(folder, ".beads");
-    const to = path.join(from, `before-v${storage}`);
+    // The one of an earlier try is from before anything was changed, and may be the only such.
+    const names = new Set(yield* fs.readDirectory(from));
+    let name = `before-v${storage}`;
+    for (let count = 2; names.has(name); count += 1) name = `before-v${storage}-${count}`;
+    const to = path.join(from, name);
     const part = `${to}.part`;
     yield* Effect.gen(function* () {
       yield* fs.remove(part, { recursive: true, force: true });
@@ -270,7 +273,6 @@ export const make = Effect.gen(function* () {
       if ((yield* bytesOf(from, COPIED)) !== (yield* bytesOf(part, COPIED))) {
         return yield* fail("The copy has not the same size as the notes. Nothing was changed.");
       }
-      yield* fs.remove(to, { recursive: true, force: true });
       yield* fs.rename(part, to);
     }).pipe(Effect.ensuring(fs.remove(part, { recursive: true, force: true }).pipe(Effect.ignore)));
   }, orSay("The notes could not be copied. Is the disk full? Nothing was changed."));

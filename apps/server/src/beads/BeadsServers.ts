@@ -16,10 +16,12 @@ import {
   type BeadsTakeOverInput,
 } from "@t3tools/contracts/beads";
 import { type EnvironmentId, PortSchema } from "@t3tools/contracts/baseSchemas";
+import { canonicalizeJson } from "@t3tools/contracts/canonicalDigest";
 import { beadsEntryKey } from "@t3tools/contracts/everywhereSettings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { beadsBookId, type BookRecord, takesPart } from "@t3tools/shared/beadsBooks";
 import { pinToken } from "@t3tools/shared/workspaces";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -43,7 +45,8 @@ import * as BeadsSecrets from "./BeadsSecrets.ts";
 import { readLogin, writeKey } from "./bookKeys.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
-import { folderBeside, hold, inPlace, isWaiting, MOVING, putAside } from "./listSwap.ts";
+import { Connected, connectedPath, isAt, readConnected } from "./connectedServers.ts";
+import { dropConnection, inPlace, isWaiting } from "./listSwap.ts";
 import { type NoteList, readList } from "./noteLists.ts";
 import type { Report } from "./parts.ts";
 import { makeServerFolders } from "./serverFolders.ts";
@@ -78,6 +81,8 @@ export class BeadsServers extends Context.Service<
     ) => Effect.Effect<void, BeadsError>;
     /** This machine forgets the key. The notes stay on the server. */
     readonly stop: (book: BeadsBook, folder: string) => Effect.Effect<void, BeadsError>;
+    /** The same for a connection that a move put aside. */
+    readonly forgetKey: (book: BeadsBook, old: string) => Effect.Effect<void, BeadsError>;
 
     /* A move, whose name `move` is. Each works from every machine. */
 
@@ -114,23 +119,6 @@ export class BeadsServers extends Context.Service<
   }
 >()("t3/beads/BeadsServers") {}
 
-/** The folders mt3 connected itself, and to what. Lists the user connected by hand are not in it. */
-const Connected = Schema.fromJsonString(
-  Schema.Record(
-    Schema.String,
-    Schema.Struct({
-      folder: Schema.String,
-      serverId: Schema.String,
-      database: Schema.String,
-      host: Schema.String,
-      port: Schema.Number,
-      /** Of the entry that said these notes were stopped, which was still there when it connected. */
-      stoppedBefore: Schema.optionalKey(Schema.String),
-    }),
-  ),
-);
-type Connected = typeof Connected.Type;
-const decodeConnected = Schema.decodeEffect(Connected);
 const encodeConnected = Schema.encodeEffect(Connected);
 
 const Shown = Schema.Struct({
@@ -142,6 +130,9 @@ const Shown = Schema.Struct({
 const fail = (message: string, failure: BeadsError["failure"] = "failed") =>
   new BeadsError({ failure, message });
 const FOLLOW_AGAIN = Duration.minutes(10);
+/** So long nothing is tried again that did not work, whatever changes meanwhile. */
+const PAUSE = Duration.minutes(1);
+
 const make = Effect.gen(function* () {
   const bd = yield* BdCli.BdCli;
   const books = yield* BeadsBooks.BeadsBooks;
@@ -156,17 +147,10 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const connectedPath = path.join(config.stateDir, "beads-server", "connected.json");
+  const savedPath = connectedPath(path, config.stateDir);
   const writing = yield* Semaphore.make(1);
   const isLoopback = yield* LoopbackHost;
-  const {
-    settingsOf,
-    pointAt,
-    connectFolder,
-    isOnlyConnection,
-    removeConnection,
-    removeOldConnection,
-  } = yield* makeServerFolders;
+  const { settingsOf, pointAt, connectFolder, canBeDropped } = yield* makeServerFolders;
 
   /** The same from every machine, except for one that each would call by the same name. */
   const idOf = Effect.fnUntraced(function* (host: string, port: number) {
@@ -174,18 +158,18 @@ const make = Effect.gen(function* () {
     return pinToken(isLoopback(host) ? `${yield* books.machineId}/${at}` : at);
   });
   const settingsUnread = () => fail("The settings of this machine could not be read.");
-  const readConnected = fs.readFileString(connectedPath).pipe(
-    Effect.flatMap(decodeConnected),
+  const connectedHere = readConnected(savedPath).pipe(
+    Effect.provideContext(files),
     Effect.orElseSucceed((): Connected => ({})),
   );
   const keepConnected = Effect.fnUntraced(
     function* (bookId: string, to: Connected[string] | null) {
-      const { [bookId]: _before, ...others } = yield* readConnected;
+      // Fails when it cannot be read: the keys of all others would lie here for ever.
+      const { [bookId]: _before, ...others } = yield* readConnected(savedPath);
       const contents = yield* encodeConnected(to === null ? others : { ...others, [bookId]: to });
-      yield* writeFileStringAtomically({ filePath: connectedPath, contents }).pipe(
-        Effect.provideContext(files),
-      );
+      yield* writeFileStringAtomically({ filePath: savedPath, contents });
     },
+    Effect.provideContext(files),
     Effect.mapError(() => fail("What is connected here could not be saved.")),
     writing.withPermits(1),
   );
@@ -378,18 +362,33 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** The user may have connected a folder to something else since. */
+  const isOurs = Effect.fnUntraced(function* (one: Connected[string], list: NoteList) {
+    if (list.database !== one.database) return false;
+    const now = (yield* servers).get(one.serverId);
+    return (
+      (yield* isAt(list.folder, one)) || (now !== undefined && (yield* isAt(list.folder, now)))
+    );
+  });
   const disconnect = Effect.fn("BeadsServers.disconnect")(
     function* (bookId: BeadsBookId, folder: string) {
-      // What the user connected by hand stays as it is, with their own key. A move puts folders aside.
-      const connected = (yield* readConnected)[bookId];
+      // What the user connected by hand stays as it is, with their own key.
+      const connected = (yield* connectedHere)[bookId];
       const list = yield* readList(folder).pipe(Effect.provideContext(files));
       if (connected === undefined) return;
+      if (yield* isWaiting(folder)) {
+        // Goes on where a stop broke it off.
+        yield* dropConnection(folder);
+        return yield* keepConnected(bookId, null);
+      }
       if (list === null || list.isOnDisk) return yield* keepConnected(bookId, null);
-      if (list.database !== connected.database) return;
-      if (yield* isOnlyConnection(folder)) yield* removeConnection(folder);
-      else yield* writeKey(folder, null).pipe(Effect.provideContext(files));
+      if (!(yield* isOurs(connected, list))) return;
+      // `.beads` stays, or an agent that still knows the folder would write into the notes above it.
+      if (yield* canBeDropped(folder)) yield* dropConnection(folder);
+      else yield* writeKey(folder, null);
       yield* keepConnected(bookId, null);
     },
+    Effect.provideContext(files),
     Effect.mapError((cause) =>
       cause._tag === "BeadsError" ? cause : fail("The key could not be removed from this machine."),
     ),
@@ -397,9 +396,23 @@ const make = Effect.gen(function* () {
   const stop: BeadsServers["Service"]["stop"] = (book, folder) =>
     disconnect(beadsBookId(book.owner), folder);
 
+  const forgetKey: BeadsServers["Service"]["forgetKey"] = Effect.fn("BeadsServers.forgetKey")(
+    function* ({ owner }, old) {
+      const bookId = beadsBookId(owner);
+      if ((yield* connectedHere)[bookId] === undefined) return;
+      const list = yield* readList(old);
+      if (list !== null && !list.isOnDisk) yield* writeKey(old, null);
+      yield* keepConnected(bookId, null);
+    },
+    Effect.provideContext(files),
+    Effect.mapError((cause) =>
+      cause._tag === "BeadsError" ? cause : fail("The key could not be removed from this machine."),
+    ),
+  );
+
   /** For a machine that was taken out, also while it was off: the key would stay here otherwise. */
   const letGo = Effect.fn("BeadsServers.letGo")(function* (bookId: BeadsBookId) {
-    const connected = (yield* readConnected)[bookId];
+    const connected = (yield* connectedHere)[bookId];
     if (connected === undefined) return;
     const book = (yield* books.all).find(({ id }) => id === bookId);
     const stopped = book === undefined ? yield* stoppedAt(bookId) : null;
@@ -417,7 +430,7 @@ const make = Effect.gen(function* () {
   const follow = Effect.fn("BeadsServers.follow")(function* (book: BookRecord) {
     if (book.place.kind !== "server") return;
     const { serverId } = book.place;
-    const before = (yield* readConnected)[book.id];
+    const before = (yield* connectedHere)[book.id];
     const server = (yield* servers).get(serverId);
     if (before === undefined || server === undefined) return;
     const { folder } = before;
@@ -430,23 +443,33 @@ const make = Effect.gen(function* () {
       yield* keepConnected(book.id, { ...before, host, port });
     } else {
       const login = yield* newLogin(book, serverId);
-      if (!(yield* isWaiting(folder))) {
-        if (!(yield* isOnlyConnection(folder))) return;
-        yield* hold(folder, MOVING);
-        const old = yield* folderBeside(folder, "old");
-        yield* putAside(folder, old);
-        yield* removeOldConnection(old);
-      }
+      const list = yield* readList(folder);
+      if (list !== null && !((yield* isOurs(before, list)) && (yield* canBeDropped(folder))))
+        return;
+      // First, so that no `bd` goes on with the old server. Without `.beads` there is nothing to drop.
+      if (list !== null || (yield* isWaiting(folder))) yield* dropConnection(folder);
       yield* connectBook(book, serverId, login, folder);
     }
     yield* books.changed;
   }, Effect.provideContext(files));
+  /** Each try can itself have the folders looked at again, as by a key that another machine sends. */
+  const tried = new Map<string, { readonly to: string; readonly at: number }>();
+  const followOnce = Effect.fnUntraced(function* (book: BookRecord) {
+    const now = yield* Clock.currentTimeMillis;
+    const to = canonicalizeJson([book.place, book.database]);
+    const last = tried.get(book.id);
+    if (last?.to === to && now - last.at < Duration.toMillis(PAUSE)) return;
+    yield* follow(book).pipe(
+      Effect.onError(() => Effect.sync(() => tried.set(book.id, { to, at: now }))),
+    );
+    tried.delete(book.id);
+  });
   const followAll = Effect.gen(function* () {
     const all = yield* books.all;
-    for (const bookId of Object.keys(yield* readConnected)) {
+    for (const bookId of Object.keys(yield* connectedHere)) {
       const book = all.find(({ id }) => id === bookId);
       yield* letGo(bookId).pipe(
-        Effect.andThen(book === undefined ? Effect.void : follow(book)),
+        Effect.andThen(book === undefined ? Effect.void : followOnce(book)),
         books.alone(bookId),
         Effect.catchCause((cause) =>
           Effect.logWarning("Notes could not follow their server", { bookId, cause }),
@@ -520,6 +543,7 @@ const make = Effect.gen(function* () {
     checkReach,
     connect,
     stop,
+    forgetKey,
     hold: Effect.fn("BeadsServers.hold")(function* (book, move) {
       yield* keeping.hold(yield* onServer(book, move));
     }),
@@ -649,7 +673,9 @@ const make = Effect.gen(function* () {
       const folders = [
         ...((yield* readList(keeper).pipe(Effect.provideContext(files))) === null ? [] : [keeper]),
         // Another list would take a key that opens nothing of it.
-        ...(list === null || list.isOnDisk || list.database !== book.database ? [] : [list.folder]),
+        ...(list === null || list.isOnDisk || !(yield* books.isOfPlace(book, list))
+          ? []
+          : [list.folder]),
       ];
       const keep = (which: Redacted.Redacted) =>
         Effect.forEach(folders, (folder) => writeKey(folder, which)).pipe(

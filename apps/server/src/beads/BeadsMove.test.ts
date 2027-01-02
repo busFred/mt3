@@ -2,15 +2,18 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { BeadsBook, BeadsError, BeadsNewPlace } from "@t3tools/contracts/beads";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
-import { beadsBookId, changeBook } from "@t3tools/shared/beadsBooks";
+import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
+import { beadsBookId, changeBook, dropBook } from "@t3tools/shared/beadsBooks";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProcessRunner from "../processRunner.ts";
@@ -353,9 +356,15 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           const set = yield* beads.setUp({ owner, ...names, place: { kind: "machine" } }, quiet);
           yield* note(set.book);
           yield* one.run(folder(one), ["create", "From one"]);
+          // Settings of the user's own, which the new list does not get.
+          yield* fs.writeFileString(`${folder(one)}/.beads/.env`, "MINE=1\n");
           const made = yield* moveTo(repository("first"));
           yield* note(made, Date.parse(NOW) + 1);
           yield* settled(isFree(one));
+          const mover = yield* BeadsMove.BeadsMove;
+          const [kept] = yield* mover.old;
+          assert.strictEqual(yield* fs.readFileString(`${kept!.folder}/.beads/.env`), "MINE=1\n");
+          yield* mover.deleteOld({ bookId, folder: kept!.folder });
           return made;
         }).pipe(Effect.provide(here));
         yield* Effect.gen(function* () {
@@ -462,6 +471,44 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
         assert.deepStrictEqual(titles(yield* two.machine.notes(two.machine.home)), []);
         yield* fs.rename(`${repository}.off`, repository);
 
+        // The machine is taken out, and then the book is dropped, while the folder waits.
+        const change = (by: (entries: EverywhereSettings) => EverywhereSettings) =>
+          changeEntries(by).pipe(Effect.provide(two.services));
+        const statePath = two.machine.at("t3", "userdata", "beads-moves.json");
+        const isForgotten = Effect.map(fs.readFileString(statePath), (state) =>
+          state.includes('"rooms":{}'),
+        );
+        const self = yield* Context.get(two.services, BeadsBooks.BeadsBooks).machineId;
+        const without = (machines: ReadonlyArray<string>, at: number) =>
+          change((entries) =>
+            changeBook(entries, springId, { fact: "without", value: machines }, at),
+          );
+        yield* without([self], Date.parse(NOW) + 3);
+        yield* settled(isForgotten).pipe(Effect.provide(two.services));
+        assert.isFalse((yield* write).isDone);
+        yield* change((entries) => dropBook(entries, springId, Date.parse(NOW) + 4));
+        assert.isFalse((yield* write).isDone);
+        const overview = Context.get(two.services, Beads.Beads).overview;
+        const { found } = Option.getOrThrow(yield* Stream.runHead(overview));
+        assert.isFalse(found.some((list) => list.folder === two.folder));
+        yield* note(second, Date.parse(NOW) + 5).pipe(Effect.provide(two.services));
+        yield* without([], Date.parse(NOW) + 6);
+
+        // Something cannot be replaced: nothing of the user's is touched, and it can be tried again.
+        yield* fs.makeDirectory(`${two.folder}/.beads/formulas`);
+        yield* fs.writeFileString(`${two.folder}/.beads/formulas/ship.toml`, "Of the user");
+        const stuck = `${two.folder}/.beads/embeddeddolt`;
+        yield* fs.makeDirectory(stuck);
+        yield* fs.chmod(stuck, 0o500);
+        const ownFiles = Effect.forEach(["PRIME.md", "formulas/ship.toml"], (name) =>
+          fs.readFileString(`${two.folder}/.beads/${name}`),
+        );
+        yield* Effect.flip(two.connect);
+        assert.deepStrictEqual(yield* ownFiles, ["Of the user", "Of the user"]);
+        assert.isFalse((yield* write).isDone);
+        assert.deepStrictEqual(titles(yield* two.machine.notes(two.machine.home)), []);
+        yield* fs.chmod(stuck, 0o700);
+
         const isBrought = ({ machine }: typeof two) =>
           fs
             .readFileString(machine.at("t3", "userdata", "beads-moves.json"))
@@ -472,10 +519,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           yield* machine.sync;
         });
         yield* bring(two);
-        assert.strictEqual(
-          yield* fs.readFileString(`${two.folder}/.beads/PRIME.md`),
-          "Of the user",
-        );
+        assert.deepStrictEqual(yield* ownFiles, ["Of the user", "Of the user"]);
         const afterTwo = yield* two.machine.notes(two.folder);
         const bed = afterTwo.entries.get("garden-bed")!;
         assert.deepStrictEqual([bed.title, bed.description], ["Raised bed", "From two"]);
@@ -623,6 +667,12 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
         }
         assert.deepStrictEqual(yield* mover.old, []);
         yield* machine.run(folder, ["create", "Goes on"]);
+
+        // What could not be read is not taken for an empty one.
+        const saved = machine.at("t3", "userdata", "beads-folders.json");
+        yield* fs.writeFileString(saved, "{");
+        yield* Effect.flip(books.keepFolder("other", folder));
+        assert.strictEqual(yield* fs.readFileString(saved), "{");
       }).pipe(Effect.provide(machine.layer));
     }).pipe(Effect.scoped),
   );
@@ -770,6 +820,19 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
             ),
             [ProjectId.make("blog")],
           );
+
+          // Deleting them leaves what is the user's, and nobody writes into the list above instead.
+          yield* changeEntries((entries) =>
+            changeBook(entries, bookId, { fact: "gone", value: "given" }, Date.parse(NOW) + 2),
+          );
+          yield* machine.init(machine.home, "home");
+          yield* fs.writeFileString(`${folder}/.beads/PRIME.md`, "Of the user");
+          yield* mover.deleteOld({ bookId, folder });
+          assert.isFalse((yield* machine.attempt(folder, ["create", "Too late"])).isDone);
+          assert.deepStrictEqual(titles(yield* machine.notes(machine.home)), []);
+          assert.strictEqual(yield* fs.readFileString(`${folder}/.beads/PRIME.md`), "Of the user");
+          assert.isFalse(yield* fs.exists(`${folder}/.beads/embeddeddolt`));
+          assert.deepStrictEqual(yield* mover.old, []);
         }).pipe(Effect.provide(machine.layer));
       }).pipe(Effect.scoped),
   );

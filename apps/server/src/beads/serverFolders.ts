@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as BdCli from "./BdCli.ts";
 import type { Login } from "./BeadsSecrets.ts";
 import { KEY_VARIABLE, writeKey } from "./bookKeys.ts";
-import { removeBeside } from "./listSwap.ts";
+import { hasUserSettings, isOfList, removeBeside } from "./listSwap.ts";
 import { readList } from "./noteLists.ts";
 import { makeList } from "./parts.ts";
 
@@ -72,13 +72,23 @@ export const makeServerFolders = Effect.gen(function* () {
 
   /** Whether `.beads` holds nothing but a connection, so it can go without losing a note. */
   const isOnlyConnection = Effect.fnUntraced(function* (folder: string) {
+    return (
+      (yield* canBeDropped(folder)) &&
+      (yield* fs.readDirectory(path.join(folder, ".beads"))).every((name) =>
+        OF_A_CONNECTION.test(name),
+      )
+    );
+  });
+  /** Whether a list is nothing but a connection, whatever else of the user's lies beside it. */
+  const canBeDropped = Effect.fnUntraced(function* (folder: string) {
     const beads = path.join(folder, ".beads");
-    const names = yield* fs.readDirectory(beads);
+    const names = (yield* fs.readDirectory(beads)).filter(isOfList);
     if (!names.every((name) => OF_A_CONNECTION.test(name))) return false;
+    if (yield* hasUserSettings(folder)) return false;
     return (
       !names.includes("dolt") || (yield* fs.readDirectory(path.join(beads, "dolt"))).length === 0
     );
-  });
+  }, Effect.provideContext(files));
   const removeConnection = Effect.fnUntraced(function* (folder: string) {
     // Half of it would be worse: without its settings bd starts an empty list in what is left.
     yield* fs.remove(path.join(folder, ".beads"), { recursive: true, force: true });
@@ -149,8 +159,7 @@ export const makeServerFolders = Effect.gen(function* () {
     settingsOf,
     pointAt,
     connectFolder,
-    isOnlyConnection,
-    removeConnection,
+    canBeDropped,
     removeOldConnection,
   };
 });

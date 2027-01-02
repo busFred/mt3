@@ -67,6 +67,8 @@ export const PeerLinkBeadsKeyRequest = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("want"),
     bookId: BeadsBookId,
+    /** Where the one that asks knows the book. The other one may not have heard of a move yet. */
+    serverId: BeadsServerId,
     /** Who asks. Believed only when the link's session is known to be that machine's. */
     machine: EnvironmentId,
   }),
@@ -74,6 +76,8 @@ export const PeerLinkBeadsKeyRequest = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("give"),
     bookId: BeadsBookId,
+    /** What the key is for: another server can have a database of the same name. */
+    serverId: BeadsServerId,
     user: Schema.NonEmptyString.check(Schema.isMaxLength(200)),
     key: Schema.optionalKey(
       Schema.RedactedFromValue(Schema.NonEmptyString.check(Schema.isMaxLength(1_000))),

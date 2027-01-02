@@ -1,5 +1,6 @@
 /** What the parts of this feature share. */
 import { BeadsError, type BeadsStep } from "@t3tools/contracts/beads";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -8,6 +9,9 @@ import type * as BdCli from "./BdCli.ts";
 import type { Repairs } from "./notesMerge.ts";
 
 const failed = (message: string) => () => new BeadsError({ failure: "failed", message });
+
+/** A copy beside the notes from before their storage changed. A second one of that storage has a number. */
+export const COPY_NAME = /^before-v\d+(?:-\d+)?$/;
 
 /** How a long action says what it does right now. */
 export type Report = (step: BeadsStep) => Effect.Effect<void>;
@@ -88,7 +92,10 @@ export const applyRepairs = Effect.fn("beads.applyRepairs")(function* (
 ) {
   const run = (...args: ReadonlyArray<string>) => bd.write({ folder, args, timeout: "10 minutes" });
   if (repairs.deleteEntries.length > 0) {
-    for (const id of repairs.deleteEntries) yield* run("delete", "--force", "--", id);
+    // Many in one call, so what somebody changes since the look at them has little time to get lost.
+    for (const ids of Arr.chunksOf(repairs.deleteEntries, 100)) {
+      yield* run("delete", "--force", "--", ...ids);
+    }
     return;
   }
   for (const key of repairs.forgetFacts) yield* run("forget", "--", key);

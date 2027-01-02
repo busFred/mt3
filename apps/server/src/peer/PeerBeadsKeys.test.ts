@@ -26,6 +26,7 @@ const laptop = descriptorOf("environment-laptop", "Laptop", { beads: true });
 const give: PeerLinkBeadsKeyRequest = {
   kind: "give",
   bookId: "garden",
+  serverId: "home",
   user: "garden-plan",
   key: Redacted.make(KEY),
 };
@@ -132,7 +133,12 @@ it.layer(NodeHttpServer.layerTest, { excludeTestServices: true })("PeerBeadsKeys
 
       // Taken off the user's list, it gets nothing any more.
       yield* peer.settings.updateSettings({ ownMachines: [laptop.environmentId] });
-      const want = { kind: "want", bookId: "garden", machine: keeper.environmentId } as const;
+      const want = {
+        kind: "want",
+        bookId: "garden",
+        serverId: "home",
+        machine: keeper.environmentId,
+      } as const;
       assert.deepStrictEqual(yield* from.send(want), {
         outcome: "refused",
         reason: "not_known_yet",

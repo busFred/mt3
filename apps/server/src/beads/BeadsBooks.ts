@@ -1,5 +1,10 @@
 /** Which books there are, and where each one's notes are on this machine. */
-import { type BeadsBookId, BeadsError, type BeadsOwner } from "@t3tools/contracts/beads";
+import {
+  type BeadsBook,
+  type BeadsBookId,
+  BeadsError,
+  type BeadsOwner,
+} from "@t3tools/contracts/beads";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { parseBeadsEntryKey } from "@t3tools/contracts/everywhereSettings";
 import type { ServerSettings as Settings } from "@t3tools/contracts/settings";
@@ -10,6 +15,7 @@ import {
   type BookProject,
   type BookRecord,
   readBeadsBooks,
+  readBeadsServers,
 } from "@t3tools/shared/beadsBooks";
 import { everywhereProjectKey } from "@t3tools/shared/everywhereSettings";
 import * as Context from "effect/Context";
@@ -31,6 +37,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { connectedPath, isOfPlace, readConnected } from "./connectedServers.ts";
 import { isWaiting } from "./listSwap.ts";
 import { listOf, type NoteList, readList } from "./noteLists.ts";
 
@@ -65,6 +72,11 @@ export class BeadsBooks extends Context.Service<
     readonly all: Effect.Effect<ReadonlyArray<BookRecord>, BeadsError>;
     readonly get: (bookId: BeadsBookId) => Effect.Effect<BookRecord, BeadsError>;
     readonly here: (book: BookRecord) => Effect.Effect<BookHere, BeadsError>;
+    /** Whether a list is the one of the book's place, and not of a server that it has left. */
+    readonly isOfPlace: (
+      book: Pick<BeadsBook, "owner" | "place" | "database">,
+      list: NoteList,
+    ) => Effect.Effect<boolean, BeadsError>;
     /** Where a new book of this owner goes; null when this machine has no folder of the project. */
     readonly newFolder: (
       owner: BeadsOwner,
@@ -128,10 +140,12 @@ const make = Effect.gen(function* () {
   );
   const all = Effect.map(everywhere, readBeadsBooks);
 
-  const readFolders = fs.readFileString(foldersPath).pipe(
-    Effect.flatMap(decodeFolders),
-    Effect.orElseSucceed((): typeof Folders.Type => ({})),
-  );
+  /** Only a file that is not there is an empty one: a change would overwrite what could not be read. */
+  const foldersSaved = Effect.gen(function* () {
+    if (!(yield* fs.exists(foldersPath))) return {} satisfies typeof Folders.Type;
+    return yield* Effect.flatMap(fs.readFileString(foldersPath), decodeFolders);
+  });
+  const readFolders = foldersSaved.pipe(Effect.orElseSucceed((): typeof Folders.Type => ({})));
 
   const keyOf = (project: Pick<ProjectStore.ProjectRow, "projectId" | "workspaceRoot">) =>
     identities.resolve(project.workspaceRoot).pipe(
@@ -207,7 +221,7 @@ const make = Effect.gen(function* () {
 
   const keepFolder: BeadsBooks["Service"]["keepFolder"] = Effect.fn("BeadsBooks.keepFolder")(
     function* (bookId, folder) {
-      const { [bookId]: _before, ...others } = yield* readFolders;
+      const { [bookId]: _before, ...others } = yield* foldersSaved;
       const contents = yield* encodeFolders(
         folder === null ? others : { ...others, [bookId]: folder },
       );
@@ -272,6 +286,14 @@ const make = Effect.gen(function* () {
       });
     }),
     here,
+    isOfPlace: Effect.fn("BeadsBooks.isOfPlace")(
+      function* (book, list) {
+        const connected = yield* readConnected(connectedPath(path, config.stateDir));
+        return yield* isOfPlace(book, list, connected, readBeadsServers(yield* everywhere));
+      },
+      Effect.provideContext(files),
+      Effect.mapError(unread("What is connected here could not be read.")),
+    ),
     newFolder,
     keepFolder,
     projects,
