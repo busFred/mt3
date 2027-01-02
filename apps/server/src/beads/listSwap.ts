@@ -182,6 +182,7 @@ export const isWaiting = (folder: string) =>
  */
 export const putAside = Effect.fn("beads.putAside")(
   function* (folder: string, old: string) {
+    if (yield* isWaiting(folder)) return;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const [from, to] = [path.join(folder, ".beads"), path.join(old, ".beads")];
