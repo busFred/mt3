@@ -130,9 +130,13 @@ import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { loadVscodeLayout } from "~/vscodeLayout";
 import {
+  chatPanes,
+  chatTabKey,
   EMPTY_CHAT_PANE_LAYOUT,
+  MAIN_PANE_WINDOW,
   openBesideChat,
   openChatTab,
+  openPageBesideChat,
   openPaneWindow,
 } from "~/chatPaneLayout.logic";
 import { columnTabId } from "~/pageColumn.logic";
@@ -3170,6 +3174,52 @@ it("takes a side chat and its file out of a window of their own back to the chat
     ).toEqual([[space.id, [`side-chat:${side.id}`, expect.stringMatching(/file:src\/side\.ts/)]]]);
   });
   expect(shownGroups()).toEqual([`*[Thread ${parent.id}]`]);
+});
+
+it("keeps an update page that stands beside a side chat where the same side chat is moved to", async () => {
+  const parent = threadWithHistory("space-parent", 1);
+  const side = { ...threadWithHistory("space-side", 1), sideChatOf: parent.id };
+  await using space = await openAppWithWorkspace(parent, side, "chat");
+  const view = await space.openWindow();
+  await clickRow(view.document, parent);
+  await vi.waitFor(
+    () => expect(shownGroups(view.document)).toEqual([`*[Thread ${parent.id}]`]),
+    FIRST_DRAW,
+  );
+  const home = useChatPaneStore.getState().windows[0]!.id;
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, side.id);
+  const sideTab = { kind: "server", threadRef } as const;
+  await act(() =>
+    useChatPaneStore.setState((state) => {
+      const inBoth = {
+        ...state,
+        layout: openChatTab(state.layout, sideTab, "pinned"),
+        windows: state.windows.map((entry) => ({
+          ...entry,
+          layout: openChatTab(entry.layout, sideTab, "pinned"),
+        })),
+        pageColumns: {},
+      };
+      return openPageBesideChat(
+        inBoth,
+        threadRef,
+        { id: SessionUpdateId.make("page-1"), name: "Memory" },
+        home,
+      );
+    }),
+  );
+  const { openSideChatInChat } = await import("~/chatPaneActions");
+  await act(() => openSideChatInChat(threadRef, { windowId: home, dragged: MAIN_PANE_WINDOW }));
+  await vi.waitFor(() => {
+    const layouts = useChatPaneStore.getState();
+    const groups = chatPanes(layouts.windows[0]!.layout.root);
+    expect(groups.flatMap(({ tabs }) => tabs.map(chatTabKey))).toContainEqual(
+      expect.stringContaining("page-1"),
+    );
+    expect(
+      Object.values(layouts.pageColumns!).flatMap(({ pages }) => pages.map(columnTabId)),
+    ).toEqual([`side-chat:${side.id}`]);
+  });
 });
 
 it("shows one thread in the main window and in a workspace, each with its own list and tabs", async () => {

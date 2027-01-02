@@ -967,7 +967,8 @@ export function openSideChatInChat(
   const tab = { kind: "server", threadRef } as const;
   const parent = sideChatParent(tab);
   if (!mainRouter || !parent) return;
-  leaveSidePages(threadRef, dragged);
+  // Also where it goes: the chat can be open there too, with pages of its own beside it.
+  for (const windowId of new Set([dragged, from])) leaveSidePages(threadRef, windowId);
   const before = currentPaneLayouts();
   const { layout } = before;
   updatePaneLayouts(() =>
