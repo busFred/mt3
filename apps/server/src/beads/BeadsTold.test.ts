@@ -260,6 +260,11 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsTold", (it) =>
           assert.notStrictEqual(Number((yield* world.shell(child, world.at(), claim)).code), 0);
           const shown = readNote(yield* world.run(world.at(), `${call} show ${id} --json`))[0];
           assert.strictEqual(shown?.assignee, session);
+          // Given back with what is left, for the next session.
+          const giveBack = `${call} update ${id} --append-notes "The second bed" && ${call} unclaim ${id}`;
+          assert.strictEqual(Number((yield* world.shell(session, world.at(), giveBack)).code), 0);
+          assert.strictEqual(Number((yield* world.shell(child, world.at(), claim)).code), 0);
+          assert.include(yield* world.run(world.at(), `${call} show ${id}`), "The second bed");
           yield* world.run(world.at("branch"), `${call} remember "Beans like it loose"`);
           assert.include(yield* world.run(world.at(), `${call} memories beans`), "loose");
           yield* world.run(world.at("branch"), `${call} close ${id} --force`);

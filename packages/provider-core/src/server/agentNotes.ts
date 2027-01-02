@@ -56,10 +56,10 @@ function bookLines(
   return [
     `${notes} and shared with its other sessions.`,
     `- Call it only as \`${call} <command>\`, from any folder. Open work: \`ready\`, \`show <id>\`. Saved facts: \`memories [word]\`. Write: \`create "<title>" -d "<text>"\`, \`close <id>\`, \`remember "<fact>"\`.`,
-    "- Before you work on a note: `update <id> --claim`. Refused: another session has it. Leave it, unless that session gave you this task.",
+    '- Before you work on a note: `update <id> --claim`. Refused: another session has it. Leave it, unless that session gave you this task. You stop before it is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
     `- ${actor === undefined ? "`BEADS_ACTOR` holds your name there" : "`--actor` is your name there"}: this session's thread id.`,
     `- Notes of other projects are not your business.${of === "project" ? "" : " Your project's own, if any: only read them, with `bd --readonly` in its folder."}`,
-    "- Never run `bd init`, `bd prime`, `bd sync` or `bd dolt`: T3 Code sets notes up and sends them.",
+    "- Never run `bd init`, `bd prime`, `bd sync` or any `bd dolt`, such as push or pull: T3 Code sets notes up, sends and fetches them.",
     "- `bd` does not answer: say so, and keep no notes elsewhere.",
     `- ${projectRules}`,
   ];
