@@ -457,7 +457,13 @@ it("a stashed comment names the picture and file the box holds already", async (
   const file = { name: "notes.txt", mimeType: "text/plain", sizeBytes: 5 };
   store.addImages(target, hydrateImagesFromPersisted([{ ...picture, id: "held" }]));
   store.addFiles(target, [
-    { ...file, type: "file", id: "held", file: new File(["notes"], file.name) },
+    {
+      ...file,
+      type: "file",
+      id: "held",
+      file: new File(["notes"], file.name),
+      uploadedAttachmentId: "stashed-upload",
+    },
   ]);
   const comment = (id: string) =>
     `like ![shot.png](t3-context://v1/image/image_${id}) in [notes.txt](t3-context://v1/file/file_${id})`;
@@ -489,6 +495,13 @@ it("a stashed comment names the picture and file the box holds already", async (
                 attachmentId: "stashed-upload",
                 environmentId: EnvironmentId.make("stash-env"),
               },
+              // Another file that only looks the same.
+              {
+                ...file,
+                id: "other",
+                attachmentId: "other-upload",
+                environmentId: EnvironmentId.make("stash-env"),
+              },
             ],
             droppedImageNames: [],
             records: [reviewCommentContextRecord(cited)],
@@ -515,9 +528,9 @@ it("a stashed comment names the picture and file the box holds already", async (
   await vi.waitFor(() => expect(usePromptStashStore.getState().entries).toEqual([]));
   const draft = useComposerDraftStore.getState().getComposerDraft(target);
   expect(draft?.reviewComments[0]?.text).toBe(comment("held"));
-  expect(draft?.prompt.trim()).toBe(prompt);
+  expect(draft?.prompt.trim()).toContain(prompt);
   expect([draft?.images, draft?.files].map((held) => held?.map(({ id }) => id))).toEqual([
     ["held"],
-    ["held"],
+    ["held", "other"],
   ]);
 });

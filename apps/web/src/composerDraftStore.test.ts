@@ -2319,6 +2319,16 @@ describe("composerDraftStore attachment references", () => {
     });
   });
 
+  it("keeps two files apart that share name, type and size", () => {
+    const store = useComposerDraftStore.getState();
+    store.addFiles(threadRef, [makeFile("new")]);
+    const prompt = "see [report](t3-context://v1/file/file_old)";
+    store.fillDraft(threadRef, { prompt, addedFiles: [makeFile("old")], allowDuplicates: false });
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.prompt).toContain(prompt);
+    expect(draft?.files.map(({ id }) => id).toSorted()).toEqual(["new", "old"]);
+  });
+
   it("fills a draft at once, naming only what nothing in it names", () => {
     const store = useComposerDraftStore.getState();
     const session = (id: string) =>

@@ -897,6 +897,8 @@ interface ComposerDraftStoreState {
     options?: {
       allowDuplicates?: boolean;
       appendReference?: boolean;
+      /** They come back with the text that names them, so one that only looks the same stays apart. */
+      isRestoring?: boolean;
       addition?: AttachmentAddition;
     },
   ) => { addedIds: string[]; committedIds: string[] };
@@ -1243,17 +1245,21 @@ function withImages(
 function withFiles(
   draft: ComposerThreadDraftState,
   files: ReadonlyArray<ComposerFileAttachment>,
-  options?: AddAttachmentOptions & { readonly appendReference?: boolean },
+  options?: AddAttachmentOptions & {
+    readonly appendReference?: boolean;
+    readonly isRestoring?: boolean;
+  },
 ) {
+  const isRepeat = options?.isRestoring
+    ? isSameComposerFile
+    : (known: ComposerFileAttachment, file: ComposerFileAttachment) =>
+        composerFileDedupKey(known) === composerFileDedupKey(file);
   const knownIds = new Set(draft.files.map(({ id }) => id));
-  const knownFiles = new Map<string, ComposerFileAttachment>(
-    draft.files.map((file) => [composerFileDedupKey(file), file]),
-  );
+  const knownFiles = [...draft.files];
   const added: ComposerFileAttachment[] = [];
   const replacements = new Map<string, ComposerFileAttachment>();
   const held = new Map<string, string>();
   for (const file of files) {
-    const key = composerFileDedupKey(file);
     if (knownIds.has(file.id)) continue;
     const duplicate = options?.allowDuplicates
       ? undefined
@@ -1262,12 +1268,12 @@ function withFiles(
             composerFileNeedsReattach(candidate) &&
             !replacements.has(candidate.id) &&
             composerFileMatchesReattachMarker(candidate, file),
-        ) ?? knownFiles.get(key));
+        ) ?? knownFiles.findLast((known) => isRepeat(known, file)));
     if (duplicate) {
       if (composerFileNeedsReattach(duplicate) && !replacements.has(duplicate.id)) {
         replacements.set(duplicate.id, file);
         knownIds.add(file.id);
-        knownFiles.set(key, file);
+        knownFiles.push(file);
       } else held.set(file.id, replacements.get(duplicate.id)?.id ?? duplicate.id);
       continue;
     }
@@ -1278,7 +1284,7 @@ function withFiles(
       continue;
     added.push(file);
     knownIds.add(file.id);
-    knownFiles.set(key, file);
+    knownFiles.push(file);
   }
   const named = nameHeld(draft, "file", held);
   const committed = new Set([...added, ...replacements.values()]);
@@ -1347,6 +1353,15 @@ export function composerFileDedupKey(
 ): string {
   return `${file.mimeType}\u0000${file.sizeBytes}\u0000${file.name}`;
 }
+
+/** Two files can share name, type and size, so only the bytes or the upload say it is the same one. */
+export const isSameComposerFile = (
+  left: Pick<ComposerFileAttachment, "file" | "uploadedAttachmentId">,
+  right: Pick<ComposerFileAttachment, "file" | "uploadedAttachmentId">,
+): boolean =>
+  (left.file !== null && left.file === right.file) ||
+  (left.uploadedAttachmentId !== undefined &&
+    left.uploadedAttachmentId === right.uploadedAttachmentId);
 
 export function composerFileMatchesReattachMarker(
   marker: Pick<ComposerFileAttachment, "mimeType" | "sizeBytes" | "name">,
@@ -3937,7 +3952,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ),
             );
             const withPictures = withImages(labelled, addedImages, { allowDuplicates }).draft;
-            const nextDraft = withFiles(withPictures, addedFiles, { allowDuplicates }).draft;
+            const nextDraft = withFiles(withPictures, addedFiles, {
+              allowDuplicates,
+              isRestoring: true,
+            }).draft;
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
             else nextDraftsByThreadKey[threadKey] = nextDraft;

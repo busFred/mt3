@@ -14,8 +14,8 @@ import {
   type ComposerThreadDraftState,
   type PersistedComposerFileAttachment,
   type PersistedComposerImageAttachment,
-  composerFileDedupKey,
   composerFileMatchesReattachMarker,
+  isSameComposerFile,
   composerFileNeedsReattach,
   composerTargetKey,
   hydrateImagesFromPersisted,
@@ -391,7 +391,7 @@ export function useComposerStash(input: {
           file.uploadedAttachmentId ? [file.uploadedAttachmentId] : [],
         ),
       );
-      const existingFileKeys = new Set(composerFilesNow.map(composerFileDedupKey));
+      const heldFiles = [...composerFilesNow];
       const reattachMarkers = composerFilesNow.filter(composerFileNeedsReattach);
       const restoredMarkerIds = new Set<string>();
       const duplicateFiles: PersistedComposerFileAttachment[] = [];
@@ -400,7 +400,6 @@ export function useComposerStash(input: {
       const appendedFiles: ComposerFileAttachment[] = [];
       for (const file of stashedFiles) {
         const expired = expiredAttachmentIds.has(file.attachmentId);
-        const key = composerFileDedupKey(file);
         const restored: ComposerFileAttachment = {
           type: "file",
           id: file.id,
@@ -425,14 +424,14 @@ export function useComposerStash(input: {
         );
         if (reattachMarker) {
           restoredMarkerIds.add(reattachMarker.id);
-          existingFileKeys.add(key);
+          heldFiles.push(restored);
           existingFileIds.add(file.id);
           if (expired) expiredFileNames.push(file.name);
           else retainedUploadIds.add(file.attachmentId);
           markerReplacements.push(restored);
           continue;
         }
-        if (existingFileKeys.has(key)) {
+        if (heldFiles.some((held) => isSameComposerFile(held, restored))) {
           if (!expired && !retainedUploadIds.has(file.attachmentId)) {
             duplicateFiles.push(file);
           }
@@ -440,7 +439,7 @@ export function useComposerStash(input: {
           continue;
         }
         existingFileIds.add(file.id);
-        existingFileKeys.add(key);
+        heldFiles.push(restored);
         if (expired) {
           expiredFileNames.push(file.name);
         } else {
@@ -456,9 +455,8 @@ export function useComposerStash(input: {
       );
       const filesToAppend = appendedFiles.slice(0, capacity);
       const skippedFiles = appendedFiles.slice(capacity);
-      const skippedKeys = new Set(skippedFiles.map(composerFileDedupKey));
       const isSkipped = (file: ComposerFileAttachment) =>
-        skippedKeys.has(composerFileDedupKey(file));
+        skippedFiles.some((skipped) => isSameComposerFile(skipped, file));
       unrestoredFileNames = skippedFiles.map((file) => file.name);
       // A chip for a file that did not come back would stay in the prompt as an unresolved chip.
       dropNames(
@@ -494,7 +492,10 @@ export function useComposerStash(input: {
         ...repeatedFiles.filter((file) => !isSkipped(file)),
       ];
       if (restoredFiles.length > 0) {
-        addComposerDraftFiles(composerDraftTarget, restoredFiles, { appendReference: true });
+        addComposerDraftFiles(composerDraftTarget, restoredFiles, {
+          appendReference: true,
+          isRestoring: true,
+        });
         followDraftPrompt();
       }
     }
