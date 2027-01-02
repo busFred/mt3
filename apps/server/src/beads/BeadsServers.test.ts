@@ -131,7 +131,7 @@ const makeMachine = Effect.fn(function* (links: Links, witness: ReturnType<typeo
     send: (machine, request) =>
       Effect.suspend((): Effect.Effect<BeadsKeys.KeySent> => {
         const receive = links.get(machine);
-        return receive === undefined
+        return receive === undefined || (request.kind !== "want" && request.kind !== "give")
           ? Effect.succeed({ outcome: "unsent", reason: "unreachable" })
           : receive(self(), request);
       }),

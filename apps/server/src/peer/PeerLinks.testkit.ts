@@ -30,6 +30,7 @@ import * as ServerHttp from "../http.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as BeadsKeeper from "../beads/BeadsKeeper.ts";
 import * as BeadsKeys from "../beads/BeadsKeys.ts";
 import * as PeerHttp from "./http.ts";
 import * as PeerBeadsKeys from "./PeerBeadsKeys.ts";
@@ -149,6 +150,12 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
           } as const),
         ),
     });
+    const layerBeadsKeeper = Layer.mock(BeadsKeeper.BeadsKeeper)({
+      receive: (_from, request) =>
+        Effect.succeed({
+          outcome: request.kind === "write" && request.data === undefined ? "ready" : "done",
+        }),
+    });
     const changes = yield* Layer.build(EverywhereSync.layerChanges);
     const layerLinkBack = Layer.mock(PeerLinks.PeerLinks)({ get: () => Ref.get(linkBack) });
     const layerRoutes = Layer.mergeAll(
@@ -162,7 +169,11 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
           PeerHttp.layer.pipe(
             Layer.provide(PeerClientPairing.layerIssuer),
             Layer.provide(PeerSettingsSecretCopy.layerReceiver),
-            Layer.provide(PeerBeadsKeys.layerReceiver.pipe(Layer.provide(layerBeadsKeys))),
+            Layer.provide(
+              PeerBeadsKeys.layerReceiver.pipe(
+                Layer.provide(Layer.merge(layerBeadsKeys, layerBeadsKeeper)),
+              ),
+            ),
             Layer.provide(Layer.succeedContext(changes)),
             Layer.provide(layerLinkBack),
           ),

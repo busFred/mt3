@@ -348,31 +348,33 @@ const make = Effect.gen(function* () {
 
   const connect: Beads["Service"]["connect"] = Effect.fn("Beads.connect")(
     function* (bookId, report) {
+      // Read only now that it is alone: a move that it waited for may have changed it.
       const book = yield* books.get(bookId);
-      yield* Effect.gen(function* () {
-        const { folder } = yield* books.here(book);
-        if (folder === null) {
-          return yield* fail("not_found", "This machine has no folder of this project.");
-        }
-        if (book.place.kind === "machine") {
-          return yield* fail("failed", "These notes are kept on one machine only.");
-        }
-        yield* (book.place.kind === "git" ? git : servers).connect(book, folder, report);
-        yield* books.keepFolder(bookId, folder);
-      }).pipe(books.alone(bookId), Effect.ensuring(books.changed));
+      if (book.place.kind === "machine") {
+        return yield* fail("failed", "These notes are kept on one machine only.");
+      }
+      yield* move.makeRoom(book);
+      const { folder } = yield* books.here(book);
+      if (folder === null) {
+        return yield* fail("not_found", "This machine has no folder of this project.");
+      }
+      yield* (book.place.kind === "git" ? git : servers).connect(book, folder, report);
+      yield* books.keepFolder(bookId, folder);
     },
+    (effect, bookId) => effect.pipe(books.alone(bookId), Effect.ensuring(books.changed)),
   );
 
-  const stop: Beads["Service"]["stop"] = Effect.fn("Beads.stop")(function* (bookId) {
-    const book = yield* books.get(bookId);
-    yield* Effect.gen(function* () {
+  const stop: Beads["Service"]["stop"] = Effect.fn("Beads.stop")(
+    function* (bookId) {
+      const book = yield* books.get(bookId);
       const { list } = yield* books.here(book);
       if (list !== null && book.place.kind !== "machine") {
         yield* (book.place.kind === "git" ? git : servers).stop(book, list.folder);
       }
       yield* books.keepFolder(bookId, null);
-    }).pipe(books.alone(bookId), Effect.ensuring(books.changed));
-  });
+    },
+    (effect, bookId) => effect.pipe(books.alone(bookId), Effect.ensuring(books.changed)),
+  );
 
   const start = Effect.fn("Beads.progress")(function* <A>(
     action: (report: Report) => Effect.Effect<A, BeadsError>,

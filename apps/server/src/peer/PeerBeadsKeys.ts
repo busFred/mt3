@@ -1,4 +1,7 @@
-/** Carries the key of a book on a server between the user's own machines; `BeadsKeys` has the rules. */
+/**
+ * Carries the key of a book on a server between the user's own machines, and what the keeper of a server
+ * is asked to do when a book moves. `BeadsKeys` and `BeadsKeeper` have the rules.
+ */
 import type {
   PeerLinkBeadsKeyRequest,
   PeerLinkBeadsKeyResponse,
@@ -17,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as BeadsKeeper from "../beads/BeadsKeeper.ts";
 import * as BeadsKeys from "../beads/BeadsKeys.ts";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -30,6 +34,14 @@ const BeadsKeyApi = HttpApi.make(EnvironmentHttpApi.identifier)
 
 /** Who has the key first reaches back to the machine that asks. */
 const WANT_TIMEOUT = Duration.seconds(30);
+/** It waits for agents to finish, or copies a whole book. */
+const MOVE_TIMEOUT = Duration.minutes(15);
+const timeoutOf = ({ kind }: PeerLinkBeadsKeyRequest, url: string) =>
+  kind === "give"
+    ? PeerLinks.probeTimeout(url)
+    : kind === "hold" || kind === "copyOut" || kind === "bringIn"
+      ? MOVE_TIMEOUT
+      : WANT_TIMEOUT;
 
 export class PeerBeadsKeyReceiver extends Context.Service<
   PeerBeadsKeyReceiver,
@@ -46,6 +58,7 @@ export const layerReceiver = Layer.effect(
   PeerBeadsKeyReceiver,
   Effect.gen(function* () {
     const keys = yield* BeadsKeys.BeadsKeys;
+    const keeper = yield* BeadsKeeper.BeadsKeeper;
     const cloudLink = yield* CloudLink.CloudLink;
     const { told } = yield* EverywhereSync.EverywhereChanges;
     const context = yield* Effect.context<
@@ -63,10 +76,13 @@ export const layerReceiver = Layer.effect(
             yield* told;
             return { outcome: "refused", reason: "not_known_yet" } as const;
           }
-          if (request.kind === "give" && (yield* isRelayed(cloudLink, headers))) {
+          // Its answer has no key. Those to all others can have notes.
+          if (request.kind !== "want" && (yield* isRelayed(cloudLink, headers))) {
             return { outcome: "refused", reason: "relay_address" } as const;
           }
-          return yield* keys.receive(from, request);
+          return yield* request.kind === "want" || request.kind === "give"
+            ? keys.receive(from, request)
+            : keeper.receive(from, request);
         },
         Effect.provideContext(context),
         // No cause: a failed step could carry the request.
@@ -102,7 +118,7 @@ export const layer = Layer.effect(
         Effect.flatMap((api) =>
           api.peerLink.beadsKey({ headers: { authorization: `Bearer ${peer.token}` }, payload }),
         ),
-        Effect.timeout(payload.kind === "want" ? WANT_TIMEOUT : PeerLinks.probeTimeout(peer.url)),
+        Effect.timeout(timeoutOf(payload, peer.url)),
         Effect.catchCause(() =>
           Effect.succeed({ outcome: "unsent", reason: "unreachable" } as const),
         ),
@@ -133,13 +149,15 @@ export const layer = Layer.effect(
           const peer = resolved.success;
           if (peer.capabilities.beads !== true) return { outcome: "unsent", reason: "too_old" };
           if (request.kind === "want") return yield* post(peer, request);
-          const { key: _key, ...check } = request;
-          const checked = yield* post(peer, check);
+          // A key or a note leaves only once the way is known to be safe.
+          const hasContent = request.kind === "give" || request.kind === "write";
+          const { key: _key, data: _data, ...check } = { key: null, data: null, ...request };
+          const checked = yield* post(peer, hasContent ? (check as typeof request) : request);
           if (checked.reason === "relay_address") {
             relayed.push(peer.url);
             continue;
           }
-          return checked.outcome === "ready" ? yield* post(peer, request) : checked;
+          return hasContent && checked.outcome === "ready" ? yield* post(peer, request) : checked;
         }
       },
     );

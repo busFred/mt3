@@ -1,269 +1,37 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the tests are skipped, before any runs, where bd is missing
-import * as NodeChildProcess from "node:child_process";
-import * as NodeOS from "node:os";
-
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  type BeadsBook,
-  BeadsError,
-  type BeadsNewPlace,
-  type BeadsOwner,
-} from "@t3tools/contracts/beads";
-import { EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
-import { beadsBookId, changeBook, noteBook } from "@t3tools/shared/beadsBooks";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { BeadsNewPlace } from "@t3tools/contracts/beads";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { beadsBookId, changeBook } from "@t3tools/shared/beadsBooks";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 
-import * as ServerConfig from "../config.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as BdCli from "./BdCli.ts";
 import * as Beads from "./Beads.ts";
-import * as BeadsAuthors from "./BeadsAuthors.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
+import {
+  addProject,
+  bd,
+  changeEntries,
+  commitsOf,
+  failed,
+  type Machine,
+  makeMachine,
+  makeWorld,
+  names,
+  note,
+  NOW,
+  quiet,
+  settled,
+  titles,
+} from "./beadsMachines.testkit.ts";
 import * as BeadsMove from "./BeadsMove.ts";
-import * as BeadsServers from "./BeadsServers.ts";
 import { folderBeside, hold, MOVING, swapLists } from "./listSwap.ts";
-import { readRecords, type Records } from "./noteRecords.ts";
-import { INIT_FLAGS } from "./parts.ts";
 
-const isWindows = HostProcess.Platform.defaultValue() === "win32";
-// The notes of whoever runs this are never opened: only the program is theirs.
-const bd =
-  NodeChildProcess.spawnSync(isWindows ? "where" : "which", ["bd"], {
-    encoding: "utf8",
-    env: { ...process.env, PATH: `${process.env.PATH}:${NodeOS.homedir()}/.local/bin` },
-  })
-    .stdout?.split(/\r?\n/)[0]
-    ?.trim() ?? "";
-
-const NOW = "2027-01-01T00:00:00.000Z";
-const quiet = () => Effect.void;
-const failed = (message: string) => new BeadsError({ failure: "failed", message });
-const readId = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
-);
-
-const readCommits = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Array(Schema.Struct({ CommitHash: Schema.String }))),
-);
-
-/** Git as the move needs it: `setUp` takes along the notes that are in the folder already. */
-const gitStandIn = (remotes: string) =>
-  Layer.effect(
-    BeadsGit.BeadsGit,
-    Effect.gen(function* () {
-      const cli = yield* BdCli.BdCli;
-      const runner = yield* ProcessRunner.ProcessRunner;
-      const call = (folder: string, ...args: ReadonlyArray<string>) => cli.write({ folder, args });
-      const git = Effect.fn(function* (directory: string, ...args: ReadonlyArray<string>) {
-        const named = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-        const output = yield* runner
-          .run({ command: "git", args: [...named, ...args], cwd: directory })
-          .pipe(Effect.orDie);
-        assert.strictEqual(Number(output.code), 0, output.stderr);
-        return output.stdout.trim();
-      });
-      return BeadsGit.BeadsGit.of({
-        setUp: Effect.fn(function* ({ owner, database, prefix, place, folder }) {
-          const name = place.repository.kind === "new" ? place.repository.name : "";
-          if (name === "broken") yield* call(folder, "delete", "garden-lost", "--force");
-          if (name === "off") return yield* failed("The other side is off.");
-          const directory = `${remotes}/${name}.git`;
-          yield* git(remotes, "init", "--quiet", "--bare", directory);
-          const tree = yield* git(directory, "write-tree");
-          const commit = yield* git(directory, "commit-tree", tree, "-m", "start");
-          yield* git(directory, "update-ref", "refs/heads/main", commit);
-          const url = `git+file://${directory}`;
-          yield* call(folder, "dolt", "remote", "add", "origin", url);
-          yield* call(folder, "dolt", "push");
-          return { book: { owner, database, prefix, place: { kind: "git", url } } };
-        }),
-        takeOver: () => failed("not used"),
-        connect: Effect.fn(function* ({ place, prefix }, folder) {
-          const fs = yield* FileSystem.FileSystem;
-          yield* fs.makeDirectory(folder, { recursive: true }).pipe(Effect.orDie);
-          const url = place.kind === "git" ? place.url : "";
-          const flags = INIT_FLAGS.filter((flag) => flag !== "--no-adopt");
-          const list = ["--database", "follows", "--prefix", prefix, "--remote", url];
-          yield* call(folder, "init", ...flags, ...list);
-        }, Effect.provide(NodeServices.layer)),
-        sync: (_book, folder) =>
-          call(folder, "dolt", "pull").pipe(
-            Effect.andThen(call(folder, "dolt", "push")),
-            Effect.as({ syncedAt: NOW, conflicts: 0 }),
-          ),
-        stateOf: () => Effect.succeed({ conflicts: 0, syncedAt: null, problem: null }),
-        stop: () => Effect.void,
-      });
-    }),
-  );
-
-/** A machine of its own. */
-const makeMachine = Effect.fn(function* (shared?: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const runner = yield* ProcessRunner.make();
-  const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "beads-move-" }));
-  const at = (...names: ReadonlyArray<string>) => path.join(home, ...names);
-  yield* fs.makeDirectory(at(".local", "bin"), { recursive: true });
-  yield* fs.symlink(bd, at(".local", "bin", "bd"));
-  const environment: NodeJS.ProcessEnv = {
-    // The runner adds what this process has.
-    ...Object.fromEntries(Object.keys(process.env).map((name) => [name, undefined])),
-    PATH: (yield* HostProcess.Environment).PATH,
-    HOME: home,
-    // Tells its makers nothing.
-    BD_DISABLE_METRICS: "1",
-  };
-  /** As an agent runs it in that folder, without a word from mt3. */
-  const attempt = Effect.fn(function* (
-    folder: string,
-    args: ReadonlyArray<string>,
-    actor = "Somebody",
-    own: NodeJS.ProcessEnv = {},
-  ) {
-    const { code, stdout, stderr } = yield* runner
-      .run({
-        command: bd,
-        args,
-        cwd: folder,
-        env: { ...environment, BEADS_ACTOR: actor, ...own },
-        timeoutBehavior: "timedOutResult",
-      })
-      .pipe(Effect.orDie);
-    return { isDone: Number(code) === 0, stdout: stdout.trim(), stderr };
-  });
-  const run = Effect.fn(function* (folder: string, args: ReadonlyArray<string>, actor?: string) {
-    const output = yield* attempt(folder, args, actor);
-    assert.isTrue(output.isDone, `${args.join(" ")}: ${output.stderr}`);
-    return output.stdout;
-  });
-  const create = (folder: string, args: ReadonlyArray<string>, actor?: string) =>
-    Effect.map(run(folder, ["create", ...args, "--json"], actor), (said) => readId(said).id);
-  const init = Effect.fn(function* (folder: string, prefix: string) {
-    const args = ["init", ...INIT_FLAGS, "--database", prefix, "--prefix", prefix];
-    // Or bd takes the list above.
-    const { isDone, stderr } = yield* attempt(folder, args, "Somebody", {
-      BEADS_DIR: path.join(folder, ".beads"),
-    });
-    assert.isTrue(isDone, stderr);
-  });
-  const notes = (folder: string) =>
-    Effect.flatMap(run(folder, ["--readonly", "export", "--all"]), readRecords);
-  yield* fs.makeDirectory(at("remotes"));
-  const layer = Beads.layer.pipe(
-    Layer.provideMerge(BeadsMove.layer),
-    Layer.provideMerge(
-      Layer.mergeAll(gitStandIn(shared ?? at("remotes")), BeadsServers.layer, BeadsAuthors.layer),
-    ),
-    Layer.provideMerge(BeadsBooks.layer),
-    Layer.provideMerge(BdCli.layer),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        ServerSettings.ServerSettingsService.layerTest(),
-        ProcessRunner.layer,
-        ServerEnvironment.layerIdentity,
-        RepositoryIdentityResolver.layer.pipe(Layer.provide(ProcessRunner.layer)),
-        Layer.merge(ProjectStore.layer, ProjectionStore.layer).pipe(
-          Layer.provide(NodeCrypto.layerDigest),
-          Layer.provideMerge(SqlitePersistence.layerMemory),
-        ),
-      ).pipe(
-        Layer.provide(NodeCrypto.layerSecureRandom),
-        Layer.provideMerge(ServerConfig.ServerConfig.layerTest(home, at("t3"))),
-        Layer.provideMerge(Layer.succeed(HostProcess.Environment, environment)),
-      ),
-    ),
-  );
-  return { home, at, attempt, run, create, init, notes, layer };
-});
-type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
-
-/** A project with a repository of its own and the owner as the app names it. */
-const addProject = Effect.fn(function* (machine: Machine, name: string) {
-  const projects = yield* ProjectStore.ProjectStoreV2;
-  const projectId = ProjectId.make(name);
-  const fs = yield* FileSystem.FileSystem;
-  const runner = yield* ProcessRunner.ProcessRunner;
-  const folder = machine.at(name);
-  yield* fs.makeDirectory(folder);
-  yield* runner.run({ command: "git", args: ["init", "--quiet"], cwd: folder });
-  yield* projects.apply({
-    sequence: (yield* projects.list()).length + 1,
-    eventId: EventId.make(`${name}-created`),
-    aggregateKind: "project",
-    aggregateId: projectId,
-    occurredAt: NOW,
-    commandId: null,
-    causationEventId: null,
-    correlationId: null,
-    metadata: {},
-    type: "project.created",
-    payload: {
-      projectId,
-      title: name,
-      workspaceRoot: folder,
-      defaultModelSelection: null,
-      scripts: [],
-      createdAt: NOW,
-      updatedAt: NOW,
-    },
-  });
-  const books = yield* BeadsBooks.BeadsBooks;
-  const project = (yield* books.projects).find((one) => one.projectId === projectId)!;
-  const owner: BeadsOwner = {
-    kind: "project",
-    key: project.key,
-    name,
-    copies: [{ machine: project.machineId as never, projectId }],
-  };
-  return { owner, folder, bookId: beadsBookId(owner) };
-});
-
-/** What the app does with the entries. */
-const changeEntries = Effect.fn(function* (
-  change: (entries: EverywhereSettings) => EverywhereSettings,
-) {
-  const settings = yield* ServerSettings.ServerSettingsService;
-  const { everywhere } = yield* settings.getSettings;
-  yield* settings.updateSettings({ everywhere: change(everywhere) });
-});
-const note = (book: BeadsBook, at = Date.parse(NOW)) =>
-  changeEntries((entries) => noteBook(entries, book, at));
-
-/** Until agents may write again. */
-const settled = Effect.fn(function* <E>(isIt: Effect.Effect<boolean, E>) {
-  const books = yield* BeadsBooks.BeadsBooks;
-  const changes = yield* books.changes;
-  yield* Stream.concat(Stream.make(undefined), changes).pipe(
-    Stream.mapEffect(() => isIt),
-    Stream.filter((isTrue) => isTrue),
-    Stream.runHead,
-  );
-}, Effect.scoped);
-
-const commitsOf = (machine: Machine, folder: string, id: string) =>
-  Effect.map(machine.run(folder, ["history", id, "--json"]), (said) =>
-    readCommits(said).map(({ CommitHash }) => CommitHash),
-  );
 /** A session of the group, and what it was called before. */
 const addSession = Effect.fn(function* ({
   id,
@@ -309,9 +77,6 @@ const addCommand = Effect.fn(function* (threadId: string, input: string, output:
       ${JSON.stringify({ input, output })})
   `;
 });
-const titles = ({ entries }: Records) => [...entries.values()].map(({ title }) => title).sort();
-const names = { database: "garden", prefix: "garden" };
-
 it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) => {
   it.effect.skipIf(bd === "")(
     "moves notes with their history while agents write, and loses none",
@@ -369,7 +134,10 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           yield* Ref.set(isOver, true);
           const { written, refused } = yield* Fiber.join(agent);
           assert.isNotEmpty(refused);
-          for (const said of refused) assert.match(said, /mt3 is moving these notes/);
+          // The second one in the moment of the switch, when the folder is there and its data is not.
+          for (const said of refused) {
+            assert.match(said, /mt3 is moving these notes|no beads database found/);
+          }
 
           const after = yield* machine.notes(folder);
           assert.deepStrictEqual(titles(after), [...titles(before), ...written].sort());
@@ -435,8 +203,18 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
               ),
             )
             .pipe(Effect.flip);
-        assert.match((yield* moveTo("broken")).message, /garden-lost did not arrive the same/);
-        assert.match((yield* moveTo("off")).message, /The other side is off/);
+        // Something goes wrong right before the notes are sent.
+        machine.world.onCheck = Effect.fn(function* () {
+          machine.world.onCheck = () => Effect.void;
+          const beside = machine.at("garden", ".beads-old");
+          const [fresh] = (yield* fs.readDirectory(beside)).filter((name) => /^new/.test(name));
+          yield* machine.run(`${beside}/${fresh}`, ["delete", "garden-lost", "--force"]);
+        }, Effect.orDie);
+        const { message } = yield* moveTo("broken");
+        assert.match(message, /garden-lost did not arrive the same/);
+        assert.match(message, /A copy of the notes is now in the repository .*broken\.git/);
+        machine.world.onCheck = () => failed("The other side is off.");
+        assert.match((yield* moveTo("off")).message, /The other side is off.*is made and empty/);
 
         assert.deepStrictEqual(yield* machine.notes(folder), before);
         assert.strictEqual(yield* backup, backupBefore);
@@ -474,11 +252,14 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           const from = { owner: { kind: "group", id: "g", name: "Spring" }, ...names, place };
           const pending = (stage: string) =>
             JSON.stringify({
-              moves: { spring: { stage, folder, old, fresh, from, made: from, keepsOld: true } },
+              moves: {
+                spring: { stage, folder, old, fresh, from, made: from, keepsOld: true, move: "m" },
+              },
               old: [],
               seen: {},
               unsent: {},
               given: {},
+              owed: [],
             });
           // The process ends right after it noted this, or right before it noted that it was done.
           yield* Effect.ignore(
@@ -508,9 +289,9 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const remotes = yield* fs.makeTempDirectoryScoped({ prefix: "beads-remotes-" });
-        const one = yield* makeMachine(remotes);
-        const two = yield* makeMachine(remotes);
+        const world = yield* makeWorld();
+        const one = yield* makeMachine(world);
+        const two = yield* makeMachine(world);
         const owner = { kind: "group", id: "spring", name: "Spring work" } as const;
         const bookId = beadsBookId(owner);
         const folder = ({ at }: Machine) => at("t3", "notes", "garden");
@@ -529,8 +310,8 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           fs
             .exists(`${folder(machine)}/.beads/MIGRATION-FREEZE`)
             .pipe(Effect.map((isHeld) => !isHeld));
-        const here = yield* Layer.build(Layer.fresh(one.layer));
-        const there = yield* Layer.build(Layer.fresh(two.layer));
+        const here = yield* Layer.build(one.layer);
+        const there = yield* Layer.build(two.layer);
         const first = yield* Effect.gen(function* () {
           const beads = yield* Beads.Beads;
           const set = yield* beads.setUp({ owner, ...names, place: { kind: "machine" } }, quiet);
@@ -559,13 +340,14 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           const beads = yield* Beads.Beads;
           const mover = yield* BeadsMove.BeadsMove;
           yield* two.run(folder(two), ["create", "From two, not sent"]);
+          yield* two.run(folder(two), ["create", "From two, short-lived", "--ephemeral"]);
           yield* two.run(folder(two), ["remember", "--key", "soil", "Beans like it loose"]);
           yield* note(second, Date.parse(NOW) + 2);
           yield* settled(Effect.map(mover.old, (old) => old.length === 1));
           const [old] = yield* mover.old;
           yield* beads.connect(bookId, quiet);
           yield* settled(Effect.map(two.notes(folder(two)), (notes) => notes.facts.has("soil")));
-          const all = ["From one", "From two, not sent", "From two, sent"];
+          const all = ["From one", "From two, not sent", "From two, sent", "From two, short-lived"];
           assert.deepStrictEqual(titles(yield* two.notes(folder(two))), all);
           assert.deepStrictEqual(titles(yield* two.notes(old!.folder)), all);
         }).pipe(Effect.provide(there));

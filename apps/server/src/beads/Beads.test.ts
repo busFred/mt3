@@ -60,6 +60,8 @@ const makeMachine = Effect.fn(function* (program: string) {
     ...Object.fromEntries(Object.keys(process.env).map((name) => [name, undefined])),
     PATH: (yield* HostProcess.Environment).PATH,
     HOME: home,
+    // Tells its makers nothing.
+    BD_DISABLE_METRICS: "1",
   };
   const environment: NodeJS.ProcessEnv = {
     ...own,

@@ -42,6 +42,7 @@ import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsSecrets from "./BeadsSecrets.ts";
 import * as Dolt from "./Dolt.ts";
 import type { Report } from "./parts.ts";
+import { letMainCopy, withoutRules } from "./serverRules.ts";
 
 const Saved = Schema.Struct({
   name: Schema.String,
@@ -431,10 +432,16 @@ system_variables:
       for (const { Database: database } of databases ?? []) {
         if (typeof database !== "string" || isOfDolt(database)) continue;
         const to = NodeURL.pathToFileURL(path.join(draft, database)).href;
-        yield* dolt.ask(login, [`CALL DOLT_BACKUP('sync-url', ${Dolt.quoted(to)})`], {
-          database,
-          timeout: "30 minutes",
-        });
+        // Also of notes that were moved away and are only to read.
+        yield* dolt.ask(login, [letMainCopy(database, login.user)]);
+        yield* dolt
+          .ask(login, [`CALL DOLT_BACKUP('sync-url', ${Dolt.quoted(to)})`], {
+            database,
+            timeout: "30 minutes",
+          })
+          .pipe(
+            Effect.ensuring(Effect.ignore(dolt.ask(login, [withoutRules(database, login.user)]))),
+          );
       }
       if (!(yield* fs.exists(draft))) return;
       const name = DateTime.formatIso(now).slice(0, 19).replaceAll(":", "-");

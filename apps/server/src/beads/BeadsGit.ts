@@ -30,6 +30,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
@@ -47,7 +48,7 @@ type GitPlace = Extract<BeadsNewPlace, { kind: "git" }>;
 export class BeadsGit extends Context.Service<
   BeadsGit,
   {
-    /** `folder` is there and has no notes yet. */
+    /** Notes that are in `folder` already go to the repository with their history. */
     readonly setUp: (
       input: Omit<BeadsSetUpInput, "place"> & { readonly place: GitPlace; readonly folder: string },
       report: Report,
@@ -82,7 +83,9 @@ export class BeadsGit extends Context.Service<
       /** Why it is not sent, such as a repository that is no longer private. */
       readonly problem: string | null;
     }>;
-    /** This machine stops sending and fetching. The notes stay. */
+    /** The repository that the list in a folder is sent to, or null. It asks no remote. */
+    readonly repositoryOf: (folder: string) => Effect.Effect<string | null, BeadsError>;
+    /** This machine stops sending and fetching. The notes stay, also where a move put them aside. */
     readonly stop: (book: BeadsBook, folder: string) => Effect.Effect<void, BeadsError>;
     /** What the last send found changed on two machines, without those that have an answer. */
     readonly conflicts: (bookId: BeadsBookId) => Effect.Effect<ReadonlyArray<BeadsConflict>>;
@@ -182,6 +185,9 @@ const toDolt = (url: string) => {
   return url.startsWith("git+") ? url : `git+${url}`;
 };
 const fromDolt = (url: string) => withoutRemoteUrlCredentials(url.replace(/^git\+/, ""));
+/** A repository takes one book only, also when nobody uses that one. */
+export const copyStays = (url: string) =>
+  `A copy of the notes is now in the repository ${url}, which nothing uses. Delete it there if you do not want it, and take another repository next time.`;
 const isGitAddress = (url: string) =>
   /^git\+/.test(url) || cloneUrlProtocol(url) === "ssh" || /^https?:\/\/.*\.git$/i.test(url);
 
@@ -698,12 +704,30 @@ const make = Effect.gen(function* () {
   ) {
     const bookId = beadsBookId(owner);
     const isNew = repository.kind === "new";
+    const list = yield* readList(folder).pipe(Effect.provideContext(files));
     yield* forget(bookId);
     yield* openMirror(bookId);
     if (isNew) yield* report("making");
     const url = isNew
       ? yield* repositories.make(repository.name)
       : withoutRemoteUrlCredentials(repository.url.trim());
+    const connectList = Effect.gen(function* () {
+      const mirror = addressOf(yield* openMirror(bookId));
+      // An agent's own `bd dolt push` then ends here too.
+      const remotes = yield* bd.read({ folder, args: ["dolt", "remote", "list"] }, Remotes);
+      for (const { name } of remotes) {
+        yield* bd.write({ folder, args: ["dolt", "remote", "remove", name] });
+      }
+      yield* bd.write({ folder, args: ["dolt", "remote", "add", "origin", mirror] });
+      yield* writesHere(folder);
+      const named = (yield* prefixOf(folder)) ?? prefix;
+      // From here on a list that was left behind by a stop in the middle can be taken over.
+      yield* writeKnown(bookId, { ...NOTHING_KNOWN, url });
+      yield* exchange({ id: bookId, prefix: named }, url, folder, report);
+      return {
+        book: { owner, database, prefix: named, place: { kind: "git", url } as const },
+      };
+    });
     return yield* Effect.gen(function* () {
       yield* report("checking");
       yield* repositories.check(url);
@@ -713,37 +737,36 @@ const make = Effect.gen(function* () {
           "The repository holds notes already, and it takes only one book. Choose another one.",
         );
       }
+      if (list !== null) {
+        return yield* connectList.pipe(Effect.onError(() => forget(bookId)));
+      }
       yield* report("making");
       return yield* inNewList(
         bookId,
         folder,
         Effect.gen(function* () {
-          const mirror = yield* openMirror(bookId);
           yield* bd.write({
             folder,
             args: ["init", ...INIT_FLAGS, "--database", diskName(database), "--prefix", prefix],
           });
           yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
-          // An agent's own `bd dolt push` then ends here too.
-          yield* bd.write({ folder, args: ["dolt", "remote", "add", "origin", addressOf(mirror)] });
-          yield* writesHere(folder);
-          const named = (yield* prefixOf(folder)) ?? prefix;
-          // From here on a list that was left behind by a stop in the middle can be taken over.
-          yield* writeKnown(bookId, { ...NOTHING_KNOWN, url });
-          yield* exchange({ id: bookId, prefix: named }, url, folder, report);
-          return {
-            book: { owner, database, prefix: named, place: { kind: "git", url } as const },
-          };
+          return yield* connectList;
         }),
       );
     }).pipe(
-      Effect.mapError((error) =>
-        isNew
-          ? fail(
-              error.failure,
-              `${error.message} The repository ${url} is made and empty: choose it as one you have to go on.`,
-            )
-          : error,
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          // What stays there is the user's to delete.
+          const left = yield* Effect.option(look(url));
+          const hasNotes = Option.isSome(left) && left.value.data !== null;
+          if (!isNew && (!hasNotes || error.failure === "exists")) return yield* error;
+          return yield* fail(
+            error.failure,
+            hasNotes
+              ? `${error.message} ${copyStays(url)}`
+              : `${error.message} The repository ${url} is made and empty: choose it as one you have to go on.`,
+          );
+        }),
       ),
     );
   });
@@ -844,6 +867,10 @@ const make = Effect.gen(function* () {
       const { conflicts, syncedAt, problem } = yield* readKnown(id);
       return { conflicts: conflicts.length, syncedAt, problem };
     }),
+    repositoryOf: Effect.fn("BeadsGit.repositoryOf")(function* (folder) {
+      const { sync_remote } = yield* bd.read({ folder, args: ["context"] }, Identity);
+      return sync_remote === undefined ? null : yield* realAddress(sync_remote);
+    }),
     stop: Effect.fn("BeadsGit.stop")(function* (book, folder) {
       const bookId = beadsBookId(book.owner);
       const url = yield* urlOf(book);
@@ -856,7 +883,9 @@ const make = Effect.gen(function* () {
           yield* bd.write({ folder, args: ["dolt", "remote", "add", remote.name, toDolt(url)] });
         }
       }
-      yield* forget(bookId);
+      // After a move the book is sent to another repository, and that one's mirror has this name.
+      const { url: now } = yield* readKnown(bookId);
+      if (now === null || now === url) yield* forget(bookId);
     }),
     conflicts: Effect.fn("BeadsGit.conflicts")(function* (bookId) {
       const { conflicts } = yield* readKnown(bookId);

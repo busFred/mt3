@@ -1,0 +1,329 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import type { BeadsBook, BeadsNewPlace } from "@t3tools/contracts/beads";
+import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
+import { beadsBookId, noteBook, noteServer } from "@t3tools/shared/beadsBooks";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+
+import * as ServerSettings from "../serverSettings.ts";
+import * as Beads from "./Beads.ts";
+import * as BeadsBooks from "./BeadsBooks.ts";
+import * as BeadsGit from "./BeadsGit.ts";
+import {
+  canServe,
+  commitsOf,
+  freePort,
+  type Machine,
+  makeMachine,
+  makeWorld,
+  names,
+  NOW,
+  quiet,
+  settled,
+  titles,
+} from "./beadsMachines.testkit.ts";
+import * as BeadsMove from "./BeadsMove.ts";
+import * as BeadsServers from "./BeadsServers.ts";
+
+const owner = { kind: "group", id: "spring", name: "Spring work" } as const;
+const bookId = beadsBookId(owner);
+
+/** A machine whose mt3 runs until the scope ends. */
+const start = Effect.fn(function* (machine: Machine) {
+  const services = yield* Layer.build(machine.layer);
+  const fs = yield* FileSystem.FileSystem;
+  const books = Context.get(services, BeadsBooks.BeadsBooks);
+  return {
+    machine,
+    services,
+    books,
+    /** Where an agent has to write now. */
+    folder: Effect.gen(function* () {
+      const { folder } = yield* books.here(yield* books.get(bookId));
+      yield* fs.makeDirectory(folder!, { recursive: true });
+      return folder!;
+    }),
+    beads: Context.get(services, Beads.Beads),
+    git: Context.get(services, BeadsGit.BeadsGit),
+    mover: Context.get(services, BeadsMove.BeadsMove),
+    servers: Context.get(services, BeadsServers.BeadsServers),
+    settings: Context.get(services, ServerSettings.ServerSettingsService),
+  };
+});
+type Running = Effect.Success<ReturnType<typeof start>>;
+
+/** What the app does: writes an entry, which travels to every machine. */
+const makeApp = (machines: ReadonlyArray<Running>) => {
+  let everywhere: EverywhereSettings = {};
+  let now = Date.parse(NOW);
+  const write = (change: (entries: EverywhereSettings, now: number) => EverywhereSettings) =>
+    Effect.suspend(() => {
+      everywhere = change(everywhere, ++now);
+      return Effect.forEach(machines, ({ settings }) => settings.updateSettings({ everywhere }));
+    });
+  return {
+    write,
+    entries: () => everywhere,
+    note: (book: BeadsBook) => write((entries, at) => noteBook(entries, book, at)),
+    runServer: Effect.fn(function* ({ servers }: Running) {
+      const input = { name: "Home", reach: "machine", copies: "none" } as const;
+      const made = yield* servers.run({ ...input, port: yield* freePort }, quiet);
+      yield* write((entries, at) => noteServer(entries, made.id, made.server, at));
+      return made.id;
+    }),
+  };
+};
+
+/** An agent that writes all the time. Answers what was taken, and why the rest was not. */
+const keepWriting = Effect.fn(function* ({ machine, folder }: Running, name: string) {
+  const written: Array<string> = [];
+  const refused: Array<string> = [];
+  const isOver = yield* Ref.make(false);
+  const agent = yield* Effect.gen(function* () {
+    for (let index = 0; !(yield* Ref.get(isOver)); index += 1) {
+      const title = `${name} ${index}`;
+      const at = yield* folder;
+      const { isDone, stderr } = yield* machine.attempt(at, ["create", title], name, {
+        BEADS_DIR: `${at}/.beads`,
+      });
+      if (isDone) written.push(title);
+      else {
+        refused.push(stderr);
+      }
+    }
+  }).pipe(Effect.forkChild);
+  return Effect.gen(function* () {
+    yield* Ref.set(isOver, true);
+    yield* Fiber.join(agent);
+    return { written, refused };
+  });
+});
+
+const git = (name: string) => ({ kind: "git", repository: { kind: "new", name } }) as const;
+const machine = { kind: "machine" } as const;
+/** Who moves the notes, and where to. */
+type Way = readonly [who: "keeper" | "laptop", to: BeadsNewPlace | "server", database: string];
+
+/** A server on the one machine, notes that begin on the other, and an agent on each that writes on. */
+const goThrough = Effect.fn(function* (ways: ReadonlyArray<Way>) {
+  const fs = yield* FileSystem.FileSystem;
+  const world = yield* makeWorld();
+  const keeper = yield* start(yield* makeMachine(world));
+  const laptop = yield* start(yield* makeMachine(world));
+  const app = makeApp([keeper, laptop]);
+  const serverId = yield* app.runServer(keeper);
+  const set = yield* laptop.beads.setUp({ owner, ...names, place: machine }, quiet);
+  yield* app.note(set.book);
+  const { run, create } = laptop.machine;
+  const folder = yield* laptop.folder;
+  const first = yield* create(folder, ["First", "--labels", "soil"]);
+  yield* run(folder, ["comment", first, "Only in the evening"]);
+  yield* run(folder, ["remember", "--key", "soil", "Loose"]);
+  yield* run(folder, ["create", "Look again", "--ephemeral"]);
+  const before = (yield* laptop.machine.notes(folder)).entries.get(first);
+  const history = yield* commitsOf(laptop.machine, folder, first);
+
+  const stopLaptop = yield* keepWriting(laptop, "Laptop");
+  const stopKeeper = yield* keepWriting(keeper, "Keeper");
+  for (const [name, to, database] of ways) {
+    const who = name === "keeper" ? keeper : laptop;
+    const place = to === "server" ? ({ kind: "server", serverId } as const) : to;
+    if ((yield* who.books.get(bookId)).place.kind === "git") {
+      for (const one of [keeper, laptop]) {
+        yield* one.beads.withBook(bookId, (book, at) => one.git.sync(book, at, quiet));
+      }
+    }
+    const { book } = yield* who.beads.withBook(bookId, (now) =>
+      who.mover.move(now, { place, database, old: "keep" }, quiet),
+    );
+    yield* app.note(book);
+    const at = yield* who.folder;
+    yield* settled(
+      Effect.map(fs.exists(`${at}/.beads/MIGRATION-FREEZE`), (isHeld) => !isHeld),
+    ).pipe(Effect.provide(who.services));
+    const other = who === keeper ? laptop : keeper;
+    if (book.place.kind !== "machine") yield* other.beads.connect(bookId, quiet);
+  }
+  const mine = yield* stopLaptop;
+  const theirs = yield* stopKeeper;
+  // Nothing was dropped without a word.
+  for (const said of [...mine.refused, ...theirs.refused]) assert.notStrictEqual(said.trim(), "");
+
+  const last = yield* laptop.machine.notes(folder);
+  const seen = new Set(titles(last));
+  assert.deepStrictEqual(
+    mine.written.filter((title) => !seen.has(title)),
+    [],
+  );
+  // What the keeper had not sent when the notes went to the laptop alone is still on it, in sight.
+  for (const old of yield* keeper.mover.old) {
+    for (const title of titles(yield* keeper.machine.notes(old.folder))) seen.add(title);
+  }
+  assert.deepStrictEqual(
+    theirs.written.filter((title) => !seen.has(title)),
+    [],
+  );
+  assert.isNotEmpty(theirs.written);
+  // bd sends a short-lived one nowhere, so it can be with the machine that had it last.
+  assert.isTrue(seen.has("Look again"));
+  assert.strictEqual(last.facts.get("soil"), "Loose");
+  assert.deepStrictEqual(last.entries.get(first), before);
+  const commits = yield* commitsOf(laptop.machine, folder, first);
+  assert.deepStrictEqual(commits.slice(-history.length), history);
+}, Effect.scoped);
+
+/** Each runs programs for half a minute. */
+const together = { concurrent: true, timeout: 120_000 };
+
+it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) => {
+  it.effect.skipIf(!canServe)(
+    "goes to a server, a repository and back, and loses nothing that two agents write",
+    () =>
+      goThrough([
+        ["laptop", "server", "first"],
+        ["keeper", git("one"), "garden"],
+        ["laptop", machine, "garden"],
+      ]),
+    together,
+  );
+  it.effect.skipIf(!canServe)(
+    "goes to a repository, a server and back, and loses nothing that two agents write",
+    () =>
+      goThrough([
+        ["laptop", git("one"), "garden"],
+        ["laptop", "server", "first"],
+        ["laptop", machine, "garden"],
+      ]),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "lets everybody write again after the machine that moves, or the keeper, was stopped",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const world = yield* makeWorld();
+        const keeperMachine = yield* makeMachine(world);
+        const laptopMachine = yield* makeMachine(world);
+        const keeperScope = yield* Scope.make();
+        const keeper = yield* start(keeperMachine).pipe(Scope.provide(keeperScope));
+        const laptopScope = yield* Scope.make();
+        const laptop = yield* start(laptopMachine).pipe(Scope.provide(laptopScope));
+        const app = makeApp([keeper, laptop]);
+        const serverId = yield* app.runServer(keeper);
+        const place = { kind: "server", serverId } as const;
+        const { book } = yield* keeper.beads.setUp({ owner, ...names, place }, quiet);
+        yield* app.note(book);
+        yield* laptop.beads.connect(bookId, quiet);
+        const agents = [
+          { run: keeperMachine, folder: yield* keeper.folder },
+          { run: laptopMachine, folder: yield* laptop.folder },
+        ];
+        const write = Effect.forEach(agents, ({ run, folder }) =>
+          Effect.map(run.attempt(folder, ["create", "Water the beans"]), ({ isDone }) => isDone),
+        );
+        const writeAgain = write.pipe(Effect.repeat({ until: (all) => all.every((is) => is) }));
+        assert.deepStrictEqual(yield* write, [true, true]);
+
+        // The one that moves ends in the middle of the copying.
+        yield* laptop.servers.hold(book, "first");
+        assert.deepStrictEqual(yield* write, [false, false]);
+        assert.match(yield* keeperMachine.run(agents[0]!.folder, ["list"]), /Water the beans/);
+        yield* Scope.close(laptopScope, Exit.void);
+        const beside = { folder: agents[1]!.folder, old: "", fresh: "", from: book, made: book };
+        const stopped = { stage: "copying", ...beside, keepsOld: true, move: "first" };
+        const state = { old: [], seen: {}, unsent: {}, given: {}, owed: [] };
+        yield* fs.writeFileString(
+          laptopMachine.at("t3", "userdata", "beads-moves.json"),
+          JSON.stringify({ ...state, moves: { [bookId]: stopped } }),
+        );
+        const back = yield* start(laptopMachine);
+        yield* back.settings.updateSettings({ everywhere: app.entries() });
+        yield* writeAgain;
+
+        // The keeper ends. Nobody gets in between as long as the other one goes on moving.
+        yield* back.servers.hold(book, "second");
+        yield* Scope.close(keeperScope, Exit.void);
+        const restart = Effect.gen(function* () {
+          const again = yield* start(keeperMachine);
+          yield* again.settings.updateSettings({ everywhere: app.entries() });
+          const changes = yield* again.books.changes;
+          yield* Stream.concat(Stream.make(undefined), changes).pipe(
+            Stream.mapEffect(() => Effect.isSuccess(again.servers.state(serverId))),
+            Stream.filter((isUp) => isUp),
+            Stream.runHead,
+          );
+          return again;
+        });
+        yield* Effect.gen(function* () {
+          yield* restart;
+          assert.deepStrictEqual(yield* write, [false, false]);
+          yield* back.servers.keepHolding(book, "second");
+        }).pipe(Effect.scoped);
+
+        // It was off for so long that nobody can be at work any more.
+        const heldPath = keeperMachine.at("t3", "userdata", "beads-server", "moves.json");
+        const held = yield* fs.readFileString(heldPath);
+        yield* fs.writeFileString(heldPath, held.replace(/"until":\d+/, '"until":1'));
+        yield* restart;
+        yield* writeAgain;
+        const late = yield* Effect.flip(back.servers.keepHolding(book, "second"));
+        assert.match(late.message, /let the notes go meanwhile/);
+      }).pipe(Effect.scoped),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "leaves nothing on a server of notes that arrived damaged there",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld();
+        const keeper = yield* start(yield* makeMachine(world));
+        const laptop = yield* start(yield* makeMachine(world));
+        const app = makeApp([keeper, laptop]);
+        const serverId = yield* app.runServer(keeper);
+        const { book } = yield* laptop.beads.setUp({ owner, ...names, place: machine }, quiet);
+        yield* app.note(book);
+        const folder = yield* laptop.folder;
+        const { run, notes } = laptop.machine;
+        yield* run(folder, ["create", "Lost on the way", "--id", "garden-lost"]);
+        const before = yield* notes(folder);
+
+        const keeperId = yield* keeper.books.machineId;
+        const receive = world.links.get(keeperId)!;
+        const { at, run: runThere } = keeper.machine;
+        world.links.set(keeperId, (from, request) =>
+          receive(from, request).pipe(
+            Effect.tap(() =>
+              request.kind === "bringIn"
+                ? runThere(at("t3", "userdata", "beads-server", "books", serverId, "first"), [
+                    "delete",
+                    "garden-lost",
+                    "--force",
+                  ])
+                : Effect.void,
+            ),
+          ),
+        );
+        const place = { kind: "server", serverId } as const;
+        const { message } = yield* Effect.flip(
+          laptop.beads.withBook(bookId, (now) =>
+            laptop.mover.move(now, { place, database: "first", old: "delete" }, quiet),
+          ),
+        );
+        assert.match(message, /garden-lost did not arrive the same/);
+        assert.deepStrictEqual((yield* keeper.servers.state(serverId)).databases, []);
+        assert.deepStrictEqual(yield* notes(folder), before);
+        yield* run(folder, ["create", "Goes on"]);
+      }).pipe(Effect.scoped),
+    together,
+  );
+});
