@@ -36,15 +36,20 @@ it.effect("sends a book when its setting says, and only one in a repository", ()
   Effect.gen(function* () {
     const hub = yield* MilestoneHub.MilestoneHub;
     const sent = yield* Queue.unbounded<string>();
+    const asked: Array<string> = [];
+    let known = [books.clock, books.hand, books.local];
     yield* BeadsOccasions.watch({
       machineId: machine,
-      books: Effect.succeed(all),
+      books: Effect.sync(() => known),
       ofThread: (threadId) =>
-        Effect.succeed(all.find(({ database }) => database === threadId) ?? null),
+        Effect.sync(() => {
+          asked.push(threadId);
+          return all.find(({ database }) => database === threadId) ?? null;
+        }),
       send: ({ database }, begin) => Effect.andThen(begin, Queue.offer(sent, database)),
     });
-    for (const { database } of [books.local, books.hand, books.clock, books.turn]) {
-      yield* hub.publish({
+    const endTurn = ({ database }: BookRecord) =>
+      hub.publish({
         id: MilestoneId.make(database),
         occurredAt: "2027-01-01T00:00:00.000Z",
         projectId: null,
@@ -56,7 +61,13 @@ it.effect("sends a book when its setting says, and only one in a repository", ()
         runId: RunId.make(database),
         outcome: "completed",
       });
-    }
+    yield* endTurn(books.hand);
+    yield* endTurn(books.clock);
+    // Nothing was read of a session as long as no book is sent after turns.
+    yield* TestClock.adjust("0 seconds");
+    assert.deepStrictEqual(asked, []);
+    known = all;
+    for (const one of [books.local, books.hand, books.clock, books.turn]) yield* endTurn(one);
     assert.strictEqual(yield* Queue.take(sent), "turn");
     yield* TestClock.adjust("9 minutes");
     assert.strictEqual(yield* Queue.size(sent), 0);
