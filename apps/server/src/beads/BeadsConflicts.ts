@@ -25,9 +25,9 @@ export class BeadsConflicts extends Context.Service<
 const make = Effect.gen(function* () {
   const git = yield* BeadsGit.BeadsGit;
   return BeadsConflicts.of({
-    list: Effect.fn("BeadsConflicts.list")((book) => git.conflicts(book.id)),
+    list: Effect.fn("BeadsConflicts.list")((book) => git.conflicts(book)),
     settle: Effect.fn("BeadsConflicts.settle")(function* (book, folder, answer) {
-      const left = yield* git.answer(book.id, answer);
+      const left = yield* git.answer(book, answer);
       if (left > 0 || book.send === "hand") return;
       // The answer is kept, and a book that cannot be sent says why itself.
       yield* git.sync(book, folder, BeadsGit.quiet).pipe(Effect.ignore);

@@ -206,10 +206,6 @@ const wholeText = (entry: Entry) =>
     ...named(entry, COMMENT).map(({ name }) => name),
   ]);
 
-/** One to settle, and a mark that is another one once a side changed again. */
-export interface Dispute extends BeadsConflict {
-  readonly mark: string;
-}
 export interface Answer {
   readonly kind: BeadsConflict["kind"];
   readonly id: string;
@@ -219,7 +215,7 @@ export interface Answer {
 
 export interface MergePlan {
   /** Nothing is put together while there are any. */
-  readonly open: ReadonlyArray<Dispute>;
+  readonly open: ReadonlyArray<BeadsConflict>;
   readonly notes: Notes;
 }
 
@@ -227,7 +223,7 @@ const dispute = (
   found: Pick<BeadsConflict, "kind" | "id" | "title">,
   here: BeadsConflict["here"],
   there: BeadsConflict["there"],
-): Dispute => ({
+): BeadsConflict => ({
   ...found,
   here,
   there,
@@ -244,12 +240,15 @@ const newlyLinked = (id: string, base: Notes, side: Notes) =>
     entry.has(`${LINK}${id}`) && !base.entries.get(from)?.has(`${LINK}${id}`) ? [from] : [],
   );
 
-/** `base` is null when nobody knows what both had; then whatever differs is asked. */
+/**
+ * `base` is null when nobody knows what both had; then whatever differs is asked. With `keepBoth` nobody
+ * is: the text from there stays where it is, and the one from here is put beside it.
+ */
 export function mergeNotes(input: {
   readonly base: Notes | null;
   readonly here: Notes;
   readonly there: Notes;
-  readonly answers: ReadonlyArray<Answer>;
+  readonly answers: ReadonlyArray<Answer> | "keepBoth";
   readonly prefix: string;
   readonly now: string;
 }): MergePlan {
@@ -258,14 +257,20 @@ export function mergeNotes(input: {
     entries: new Map<string, Entry>(),
     facts: new Map<string, string>(),
   };
-  const open: Array<Dispute> = [];
+  const open: Array<BeadsConflict> = [];
   const entries = new Map<string, Entry>();
   const facts = new Map<string, string>();
-  const unused: Array<{ readonly found: Dispute; readonly text: string }> = [];
+  const unused: Array<{ readonly found: BeadsConflict; readonly text: string }> = [];
 
   /** The user's choice, or undefined when they have to be asked. */
-  const settle = (found: Dispute): Side | undefined => {
-    const use = answers.find(({ mark }) => mark === found.mark)?.use;
+  const settle = (found: BeadsConflict): Side | undefined => {
+    const use =
+      answers !== "keepBoth"
+        ? answers.find(({ mark }) => mark === found.mark)?.use
+        : // What one side deleted and the other changed is still wanted.
+          found.there.text === null
+          ? "here"
+          : "there";
     if (use === undefined) open.push(found);
     else {
       const { text } = found[use === "here" ? "there" : "here"];
@@ -346,8 +351,21 @@ export function mergeNotes(input: {
     if (value !== undefined) facts.set(key, value);
   }
 
-  for (const { found, text } of unused) keepUnused(entries, found, text, { prefix, now });
+  for (const { found, text } of unused) {
+    if (answers === "keepBoth" && found.kind === "fact") {
+      facts.set(freeName(facts, found.id, text), text);
+    } else keepUnused(entries, found, text, { prefix, now });
+  }
   return { open, notes: withoutDeadLinks({ entries, facts }, [base, here, there]) };
+}
+
+/** Made of the text, so a third machine's finds its own place, and the same one is there only once. */
+function freeName(facts: ReadonlyMap<string, string>, key: string, text: string) {
+  const mark = canonicalJsonDigest(text);
+  const names = [8, mark.length].map(
+    (length) => `${key}-from-another-machine-${mark.slice(0, length)}`,
+  );
+  return names.find((name) => (facts.get(name) ?? text) === text) ?? names[1]!;
 }
 
 /**
@@ -356,7 +374,7 @@ export function mergeNotes(input: {
  */
 function keepUnused(
   entries: Map<string, Entry>,
-  { kind, id, title, mark }: Dispute,
+  { kind, id, title, mark }: BeadsConflict,
   text: string,
   { prefix, now }: { readonly prefix: string; readonly now: string },
 ) {
@@ -422,12 +440,24 @@ export interface Repairs {
   readonly lines: ReadonlyArray<string>;
 }
 
-/** What makes `is` say what it should. Null when it does. */
-export function repairsOf(is: Notes, should: Notes): Repairs | null {
+/**
+ * What makes `is` say what it should. Null when it does. With `now`, each changed entry was changed then,
+ * and `bd` takes it only if nobody wrote to it since.
+ */
+export function repairsOf(is: Notes, should: Notes, now?: DateTime.Utc): Repairs | null {
   const wrong = [...should.entries].filter(([id, entry]) => {
     const now = is.entries.get(id);
     return now === undefined || isChanged(now, entry);
   });
+  const stamped = ([id, entry]: readonly [string, Entry]) => {
+    const before = DateTime.make(textOf(is.entries.get(id)?.get("updated_at")));
+    if (now === undefined || Option.isNone(before)) return entry;
+    // The clock of the machine that wrote it last may be ahead.
+    const at = DateTime.isGreaterThan(before.value, now)
+      ? DateTime.add(before.value, { seconds: 1 })
+      : now;
+    return new Map(entry).set("updated_at", DateTime.formatIso(at));
+  };
   const extras = (start: string) =>
     wrong.flatMap(([id, entry]) =>
       named(is.entries.get(id) ?? new Map(), start)
@@ -440,7 +470,7 @@ export function repairsOf(is: Notes, should: Notes): Repairs | null {
     removeLabels: extras(LABEL),
     removeLinks: extras(LINK),
     lines: [
-      ...wrong.map(([, entry]) => entryLine(entry)),
+      ...wrong.map((one) => entryLine(stamped(one))),
       ...[...should.facts]
         .filter(([key, value]) => is.facts.get(key) !== value)
         .map(([key, value]) => JSON.stringify({ _type: "memory", key, value })),

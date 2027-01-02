@@ -24,6 +24,7 @@ import {
   cloneUrlProtocol,
   withoutRemoteUrlCredentials,
 } from "@t3tools/shared/cloneUrl";
+import { pinToken } from "@t3tools/shared/workspaces";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -38,9 +39,10 @@ import { gitEnvironment, runCommand, shownOutput } from "../agentFiles/runComman
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as BdCli from "./BdCli.ts";
+import { inPlace } from "./listSwap.ts";
 import { type NoteList, readList } from "./noteLists.ts";
-import { type Dispute, mergeNotes, type Notes, readNotes, repairsOf } from "./notesMerge.ts";
-import { diskName, INIT_FLAGS, type Report, writesHere } from "./parts.ts";
+import { mergeNotes, type Notes, readNotes, repairsOf } from "./notesMerge.ts";
+import { applyRepairs, diskName, makeList, type Report, writesHere } from "./parts.ts";
 import * as PrivateRepositories from "./PrivateRepositories.ts";
 
 type GitPlace = Extract<BeadsNewPlace, { kind: "git" }>;
@@ -85,13 +87,25 @@ export class BeadsGit extends Context.Service<
     }>;
     /** The repository that the list in a folder is sent to, or null. It asks no remote. */
     readonly repositoryOf: (folder: string) => Effect.Effect<string | null, BeadsError>;
+    /**
+     * Writes the notes as this machine and the repository last both had them into `file`, as `bd export`
+     * has them. False when that is not known.
+     */
+    readonly lastShared: (book: BeadsBook, file: string) => Effect.Effect<boolean, BeadsError>;
     /** This machine stops sending and fetching. The notes stay, also where a move put them aside. */
     readonly stop: (book: BeadsBook, folder: string) => Effect.Effect<void, BeadsError>;
+    /** Of a move that did not work out: what this machine has of the book in other repositories. */
+    readonly forgetOthers: (book: BeadsBook) => Effect.Effect<void>;
     /** What the last send found changed on two machines, without those that have an answer. */
-    readonly conflicts: (bookId: BeadsBookId) => Effect.Effect<ReadonlyArray<BeadsConflict>>;
-    /** Notes the user's choice for the next send. Answers how many are left to choose. */
+    readonly conflicts: (
+      book: BookRecord,
+    ) => Effect.Effect<ReadonlyArray<BeadsConflict>, BeadsError>;
+    /**
+     * Notes the user's choice for the next send. Answers how many are left to choose. Refused when the
+     * texts are no longer those that the user saw.
+     */
     readonly answer: (
-      bookId: BeadsBookId,
+      book: BookRecord,
       answer: Omit<BeadsSettleInput, "bookId">,
     ) => Effect.Effect<number, BeadsError>;
   }
@@ -103,7 +117,7 @@ const Known = Schema.Struct({
   url: Schema.NullOr(Schema.String),
   syncedAt: Schema.NullOr(IsoDateTime),
   problem: Schema.NullOr(Schema.String),
-  conflicts: Schema.Array(Schema.Struct({ ...BeadsConflict.fields, mark: Schema.String })),
+  conflicts: Schema.Array(BeadsConflict),
   answers: Schema.Array(
     Schema.Struct({
       kind: BeadsConflict.fields.kind,
@@ -197,7 +211,7 @@ const isSignInFailure = (said: string) =>
 
 type Outcome =
   | { readonly kind: "sent" }
-  | { readonly kind: "open"; readonly disputes: ReadonlyArray<Dispute> }
+  | { readonly kind: "open"; readonly disputes: ReadonlyArray<BeadsConflict> }
   /** Something changed meanwhile. Nothing is lost, and it starts again. */
   | { readonly kind: "moved" };
 
@@ -210,8 +224,14 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const root = path.join(config.stateDir, "beads-git");
-  const mirrorOf = (bookId: BeadsBookId) => path.join(root, `${bookId}.git`);
-  const knownPath = (bookId: BeadsBookId) => path.join(root, `${bookId}.json`);
+  /**
+   * Of a book in one repository. While it moves to another one it has two, and what the first needs is
+   * there until the second is the book's place.
+   */
+  const nameOf = (bookId: BeadsBookId, url: string) =>
+    `${bookId}-${pinToken(withoutRemoteUrlCredentials(url))}`;
+  const mirrorOf = (name: string) => path.join(root, `${name}.git`);
+  const knownPath = (name: string) => path.join(root, `${name}.json`);
   const addressOf = (folder: string) => `git+${NodeURL.pathToFileURL(folder).href}`;
 
   const onDisk = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
@@ -220,14 +240,14 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => fail("failed", "The folder of mt3 for these notes cannot be written.")),
     );
 
-  const readKnown = (bookId: BeadsBookId) =>
-    fs.readFileString(knownPath(bookId)).pipe(
+  const readKnown = (name: string) =>
+    fs.readFileString(knownPath(name)).pipe(
       Effect.flatMap(decodeKnown),
       Effect.orElseSucceed(() => NOTHING_KNOWN),
     );
-  const writeKnown = Effect.fnUntraced(function* (bookId: BeadsBookId, known: Known) {
+  const writeKnown = Effect.fnUntraced(function* (name: string, known: Known) {
     const contents = yield* encodeKnown(known);
-    yield* writeFileStringAtomically({ filePath: knownPath(bookId), contents });
+    yield* writeFileStringAtomically({ filePath: knownPath(name), contents });
   }, onDisk);
 
   const git = Effect.fn("BeadsGit.git")(function* (
@@ -270,8 +290,8 @@ const make = Effect.gen(function* () {
   const pointTo = (mirror: string, ref: string, commit: string | null) =>
     inMirror(mirror, commit === null ? ["update-ref", "-d", ref] : ["update-ref", ref, commit]);
 
-  const openMirror = Effect.fn("BeadsGit.openMirror")(function* (bookId: BeadsBookId) {
-    const mirror = mirrorOf(bookId);
+  const openMirror = Effect.fn("BeadsGit.openMirror")(function* (name: string) {
+    const mirror = mirrorOf(name);
     yield* onDisk(fs.makeDirectory(root, { recursive: true }));
     if ((yield* onDisk(fs.exists(mirror))) && (yield* commitAt(mirror, BRANCH)) !== null) {
       return mirror;
@@ -438,12 +458,11 @@ const make = Effect.gen(function* () {
       open: (commit: string) =>
         at(commit).pipe(
           Effect.andThen(
-            bd.write({
+            makeList(bd, {
               folder,
-              args: ["init", ...INIT_FLAGS, "--remote", addressOf(source), "--database", "scratch"],
+              args: ["--remote", addressOf(source), "--database", "scratch"],
             }),
           ),
-          Effect.andThen(bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] })),
         ),
       pull: (commit: string) =>
         at(commit).pipe(
@@ -452,8 +471,25 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const lastShared: BeadsGit["Service"]["lastShared"] = Effect.fn("BeadsGit.lastShared")(
+    function* (book, file) {
+      const bookId = beadsBookId(book.owner);
+      const mirror = mirrorOf(nameOf(bookId, yield* urlOf(book)));
+      const both = yield* commitAt(mirror, BOTH);
+      if (both === null) return false;
+      const scratch = path.join(root, `${bookId}.scratch`);
+      const clear = fs.remove(scratch, { recursive: true, force: true }).pipe(Effect.ignore);
+      yield* Effect.gen(function* () {
+        const list = path.join(scratch, "shared");
+        yield* (yield* scratchList(mirror, list)).open(both);
+        yield* bd.write({ folder: list, args: ["export", "--all", "--output", file] });
+      }).pipe(Effect.ensuring(clear), (effect) => Effect.andThen(clear, effect));
+      return true;
+    },
+  );
+
   /** Who changed them here last. `bd` does not send that, so nobody knows it of the other side. */
-  const withAuthors = (folder: string, disputes: ReadonlyArray<Dispute>) =>
+  const withAuthors = (folder: string, disputes: ReadonlyArray<BeadsConflict>) =>
     Effect.forEach(disputes, (dispute, index) =>
       dispute.kind === "fact" || index >= MAX_NAMED
         ? Effect.succeed(dispute)
@@ -473,33 +509,19 @@ const make = Effect.gen(function* () {
     should: Notes,
     file: string,
   ) {
-    const first = repairsOf(yield* exported(folder, file), should);
-    if (first === null) return;
-    // Deleting also changes what links here, so the rest is looked at afterwards.
-    for (const id of first.deleteEntries) {
-      yield* bd.write({ folder, args: ["delete", "--force", "--", id] });
-    }
-    const rest = repairsOf(yield* exported(folder, file), should);
-    if (rest === null) return;
-    for (const key of rest.forgetFacts) {
-      yield* bd.write({ folder, args: ["forget", "--", key] });
-    }
-    for (const [id, label] of rest.removeLabels) {
-      yield* bd.write({ folder, args: ["label", "remove", "--", id, label] });
-    }
-    for (const [id, target] of rest.removeLinks) {
-      yield* bd.write({ folder, args: ["dep", "remove", "--", id, target] });
-    }
-    if (rest.lines.length > 0) {
-      yield* onDisk(fs.writeFileString(file, `${rest.lines.join("\n")}\n`));
-      yield* bd.write({ folder, args: ["import", "--allow-stale", file] });
-    }
-    if (repairsOf(yield* exported(folder, file), should) !== null) {
-      return yield* fail(
-        "failed",
-        "bd could not put the notes of both machines together. Nothing was changed.",
+    // Deletes, does the rest, and looks whether it is right.
+    for (const isLast of [false, false, true]) {
+      const repairs = repairsOf(yield* exported(folder, file), should);
+      if (repairs === null) return;
+      if (isLast) break;
+      yield* applyRepairs(bd, { folder, repairs, file, allowStale: true }).pipe(
+        Effect.provideContext(files),
       );
     }
+    return yield* fail(
+      "failed",
+      "bd could not put the notes of both machines together. Nothing was changed.",
+    );
   });
 
   /**
@@ -508,6 +530,7 @@ const make = Effect.gen(function* () {
    */
   const reconcile = Effect.fn("BeadsGit.reconcile")(function* (
     bookId: BeadsBookId,
+    name: string,
     prefix: string,
     folder: string,
     mirror: string,
@@ -542,7 +565,7 @@ const make = Effect.gen(function* () {
       if (both !== null) yield* joinedList.pull(there);
       const thereNotes = both === null ? before : yield* exported(joined, file);
 
-      const known = yield* readKnown(bookId);
+      const known = yield* readKnown(name);
       const plan = mergeNotes({
         base: both === null ? null : before,
         here: hereNotes,
@@ -574,7 +597,8 @@ const make = Effect.gen(function* () {
     folder: string,
     report: Report,
   ): Effect.fn.Return<Outcome, BeadsError> {
-    const mirror = yield* openMirror(bookId);
+    const name = nameOf(bookId, url);
+    const mirror = yield* openMirror(name);
     yield* wire(folder, mirror);
     yield* report("fetching");
     const remote = yield* look(url);
@@ -592,13 +616,13 @@ const make = Effect.gen(function* () {
             return yield* fail("exists", "The repository holds the notes of another book.");
           }
           yield* report("comparing");
-          const disputes = yield* reconcile(bookId, prefix, folder, mirror, there);
+          const disputes = yield* reconcile(bookId, name, prefix, folder, mirror, there);
           if (disputes.length > 0) return { kind: "open", disputes };
           yield* distance(folder);
           const isIn = yield* Effect.isSuccess(takeIn(folder));
           if (!isIn) return { kind: "moved" };
           hasUnsent = true;
-          yield* writeKnown(bookId, { ...(yield* readKnown(bookId)), conflicts: [], answers: [] });
+          yield* writeKnown(name, { ...(yield* readKnown(name)), conflicts: [], answers: [] });
         }
       }
       yield* pointTo(mirror, BOTH, there);
@@ -622,14 +646,15 @@ const make = Effect.gen(function* () {
     folder: string,
     report: Report,
   ) {
+    const name = nameOf(book.id, url);
     return yield* Effect.gen(function* () {
       for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
         const outcome = yield* once(book, url, folder, report);
         if (outcome.kind === "moved") continue;
         const now = DateTime.formatIso(yield* DateTime.now);
-        const known = yield* readKnown(book.id);
+        const known = yield* readKnown(name);
         const conflicts = outcome.kind === "open" ? outcome.disputes : [];
-        yield* writeKnown(book.id, {
+        yield* writeKnown(name, {
           url,
           syncedAt: outcome.kind === "open" ? known.syncedAt : now,
           problem: null,
@@ -644,8 +669,8 @@ const make = Effect.gen(function* () {
       );
     }).pipe(
       Effect.tapError(({ message }) =>
-        readKnown(book.id).pipe(
-          Effect.flatMap((known) => writeKnown(book.id, { ...known, problem: message })),
+        readKnown(name).pipe(
+          Effect.flatMap((known) => writeKnown(name, { ...known, problem: message })),
           Effect.ignore,
         ),
       ),
@@ -660,33 +685,34 @@ const make = Effect.gen(function* () {
   const prefixOf = (folder: string) =>
     Effect.map(bd.read({ folder, args: ["where"] }, Place), ({ prefix }) => prefix ?? null);
 
-  const forget = (bookId: BeadsBookId) =>
+  const forget = (name: string) =>
     Effect.forEach(
-      [mirrorOf(bookId), knownPath(bookId)],
+      [mirrorOf(name), knownPath(name)],
       (place) => fs.remove(place, { recursive: true, force: true }),
       { discard: true },
     ).pipe(Effect.ignore);
 
   /** Makes a list in a folder without one, and takes it away again when `use` does not get through. */
   const inNewList = Effect.fn("BeadsGit.inNewList")(function* <A>(
-    bookId: BeadsBookId,
+    name: string,
     folder: string,
-    use: Effect.Effect<A, BeadsError>,
+    use: (at: string) => Effect.Effect<A, BeadsError>,
   ) {
-    const list = path.join(folder, ".beads");
-    if (yield* onDisk(fs.exists(list))) {
-      return yield* fail("exists", `There is a list in ${folder} already.`);
-    }
-    yield* fs
-      .makeDirectory(folder, { recursive: true })
-      .pipe(Effect.mapError(() => fail("failed", `${folder} could not be made.`)));
-    return yield* use.pipe(
-      Effect.onError(() =>
-        Effect.andThen(
-          fs.remove(list, { recursive: true, force: true }).pipe(Effect.ignore),
-          forget(bookId),
-        ),
-      ),
+    const make = Effect.fnUntraced(function* (at: string) {
+      const list = path.join(at, ".beads");
+      if (yield* onDisk(fs.exists(list))) {
+        return yield* fail("exists", `There is a list in ${folder} already.`);
+      }
+      yield* fs
+        .makeDirectory(at, { recursive: true })
+        .pipe(Effect.mapError(() => fail("failed", `${at} could not be made.`)));
+      return yield* use(at).pipe(
+        Effect.onError(() => fs.remove(list, { recursive: true, force: true }).pipe(Effect.ignore)),
+      );
+    });
+    return yield* inPlace(folder, make).pipe(
+      Effect.provideContext(files),
+      Effect.onError(() => forget(name)),
     );
   });
 
@@ -697,14 +723,19 @@ const make = Effect.gen(function* () {
     const bookId = beadsBookId(owner);
     const isNew = repository.kind === "new";
     const list = yield* readList(folder).pipe(Effect.provideContext(files));
-    yield* forget(bookId);
-    yield* openMirror(bookId);
+    yield* onDisk(fs.makeDirectory(root, { recursive: true }));
+    // Before a repository is made that nothing could be sent to.
+    const ready = yield* git(["--version"]);
+    if (ready.code !== 0) {
+      return yield* fail("failed", `Git is not ready here: ${shownOutput(ready.stderr)}`);
+    }
     if (isNew) yield* report("making");
     const url = isNew
       ? yield* repositories.make(repository.name)
       : withoutRemoteUrlCredentials(repository.url.trim());
-    const connectList = Effect.gen(function* () {
-      const mirror = addressOf(yield* openMirror(bookId));
+    const name = nameOf(bookId, url);
+    const connectList = Effect.fnUntraced(function* (folder: string) {
+      const mirror = addressOf(yield* openMirror(name));
       // An agent's own `bd dolt push` then ends here too.
       const remotes = yield* bd.read({ folder, args: ["dolt", "remote", "list"] }, Remotes);
       for (const { name } of remotes) {
@@ -714,7 +745,7 @@ const make = Effect.gen(function* () {
       yield* writesHere(bd, folder);
       const named = (yield* prefixOf(folder)) ?? prefix;
       // From here on a list that was left behind by a stop in the middle can be taken over.
-      yield* writeKnown(bookId, { ...NOTHING_KNOWN, url });
+      yield* writeKnown(name, { ...NOTHING_KNOWN, url });
       yield* exchange({ id: bookId, prefix: named }, url, folder, report);
       return {
         book: { owner, database, prefix: named, place: { kind: "git", url } as const },
@@ -729,21 +760,16 @@ const make = Effect.gen(function* () {
           "The repository holds notes already, and it takes only one book. Choose another one.",
         );
       }
+      yield* forget(name);
       if (list !== null) {
-        return yield* connectList.pipe(Effect.onError(() => forget(bookId)));
+        return yield* connectList(folder).pipe(Effect.onError(() => forget(name)));
       }
       yield* report("making");
-      return yield* inNewList(
-        bookId,
-        folder,
-        Effect.gen(function* () {
-          yield* bd.write({
-            folder,
-            args: ["init", ...INIT_FLAGS, "--database", diskName(database), "--prefix", prefix],
-          });
-          yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
-          return yield* connectList;
-        }),
+      return yield* inNewList(name, folder, (at) =>
+        makeList(bd, {
+          folder: at,
+          args: ["--database", diskName(database), "--prefix", prefix],
+        }).pipe(Effect.andThen(connectList(at))),
       );
     }).pipe(
       Effect.catch((error) =>
@@ -791,9 +817,10 @@ const make = Effect.gen(function* () {
     }
     const bookId = beadsBookId(owner);
     const url = yield* realAddress(sync_remote);
-    yield* forget(bookId);
-    yield* wire(folder, yield* openMirror(bookId));
-    yield* writeKnown(bookId, { ...NOTHING_KNOWN, url });
+    const name = nameOf(bookId, url);
+    yield* forget(name);
+    yield* wire(folder, yield* openMirror(name));
+    yield* writeKnown(name, { ...NOTHING_KNOWN, url });
     return { book: { owner, database, prefix, place: { kind: "git", url } as const } };
   });
 
@@ -804,38 +831,31 @@ const make = Effect.gen(function* () {
       if (list !== null) {
         return yield* fail("exists", `There are other notes in ${folder} already.`);
       }
+      const name = nameOf(book.id, url);
       yield* inNewList(
-        book.id,
+        name,
         folder,
-        Effect.gen(function* () {
-          yield* forget(book.id);
+        Effect.fnUntraced(function* (at) {
+          yield* forget(name);
           yield* report("connecting");
-          const mirror = yield* openMirror(book.id);
+          const mirror = yield* openMirror(name);
           if ((yield* look(url)).data === null) {
             return yield* fail("not_found", "There are no notes in the repository yet.");
           }
           yield* report("fetching");
           const there = yield* fetchData(mirror, url);
           yield* pointTo(mirror, DATA, there);
-          yield* bd.write({
-            folder,
-            args: [
-              "init",
-              ...INIT_FLAGS,
-              "--remote",
-              addressOf(mirror),
-              "--database",
-              diskName(book.database),
-            ],
+          yield* makeList(bd, {
+            folder: at,
+            args: ["--remote", addressOf(mirror), "--database", diskName(book.database)],
           });
-          yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
-          yield* wire(folder, mirror);
+          yield* wire(at, mirror);
           yield* report("checking");
-          yield* writesHere(bd, folder);
-          yield* bd.counts(folder);
+          yield* writesHere(bd, at);
+          yield* bd.counts(at);
           yield* pointTo(mirror, BOTH, there);
           const syncedAt = DateTime.formatIso(yield* DateTime.now);
-          yield* writeKnown(book.id, { ...NOTHING_KNOWN, url, syncedAt });
+          yield* writeKnown(name, { ...NOTHING_KNOWN, url, syncedAt });
         }),
       );
     },
@@ -845,18 +865,20 @@ const make = Effect.gen(function* () {
     setUp,
     takeOver,
     connect,
+    lastShared,
     sync: Effect.fn("BeadsGit.sync")(function* (book, folder, report) {
       return yield* exchange(book, yield* urlOf(book), folder, report);
     }),
     fetch: Effect.fn("BeadsGit.fetch")(function* (book) {
       const url = yield* urlOf(book);
-      const mirror = yield* openMirror(book.id);
+      const mirror = yield* openMirror(nameOf(book.id, url));
       if ((yield* look(url)).data !== null) {
         yield* pointTo(mirror, DATA, yield* fetchData(mirror, url));
       }
     }),
-    stateOf: Effect.fn("BeadsGit.stateOf")(function* ({ id }) {
-      const { conflicts, syncedAt, problem } = yield* readKnown(id);
+    stateOf: Effect.fn("BeadsGit.stateOf")(function* ({ id, place }) {
+      const { conflicts, syncedAt, problem } =
+        place.kind === "git" ? yield* readKnown(nameOf(id, place.url)) : NOTHING_KNOWN;
       return { conflicts: conflicts.length, syncedAt, problem };
     }),
     repositoryOf: Effect.fn("BeadsGit.repositoryOf")(function* (folder) {
@@ -864,9 +886,9 @@ const make = Effect.gen(function* () {
       return sync_remote === undefined ? null : yield* realAddress(sync_remote);
     }),
     stop: Effect.fn("BeadsGit.stop")(function* (book, folder) {
-      const bookId = beadsBookId(book.owner);
       const url = yield* urlOf(book);
-      const mirror = addressOf(mirrorOf(bookId));
+      const name = nameOf(beadsBookId(book.owner), url);
+      const mirror = addressOf(mirrorOf(name));
       const remotes = yield* bd.read({ folder, args: ["dolt", "remote", "list"] }, Remotes);
       for (const remote of remotes) {
         if (remote.url !== mirror) continue;
@@ -875,23 +897,37 @@ const make = Effect.gen(function* () {
           yield* bd.write({ folder, args: ["dolt", "remote", "add", remote.name, toDolt(url)] });
         }
       }
-      // After a move the book is sent to another repository, and that one's mirror has this name.
-      const { url: now } = yield* readKnown(bookId);
-      if (now === null || now === url) yield* forget(bookId);
+      yield* forget(name);
     }),
-    conflicts: Effect.fn("BeadsGit.conflicts")(function* (bookId) {
-      const { conflicts } = yield* readKnown(bookId);
-      return conflicts.map(({ mark: _mark, ...conflict }) => conflict);
+    forgetOthers: Effect.fn("BeadsGit.forgetOthers")(function* ({ owner, place }) {
+      const bookId = beadsBookId(owner);
+      const kept = place.kind === "git" ? nameOf(bookId, place.url) : null;
+      const names = new Set(
+        (yield* fs.readDirectory(root).pipe(Effect.orElseSucceed((): Array<string> => [])))
+          .filter((file) => file.startsWith(`${bookId}-`))
+          .map((file) => file.replace(/\.(?:git|json)$/, "")),
+      );
+      for (const name of names) if (name !== kept) yield* forget(name);
     }),
-    answer: Effect.fn("BeadsGit.answer")(function* (bookId, { kind, id, use }) {
-      const known = yield* readKnown(bookId);
+    conflicts: Effect.fn("BeadsGit.conflicts")(function* (book) {
+      return (yield* readKnown(nameOf(book.id, yield* urlOf(book)))).conflicts;
+    }),
+    answer: Effect.fn("BeadsGit.answer")(function* (book, { kind, id, use, mark }) {
+      const name = nameOf(book.id, yield* urlOf(book));
+      const known = yield* readKnown(name);
       const found = known.conflicts.find((one) => one.kind === kind && one.id === id);
       if (found === undefined) {
         return yield* fail("not_found", "This is settled already, or it changed again.");
       }
+      if (found.mark !== mark) {
+        return yield* fail(
+          "failed",
+          "This note was changed again meanwhile, so nothing was chosen. Look at the new text and choose again.",
+        );
+      }
       const conflicts = known.conflicts.filter((one) => one !== found);
-      const answers = [...known.answers, { kind, id, use, mark: found.mark }];
-      yield* writeKnown(bookId, { ...known, conflicts, answers });
+      const answers = [...known.answers, { kind, id, use, mark }];
+      yield* writeKnown(name, { ...known, conflicts, answers });
       return conflicts.length;
     }),
   });

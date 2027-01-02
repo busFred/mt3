@@ -61,7 +61,13 @@ export const watch = Effect.fn("BeadsOccasions.watch")(function* ({
   });
   yield* turns.pipe(
     Stream.runForEach(({ threadId }) =>
-      (threadId === null ? Effect.succeed(null) : ofThread(threadId)).pipe(
+      books.pipe(
+        // The session's book is read from the database, after every turn of everybody.
+        Effect.flatMap((all) =>
+          threadId !== null && all.some((book) => isSentBy(book, "turn"))
+            ? ofThread(threadId)
+            : Effect.succeed(null),
+        ),
         Effect.flatMap((book) =>
           book !== null && isSentBy(book, "turn") ? queue(book) : Effect.void,
         ),

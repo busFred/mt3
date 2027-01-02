@@ -2,7 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { BeadsBook, BeadsNewPlace } from "@t3tools/contracts/beads";
 import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
-import { beadsBookId, noteBook, noteServer } from "@t3tools/shared/beadsBooks";
+import { beadsBookId, changeBook, noteBook, noteServer } from "@t3tools/shared/beadsBooks";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -30,8 +30,11 @@ import {
   settled,
   titles,
 } from "./beadsMachines.testkit.ts";
+import * as BeadsKeys from "./BeadsKeys.ts";
 import * as BeadsMove from "./BeadsMove.ts";
 import * as BeadsServers from "./BeadsServers.ts";
+import * as Dolt from "./Dolt.ts";
+import * as DoltServer from "./DoltServer.ts";
 
 const owner = { kind: "group", id: "spring", name: "Spring work" } as const;
 const bookId = beadsBookId(owner);
@@ -164,6 +167,11 @@ const goThrough = Effect.fn(function* (ways: ReadonlyArray<Way>) {
     [],
   );
   // What the keeper had not sent when the notes went to the laptop alone is still on it, in sight.
+  yield* settled(
+    Effect.gen(function* () {
+      return (yield* keeper.books.here(yield* keeper.books.get(bookId))).list === null;
+    }),
+  ).pipe(Effect.provide(keeper.services));
   for (const old of yield* keeper.mover.old) {
     for (const title of titles(yield* keeper.machine.notes(old.folder))) seen.add(title);
   }
@@ -202,6 +210,148 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         ["laptop", "server", "first"],
         ["laptop", machine, "garden"],
       ]),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "keeps the user's own files, and a folder that waits lets nothing into the notes above it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const world = yield* makeWorld();
+        const keeper = yield* start(yield* makeMachine(world));
+        const laptop = yield* start(yield* makeMachine(world));
+        const all = [keeper, laptop];
+        const app = makeApp(all);
+        const serverId = yield* app.runServer(keeper);
+        const place = { kind: "server", serverId } as const;
+        yield* app.note((yield* keeper.beads.setUp({ owner, ...names, place }, quiet)).book);
+        yield* laptop.beads.connect(bookId, quiet);
+        for (const { machine: at, folder } of all) {
+          yield* at.init(at.home, "home");
+          const beads = `${yield* folder}/.beads`;
+          yield* fs.makeDirectory(`${beads}/formulas`);
+          yield* fs.writeFileString(`${beads}/formulas/ship.toml`, "Of the user");
+        }
+        const file = (folder: string) =>
+          fs
+            .readFileString(`${folder}/.beads/formulas/ship.toml`)
+            .pipe(Effect.orElseSucceed(() => "gone"));
+        const { book } = yield* laptop.beads.withBook(bookId, (now) =>
+          laptop.mover.move(now, { place: git("one"), database: "garden", old: "keep" }, quiet),
+        );
+        yield* app.note(book);
+        const [folder, kept] = [yield* laptop.folder, yield* keeper.folder];
+        yield* settled(Effect.map(laptop.mover.old, (old) => old.length === 1)).pipe(
+          Effect.provide(laptop.services),
+        );
+        assert.strictEqual(yield* file(folder), "Of the user");
+        // With more than a connection in it, the old folder stays in sight, and without a key.
+        const [old] = yield* laptop.mover.old;
+        assert.strictEqual(yield* file(old!.folder), "Of the user");
+        const key = yield* fs
+          .readFileString(`${old!.folder}/.beads/.env`)
+          .pipe(Effect.orElseSucceed(() => ""));
+        assert.notMatch(key, /PASSWORD/);
+
+        // The other machine, which only follows.
+        yield* settled(Effect.map(fs.exists(`${kept}/.beads/.env`), (isThere) => !isThere)).pipe(
+          Effect.provide(keeper.services),
+        );
+        assert.isFalse((yield* keeper.machine.attempt(kept, ["create", "Too early"])).isDone);
+        assert.deepStrictEqual(titles(yield* keeper.machine.notes(keeper.machine.home)), []);
+        // Nothing of the connection is left, which had a key.
+        yield* settled(Effect.map(fs.exists(`${kept}/.beads-old`), (isThere) => !isThere)).pipe(
+          Effect.provide(keeper.services),
+        );
+        yield* keeper.beads.connect(bookId, quiet);
+        assert.strictEqual(yield* file(kept), "Of the user");
+        assert.deepStrictEqual(yield* keeper.mover.old, []);
+        yield* keeper.machine.run(kept, ["create", "Goes on"]);
+      }).pipe(Effect.scoped),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "gives one of two books a name on a server, and deletes nothing of somebody else there",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld();
+        const keeper = yield* start(yield* makeMachine(world));
+        // For this one the server answers only on the other machine.
+        const laptop = yield* start(yield* makeMachine(world, () => true));
+        const app = makeApp([keeper, laptop]);
+        const serverId = yield* app.runServer(keeper);
+        const place = { kind: "server", serverId } as const;
+        const own = Context.get(keeper.services, DoltServer.DoltServer);
+        const dolt = Context.get(keeper.services, Dolt.Dolt);
+        const admin = yield* own.admin;
+        const setUp = (id: string, database: string) =>
+          keeper.servers.setUp(
+            {
+              owner: { kind: "group", id, name: id },
+              database,
+              prefix: "garden",
+              place,
+              folder: null,
+            },
+            quiet,
+          );
+        const both = yield* Effect.forEach(
+          ["spring", "summer"],
+          (id) => Effect.result(setUp(id, "garden")),
+          { concurrency: 2 },
+        );
+        assert.deepStrictEqual(both.map(({ _tag }) => _tag).sort(), ["Failure", "Success"]);
+        const won = both.find((one) => one._tag === "Success")!.success.book;
+        const key = yield* Context.get(keeper.services, BeadsKeys.BeadsKeys).loginOf({
+          ...won,
+          id: beadsBookId(won.owner),
+          without: new Set(),
+          send: "hand",
+          gone: null,
+        });
+        const { host, port } = admin;
+        yield* dolt.ask({ host, port, ...key! }, ["SELECT * FROM `garden`.issues"]);
+
+        // Dolt takes these two names for one.
+        yield* dolt.ask(admin, ["CREATE DATABASE `Orchard`"]);
+        assert.strictEqual((yield* Effect.flip(setUp("autumn", "orchard"))).failure, "exists");
+        const [databases, logins] = yield* dolt.ask(admin, [
+          "SHOW DATABASES",
+          "SELECT user FROM mysql.user WHERE user = 'orchard'",
+        ]);
+        assert.include(JSON.stringify(databases), "Orchard");
+        assert.deepStrictEqual(logins, []);
+
+        // Refused before anything is held or copied.
+        const { book } = yield* laptop.beads.setUp({ owner, ...names, place: machine }, quiet);
+        yield* app.note(book);
+        const steps: Array<string> = [];
+        const far = yield* Effect.flip(
+          laptop.beads.withBook(bookId, (now) =>
+            laptop.mover.move(now, { place, database: "far", old: "keep" }, (step) =>
+              Effect.sync(() => steps.push(step)),
+            ),
+          ),
+        );
+        assert.match(far.message, /answers only on its own machine/);
+        assert.deepStrictEqual(steps, ["checking"]);
+
+        // The notes of a group that is gone.
+        yield* app.note(won);
+        const wonId = beadsBookId(won.owner);
+        yield* keeper.beads.connect(wonId, quiet);
+        yield* app.write((entries, at) =>
+          changeBook(entries, wonId, { fact: "gone", value: "ask" }, at),
+        );
+        yield* keeper.beads.withBook(wonId, (now, folder) =>
+          Effect.gen(function* () {
+            yield* keeper.mover.give(now, quiet);
+            assert.isFalse((yield* keeper.machine.attempt(folder, ["create", "Too late"])).isDone);
+          }),
+        );
+      }).pipe(Effect.scoped),
     together,
   );
 

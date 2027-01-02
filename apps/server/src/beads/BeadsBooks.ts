@@ -31,6 +31,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { isWaiting } from "./listSwap.ts";
 import { listOf, type NoteList, readList } from "./noteLists.ts";
 
 export interface ProjectHere extends BookProject {
@@ -80,9 +81,9 @@ export class BeadsBooks extends Context.Service<
     readonly notesFolder: string;
     /** The book a session writes to, or null. */
     readonly ofThread: (threadId: ThreadId) => Effect.Effect<BookRecord | null, BeadsError>;
-    /** One at a time for each book, so nothing moves one while another sends it. */
+    /** One at a time for each book, or folder, so nothing moves one while another sends it. */
     readonly alone: (
-      bookId: BeadsBookId,
+      what: string,
     ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
     /** Says that a book's state changed here in a way no entry tells. */
     readonly changed: Effect.Effect<void>;
@@ -115,7 +116,7 @@ const make = Effect.gen(function* () {
   const foldersPath = path.join(config.stateDir, "beads-folders.json");
   const notesFolder = path.join(config.baseDir, "notes");
   const writing = yield* Semaphore.make(1);
-  const locks = new Map<BeadsBookId, Semaphore.Semaphore>();
+  const locks = new Map<string, Semaphore.Semaphore>();
   const told = yield* PubSub.sliding<void>(1);
 
   const machineId = environment.getEnvironmentId;
@@ -178,7 +179,11 @@ const make = Effect.gen(function* () {
     if (kept !== undefined) {
       const list = yield* readList(kept).pipe(Effect.provideContext(files));
       // A project's folder may have moved; anything else is looked for only where it was.
-      if (list !== null || book.owner.kind !== "project") return { folder: kept, list };
+      const isIt =
+        list !== null ||
+        book.owner.kind !== "project" ||
+        (yield* isWaiting(kept).pipe(Effect.provideContext(files)));
+      if (isIt) return { folder: kept, list };
     }
     if (book.owner.kind !== "project") {
       const folder = path.join(notesFolder, book.database);
@@ -259,9 +264,9 @@ const make = Effect.gen(function* () {
     projects,
     notesFolder,
     ofThread,
-    alone: (bookId) => {
-      const lock = locks.get(bookId) ?? Semaphore.makeUnsafe(1);
-      locks.set(bookId, lock);
+    alone: (what) => {
+      const lock = locks.get(what) ?? Semaphore.makeUnsafe(1);
+      locks.set(what, lock);
       return lock.withPermits(1);
     },
     changed: PubSub.publish(told, undefined).pipe(Effect.asVoid),

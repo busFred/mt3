@@ -10,8 +10,9 @@ import * as Schema from "effect/Schema";
 import * as BdCli from "./BdCli.ts";
 import type { Login } from "./BeadsSecrets.ts";
 import { KEY_VARIABLE, writeKey } from "./bookKeys.ts";
+import { removeBeside } from "./listSwap.ts";
 import { readList } from "./noteLists.ts";
-import { INIT_FLAGS } from "./parts.ts";
+import { makeList } from "./parts.ts";
 
 /** What `bd` keeps of a list whose notes are on a server. Anything else may be the user's. */
 const OF_A_CONNECTION =
@@ -102,11 +103,9 @@ export const makeServerFolders = Effect.gen(function* () {
       }
       yield* fs.makeDirectory(folder, { recursive: true });
       yield* Effect.gen(function* () {
-        yield* bd.write({
+        yield* makeList(bd, {
           folder,
           args: [
-            "init",
-            ...INIT_FLAGS,
             "--server",
             "--external",
             `--server-host=${server.host}`,
@@ -122,7 +121,6 @@ export const makeServerFolders = Effect.gen(function* () {
         // Else bd starts an empty server of its own, where Dolt is installed, when this one is off.
         yield* bd.write({ folder, args: ["config", "set", "dolt.auto-start", "false"] });
         yield* pointAt(folder, server);
-        yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
         yield* settingsOf(folder);
         yield* bd.counts(folder);
       }).pipe(
@@ -135,5 +133,24 @@ export const makeServerFolders = Effect.gen(function* () {
     ),
   );
 
-  return { settingsOf, pointAt, connectFolder, isOnlyConnection, removeConnection };
+  /** Of a connection that was put aside. False when there is more than that in the folder, which stays. */
+  const removeOldConnection = Effect.fnUntraced(
+    function* (old: string) {
+      const isMore =
+        (yield* fs.exists(path.join(old, ".beads"))) && !(yield* isOnlyConnection(old));
+      if (!isMore) yield* removeBeside(old);
+      return !isMore;
+    },
+    Effect.provideContext(files),
+    Effect.orElseSucceed(() => false),
+  );
+
+  return {
+    settingsOf,
+    pointAt,
+    connectFolder,
+    isOnlyConnection,
+    removeConnection,
+    removeOldConnection,
+  };
 });

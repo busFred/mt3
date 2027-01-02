@@ -29,9 +29,9 @@ import * as BeadsGit from "./BeadsGit.ts";
 import * as BeadsMove from "./BeadsMove.ts";
 import * as BeadsServers from "./BeadsServers.ts";
 import * as BeadsUpdates from "./BeadsUpdates.ts";
-import { heldFor } from "./listSwap.ts";
+import { heldFor, inPlace, stopWaiting } from "./listSwap.ts";
 import { listBytes, listOf, listsBelow, type NoteList, readList } from "./noteLists.ts";
-import { diskName, INIT_FLAGS, type Report, writesHere } from "./parts.ts";
+import { diskName, makeList, type Report, writesHere } from "./parts.ts";
 
 export class Beads extends Context.Service<
   Beads,
@@ -219,12 +219,12 @@ const make = Effect.gen(function* () {
     yield* fs
       .makeDirectory(folder, { recursive: true })
       .pipe(Effect.mapError(() => fail("failed", `${folder} could not be made.`)));
-    yield* bd.write({
-      folder,
-      args: ["init", ...INIT_FLAGS, "--database", diskName(database), "--prefix", prefix],
-    });
-    // bd copies a list by itself once the repository has a remote.
-    yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
+    yield* inPlace(folder, (at) =>
+      makeList(bd, {
+        folder: at,
+        args: ["--database", diskName(database), "--prefix", prefix],
+      }),
+    ).pipe(Effect.provideContext(files));
     yield* report("checking");
     yield* writesHere(bd, folder);
     yield* bd.counts(folder);
@@ -243,22 +243,28 @@ const make = Effect.gen(function* () {
       yield* report("checking");
       const { place, ...names } = input;
       const folder = yield* books.newFolder(input.owner, input.database);
-      if (folder !== null) {
+      if (folder === null) {
+        if (place.kind === "server") {
+          return yield* servers.setUp({ ...names, place, folder }, report);
+        }
+        return yield* fail("not_found", "This machine has no folder of this project.");
+      }
+      return yield* Effect.gen(function* () {
         const list = yield* readList(folder).pipe(Effect.provideContext(files));
         if (list !== null) {
           return yield* fail("exists", `There are notes in ${folder} already. Use those instead.`);
         }
-      }
-      if (place.kind === "server") return yield* servers.setUp({ ...names, place, folder }, report);
-      if (folder === null) {
-        return yield* fail("not_found", "This machine has no folder of this project.");
-      }
-      const made =
-        place.kind === "git"
-          ? yield* git.setUp({ ...names, place, folder }, report)
-          : yield* setUpHere(names, folder, report);
-      yield* books.keepFolder(bookId, folder);
-      return made;
+        if (place.kind === "server") {
+          return yield* servers.setUp({ ...names, place, folder }, report);
+        }
+        const made =
+          place.kind === "git"
+            ? yield* git.setUp({ ...names, place, folder }, report)
+            : yield* setUpHere(names, folder, report);
+        yield* books.keepFolder(bookId, folder);
+        return made;
+        // Two groups can want the same one, and each takes away what it made there when it fails.
+      }).pipe(books.alone(folder));
     }).pipe(books.alone(bookId), Effect.ensuring(books.changed));
   });
 
@@ -344,7 +350,9 @@ const make = Effect.gen(function* () {
       if (folder === null) {
         return yield* fail("not_found", "This machine has no folder of this project.");
       }
-      yield* (book.place.kind === "git" ? git : servers).connect(book, folder, report);
+      yield* (book.place.kind === "git" ? git : servers)
+        .connect(book, folder, report)
+        .pipe(books.alone(folder));
       yield* books.keepFolder(bookId, folder);
     },
     (effect, bookId) => effect.pipe(books.alone(bookId), Effect.ensuring(books.changed)),
@@ -353,9 +361,12 @@ const make = Effect.gen(function* () {
   const stop: Beads["Service"]["stop"] = Effect.fn("Beads.stop")(
     function* (bookId) {
       const book = yield* books.get(bookId);
-      const { list } = yield* books.here(book);
+      const { folder, list } = yield* books.here(book);
       if (list !== null && book.place.kind !== "machine") {
         yield* (book.place.kind === "git" ? git : servers).stop(book, list.folder);
+      }
+      if (list === null && folder !== null) {
+        yield* stopWaiting(folder).pipe(Effect.provideContext(files));
       }
       yield* books.keepFolder(bookId, null);
     },

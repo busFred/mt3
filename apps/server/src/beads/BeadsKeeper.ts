@@ -242,18 +242,29 @@ const make = Effect.gen(function* () {
   });
   const addressOf = (folder: string) => Dolt.quoted(NodeURL.pathToFileURL(folder).href);
 
+  /** Last, as anybody may take the name from then on. */
+  const giveUp = Effect.fn("BeadsKeeper.giveUp")(function* (
+    admin: Dolt.DoltLogin,
+    at: Omit<OnServer, "move">,
+  ) {
+    yield* dolt.ask(admin, [`DROP USER IF EXISTS ${Dolt.quoted(at.database)}@'%'`]);
+    yield* changeState((state) =>
+      state.made[keyOf(at)]?.bookId === at.bookId
+        ? { ...state, made: without(state.made, keyOf(at)) }
+        : state,
+    );
+  });
   const discard: BeadsKeeper["Service"]["discard"] = Effect.fn("BeadsKeeper.discard")(
     function* (at) {
       const { serverId, database } = at;
       const admin = yield* adminOf(serverId);
-      yield* dolt.ask(admin, [`DROP USER IF EXISTS ${Dolt.quoted(database)}@'%'`]);
-      yield* dolt.ask(admin, [`DROP DATABASE IF EXISTS ${Dolt.named(database)}`]);
-      // Dolt keeps a deleted one. Here only mt3 deletes any, and only such as this.
-      if (yield* isOwn(serverId)) yield* dolt.ask(admin, ["CALL DOLT_PURGE_DROPPED_DATABASES()"]);
       yield* fs
         .remove(keys.keeperFolder(serverId, database), { recursive: true, force: true })
         .pipe(Effect.ignore);
-      yield* changeState((state) => ({ ...state, made: without(state.made, keyOf(at)) }));
+      yield* dolt.ask(admin, [`DROP DATABASE IF EXISTS ${Dolt.named(database)}`]);
+      // Dolt keeps a deleted one. Here only mt3 deletes any, and only such as this.
+      if (yield* isOwn(serverId)) yield* dolt.ask(admin, ["CALL DOLT_PURGE_DROPPED_DATABASES()"]);
+      yield* giveUp(admin, at);
     },
   );
 
@@ -267,53 +278,83 @@ const make = Effect.gen(function* () {
       return yield* fail(`A server uses the name ${database} itself. Choose another one.`);
     }
     const admin = yield* adminOf(serverId);
-    const [logins, databases] = yield* dolt.ask(admin, [
-      `SELECT user FROM mysql.user WHERE user = ${Dolt.quoted(database)}`,
-      "SHOW DATABASES",
-    ]);
-    if ((logins?.length ?? 0) > 0 || databases?.some((row) => row.Database === database)) {
-      return yield* fail(
-        `The server has a database ${database} already. Choose another name.`,
-        "exists",
-      );
-    }
     const server = (yield* isOwn(serverId)) ? admin : yield* serverOf(serverId);
     if (copy !== null) yield* onThisDisk(serverId, server.host);
-    const rules = yield* Effect.map(readState, ({ held }) => held[keyOf(at)] !== undefined);
-    if (rules) {
-      // Somebody deleted the one of that name by hand, and its rules would hold for the new one.
-      yield* dolt.ask(admin, [
-        `CREATE DATABASE ${Dolt.named(database)}`,
-        withoutRules(database),
-        `DROP DATABASE ${Dolt.named(database)}`,
-      ]);
-    }
-    yield* changeState(({ held, made }) => ({
-      held: without(held, keyOf(at)),
-      made:
-        copy === null
-          ? made
-          : {
-              ...made,
-              [keyOf(at)]: { bookId, serverId, database, move: copy.move, isUnwanted: false },
-            },
-    })).pipe(deciding.withPermits(1));
-    const keeper = keys.keeperFolder(serverId, database);
     const login: BeadsSecrets.Login = { user: database, key: yield* secrets.newKey };
     const user = `${Dolt.quoted(database)}@'%'`;
-    return yield* Effect.gen(function* () {
-      yield* dolt.ask(
-        admin,
-        [
+    const isTaken = fail(
+      `The server has a database ${database} already. Choose another name.`,
+      "exists",
+    );
+    const hasDatabase = Effect.map(dolt.ask(admin, ["SHOW DATABASES"]), ([databases]) =>
+      // Dolt takes two names that differ only in capital letters for one.
+      databases?.some((row) => String(row.Database).toLowerCase() === database),
+    );
+    const claim = Effect.gen(function* () {
+      if (yield* hasDatabase) return yield* isTaken;
+      const logins = dolt.ask(admin, [
+        `SELECT user FROM mysql.user WHERE user = ${Dolt.quoted(database)}`,
+      ]);
+      if (((yield* logins)[0]?.length ?? 0) > 0) return yield* isTaken;
+      // First, and only one of two that make it gets it, also from two machines: who has the login has
+      // the name, and only that one takes away what is there when something fails.
+      yield* dolt
+        .ask(admin, [`CREATE USER ${user} IDENTIFIED BY ${Dolt.quoted(Redacted.value(login.key))}`])
+        .pipe(
+          Effect.catch((error) =>
+            Effect.flatMap(
+              Effect.orElseSucceed(logins, () => []),
+              ([found]) => Effect.fail((found?.length ?? 0) > 0 ? isTaken : error),
+            ),
+          ),
+        );
+      const isHeld = (yield* readState).held[keyOf(at)] !== undefined;
+      yield* changeState(({ held, made }) => ({
+        held: without(held, keyOf(at)),
+        made:
           copy === null
-            ? `CREATE DATABASE ${Dolt.named(database)}`
-            : `CALL DOLT_BACKUP('restore', ${addressOf(copy.folder)}, ${Dolt.quoted(database)})`,
-        ],
-        { timeout: "10 minutes" },
-      );
+            ? made
+            : {
+                ...made,
+                [keyOf(at)]: { bookId, serverId, database, move: copy.move, isUnwanted: false },
+              },
+      })).pipe(Effect.onError(() => Effect.ignore(giveUp(admin, at), { log: true })));
+      return isHeld;
+    }).pipe(Effect.uninterruptible, deciding.withPermits(1));
+
+    const isHeld = yield* claim;
+    const keeper = keys.keeperFolder(serverId, database);
+    /** Only what this very call made is taken away again. Somebody without mt3 takes no login first. */
+    let isMade = false;
+    return yield* Effect.gen(function* () {
+      if (yield* hasDatabase) return yield* isTaken;
+      isMade = true;
+      const create = `CREATE DATABASE ${Dolt.named(database)}`;
+      yield* dolt
+        .ask(
+          admin,
+          [
+            // Somebody deleted the one of that name by hand, and its rules would hold for the new one.
+            ...(isHeld
+              ? [create, withoutRules(database), `DROP DATABASE ${Dolt.named(database)}`]
+              : []),
+            copy === null
+              ? create
+              : `CALL DOLT_BACKUP('restore', ${addressOf(copy.folder)}, ${Dolt.quoted(database)})`,
+          ],
+          { timeout: "10 minutes" },
+        )
+        .pipe(
+          Effect.catchIf(
+            ({ message }) => /exists/.test(message),
+            () => {
+              isMade = false;
+              return Effect.fail(isTaken);
+            },
+          ),
+        );
       yield* dolt.ask(admin, [
         withoutRules(database),
-        `CREATE USER ${user} IDENTIFIED BY ${Dolt.quoted(Redacted.value(login.key))}`,
         `GRANT ALL ON ${Dolt.named(database)}.* TO ${user}`,
       ]);
       yield* connectFolder({ database, prefix }, server, login, keeper);
@@ -321,8 +362,9 @@ const make = Effect.gen(function* () {
         .writeFileString(path.join(keeper, "book"), bookId)
         .pipe(Effect.mapError(() => fail("The notes could not be noted here.")));
       return login;
-      // It was made a moment ago by this very call, and nobody else has its key.
-    }).pipe(Effect.onError(() => Effect.ignore(discard(at), { log: true })));
+    }).pipe(
+      Effect.onError(() => Effect.ignore(isMade ? discard(at) : giveUp(admin, at), { log: true })),
+    );
   });
 
   const isThere: BeadsKeeper["Service"]["isThere"] = Effect.fn("BeadsKeeper.isThere")(

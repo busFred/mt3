@@ -57,16 +57,16 @@ function MachineConflicts({
   const [problem, setProblem] = useState<string | null>(null);
   const conflicts = AsyncResult.getOrElse(loaded, () => []);
 
-  const use = async ({ kind, id }: BeadsConflict, side: "here" | "there") => {
+  const use = async ({ kind, id, mark }: BeadsConflict, side: "here" | "there") => {
     setProblem(null);
     setBusy(true);
     const result = await settle({
       environmentId: machine.id,
-      input: { bookId: book.id, kind, id, use: side },
+      input: { bookId: book.id, kind, id, use: side, mark },
     });
     setBusy(false);
     if (result._tag !== "Success") setProblem(atomCommandFailureMessage(result, m));
-    // One that changed again meanwhile is there anew, with the same number of them.
+    // One that changed again meanwhile was refused, and its new text is there now.
     refresh();
   };
 

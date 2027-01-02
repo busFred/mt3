@@ -43,6 +43,7 @@ import * as BeadsSecrets from "./BeadsSecrets.ts";
 import { readLogin, writeKey } from "./bookKeys.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
+import { folderBeside, hold, inPlace, isWaiting, MOVING, putAside } from "./listSwap.ts";
 import { type NoteList, readList } from "./noteLists.ts";
 import type { Report } from "./parts.ts";
 import { makeServerFolders } from "./serverFolders.ts";
@@ -67,6 +68,8 @@ export class BeadsServers extends Context.Service<
     readonly takeOver: (
       input: Pick<BeadsTakeOverInput, "owner"> & { readonly list: NoteList },
     ) => Effect.Effect<BeadsBookMade, BeadsError>;
+    /** Fails for a server that answers only on another machine. */
+    readonly checkReach: (serverId: BeadsServerId) => Effect.Effect<void, BeadsError>;
     /** Points `folder` at a book on a server, once this machine has its key. */
     readonly connect: (
       book: BookRecord,
@@ -156,8 +159,14 @@ const make = Effect.gen(function* () {
   const connectedPath = path.join(config.stateDir, "beads-server", "connected.json");
   const writing = yield* Semaphore.make(1);
   const isLoopback = yield* LoopbackHost;
-  const { settingsOf, pointAt, connectFolder, isOnlyConnection, removeConnection } =
-    yield* makeServerFolders;
+  const {
+    settingsOf,
+    pointAt,
+    connectFolder,
+    isOnlyConnection,
+    removeConnection,
+    removeOldConnection,
+  } = yield* makeServerFolders;
 
   /** The same from every machine, except for one that each would call by the same name. */
   const idOf = Effect.fnUntraced(function* (host: string, port: number) {
@@ -212,7 +221,10 @@ const make = Effect.gen(function* () {
     login: BeadsSecrets.Login,
     folder: string,
   ) {
-    yield* connectFolder(book, yield* serverOf(serverId), login, folder);
+    const server = yield* serverOf(serverId);
+    yield* inPlace(folder, (at) => connectFolder(book, server, login, at)).pipe(
+      Effect.provideContext(files),
+    );
     yield* noteConnected(book, serverId, folder);
   });
 
@@ -328,17 +340,22 @@ const make = Effect.gen(function* () {
     return kept ?? (yield* keys.fetch(book));
   });
 
+  const checkReach: BeadsServers["Service"]["checkReach"] = Effect.fn("BeadsServers.checkReach")(
+    function* (serverId) {
+      const { host, keeper, name } = yield* serverOf(serverId);
+      if (!isLoopback(host) || keeper === (yield* books.machineId)) return;
+      return yield* fail(
+        `The server ${name} answers only on its own machine. Change who can reach it on its page.`,
+        "unreachable",
+      );
+    },
+  );
+
   const connect: BeadsServers["Service"]["connect"] = Effect.fn("BeadsServers.connect")(
     function* (book, folder, report) {
       if (book.place.kind !== "server") return yield* fail("These notes are on no server.");
       const { serverId } = book.place;
-      const server = yield* serverOf(serverId);
-      if (isLoopback(server.host) && server.keeper !== (yield* books.machineId)) {
-        return yield* fail(
-          `The server ${server.name} answers only on its own machine. Change who can reach it on its page.`,
-          "unreachable",
-        );
-      }
+      yield* checkReach(serverId);
       yield* report("checking");
       // Before another machine is asked for a key that could not be used.
       if ((yield* readList(folder).pipe(Effect.provideContext(files))) !== null) {
@@ -413,12 +430,17 @@ const make = Effect.gen(function* () {
       yield* keepConnected(book.id, { ...before, host, port });
     } else {
       const login = yield* newLogin(book, serverId);
-      if (!(yield* isOnlyConnection(folder))) return;
-      yield* removeConnection(folder);
+      if (!(yield* isWaiting(folder))) {
+        if (!(yield* isOnlyConnection(folder))) return;
+        yield* hold(folder, MOVING);
+        const old = yield* folderBeside(folder, "old");
+        yield* putAside(folder, old);
+        yield* removeOldConnection(old);
+      }
       yield* connectBook(book, serverId, login, folder);
     }
     yield* books.changed;
-  });
+  }, Effect.provideContext(files));
   const followAll = Effect.gen(function* () {
     const all = yield* books.all;
     for (const bookId of Object.keys(yield* readConnected)) {
@@ -495,6 +517,7 @@ const make = Effect.gen(function* () {
   return BeadsServers.of({
     setUp,
     takeOver,
+    checkReach,
     connect,
     stop,
     hold: Effect.fn("BeadsServers.hold")(function* (book, move) {
@@ -625,7 +648,8 @@ const make = Effect.gen(function* () {
       const keeper = keys.keeperFolder(serverId, book.database);
       const folders = [
         ...((yield* readList(keeper).pipe(Effect.provideContext(files))) === null ? [] : [keeper]),
-        ...(list === null || list.isOnDisk ? [] : [list.folder]),
+        // Another list would take a key that opens nothing of it.
+        ...(list === null || list.isOnDisk || list.database !== book.database ? [] : [list.folder]),
       ];
       const keep = (which: Redacted.Redacted) =>
         Effect.forEach(folders, (folder) => writeKey(folder, which)).pipe(

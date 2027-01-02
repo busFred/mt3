@@ -11,9 +11,10 @@ import {
 } from "@t3tools/contracts/beads";
 import { canonicalizeJson } from "@t3tools/contracts/canonicalDigest";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { bookOfProject, type BookRecord } from "@t3tools/shared/beadsBooks";
+import { bookOfProject, type BookRecord, takesPart } from "@t3tools/shared/beadsBooks";
 import { pinToken } from "@t3tools/shared/workspaces";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -36,11 +37,13 @@ import {
   folderBeside,
   heldFor,
   hold,
+  isWaiting,
   MOVING,
   ONLY_TO_READ,
   putAside,
   release,
   removeBeside,
+  stopWaiting,
   type SwapStage,
   swapBack,
   swapLists,
@@ -57,7 +60,9 @@ import {
   type Records,
   type Sent,
 } from "./noteRecords.ts";
-import { diskName, INIT_FLAGS, type Report } from "./parts.ts";
+import { mergeNotes, readNotes as readForMerge, repairsOf } from "./notesMerge.ts";
+import { applyRepairs, diskName, makeList, type Report } from "./parts.ts";
+import { makeServerFolders } from "./serverFolders.ts";
 
 export class BeadsMove extends Context.Service<
   BeadsMove,
@@ -91,6 +96,10 @@ const ASK_AGAIN_AFTER = "1 minute";
 const SAY_IT_MOVES = "2 minutes";
 /** bd itself waits five seconds each time. */
 const TRIES_TO_HOLD = 12;
+/** Each looks at all notes, and `bd` refuses what somebody else just changed in the same second. */
+const TRIES_TO_BRING = 8;
+/** In a folder of old notes: what this machine and the others had last, before it wrote on alone. */
+const SHARED = "shared.jsonl";
 
 const Pending = Schema.Struct({
   stage: Schema.Literals(["copying", "away", "in", "done"]),
@@ -118,6 +127,16 @@ const State = Schema.Struct({
   old: Schema.Array(Schema.Struct({ bookId: BeadsBookId, folder: Schema.String })),
   /** The place that the list here was made for. An entry that names another one was moved elsewhere. */
   seen: Schema.Record(Schema.String, BeadsBook),
+  /** Folders whose notes go aside, or went, until those of the new place are in them. */
+  rooms: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      folder: Schema.String,
+      old: Schema.String,
+      from: BeadsBook,
+      isDone: Schema.Boolean,
+    }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Lists put aside with notes that no other machine may have yet. */
   unsent: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   /** Notes that are in a project's list for certain, so they are never given twice. */
@@ -128,7 +147,15 @@ const State = Schema.Struct({
   owed: Schema.Array(Owed),
 });
 type State = typeof State.Type;
-const NOTHING: State = { moves: {}, old: [], seen: {}, unsent: {}, given: {}, owed: [] };
+const NOTHING: State = {
+  moves: {},
+  old: [],
+  seen: {},
+  rooms: {},
+  unsent: {},
+  given: {},
+  owed: [],
+};
 const NOT_GIVEN: State["given"][string] = { entries: [], facts: [] };
 const StateJson = Schema.fromJsonString(State);
 const decodeState = Schema.decodeEffect(StateJson);
@@ -177,6 +204,7 @@ const make = Effect.gen(function* () {
   const authors = yield* BeadsAuthors.BeadsAuthors;
   const git = yield* BeadsGit.BeadsGit;
   const servers = yield* BeadsServers.BeadsServers;
+  const { removeOldConnection } = yield* makeServerFolders;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -213,18 +241,20 @@ const make = Effect.gen(function* () {
 
   /* Reading a list, and holding it still. */
 
-  const readNotes = Effect.fn("BeadsMove.readNotes")(
+  const unread = () => fail("failed", "The notes could not be read.");
+  const exported = Effect.fn("BeadsMove.exported")(
     function* (folder: string) {
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-beads-" });
       const file = path.join(directory, "notes.jsonl");
       yield* bd.write({ folder, args: ["--readonly", "export", "--all", "--output", file] });
-      return yield* readRecords(yield* fs.readFileString(file));
+      return yield* fs.readFileString(file);
     },
     Effect.scoped,
-    Effect.mapError((error) =>
-      error._tag === "BeadsError" ? error : fail("failed", "The notes could not be read."),
-    ),
+    Effect.mapError((error) => (error._tag === "BeadsError" ? error : unread())),
   );
+  const readNotes = Effect.fn("BeadsMove.readNotes")(function* (folder: string) {
+    return yield* readRecords(yield* exported(folder)).pipe(Effect.mapError(unread));
+  });
   const commitOf = (folder: string) =>
     Effect.map(bd.read({ folder, args: ["vc", "status"] }, Commit), ({ commit }) => commit);
   const has = (folder: string, commit: string) =>
@@ -284,9 +314,9 @@ const make = Effect.gen(function* () {
     backup: string,
     { database, prefix }: Pick<BeadsBook, "database" | "prefix">,
   ) {
-    yield* bd.write({
+    yield* makeList(bd, {
       folder: fresh,
-      args: ["init", ...INIT_FLAGS, "--database", diskName(database), "--prefix", prefix],
+      args: ["--database", diskName(database), "--prefix", prefix],
     });
     yield* bd.write({
       folder: fresh,
@@ -294,7 +324,6 @@ const make = Effect.gen(function* () {
       timeout: "10 minutes",
     });
     yield* bd.write({ folder: fresh, args: ["backup", "remove"] });
-    yield* bd.write({ folder: fresh, args: ["config", "set", "backup.enabled", "false"] });
   });
 
   /** Whoever cannot be reached right now is asked again. */
@@ -329,6 +358,7 @@ const make = Effect.gen(function* () {
         notePending(bookId, { ...pending, stage: next }),
       );
     }
+    yield* git.forgetOthers(from);
     yield* letGo(folder);
     yield* changeState((state) => ({
       ...state,
@@ -360,20 +390,21 @@ const make = Effect.gen(function* () {
   /** The entry names the new place: agents may write there, and the old notes are only to read. */
   const finish = Effect.fn("BeadsMove.finish")(function* (bookId: BeadsBookId, pending: Pending) {
     const { folder, old, fresh, from, made, keepsOld, move: name } = pending;
-    const list = yield* readList(old);
     if (from.place.kind === "server") {
       // Otherwise its keeper sees in the entry that they were moved.
       yield* servers.letGo(from, name, true).pipe(Effect.ignore({ log: true }));
     }
     yield* endSending(from, old);
+    yield* git.forgetOthers(made);
     yield* servers.settled(made, folder).pipe(Effect.ignore({ log: true }));
-    // A list on a server has no notes in its folder. What cannot be deleted stays in sight.
-    const isDeleted =
-      (!keepsOld || list?.isOnDisk === false) &&
-      (yield* removeBeside(old).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      ));
+    // What cannot be deleted stays in sight, and so does what is more than a connection to a server.
+    const remove =
+      from.place.kind === "server"
+        ? removeOldConnection(old)
+        : keepsOld
+          ? Effect.succeed(false)
+          : Effect.isSuccess(removeBeside(old));
+    const isDeleted = yield* remove;
     if (!isDeleted) {
       yield* hold(old, ONLY_TO_READ);
       yield* changeState((state) => ({
@@ -431,6 +462,16 @@ const make = Effect.gen(function* () {
         return yield* fail("failed", "These notes are on this server already.");
       }
     }
+    if (
+      place.kind === "git" &&
+      book.place.kind === "git" &&
+      place.repository.kind === "existing" &&
+      repository(place.repository.url.trim()) === repository(book.place.url)
+    ) {
+      return yield* fail("failed", "These notes are in this repository already.");
+    }
+    // Before anything is held or copied.
+    if (place.kind === "server") yield* servers.checkReach(place.serverId);
     if (book.place.kind === "server" && whatOfOld === "delete") {
       return yield* fail("failed", "mt3 deletes no notes on a server. Keep the old ones.");
     }
@@ -486,7 +527,7 @@ const make = Effect.gen(function* () {
             ? yield* servers.setUp({ ...names, place, folder: fresh }, report)
             : { book: { ...names, place: { kind: "machine", machine: yield* books.machineId } } };
       if (made.book.place.kind === "git") stays = BeadsGit.copyStays(made.book.place.url);
-      if (list.isOnDisk) yield* bringOwnFiles(folder, fresh).pipe(Effect.provideContext(files));
+      yield* bringOwnFiles(folder, fresh).pipe(Effect.provideContext(files));
       yield* report("comparing");
       const arrived = yield* snapshot(fresh);
       const isWhole = arrived.commit === before.commit || (yield* has(fresh, before.commit));
@@ -554,33 +595,76 @@ const make = Effect.gen(function* () {
     return url !== null && repository(url) === repository(book.place.url);
   });
 
-  const makeRoom: BeadsMove["Service"]["makeRoom"] = Effect.fn("BeadsMove.makeRoom")(function* (
-    book,
-  ) {
+  /** Holds a list that is not of the book's place any more. Null when there is none. */
+  const newRoom = Effect.fn("BeadsMove.newRoom")(function* (book: BookRecord) {
     const { seen, moves } = yield* readState;
     const before = seen[book.id];
     const { list } = yield* books.here(book);
-    if (list === null || moves[book.id] !== undefined) return;
-    if (before !== undefined && isSamePlace(before, book)) return;
-    if (yield* isOf(book, list)) return yield* noteSeen(book.id, book);
+    if (list === null || moves[book.id] !== undefined) return null;
+    if (before !== undefined && isSamePlace(before, book)) return null;
+    if (yield* isOf(book, list)) return yield* Effect.as(noteSeen(book.id, book), null);
     // Notes of the user's own that never were this book's. They stay where they are.
-    if (before === undefined) return;
+    if (before === undefined) return null;
     const { folder } = list;
     yield* list.isOnDisk ? holdStill(folder, MOVING) : hold(folder, MOVING);
     const old = yield* folderBeside(folder, "old");
-    if (list.isOnDisk) {
-      // First, so that they are in sight wherever this stops.
-      yield* changeState((state) => ({
-        ...state,
-        old: [...state.old, { bookId: book.id, folder: old }],
-        unsent: { ...state.unsent, [book.id]: [...(state.unsent[book.id] ?? []), old] },
-      }));
+    if (before.place.kind === "git") {
+      // Only the mirror knows it, which is forgotten with the sending.
+      yield* git.lastShared(before, path.join(old, SHARED)).pipe(Effect.ignore({ log: true }));
     }
+    const room = { folder, old, from: before, isDone: false };
+    // First, so that they are in sight wherever this stops.
+    yield* changeState((state) => ({
+      ...state,
+      rooms: { ...state.rooms, [book.id]: room },
+      ...(list.isOnDisk
+        ? {
+            old: [...state.old, { bookId: book.id, folder: old }],
+            unsent: { ...state.unsent, [book.id]: [...(state.unsent[book.id] ?? []), old] },
+          }
+        : {}),
+    }));
+    return room;
+  }, Effect.provideContext(files));
+
+  const finishRoom = Effect.fn("BeadsMove.finishRoom")(function* (
+    bookId: BeadsBookId,
+    room: State["rooms"][string],
+  ) {
+    const { folder, old, from } = room;
     yield* putAside(folder, old);
-    yield* endSending(before, old);
-    if (list.isOnDisk) yield* hold(old, ONLY_TO_READ);
-    yield* changeState((state) => ({ ...state, seen: withoutKey(state.seen, book.id) }));
+    yield* endSending(from, old);
+    const isGone = from.place.kind === "server" && (yield* removeOldConnection(old));
+    if (!isGone) yield* hold(old, ONLY_TO_READ);
+    const isKnown = (state: State) => state.old.some((one) => one.folder === old);
+    yield* changeState((state) => ({
+      ...state,
+      seen: withoutKey(state.seen, bookId),
+      rooms: { ...state.rooms, [bookId]: { ...room, isDone: true } },
+      old: isGone || isKnown(state) ? state.old : [...state.old, { bookId, folder: old }],
+    }));
     yield* books.changed;
+  }, Effect.provideContext(files));
+
+  /** The folder has notes again, or never will. */
+  const closeRoom = Effect.fn("BeadsMove.closeRoom")(function* (bookId: BeadsBookId) {
+    const room = (yield* readState).rooms[bookId];
+    if (room === undefined) return;
+    if (!room.isDone) yield* finishRoom(bookId, room);
+    yield* stopWaiting(room.folder);
+    yield* changeState((state) => ({ ...state, rooms: withoutKey(state.rooms, bookId) }));
+  }, Effect.provideContext(files));
+
+  const makeRoom: BeadsMove["Service"]["makeRoom"] = Effect.fn("BeadsMove.makeRoom")(function* (
+    book,
+  ) {
+    const before = (yield* readState).rooms[book.id];
+    if (before?.isDone) {
+      if (yield* isWaiting(before.folder)) return;
+      yield* closeRoom(book.id);
+    }
+    const room = before?.isDone === false ? before : yield* newRoom(book);
+    if (room !== null) yield* finishRoom(book.id, room);
   }, Effect.provideContext(files));
 
   /** What an agent here wrote after the last sending, and before this machine heard of the move. */
@@ -589,34 +673,52 @@ const make = Effect.gen(function* () {
     folder: string,
     old: string,
   ) {
-    const mine = yield* readNotes(old);
-    const there = yield* readNotes(folder);
+    const read = (text: string) => Effect.try({ try: () => readForMerge(text), catch: unread });
+    const mine = yield* exported(old);
+    const here = yield* read(mine);
     // bd sends no short-lived note anywhere, so those are on this machine alone in any case.
-    const isSent = yield* has(folder, yield* commitOf(old));
-    const entries = [...mine.entries.values()].filter((entry) => {
-      const other = there.entries.get(entry.id);
-      if (isSent) return entry.ephemeral === true && other === undefined;
-      return other === undefined || (entry.updated_at ?? "") > (other.updated_at ?? "");
-    });
-    const facts = new Map(
-      isSent
-        ? []
-        : [...mine.facts].flatMap(([key, value]) => {
-            const other = there.facts.get(key);
-            if (other === value) return [];
-            // Which one is newer, bd does not say.
-            return [[other === undefined ? key : `${key}-from-another-machine`, value] as const];
-          }),
+    const shortLived = [
+      ...(yield* readRecords(mine).pipe(Effect.mapError(unread))).entries.values(),
+    ].filter(({ ephemeral }) => ephemeral === true);
+    const shared = yield* fs.readFileString(path.join(old, SHARED)).pipe(
+      Effect.flatMap(read),
+      Effect.orElseSucceed(() => null),
     );
-    yield* importInto(folder, { entries, facts });
-    const now = yield* readNotes(folder);
-    const isMissing =
-      entries.some(({ id }) => !now.entries.has(id)) ||
-      [...facts].some(([key, value]) => now.facts.get(key) !== value);
-    if (isMissing) return yield* fail("failed", "Notes of this machine did not arrive.");
-    yield* changeState((state) => ({ ...state, unsent: withoutUnsent(state, book.id, old) }));
-    yield* books.changed;
-  });
+    const isSent = shared === null && (yield* has(folder, yield* commitOf(old)));
+    const base = isSent ? here : shared;
+    const directory = yield* fs
+      .makeTempDirectoryScoped({ prefix: "t3-beads-" })
+      .pipe(Effect.mapError(unread));
+    for (let tries = 0; tries < TRIES_TO_BRING; tries += 1) {
+      const now = yield* DateTime.now;
+      const text = yield* exported(folder);
+      const there = yield* read(text);
+      const known = (yield* readRecords(text).pipe(Effect.mapError(unread))).entries;
+      const entries = shortLived.filter(({ id }) => !known.has(id));
+      const { notes } = mergeNotes({
+        base,
+        here,
+        there,
+        answers: "keepBoth",
+        prefix: book.prefix,
+        now: DateTime.formatIso(now),
+      });
+      const repairs = repairsOf(there, notes, now);
+      // Only a look that finds nothing left to bring ends it.
+      if (entries.length === 0 && repairs === null) {
+        yield* changeState((state) => ({ ...state, unsent: withoutUnsent(state, book.id, old) }));
+        return yield* books.changed;
+      }
+      yield* importInto(folder, { entries, facts: new Map() });
+      if (repairs !== null) {
+        const file = path.join(directory, "repairs.jsonl");
+        yield* applyRepairs(bd, { folder, repairs, file, allowStale: false }).pipe(
+          Effect.provideContext(files),
+        );
+      }
+    }
+    return yield* fail("failed", "Notes of this machine did not arrive.");
+  }, Effect.scoped);
 
   const importInto = Effect.fn("BeadsMove.importInto")(
     function* (folder: string, records: Sent) {
@@ -637,14 +739,19 @@ const make = Effect.gen(function* () {
     const book = (yield* books.all).find(({ id }) => id === bookId);
     const state = yield* readState;
     if (book === undefined || state.moves[bookId] !== undefined) {
-      if (book === undefined && state.seen[bookId] !== undefined) {
-        yield* changeState((now) => ({ ...now, seen: withoutKey(now.seen, bookId) }));
+      if (book === undefined) {
+        yield* closeRoom(bookId);
+        if (state.seen[bookId] !== undefined) {
+          yield* changeState((now) => ({ ...now, seen: withoutKey(now.seen, bookId) }));
+        }
       }
       return;
     }
+    if (!takesPart(book, yield* books.machineId)) yield* closeRoom(bookId);
     yield* makeRoom(book);
     const { list } = yield* books.here(book);
     if (list === null) return;
+    yield* closeRoom(bookId);
     const unsent = state.unsent[bookId] ?? [];
     if (unsent.length > 0 && (yield* isOf(book, list))) {
       for (const folder of unsent) {
@@ -660,9 +767,11 @@ const make = Effect.gen(function* () {
   }, Effect.provideContext(files));
 
   const followAll = Effect.gen(function* () {
+    const state = yield* readState;
     const ids = new Set([
       ...(yield* books.all).map(({ id }) => id),
-      ...Object.keys((yield* readState).seen),
+      ...Object.keys(state.seen),
+      ...Object.keys(state.rooms),
     ]);
     yield* Effect.forEach(
       ids,
