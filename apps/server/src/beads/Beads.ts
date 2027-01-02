@@ -29,6 +29,7 @@ import * as BeadsGit from "./BeadsGit.ts";
 import * as BeadsMove from "./BeadsMove.ts";
 import * as BeadsServers from "./BeadsServers.ts";
 import * as BeadsUpdates from "./BeadsUpdates.ts";
+import { heldFor } from "./listSwap.ts";
 import { listBytes, listOf, listsBelow, type NoteList, readList } from "./noteLists.ts";
 import { diskName, INIT_FLAGS, type Report } from "./parts.ts";
 
@@ -288,6 +289,36 @@ const make = Effect.gen(function* () {
     return { book: { owner, database, prefix, place: { kind: "machine", machine } as const } };
   });
 
+  /** Two books on one list would each move, send and stop the notes of the other. */
+  const isOfAnother = (name: string) =>
+    fail("exists", `These are the notes of ${name} already. Stop those first.`);
+  const checkFolder = Effect.fnUntraced(function* (bookId: BeadsBookId, list: NoteList) {
+    const machineId = yield* books.machineId;
+    const real = (folder: string) =>
+      fs.realPath(folder).pipe(Effect.orElseSucceed(() => path.resolve(folder)));
+    const folder = yield* real(list.folder);
+    for (const other of yield* books.all) {
+      if (other.id === bookId || !takesPart(other, machineId)) continue;
+      const there = (yield* books.here(other)).list;
+      if (there === null || there.isOnDisk !== (other.place.kind !== "server")) continue;
+      if ((yield* real(there.folder)) === folder) return yield* isOfAnother(other.owner.name);
+    }
+  });
+  /** The same notes can also be reached through another folder. */
+  const checkPlace = Effect.fnUntraced(function* (bookId: BeadsBookId, book: BeadsBook) {
+    const { place, database } = book;
+    const other = (yield* books.all).find(
+      (one) =>
+        one.id !== bookId &&
+        ((place.kind === "git" && one.place.kind === "git" && one.place.url === place.url) ||
+          (place.kind === "server" &&
+            one.place.kind === "server" &&
+            one.place.serverId === place.serverId &&
+            one.database === database)),
+    );
+    if (other !== undefined) return yield* isOfAnother(other.owner.name);
+  });
+
   const takeOver: Beads["Service"]["takeOver"] = Effect.fn("Beads.takeOver")(function* ({
     owner,
     folder: asked,
@@ -297,6 +328,9 @@ const make = Effect.gen(function* () {
       const folder = path.resolve(asked);
       const list = yield* readList(folder).pipe(Effect.provideContext(files));
       if (list === null) return yield* fail("not_found", `There are no notes in ${folder}.`);
+      const held = yield* heldFor(folder).pipe(Effect.provideContext(files));
+      if (held !== null) return yield* fail("failed", `These notes are held: ${held}`);
+      yield* checkFolder(bookId, list);
       const kind = yield* kindOf(list);
       const made =
         kind === "git"
@@ -304,6 +338,9 @@ const make = Effect.gen(function* () {
           : kind === "server"
             ? yield* servers.takeOver({ owner, list })
             : yield* takeOverHere(owner, list);
+      yield* checkPlace(bookId, made.book).pipe(
+        Effect.tapError(() => (kind === "git" ? git.stop(made.book, folder) : Effect.void)),
+      );
       yield* books.keepFolder(bookId, folder);
       return made;
     }).pipe(books.alone(bookId), Effect.ensuring(books.changed));

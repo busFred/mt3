@@ -239,6 +239,9 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("Beads", (it) => {
         assert.deepStrictEqual(used.found, []);
         assert.strictEqual(used.books[0]?.folder, folder);
         assert.deepStrictEqual(used.books[0]?.counts, list.counts);
+        const group: BeadsOwner = { kind: "group", id: "spring", name: "Spring work" };
+        const twice = yield* Effect.flip(beads.takeOver({ owner: group, folder }));
+        assert.match(twice.message, /notes of Garden plan already/);
 
         yield* beads.stop(bookId);
         const settings = yield* ServerSettings.ServerSettingsService;
@@ -249,6 +252,14 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("Beads", (it) => {
         assert.deepStrictEqual(after.books, []);
         assert.deepStrictEqual(after.found, [list]);
         assert.strictEqual(yield* fs.readFileString(metadata), before);
+
+        // Somewhere nobody looks, for a group, and it stays there.
+        const away = machine.at("somewhere", "deep", "in", "a disk");
+        yield* fs.makeDirectory(machine.at("somewhere", "deep", "in"), { recursive: true });
+        yield* fs.copy(folder, away);
+        yield* note(yield* beads.takeOver({ owner: group, folder: away }));
+        const [ofGroup] = (yield* overview).books;
+        assert.deepInclude(ofGroup, { state: "ready", folder: away, counts: list.counts });
       }).pipe(Effect.provide(machine.layer));
     }).pipe(Effect.scoped),
   );

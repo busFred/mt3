@@ -100,8 +100,8 @@ Tried with the official releases 1.3.4, 1.4.2 and 1.5.1, on one machine, in a re
 - A new key counts at once. A machine that is off is noted on the keeper, which tries every 10 minutes.
 - A machine that is taken out forgets the key by itself. Without any entry it does nothing: then its settings may have
   been lost. `stoppedBefore` keeps it from taking the old "stopped" for a new one while the app writes the entry.
-- **A server somebody connected by hand has no main key here.** mt3 changes nothing in its folder. `state` answers
-  `not_found`, which the page reads as "by hand"; entering the main key makes it an ordinary one.
+- **A server somebody connected by hand has no main key here.** mt3 changes nothing in its folder, and
+  `state` says `noMainKey`. Entering the main key makes it an ordinary one.
 - Only `.beads` that holds nothing but a connection is ever removed (`OF_A_CONNECTION`). Half of it is worse than all:
   without its settings `bd` starts an empty list in what is left.
 - `bd config set` opens the notes at the old address before it saves the new one, so the new one goes in by
@@ -120,6 +120,13 @@ storage, because the settings window is a page of its own.
 
 Only folders mt3 knows are looked into: each project's, two levels below it, and `notes` in the T3 home. Looking
 further would read whole disks each time the page opens. Names of hidden and built folders are skipped.
+A list anywhere else is named by the user. It stays there, also for a group or workspace, whose notes otherwise lie in
+`notes`; `beads-folders.json` has the folder. Two books never share one list or one database (`checkFolder`,
+`checkPlace`): each would move, send and stop the notes of the other.
+
+`bd` leaves an empty `.beads.gate.lock` beside `.beads`, also after a `bd list`, but not with `--readonly`. `--stealth` has it in
+`.git/info/exclude`, so Git never sees it for books mt3 makes. In a repository where only `.beads/` is excluded
+it shows as a new file once an agent ran `bd`, as it did before mt3. mt3 leaves that as it is.
 
 ## Moving
 

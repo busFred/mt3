@@ -3,20 +3,23 @@ import { T, useGT } from "gt-react";
 import { ownerOf, useBeadsMachines, useNotesProjects } from "../beads/beadsData";
 import { bookSummary, notesText, placeTag } from "../beads/beadsTexts";
 import { BookScreen } from "../beads/BookScreen";
-import { FoundScreen, foundName } from "../beads/FoundScreen";
+import { FolderScreen } from "../beads/FolderScreen";
+import { FoundScreen, foundName, listIn } from "../beads/FoundScreen";
 import { MoveScreen } from "../beads/MoveScreen";
 import { OldNotesSection } from "../beads/OldNotesSection";
 import { Named } from "../beads/parts";
 import { SetUpScreen } from "../beads/SetUpScreen";
 import { EverywhereRow } from "../everywhere/EverywhereRow";
 import { useSettingsWindowLocation } from "../location";
+import { ButtonControl } from "../ui/controls";
 import { ListRow } from "../ui/ListRow";
 import { Page } from "../ui/Page";
+import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 
 export default function BeadsProjects() {
   const gt = useGT();
-  const { page, screen, openScreen, back, go } = useSettingsWindowLocation();
+  const { screen, screens, openScreen, back, go } = useSettingsWindowLocation();
   const machines = useBeadsMachines();
   const projects = useNotesProjects();
   const found = machines.flatMap((machine) =>
@@ -58,16 +61,27 @@ export default function BeadsProjects() {
     const project = projects.find(({ book }) => book?.id === screen.item);
     if (project?.book) return <MoveScreen book={project.book} name={project.name} onDone={back} />;
   }
-  if (screen?.name === "found") {
-    const one = found.find(({ item }) => item === screen.item);
-    if (one !== undefined) {
+  if (screen?.name === "folder") {
+    return (
+      <FolderScreen
+        machines={machines}
+        onChosen={(machine, folder) => openScreen("found", `${machine}|${folder}`)}
+      />
+    );
+  }
+  if (screen?.name === "found" && screen.item !== undefined) {
+    const { item } = screen;
+    const split = item.indexOf("|");
+    const machine = machines.find(({ id }) => id === item.slice(0, split));
+    if (machine !== undefined) {
       return (
         <FoundScreen
-          key={one.item}
-          list={one.list}
-          machine={one.machine}
+          key={item}
+          list={found.find((one) => one.item === item)?.list ?? listIn(item.slice(split + 1))}
+          machine={machine}
           projects={projects}
-          onDone={({ id }) => go({ page, screens: [{ name: "project", item: id }] })}
+          parentTitle={screens.length > 1 ? gt`Notes in another folder` : undefined}
+          onDone={go}
         />
       );
     }
@@ -122,6 +136,15 @@ export default function BeadsProjects() {
             onOpen={() => openScreen("found", item)}
           />
         ))}
+        <Row
+          name={gt`In another folder`}
+          help={gt`Notes that no project here leads to, such as those of a folder of their own.`}
+          control={
+            <ButtonControl onClick={() => openScreen("folder")}>
+              <T>Choose folder</T>
+            </ButtonControl>
+          }
+        />
       </Section>
     </Page>
   );
