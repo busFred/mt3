@@ -64,7 +64,7 @@ function bookLines(
   const call = actor === undefined ? reach.call : `${reach.call} --actor ${actor}`;
   return [
     `${notes} and shared with its other sessions.`,
-    `- Call these only as \`${call} <command>\`, from any folder. Look first: \`list\`, \`show <id>\`, \`memories [word]\`. Open work you leave: \`create "<title>" -d "<text>"\`. Lasting facts: \`remember "<fact>"\`.`,
+    `- Call these only as \`${call} <command>\`, from any folder. To read them: \`show <id>\`, \`memories [word]\`, \`list\`. Open work you leave: \`create "<title>" -d "<text>"\`. Lasting facts: \`remember "<fact>"\`.`,
     '- Before you work on a note: `update <id> --claim`. Done: `close <id>`. Refused: say why and leave it, unless its holder gave you this task: then do it and report back. Never close or unclaim the note of whoever gave you your task. You stop before yours is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
     `- ${actor === undefined ? "`BEADS_ACTOR` holds your name there" : "`--actor` is your name there"}: this session's thread id.`,
     `- Notes of other projects: only when the user asks.${projectCall === undefined ? "" : ` Those of your own project: only read them, as \`${projectCall} --readonly <command>\`.`}`,
