@@ -3,6 +3,7 @@ import {
   type EverywhereEntry,
   type EverywhereSettings,
   isWorkspaceEntry,
+  parseBeadsEntryKey,
   parseMachineEntryKey,
 } from "@t3tools/contracts/everywhereSettings";
 import { canonicalizeJson } from "@t3tools/contracts/canonicalDigest";
@@ -95,7 +96,8 @@ const travelOf = (setting: string): Travel | undefined => {
 /** Whether an entry of this key gives power; see `Travel`. */
 export const isPowerEntry = (key: string) =>
   // One this version does not know may be. A workspace only says what a window shows, and what is
-  // said about a machine only ever takes it off a list. An account's name is only shown.
+  // said about a machine only ever takes it off a list. An account's name is only shown. Where notes
+  // are gives power: agents write there.
   !isWorkspaceEntry(key) &&
   !isAccountNameEntry(key) &&
   parseMachineEntryKey(key) === null &&
@@ -379,7 +381,12 @@ export function projectOverridePatch(
 }
 
 const isKnownEntry = (key: string) => {
-  if (isWorkspaceEntry(key) || isAccountNameEntry(key) || parseMachineEntryKey(key) !== null) {
+  if (
+    isWorkspaceEntry(key) ||
+    isAccountNameEntry(key) ||
+    parseMachineEntryKey(key) !== null ||
+    parseBeadsEntryKey(key) !== null
+  ) {
     return true;
   }
   const { setting, scope } = parseEverywhereKey(key);

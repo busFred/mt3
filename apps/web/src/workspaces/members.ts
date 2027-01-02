@@ -3,6 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+import { NO_PROJECT_KEY } from "@t3tools/shared/workspaces";
 import {
   entryId,
   listedId,
@@ -29,10 +30,10 @@ const isProject = (entry: WorkspaceProject, project: Project) =>
 
 /**
  * Stands for every session without a project, on every machine. It is saved like a project, which
- * rev.7 keeps and shows in gray; its key has two slashes, so no project of that name is taken for it.
+ * rev.7 keeps and shows in gray.
  */
 export const NO_PROJECT_ENTRY: WorkspaceProject = {
-  key: "no-project//all",
+  key: NO_PROJECT_KEY,
   name: "No project",
   copies: [],
 };

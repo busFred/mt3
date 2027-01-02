@@ -6,6 +6,7 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import * as Struct from "effect/Struct";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as DateTime from "effect/DateTime";
+import { BeadsGoneChoice, BeadsNewProjects } from "./beads.ts";
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -2107,6 +2108,11 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Sends an agent back once when its reply asks the user something and no question card does. */
   remindUnaskedQuestions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Whether a chat of a project without notes offers to set them up. */
+  beadsNewProjects: BeadsNewProjects.pipe(Schema.withDecodingDefault(Effect.succeed("ask"))),
+  /** What happens to the notes of a group or workspace that goes away. */
+  beadsGoneNotes: BeadsGoneChoice.pipe(Schema.withDecodingDefault(Effect.succeed("ask"))),
+  beadsLookForUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -2930,6 +2936,9 @@ export const ServerSettingsPatch = Schema.Struct({
   laterMessageHoldMinutes: Schema.optionalKey(LaterMessageHoldMinutes),
   subagentResultHoldMinutes: Schema.optionalKey(SubagentResultHoldMinutes),
   remindUnaskedQuestions: Schema.optionalKey(Schema.Boolean),
+  beadsNewProjects: Schema.optionalKey(BeadsNewProjects),
+  beadsGoneNotes: Schema.optionalKey(BeadsGoneChoice),
+  beadsLookForUpdates: Schema.optionalKey(Schema.Boolean),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),

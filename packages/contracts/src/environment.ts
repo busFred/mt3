@@ -269,6 +269,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   skillSync: Schema.optionalKey(Schema.Boolean),
   /** On Windows too. Servers from before it have `skillSync` there and refuse every call. */
   skillSyncOnWindows: Schema.optionalKey(Schema.Boolean),
+  /** Serves `beads.*`: the notes of agents. A fork capability: upstream never sets it. */
+  beads: Schema.optionalKey(Schema.Boolean),
   /** Server has the Thread groups beta and its `threadGroupsEnabled` setting. */
   threadGroups: Schema.optionalKey(Schema.Boolean),
   /** Server's `/mcp` narrows an OAuth client's modes from `T3-Mode-Limit`, so

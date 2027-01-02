@@ -93,6 +93,31 @@ export function parseMachineEntryKey(key: string): MachineEntryKey | null {
     : { fact: fact as MachineEntryKey["fact"], machineId };
 }
 
+/**
+ * Where the notes of agents are: one entry for each fact of a book, by the id made of its owner, and
+ * one for each server. Plain keys, which versions that do not know them pass over.
+ */
+const BEADS_KEY =
+  /^beads\.(?:book\.([a-z0-9]{1,16})\.(book|without|send|gone|declined)|server\.([a-zA-Z0-9-]{1,64}))$/;
+
+export type BeadsEntryKey =
+  | {
+      readonly bookId: string;
+      readonly fact: "book" | "without" | "send" | "gone" | "declined";
+    }
+  | { readonly serverId: string };
+
+export const beadsEntryKey = (key: BeadsEntryKey) =>
+  "serverId" in key ? `beads.server.${key.serverId}` : `beads.book.${key.bookId}.${key.fact}`;
+
+export function parseBeadsEntryKey(key: string): BeadsEntryKey | null {
+  const [, bookId, fact, serverId] = BEADS_KEY.exec(key) ?? [];
+  if (serverId !== undefined) return { serverId };
+  return bookId === undefined || fact === undefined
+    ? null
+    : { bookId, fact: fact as Extract<BeadsEntryKey, { bookId: string }>["fact"] };
+}
+
 const isEntry = Schema.is(EverywhereEntry);
 const fits = (key: string, entry: EverywhereEntry) =>
   key.length <= MAX_KEY_LENGTH &&

@@ -352,6 +352,7 @@ export const make = Effect.gen(function* () {
       skillSend: true,
       skillSync: true,
       skillSyncOnWindows: true,
+      beads: true,
       threadGroups: true,
       mcpModeLimitHeader: true,
       linkFence: true,

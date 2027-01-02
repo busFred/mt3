@@ -78,6 +78,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.homeWidgetsSubscribe
   | typeof WS_METHODS.sessionDraftsSubscribe
   | typeof WS_METHODS.sessionUpdatesSubscribe
+  | typeof WS_METHODS.beadsSubscribe
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
   | typeof WS_METHODS.serverGetStorageCleanupReport
@@ -103,7 +104,15 @@ export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.serverUpdateServerWithProgress
   | typeof WS_METHODS.serverUpdateDesktopApp
   | typeof WS_METHODS.serverWaitForSteps
-  | typeof WS_METHODS.gitRunStackedAction;
+  | typeof WS_METHODS.gitRunStackedAction
+  | typeof WS_METHODS.beadsSetUp
+  | typeof WS_METHODS.beadsConnect
+  | typeof WS_METHODS.beadsSync
+  | typeof WS_METHODS.beadsMove
+  | typeof WS_METHODS.beadsGive
+  | typeof WS_METHODS.beadsRunServer
+  | typeof WS_METHODS.beadsInstall
+  | typeof WS_METHODS.beadsChangeStorage;
 
 export type EnvironmentStreamRpcTag =
   | EnvironmentSubscriptionRpcTag

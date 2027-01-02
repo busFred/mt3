@@ -54,6 +54,10 @@ export const SERVER_SETTING_TRAVEL = {
   laterMessageHoldMinutes: "shared",
   subagentResultHoldMinutes: "shared",
   remindUnaskedQuestions: "shared",
+  beadsNewProjects: "shared",
+  // Writes notes of a group into its projects without asking.
+  beadsGoneNotes: "power",
+  beadsLookForUpdates: "shared",
   promptSuggestionsEnabled: "shared",
   snoozePresets: "shared",
   snoozeLimitedThreads: "shared",

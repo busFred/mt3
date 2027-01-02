@@ -121,6 +121,13 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.agentFilesAddedInstructions]: AuthFilesystemReadScope,
   [WS_METHODS.agentFilesRead]: AuthFilesystemReadScope,
   [WS_METHODS.agentFilesUnsent]: AuthFilesystemReadScope,
+  // They name folders and repeat what agents noted.
+  [WS_METHODS.beadsSubscribe]: AuthFilesystemReadScope,
+  [WS_METHODS.beadsConflicts]: AuthFilesystemReadScope,
+  [WS_METHODS.beadsGoneNotes]: AuthFilesystemReadScope,
+  [WS_METHODS.beadsServerState]: AuthFilesystemReadScope,
+  [WS_METHODS.beadsVersions]: AuthFilesystemReadScope,
+  [WS_METHODS.beadsTold]: AuthFilesystemReadScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.
   [WS_METHODS.peerLinksNames]: AuthOrchestrationReadScope,
@@ -411,7 +418,7 @@ const requiredScopesForRpcCall = (
 
 /**
  * What only a person does or sees: pushing a repository, replacing the skills agents run with, drafts,
- * and the order, settling and deleting of update pages. These take only the sessions of apps, not
+ * setting up, moving or deleting notes, and the order, settling and deleting of update pages. These take only the sessions of apps, not
  * links, outside clients or `t3` commands. It can't stop an agent with a free shell, which can run
  * Git itself, read the database or sign in with a pairing code.
  */
@@ -440,6 +447,24 @@ const PERSON_ONLY_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.skillSyncPack,
   WS_METHODS.skillSyncState,
   WS_METHODS.skillSyncApply,
+  WS_METHODS.beadsSetUp,
+  WS_METHODS.beadsTakeOver,
+  WS_METHODS.beadsConnect,
+  WS_METHODS.beadsStop,
+  WS_METHODS.beadsSync,
+  WS_METHODS.beadsSettle,
+  WS_METHODS.beadsMove,
+  WS_METHODS.beadsGive,
+  WS_METHODS.beadsDeleteOld,
+  WS_METHODS.beadsRunServer,
+  WS_METHODS.beadsAddServer,
+  WS_METHODS.beadsChangeServer,
+  WS_METHODS.beadsRemoveServer,
+  WS_METHODS.beadsReplaceKey,
+  WS_METHODS.beadsGiveKey,
+  WS_METHODS.beadsInstall,
+  WS_METHODS.beadsChangeStorage,
+  WS_METHODS.beadsSetCounts,
 ]);
 
 const isPersonOnlyRefused = (method: string, subject: string | undefined) =>

@@ -37,6 +37,38 @@ import {
   SkillSyncWanted,
 } from "./skillSync.ts";
 import {
+  BeadsAddServerInput,
+  BeadsBookInput,
+  BeadsBookMade,
+  BeadsBookProgress,
+  BeadsChangeServerInput,
+  BeadsChangeStorageInput,
+  BeadsConflict,
+  BeadsDeleteOldInput,
+  BeadsError,
+  BeadsGiveKeyInput,
+  BeadsGoneNotes,
+  BeadsInstallInput,
+  BeadsKeyGiven,
+  BeadsMoveInput,
+  BeadsOverview,
+  BeadsPlainProgress,
+  BeadsRunServerInput,
+  BeadsRunServerProgress,
+  BeadsServerInput,
+  BeadsServerMade,
+  BeadsServerState,
+  BeadsSetCountsInput,
+  BeadsSetUpInput,
+  BeadsSettleInput,
+  BeadsSyncProgress,
+  BeadsTakeOverInput,
+  BeadsTold,
+  BeadsToldInput,
+  BeadsVersions,
+  BeadsVersionsInput,
+} from "./beads.ts";
+import {
   AgentMcpServers,
   AgentToolsList,
   AgentToolsListError,
@@ -754,6 +786,30 @@ export const WS_METHODS = {
   skillSyncPack: "skillSync.pack",
   skillSyncState: "skillSync.state",
   skillSyncApply: "skillSync.apply",
+  beadsSubscribe: "beads.subscribe",
+  beadsConflicts: "beads.conflicts",
+  beadsGoneNotes: "beads.goneNotes",
+  beadsServerState: "beads.serverState",
+  beadsVersions: "beads.versions",
+  beadsTold: "beads.told",
+  beadsSetUp: "beads.setUp",
+  beadsTakeOver: "beads.takeOver",
+  beadsConnect: "beads.connect",
+  beadsStop: "beads.stop",
+  beadsSync: "beads.sync",
+  beadsSettle: "beads.settle",
+  beadsMove: "beads.move",
+  beadsGive: "beads.give",
+  beadsDeleteOld: "beads.deleteOld",
+  beadsRunServer: "beads.runServer",
+  beadsAddServer: "beads.addServer",
+  beadsChangeServer: "beads.changeServer",
+  beadsRemoveServer: "beads.removeServer",
+  beadsReplaceKey: "beads.replaceKey",
+  beadsGiveKey: "beads.giveKey",
+  beadsInstall: "beads.install",
+  beadsChangeStorage: "beads.changeStorage",
+  beadsSetCounts: "beads.setCounts",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
@@ -1301,6 +1357,153 @@ const WsSkillSyncApplyRpc = Rpc.make(WS_METHODS.skillSyncApply, {
   payload: SkillSyncApplyInput,
   success: SkillSyncState,
   error: Schema.Union([AgentFilesError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsSubscribeRpc = Rpc.make(WS_METHODS.beadsSubscribe, {
+  payload: Schema.Struct({}),
+  success: BeadsOverview,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsConflictsRpc = Rpc.make(WS_METHODS.beadsConflicts, {
+  payload: BeadsBookInput,
+  success: Schema.Array(BeadsConflict),
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsGoneNotesRpc = Rpc.make(WS_METHODS.beadsGoneNotes, {
+  payload: BeadsBookInput,
+  success: BeadsGoneNotes,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsServerStateRpc = Rpc.make(WS_METHODS.beadsServerState, {
+  payload: BeadsServerInput,
+  success: BeadsServerState,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsVersionsRpc = Rpc.make(WS_METHODS.beadsVersions, {
+  payload: BeadsVersionsInput,
+  success: BeadsVersions,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsToldRpc = Rpc.make(WS_METHODS.beadsTold, {
+  payload: BeadsToldInput,
+  success: BeadsTold,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsSetUpRpc = Rpc.make(WS_METHODS.beadsSetUp, {
+  payload: BeadsSetUpInput,
+  success: BeadsBookProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsTakeOverRpc = Rpc.make(WS_METHODS.beadsTakeOver, {
+  payload: BeadsTakeOverInput,
+  success: BeadsBookMade,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsConnectRpc = Rpc.make(WS_METHODS.beadsConnect, {
+  payload: BeadsBookInput,
+  success: BeadsPlainProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsStopRpc = Rpc.make(WS_METHODS.beadsStop, {
+  payload: BeadsBookInput,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsSyncRpc = Rpc.make(WS_METHODS.beadsSync, {
+  payload: BeadsBookInput,
+  success: BeadsSyncProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsSettleRpc = Rpc.make(WS_METHODS.beadsSettle, {
+  payload: BeadsSettleInput,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsMoveRpc = Rpc.make(WS_METHODS.beadsMove, {
+  payload: BeadsMoveInput,
+  success: BeadsBookProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsGiveRpc = Rpc.make(WS_METHODS.beadsGive, {
+  payload: BeadsBookInput,
+  success: BeadsPlainProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsDeleteOldRpc = Rpc.make(WS_METHODS.beadsDeleteOld, {
+  payload: BeadsDeleteOldInput,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsRunServerRpc = Rpc.make(WS_METHODS.beadsRunServer, {
+  payload: BeadsRunServerInput,
+  success: BeadsRunServerProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsAddServerRpc = Rpc.make(WS_METHODS.beadsAddServer, {
+  payload: BeadsAddServerInput,
+  success: BeadsServerMade,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsChangeServerRpc = Rpc.make(WS_METHODS.beadsChangeServer, {
+  payload: BeadsChangeServerInput,
+  success: BeadsServerMade,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsRemoveServerRpc = Rpc.make(WS_METHODS.beadsRemoveServer, {
+  payload: BeadsServerInput,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsReplaceKeyRpc = Rpc.make(WS_METHODS.beadsReplaceKey, {
+  payload: BeadsBookInput,
+  success: BeadsKeyGiven,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsGiveKeyRpc = Rpc.make(WS_METHODS.beadsGiveKey, {
+  payload: BeadsGiveKeyInput,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsInstallRpc = Rpc.make(WS_METHODS.beadsInstall, {
+  payload: BeadsInstallInput,
+  success: BeadsPlainProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsChangeStorageRpc = Rpc.make(WS_METHODS.beadsChangeStorage, {
+  payload: BeadsChangeStorageInput,
+  success: BeadsPlainProgress,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBeadsSetCountsRpc = Rpc.make(WS_METHODS.beadsSetCounts, {
+  payload: BeadsSetCountsInput,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
 });
 
 const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup, {
@@ -3250,6 +3453,30 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillSyncPackRpc,
   WsSkillSyncStateRpc,
   WsSkillSyncApplyRpc,
+  WsBeadsSubscribeRpc,
+  WsBeadsConflictsRpc,
+  WsBeadsGoneNotesRpc,
+  WsBeadsServerStateRpc,
+  WsBeadsVersionsRpc,
+  WsBeadsToldRpc,
+  WsBeadsSetUpRpc,
+  WsBeadsTakeOverRpc,
+  WsBeadsConnectRpc,
+  WsBeadsStopRpc,
+  WsBeadsSyncRpc,
+  WsBeadsSettleRpc,
+  WsBeadsMoveRpc,
+  WsBeadsGiveRpc,
+  WsBeadsDeleteOldRpc,
+  WsBeadsRunServerRpc,
+  WsBeadsAddServerRpc,
+  WsBeadsChangeServerRpc,
+  WsBeadsRemoveServerRpc,
+  WsBeadsReplaceKeyRpc,
+  WsBeadsGiveKeyRpc,
+  WsBeadsInstallRpc,
+  WsBeadsChangeStorageRpc,
+  WsBeadsSetCountsRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,

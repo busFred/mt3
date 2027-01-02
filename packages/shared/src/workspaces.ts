@@ -55,6 +55,12 @@ export interface WorkspacePin {
   readonly pinnedAt: string;
 }
 
+/**
+ * The project entry that stands for every session without a project, on every machine. Its two slashes
+ * keep a project of that name from being taken for it.
+ */
+export const NO_PROJECT_KEY = "no-project//all";
+
 /** A workspace as the entries hold it. Threads are `<machine>/<thread>`. */
 export interface WorkspaceRecord {
   readonly id: string;
