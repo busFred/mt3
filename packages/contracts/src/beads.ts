@@ -102,7 +102,6 @@ export type BeadsServer = typeof BeadsServer.Type;
 export class BeadsError extends Schema.TaggedError<BeadsError>()("BeadsError", {
   failure: Schema.Literals([
     /** A later part of this feature does it. */
-    "not_built",
     /** This machine has no `bd`. */
     "no_bd",
     /** There are notes already; take those over instead. */

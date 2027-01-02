@@ -180,6 +180,7 @@ mt3 is an unofficial fork of T3 Code. Each line is one thing that is different h
 - A session uses the notes of its group, else of its workspace, else of its project; when a group or workspace goes away, mt3 asks what becomes of its notes
 - Notes never go to a public Git repository
 - mt3 can install and run the server for notes, or use one that runs already; each project has a key of its own
+- Notes move between one machine, a Git repository and a server with their whole history, while agents go on writing
 - Each session is told which notes are its own, how to read and write them, and when that changes
 - A page "Status" fills itself: a tree of who started whom, what each works on, and who needs you, as a list or as a drawing
 

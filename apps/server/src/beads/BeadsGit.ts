@@ -40,7 +40,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as BdCli from "./BdCli.ts";
 import { type NoteList, readList } from "./noteLists.ts";
 import { type Dispute, mergeNotes, type Notes, readNotes, repairsOf } from "./notesMerge.ts";
-import { diskName, INIT_FLAGS, type Report } from "./parts.ts";
+import { diskName, INIT_FLAGS, type Report, writesHere } from "./parts.ts";
 import * as PrivateRepositories from "./PrivateRepositories.ts";
 
 type GitPlace = Extract<BeadsNewPlace, { kind: "git" }>;
@@ -128,7 +128,6 @@ const NOTHING_KNOWN: Known = {
 const Remotes = Schema.Array(Schema.Struct({ name: Schema.String, url: Schema.String }));
 const Identity = Schema.Struct({ sync_remote: Schema.optional(Schema.String) });
 const Place = Schema.Struct({ prefix: Schema.optional(Schema.String) });
-const Routing = Schema.Struct({ "routing.mode": Schema.optional(Schema.String) });
 const Branch = Schema.Struct({ branch: Schema.String });
 const Events = Schema.NullOr(
   Schema.Array(Schema.Struct({ actor: Schema.optional(Schema.String) })),
@@ -658,13 +657,6 @@ const make = Effect.gen(function* () {
       ? Effect.succeed(withoutRemoteUrlCredentials(book.place.url))
       : Effect.fail(fail("failed", "These notes are not in a Git repository."));
 
-  /** With `routing.mode`, bd puts new notes into another list and still counts the ones here. */
-  const writesHere = Effect.fnUntraced(function* (folder: string) {
-    const routing = yield* bd.read({ folder, args: ["config", "list"] }, Routing);
-    if (routing["routing.mode"] !== undefined) {
-      return yield* fail("failed", `bd puts new notes of ${folder} into another list.`);
-    }
-  });
   const prefixOf = (folder: string) =>
     Effect.map(bd.read({ folder, args: ["where"] }, Place), ({ prefix }) => prefix ?? null);
 
@@ -719,7 +711,7 @@ const make = Effect.gen(function* () {
         yield* bd.write({ folder, args: ["dolt", "remote", "remove", name] });
       }
       yield* bd.write({ folder, args: ["dolt", "remote", "add", "origin", mirror] });
-      yield* writesHere(folder);
+      yield* writesHere(bd, folder);
       const named = (yield* prefixOf(folder)) ?? prefix;
       // From here on a list that was left behind by a stop in the middle can be taken over.
       yield* writeKnown(bookId, { ...NOTHING_KNOWN, url });
@@ -784,7 +776,7 @@ const make = Effect.gen(function* () {
     owner,
     list: { folder, database },
   }) {
-    yield* writesHere(folder);
+    yield* writesHere(bd, folder);
     const { sync_remote } = yield* bd.read({ folder, args: ["context"] }, Identity);
     const prefix = yield* prefixOf(folder);
     if (prefix === null || database === null || sync_remote === undefined) {
@@ -839,7 +831,7 @@ const make = Effect.gen(function* () {
           yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
           yield* wire(folder, mirror);
           yield* report("checking");
-          yield* writesHere(folder);
+          yield* writesHere(bd, folder);
           yield* bd.counts(folder);
           yield* pointTo(mirror, BOTH, there);
           const syncedAt = DateTime.formatIso(yield* DateTime.now);

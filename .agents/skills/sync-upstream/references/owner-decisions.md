@@ -2717,6 +2717,18 @@ need `bd` and `dolt` on the PATH, else they are skipped):
 vp test run apps/server/src/beads/BeadsServers.test.ts
 ```
 
+<!-- list: Notes of agents | Notes move between one machine, a Git repository and a server with their whole history, while agents go on writing -->
+
+**"there are different modes of storing notes with beads; a shard database over the internet, a database being pushed
+and pulled with github, or just a complete local set up" (2027-01-01).** Changing the place must lose no note. A move
+compares both sides before it switches, and a broken-off one goes back or goes on at the next start. The old notes stay
+in `.beads-old` until the user deletes them. Expect passing tests (without `bd` and `dolt` on the PATH they are
+skipped):
+
+```bash
+vp test run apps/server/src/beads/BeadsMove.test.ts apps/server/src/beads/BeadsPlaces.test.ts
+```
+
 <!-- list: Notes of agents | Each session is told which notes are its own, how to read and write them, and when that changes -->
 
 **"so that the system prompt provides the necessary information tfor connecting to beads" (2027-01-01).** The text is the

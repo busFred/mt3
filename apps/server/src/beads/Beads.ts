@@ -31,7 +31,7 @@ import * as BeadsServers from "./BeadsServers.ts";
 import * as BeadsUpdates from "./BeadsUpdates.ts";
 import { heldFor } from "./listSwap.ts";
 import { listBytes, listOf, listsBelow, type NoteList, readList } from "./noteLists.ts";
-import { diskName, INIT_FLAGS, type Report } from "./parts.ts";
+import { diskName, INIT_FLAGS, type Report, writesHere } from "./parts.ts";
 
 export class Beads extends Context.Service<
   Beads,
@@ -64,11 +64,6 @@ const MAX_COUNTED = 24;
 
 const Place = Schema.Struct({ prefix: Schema.optional(Schema.String) });
 const Identity = Schema.Struct({ sync_remote: Schema.optional(Schema.String) });
-/** With these, bd writes a folder's new notes into another list and still counts the ones here. */
-const Routing = Schema.Struct({
-  "routing.mode": Schema.optional(Schema.String),
-  "routing.contributor": Schema.optional(Schema.String),
-});
 
 const fail = (failure: BeadsError["failure"], message: string) =>
   new BeadsError({ failure, message });
@@ -231,7 +226,7 @@ const make = Effect.gen(function* () {
     // bd copies a list by itself once the repository has a remote.
     yield* bd.write({ folder, args: ["config", "set", "backup.enabled", "false"] });
     yield* report("checking");
-    yield* writesHere(folder);
+    yield* writesHere(bd, folder);
     yield* bd.counts(folder);
     const book: BeadsBook = {
       owner,
@@ -240,15 +235,6 @@ const make = Effect.gen(function* () {
       place: { kind: "machine", machine: yield* books.machineId },
     };
     return { book };
-  });
-
-  const writesHere = Effect.fnUntraced(function* (folder: string) {
-    const routing = yield* bd.read({ folder, args: ["config", "list"] }, Routing);
-    if (routing["routing.mode"] === undefined) return;
-    return yield* fail(
-      "failed",
-      `bd puts new notes of ${folder} into another list: ${routing["routing.contributor"] ?? "one it does not name"}.`,
-    );
   });
 
   const setUp: Beads["Service"]["setUp"] = Effect.fn("Beads.setUp")(function* (input, report) {
@@ -280,7 +266,7 @@ const make = Effect.gen(function* () {
     owner: BeadsTakeOverInput["owner"],
     { folder, database }: NoteList,
   ) {
-    yield* writesHere(folder);
+    yield* writesHere(bd, folder);
     const prefix = yield* prefixOf(folder);
     if (prefix === null || database === null) {
       return yield* fail("failed", `bd does not say what the notes in ${folder} are called.`);
