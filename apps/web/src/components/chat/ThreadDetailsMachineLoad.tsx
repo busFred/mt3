@@ -17,6 +17,7 @@ import { GaugeIcon } from "lucide-react";
 import { use, useState, useSyncExternalStore } from "react";
 
 import { cn } from "../../lib/utils";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useEnvironment } from "../../state/environments";
 import { ToolbarMenuContext } from "../ToolbarOverflow";
 import { Button } from "../ui/button";
@@ -33,17 +34,19 @@ const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
 ).pipe(Atom.withLabel("thread-details:machine-load:idle"));
 
-function subscribeDocumentVisibility(onStoreChange: () => void): () => void {
-  if (typeof document === "undefined") return () => {};
-  document.addEventListener("visibilitychange", onStoreChange);
-  return () => document.removeEventListener("visibilitychange", onStoreChange);
+/** Whether the window that shows this part is seen, which can be another one than the page's own. */
+function useWindowVisible(): boolean {
+  const { document: doc } = useOwnerWindow();
+  const subscribe = (onChange: () => void) => {
+    doc.addEventListener("visibilitychange", onChange);
+    return () => doc.removeEventListener("visibilitychange", onChange);
+  };
+  return useSyncExternalStore(
+    subscribe,
+    () => doc.visibilityState !== "hidden",
+    () => true,
+  );
 }
-
-function readDocumentVisible(): boolean {
-  return typeof document === "undefined" || document.visibilityState !== "hidden";
-}
-
-const readServerDocumentVisible = () => true;
 
 const toneOf = (level: HostPressureLevel | undefined): UsageTone =>
   level === "severe" ? "error" : level === "elevated" ? "warning" : null;
@@ -161,12 +164,8 @@ function DiskTooltip({
 function useMachineLoad(environmentId: EnvironmentId, isShown: boolean) {
   const gt = useGT();
   const hiddenThread = use(HiddenThreadContext);
-  const documentVisible = useSyncExternalStore(
-    subscribeDocumentVisibility,
-    readDocumentVisible,
-    readServerDocumentVisible,
-  );
-  const pollingActive = isShown && !hiddenThread && documentVisible;
+  const isWindowVisible = useWindowVisible();
+  const pollingActive = isShown && !hiddenThread && isWindowVisible;
   const result = useAtomValue(
     pollingActive
       ? serverEnvironment.liveHostResources({ environmentId, input: {} })
@@ -365,7 +364,14 @@ export function MachineLoadButton({ environmentId }: { readonly environmentId: E
   }
   const level = pressure === undefined ? "none" : worstHostPressureLevel(pressure);
   return (
-    <Tooltip open={open} onOpenChange={setOpen}>
+    <Tooltip
+      open={open}
+      onOpenChange={(isOpen) => {
+        setOpen(isOpen);
+        // Closed by a key or a click, it stays so until the pointer comes back.
+        if (!isOpen) setIsPointed(false);
+      }}
+    >
       <TooltipTrigger
         closeOnClick={false}
         render={

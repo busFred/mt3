@@ -768,6 +768,99 @@ describe("chat pane layout", () => {
     expect(tabsOf(pulledOut.layout).flat()).toContainEqual(page);
   });
 
+  it("keeps the tools of a side chat where the side chat is, whatever moves it", () => {
+    const chatA = { chat: a, threadRef: a.threadRef };
+    const pinned = { mode: "pinned" } as const;
+    const sideFile = tool("file:s.ts", b);
+    const held = (layouts: PaneLayouts, windowId: number, chat: typeof a) =>
+      readChatPages(layouts, windowId, chat.threadRef)?.pages.map(columnTabId) ?? [];
+    const settled = (layouts: PaneLayouts) => keepChatPages(layouts);
+    const apart = settled(
+      openBesideChat(
+        settled(
+          openBesideChat(
+            { layout: splitChatPane(initial, 1, b, "right", size), windows: [] },
+            { chat: b, threadRef: b.threadRef },
+            sideFile,
+            0,
+            pinned,
+          ),
+        ),
+        chatA,
+        diff,
+        0,
+        pinned,
+      ),
+    );
+    expect([held(apart, 0, a), held(apart, 0, b)]).toEqual([["tool::diff"], ["tool::file:s.ts"]]);
+
+    const beside = settled(openBesideChat(apart, chatA, b, 0, pinned));
+    const together = ["tool::diff", "side-chat:b", "tool:b:file:s.ts"];
+    expect([held(beside, 0, a), held(beside, 0, b)]).toEqual([together, []]);
+    expect(readChatPages(beside, 0, a.threadRef)?.shownId).toBe("side-chat:b");
+
+    // Out again it has its file with it, and is itself in front of it.
+    const out = settled(takeOutOfColumn(beside, b, 0));
+    expect([held(out, 0, a), held(out, 0, b)]).toEqual([["tool::diff"], ["tool::file:s.ts"]]);
+    expect(readChatPages(out, 0, b.threadRef)?.isBehind).toBe(true);
+    const inWindow = settled(openPaneWindow(beside, b, null));
+    const windowId = inWindow.windows[0]!.id;
+    expect(held(inWindow, windowId, b)).toEqual(["tool::file:s.ts"]);
+
+    // Dragged into another space it takes the file along too.
+    const opened = openWorkspaceWindows(beside, "w1");
+    const homeId = opened.windows[0]!.id;
+    const paneId = focusedChatPane(windowPaneLayout(opened, homeId))!.id;
+    const dragged = settled(dropPaneTab(opened, b, { paneId }, size, 0));
+    expect(held(dragged, homeId, b)).toEqual(["tool::file:s.ts"]);
+    expect(held(dragged, 0, a)).not.toContain("tool:b:file:s.ts");
+    // A browser page cannot leave the main window, so there it becomes a tab of a group.
+    const sidePage = tool("browser:1", b);
+    const withPage = settled(openBesideChat(beside, chatA, sidePage, 0, { mode: "preview" }));
+    const saved = JSON.parse(JSON.stringify(savedPaneLayouts(withPage)));
+    expect(normalizePaneLayouts(saved).pageColumns).toEqual(withPage.pageColumns);
+    const without = settled(openPaneWindow(withPage, b, null));
+    expect(held(without, without.windows[0]!.id, b)).toEqual(["tool::file:s.ts"]);
+    expect(tabsOf(without.layout).flat()).toContainEqual(sidePage);
+    // One that only waits as an icon leaves its file where the user reads it.
+    const waiting = settled(takeOutOfColumn(beside, b, 0, { small: true }));
+    expect(held(waiting, 0, a)).toEqual(["tool::diff", "tool:b:file:s.ts"]);
+  });
+
+  it("opens a tool that a closed workspace still has, which then finds it taken", () => {
+    const chatA = { chat: a, threadRef: a.threadRef };
+    const pinned = { mode: "pinned" } as const;
+    const held = (layouts: PaneLayouts, windowId: number) =>
+      readChatPages(layouts, windowId, a.threadRef)?.pages.map(columnTabId) ?? [];
+    const plain = openWorkspaceWindows({ layout: initial, windows: [] }, "w1");
+    const homeId = plain.windows[0]!.id;
+    const home = openChatTab(windowPaneLayout(plain, homeId), a, "pinned");
+    const inRow = setWindowPaneLayout(
+      plain,
+      homeId,
+      openPaneTab(home, file, { paneId: home.focusedPaneId }),
+    );
+    const inColumn = openBesideChat(
+      setWindowPaneLayout(plain, homeId, home),
+      chatA,
+      file,
+      homeId,
+      pinned,
+    );
+    for (const workspace of [inRow, inColumn]) {
+      const closed = keepChatPages(closeWorkspaceWindows(workspace, "w1"));
+      const here = keepChatPages(openBesideChat(closed, chatA, file, 0, pinned));
+      expect(held(here, 0)).toEqual(["tool::file:src/a.ts "]);
+      const again = keepChatPages(openWorkspaceWindows(here, "w1"));
+      const back = again.windows[0]!;
+      expect([held(again, 0), held(again, back.id)]).toEqual([["tool::file:src/a.ts "], []]);
+      expect(tabsOf(back.layout)).toEqual([[a]]);
+      // Nothing opened it elsewhere: it comes back with the workspace.
+      const same = keepChatPages(openWorkspaceWindows(closed, "w1"));
+      expect(findTabPlace(same, file, 0)).toBe(same.windows[0]!.id);
+    }
+  });
+
   it("keeps what stands beside a draft as its first message makes it a session", () => {
     const draftTab = { kind: "draft", draftId: DraftId.make("new") } as const;
     const files = tool("files");

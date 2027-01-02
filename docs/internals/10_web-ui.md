@@ -354,7 +354,13 @@ layout, by space and chat, and not tabs of a group.
   its own in `savedPageColumn`: an older version drops a whole column with a tab it cannot read.
 - `keepChatPages` runs after every change of the layout. It drops a tab here once it has one in a group, and the
   column once its chat has no tab. So a move out only adds the tab to a group, and a move in has to close that one.
-  Page and side chat have one place in each space, a tool one at all, as its surface is shared.
+  Page and side chat have one place in each space, a tool one at all, as its surface is shared. Only open
+  places count: a workspace that comes back leaves a tool where it opened meanwhile.
+- A side chat's tools are where it is: `keepChatPages` moves them between its own column and its parent's
+  (`gatherSideChatTools`). Its update pages cannot stand there, so `leaveSidePages` makes them tabs first.
+- Whether a tool is a preview is told by its surface alone. The `preview` field in the column only repeats it,
+  and `settleTools` repeats it again for what was closed meanwhile. `previewId` is for pages and side chats. Keep
+  a tab with `keepChatPaneTab`, wherever it stands.
 - Which tool goes where is decided in `followPanelChangeInColumns` of the bridge below. It looks for the chat in
   front where the tool was asked for; without one, and from a tool that has a tab in a group, the groups take it.
 - `isBehind` is the one answer to "chat or column?". Beside a side chat it says which of the two is in use, also
@@ -362,6 +368,8 @@ layout, by space and chat, and not tabs of a group.
   that side chat counts as the side chat there (`sideTabInUse`), or a key would act on the chat next to it. In a
   chat too narrow for both it says which one shows. Only the mounted chat knows that it is too narrow, so code
   outside React asks `isColumnCover` ([`columnCover.ts`](../../apps/web/src/columnCover.ts)).
+- A key for "the tab in use" asks `isColumnInUse`, never `activeElement`: a desktop browser page is drawn in a layer
+  outside its group, and `focusedPlace` finds its place.
 - In such a chat the strip stays above the chat, whose room is less by the strip whichever tab shows, so a switch
   lays out nothing anew. The tab is not mounted behind the chat, and the chat stays mounted but inert below the
   tab, because its message box holds a draft.

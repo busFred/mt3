@@ -72,7 +72,7 @@ Drag a chat or tab into another group’s tab bar or center to open it there. Dr
 
 Files, changes, pictures, PDFs, browser pages, side chats and [updates](#updates) of a chat open at its right, with a tab for each. Terminals, lists and other sessions open in the groups.
 
-- The arrow at the top right, or dragging, makes the shown tab one of a group. **Back to its chat** in the tab's menu, or dropping it on the right half of its chat, puts it back. Something that is open in either place is shown there and not opened twice.
+- The arrow at the top right, or dragging, makes the shown tab one of a group. **Back to its chat** in the tab's menu, or dropping it on the right half of its chat, puts it back. Something that is open in either place is shown there and not opened twice. A side chat takes its files and changes along; its updates stay as tabs.
 - A click in a list shows a preview, with its name in italics, and the next one takes its place. Double-click the tab to keep it.
 - In a narrow group only one of the two has room. A first tab **Chat** then shows the chat, and with more room both stand side by side again.
 - What an agent opens never covers the chat or the tab you are in.

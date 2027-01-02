@@ -28,7 +28,6 @@ import {
   openSideChatInChat,
   paneIdInUse,
   readTabToSide,
-  updateChatPages,
 } from "../chatPaneActions";
 import {
   type ChatPane,
@@ -40,7 +39,7 @@ import {
   type ToolTab,
 } from "../chatPaneLayout.logic";
 import { contextMenuSourceOf } from "../contextMenuSource";
-import { columnTabId, isSideChatTab, keepColumnPage, type PageColumn } from "../pageColumn.logic";
+import { columnTabId, isPreviewTab, isSideChatTab, type PageColumn } from "../pageColumn.logic";
 import { readLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime, readThreadPreviewState } from "../previewStateStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -167,10 +166,11 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
  */
 export function useColumnPageMenu(
   threadRef: ScopedThreadRef,
-  { pages, previewId }: PageColumn,
+  column: PageColumn,
   onRename: (id: string) => void,
 ) {
   const gt = useGT();
+  const { pages } = column;
   const windowId = paneWindowIdOf(useOwnerWindow());
   const { readMenu } = useUpdatePageMenu(threadRef);
   const { readMenuOf } = useThreadActionMenu({
@@ -223,15 +223,16 @@ export function useColumnPageMenu(
     const position = { x: event.clientX, y: event.clientY };
     const source = contextMenuSourceOf(event);
     const all = tool ? await readToolEntries(tool.tab, tool.menuEntries) : readOwn(pageId);
+    const entry = pages.find((other) => columnTabId(other) === pageId);
     const ids = pages.map(columnTabId);
     const others = ids.filter((id) => id !== pageId);
     const after = ids.slice(ids.indexOf(pageId) + 1);
     const menu = menuOfEntries([
-      ...(previewId === pageId
+      ...(entry && isPreviewTab(column, entry)
         ? [
             {
               label: gt`Keep open`,
-              run: () => updateChatPages(threadRef, windowId, (now) => keepColumnPage(now, pageId)),
+              run: () => keepChatPaneTab(columnPaneTab(threadRef, entry), windowId),
             },
           ]
         : []),

@@ -22,6 +22,7 @@ export {
   closeMissingChatTab,
   closeThreadChat,
   isChatOpenInPanes,
+  isColumnInUse,
   isRouteChatAside,
   subscribeChatPanes,
   draftsApartFrom,

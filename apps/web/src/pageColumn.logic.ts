@@ -17,6 +17,8 @@ const ToolColumnTab = Schema.Struct({
   surfaceId: Schema.NonEmptyString,
   /** The side chat whose tool it is. Without one it is the tool of the chat itself. */
   sideChatId: Schema.optionalKey(ThreadId),
+  /** As the tool's surface says, which alone decides it: the next preview takes that one's place. */
+  preview: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ToolColumnTab = typeof ToolColumnTab.Type;
 export type ColumnTab = PageTab | SideChatTab | ToolColumnTab;
@@ -39,7 +41,7 @@ export const columnTabId = (tab: ColumnTab): string =>
 const PageColumn = Schema.Struct({
   pages: Schema.NonEmptyArray(Schema.Union([PageTab, SideChatTab, ToolColumnTab])),
   shownId: Schema.String,
-  /** The tab the next preview of its kind takes the place of. */
+  /** The page or side chat that the next preview of its kind takes the place of. */
   previewId: Schema.NullOr(Schema.String),
   /**
    * The chat is in front of its column. Without room for both, only the chat shows. Beside a side
@@ -102,14 +104,18 @@ function readColumn(saved: unknown): PageColumn | null {
     : null;
 }
 
-const kindOf = (tab: ColumnTab) =>
-  isPageTab(tab) ? "page" : isSideChatTab(tab) ? "side-chat" : "tool";
+/** Whether a tab gives its place to the next preview. */
+export const isPreviewTab = (column: PageColumn, tab: ColumnTab): boolean =>
+  isToolTab(tab) ? tab.preview === true : column.previewId === columnTabId(tab);
 
-/** Shows a tab, at `index` or where it is; a new one comes last, or takes the preview's place. */
+/**
+ * Shows a tab, at `index` or where it is; a new one comes last, or takes the preview's place. A tool
+ * brings its own mark, and its surface's successor takes its place.
+ */
 export function openColumnPage(
   column: PageColumn | null,
   opened: { readonly id: SessionUpdateId; readonly name: string | undefined } | ColumnTab,
-  { preview = false, index }: { readonly preview?: boolean; readonly index?: number } = {},
+  { preview: asked = false, index }: { readonly preview?: boolean; readonly index?: number } = {},
 ): PageColumn {
   const pages: readonly ColumnTab[] = column?.pages ?? [];
   const id = "id" in opened ? opened.id : columnTabId(opened);
@@ -122,9 +128,10 @@ export function openColumnPage(
           name: opened.name ?? (before && isPageTab(before) ? before.name : ""),
         }
       : opened;
+  const preview = asked && !isToolTab(tab);
   // As in a group, only like replaces like: a side chat opens next to a page, not in its place.
   const previewAt = pages.findIndex(
-    (other) => columnTabId(other) === column?.previewId && kindOf(other) === kindOf(tab),
+    (other) => columnTabId(other) === column?.previewId && isPageTab(other) === isPageTab(tab),
   );
   const isPreview = from === -1 ? preview : preview && column?.previewId === id;
   let next: ColumnTab[];
@@ -145,33 +152,32 @@ export function openColumnPage(
   };
 }
 
-/** Adds a tab, or shows the one that is there, and leaves in front what the user is in. */
-export function addColumnTab(
+/** Adds a tool, or shows the one that is there, and leaves in front what the user is in. */
+export function addColumnTool(
   column: PageColumn | null,
-  tab: ColumnTab,
-  { preview, show }: { readonly preview: boolean; readonly show: boolean },
+  tool: ToolColumnTab,
+  show: boolean,
 ): PageColumn {
-  const next = openColumnPage(column, tab, { preview });
+  const next = openColumnPage(column, tool);
   if (column === null || show) return { ...next, isBehind: true };
-  const shownId = next.pages.some((other) => columnTabId(other) === column.shownId)
-    ? column.shownId
-    : next.shownId;
-  return { ...next, shownId, ...(column.isBehind ? { isBehind: true } : {}) };
+  return { ...next, shownId: column.shownId, ...(column.isBehind ? { isBehind: true } : {}) };
 }
 
-/** Puts `tab` where the tab `id` is, or only closes that one if the column has `tab` already. */
-export function replaceColumnTab(column: PageColumn, id: string, tab: ColumnTab): PageColumn {
+/** Gives a tool in the column the mark that its surface has now. */
+export const markColumnTool = (column: PageColumn, tool: ToolColumnTab): PageColumn =>
+  replaceColumnTool(column, columnTabId(tool), tool);
+
+/** Puts a tool where the tab `id` is, or only closes that one if the column has the tool already. */
+export function replaceColumnTool(column: PageColumn, id: string, tab: ToolColumnTab): PageColumn {
   const nextId = columnTabId(tab);
-  const swap = (other: string) => (other === id ? nextId : other);
-  const isThere = column.pages.some((other) => columnTabId(other) === nextId);
+  const isThere = nextId !== id && column.pages.some((other) => columnTabId(other) === nextId);
   const pages = column.pages.flatMap((other) =>
     columnTabId(other) !== id ? [other] : isThere ? [] : [tab],
   );
   return {
     ...column,
     pages: pages as [ColumnTab, ...ColumnTab[]],
-    shownId: swap(column.shownId),
-    previewId: column.previewId && swap(column.previewId),
+    shownId: column.shownId === id ? nextId : column.shownId,
   };
 }
 
@@ -180,15 +186,34 @@ export const showColumnTab = (
   shownId: string,
 ): PageColumn => ({ ...column, shownId });
 
+/** Keeps a page or a side chat. A tool is kept through its surface. */
 export const keepColumnPage = (column: PageColumn, id: string): PageColumn =>
   column.previewId === id ? { ...column, previewId: null } : column;
 
-/** The column of a chat that comes where it has one already, whose shown tab stays in front. */
-export function joinColumns(column: PageColumn | null, joining: PageColumn): PageColumn {
-  if (column === null) return joining;
+/** Adds tabs behind those a column has, whose shown one stays in front. */
+export function joinColumnTabs(column: PageColumn, joining: ReadonlyArray<ColumnTab>): PageColumn {
   const ids = new Set(column.pages.map(columnTabId));
-  const added = joining.pages.filter((tab) => !ids.has(columnTabId(tab)));
+  const added = joining.filter((tab) => !ids.has(columnTabId(tab)));
   return added.length === 0 ? column : { ...column, pages: [...column.pages, ...added] };
+}
+
+/** The tools of a side chat in its chat's column, as they stand in a column of its own. */
+export function sideChatTools(column: PageColumn, sideChatId: ThreadId): PageColumn | null {
+  const isOwn = (tab: ColumnTab) => isToolTab(tab) && tab.sideChatId === sideChatId;
+  const own = keepColumnTabs(column, isOwn);
+  if (own === null) return null;
+  const pages = own.pages.map((tab): ColumnTab => {
+    if (!isToolTab(tab)) return tab;
+    const { sideChatId: _owner, ...tool } = tab;
+    return tool;
+  });
+  return {
+    pages: pages as [ColumnTab, ...ColumnTab[]],
+    shownId: columnTabId(pages[own.pages.findIndex((tab) => columnTabId(tab) === own.shownId)]!),
+    previewId: null,
+    // The chat came out to be seen, also where there is no room for both.
+    isBehind: true,
+  };
 }
 
 /** Null once its last tab is gone, which closes the column. */

@@ -1,3 +1,4 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { buildRemoteOpenUrl, type EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
@@ -14,13 +15,25 @@ import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { paneWindowIdOf } from "../../threadPopoutStore";
+import { loadedVscodeLayout } from "../../vscodeLayout";
 
 /** Marks an OpenInPicker's primary button as the target of `editor.openFavorite`. */
 export const OPEN_FAVORITE_EDITOR_ATTRIBUTE = "data-open-favorite-editor";
 
+const columnOf = (button: Element) => button.closest<HTMLElement>("[data-chat-pages]");
+
+/** Whether the button belongs to what stands beside a chat, and the user is in that. */
+function isInUseBesideChat(button: Element, view: Window): boolean {
+  const chatRef = parseScopedThreadKey(columnOf(button)?.dataset.chatPages ?? "");
+  return (
+    chatRef !== null && loadedVscodeLayout()?.isColumnInUse(paneWindowIdOf(view), chatRef) === true
+  );
+}
+
 /**
  * `editor.openFavorite` presses the marked OpenInPicker primary button, so the shortcut opens
- * exactly what the button on screen would. A missing or disabled button leaves the chord to the
+ * exactly what the button of the tab in use would. A missing or disabled button leaves the chord to the
  * bubble-phase fallback below. Capture phase, so a focused terminal does not swallow the chord.
  */
 export function registerOpenFavoriteEditorCommand(view: Window = window): () => void {
@@ -28,11 +41,14 @@ export function registerOpenFavoriteEditorCommand(view: Window = window): () => 
     {
       "editor.openFavorite": (event) => {
         if (event.repeat) return false;
-        const button = [
+        const buttons = [
           ...view.document.querySelectorAll<HTMLButtonElement>(
             `[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`,
           ),
-        ].at(-1);
+        ];
+        const button =
+          buttons.findLast((each) => isInUseBesideChat(each, view)) ??
+          buttons.findLast((each) => columnOf(each) === null);
         if (button === undefined || button.disabled) return false;
         event.preventDefault();
         button.click();

@@ -3,7 +3,7 @@ import { SessionUpdateId } from "@t3tools/contracts/sessionUpdates";
 import { expect, it } from "vite-plus/test";
 
 import {
-  addColumnTab,
+  addColumnTool,
   closeColumnPage,
   columnTabId,
   keepColumnPage,
@@ -107,11 +107,11 @@ it("saves a column with tools so that each older version reads the tabs it knows
 
 it("adds an agent's tab without taking the chat's or the shown tab's place", () => {
   const file = { surfaceId: "file:a.ts" };
-  const first = addColumnTab(null, file, { preview: false, show: true });
+  const first = addColumnTool(null, file, true);
   expect([show(first), first.isBehind]).toEqual(["tool::file:a.ts*", true]);
   const a = openColumnPage(null, page("a"));
-  expect(addColumnTab(a, file, { preview: false, show: false })).toMatchObject({ shownId: "a" });
-  expect(addColumnTab(a, file, { preview: false, show: true })).toMatchObject({
+  expect(addColumnTool(a, file, false)).toMatchObject({ shownId: "a" });
+  expect(addColumnTool(a, file, true)).toMatchObject({
     shownId: "tool::file:a.ts",
     isBehind: true,
   });

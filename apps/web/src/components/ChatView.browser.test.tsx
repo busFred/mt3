@@ -126,6 +126,8 @@ import "~/components/ThreadTerminalDrawer";
 import appCss from "~/index.css?inline";
 import { ToolTabView } from "~/components/toolTab/ToolTabView";
 import { useThreadWorkspaceRevision, useWorkspaceVisit } from "~/hooks/useWorkspaceRevision";
+import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
+import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { loadVscodeLayout } from "~/vscodeLayout";
 import { EMPTY_CHAT_PANE_LAYOUT, openChatTab, openPaneWindow } from "~/chatPaneLayout.logic";
 import { startPaneWindows } from "~/paneWindows";
@@ -166,7 +168,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
+import { SessionUpdateId, SessionUpdateSectionId } from "@t3tools/contracts/sessionUpdates";
 import { CITATION_HIGHLIGHT_NAME } from "./chat/citationHighlight";
 import { askForSection } from "./updatePage/sectionJump";
 import { installFakeUpdates, updateRow, updateSection } from "../../test/fakeSessionUpdates";
@@ -2225,9 +2227,127 @@ it("opens a session's files from its title bar, here or in another program, and 
   await expect.element(load).toHaveAccessibleDescription(/CPU: 90%.*Memory: .*Disk: Unavailable/);
   await userEvent.keyboard("{Escape}");
   await expect.element(load).not.toHaveAccessibleDescription(/CPU/);
+  // The pointer still rests there, and nothing is read until it asks again.
+  expect(readLoad).toHaveBeenCalledOnce();
+  const enter = { bubbles: true, relatedTarget: document.body };
+  await act(() => void load.element().dispatchEvent(new PointerEvent("pointerover", enter)));
+  await vi.waitFor(() => expect(readLoad).toHaveBeenCalledTimes(2));
 });
 
-it("opens files beside a chat that has no message yet", async () => {
+it("keeps a previewed file beside its chat by its menu, a double click and an edit, and no other", async () => {
+  const { app, threadRef } = await openChatWithFileLink("chat");
+  await using _app = app;
+  await page.viewport(1900, 900);
+  const column = (...tabs: string[]) =>
+    vi.waitFor(() => expect(chatColumnTabs()).toEqual(tabs), FIRST_DRAW);
+  const preview = (path: string) =>
+    act(() =>
+      useRightPanelStore.getState().openFile(threadRef, `src/${path}`, undefined, "preview"),
+    );
+  await preview("a.ts");
+  await column("a.ts*");
+  await preview("b.ts");
+  await column("b.ts*");
+  await userEvent.click(page.getByRole("tab", { name: "b.ts" }), { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Keep open" }));
+  await preview("c.ts");
+  await column("b.ts", "c.ts*");
+  await userEvent.dblClick(page.getByRole("tab", { name: "c.ts" }));
+  await preview("d.ts");
+  await column("b.ts", "c.ts", "d.ts*");
+  // As the editor does with the first letter typed.
+  await act(() => useRightPanelStore.getState().keepFile(threadRef, "src/d.ts"));
+  await preview("e.ts");
+  await column("b.ts", "c.ts", "d.ts", "e.ts*");
+  // What changed while the chat was closed is so when it comes back.
+  await userEvent.click(page.getByRole("button", { name: `Close ${TABS_CHAT}` }));
+  await vi.waitFor(() => expect(document.querySelector("[data-chat-pages]")).toBeNull());
+  await act(() => useRightPanelStore.getState().keepFile(threadRef, "src/e.ts"));
+  await userEvent.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+  await column("b.ts", "c.ts", "d.ts", "e.ts*");
+  await preview("f.ts");
+  await column("b.ts", "c.ts", "d.ts", "e.ts", "f.ts*");
+});
+
+it("gives the keys to the tab in use: a page beside the chat, or a file of its side chat", async () => {
+  const openFolder = vi.fn((_input: { readonly cwd: string }) => Effect.undefined);
+  using _open = answerRpc(WS_METHODS.shellOpenInEditor, openFolder);
+  // The app registers this command at startup (appInit).
+  using _favorite = { [Symbol.dispose]: registerOpenFavoriteEditorCommand() };
+  const parent = threadWithHistory("thread-keys", 1);
+  const side = { ...threadWithHistory("thread-keys-side", 1), sideChatOf: parent.id };
+  using _styles = appStyles();
+  const { app, editor, threadRef } = await openAppWithTools(
+    parent,
+    `/${ENVIRONMENT_ID}/${parent.id}`,
+    1600,
+    [side],
+    "chat",
+    { availableEditors: ["vscode"] },
+  );
+  await using _app = app;
+  const column = (...tabs: string[]) =>
+    vi.waitFor(() => expect(chatColumnTabs()).toEqual(tabs), FIRST_DRAW);
+  const lastOpened = (cwd: string) =>
+    vi.waitFor(() => expect(openFolder.mock.lastCall?.[0]).toMatchObject({ cwd }), FIRST_DRAW);
+  const { layout } = await loadVscodeLayout();
+  const sideRef = scopeThreadRef(ENVIRONMENT_ID, side.id);
+  await vi.waitFor(() => expect(shownGroups()).toEqual(["*[Thread thread-keys]"]), FIRST_DRAW);
+  await layout.openThreadInChatPane(
+    editor.router,
+    { kind: "server", threadRef: sideRef },
+    "pinned",
+    0,
+  );
+  await column("Thread thread-keys-side*");
+  const openFile = async (ref: ScopedThreadRef, path: string) => {
+    await act(() => useRightPanelStore.getState().openFile(ref, path));
+    await vi.waitFor(() => expect(isInColumn()).toBe(true), FIRST_DRAW);
+  };
+  const pressOpen = async () => {
+    const open = "[data-chat-pages] [data-open-favorite-editor]:enabled";
+    await vi.waitFor(() => expect(document.querySelector(open)).not.toBeNull(), FIRST_DRAW);
+    await userEvent.keyboard("{Control>}o{/Control}");
+  };
+  await openFile(sideRef, "src/side.ts");
+  await column("Thread thread-keys-side", "side.ts*");
+  await pressOpen();
+  await lastOpened("/workspace/render/src/side.ts");
+  await openFile(threadRef, "src/main.ts");
+  await column("Thread thread-keys-side", "side.ts", "main.ts*");
+  await pressOpen();
+  await lastOpened("/workspace/render/src/main.ts");
+  // In the message box the key is for the folder, as its title bar says.
+  const box = page.getByRole("textbox", { name: "Message Thread thread-keys", exact: true });
+  await userEvent.click(box);
+  await userEvent.keyboard("{Control>}o{/Control}");
+  await lastOpened("/workspace/render");
+
+  // A desktop page is drawn in a layer of its own, and sends its keys on as menu actions.
+  const pages = document.querySelector<HTMLElement>("[data-chat-pages]")!;
+  const slot = document.createElement("div");
+  slot.dataset.browserSurfaceSlot = "page-1";
+  const layer = document.createElement("div");
+  layer.dataset.previewViewport = "page-1";
+  const guest = document.createElement("webview");
+  guest.tabIndex = -1;
+  layer.append(guest);
+  pages.append(slot);
+  document.body.append(layer);
+  using _layer = {
+    [Symbol.dispose]: () => {
+      layer.remove();
+      slot.remove();
+    },
+  };
+  guest.focus();
+  expect(document.activeElement).toBe(guest);
+  await act(() => void dispatchMenuAction("rightPanel.close"));
+  await column("Thread thread-keys-side", "side.ts*");
+  expect(shownGroups()).toEqual(["*[Thread thread-keys]"]);
+});
+
+it("opens files beside a chat that has no message yet, and both come back after closing", async () => {
   const { app } = await openChatWithFileLink("chat");
   await using _app = app;
   await page.viewport(1500, 900);
@@ -2237,6 +2357,11 @@ it("opens files beside a chat that has no message yet", async () => {
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [New thread]`]), FIRST_DRAW);
   await userEvent.click(page.getByRole("button", { name: "Files", exact: true }));
   await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Files*"]), FIRST_DRAW);
+  await userEvent.click(page.getByRole("button", { name: "Close New thread" }));
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*[${TABS_CHAT}]`]));
+  await userEvent.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+  await vi.waitFor(() => expect(shownGroups()).toEqual([`*${TABS_CHAT} [New thread]`]), FIRST_DRAW);
+  await vi.waitFor(() => expect(chatColumnTabs()).toEqual(["Files*"]));
 });
 
 it("shows pull requests as one tab, from the menu and from a link", async () => {
@@ -5321,7 +5446,21 @@ it("takes a side chat out into a tab and back beside its chat, by button, menu, 
   await userEvent.click(page.getByRole("button", { name: "Open in new tab" }));
   await isOut();
   await expect.element(box).toHaveTextContent("half a question");
+  // Its own update page has no place beside another chat, and stays as a tab.
+  const { layout } = await loadVscodeLayout();
+  const sideRef = scopeThreadRef(
+    ENVIRONMENT_ID,
+    ThreadId.make(app.router.state.location.pathname.split("/").at(-1)!),
+  );
+  const findings = { id: SessionUpdateId.make("side-page"), name: "Findings" };
+  await act(() => layout.openUpdatePageInChat(sideRef, findings, { windowId: 0 }));
+  await vi.waitFor(() => expect(app.columnTabs()).toEqual(["Findings*"]));
   await choose("Back to its chat");
+  await vi.waitFor(() => {
+    expect(app.columnTabs()).toEqual(["Memory", "Side chat*"]);
+    expect(app.groupTabs()).toEqual(["Thread side-out*", "Findings"]);
+  });
+  await userEvent.click(page.getByRole("button", { name: "Close Findings" }));
   await isBeside();
   await expect.element(box).toHaveTextContent("half a question");
   await choose("Open in new tab");
