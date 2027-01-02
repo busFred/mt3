@@ -594,7 +594,7 @@ const make = Effect.gen(function* () {
     const facts = new Map([...all.facts].filter(([key]) => !isGiven.facts.has(key)));
     const found = yield* authors.find({
       owner: book.owner,
-      names: new Set(open.flatMap(({ created_by }) => created_by ?? [])),
+      writers: new Set(open.flatMap(({ created_by }) => created_by ?? [])),
       facts,
     });
     const projects = yield* books.projects;
@@ -620,8 +620,8 @@ const make = Effect.gen(function* () {
       parts.set(project.projectId, part);
       return part;
     };
-    for (const { id, created_by: name } of open) {
-      partOf(name === undefined ? undefined : found.names.get(name))?.entries.add(id);
+    for (const { id, created_by: writer } of open) {
+      partOf(writer === undefined ? undefined : found.writers.get(writer))?.entries.add(id);
     }
     for (const key of facts.keys()) partOf(found.facts.get(key))?.facts.add(key);
     return [...parts.values()];

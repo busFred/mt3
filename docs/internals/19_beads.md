@@ -66,8 +66,9 @@ further would read whole disks each time the page opens. Names of hidden and bui
 
 - A group ends without a word when its last session leaves. The page finds that out itself: once every machine
   is on and none has a session of the group, its notes wait there for an answer.
-- **`bd` names the writer of an entry, not of a saved fact.** An entry has the session's name as it was then, so
-  earlier names count too. For a fact the sessions' own commands are searched for the `bd remember` with its text.
-  With two possible projects, or none, the note stays in the old notes.
+- **`bd` names the writer of an entry, not of a saved fact.** An entry has the session's id (`BEADS_ACTOR`). One
+  from before mt3 set that has a name, which counts, also an earlier one of the session, where one single session
+  fits. For a fact the sessions' own commands are searched for the `bd remember` with its text. A note with no
+  clear writer stays in the old notes.
 - A given entry gets a new name made of its old one, so giving again finds it. Its old name would not do: links
   between entries with other first letters do not block (beads issue 8299).

@@ -1,7 +1,8 @@
 /**
- * Which session wrote a note. bd names the writer of an entry, `BEADS_ACTOR`, which is the session's
- * name as it was then. Of a saved fact it names nobody, so the session that ran `bd remember` is looked
- * for. Nothing is guessed: a note with no clear writer has none.
+ * Which session wrote a note. bd names the writer of an entry: `BEADS_ACTOR`, which mt3 sets to the
+ * session's id. Notes from before have a name, which counts only where one single session fits. Of a
+ * saved fact bd names nobody, so the session that ran `bd remember` is looked for. Nothing is guessed:
+ * a note with no clear writer has none.
  */
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { BeadsError, type BeadsOwner } from "@t3tools/contracts/beads";
@@ -17,8 +18,8 @@ export interface Author {
 }
 
 export interface Authors {
-  /** By the name that stands in the notes. */
-  readonly names: ReadonlyMap<string, Author>;
+  /** By what stands in the notes, an id or a name. */
+  readonly writers: ReadonlyMap<string, Author>;
   /** By the fact's key. */
   readonly facts: ReadonlyMap<string, Author>;
 }
@@ -28,7 +29,7 @@ export class BeadsAuthors extends Context.Service<
   {
     readonly find: (input: {
       readonly owner: BeadsOwner;
-      readonly names: ReadonlySet<string>;
+      readonly writers: ReadonlySet<string>;
       readonly facts: ReadonlyMap<string, string>;
     }) => Effect.Effect<Authors, BeadsError>;
   }
@@ -59,8 +60,8 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const find: BeadsAuthors["Service"]["find"] = Effect.fn("BeadsAuthors.find")(
-    function* ({ owner, names, facts }) {
-      if (names.size === 0 && facts.size === 0) return { names: new Map(), facts: new Map() };
+    function* ({ owner, writers, facts }) {
+      if (writers.size === 0 && facts.size === 0) return { writers: new Map(), facts: new Map() };
       // Deleted sessions too: what they wrote is still there.
       const sessions = new Map(
         (yield* sql<Session>`
@@ -106,13 +107,15 @@ const make = Effect.gen(function* () {
       };
       const possible = [...sessions.values()].filter(isMember);
 
-      const byName = new Map<string, Author>();
-      for (const name of names) {
-        const all = possible.filter(({ threadId }) => titles.get(threadId)?.has(name));
-        const [one] = all;
-        // Two sessions of one name are no question as long as they are of one project.
-        if (one === undefined || all.some(({ projectId }) => projectId !== one.projectId)) continue;
-        byName.set(name, { projectId: one.projectId, session: one.title });
+      const byWriter = new Map<string, Author>();
+      for (const writer of writers) {
+        const byId = sessions.get(writer);
+        const [one, another] =
+          byId === undefined
+            ? possible.filter(({ threadId }) => titles.get(threadId)?.has(writer))
+            : [byId];
+        if (one === undefined || another !== undefined) continue;
+        byWriter.set(writer, { projectId: one.projectId, session: one.title });
       }
 
       const byFact = new Map<string, Author & { readonly at: string }>();
@@ -137,7 +140,7 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      return { names: byName, facts: byFact };
+      return { writers: byWriter, facts: byFact };
     },
     Effect.catch((cause) =>
       Effect.logWarning("The writers of notes were not found", { cause }).pipe(

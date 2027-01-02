@@ -611,31 +611,31 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           yield* addSession({ id: "a", project: "shop", title: "Checkout", before: "New thread" });
           yield* addSession({ id: "b", project: "paper", title: "Introduction" });
           yield* addSession({ id: "c", project: "blog", title: "News" });
+          // Only one of these two wrote to the notes of the group.
           yield* addSession({ id: "d", project: "paper", title: "New thread", group: null });
+          yield* addSession({ id: "e", project: "shop", title: "Twice" });
+          yield* addSession({ id: "f", project: "shop", title: "Twice" });
           yield* machine.run(folder, ["config", "set", "status.custom", "review:wip"]);
           const total = yield* machine.create(
             folder,
             ["Fix the total", "--labels", "money", "--description", "Off by a cent"],
             "New thread",
           );
-          const child = yield* machine.create(
-            folder,
-            ["Add a test", "--parent", total],
-            "Checkout",
-          );
-          const done = yield* machine.create(folder, ["Look at the bill"], "Checkout");
+          const child = yield* machine.create(folder, ["Add a test", "--parent", total], "a");
+          const done = yield* machine.create(folder, ["Look at the bill"], "a");
           yield* machine.run(folder, ["close", done]);
           const intro = yield* machine.create(
             folder,
             ["Shorten it", "--deps", `blocks:${total}`],
-            "Introduction",
+            "b",
           );
-          yield* machine.run(folder, ["dep", "add", child, done], "Checkout");
-          yield* machine.run(folder, ["dep", "add", child, intro], "Checkout");
-          yield* machine.run(folder, ["update", intro, "--status", "review"], "Introduction");
-          yield* machine.run(folder, ["comment", total, "Seen twice"], "Introduction");
-          yield* machine.create(folder, ["Write the news"], "News");
+          yield* machine.run(folder, ["dep", "add", child, done], "a");
+          yield* machine.run(folder, ["dep", "add", child, intro], "a");
+          yield* machine.run(folder, ["update", intro, "--status", "review"], "b");
+          yield* machine.run(folder, ["comment", total, "Seen twice"], "b");
+          yield* machine.create(folder, ["Write the news"], "c");
           yield* machine.create(folder, ["Who was it"], "Nobody we know");
+          yield* machine.create(folder, ["Which of the two"], "Twice");
           yield* machine.run(folder, ["remember", "--key", "cents", "Round half up"]);
           yield* addCommand(
             "b",
@@ -678,7 +678,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           assert.strictEqual(fix!.created_by, "New thread");
           assert.deepStrictEqual(
             fix!.comments?.map(({ author, text }) => [author, text]),
-            [["Introduction", "Seen twice"]],
+            [["b", "Seen twice"]],
           );
           assert.deepStrictEqual(
             test!.dependencies?.map(({ depends_on_id: other }) => other),
