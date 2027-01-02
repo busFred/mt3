@@ -81,6 +81,8 @@ export class BeadsMove extends Context.Service<
     /** What moves left here. */
     readonly old: Effect.Effect<ReadonlyArray<BeadsOldNotes>>;
     readonly deleteOld: (input: BeadsDeleteOldInput) => Effect.Effect<void, BeadsError>;
+    /** Whether a list here is still the one of a place that the book has left. */
+    readonly isLeftOver: (book: BookRecord, list: NoteList) => Effect.Effect<boolean, BeadsError>;
     /**
      * Another machine moved the book: what this one still has of the old place goes aside, so that
      * the folder is free for the new one. Called with `alone` held.
@@ -595,6 +597,14 @@ const make = Effect.gen(function* () {
     return url !== null && repository(url) === repository(book.place.url);
   });
 
+  const isLeftOver: BeadsMove["Service"]["isLeftOver"] = Effect.fn("BeadsMove.isLeftOver")(
+    function* (book, list) {
+      const before = (yield* readState).seen[book.id];
+      if (before === undefined || isSamePlace(before, book)) return false;
+      return !(yield* isOf(book, list));
+    },
+  );
+
   /** Holds a list that is not of the book's place any more. Null when there is none. */
   const newRoom = Effect.fn("BeadsMove.newRoom")(function* (book: BookRecord) {
     const { seen, moves } = yield* readState;
@@ -1056,7 +1066,7 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return BeadsMove.of({ move, goneNotes, give, old, deleteOld, makeRoom });
+  return BeadsMove.of({ move, goneNotes, give, old, deleteOld, isLeftOver, makeRoom });
 });
 
 export const layer = Layer.effect(BeadsMove, make);

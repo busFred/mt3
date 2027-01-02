@@ -150,6 +150,8 @@ export type BeadsCounts = typeof BeadsCounts.Type;
 
 export const BeadsBookHere = Schema.Struct({
   bookId: BeadsBookId,
+  /** `bookSign` of the entry that this is about. */
+  sign: Schema.String,
   state: Schema.Literals([
     "ready",
     /** It should be used here and is not set up here yet. */

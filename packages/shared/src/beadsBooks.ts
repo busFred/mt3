@@ -7,6 +7,7 @@ import {
   BeadsServer,
   type BeadsServerId,
 } from "@t3tools/contracts/beads";
+import { canonicalizeJson } from "@t3tools/contracts/canonicalDigest";
 import {
   type BeadsEntryKey,
   beadsEntryKey,
@@ -93,6 +94,13 @@ export const readBeadsServers = (
 /** Whether a machine is meant to use a book, if it has a folder of its owner. */
 export const takesPart = (book: BookRecord, machineId: string): boolean =>
   book.place.kind === "machine" ? book.place.machine === machineId : !book.without.has(machineId);
+
+/**
+ * What an entry asks of a machine. What a machine says about a book has it too, so an answer from before
+ * a change is told from one after it.
+ */
+export const bookSign = (book: BookRecord, machineId: string): string =>
+  pinToken(canonicalizeJson([book.place, book.database, takesPart(book, machineId)]));
 
 export interface BookProject {
   readonly machineId: string;

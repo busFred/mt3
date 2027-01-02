@@ -2,13 +2,20 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { BeadsBook, BeadsNewPlace } from "@t3tools/contracts/beads";
 import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
-import { beadsBookId, changeBook, noteBook, noteServer } from "@t3tools/shared/beadsBooks";
+import {
+  beadsBookId,
+  bookSign,
+  changeBook,
+  noteBook,
+  noteServer,
+} from "@t3tools/shared/beadsBooks";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -18,6 +25,7 @@ import * as Beads from "./Beads.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
 import {
+  bd,
   canServe,
   commitsOf,
   freePort,
@@ -210,6 +218,33 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         ["laptop", "server", "first"],
         ["laptop", machine, "garden"],
       ]),
+    together,
+  );
+
+  it.effect.skipIf(bd === "")(
+    "says at once that the notes of a new repository are missing, not that the old ones are ready",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld();
+        const desk = yield* start(yield* makeMachine(world));
+        const laptop = yield* start(yield* makeMachine(world));
+        const app = makeApp([desk, laptop]);
+        const set = yield* desk.beads.setUp({ owner, ...names, place: git("one") }, quiet);
+        yield* app.note(set.book);
+        yield* laptop.beads.connect(bookId, quiet);
+        const { book } = yield* desk.beads.withBook(bookId, (now) =>
+          desk.mover.move(now, { place: git("two"), database: "garden", old: "keep" }, quiet),
+        );
+        yield* app.note(book);
+        const sign = bookSign(yield* laptop.books.get(bookId), yield* laptop.books.machineId);
+        const answer = yield* laptop.beads.overview.pipe(
+          Stream.flatMap(({ books }) => Stream.fromIterable(books)),
+          Stream.filter((here) => here.sign === sign),
+          Stream.runHead,
+        );
+        assert.strictEqual(Option.getOrUndefined(answer)?.state, "missing");
+        yield* laptop.beads.connect(bookId, quiet);
+      }).pipe(Effect.scoped),
     together,
   );
 

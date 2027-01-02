@@ -25,6 +25,7 @@ import { serverEnvironment } from "~/state/server";
 
 import { everywhereEntriesAtom } from "../everywhere/copyAtoms";
 import { everywhereMachinesAtom } from "../everywhere/everywhereStore";
+import { missingBooks } from "./connectMissing.logic";
 
 const QUIET = { reportFailure: false } as const;
 
@@ -143,17 +144,13 @@ export function startConnectingMissing(): void {
       (answer) => {
         const here = AsyncResult.getOrElse(answer, () => null)?.books;
         if (here === undefined || isDone) return;
-        const all = books.map((one) => ({
-          ...one,
-          state: here.find(({ bookId }) => bookId === one.book.id)?.state,
-        }));
-        // The entry of a new book can still be on its way there.
-        if (all.some(({ state }) => state === undefined)) return;
+        const missing = missingBooks(machine, books, here);
+        if (missing === null) return;
         end();
-        for (const { book, way, state } of all) {
+        for (const { book, way } of missing) {
           const key = keyOf(machine, book.id);
           const ways = tried.get(key) ?? new Set();
-          if (state !== "missing" || ways.has(way)) continue;
+          if (ways.has(way)) continue;
           tried.set(key, ways.add(way));
           last = last.then(() => connectMachine(machine, book));
         }

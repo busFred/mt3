@@ -12,7 +12,7 @@ import {
   type BeadsTakeOverInput,
 } from "@t3tools/contracts/beads";
 import { canonicalizeJson } from "@t3tools/contracts/canonicalDigest";
-import { beadsBookId, type BookRecord, takesPart } from "@t3tools/shared/beadsBooks";
+import { beadsBookId, type BookRecord, bookSign, takesPart } from "@t3tools/shared/beadsBooks";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -95,6 +95,7 @@ const make = Effect.gen(function* () {
   ) {
     const nothing: BeadsBookHere = {
       bookId: book.id,
+      sign: bookSign(book, machineId),
       state: "elsewhere",
       problem: null,
       folder: null,
@@ -113,7 +114,10 @@ const make = Effect.gen(function* () {
       problem,
     });
     if (!hasProgram) return trouble("The program bd (beads) is not on this machine.");
-    const isOfPlace = list !== null && list.isOnDisk === (book.place.kind !== "server");
+    const isOfPlace =
+      list !== null &&
+      list.isOnDisk === (book.place.kind !== "server") &&
+      !(yield* move.isLeftOver(book, list).pipe(Effect.orElseSucceed(() => false)));
     if (!isOfPlace) {
       return book.place.kind === "machine"
         ? trouble(`There are no notes in ${folder} any more.`)
